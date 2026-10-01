@@ -140,6 +140,91 @@ export interface GatewayResult {
   error?: string;
 }
 
+// ---- conversations & chat ----
+
+export interface Conversation {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ToolCallRecord {
+  id: string;
+  name: string;
+  args?: Record<string, unknown>;
+}
+
+export interface ToolResultRecord {
+  id: string;
+  status: string;
+  taskId?: string;
+  error?: string;
+}
+
+export interface ChatMessageRow {
+  id: string;
+  conversationId: string;
+  role: "user" | "assistant" | "system_error";
+  content: string;
+  toolCalls?: ToolCallRecord[];
+  toolResults?: ToolResultRecord[];
+  attachments?: string[];
+  createdAt: number;
+}
+
+export interface ConversationDetail extends Conversation {
+  messages: ChatMessageRow[];
+}
+
+export interface AttachmentInfo {
+  id: string;
+  filename: string;
+  path: string;
+  sizeBytes: number;
+  lineCount: number;
+}
+
+// ---- provider ----
+
+export interface ProviderInfo {
+  baseUrl: string;
+  model: string;
+  hasKey: boolean;
+  keyMask?: string;
+  keychainAvailable: boolean;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  latencyMs: number;
+  error?: string;
+}
+
+// ---- chat events ----
+
+export interface ChatDeltaEvent {
+  convId: string;
+  msgId: string;
+  delta: string;
+}
+
+export interface ChatToolEvent {
+  convId: string;
+  msgId: string;
+  tool: string;
+  args?: Record<string, unknown>;
+  taskId?: string;
+  status?: string;
+}
+
+export interface ChatDoneEvent {
+  convId: string;
+  msgId?: string;
+  reason: "complete" | "error" | "iteration_cap";
+  error?: string;
+}
+
 // Nilai settings selalu string JSON — parse sekali di sini.
 export function parseSetting(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined;
@@ -278,6 +363,71 @@ export async function devRunTool(
 export async function workspaceOpen(path: string): Promise<void> {
   if (!hasBackend()) return;
   return callBinding<void>("WorkspaceOpen", path);
+}
+
+// ---- conversations & chat bindings ----
+
+export async function conversationCreate(): Promise<Conversation> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<Conversation>("ConversationCreate");
+}
+
+export async function conversationList(): Promise<Conversation[]> {
+  if (!hasBackend()) return [];
+  return callBinding<Conversation[]>("ConversationList");
+}
+
+export async function conversationGet(
+  id: string,
+): Promise<ConversationDetail | null> {
+  if (!hasBackend()) return null;
+  try {
+    return await callBinding<ConversationDetail>("ConversationGet", id);
+  } catch {
+    return null;
+  }
+}
+
+export async function conversationDelete(id: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("ConversationDelete", id);
+}
+
+export async function chatSend(
+  convId: string,
+  text: string,
+  attachmentIds: string[],
+): Promise<void> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<void>("ChatSend", convId, text, attachmentIds);
+}
+
+export async function attachmentPick(
+  kind: "targets" | "any",
+): Promise<AttachmentInfo | null> {
+  if (!hasBackend()) return null;
+  return callBinding<AttachmentInfo | null>("AttachmentPick", kind);
+}
+
+// ---- provider bindings ----
+
+export async function providerGet(): Promise<ProviderInfo | null> {
+  if (!hasBackend()) return null;
+  return callBinding<ProviderInfo>("ProviderGet");
+}
+
+export async function providerSave(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+): Promise<ProviderInfo> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<ProviderInfo>("ProviderSave", baseUrl, model, apiKey);
+}
+
+export async function providerTest(): Promise<ProviderTestResult> {
+  if (!hasBackend()) return { ok: false, latencyMs: 0, error: "backend not running" };
+  return callBinding<ProviderTestResult>("ProviderTest");
 }
 
 // ============ events ============

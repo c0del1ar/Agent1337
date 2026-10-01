@@ -140,7 +140,7 @@ func TestExecuteSubmitsTaskAndAudits(t *testing.T) {
 		"probe_port": port,
 		"method":     "tcp",
 		"timeout_ms": 500,
-	}, "")
+	}, "", nil)
 	if res.Status != "ok" || res.TaskID == "" {
 		t.Fatalf("Execute = %+v", res)
 	}
@@ -179,11 +179,11 @@ func TestExecuteRejectsInvalid(t *testing.T) {
 	g := newTestGateway(t)
 	registerDiscoverHosts()
 
-	res := g.Execute(context.Background(), "discover_hosts", map[string]any{}, "")
+	res := g.Execute(context.Background(), "discover_hosts", map[string]any{}, "", nil)
 	if res.Status != "rejected" || res.Error == "" {
 		t.Fatalf("Execute = %+v, want rejected", res)
 	}
-	res = g.Execute(context.Background(), "tidak_ada", map[string]any{}, "")
+	res = g.Execute(context.Background(), "tidak_ada", map[string]any{}, "", nil)
 	if res.Status != "rejected" {
 		t.Fatalf("unknown tool = %+v, want rejected", res)
 	}

@@ -1,0 +1,216 @@
+package llm
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Config client provider.
+type Config struct {
+	BaseURL string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
+	APIKey  string
+	Model   string
+	Timeout time.Duration // per request (default 120s)
+}
+
+// Client OpenAI-compatible.
+type Client struct {
+	cfg  Config
+	http *http.Client
+}
+
+func New(cfg Config) *Client {
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 120 * time.Second
+	}
+	return &Client{
+		cfg:  cfg,
+		http: &http.Client{Timeout: cfg.Timeout},
+	}
+}
+
+const maxRetries = 2
+
+// StreamResult adalah pesan assistant final hasil akumulasi stream.
+type StreamResult struct {
+	Content      string
+	ToolCalls    []ToolCall
+	FinishReason string
+}
+
+// StreamChat mengirim chat completion streaming; callback dipanggil untuk
+// tiap delta/finish, dan hasil final (content + tool call terakumulasi)
+// dikembalikan. Error transport/5xx di-retry eksponensial ×2 dengan jitter
+// (PLAN/02 §8); 401/403 tidak di-retry.
+func (c *Client) StreamChat(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
+	req.Stream = true
+	var lastErr error
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		res, err := c.streamOnce(ctx, req, onEvent)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		switch err.(type) {
+		case *ErrAuth, *ErrStatus:
+			return nil, err // tidak di-retry
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if attempt < maxRetries {
+			backoff := time.Duration(1<<attempt) * time.Second
+			backoff += time.Duration(rand.Int63n(int64(500 * time.Millisecond)))
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(backoff):
+			}
+		}
+	}
+	return nil, fmt.Errorf("llm: gagal setelah retry: %w", lastErr)
+}
+
+func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
+	if req.Model == "" {
+		req.Model = c.cfg.Model
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("llm: marshal request: %w", err)
+	}
+	url := strings.TrimRight(c.cfg.BaseURL, "/") + "/chat/completions"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if c.cfg.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	}
+
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		return nil, err // transport — di-retry pemanggil
+	}
+	defer resp.Body.Close()
+
+	switch {
+	case resp.StatusCode == 401 || resp.StatusCode == 403:
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return nil, &ErrAuth{Status: resp.StatusCode, Body: string(b)}
+	case resp.StatusCode >= 400:
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		if resp.StatusCode >= 500 {
+			return nil, fmt.Errorf("llm: server error HTTP %d: %s", resp.StatusCode, truncate(string(b), 300))
+		}
+		return nil, &ErrStatus{Status: resp.StatusCode, Body: string(b)}
+	}
+
+	return readSSE(resp.Body, onEvent)
+}
+
+// readSSE mem-parse Server-Sent Events dan mengembalikan pesan final.
+func readSSE(r io.Reader, onEvent func(StreamEvent) error) (*StreamResult, error) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	acc := newAccumulator()
+
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, ":") {
+			continue
+		}
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "[DONE]" {
+			break
+		}
+
+		var chunk struct {
+			Choices []struct {
+				Delta        streamDelta `json:"delta"`
+				FinishReason *string     `json:"finish_reason"`
+			} `json:"choices"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			continue // chunk rusak provider: lewati, jangan bunuh stream
+		}
+		if chunk.Error != nil {
+			return nil, fmt.Errorf("llm: provider error: %s", chunk.Error.Message)
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		choice := chunk.Choices[0]
+		acc.addDelta(choice.Delta)
+		if choice.Delta.Content != "" {
+			if err := onEvent(StreamEvent{Type: "delta", Content: choice.Delta.Content}); err != nil {
+				return nil, err
+			}
+		}
+		if choice.FinishReason != nil && *choice.FinishReason != "" {
+			acc.finish = *choice.FinishReason
+			if err := onEvent(StreamEvent{Type: "finish", FinishReason: acc.finish}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("llm: stream read: %w", err)
+	}
+	return &StreamResult{
+		Content:      acc.content,
+		ToolCalls:    acc.orderedToolCalls(),
+		FinishReason: acc.finish,
+	}, nil
+}
+
+// truncate membatasi panjang string (body error dsb).
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
+
+// Ping memverifikasi endpoint + key dengan GET /models (cepat, tanpa
+// biaya token). Dipakai tombol Test di Settings.
+func (c *Client) Ping(ctx context.Context) (time.Duration, error) {
+	url := strings.TrimRight(c.cfg.BaseURL, "/") + "/models"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	if c.cfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	}
+	start := time.Now()
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	latency := time.Since(start)
+	switch {
+	case resp.StatusCode == 200:
+		return latency, nil
+	case resp.StatusCode == 401 || resp.StatusCode == 403:
+		return latency, &ErrAuth{Status: resp.StatusCode}
+	default:
+		return latency, &ErrStatus{Status: resp.StatusCode}
+	}
+}

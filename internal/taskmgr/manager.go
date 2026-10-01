@@ -213,7 +213,10 @@ func (m *Manager) runTask(t *Task) {
 	m.emit("task:status", statusPayload{t.ID, string(StatusRunning), ""})
 
 	em := newTaskEmitter(m, t)
+	// t.em dibaca batchLoop di bawah m.mu — tulis dengan lock yang sama.
+	m.mu.Lock()
 	t.em = em
+	m.mu.Unlock()
 
 	tool, ok := registry.Get(t.Tool)
 	if !ok {

@@ -1,0 +1,97 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+)
+
+// ToolCallRecord merekam satu tool call dari assistant message.
+type ToolCallRecord struct {
+	ID   string         `json:"id"`
+	Name string         `json:"name"`
+	Args map[string]any `json:"args,omitempty"`
+}
+
+// ToolResultRecord merekam hasil satu tool call (ringkasan, bukan raw).
+type ToolResultRecord struct {
+	ID        string          `json:"id"`
+	Status    string          `json:"status"` // ok|rejected|error
+	TaskID    string          `json:"taskId,omitempty"`
+	Summary   json.RawMessage `json:"summary,omitempty"`
+	Artifacts []Artifact      `json:"artifacts,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}
+
+// Message adalah satu pesan percakapan.
+type Message struct {
+	ID             string             `json:"id"`
+	ConversationID string             `json:"conversationId"`
+	Role           string             `json:"role"` // user|assistant|system_error
+	Content        string             `json:"content"`
+	ToolCalls      []ToolCallRecord   `json:"toolCalls,omitempty"`
+	ToolResults    []ToolResultRecord `json:"toolResults,omitempty"`
+	Attachments    []string           `json:"attachments,omitempty"`
+	CreatedAt      int64              `json:"createdAt"`
+}
+
+// InsertMessage menyimpan pesan.
+func (d *DB) InsertMessage(ctx context.Context, m Message) error {
+	tc, tr, att := "[]", "[]", "[]"
+	if len(m.ToolCalls) > 0 {
+		if b, err := json.Marshal(m.ToolCalls); err == nil {
+			tc = string(b)
+		}
+	}
+	if len(m.ToolResults) > 0 {
+		if b, err := json.Marshal(m.ToolResults); err == nil {
+			tr = string(b)
+		}
+	}
+	if len(m.Attachments) > 0 {
+		if b, err := json.Marshal(m.Attachments); err == nil {
+			att = string(b)
+		}
+	}
+	if m.ID == "" {
+		m.ID = "m_" + ulid.Make().String()
+	}
+	if m.CreatedAt == 0 {
+		m.CreatedAt = time.Now().Unix()
+	}
+	_, err := d.ExecContext(ctx, `
+		INSERT INTO messages (id, conversation_id, role, content, tool_calls, tool_results, attachments, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.ConversationID, m.Role, m.Content, tc, tr, att, m.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("store: insert message: %w", err)
+	}
+	return nil
+}
+
+// ListMessages mengembalikan pesan percakapan terurut naik.
+func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT id, conversation_id, role, content, tool_calls, tool_results, attachments, created_at
+		FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, id ASC`, conversationID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list messages: %w", err)
+	}
+	defer rows.Close()
+	var out []Message
+	for rows.Next() {
+		var m Message
+		var tc, tr, att string
+		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &tc, &tr, &att, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(tc), &m.ToolCalls)
+		_ = json.Unmarshal([]byte(tr), &m.ToolResults)
+		_ = json.Unmarshal([]byte(att), &m.Attachments)
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

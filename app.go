@@ -3,20 +3,30 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+
+	"github.com/oklog/ulid/v2"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"agent1337/internal/agent"
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
+	"agent1337/internal/llm"
 	"agent1337/internal/registry"
 	"agent1337/internal/secrets"
 	"agent1337/internal/store"
@@ -38,6 +48,7 @@ type App struct {
 	workspace string
 	tasks     *taskmgr.Manager
 	gateway   *gateway.Gateway
+	agent     *agent.Runtime
 	recovered []string
 }
 
@@ -52,6 +63,7 @@ type Deps struct {
 	Workspace string
 	Tasks     *taskmgr.Manager
 	Gateway   *gateway.Gateway
+	Agent     *agent.Runtime
 	Recovered []string
 }
 
@@ -69,6 +81,7 @@ func NewApp(d Deps) *App {
 		workspace: d.Workspace,
 		tasks:     d.Tasks,
 		gateway:   d.Gateway,
+		agent:     d.Agent,
 		recovered: d.Recovered,
 	}
 }
@@ -88,6 +101,7 @@ func (s wailsSink) Emit(event string, payload any) {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.tasks.SetSink(wailsSink{ctx: ctx})
+	a.agent.SetEmitter(wailsSink{ctx: ctx})
 	a.logger.Info("app: startup", "workspace", a.workspace)
 	if len(a.recovered) > 0 {
 		wailsruntime.EventsEmit(ctx, "workspace:recovered", map[string]any{"taskIds": a.recovered})
@@ -163,7 +177,7 @@ type ToolInfo struct {
 // UI hanya menampilkan ini pada build dev (import.meta.env.DEV).
 func (a *App) DevRunTool(toolName string, args map[string]any) gateway.Result {
 	a.logger.Info("dev: run tool", "tool", toolName)
-	return a.gateway.Execute(a.ctx, toolName, args, "")
+	return a.gateway.Execute(a.ctx, toolName, args, "", nil)
 }
 
 // ============ tasks ============
@@ -318,4 +332,271 @@ func keysOf(m map[string]string) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// ============ provider (LLM) ============
+
+const (
+	settingProviderBaseURL = "provider.base_url"
+	settingProviderModel   = "provider.model"
+	keychainProviderKey    = "provider.api_key"
+)
+
+// ProviderInfo status provider aktif (key tidak pernah keluar utuh).
+type ProviderInfo struct {
+	BaseURL  string `json:"baseUrl"`
+	Model    string `json:"model"`
+	HasKey   bool   `json:"hasKey"`
+	KeyMask  string `json:"keyMask,omitempty"`
+	Keychain bool   `json:"keychainAvailable"`
+}
+
+// providerKey mengambil API key: keychain dulu, lalu env (dev).
+func (a *App) providerKey() (string, error) {
+	if a.keychain != nil && a.keychain.Available() {
+		if v, err := a.keychain.Get(keychainProviderKey); err == nil {
+			return v, nil
+		}
+	}
+	return os.Getenv("AGENT1337_API_KEY"), nil
+}
+
+func maskKey(k string) string {
+	if k == "" {
+		return ""
+	}
+	if len(k) <= 8 {
+		return "••••"
+	}
+	return k[:4] + "…" + k[len(k)-4:]
+}
+
+// ProviderGet mengembalikan konfigurasi provider aktif.
+func (a *App) ProviderGet() ProviderInfo {
+	settings, _ := a.db.AllSettings(a.ctx)
+	key, _ := a.providerKey()
+	return ProviderInfo{
+		BaseURL:  unquoteSetting(settings[settingProviderBaseURL]),
+		Model:    unquoteSetting(settings[settingProviderModel]),
+		HasKey:   key != "",
+		KeyMask:  maskKey(key),
+		Keychain: a.keychain != nil && a.keychain.Available(),
+	}
+}
+
+// ProviderSave menyimpan endpoint + model (settings) dan API key
+// (keychain). Key kosong berarti tidak mengubah key tersimpan.
+func (a *App) ProviderSave(baseURL, model, apiKey string) (ProviderInfo, error) {
+	patch := map[string]string{}
+	if baseURL != "" {
+		patch[settingProviderBaseURL] = marshalSetting(baseURL)
+	}
+	if model != "" {
+		patch[settingProviderModel] = marshalSetting(model)
+	}
+	if len(patch) > 0 {
+		if _, err := a.SettingsSave(patch); err != nil {
+			return ProviderInfo{}, err
+		}
+	}
+	if apiKey != "" {
+		if a.keychain == nil || !a.keychain.Available() {
+			return a.ProviderGet(), fmt.Errorf("keychain OS tidak tersedia — API key tidak bisa disimpan")
+		}
+		if err := a.keychain.Set(keychainProviderKey, apiKey); err != nil {
+			return a.ProviderGet(), err
+		}
+	}
+	return a.ProviderGet(), nil
+}
+
+// ProviderTest menguji koneksi provider (GET /models).
+func (a *App) ProviderTest() ProviderTestResult {
+	info := a.ProviderGet()
+	if info.BaseURL == "" {
+		return ProviderTestResult{Ok: false, Error: "base URL kosong"}
+	}
+	key, _ := a.providerKey()
+	client := llm.New(llm.Config{BaseURL: info.BaseURL, APIKey: key, Model: info.Model, Timeout: 15 * time.Second})
+	latency, err := client.Ping(a.ctx)
+	outcome, errMsg := audit.OutcomeOk, ""
+	if err != nil {
+		outcome, errMsg = audit.OutcomeError, err.Error()
+	}
+	if err := a.audit.Record(audit.EventProviderTest, "", "", audit.Detail{
+		"base_url": info.BaseURL, "model": info.Model,
+	}, outcome); err != nil {
+		a.logger.Error("app: audit provider test", "err", err)
+	}
+	return ProviderTestResult{Ok: err == nil, LatencyMs: latency.Milliseconds(), Error: errMsg}
+}
+
+// ProviderTestResult payload ProviderTest.
+type ProviderTestResult struct {
+	Ok        bool   `json:"ok"`
+	LatencyMs int64  `json:"latencyMs"`
+	Error     string `json:"error,omitempty"`
+}
+
+func marshalSetting(v string) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func unquoteSetting(s string) string {
+	var out string
+	if err := json.Unmarshal([]byte(s), &out); err == nil {
+		return out
+	}
+	return s
+}
+
+// ============ conversations & chat ============
+
+// ConversationCreate membuat percakapan baru.
+func (a *App) ConversationCreate() (store.Conversation, error) {
+	return a.db.CreateConversation(a.ctx, "")
+}
+
+// ConversationList mengembalikan percakapan terbaru.
+func (a *App) ConversationList() ([]store.Conversation, error) {
+	return a.db.ListConversations(a.ctx, 100)
+}
+
+// ConversationGet mengembalikan pesan percakapan.
+func (a *App) ConversationGet(id string) (ConversationDetail, error) {
+	conv, err := a.db.GetConversation(a.ctx, id)
+	if err != nil {
+		return ConversationDetail{}, err
+	}
+	msgs, err := a.db.ListMessages(a.ctx, id)
+	if err != nil {
+		return ConversationDetail{}, err
+	}
+	return ConversationDetail{Conversation: conv, Messages: msgs}, nil
+}
+
+// ConversationDetail payload ConversationGet.
+type ConversationDetail struct {
+	store.Conversation
+	Messages []store.Message `json:"messages"`
+}
+
+// ConversationDelete menghapus percakapan (artifact file tetap).
+func (a *App) ConversationDelete(id string) error {
+	return a.db.DeleteConversation(a.ctx, id)
+}
+
+// ChatSend menjalankan satu giliran agent di goroutine terpisah; UI
+// mengikuti lewat event chat:delta / chat:tool / chat:done. Return
+// error hanya untuk kegagalan awal (mis. giliran lain berjalan).
+func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("pesan kosong")
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		if err := a.agent.Send(ctx, convID, text, attachmentIDs); err != nil {
+			a.logger.Warn("app: chat send failed", "err", err)
+			wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
+				"convId": convID, "reason": "error", "error": err.Error(),
+			})
+		}
+	}()
+	return nil
+}
+
+// ============ attachments ============
+
+// AttachmentInfo payload AttachmentPick.
+type AttachmentInfo struct {
+	ID        string `json:"id"`
+	Filename  string `json:"filename"`
+	Path      string `json:"path"`
+	SizeBytes int64  `json:"sizeBytes"`
+	LineCount int64  `json:"lineCount"`
+}
+
+// AttachmentPick membuka file dialog, menyalin file ke workspace
+// (immutable, reproducible — D3), dan merekamnya. kind: targets|any.
+func (a *App) AttachmentPick(kind string) (*AttachmentInfo, error) {
+	filters := []wailsruntime.FileFilter{
+		{DisplayName: "Target list (*.txt, *.csv, *.lst)", Pattern: "*.txt;*.csv;*.lst;*"},
+	}
+	path, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title:   "Attach target file",
+		Filters: filters,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if path == "" {
+		return nil, nil // user cancel
+	}
+	return a.importAttachment(path)
+}
+
+// importAttachment menyalin file ke workspace + hitung metadata.
+func (a *App) importAttachment(src string) (*AttachmentInfo, error) {
+	f, err := os.Open(src)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	h := sha256.New()
+	var lines int64
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		h.Write(sc.Bytes())
+		h.Write([]byte("\n"))
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) > 0 && line[0] != '#' {
+			lines++
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		return nil, err
+	}
+
+	id := "a_" + ulid.Make().String()
+	dir := filepath.Join(a.workspace, "Attachments", time.Now().Format("2006-01"), id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	dst := filepath.Join(dir, filepath.Base(src))
+	if err := copyFile(src, dst); err != nil {
+		return nil, err
+	}
+
+	att := store.Attachment{
+		ID: id, Filename: filepath.Base(src), Path: dst,
+		SHA256: hex.EncodeToString(h.Sum(nil)), SizeBytes: st.Size(),
+		LineCount: lines, CreatedAt: time.Now().Unix(),
+	}
+	if err := a.db.InsertAttachment(a.ctx, att); err != nil {
+		return nil, err
+	}
+	return &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount}, nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	_, err = io.Copy(out, in)
+	return err
 }

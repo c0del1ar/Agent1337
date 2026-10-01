@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChatArea, type ChatMessage } from "./components/ChatArea";
+import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
 import { HeaderBar } from "./components/HeaderBar";
 import { Sidebar } from "./components/Sidebar";
 import { TaskCardsArea } from "./components/TaskCard";
 import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
+import { SettingsModal } from "./components/SettingsModal";
 import { DevPanel } from "./features/dev/DevPanel";
 import { useSettings } from "./features/settings/useSettings";
 import {
+  conversationCreate,
+  conversationGet,
+  conversationList,
   getWorkspaceInfo,
   onEvent,
   taskList,
+  type ChatDeltaEvent,
+  type ChatDoneEvent,
   type TaskCountersEvent,
   type TaskCreatedEvent,
   type TaskLogEvent,
@@ -19,28 +25,15 @@ import {
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
 } from "./lib/wails";
+import { useChatStore } from "./stores/chatStore";
 import { useTaskStore } from "./stores/taskStore";
-
-let nextMsgId = 1;
-
-function nowTime(): string {
-  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-const PLACEHOLDER_REPLY =
-  "Phase 1: the task pipeline is live. Use the Dev panel (sidebar) to run " +
-  "discover_hosts through the real gateway → task manager path, or wait for " +
-  "Phase 2 where the LLM agent drives it from this chat. Replies here are " +
-  "still placeholders.";
 
 export default function App() {
   const settings = useSettings();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [busy, setBusy] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
-  const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
   const applyStatus = useTaskStore((s) => s.applyStatus);
@@ -50,7 +43,13 @@ export default function App() {
   const applyRecovered = useTaskStore((s) => s.applyRecovered);
   const hydrateTasks = useTaskStore((s) => s.hydrate);
 
-  // Event bus + hydrate awal task list (PLAN/01 §6).
+  const applyDelta = useChatStore((s) => s.applyDelta);
+  const applyDone = useChatStore((s) => s.applyDone);
+  const setConversations = useChatStore((s) => s.setConversations);
+  const resetChat = useChatStore((s) => s.reset);
+  const setOpenTaskHandler = useChatStore((s) => s.setOpenTaskHandler);
+
+  // Event bus + hydrate awal (PLAN/01 §6).
   useEffect(() => {
     const offs = [
       onEvent<TaskCreatedEvent>("task:created", applyCreated),
@@ -59,41 +58,30 @@ export default function App() {
       onEvent<TaskCountersEvent>("task:counters", applyCounters),
       onEvent<TaskLogEvent>("task:log", applyLog),
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
+      onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
+      onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
     ];
-    taskList()
-      .then(hydrateTasks)
+    taskList().then(hydrateTasks).catch(() => undefined);
+    conversationList()
+      .then(setConversations)
       .catch(() => undefined);
     return () => offs.forEach((off) => off());
-  }, [applyCreated, applyStatus, applyProgress, applyCounters, applyLog, applyRecovered, hydrateTasks]);
+  }, [
+    applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
+    applyRecovered, applyDelta, applyDone, setConversations, hydrateTasks,
+  ]);
+
+  useEffect(() => {
+    setOpenTaskHandler(setDrawerTaskId);
+  }, [setOpenTaskHandler]);
 
   useEffect(() => {
     getWorkspaceInfo().then(setWorkspace);
-    return () => {
-      if (replyTimer.current) clearTimeout(replyTimer.current);
-    };
-  }, []);
-
-  const send = useCallback((text: string) => {
-    setMessages((prev) => [
-      ...prev,
-      { id: nextMsgId++, role: "user", text, time: nowTime() },
-    ]);
-    setBusy(true);
-    // Dummy (Phase 0): jalur ChatSend → agent runtime menggantikan ini di Phase 2.
-    replyTimer.current = setTimeout(() => {
-      setMessages((prev) => [
-        ...prev,
-        { id: nextMsgId++, role: "assistant", text: PLACEHOLDER_REPLY, time: nowTime() },
-      ]);
-      setBusy(false);
-    }, 400);
   }, []);
 
   const newChat = useCallback(() => {
-    if (replyTimer.current) clearTimeout(replyTimer.current);
-    setMessages([]);
-    setBusy(false);
-  }, []);
+    resetChat();
+  }, [resetChat]);
 
   // Ctrl+N: chat baru (PLAN 05 §6).
   useEffect(() => {
@@ -106,6 +94,22 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [newChat]);
+
+  // Pastikan ada percakapan aktif sebelum kirim; kembalikan ID-nya.
+  const ensureConversation = useCallback(async (): Promise<string | null> => {
+    const active = useChatStore.getState().activeConvId;
+    if (active) return active;
+    try {
+      const conv = await conversationCreate();
+      const list = await conversationList();
+      setConversations(list);
+      const detail = await conversationGet(conv.id);
+      if (detail) useChatStore.getState().setActive(detail);
+      return conv.id;
+    } catch {
+      return null;
+    }
+  }, [setConversations]);
 
   const recovered = useTaskStore((s) => s.recovered);
   const dismissRecovered = useTaskStore((s) => s.dismissRecovered);
@@ -127,6 +131,7 @@ export default function App() {
           onToggleTheme={() =>
             settings.setTheme(settings.theme === "dark" ? "light" : "dark")
           }
+          onOpenSettings={() => setSettingsOpen(true)}
         />
         {recovered && recovered.length > 0 && (
           <div className="banner banner--warn" role="alert">
@@ -138,17 +143,23 @@ export default function App() {
           </div>
         )}
         <ChatArea
-          messages={messages}
-          busy={busy}
-          onQuickAction={send}
+          busy={false}
           taskCards={<TaskCardsArea onDetails={setDrawerTaskId} />}
         />
-        <Composer disabled={busy} onSend={send} />
+        <Composer disabled={false} onEnsureConversation={ensureConversation} />
       </div>
 
       {drawerTaskId && (
         <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
       )}
+      <SettingsModal
+        open={settingsOpen}
+        theme={settings.theme}
+        onClose={() => setSettingsOpen(false)}
+        onToggleTheme={() =>
+          settings.setTheme(settings.theme === "dark" ? "light" : "dark")
+        }
+      />
     </div>
   );
 }

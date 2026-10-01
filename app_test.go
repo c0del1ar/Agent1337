@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"agent1337/internal/agent"
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
+	"agent1337/internal/llm"
 	"agent1337/internal/registry"
 	"agent1337/internal/secrets"
 	"agent1337/internal/store"
@@ -49,6 +52,9 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		Workspace: workspace,
 		Tasks:     tasks,
 		Gateway:   gateway.New(db, aud, tasks, nil),
+		Agent: agent.New(gateway.New(db, aud, tasks, nil), db,
+			func(context.Context) (*llm.Client, error) { return nil, errors.New("no provider") },
+			nil, nil),
 	})
 	// Context polos: wailsSink melewati emit, pipeline tetap penuh jalan.
 	app.startup(context.Background())

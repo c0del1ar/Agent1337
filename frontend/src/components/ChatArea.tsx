@@ -1,65 +1,44 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { CompassIcon, GlobeIcon, LockIcon, PlugIcon, RadioIcon } from "./icons";
-
-export interface ChatMessage {
-  id: number;
-  role: "user" | "assistant";
-  text: string;
-  time: string; // HH:MM
-}
-
-export interface ChatAreaProps {
-  messages: ChatMessage[];
-  busy: boolean;
-  onQuickAction: (text: string) => void;
-  /** Task cards dirender di atas pesan (objek visual utama, PLAN/05 §1). */
-  taskCards?: ReactNode;
-}
+import type { ChatMessageRow, ToolCallRecord } from "../lib/wails";
+import { useChatStore } from "../stores/chatStore";
+import { toolDisplayName } from "./TaskCard";
 
 const QUICK_ACTIONS: { icon: typeof RadioIcon; title: string; sub: string; prompt: string }[] = [
   {
     icon: RadioIcon,
     title: "Discover",
     sub: "live hosts",
-    prompt: "Discover live hosts in my subnet",
+    prompt: "Discover live hosts in the 127.0.0.1/32 subnet using TCP ping",
+  },
+  {
+    icon: GlobeIcon,
+    title: "Workspace",
+    sub: "info & scope",
+    prompt: "Show me the workspace info and the active scan scope",
   },
   {
     icon: PlugIcon,
     title: "Check TCP",
-    sub: "ports",
+    sub: "ports (phase 3)",
     prompt: "Check open TCP ports on my targets",
-  },
-  {
-    icon: GlobeIcon,
-    title: "Probe HTTP",
-    sub: "services",
-    prompt: "Probe HTTP services on my targets",
-  },
-  {
-    icon: LockIcon,
-    title: "Inspect TLS",
-    sub: "certificates",
-    prompt: "Inspect TLS certificates on my targets",
   },
   {
     icon: CompassIcon,
     title: "Enumerate",
-    sub: "subdomains",
+    sub: "subdomains (phase 4)",
     prompt: "Enumerate subdomains for a domain",
   },
 ];
 
-function EmptyState({ onQuickAction }: { onQuickAction: (t: string) => void }) {
+function EmptyState() {
+  const setComposerText = useChatStore((s) => s.setComposerText);
   return (
     <div className="empty-state">
       <h1 className="empty-title">What would you like to check?</h1>
       <div className="quick-grid">
         {QUICK_ACTIONS.map((a) => (
-          <button
-            key={a.title}
-            className="quick-tile"
-            onClick={() => onQuickAction(a.prompt)}
-          >
+          <button key={a.title} className="quick-tile" onClick={() => setComposerText(a.prompt)}>
             <span className="quick-icon">
               <a.icon size={18} />
             </span>
@@ -76,7 +55,74 @@ function EmptyState({ onQuickAction }: { onQuickAction: (t: string) => void }) {
   );
 }
 
-export function ChatArea({ messages, busy, onQuickAction, taskCards }: ChatAreaProps) {
+function ToolChip({ call }: { call: ToolCallRecord }) {
+  return (
+    <span className="tool-chip mono">
+      ⚙ {call.name}
+    </span>
+  );
+}
+
+function MessageView({ m }: { m: ChatMessageRow }) {
+  const openTask = useChatStore((s) => s.onOpenTask ?? (() => undefined));
+  if (m.role === "system_error") {
+    return (
+      <div className="msg msg--error">
+        <div className="msg-label">
+          <span className="msg-name">System</span>
+        </div>
+        <div className="msg-body">{m.content}</div>
+      </div>
+    );
+  }
+  const isUser = m.role === "user";
+  return (
+    <div className={`msg msg--${isUser ? "user" : "assistant"}`}>
+      <div className="msg-label">
+        <span className="msg-name">{isUser ? "You" : "Assistant"}</span>
+        <span className="msg-time mono">
+          {m.createdAt ? new Date(m.createdAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
+        </span>
+      </div>
+      {(m.toolCalls?.length ?? 0) > 0 && (
+        <div className="msg-tools">
+          {m.toolCalls!.map((tc) => (
+            <ToolChip key={tc.id} call={tc} />
+          ))}
+        </div>
+      )}
+      {m.content && <div className="msg-body">{m.content}</div>}
+      {(m.toolResults?.length ?? 0) > 0 && (
+        <div className="msg-tool-results">
+          {m.toolResults!.map((tr) =>
+            tr.taskId ? (
+              <button key={tr.id} className="tool-result-chip" onClick={() => openTask(tr.taskId!)}>
+                {toolDisplayName(
+                  m.toolCalls?.find((c) => c.id === tr.id)?.name ?? "task",
+                )}{" "}
+                → {tr.status}
+              </button>
+            ) : (
+              <span key={tr.id} className="tool-result-chip">
+                {m.toolCalls?.find((c) => c.id === tr.id)?.name ?? "tool"} → {tr.status}
+              </span>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface ChatAreaProps {
+  busy: boolean;
+  taskCards?: ReactNode;
+}
+
+export function ChatArea({ busy, taskCards }: ChatAreaProps) {
+  const messages = useChatStore((s) => s.messages);
+  const streaming = useChatStore((s) => s.streaming);
+  const sendError = useChatStore((s) => s.sendError);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -88,7 +134,7 @@ export function ChatArea({ messages, busy, onQuickAction, taskCards }: ChatAreaP
       <div className="chat-scroll">
         <div className="chat-inner">
           {taskCards}
-          <EmptyState onQuickAction={onQuickAction} />
+          <EmptyState />
         </div>
       </div>
     );
@@ -99,25 +145,22 @@ export function ChatArea({ messages, busy, onQuickAction, taskCards }: ChatAreaP
       <div className="chat-inner">
         {taskCards}
         {messages.map((m) => (
-          <div key={m.id} className={`msg msg--${m.role}`}>
-            <div className="msg-label">
-              <span className="msg-name">{m.role === "user" ? "You" : "Assistant"}</span>
-              <span className="msg-time mono">{m.time}</span>
-            </div>
-            <div className="msg-body">{m.text}</div>
-          </div>
+          <MessageView key={m.id || m.createdAt} m={m} />
         ))}
-        {busy && (
+        {streaming && (
           <div className="msg msg--assistant">
             <div className="msg-label">
               <span className="msg-name">Assistant</span>
             </div>
-            <div className="msg-body msg--thinking" aria-label="Assistant is preparing">
+            <div className="msg-body msg--thinking" aria-label="Assistant is working">
               <span className="dot" />
               <span className="dot" />
               <span className="dot" />
             </div>
           </div>
+        )}
+        {sendError && (
+          <div className="banner banner--error">{sendError}</div>
         )}
         <div ref={bottomRef} />
       </div>

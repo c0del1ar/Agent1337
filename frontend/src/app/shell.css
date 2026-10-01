@@ -1042,3 +1042,155 @@ textarea.input {
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
+
+/* ============ chat (Phase 2) ============ */
+
+.msg-tools {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.msg-tool-results {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.tool-result-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+button.tool-result-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.msg--error .msg-body {
+  border-color: var(--error);
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.banner--error {
+  background: var(--error-bg);
+  color: var(--error);
+  border: 1px solid var(--error);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* attachments */
+
+.composer-attachments {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  max-width: var(--composer-max-w);
+  width: 100%;
+}
+
+.attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.attach-remove {
+  display: inline-flex;
+  color: var(--text-muted);
+  padding: 1px;
+  border-radius: 3px;
+}
+
+.attach-remove:hover {
+  color: var(--error);
+  background: var(--bg-raised);
+}
+
+/* conversations */
+
+.conv-active .task-list-item {
+  color: var(--accent);
+}
+
+.conv-delete {
+  margin-left: auto;
+  color: var(--text-muted);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: var(--text-sm);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.task-list-item:hover .conv-delete {
+  opacity: 1;
+}
+
+.conv-delete:hover {
+  color: var(--error);
+  background: var(--bg-raised);
+}
+
+/* settings modal */
+
+.settings-modal {
+  width: min(520px, 92vw);
+  max-height: 86vh;
+  margin: auto;
+  background: var(--bg-app);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.drawer-overlay {
+  align-items: center;
+}
+
+.settings-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-note {
+  font-size: var(--text-xs);
+  margin: var(--space-1) 0 0;
+}
+
+textarea.input,
+input.input {
+  width: 100%;
+}

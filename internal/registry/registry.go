@@ -88,9 +88,29 @@ type Output struct {
 
 // Input adalah input eksekusi tool.
 type Input struct {
-	TaskID  string
-	Params  map[string]any // sudah tervalidasi schema; hostlist → []string
-	Workdir string         // folder artifact task (…/Results/<date>/<id>.tmp)
+	TaskID      string
+	Params      map[string]any   // sudah tervalidasi schema; hostlist → []string
+	Workdir     string           // folder artifact task (…/Results/<date>/<id>.tmp)
+	Attachments []AttachmentFile // utility read_input: file target user
+	Extra       map[string]any   // konteks gateway: results, workspace, scope
+}
+
+// AttachmentFile adalah salinan file target user (metadata + isi).
+type AttachmentFile struct {
+	ID       string
+	Filename string
+	Path     string
+	Entries  int64 // jumlah baris
+}
+
+// ConversationResults adalah ringkasan task+artifact percakapan aktif,
+// di-inject gateway untuk tool list_results (tools bebas dari store).
+type ConversationResults struct {
+	TaskID    string           `json:"taskId"`
+	Tool      string           `json:"tool"`
+	Status    string           `json:"status"`
+	Counters  map[string]int64 `json:"counters"`
+	Artifacts []ArtifactRef    `json:"artifacts"`
 }
 
 // RunFunc menjalankan tool. Harus menghormati ctx cancellation ≤200ms.

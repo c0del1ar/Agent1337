@@ -91,6 +91,21 @@ func (d *DB) ListNonTerminalTasks(ctx context.Context) ([]Task, error) {
 	return scanTasks(rows)
 }
 
+// ListTasksByConversation mengembalikan task milik percakapan terbaru
+// dulu (dipakai task ledger agent, dibatasi 50 — PLAN/02 §4.2).
+func (d *DB) ListTasksByConversation(ctx context.Context, conversationID string, limit int) ([]Task, error) {
+	rows, err := d.QueryContext(ctx, `SELECT
+		id, conversation_id, tool, tool_version, status, fail_reason,
+		params, workdir, created_at, started_at, finished_at
+		FROM tasks WHERE conversation_id = ?
+		ORDER BY created_at DESC LIMIT ?`, conversationID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list conversation tasks: %w", err)
+	}
+	defer rows.Close()
+	return scanTasks(rows)
+}
+
 func taskSelect() string {
 	return `SELECT id, conversation_id, tool, tool_version, status, fail_reason,
 		params, workdir, created_at, started_at, finished_at FROM tasks`

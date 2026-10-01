@@ -1,0 +1,139 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+)
+
+// Conversation adalah satu sesi percakapan.
+type Conversation struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	CreatedAt int64  `json:"createdAt"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+// CreateConversation membuat percakapan baru (title kosong → diisi dari
+// pesan pertama).
+func (d *DB) CreateConversation(ctx context.Context, title string) (Conversation, error) {
+	now := time.Now().Unix()
+	c := Conversation{ID: "c_" + ulid.Make().String(), Title: title, CreatedAt: now, UpdatedAt: now}
+	_, err := d.ExecContext(ctx, `
+		INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+		c.ID, c.Title, c.CreatedAt, c.UpdatedAt)
+	if err != nil {
+		return Conversation{}, fmt.Errorf("store: create conversation: %w", err)
+	}
+	return c, nil
+}
+
+// TouchConversation memperbarui updated_at (+ title bila belum berjudul).
+func (d *DB) TouchConversation(ctx context.Context, id, title string) error {
+	if title != "" {
+		_, err := d.ExecContext(ctx, `
+			UPDATE conversations SET updated_at = ?, title = CASE WHEN title = '' THEN ? ELSE title END
+			WHERE id = ?`, time.Now().Unix(), title, id)
+		return err
+	}
+	_, err := d.ExecContext(ctx, `UPDATE conversations SET updated_at = ? WHERE id = ?`, time.Now().Unix(), id)
+	return err
+}
+
+// ListConversations terurut terbaru dulu.
+func (d *DB) ListConversations(ctx context.Context, limit int) ([]Conversation, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT id, title, created_at, updated_at FROM conversations
+		ORDER BY updated_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list conversations: %w", err)
+	}
+	defer rows.Close()
+	var out []Conversation
+	for rows.Next() {
+		var c Conversation
+		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// DeleteConversation menghapus percakapan (cascade pesan; task
+// conversation_id diset NULL; artifact file tetap — PLAN/06 §4).
+func (d *DB) DeleteConversation(ctx context.Context, id string) error {
+	res, err := d.ExecContext(ctx, `DELETE FROM conversations WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("store: delete conversation: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("store: conversation %s not found", id)
+	}
+	return nil
+}
+
+// Attachment adalah file target yang dilampirkan user (disalin ke
+// workspace, immutable).
+type Attachment struct {
+	ID        string `json:"id"`
+	Filename  string `json:"filename"`
+	Path      string `json:"path"`
+	SHA256    string `json:"sha256"`
+	SizeBytes int64  `json:"sizeBytes"`
+	LineCount int64  `json:"lineCount,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// InsertAttachment merekam attachment.
+func (d *DB) InsertAttachment(ctx context.Context, a Attachment) error {
+	_, err := d.ExecContext(ctx, `
+		INSERT INTO attachments (id, filename, path, sha256, size_bytes, line_count, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.Filename, a.Path, a.SHA256, a.SizeBytes, a.LineCount, a.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("store: insert attachment: %w", err)
+	}
+	return nil
+}
+
+// GetAttachment by ID.
+func (d *DB) GetAttachment(ctx context.Context, id string) (Attachment, error) {
+	var a Attachment
+	err := d.QueryRowContext(ctx, `
+		SELECT id, filename, path, sha256, size_bytes, line_count, created_at
+		FROM attachments WHERE id = ?`, id).
+		Scan(&a.ID, &a.Filename, &a.Path, &a.SHA256, &a.SizeBytes, &a.LineCount, &a.CreatedAt)
+	if err == sql.ErrNoRows {
+		return Attachment{}, fmt.Errorf("store: attachment %s not found", id)
+	}
+	return a, err
+}
+
+// GetAttachments by banyak ID (urut sesuai input).
+func (d *DB) GetAttachments(ctx context.Context, ids []string) ([]Attachment, error) {
+	out := make([]Attachment, 0, len(ids))
+	for _, id := range ids {
+		a, err := d.GetAttachment(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+// GetConversation by ID.
+func (d *DB) GetConversation(ctx context.Context, id string) (Conversation, error) {
+	var c Conversation
+	err := d.QueryRowContext(ctx, `
+		SELECT id, title, created_at, updated_at FROM conversations WHERE id = ?`, id).
+		Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return Conversation{}, fmt.Errorf("store: conversation %s not found", id)
+	}
+	return c, err
+}

@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { PlusIcon, ShieldIcon } from "./icons";
-import { toolDisplayName } from "./TaskCard";
+import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
+import { toolDisplayName } from "./TaskCard";
+import { conversationGet, conversationDelete } from "../lib/wails";
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -11,9 +13,26 @@ export interface SidebarProps {
 }
 
 export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarProps) {
-  const order = useTaskStore((s) => s.order);
+  const conversations = useChatStore((s) => s.conversations);
+  const activeConvId = useChatStore((s) => s.activeConvId);
+  const setActive = useChatStore((s) => s.setActive);
+  const setConversations = useChatStore((s) => s.setConversations);
+  const reset = useChatStore((s) => s.reset);
+  const taskOrder = useTaskStore((s) => s.order);
   const tasks = useTaskStore((s) => s.tasks);
-  const recent = order.slice(0, 8).map((id) => tasks[id]).filter(Boolean);
+  const recentTasks = taskOrder.slice(0, 6).map((id) => tasks[id]).filter(Boolean);
+
+  const openConv = async (id: string) => {
+    const detail = await conversationGet(id);
+    if (detail) setActive(detail);
+  };
+
+  const deleteConv = async (id: string, ev: React.MouseEvent) => {
+    ev.stopPropagation();
+    await conversationDelete(id);
+    setConversations(conversations.filter((c) => c.id !== id));
+    if (activeConvId === id) reset();
+  };
 
   return (
     <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`}>
@@ -35,23 +54,37 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
         {!collapsed && (
           <nav className="sidebar-nav" aria-label="History">
             <div className="section-label sidebar-section-title">Recent</div>
-            <p className="sidebar-empty">No conversations yet</p>
+            {conversations.length === 0 ? (
+              <p className="sidebar-empty">No conversations yet</p>
+            ) : (
+              <ul className="task-list">
+                {conversations.map((c) => (
+                  <li key={c.id} className={c.id === activeConvId ? "conv-active" : ""}>
+                    <button className="task-list-item" onClick={() => void openConv(c.id)} title={c.title}>
+                      <span className="task-list-name">{c.title || "New chat"}</span>
+                      <span
+                        className="conv-delete"
+                        role="button"
+                        aria-label="Delete conversation"
+                        onClick={(e) => void deleteConv(c.id, e)}
+                      >
+                        ×
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="section-label sidebar-section-title">Tasks</div>
-            {recent.length === 0 ? (
+            {recentTasks.length === 0 ? (
               <p className="sidebar-empty">No tasks yet</p>
             ) : (
               <ul className="task-list">
-                {recent.map((t) => (
+                {recentTasks.map((t) => (
                   <li key={t.id}>
-                    <button
-                      className="task-list-item"
-                      onClick={() => onOpenTask(t.id)}
-                      title={t.tool}
-                    >
+                    <button className="task-list-item" onClick={() => onOpenTask(t.id)} title={t.tool}>
                       <span className={`dot-status dot-status--${t.status}`} />
-                      <span className="task-list-name">
-                        {toolDisplayName(t.tool)}
-                      </span>
+                      <span className="task-list-name">{toolDisplayName(t.tool)}</span>
                     </button>
                   </li>
                 ))}
@@ -64,11 +97,7 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
       </div>
 
       <div className="sidebar-foot">
-        <button
-          className="scope-chip"
-          disabled
-          title="Scope manager — coming in Phase 3"
-        >
+        <button className="scope-chip" disabled title="Scope manager — coming in Phase 3">
           <ShieldIcon size={14} />
           {!collapsed && <span>Scope: not set</span>}
         </button>

@@ -1,13 +1,20 @@
-import { useEffect, useRef, useState } from "react";
-import { PaperclipIcon, SendIcon } from "./icons";
+import { useEffect, useRef } from "react";
+import { PaperclipIcon, SendIcon, XIcon } from "./icons";
+import { attachmentPick, chatSend } from "../lib/wails";
+import { useChatStore } from "../stores/chatStore";
 
 export interface ComposerProps {
   disabled: boolean;
-  onSend: (text: string) => void;
+  onEnsureConversation: () => Promise<string | null>;
 }
 
-export function Composer({ disabled, onSend }: ComposerProps) {
-  const [value, setValue] = useState("");
+export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
+  const [value, setValue] = [useChatStore((s) => s.composerText), useChatStore((s) => s.setComposerText)];
+  const attachments = useChatStore((s) => s.attachments);
+  const addAttachment = useChatStore((s) => s.addAttachment);
+  const removeAttachment = useChatStore((s) => s.removeAttachment);
+  const streaming = useChatStore((s) => s.streaming);
+  const setSendError = useChatStore((s) => s.setSendError);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   // Autosize: tinggi mengikuti konten, maksimum 8 baris.
@@ -18,20 +25,60 @@ export function Composer({ disabled, onSend }: ComposerProps) {
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [value]);
 
-  const submit = () => {
+  const submit = async () => {
     const text = value.trim();
-    if (!text || disabled) return;
-    onSend(text);
-    setValue("");
+    if (!text || disabled || streaming) return;
+    const convId = await onEnsureConversation();
+    if (!convId) {
+      setSendError("Gagal membuat percakapan");
+      return;
+    }
+    const ids = attachments.map((a) => a.id);
+    try {
+      await chatSend(convId, text, ids);
+      setValue("");
+      // Attachment dikonsumsi giliran ini.
+      attachments.forEach((a) => removeAttachment(a.id));
+    } catch (err) {
+      setSendError(String(err));
+    }
+  };
+
+  const pick = async () => {
+    try {
+      const a = await attachmentPick("targets");
+      if (a) addAttachment(a);
+    } catch {
+      // user cancel / error dialog — abaikan
+    }
   };
 
   return (
     <div className="composer-bar">
+      {attachments.length > 0 && (
+        <div className="composer-attachments">
+          {attachments.map((a) => (
+            <span key={a.id} className="attach-chip" title={a.path}>
+              <PaperclipIcon size={12} />
+              <span className="mono">
+                {a.filename} · {a.lineCount.toLocaleString()} entries
+              </span>
+              <button
+                className="attach-remove"
+                onClick={() => removeAttachment(a.id)}
+                aria-label={`Remove ${a.filename}`}
+              >
+                <XIcon size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <div className="composer">
         <button
           className="icon-btn"
-          disabled
-          title="Attach target list — coming in Phase 1"
+          onClick={pick}
+          title="Attach target list"
           aria-label="Attach file"
         >
           <PaperclipIcon />
@@ -39,23 +86,23 @@ export function Composer({ disabled, onSend }: ComposerProps) {
         <textarea
           ref={ref}
           className="composer-input"
-          placeholder="Describe your task…"
+          placeholder={streaming ? "Assistant is working…" : "Describe your task…"}
           rows={1}
           value={value}
-          disabled={disabled}
+          disabled={disabled || streaming}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              submit();
+              void submit();
             }
           }}
           aria-label="Message"
         />
         <button
           className="btn-send"
-          onClick={submit}
-          disabled={disabled || value.trim().length === 0}
+          onClick={() => void submit()}
+          disabled={disabled || streaming || value.trim().length === 0}
           title="Send (Enter)"
           aria-label="Send message"
         >
@@ -63,8 +110,8 @@ export function Composer({ disabled, onSend }: ComposerProps) {
         </button>
       </div>
       <p className="composer-hint">
-        Enter to send · Shift+Enter for a new line — Phase 0 skeleton: replies are
-        placeholders, the agent runtime lands in Phase 2.
+        Enter to send · Shift+Enter for a new line — chat drives the scan tools;
+        tasks run locally with live progress.
       </p>
     </div>
   );

@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 
+	"agent1337/internal/agent"
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/logging"
@@ -21,6 +22,16 @@ import (
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
 )
+
+// eventSink bridge awal sebelum wails context siap; diganti saat startup.
+// Agent dipanggil hanya lewat App.ChatSend yang memakai sink dari
+// startup, jadi implementasi ini hanya fallback aman.
+type eventSink struct{}
+
+func (eventSink) Emit(event string, payload any) {
+	_ = event
+	_ = payload
+}
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -81,21 +92,45 @@ func main() {
 	}
 
 	// Fixed registry (compiled-in): daftar tool dipasang di sini.
+	// Scanner: S1. Utility: U1-U3.
 	registry.Register(tools.DiscoverHosts())
+	registry.Register(tools.ReadInput())
+	registry.Register(tools.ListResults())
+	registry.Register(tools.WorkspaceInfo())
 
 	tasks := taskmgr.New(db, workspace, logger)
 	recovered := tasks.Recover()
 
 	gw := gateway.New(db, aud, tasks, logger)
+	gw.SetContext(gateway.ContextProvider{
+		WorkspacePath: workspace,
+		DBSizeBytes: func() int64 {
+			if st, err := os.Stat(filepath.Join(workspace, "app.db")); err == nil {
+				return st.Size()
+			}
+			return 0
+		},
+		ScopeJSON: func() string { return "[]" }, // Phase 3: dari store scope
+	})
+
+	keychain := secrets.OpenKeychain("agent1337")
+	clientFn := agent.ProviderFromSettings(db, func() (string, error) {
+		if keychain.Available() {
+			return keychain.Get("provider.api_key")
+		}
+		return os.Getenv("AGENT1337_API_KEY"), nil
+	}, "")
+	agentRT := agent.New(gw, db, clientFn, eventSink{}, logger)
 
 	app := NewApp(Deps{
 		Logger:    logger,
 		DB:        db,
 		Audit:     aud,
-		Keychain:  secrets.OpenStub(),
+		Keychain:  keychain,
 		Workspace: workspace,
 		Tasks:     tasks,
 		Gateway:   gw,
+		Agent:     agentRT,
 		Recovered: recovered,
 	})
 

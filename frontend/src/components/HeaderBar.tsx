@@ -7,6 +7,7 @@ export interface HeaderBarProps {
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
+  onOpenSettings: () => void;
 }
 
 function formatBytes(n: number): string {
@@ -21,6 +22,7 @@ export function HeaderBar({
   sidebarCollapsed,
   onToggleSidebar,
   onToggleTheme,
+  onOpenSettings,
 }: HeaderBarProps) {
   return (
     <header className="topbar">
@@ -53,7 +55,7 @@ export function HeaderBar({
         >
           {theme === "dark" ? <SunIcon /> : <MoonIcon />}
         </button>
-        <button className="icon-btn" disabled title="Settings — coming in Phase 2">
+        <button className="icon-btn" onClick={onOpenSettings} title="Settings">
           <SlidersIcon />
         </button>
       </div>
