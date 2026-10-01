@@ -101,6 +101,20 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class OnboardingState {
+	    acknowledged: boolean;
+	    version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OnboardingState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.acknowledged = source["acknowledged"];
+	        this.version = source["version"];
+	    }
+	}
 	export class ProviderInfo {
 	    baseUrl: string;
 	    model: string;

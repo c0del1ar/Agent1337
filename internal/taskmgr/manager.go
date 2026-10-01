@@ -34,11 +34,13 @@ type Manager struct {
 	queue   chan *Task
 	workers int
 
-	sink atomicSink
-	wg   sync.WaitGroup
-	ctx  context.Context
+	sink   atomicSink
+	wg     sync.WaitGroup
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	batchStop chan struct{}
+	stopOnce  sync.Once
 }
 
 type atomicSink struct {
@@ -87,9 +89,11 @@ func New(db *store.DB, workspace string, logger *slog.Logger) *Manager {
 // SetSink memasang sink event (dipanggil bridge saat Wails startup).
 func (m *Manager) SetSink(s EventSink) { m.sink.Set(s) }
 
-// Start menjalankan worker pool + aggregator batching 200ms.
+// Start menjalankan worker pool + aggregator batching 200ms. Manager
+// membuat cancel turunannya sendiri supaya Stop() selalu bisa
+// menghentikan worker tanpa bergantung pada pemanggil men-cancel ctx.
 func (m *Manager) Start(ctx context.Context) {
-	m.ctx = ctx
+	m.ctx, m.cancel = context.WithCancel(ctx)
 	for i := 0; i < m.workers; i++ {
 		m.wg.Add(1)
 		go m.workerLoop()
@@ -98,11 +102,15 @@ func (m *Manager) Start(ctx context.Context) {
 	go m.batchLoop()
 }
 
-// Stop mematikan worker pool (shutdown aplikasi).
+// Stop mematikan worker pool (shutdown aplikasi). Idempotent: aman
+// dipanggil lebih dari sekali.
 func (m *Manager) Stop() {
-	close(m.batchStop)
-	if m.ctx != nil {
-		// cancel semua task aktif agar worker keluar.
+	m.stopOnce.Do(func() {
+		close(m.batchStop)
+		if m.cancel != nil {
+			m.cancel()
+		}
+		// Cancel task aktif agar supervisor berhenti (ctx turunan ikut).
 		m.mu.Lock()
 		for _, t := range m.tasks {
 			if !t.GetStatus().Terminal() {
@@ -110,8 +118,8 @@ func (m *Manager) Stop() {
 			}
 		}
 		m.mu.Unlock()
-	}
-	m.wg.Wait()
+		m.wg.Wait()
+	})
 }
 
 // Submit membuat task baru untuk scanner tool dan memasukkannya ke queue.

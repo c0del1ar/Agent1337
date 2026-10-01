@@ -486,6 +486,21 @@ export async function scopeTest(target: string): Promise<ScopeTestResult> {
   return callBinding<ScopeTestResult>("ScopeTest", target);
 }
 
+export interface OnboardingState {
+  acknowledged: boolean;
+  version: string;
+}
+
+export async function onboardingGet(): Promise<OnboardingState | null> {
+  if (!hasBackend()) return { acknowledged: true, version: "1" }; // dev tanpa backend
+  return callBinding<OnboardingState>("OnboardingGet");
+}
+
+export async function onboardingAccept(): Promise<OnboardingState> {
+  if (!hasBackend()) return { acknowledged: true, version: "1" };
+  return callBinding<OnboardingState>("OnboardingAccept");
+}
+
 export async function auditExport(): Promise<string> {
   if (!hasBackend()) throw new Error("backend not running");
   return callBinding<string>("AuditExport");

@@ -13,12 +13,9 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
-	"agent1337/internal/registry"
 	"agent1337/internal/secrets"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
-	"agent1337/internal/tools"
-	"sync"
 )
 
 // TestDevRunToolEndToEnd menguji jalur produksi penuh tanpa GUI:
@@ -37,7 +34,7 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		t.Fatalf("audit.Open: %v", err)
 	}
 
-	registerDiscover()
+	registerAllToolsOnce()
 	tasks := taskmgr.New(db, workspace, nil)
 	if recovered := tasks.Recover(); len(recovered) != 0 {
 		t.Fatalf("unexpected recovery: %v", recovered)
@@ -164,12 +161,6 @@ func TestWorkspaceOpenRejectsOutside(t *testing.T) {
 	}
 }
 
-var registerDiscoverOnce sync.Once
-
-func registerDiscover() {
-	registerDiscoverOnce.Do(func() { registry.Register(tools.DiscoverHosts()) })
-}
-
 // TestEmptyListsMarshalAsEmptyArrays mengunci akar bug blank screen:
 // nil slice Go di-serialisasi JSON menjadi null — koleksi apa pun dari
 // DB kosong wajib sampai ke frontend sebagai [], bukan null.
@@ -184,7 +175,7 @@ func TestEmptyListsMarshalAsEmptyArrays(t *testing.T) {
 	if err != nil {
 		t.Fatalf("audit.Open: %v", err)
 	}
-	registerDiscover()
+	registerAllToolsOnce()
 	tasks := taskmgr.New(db, workspace, nil)
 	gw := gateway.New(db, aud, tasks, nil)
 	gw.SetContext(gateway.ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})

@@ -550,9 +550,11 @@ func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
 		defer cancel()
 		if err := a.agent.Send(ctx, convID, text, attachmentIDs); err != nil {
 			a.logger.Warn("app: chat send failed", "err", err)
-			wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
-				"convId": convID, "reason": "error", "error": err.Error(),
-			})
+			if a.ctx != nil && a.ctx.Value("events") != nil {
+				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
+					"convId": convID, "reason": "error", "error": err.Error(),
+				})
+			}
 		}
 	}()
 	return nil
@@ -677,7 +679,9 @@ func (a *App) ScopeSave(cidrs []string) ([]store.ScopeEntry, error) {
 	}, audit.OutcomeOk); err != nil {
 		a.logger.Error("app: audit scope change", "err", err)
 	}
-	wailsruntime.EventsEmit(a.ctx, "workspace:scope-changed", map[string]any{"scope": cidrList(after)})
+	if a.ctx != nil && a.ctx.Value("events") != nil {
+		wailsruntime.EventsEmit(a.ctx, "workspace:scope-changed", map[string]any{"scope": cidrList(after)})
+	}
 	return after, nil
 }
 
@@ -767,4 +771,39 @@ func (a *App) AuditExport() (string, error) {
 		}
 	}
 	return path, nil
+}
+
+// ============ onboarding / legal (PLAN/07 §9) ============
+
+// OnboardingGet melaporkan apakah acknowledgment legal sudah diterima.
+func (a *App) OnboardingGet() OnboardingState {
+	settings, _ := a.db.AllSettings(a.ctx)
+	v := unquoteSetting(settings["legal.acknowledged"])
+	return OnboardingState{
+		Acknowledged: v != "" && v != "false",
+		Version:      legalVersion,
+	}
+}
+
+// OnboardingAccept mencatat acknowledgment (dengan timestamp) + audit.
+func (a *App) OnboardingAccept() (OnboardingState, error) {
+	if err := a.db.SetSetting(a.ctx, "legal.acknowledged",
+		marshalSetting(time.Now().UTC().Format(time.RFC3339))); err != nil {
+		return OnboardingState{}, err
+	}
+	if err := a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
+		"key": "legal.acknowledged", "version": legalVersion,
+	}, audit.OutcomeOk); err != nil {
+		a.logger.Error("app: audit onboarding", "err", err)
+	}
+	return a.OnboardingGet(), nil
+}
+
+// legalVersion memaksa re-acknowledgment bila teks legal berubah.
+const legalVersion = "1"
+
+// OnboardingState payload.
+type OnboardingState struct {
+	Acknowledged bool   `json:"acknowledged"`
+	Version      string `json:"version"`
 }

@@ -7,6 +7,7 @@ import { TaskCardsArea } from "./components/TaskCard";
 import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
 import { SettingsModal } from "./components/SettingsModal";
 import { ScopeModal } from "./components/ScopeModal";
+import { OnboardingModal } from "./components/OnboardingModal";
 import { DevPanel } from "./features/dev/DevPanel";
 import { useSettings } from "./features/settings/useSettings";
 import {
@@ -27,6 +28,8 @@ import {
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
   scopeGet,
+  onboardingGet,
+  onboardingAccept,
 } from "./lib/wails";
 import { useChatStore } from "./stores/chatStore";
 import { useTaskStore } from "./stores/taskStore";
@@ -40,6 +43,7 @@ export default function App() {
   const [scopeOpen, setScopeOpen] = useState(false);
   const [scopeReason, setScopeReason] = useState<string | null>(null);
   const [scope, setScope] = useState<string[]>([]);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
   const applyStatus = useTaskStore((s) => s.applyStatus);
@@ -90,6 +94,9 @@ export default function App() {
     getWorkspaceInfo().then(setWorkspace);
     scopeGet()
       .then((entries: ScopeEntry[]) => setScope(entries.map((e) => e.cidr)))
+      .catch(() => undefined);
+    onboardingGet()
+      .then((state) => setOnboardingOpen(!state?.acknowledged))
       .catch(() => undefined);
   }, []);
 
@@ -178,6 +185,13 @@ export default function App() {
         onToggleTheme={() =>
           settings.setTheme(settings.theme === "dark" ? "light" : "dark")
         }
+      />
+      <OnboardingModal
+        open={onboardingOpen}
+        onAccept={async () => {
+          await onboardingAccept();
+          setOnboardingOpen(false);
+        }}
       />
       <ScopeModal
         open={scopeOpen}

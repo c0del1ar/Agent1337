@@ -34,6 +34,14 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
+export function OnboardingAccept() {
+  return window['go']['main']['App']['OnboardingAccept']();
+}
+
+export function OnboardingGet() {
+  return window['go']['main']['App']['OnboardingGet']();
+}
+
 export function ProviderGet() {
   return window['go']['main']['App']['ProviderGet']();
 }

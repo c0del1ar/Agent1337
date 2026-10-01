@@ -1229,3 +1229,13 @@ input.input {
 .th-sort:hover {
   color: var(--text-primary);
 }
+
+.onboard-list {
+  margin: var(--space-2) 0;
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}

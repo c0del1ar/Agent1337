@@ -54,6 +54,11 @@ jobs:
       - name: go build
         run: go build -tags webkit2_41 ./...
 
+      # E2E otomatis: alur multi-tool + scope enforcement terhadap server
+      # test lokal di loopback (PLAN/08 §5.3). Tegas: tanpa jaringan luar.
+      - name: E2E suite
+        run: go test -race -tags webkit2_41 -run 'TestE2E|TestScope|TestFuzz' ./...
+
   frontend:
     name: Frontend (tsc + vite build)
     runs-on: ubuntu-latest
@@ -103,7 +108,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev nsis
 
       - name: Install Wails CLI + Garble
         shell: bash
