@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { CompassIcon, GlobeIcon, LockIcon, PlugIcon, RadioIcon } from "./icons";
 
 export interface ChatMessage {
@@ -12,6 +12,8 @@ export interface ChatAreaProps {
   messages: ChatMessage[];
   busy: boolean;
   onQuickAction: (text: string) => void;
+  /** Task cards dirender di atas pesan (objek visual utama, PLAN/05 §1). */
+  taskCards?: ReactNode;
 }
 
 const QUICK_ACTIONS: { icon: typeof RadioIcon; title: string; sub: string; prompt: string }[] = [
@@ -74,7 +76,7 @@ function EmptyState({ onQuickAction }: { onQuickAction: (t: string) => void }) {
   );
 }
 
-export function ChatArea({ messages, busy, onQuickAction }: ChatAreaProps) {
+export function ChatArea({ messages, busy, onQuickAction, taskCards }: ChatAreaProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -85,6 +87,7 @@ export function ChatArea({ messages, busy, onQuickAction }: ChatAreaProps) {
     return (
       <div className="chat-scroll">
         <div className="chat-inner">
+          {taskCards}
           <EmptyState onQuickAction={onQuickAction} />
         </div>
       </div>
@@ -94,6 +97,7 @@ export function ChatArea({ messages, busy, onQuickAction }: ChatAreaProps) {
   return (
     <div className="chat-scroll" role="log" aria-live="polite">
       <div className="chat-inner">
+        {taskCards}
         {messages.map((m) => (
           <div key={m.id} className={`msg msg--${m.role}`}>
             <div className="msg-label">

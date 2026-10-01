@@ -1,0 +1,155 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+// Task adalah baris tabel tasks. Field pointer = nullable.
+type Task struct {
+	ID             string  `json:"id"`
+	ConversationID *string `json:"conversationId,omitempty"`
+	Tool           string  `json:"tool"`
+	ToolVersion    string  `json:"toolVersion"`
+	Status         string  `json:"status"`
+	FailReason     *string `json:"failReason,omitempty"`
+	Params         string  `json:"params"` // JSON snapshot pasca-validasi
+	Workdir        string  `json:"workdir"`
+	CreatedAt      int64   `json:"createdAt"`
+	StartedAt      *int64  `json:"startedAt,omitempty"`
+	FinishedAt     *int64  `json:"finishedAt,omitempty"`
+}
+
+// CreateTask menyimpan task baru (status queued).
+func (d *DB) CreateTask(ctx context.Context, t Task) error {
+	_, err := d.ExecContext(ctx, `
+		INSERT INTO tasks (id, conversation_id, tool, tool_version, status, fail_reason,
+		                   params, workdir, created_at, started_at, finished_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.ConversationID, t.Tool, t.ToolVersion, t.Status, t.FailReason,
+		t.Params, t.Workdir, t.CreatedAt, t.StartedAt, t.FinishedAt)
+	if err != nil {
+		return fmt.Errorf("store: create task: %w", err)
+	}
+	return nil
+}
+
+// UpdateTaskStatus mengubah status; argumen opsional (nil = tidak diubah,
+// kecuali failReason yang ikut dinilai NULL bila status terminal sukses? —
+// di sini COALESCE: failReason nil mempertahankan nilai lama).
+func (d *DB) UpdateTaskStatus(ctx context.Context, id, status string, failReason *string, startedAt, finishedAt *int64) error {
+	_, err := d.ExecContext(ctx, `
+		UPDATE tasks SET status = ?,
+			fail_reason = COALESCE(?, fail_reason),
+			started_at  = COALESCE(?, started_at),
+			finished_at = COALESCE(?, finished_at)
+		WHERE id = ?`, status, failReason, startedAt, finishedAt, id)
+	if err != nil {
+		return fmt.Errorf("store: update task status: %w", err)
+	}
+	return nil
+}
+
+// GetTask mengembalikan satu task.
+func (d *DB) GetTask(ctx context.Context, id string) (Task, error) {
+	t, err := scanTask(d.QueryRowContext(ctx, `SELECT
+		id, conversation_id, tool, tool_version, status, fail_reason,
+		params, workdir, created_at, started_at, finished_at
+		FROM tasks WHERE id = ?`, id))
+	if err == sql.ErrNoRows {
+		return Task{}, fmt.Errorf("store: task %s not found", id)
+	}
+	return t, err
+}
+
+// ListTasks mengembalikan task terbaru dulu.
+func (d *DB) ListTasks(ctx context.Context, limit int) ([]Task, error) {
+	rows, err := d.QueryContext(ctx, `SELECT
+		id, conversation_id, tool, tool_version, status, fail_reason,
+		params, workdir, created_at, started_at, finished_at
+		FROM tasks ORDER BY created_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list tasks: %w", err)
+	}
+	defer rows.Close()
+	return scanTasks(rows)
+}
+
+// ListNonTerminalTasks mengembalikan task queued/running/canceling —
+// dipakai crash recovery: proses baru berarti semuanya pasti mati.
+func (d *DB) ListNonTerminalTasks(ctx context.Context) ([]Task, error) {
+	rows, err := d.QueryContext(ctx, `SELECT
+		id, conversation_id, tool, tool_version, status, fail_reason,
+		params, workdir, created_at, started_at, finished_at
+		FROM tasks WHERE status IN ('queued','running','canceling')
+		ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list non-terminal tasks: %w", err)
+	}
+	defer rows.Close()
+	return scanTasks(rows)
+}
+
+func taskSelect() string {
+	return `SELECT id, conversation_id, tool, tool_version, status, fail_reason,
+		params, workdir, created_at, started_at, finished_at FROM tasks`
+}
+
+func scanTask(row *sql.Row) (Task, error) {
+	var t Task
+	err := row.Scan(&t.ID, &t.ConversationID, &t.Tool, &t.ToolVersion, &t.Status,
+		&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt)
+	return t, err
+}
+
+func scanTasks(rows *sql.Rows) ([]Task, error) {
+	var out []Task
+	for rows.Next() {
+		var t Task
+		if err := rows.Scan(&t.ID, &t.ConversationID, &t.Tool, &t.ToolVersion, &t.Status,
+			&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// UpsertCounters menyimpan snapshot counter final.
+func (d *DB) UpsertCounters(ctx context.Context, taskID string, counters map[string]int64) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for k, v := range counters {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO task_counters (task_id, key, value) VALUES (?, ?, ?)
+			ON CONFLICT(task_id, key) DO UPDATE SET value = excluded.value`,
+			taskID, k, v); err != nil {
+			return fmt.Errorf("store: upsert counter %s: %w", k, err)
+		}
+	}
+	return tx.Commit()
+}
+
+// GetCounters mengembalikan counter task (map kosong bila belum ada).
+func (d *DB) GetCounters(ctx context.Context, taskID string) (map[string]int64, error) {
+	rows, err := d.QueryContext(ctx,
+		`SELECT key, value FROM task_counters WHERE task_id = ?`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("store: get counters: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]int64)
+	for rows.Next() {
+		var k string
+		var v int64
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}

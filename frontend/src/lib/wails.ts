@@ -24,6 +24,122 @@ export interface WorkspaceInfo {
   dbSizeBytes: number;
 }
 
+// ---- tasks (sinkron dengan taskmgr.DTO dan store rows) ----
+
+export type TaskStatus =
+  | "queued"
+  | "running"
+  | "canceling"
+  | "completed"
+  | "completed_with_errors"
+  | "failed"
+  | "canceled";
+
+export interface TaskDTO {
+  id: string;
+  tool: string;
+  toolVersion: string;
+  status: TaskStatus;
+  failReason?: string;
+  conversationId?: string;
+  params: Record<string, unknown>;
+  workdir: string;
+  createdAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+  counters: Record<string, number>;
+  done?: number;
+  total?: number;
+}
+
+export interface LogRow {
+  seq: number;
+  ts: number;
+  level: string;
+  msg: string;
+}
+
+export interface ResultRow {
+  seq: number;
+  target: string;
+  port?: number;
+  state: string;
+  detail?: string;
+  extra?: string;
+  durMs?: number;
+}
+
+export interface ArtifactInfo {
+  id: string;
+  taskId: string;
+  name: string;
+  path: string;
+  kind: string;
+  sizeBytes: number;
+  entries?: number;
+  createdAt: number;
+}
+
+// ---- events (kontrak PLAN/01 §5) ----
+
+export interface TaskCreatedEvent extends TaskDTO {}
+
+export interface TaskStatusEvent {
+  taskId: string;
+  status: TaskStatus;
+  failReason?: string;
+}
+
+export interface TaskProgressEvent {
+  taskId: string;
+  done: number;
+  total: number;
+  counters: Record<string, number>;
+}
+
+export interface TaskCountersEvent {
+  taskId: string;
+  counters: Record<string, number>;
+}
+
+export interface TaskLogEvent {
+  taskId: string;
+  lines: LogRow[];
+}
+
+export interface WorkspaceRecoveredEvent {
+  taskIds: string[];
+}
+
+// ---- tools ----
+
+export interface ToolParam {
+  name: string;
+  type: "string" | "int" | "bool" | "enum" | "hostlist";
+  required: boolean;
+  default?: unknown;
+  description?: string;
+  enum?: string[];
+  min?: number;
+  max?: number;
+}
+
+export interface ToolInfo {
+  name: string;
+  version: string;
+  category: string;
+  kind: "scanner" | "utility";
+  description: string;
+  params: ToolParam[];
+  maxTargets: number;
+}
+
+export interface GatewayResult {
+  taskId?: string;
+  status: "ok" | "rejected" | "error";
+  error?: string;
+}
+
 // Nilai settings selalu string JSON — parse sekali di sini.
 export function parseSetting(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined;
@@ -89,6 +205,79 @@ export async function getWorkspaceInfo(): Promise<WorkspaceInfo | null> {
   } catch {
     return null;
   }
+}
+
+// ---- tasks & tools bindings ----
+
+export async function taskList(): Promise<TaskDTO[]> {
+  if (!hasBackend()) return [];
+  return callBinding<TaskDTO[]>("TaskList");
+}
+
+export async function taskGet(id: string): Promise<TaskDTO | null> {
+  if (!hasBackend()) return null;
+  try {
+    return await callBinding<TaskDTO>("TaskGet", id);
+  } catch {
+    return null;
+  }
+}
+
+export async function taskResults(
+  taskId: string,
+  offset: number,
+  limit: number,
+  state = "",
+): Promise<{ rows: ResultRow[]; total: number }> {
+  if (!hasBackend()) return { rows: [], total: 0 };
+  return callBinding("TaskResultsPage", taskId, offset, limit, state);
+}
+
+export async function taskLogTail(
+  taskId: string,
+  limit: number,
+): Promise<LogRow[]> {
+  if (!hasBackend()) return [];
+  return callBinding<LogRow[]>("TaskLogTail", taskId, limit);
+}
+
+export async function taskLogAfter(
+  taskId: string,
+  afterSeq: number,
+  limit: number,
+): Promise<LogRow[]> {
+  if (!hasBackend()) return [];
+  return callBinding<LogRow[]>("TaskLogs", taskId, afterSeq, limit);
+}
+
+export async function taskArtifacts(taskId: string): Promise<ArtifactInfo[]> {
+  if (!hasBackend()) return [];
+  return callBinding<ArtifactInfo[]>("TaskArtifacts", taskId);
+}
+
+export async function taskCancel(taskId: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("TaskCancel", taskId);
+}
+
+export async function toolList(): Promise<ToolInfo[]> {
+  if (!hasBackend()) return [];
+  return callBinding<ToolInfo[]>("ToolList");
+}
+
+export async function devRunTool(
+  tool: string,
+  args: Record<string, unknown>,
+): Promise<GatewayResult> {
+  if (!hasBackend()) {
+    return { status: "error", error: "backend not running (wails dev)" };
+  }
+  return callBinding<GatewayResult>("DevRunTool", tool, args);
+}
+
+export async function workspaceOpen(path: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("WorkspaceOpen", path);
 }
 
 // ============ events ============

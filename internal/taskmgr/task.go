@@ -1,0 +1,196 @@
+package taskmgr
+
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"agent1337/internal/store"
+)
+
+// Status lifecycle task (PLAN/04-TASK-MANAGER.md §2).
+type Status string
+
+const (
+	StatusQueued              Status = "queued"
+	StatusRunning             Status = "running"
+	StatusCanceling           Status = "canceling"
+	StatusCompleted           Status = "completed"
+	StatusCompletedWithErrors Status = "completed_with_errors"
+	StatusFailed              Status = "failed"
+	StatusCanceled            Status = "canceled"
+)
+
+// Terminal melaporkan apakah status sudah final.
+func (s Status) Terminal() bool {
+	switch s {
+	case StatusCompleted, StatusCompletedWithErrors, StatusFailed, StatusCanceled:
+		return true
+	}
+	return false
+}
+
+// Batas memori per task (PLAN/04 §9).
+const (
+	RingCapacity   = 10_000
+	RowBatchSize   = 500    // batch insert DB
+	RowInFlightMax = 50_000 // backpressure di atas ini
+)
+
+// Task adalah satu eksekusi tool yang sedang/ telah dikelola manager.
+type Task struct {
+	ID          string
+	Tool        string
+	ToolVersion string
+	ConvID      string
+	Workdir     string
+	CreatedAt   int64
+
+	params map[string]any
+
+	mu         sync.Mutex // melindungi status, failReason
+	status     Status
+	failReason string
+
+	canceling atomic.Bool
+	cancelFn  contextCancelFunc
+
+	countersMu sync.Mutex
+	counters   map[string]*atomic.Int64
+
+	done  atomic.Int64
+	total atomic.Int64
+
+	logSeq  atomic.Int64
+	rowSeq  atomic.Int64
+	em      *taskEmitter
+	ring    *RingBuffer
+	started time.Time
+}
+
+// contextCancelFunc alias agar tidak import context dua tempat.
+type contextCancelFunc = func()
+
+func newTask(id, toolName, toolVersion, convID string, params map[string]any, workdir string, now int64) *Task {
+	return &Task{
+		ID: id, Tool: toolName, ToolVersion: toolVersion, ConvID: convID,
+		Workdir: workdir, CreatedAt: now, params: params,
+		status: StatusQueued, counters: map[string]*atomic.Int64{},
+		ring: NewRingBuffer(RingCapacity),
+	}
+}
+
+// GetStatus mengembalikan status saat ini.
+func (t *Task) GetStatus() Status {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.status
+}
+
+func (t *Task) setStatus(s Status, failReason string) Status {
+	t.mu.Lock()
+	prev := t.status
+	t.status = s
+	t.failReason = failReason
+	t.mu.Unlock()
+	return prev
+}
+
+// Counter menaikkan counter dan mengembalikan nilai baru.
+func (t *Task) Counter(key string, delta int64) int64 {
+	t.countersMu.Lock()
+	c, ok := t.counters[key]
+	if !ok {
+		c = &atomic.Int64{}
+		t.counters[key] = c
+	}
+	t.countersMu.Unlock()
+	return c.Add(delta)
+}
+
+// CountersSnapshot mengembalikan salinan counter saat ini.
+func (t *Task) CountersSnapshot() map[string]int64 {
+	t.countersMu.Lock()
+	defer t.countersMu.Unlock()
+	out := make(map[string]int64, len(t.counters))
+	for k, v := range t.counters {
+		out[k] = v.Load()
+	}
+	return out
+}
+
+// ParamsSnapshot mengembalikan parameter tervalidasi.
+func (t *Task) ParamsSnapshot() map[string]any { return t.params }
+
+// LastLogSeq untuk re-attach log stream.
+func (t *Task) LastLogSeq() int64 { return t.logSeq.Load() }
+
+// Ring mengembalikan ring buffer log (dipakai binding TaskLogs).
+func (t *Task) Ring() *RingBuffer { return t.ring }
+
+// DoneTotal mengembalikan progres saat ini.
+func (t *Task) DoneTotal() (int64, int64) { return t.done.Load(), t.total.Load() }
+
+// Cancel meminta pembatalan task; mengembalikan status sebelum request.
+func (t *Task) Cancel() Status {
+	prev := t.GetStatus()
+	t.canceling.Store(true)
+	if t.cancelFn != nil {
+		t.cancelFn()
+	}
+	return prev
+}
+
+// DTO membangun snapshot task untuk event & binding frontend.
+type DTO struct {
+	ID          string           `json:"id"`
+	Tool        string           `json:"tool"`
+	ToolVersion string           `json:"toolVersion"`
+	Status      string           `json:"status"`
+	FailReason  string           `json:"failReason,omitempty"`
+	ConvID      string           `json:"conversationId,omitempty"`
+	Params      map[string]any   `json:"params"`
+	Workdir     string           `json:"workdir"`
+	CreatedAt   int64            `json:"createdAt"`
+	StartedAt   int64            `json:"startedAt,omitempty"`
+	FinishedAt  int64            `json:"finishedAt,omitempty"`
+	Counters    map[string]int64 `json:"counters"`
+	Done        int64            `json:"done,omitempty"`
+	Total       int64            `json:"total,omitempty"`
+}
+
+// SnapshotDTO membangun DTO dari task (counters + progres live bila ada).
+func (t *Task) SnapshotDTO() DTO {
+	t.mu.Lock()
+	status := string(t.status)
+	failReason := t.failReason
+	t.mu.Unlock()
+	startedAt := int64(0)
+	if !t.started.IsZero() {
+		startedAt = t.started.Unix()
+	}
+	done, total := t.DoneTotal()
+	return DTO{
+		ID: t.ID, Tool: t.Tool, ToolVersion: t.ToolVersion,
+		Status: status, FailReason: failReason, ConvID: t.ConvID,
+		Params: t.params, Workdir: t.Workdir,
+		CreatedAt: t.CreatedAt, StartedAt: startedAt,
+		Counters: t.CountersSnapshot(), Done: done, Total: total,
+	}
+}
+
+// errTaskNotFound untuk cancel/get task yang tak ada di memori.
+type errTaskNotFound struct{ id string }
+
+func (e errTaskNotFound) Error() string { return fmt.Sprintf("task %s tidak ditemukan", e.id) }
+
+// storeTask mengonversi Task → store.Task untuk DB row (non-terminal flow).
+func (m *Manager) storeTask(t *Task) store.Task {
+	status := string(t.GetStatus())
+	return store.Task{
+		ID: t.ID, Tool: t.Tool, ToolVersion: t.ToolVersion,
+		Status: status, Params: marshalParams(t.params), Workdir: t.Workdir,
+		CreatedAt: t.CreatedAt,
+	}
+}

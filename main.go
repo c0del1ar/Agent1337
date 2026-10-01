@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"log/slog"
@@ -12,9 +13,13 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 
 	"agent1337/internal/audit"
+	"agent1337/internal/gateway"
 	"agent1337/internal/logging"
+	"agent1337/internal/registry"
 	"agent1337/internal/secrets"
 	"agent1337/internal/store"
+	"agent1337/internal/taskmgr"
+	"agent1337/internal/tools"
 )
 
 //go:embed all:frontend/dist
@@ -75,12 +80,23 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Fixed registry (compiled-in): daftar tool dipasang di sini.
+	registry.Register(tools.DiscoverHosts())
+
+	tasks := taskmgr.New(db, workspace, logger)
+	recovered := tasks.Recover()
+
+	gw := gateway.New(db, aud, tasks, logger)
+
 	app := NewApp(Deps{
 		Logger:    logger,
 		DB:        db,
 		Audit:     aud,
 		Keychain:  secrets.OpenStub(),
 		Workspace: workspace,
+		Tasks:     tasks,
+		Gateway:   gw,
+		Recovered: recovered,
 	})
 
 	err = wails.Run(&options.App{
@@ -93,8 +109,11 @@ func main() {
 			Assets: assets,
 		},
 		BackgroundColour: &options.RGBA{R: 17, G: 19, B: 21, A: 1}, // --bg-app #111315
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
+		OnStartup: func(ctx context.Context) {
+			tasks.Start(ctx)
+			app.startup(ctx)
+		},
+		OnShutdown: app.shutdown,
 		Bind: []interface{}{
 			app,
 		},

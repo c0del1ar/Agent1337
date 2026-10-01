@@ -1,0 +1,185 @@
+import { PlugIcon, XIcon } from "./icons";
+import { taskCancel, type TaskDTO } from "../lib/wails";
+import { useTaskStore } from "../stores/taskStore";
+
+export function statusPillClass(status: TaskDTO["status"]): string {
+  switch (status) {
+    case "running":
+    case "queued":
+      return "pill pill--info";
+    case "canceling":
+      return "pill pill--warn";
+    case "completed":
+      return "pill pill--ok";
+    case "completed_with_errors":
+      return "pill pill--warn";
+    case "failed":
+      return "pill pill--error";
+    case "canceled":
+      return "pill pill--muted";
+  }
+}
+
+export function statusLabel(status: TaskDTO["status"]): string {
+  switch (status) {
+    case "queued":
+      return "Queued";
+    case "running":
+      return "Running";
+    case "canceling":
+      return "Canceling";
+    case "completed":
+      return "Completed";
+    case "completed_with_errors":
+      return "Done (errors)";
+    case "failed":
+      return "Failed";
+    case "canceled":
+      return "Canceled";
+  }
+}
+
+export interface TaskCardProps {
+  task: TaskDTO;
+  activity: { seq: number; level: string; msg: string }[];
+  onDetails: (taskId: string) => void;
+}
+
+/** Tool display name: discover_hosts → Host Discovery. */
+export function toolDisplayName(tool: string): string {
+  return tool
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function paramSummary(task: TaskDTO): string {
+  const p = task.params ?? {};
+  const parts: string[] = [];
+  const targets = p["targets"];
+  if (Array.isArray(targets)) parts.push(`${targets.length} targets`);
+  else if (typeof targets === "string") parts.push(String(targets));
+  for (const key of ["method", "ports", "domain", "probe_port", "concurrency"]) {
+    const v = p[key];
+    if (v !== undefined && v !== "" && key !== "targets") {
+      parts.push(`${key === "concurrency" ? "conc" : key} ${String(v)}`);
+    }
+  }
+  return parts.join(" · ");
+}
+
+function counterRow(task: TaskDTO): { label: string; cls: string; n: number }[] {
+  const c = task.counters ?? {};
+  const out: { label: string; cls: string; n: number }[] = [];
+  for (const key of ["live", "open", "found", "responded", "grabbed"]) {
+    if (c[key] !== undefined) {
+      out.push({ label: key.replace("_", " "), cls: "ok", n: c[key] });
+    }
+  }
+  for (const key of ["no_response", "closed"]) {
+    if (c[key] !== undefined) {
+      out.push({ label: key.replace("_", " "), cls: "muted", n: c[key] });
+    }
+  }
+  if (c["errors"] !== undefined) {
+    out.push({ label: "errors", cls: "err", n: c["errors"] });
+  }
+  return out;
+}
+
+export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
+  const active = task.status === "running" || task.status === "canceling" || task.status === "queued";
+  const pct = task.total && task.total > 0 ? Math.round(((task.done ?? 0) / task.total) * 100) : null;
+  const counters = counterRow(task);
+
+  const onCancel = () => {
+    taskCancel(task.id).catch(() => undefined);
+  };
+
+  return (
+    <div className={`task-card ${active ? "task-card--active" : ""}`} data-testid={`task-${task.id}`}>
+      <div className="task-card-head">
+        <span className="task-card-title">
+          <PlugIcon size={14} />
+          {toolDisplayName(task.tool)}
+        </span>
+        <span className={statusPillClass(task.status)}>
+          <span className="pill-dot" />
+          {statusLabel(task.status)}
+          {task.status === "failed" && task.failReason ? ` (${task.failReason})` : ""}
+        </span>
+      </div>
+
+      <div className="task-card-params mono">{paramSummary(task) || "—"}</div>
+
+      {pct !== null ? (
+        <div className="task-card-progress">
+          <div className="progress-track">
+            <div className="progress-fill" style={{ width: `${pct}%` }} />
+          </div>
+          <span className="mono progress-nums">
+            {task.done} / {task.total}
+          </span>
+        </div>
+      ) : (
+        active && (
+          <div className="task-card-progress">
+            <div className="progress-track progress-track--indeterminate">
+              <div className="progress-fill" />
+            </div>
+            <span className="progress-nums">working…</span>
+          </div>
+        )
+      )}
+
+      {counters.length > 0 && (
+        <div className="task-card-counters">
+          {counters.map((c) => (
+            <span key={c.label} className={`counter counter--${c.cls}`}>
+              {c.n.toLocaleString()} {c.label}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {activity.length > 0 && (
+        <div className="task-card-activity">
+          {activity.map((l) => (
+            <div key={l.seq} className={`task-card-log mono task-log--${l.level}`}>
+              {l.msg}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="task-card-actions">
+        <button className="btn btn--ghost" onClick={() => onDetails(task.id)}>
+          Details
+        </button>
+        {active && (
+          <button
+            className="btn btn--danger"
+            onClick={onCancel}
+            disabled={task.status === "canceling"}
+          >
+            <XIcon size={12} />
+            {task.status === "canceling" ? "Canceling…" : "Cancel"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function TaskCardsArea({ onDetails }: { onDetails: (id: string) => void }) {
+  const tasks = useTaskStore((s) => s.order.map((id) => s.tasks[id]).filter(Boolean));
+  const activity = useTaskStore((s) => s.activity);
+  if (tasks.length === 0) return null;
+  return (
+    <div className="task-cards-area">
+      {tasks.map((t) => (
+        <TaskCard key={t.id} task={t} activity={activity[t.id] ?? []} onDetails={onDetails} />
+      ))}
+    </div>
+  );
+}

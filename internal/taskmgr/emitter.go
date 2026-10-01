@@ -1,0 +1,171 @@
+package taskmgr
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"agent1337/internal/registry"
+	"agent1337/internal/store"
+)
+
+// taskEmitter menghubungkan tool → pipeline (ring buffer, DB batch,
+// task.log file, event batch ke UI). Buffer di-flush oleh batchLoop
+// 200ms dan saat finalize. Implement registry.Emitter.
+type taskEmitter struct {
+	m   *Manager
+	t   *Task
+	ctx context.Context
+
+	mu       sync.Mutex
+	logBuf   []store.LogRow
+	rowBuf   []store.ResultRow
+	taskLog  *os.File
+	logFile  *os.File
+	progress bool // pending progress event
+	closed   bool
+}
+
+func newTaskEmitter(m *Manager, t *Task) *taskEmitter {
+	return &taskEmitter{m: m, t: t, ctx: context.Background()}
+}
+
+func (e *taskEmitter) Log(level, msg string) {
+	seq := e.t.logSeq.Add(1)
+	row := store.LogRow{Seq: seq, TS: time.Now().Unix(), Level: level, Msg: truncate(msg, 2048)}
+	e.t.ring.Add(row)
+	e.mu.Lock()
+	if !e.closed {
+		e.logBuf = append(e.logBuf, row)
+	}
+	e.mu.Unlock()
+}
+
+func (e *taskEmitter) logErr(msg string) { e.Log("error", msg) }
+
+func (e *taskEmitter) Counter(key string, delta int64) {
+	e.t.Counter(key, delta)
+	// counter event digabung dengan progress flush agar ≤5 event/s.
+	e.mu.Lock()
+	e.progress = true
+	e.mu.Unlock()
+}
+
+func (e *taskEmitter) Progress(done, total int64) {
+	e.t.done.Store(done)
+	e.t.total.Store(total)
+	e.mu.Lock()
+	e.progress = true
+	e.mu.Unlock()
+}
+
+func (e *taskEmitter) Row(r registry.Row) {
+	// Backpressure (PLAN/04 §9): lebih dari 50k baris in-flight → jeda
+	// sampai drain; task tetap jalan, progres tetap update.
+	for {
+		e.mu.Lock()
+		pending := len(e.rowBuf)
+		e.mu.Unlock()
+		if pending < RowInFlightMax || e.ctx.Err() != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	seq := e.t.rowSeq.Add(1)
+	row := store.ResultRow{
+		Seq: seq, Target: truncate(r.Target, 512), Port: r.Port,
+		State: truncate(r.State, 64), Detail: truncate(r.Detail, 2048),
+		Extra: truncate(r.Extra, 8192), DurMS: r.DurMS,
+	}
+	e.mu.Lock()
+	if !e.closed {
+		e.rowBuf = append(e.rowBuf, row)
+	}
+	e.mu.Unlock()
+}
+
+// flush menulis buffer ke DB + file + mengirim event batch. Aman dipanggil
+// konkuren (batchLoop + finalize); idempotent.
+func (e *taskEmitter) flush() {
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return
+	}
+	logs := e.logBuf
+	e.logBuf = nil
+	rows := e.rowBuf
+	e.rowBuf = nil
+	sendProgress := e.progress
+	e.progress = false
+	if e.logFile == nil {
+		if f, err := os.OpenFile(filepath.Join(e.t.Workdir, "task.log"),
+			os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+			e.logFile = f
+		}
+	}
+	logFile := e.logFile
+	e.mu.Unlock()
+
+	ctx := context.Background()
+	if len(logs) > 0 {
+		if err := e.m.db.InsertLogs(ctx, e.t.ID, logs); err != nil {
+			e.m.logger.Error("taskmgr: insert logs", "err", err)
+		}
+		if logFile != nil {
+			for _, l := range logs {
+				line, _ := logJSON(l)
+				logFile.WriteString(string(line))
+			}
+		}
+		e.m.emit("task:log", logPayload{TaskID: e.t.ID, Lines: logs})
+	}
+	if len(rows) > 0 {
+		if err := e.m.db.InsertResults(ctx, e.t.ID, rows); err != nil {
+			e.m.logger.Error("taskmgr: insert results", "err", err)
+		}
+	}
+	if sendProgress {
+		done, total := e.t.DoneTotal()
+		e.m.emit("task:progress", progressPayload{TaskID: e.t.ID, Done: done, Total: total, Counters: e.t.CountersSnapshot()})
+		e.m.emit("task:counters", countersPayload{TaskID: e.t.ID, Counters: e.t.CountersSnapshot()})
+	}
+}
+
+// close menutup file log setelah flush terakhir.
+func (e *taskEmitter) close() {
+	e.mu.Lock()
+	if e.logFile != nil {
+		e.logFile.Close()
+		e.logFile = nil
+	}
+	e.closed = true
+	e.mu.Unlock()
+}
+
+type logPayload struct {
+	TaskID string         `json:"taskId"`
+	Lines  []store.LogRow `json:"lines"`
+}
+
+type progressPayload struct {
+	TaskID   string           `json:"taskId"`
+	Done     int64            `json:"done"`
+	Total    int64            `json:"total"`
+	Counters map[string]int64 `json:"counters"`
+}
+
+func logJSON(l store.LogRow) ([]byte, error) {
+	// Format baris task.log sesuai PLAN/04 §4.
+	return json.Marshal(map[string]any{"ts": l.TS, "lvl": l.Level, "msg": l.Msg, "seq": l.Seq})
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max]
+}
