@@ -401,13 +401,22 @@ func (a *App) ProviderSave(baseURL, model, apiKey string) (ProviderInfo, error) 
 	}
 	if apiKey != "" {
 		if a.keychain == nil || !a.keychain.Available() {
-			return a.ProviderGet(), fmt.Errorf("keychain OS tidak tersedia — API key tidak bisa disimpan")
+			return a.ProviderGet(), fmt.Errorf(
+				"keychain OS tidak tersedia: %v — solusi: (1) jalankan Secret Service yang berfungsi, mis. 'gnome-keyring-daemon --start --components=secrets' atau aktifkan kwalletd, lalu restart aplikasi; atau (2) set env AGENT1337_API_KEY=<key> sebelum menjalankan aplikasi", keychainReason(a.keychain))
 		}
 		if err := a.keychain.Set(keychainProviderKey, apiKey); err != nil {
 			return a.ProviderGet(), err
 		}
 	}
 	return a.ProviderGet(), nil
+}
+
+// keychainReason mengambil alasan unavailable bila implementasi menyediakan.
+func keychainReason(kc secrets.Keychain) string {
+	if r, ok := kc.(interface{ Reason() string }); ok {
+		return r.Reason()
+	}
+	return "tidak tersedia"
 }
 
 // ProviderTest menguji koneksi provider (GET /models).
