@@ -119,7 +119,7 @@ func scanTask(row *sql.Row) (Task, error) {
 }
 
 func scanTasks(rows *sql.Rows) ([]Task, error) {
-	var out []Task
+	out := make([]Task, 0, 16)
 	for rows.Next() {
 		var t Task
 		if err := rows.Scan(&t.ID, &t.ConversationID, &t.Tool, &t.ToolVersion, &t.Status,

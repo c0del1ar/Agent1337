@@ -43,7 +43,7 @@ func (d *DB) QueryLogsAfter(ctx context.Context, taskID string, afterSeq int64, 
 		return nil, fmt.Errorf("store: query logs: %w", err)
 	}
 	defer rows.Close()
-	var out []LogRow
+	out := make([]LogRow, 0, limit)
 	for rows.Next() {
 		var r LogRow
 		if err := rows.Scan(&r.Seq, &r.TS, &r.Level, &r.Msg); err != nil {
@@ -66,7 +66,7 @@ func (d *DB) QueryLogsTail(ctx context.Context, taskID string, limit int) ([]Log
 		return nil, fmt.Errorf("store: query logs tail: %w", err)
 	}
 	defer rows.Close()
-	var out []LogRow
+	out := make([]LogRow, 0, limit)
 	for rows.Next() {
 		var r LogRow
 		if err := rows.Scan(&r.Seq, &r.TS, &r.Level, &r.Msg); err != nil {

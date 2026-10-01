@@ -61,7 +61,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setActive: (conv) =>
     set({
       activeConvId: conv.id,
-      messages: conv.messages,
+      messages: Array.isArray(conv.messages) ? conv.messages : [],
       streaming: false,
       streamingMsgId: null,
       sendError: null,

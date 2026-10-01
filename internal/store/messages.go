@@ -81,7 +81,7 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 		return nil, fmt.Errorf("store: list messages: %w", err)
 	}
 	defer rows.Close()
-	var out []Message
+	out := make([]Message, 0, 16)
 	for rows.Next() {
 		var m Message
 		var tc, tr, att string

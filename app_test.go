@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
+	"sync"
 )
 
 // TestDevRunToolEndToEnd menguji jalur produksi penuh tanpa GUI:
@@ -35,7 +37,7 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		t.Fatalf("audit.Open: %v", err)
 	}
 
-	registry.Register(tools.DiscoverHosts())
+	registerDiscover()
 	tasks := taskmgr.New(db, workspace, nil)
 	if recovered := tasks.Recover(); len(recovered) != 0 {
 		t.Fatalf("unexpected recovery: %v", recovered)
@@ -156,5 +158,75 @@ func TestWorkspaceOpenRejectsOutside(t *testing.T) {
 	app := &App{workspace: "/tmp/agent1337-ws"}
 	if err := app.WorkspaceOpen("/etc/passwd"); err == nil {
 		t.Fatal("path luar workspace harus ditolak")
+	}
+}
+
+var registerDiscoverOnce sync.Once
+
+func registerDiscover() {
+	registerDiscoverOnce.Do(func() { registry.Register(tools.DiscoverHosts()) })
+}
+
+// TestEmptyListsMarshalAsEmptyArrays mengunci akar bug blank screen:
+// nil slice Go di-serialisasi JSON menjadi null — koleksi apa pun dari
+// DB kosong wajib sampai ke frontend sebagai [], bukan null.
+func TestEmptyListsMarshalAsEmptyArrays(t *testing.T) {
+	workspace := t.TempDir()
+	db, err := store.Open(filepath.Join(workspace, "app.db"), nil)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer db.Close()
+	aud, err := audit.Open(workspace, db, nil)
+	if err != nil {
+		t.Fatalf("audit.Open: %v", err)
+	}
+	registerDiscover()
+	tasks := taskmgr.New(db, workspace, nil)
+	gw := gateway.New(db, aud, tasks, nil)
+	agentRT := agent.New(gw, db,
+		func(context.Context) (*llm.Client, error) { return nil, errors.New("no provider") },
+		nil, nil)
+	app := NewApp(Deps{
+		DB: db, Audit: aud, Keychain: secrets.OpenStub(),
+		Workspace: workspace, Tasks: tasks, Gateway: gw, Agent: agentRT,
+	})
+	app.startup(context.Background())
+
+	conv, err := app.ConversationCreate()
+	if err != nil {
+		t.Fatalf("ConversationCreate: %v", err)
+	}
+
+	list, _ := app.TaskList()
+	if b, _ := json.Marshal(list); string(b) == "null" {
+		t.Fatal("TaskList = null, want []")
+	}
+	convs, _ := app.ConversationList()
+	if b, _ := json.Marshal(convs); string(b) == "null" {
+		t.Fatal("ConversationList = null, want []")
+	}
+	detail, err := app.ConversationGet(conv.ID)
+	if err != nil {
+		t.Fatalf("ConversationGet: %v", err)
+	}
+	if b, _ := json.Marshal(detail.Messages); string(b) == "null" {
+		t.Fatal("Messages = null, want []")
+	}
+	page, _ := app.TaskResultsPage("t_missing", 0, 10, "")
+	if b, _ := json.Marshal(page.Rows); string(b) == "null" {
+		t.Fatal("Rows = null, want []")
+	}
+	arts, _ := app.TaskArtifacts("t_missing")
+	if b, _ := json.Marshal(arts); string(b) == "null" {
+		t.Fatal("Artifacts = null, want []")
+	}
+	logs, _ := app.TaskLogTail("t_missing", 10)
+	if b, _ := json.Marshal(logs); string(b) == "null" {
+		t.Fatal("Logs = null, want []")
+	}
+	toolsList := app.ToolList()
+	if len(toolsList) == 0 {
+		t.Fatal("ToolList kosong")
 	}
 }

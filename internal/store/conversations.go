@@ -52,7 +52,7 @@ func (d *DB) ListConversations(ctx context.Context, limit int) ([]Conversation, 
 		return nil, fmt.Errorf("store: list conversations: %w", err)
 	}
 	defer rows.Close()
-	var out []Conversation
+	out := make([]Conversation, 0, limit)
 	for rows.Next() {
 		var c Conversation
 		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt); err != nil {

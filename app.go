@@ -150,7 +150,7 @@ func (a *App) SettingsSave(patch map[string]string) (map[string]string, error) {
 
 // ToolList mengembalikan manifest publik seluruh tool (form UI).
 func (a *App) ToolList() []ToolInfo {
-	var out []ToolInfo
+	out := make([]ToolInfo, 0, 8)
 	for _, t := range registry.All() {
 		out = append(out, ToolInfo{
 			Name: t.Name, Version: t.Version, Category: t.Category,

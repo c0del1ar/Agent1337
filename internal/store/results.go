@@ -54,7 +54,7 @@ func (d *DB) QueryResults(ctx context.Context, taskID, state string, offset, lim
 		return nil, fmt.Errorf("store: query results: %w", err)
 	}
 	defer rows.Close()
-	var out []ResultRow
+	out := make([]ResultRow, 0, limit)
 	for rows.Next() {
 		var r ResultRow
 		if err := rows.Scan(&r.Seq, &r.Target, &r.Port, &r.State, &r.Detail, &r.Extra, &r.DurMS); err != nil {

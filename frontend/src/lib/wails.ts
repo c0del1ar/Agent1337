@@ -240,6 +240,14 @@ function encodeSetting(value: string): string {
   return JSON.stringify(value);
 }
 
+/**
+ * Go nil-slice di-serialisasi menjadi null, bukan []. Semua binding
+ * yang mengembalikan array wajib lewat sini (boundary defense).
+ */
+function asArray<T>(value: T[] | null | undefined): T[] {
+  return Array.isArray(value) ? value : [];
+}
+
 // ============ bindings ============
 
 async function callBinding<T>(method: string, ...args: unknown[]): Promise<T> {
@@ -296,7 +304,7 @@ export async function getWorkspaceInfo(): Promise<WorkspaceInfo | null> {
 
 export async function taskList(): Promise<TaskDTO[]> {
   if (!hasBackend()) return [];
-  return callBinding<TaskDTO[]>("TaskList");
+  return asArray(await callBinding<TaskDTO[] | null>("TaskList"));
 }
 
 export async function taskGet(id: string): Promise<TaskDTO | null> {
@@ -315,7 +323,14 @@ export async function taskResults(
   state = "",
 ): Promise<{ rows: ResultRow[]; total: number }> {
   if (!hasBackend()) return { rows: [], total: 0 };
-  return callBinding("TaskResultsPage", taskId, offset, limit, state);
+  const page = await callBinding<{ rows: ResultRow[] | null; total: number }>(
+    "TaskResultsPage",
+    taskId,
+    offset,
+    limit,
+    state,
+  );
+  return { rows: asArray(page?.rows), total: page?.total ?? 0 };
 }
 
 export async function taskLogTail(
@@ -323,7 +338,7 @@ export async function taskLogTail(
   limit: number,
 ): Promise<LogRow[]> {
   if (!hasBackend()) return [];
-  return callBinding<LogRow[]>("TaskLogTail", taskId, limit);
+  return asArray(await callBinding<LogRow[] | null>("TaskLogTail", taskId, limit));
 }
 
 export async function taskLogAfter(
@@ -332,12 +347,12 @@ export async function taskLogAfter(
   limit: number,
 ): Promise<LogRow[]> {
   if (!hasBackend()) return [];
-  return callBinding<LogRow[]>("TaskLogs", taskId, afterSeq, limit);
+  return asArray(await callBinding<LogRow[] | null>("TaskLogs", taskId, afterSeq, limit));
 }
 
 export async function taskArtifacts(taskId: string): Promise<ArtifactInfo[]> {
   if (!hasBackend()) return [];
-  return callBinding<ArtifactInfo[]>("TaskArtifacts", taskId);
+  return asArray(await callBinding<ArtifactInfo[] | null>("TaskArtifacts", taskId));
 }
 
 export async function taskCancel(taskId: string): Promise<void> {
@@ -347,7 +362,7 @@ export async function taskCancel(taskId: string): Promise<void> {
 
 export async function toolList(): Promise<ToolInfo[]> {
   if (!hasBackend()) return [];
-  return callBinding<ToolInfo[]>("ToolList");
+  return asArray(await callBinding<ToolInfo[] | null>("ToolList"));
 }
 
 export async function devRunTool(
@@ -374,7 +389,7 @@ export async function conversationCreate(): Promise<Conversation> {
 
 export async function conversationList(): Promise<Conversation[]> {
   if (!hasBackend()) return [];
-  return callBinding<Conversation[]>("ConversationList");
+  return asArray(await callBinding<Conversation[] | null>("ConversationList"));
 }
 
 export async function conversationGet(
@@ -382,7 +397,8 @@ export async function conversationGet(
 ): Promise<ConversationDetail | null> {
   if (!hasBackend()) return null;
   try {
-    return await callBinding<ConversationDetail>("ConversationGet", id);
+    const detail = await callBinding<ConversationDetail>("ConversationGet", id);
+    return detail ? { ...detail, messages: asArray(detail.messages) } : null;
   } catch {
     return null;
   }

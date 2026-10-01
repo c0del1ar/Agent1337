@@ -39,7 +39,7 @@ func (d *DB) ListArtifacts(ctx context.Context, taskID string) ([]Artifact, erro
 		return nil, fmt.Errorf("store: list artifacts: %w", err)
 	}
 	defer rows.Close()
-	var out []Artifact
+	out := make([]Artifact, 0, 8)
 	for rows.Next() {
 		var a Artifact
 		if err := rows.Scan(&a.ID, &a.TaskID, &a.Name, &a.Path, &a.Kind, &a.SizeBytes, &a.Entries, &a.CreatedAt); err != nil {
