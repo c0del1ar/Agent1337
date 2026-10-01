@@ -113,6 +113,11 @@ node module webview tetap berupa JS. Strategi:
    - Windows: EV/OV code signing (SmartScreen).
    - macOS: Developer ID + notarytool.
    - Linux: AppImage + opsional repo apt/rpm pasca-MVP.
+   - **Obfuscasi garble** (`-literals -tiny`) via `build/release.sh` /
+     `release.ps1`: seed acak per build, disimpan ke
+     `build/bin/agent1337.seed` — seed sama = binary reproducible
+     (debugging rilis bisa rebuild persis). Symbol internal & dependency
+     tidak muncul di binary; nama binding Wails tetap (kontrak frontend).
 3. **GoGuard/core business logic tetap server-side? Tidak — produk ini
    offline-first.** Yang melindungi adalah: legal (lisensi), tidak ada
    mekanisme dinamis yang bisa di-inject (registry compiled-in), dan
@@ -162,3 +167,4 @@ node module webview tetap berupa JS. Strategi:
 | S4 | Tanpa telemetry | Kepercayaan + kesederhanaan MVP |
 | S5 | Model tidak bisa mengubah scope | Kontrol aksi destruktif milik user |
 | S6 | Rahasia tidak pernah di binary | Binary bisa di-RE; rahasia tidak |
+| S7 | Garble + seed tercatat per rilis | Anti-RE tanpa kehilangan reproducibility |

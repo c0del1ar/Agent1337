@@ -1,12 +1,14 @@
 # CI Agent1337 — PLAN/08-ROADMAP.md §5.4.
-# Phase 0: vet + gofmt + test (race) + frontend build + compile check
-# pada 3 OS. Build installer signed per-OS menyusul di Phase 4.
+# - Push/PR: vet + gofmt + test (race) + frontend build + compile check, 3 OS.
+# - Tag v*: release build garble per OS (binary + seed tercatat) sebagai
+#   artifact. Signing/notarization menyusul di Phase 4.
 
 name: ci
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -72,3 +74,64 @@ jobs:
       - name: Type check + build
         working-directory: frontend
         run: npm run build
+
+  release:
+    name: Release garble (${{ matrix.os }})
+    # Release build hanya pada tag v*, setelah backend + frontend hijau.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [backend, frontend]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux WebView dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install Wails CLI + Garble
+        shell: bash
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
+          go install mvdan.cc/garble@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build frontend dist
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      # -s: frontend dist sudah dibangun di atas; bindings tetap digenerate.
+      - name: Obfuscated release build (garble + seed)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pwsh build/release.ps1 -s
+          else
+            bash build/release.sh -s
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent1337-${{ runner.os }}
+          path: |
+            build/bin/agent1337*
+          if-no-files-found: error
