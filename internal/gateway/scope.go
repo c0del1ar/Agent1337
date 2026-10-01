@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -29,27 +30,108 @@ var taskRefPattern = regexp.MustCompile(`task:t_[0-9A-Za-z]+`)
 // scope check. Dimutasi langsung pada clean.
 func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clean map[string]any) error {
 	for _, p := range tool.Params {
-		if p.Type != registry.ParamHostlist {
-			continue
-		}
 		raw, ok := clean[p.Name].(string)
 		if !ok {
 			continue
 		}
-		expanded, err := g.expandTaskRefs(ctx, raw)
-		if err != nil {
-			return err
+		switch p.Type {
+		case registry.ParamHostlist:
+			expanded, err := g.expandTaskRefs(ctx, raw)
+			if err != nil {
+				return err
+			}
+			hosts, err := ParseHostlist(expanded, tool.MaxTargets)
+			if err != nil {
+				return err
+			}
+			if err := g.checkScope(ctx, hosts); err != nil {
+				return err
+			}
+			clean[p.Name] = hosts
+
+		case registry.ParamURL:
+			urls, err := g.finalizeURLs(ctx, raw, tool.MaxTargets)
+			if err != nil {
+				return err
+			}
+			if err := g.checkScope(ctx, urlHosts(urls)); err != nil {
+				return err
+			}
+			clean[p.Name] = urls
 		}
-		hosts, err := ParseHostlist(expanded, tool.MaxTargets)
-		if err != nil {
-			return err
-		}
-		if err := g.checkScope(ctx, hosts); err != nil {
-			return err
-		}
-		clean[p.Name] = hosts
 	}
 	return nil
+}
+
+// finalizeURLs memvalidasi daftar URL (dipisah koma/baris baru), mendukung
+// referensi task:<id> yang menghasilkan scheme://host untuk tiap host
+// usable task, dan menegakkan hanya scheme http/https.
+func (g *Gateway) finalizeURLs(ctx context.Context, raw string, max int) ([]string, error) {
+	// Tiap entri bisa berupa URL penuh atau task:<id>.
+	var out []string
+	seen := map[string]bool{}
+	add := func(u string) error {
+		u = strings.TrimSpace(u)
+		if u == "" || seen[u] {
+			return nil
+		}
+		parsed, err := url.Parse(u)
+		if err != nil {
+			return fmt.Errorf("url: %q tidak valid", u)
+		}
+		if parsed.Scheme != "http" && parsed.Scheme != "https" {
+			return fmt.Errorf("url: scheme %q tidak diizinkan (hanya http/https)", parsed.Scheme)
+		}
+		if parsed.Host == "" || parsed.Hostname() == "" {
+			return fmt.Errorf("url: %q tidak punya host", u)
+		}
+		seen[u] = true
+		out = append(out, u)
+		return nil
+	}
+
+	for _, entry := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r'
+	}) {
+		entry = strings.TrimSpace(strings.SplitN(entry, "#", 2)[0])
+		if entry == "" {
+			continue
+		}
+		if strings.HasPrefix(entry, "task:") {
+			taskID := strings.TrimPrefix(entry, "task:")
+			hosts, err := g.taskUsableHosts(ctx, taskID)
+			if err != nil {
+				return nil, err
+			}
+			for _, h := range hosts {
+				if err := add("http://" + h); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		if err := add(entry); err != nil {
+			return nil, err
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("url: tidak ada target valid")
+	}
+	if max > 0 && len(out) > max {
+		return nil, fmt.Errorf("url: %d melebihi batas %d", len(out), max)
+	}
+	return out, nil
+}
+
+// urlHosts mengekstrak hostname (tanpa port) dari daftar URL untuk scope.
+func urlHosts(urls []string) []string {
+	out := make([]string, 0, len(urls))
+	for _, u := range urls {
+		if parsed, err := url.Parse(u); err == nil && parsed.Hostname() != "" {
+			out = append(out, parsed.Hostname())
+		}
+	}
+	return out
 }
 
 // expandTaskRefs mengganti tiap referensi task:<id> di nilai hostlist

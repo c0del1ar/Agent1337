@@ -74,6 +74,21 @@ tahu Wails, tidak tahu LLM, tidak tahu SQLite — hanya `ctx`, input, emitter.
 | S5b | `dns_bruteforce` | Brute subdomain dari wordlist besar | Dapat digabung S5 |
 | S6 | `service_banner` | Grab banner TCP (SSH, FTP, SMTP, Redis…) | Timeout ketat |
 
+### 3.1b `web_crawl` (browser render)
+
+| # | Tool | Fungsi | Catatan |
+|---|---|---|---|
+| S7 | `web_crawl` | Crawl same-host dengan Chromium headless internal (go-rod): render JS, kumpulkan link/title/form, screenshot opsional | Memakai browser yang ada di sistem user (env/ PATH / cache Playwright); tidak mengunduh otomatis |
+
+**Deviasi non-goal §00-OVERVIEW §5:** Chromium di sini bukan *wrapper tool
+scanner eksternal*, melainkan **engine render internal** yang
+didistribusikan/dideteksi seperti WebView sistem — di luar itu, seluruh
+logika crawl (BFS, dedup, batas kedalaman/halaman, ekstraksi) adalah kode
+Go milik aplikasi. Screenshot disimpan sebagai PNG di `pages/`.
+
+Tipe param baru **`url`**: host URL diperiksa scope oleh gateway
+(cegah SSRF), hanya scheme http/https.
+
 ### 3.2 Utility tools (sync, cepat, tidak jadi task)
 
 | # | Tool | Fungsi |

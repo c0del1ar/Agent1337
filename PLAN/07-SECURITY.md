@@ -13,6 +13,7 @@
 | Reverse engineering binary | Closed source | Hardening (§6) + menerima kenyataan; rahasia tidak di binary |
 | Kerusakan data lokal | Bug sendiri | Migrasi berbackup; `.tmp` rename; artifact append |
 | UI merender path palsu dari LLM | Halusinasi model | Path selalu dari backend (artifact table), bukan teks model |
+| SSRF via parameter URL (crawl/screenshot) | Model/args mengarahkan ke host internal di luar scope | Tipe param `url` divalidasi host-nya di gateway (`checkScope`), hanya scheme http/https; `file:`/`gopher:`/metadata cloud ditolak |
 
 **Prinsip:** prompt bukan kontrol keamanan. Semua batas ditegakkan di Go.
 
@@ -168,3 +169,4 @@ node module webview tetap berupa JS. Strategi:
 | S5 | Model tidak bisa mengubah scope | Kontrol aksi destruktif milik user |
 | S6 | Rahasia tidak pernah di binary | Binary bisa di-RE; rahasia tidak |
 | S7 | Garble + seed tercatat per rilis | Anti-RE tanpa kehilangan reproducibility |
+| S8 | Param `url` diperiksa scope di gateway | Tutup celah SSRF; string URL tak lagi lolos |

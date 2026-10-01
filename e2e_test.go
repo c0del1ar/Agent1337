@@ -17,7 +17,6 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
-	"agent1337/internal/registry"
 	"agent1337/internal/secrets"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -160,15 +159,7 @@ var registerAllOnce sync.Once
 
 func registerAllToolsOnce() {
 	registerAllOnce.Do(func() {
-		registry.Register(tools.DiscoverHosts())
-		registry.Register(tools.PortScan())
-		registry.Register(tools.HTTPProbe())
-		registry.Register(tools.TLSInspect())
-		registry.Register(tools.ServiceBanner())
-		registry.Register(tools.DNSEnum())
-		registry.Register(tools.ReadInput())
-		registry.Register(tools.ListResults())
-		registry.Register(tools.WorkspaceInfo())
+		tools.RegisterAll()
 	})
 }
 

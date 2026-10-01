@@ -95,6 +95,15 @@ func ValidateParams(tool *registry.Tool, args map[string]any) (map[string]any, e
 			}
 			clean[p.Name] = strings.TrimSpace(s)
 
+		case registry.ParamURL:
+			// Validasi bentuk URL; host diperiksa scope di gateway
+			// (finalizeTargets) — celah SSRF ditutup di sana.
+			s, ok := raw.(string)
+			if !ok {
+				return nil, fmt.Errorf("parameter %q harus string URL", p.Name)
+			}
+			clean[p.Name] = strings.TrimSpace(s)
+
 		default:
 			return nil, fmt.Errorf("param type %q belum didukung", p.Type)
 		}

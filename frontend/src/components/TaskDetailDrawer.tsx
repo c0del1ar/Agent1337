@@ -406,7 +406,11 @@ function FilesTab({ taskId }: { taskId: string }) {
             <span className="file-name mono">{f.name}</span>
             <span className="file-sub text-muted">
               {f.kind} · {fmtSize(f.sizeBytes)}
-              {f.entries ? ` · ${f.entries.toLocaleString()} entries` : ""}
+              {f.entries && f.kind !== "image"
+                ? ` · ${f.entries.toLocaleString()} entries`
+                : f.kind === "image" && f.entries
+                  ? ` · ${f.entries.toLocaleString()} files`
+                  : ""}
             </span>
           </div>
           <button className="btn btn--ghost" onClick={() => workspaceOpen(f.path).catch(() => undefined)}>

@@ -60,3 +60,27 @@ cd frontend && npm audit
 Checklist keamanan penuh ada di PLAN/07 §10 dan dicakup test:
 `internal/gateway/scope_bypass_test.go` (bypass + fuzz), `e2e_test.go`
 (alur produksi), `internal/secrets` (keychain), CSP di `main.go`.
+
+## 6. Browser untuk `web_crawl`
+
+`web_crawl` menjalankan **Chromium headless milik aplikasi** (bukan browser
+pribadi Anda) untuk merender halaman ber-JavaScript dan mengambil
+screenshot. Aplikasi **tidak mengunduh browser otomatis** — ia memakai
+yang sudah ada di sistem, berlapis:
+
+1. Env `AGENT1337_CHROMIUM=/path/to/chrome`
+2. `PATH`: google-chrome / chromium / brave / microsoft-edge
+3. Cache Playwright (`~/.cache/ms-playwright/*/chrome-linux64/chrome`)
+4. Lokasi umum macOS (`/Applications/…`) dan Windows (`%ProgramFiles%`).
+
+Bila tidak ada yang ditemukan, tool mengembalikan pesan yang meminta Anda
+mengatur `AGENT1337_CHROMIUM`. Contoh memakai Chromium dari cache Playwright:
+
+```bash
+export AGENT1337_CHROMIUM="$HOME/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"
+```
+
+Catatan sandbox: Chromium dijalankan **dengan sandbox** secara default.
+Jika lingkungan Anda menolaknya (mis. container tanpa user namespace),
+set `AGENT1337_CHROMIUM_NO_SANDBOX=1` — tapi ketahui konsekuensinya
+(isolasi render melemah); hanya untuk lingkungan tepercaya.

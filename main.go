@@ -19,7 +19,6 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/logging"
-	"agent1337/internal/registry"
 	"agent1337/internal/secrets"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -113,17 +112,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Fixed registry (compiled-in): daftar tool dipasang di sini.
-	// Scanner: S1. Utility: U1-U3.
-	registry.Register(tools.DiscoverHosts())
-	registry.Register(tools.PortScan())
-	registry.Register(tools.HTTPProbe())
-	registry.Register(tools.TLSInspect())
-	registry.Register(tools.ServiceBanner())
-	registry.Register(tools.DNSEnum())
-	registry.Register(tools.ReadInput())
-	registry.Register(tools.ListResults())
-	registry.Register(tools.WorkspaceInfo())
+	// Fixed registry (compiled-in): satu sumber di tools.RegisterAll.
+	tools.RegisterAll()
 
 	tasks := taskmgr.New(db, workspace, logger)
 	recovered := tasks.Recover()

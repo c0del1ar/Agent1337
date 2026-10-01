@@ -54,6 +54,7 @@ type Task struct {
 	failReason string
 
 	canceling atomic.Bool
+	cancelMu  sync.Mutex
 	cancelFn  contextCancelFunc
 
 	countersMu sync.Mutex
@@ -132,12 +133,22 @@ func (t *Task) Ring() *RingBuffer { return t.ring }
 // DoneTotal mengembalikan progres saat ini.
 func (t *Task) DoneTotal() (int64, int64) { return t.done.Load(), t.total.Load() }
 
+// SetCancel memasang cancel function task (dipanggil worker saat mulai).
+func (t *Task) SetCancel(fn contextCancelFunc) {
+	t.cancelMu.Lock()
+	t.cancelFn = fn
+	t.cancelMu.Unlock()
+}
+
 // Cancel meminta pembatalan task; mengembalikan status sebelum request.
 func (t *Task) Cancel() Status {
 	prev := t.GetStatus()
 	t.canceling.Store(true)
-	if t.cancelFn != nil {
-		t.cancelFn()
+	t.cancelMu.Lock()
+	fn := t.cancelFn
+	t.cancelMu.Unlock()
+	if fn != nil {
+		fn()
 	}
 	return prev
 }

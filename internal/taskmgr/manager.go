@@ -210,7 +210,7 @@ func (m *Manager) runTask(t *Task) {
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	defer cancel()
-	t.cancelFn = cancel
+	t.SetCancel(cancel)
 
 	started := time.Now()
 	t.started = started

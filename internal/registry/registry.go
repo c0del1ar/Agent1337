@@ -28,6 +28,10 @@ const (
 	ParamBool     ParamType = "bool"
 	ParamEnum     ParamType = "enum"
 	ParamHostlist ParamType = "hostlist"
+	// ParamURL adalah URL http(s) tunggal/daftar yang host-nya WAJIB
+	// diperiksa scope di gateway (cegah SSRF/scope bypass). Lihat
+	// PLAN/07 §2.
+	ParamURL ParamType = "url"
 )
 
 // Param adalah definisi satu parameter tool — dipakai LLM (manifest),

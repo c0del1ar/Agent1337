@@ -60,19 +60,21 @@ function paramSummary(task: TaskDTO): string {
   const targets = p["targets"];
   if (Array.isArray(targets)) parts.push(`${targets.length} targets`);
   else if (typeof targets === "string") parts.push(String(targets));
-  for (const key of ["method", "ports", "domain", "probe_port", "concurrency"]) {
+  for (const key of ["method", "ports", "domain", "probe_port", "concurrency", "max_depth", "max_pages"]) {
     const v = p[key];
     if (v !== undefined && v !== "" && key !== "targets") {
-      parts.push(`${key === "concurrency" ? "conc" : key} ${String(v)}`);
+      const label = key === "concurrency" ? "conc" : key === "max_depth" ? "depth" : key === "max_pages" ? "max pages" : key;
+      parts.push(`${label} ${String(v)}`);
     }
   }
+  if (p["screenshot"] === true) parts.push("screenshot");
   return parts.join(" · ");
 }
 
 function counterRow(task: TaskDTO): { label: string; cls: string; n: number }[] {
   const c = task.counters ?? {};
   const out: { label: string; cls: string; n: number }[] = [];
-  for (const key of ["live", "open", "found", "responded", "grabbed"]) {
+  for (const key of ["live", "open", "found", "responded", "grabbed", "pages", "screenshots", "links_total"]) {
     if (c[key] !== undefined) {
       out.push({ label: key.replace("_", " "), cls: "ok", n: c[key] });
     }
