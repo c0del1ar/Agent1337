@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -50,6 +51,10 @@ type App struct {
 	gateway   *gateway.Gateway
 	agent     *agent.Runtime
 	recovered []string
+
+	keyMu        sync.Mutex
+	sessionKey   string // in-memory saja; tidak pernah di-persist
+	keyIsSession bool
 }
 
 // Deps menyimpan layanan yang disiapkan main.go sebelum Wails berjalan,
@@ -345,19 +350,28 @@ const (
 
 // ProviderInfo status provider aktif (key tidak pernah keluar utuh).
 type ProviderInfo struct {
-	BaseURL  string `json:"baseUrl"`
-	Model    string `json:"model"`
-	HasKey   bool   `json:"hasKey"`
-	KeyMask  string `json:"keyMask,omitempty"`
-	Keychain bool   `json:"keychainAvailable"`
+	BaseURL        string `json:"baseUrl"`
+	Model          string `json:"model"`
+	HasKey         bool   `json:"hasKey"`
+	KeyMask        string `json:"keyMask,omitempty"`
+	Keychain       bool   `json:"keychainAvailable"`
+	KeySessionOnly bool   `json:"keySessionOnly,omitempty"` // key hanya di memori sesi ini
 }
 
-// providerKey mengambil API key: keychain dulu, lalu env (dev).
+// providerKey mengambil API key: keychain OS → key sesi (memori) → env.
+// Hanya sumber pertama yang punya nilai yang dipakai.
 func (a *App) providerKey() (string, error) {
 	if a.keychain != nil && a.keychain.Available() {
-		if v, err := a.keychain.Get(keychainProviderKey); err == nil {
+		v, err := a.keychain.Get(keychainProviderKey)
+		if err == nil && v != "" {
 			return v, nil
 		}
+		// ErrNotFound / keychain ternyata gagal → sumber berikutnya.
+	}
+	a.keyMu.Lock()
+	defer a.keyMu.Unlock()
+	if a.sessionKey != "" {
+		return a.sessionKey, nil
 	}
 	return os.Getenv("AGENT1337_API_KEY"), nil
 }
@@ -376,12 +390,16 @@ func maskKey(k string) string {
 func (a *App) ProviderGet() ProviderInfo {
 	settings, _ := a.db.AllSettings(a.ctx)
 	key, _ := a.providerKey()
+	a.keyMu.Lock()
+	sessionOnly := a.keyIsSession
+	a.keyMu.Unlock()
 	return ProviderInfo{
-		BaseURL:  unquoteSetting(settings[settingProviderBaseURL]),
-		Model:    unquoteSetting(settings[settingProviderModel]),
-		HasKey:   key != "",
-		KeyMask:  maskKey(key),
-		Keychain: a.keychain != nil && a.keychain.Available(),
+		BaseURL:        unquoteSetting(settings[settingProviderBaseURL]),
+		Model:          unquoteSetting(settings[settingProviderModel]),
+		HasKey:         key != "",
+		KeyMask:        maskKey(key),
+		Keychain:       a.keychain != nil && a.keychain.Available(),
+		KeySessionOnly: sessionOnly,
 	}
 }
 
@@ -401,13 +419,26 @@ func (a *App) ProviderSave(baseURL, model, apiKey string) (ProviderInfo, error) 
 		}
 	}
 	if apiKey != "" {
-		if a.keychain == nil || !a.keychain.Available() {
-			return a.ProviderGet(), fmt.Errorf(
-				"keychain OS tidak tersedia: %v — solusi: (1) jalankan Secret Service yang berfungsi, mis. 'gnome-keyring-daemon --start --components=secrets' atau aktifkan kwalletd, lalu restart aplikasi; atau (2) set env AGENT1337_API_KEY=<key> sebelum menjalankan aplikasi", keychainReason(a.keychain))
-		}
 		if err := a.keychain.Set(keychainProviderKey, apiKey); err != nil {
-			return a.ProviderGet(), err
+			// Keychain tidak berfungsi → pegang key di memori untuk
+			// sesi ini. Tidak pernah di-persist ke disk (PLAN/07 §4) —
+			// hilang saat aplikasi ditutup, tapi chat langsung bisa
+			// dipakai tanpa prompt OS.
+			a.keyMu.Lock()
+			a.sessionKey = apiKey
+			a.keyIsSession = true
+			a.keyMu.Unlock()
+			a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
+				"key":    "provider.api_key",
+				"mode":   "session-only",
+				"reason": keychainReason(a.keychain),
+			}, audit.OutcomeOk)
+			return a.ProviderGet(), nil
 		}
+		a.keyMu.Lock()
+		a.sessionKey = ""
+		a.keyIsSession = false
+		a.keyMu.Unlock()
 		// Ingat backend keychain yang bekerja agar start berikutnya
 		// tidak probing ulang (dan tidak memunculkan prompt lagi).
 		if b, ok := a.keychain.(interface{ Backend() string }); ok && b.Backend() != "" {

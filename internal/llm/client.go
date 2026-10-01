@@ -106,13 +106,13 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 	switch {
 	case resp.StatusCode == 401 || resp.StatusCode == 403:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, &ErrAuth{Status: resp.StatusCode, Body: string(b)}
+		return nil, &ErrAuth{Status: resp.StatusCode, Body: truncate(string(b), 300)}
 	case resp.StatusCode >= 400:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		if resp.StatusCode >= 500 {
 			return nil, fmt.Errorf("llm: server error HTTP %d: %s", resp.StatusCode, truncate(string(b), 300))
 		}
-		return nil, &ErrStatus{Status: resp.StatusCode, Body: string(b)}
+		return nil, &ErrStatus{Status: resp.StatusCode, Body: truncate(string(b), 300)}
 	}
 
 	return readSSE(resp.Body, onEvent)

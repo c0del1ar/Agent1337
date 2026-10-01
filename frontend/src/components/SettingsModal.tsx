@@ -15,7 +15,7 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ kind: "ok" | "warn" | "error"; msg: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
 
@@ -38,9 +38,18 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
       const next = await providerSave(baseUrl.trim(), model.trim(), apiKey.trim());
       setInfo(next);
       setApiKey("");
-      setSaved("Saved.");
+      if (next.keySessionOnly) {
+        setSaved({
+          kind: "warn",
+          msg:
+            "Keychain OS tidak berfungsi — key dipakai untuk sesi ini saja " +
+            "(di memori, tidak tersimpan; hilang saat aplikasi ditutup).",
+        });
+      } else {
+        setSaved({ kind: "ok", msg: "Saved." });
+      }
     } catch (err) {
-      setSaved(String(err));
+      setSaved({ kind: "error", msg: String(err) });
     } finally {
       setSaving(false);
     }
@@ -94,7 +103,10 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
                 <span>
                   API Key{" "}
                   {info?.hasKey && (
-                    <span className="text-muted mono">({info.keyMask})</span>
+                    <span className="text-muted mono">
+                      ({info.keyMask}
+                      {info.keySessionOnly ? " · sesi ini" : ""})
+                    </span>
                   )}
                 </span>
                 <input
@@ -113,7 +125,11 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
               <button className="btn btn--ghost" onClick={test} disabled={testing}>
                 {testing ? "Testing…" : "Test connection"}
               </button>
-              {saved && <span className="text-ok">{saved}</span>}
+              {saved && (
+                <span className={saved.kind === "ok" ? "text-ok" : saved.kind === "warn" ? "text-warn" : "text-error"}>
+                  {saved.msg}
+                </span>
+              )}
             </div>
             {testResult && (
               <p className={testResult.startsWith("OK") ? "text-ok" : "text-error"}>

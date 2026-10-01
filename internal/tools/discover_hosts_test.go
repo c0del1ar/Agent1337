@@ -37,7 +37,12 @@ func (c *collectEmitter) Counter(key string, delta int64) {
 func (c *collectEmitter) Progress(done, total int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.done, c.total = done, total
+	// Progress dipanggil paralel; simpan nilai tertinggi (panggilan
+	// dengan done lebih kecil bisa tiba belakangan).
+	if done > c.done {
+		c.done = done
+	}
+	c.total = total
 }
 func (c *collectEmitter) Row(r registry.Row) {
 	c.mu.Lock()

@@ -193,6 +193,7 @@ export interface ProviderInfo {
   hasKey: boolean;
   keyMask?: string;
   keychainAvailable: boolean;
+  keySessionOnly?: boolean;
 }
 
 export interface ProviderTestResult {

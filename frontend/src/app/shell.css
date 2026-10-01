@@ -1194,3 +1194,5 @@ textarea.input,
 input.input {
   width: 100%;
 }
+
+.text-warn { color: var(--warn); }

@@ -107,6 +107,7 @@ export namespace main {
 	    hasKey: boolean;
 	    keyMask?: string;
 	    keychainAvailable: boolean;
+	    keySessionOnly?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProviderInfo(source);
@@ -119,6 +120,7 @@ export namespace main {
 	        this.hasKey = source["hasKey"];
 	        this.keyMask = source["keyMask"];
 	        this.keychainAvailable = source["keychainAvailable"];
+	        this.keySessionOnly = source["keySessionOnly"];
 	    }
 	}
 	export class ProviderTestResult {
