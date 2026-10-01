@@ -46,6 +46,9 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 	defer cancel()
 	tasks.Start(ctx)
 
+	gw := gateway.New(db, aud, tasks, nil)
+	gw.SetContext(gateway.ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})
+
 	app := NewApp(Deps{
 		Logger:    nil,
 		DB:        db,
@@ -53,8 +56,8 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		Keychain:  secrets.OpenStub(),
 		Workspace: workspace,
 		Tasks:     tasks,
-		Gateway:   gateway.New(db, aud, tasks, nil),
-		Agent: agent.New(gateway.New(db, aud, tasks, nil), db,
+		Gateway:   gw,
+		Agent: agent.New(gw, db,
 			func(context.Context) (*llm.Client, error) { return nil, errors.New("no provider") },
 			nil, nil),
 	})
@@ -112,7 +115,7 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		}
 	}
 
-	page, err := app.TaskResultsPage(res.TaskID, 0, 10, "live")
+	page, err := app.TaskResultsPage(res.TaskID, "live", "", "seq", "asc", 0, 10)
 	if err != nil {
 		t.Fatalf("TaskResultsPage: %v", err)
 	}
@@ -184,6 +187,7 @@ func TestEmptyListsMarshalAsEmptyArrays(t *testing.T) {
 	registerDiscover()
 	tasks := taskmgr.New(db, workspace, nil)
 	gw := gateway.New(db, aud, tasks, nil)
+	gw.SetContext(gateway.ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})
 	agentRT := agent.New(gw, db,
 		func(context.Context) (*llm.Client, error) { return nil, errors.New("no provider") },
 		nil, nil)
@@ -213,7 +217,7 @@ func TestEmptyListsMarshalAsEmptyArrays(t *testing.T) {
 	if b, _ := json.Marshal(detail.Messages); string(b) == "null" {
 		t.Fatal("Messages = null, want []")
 	}
-	page, _ := app.TaskResultsPage("t_missing", 0, 10, "")
+	page, _ := app.TaskResultsPage("t_missing", "", "", "seq", "asc", 0, 10)
 	if b, _ := json.Marshal(page.Rows); string(b) == "null" {
 		t.Fatal("Rows = null, want []")
 	}

@@ -6,6 +6,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TaskCardsArea } from "./components/TaskCard";
 import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
 import { SettingsModal } from "./components/SettingsModal";
+import { ScopeModal } from "./components/ScopeModal";
 import { DevPanel } from "./features/dev/DevPanel";
 import { useSettings } from "./features/settings/useSettings";
 import {
@@ -21,9 +22,11 @@ import {
   type TaskCreatedEvent,
   type TaskLogEvent,
   type TaskProgressEvent,
+  type ScopeEntry,
   type TaskStatusEvent,
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
+  scopeGet,
 } from "./lib/wails";
 import { useChatStore } from "./stores/chatStore";
 import { useTaskStore } from "./stores/taskStore";
@@ -34,6 +37,9 @@ export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [scopeReason, setScopeReason] = useState<string | null>(null);
+  const [scope, setScope] = useState<string[]>([]);
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
   const applyStatus = useTaskStore((s) => s.applyStatus);
@@ -60,6 +66,11 @@ export default function App() {
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
       onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
       onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
+      onEvent<{ reason: string }>("workspace:scope-required", (e) => {
+        setScopeReason(e.reason);
+        setScopeOpen(true);
+      }),
+      onEvent<{ scope: string[] }>("workspace:scope-changed", (e) => setScope(e.scope ?? [])),
     ];
     taskList().then(hydrateTasks).catch(() => undefined);
     conversationList()
@@ -77,6 +88,9 @@ export default function App() {
 
   useEffect(() => {
     getWorkspaceInfo().then(setWorkspace);
+    scopeGet()
+      .then((entries: ScopeEntry[]) => setScope(entries.map((e) => e.cidr)))
+      .catch(() => undefined);
   }, []);
 
   const newChat = useCallback(() => {
@@ -120,6 +134,11 @@ export default function App() {
         collapsed={sidebarCollapsed}
         onNewChat={newChat}
         onOpenTask={setDrawerTaskId}
+        onOpenScope={() => {
+          setScopeReason(null);
+          setScopeOpen(true);
+        }}
+        scope={scope}
         devPanel={<DevPanel onSubmitted={(taskId) => taskId && setDrawerTaskId(taskId)} />}
       />
       <div className="main-col">
@@ -159,6 +178,12 @@ export default function App() {
         onToggleTheme={() =>
           settings.setTheme(settings.theme === "dark" ? "light" : "dark")
         }
+      />
+      <ScopeModal
+        open={scopeOpen}
+        reason={scopeReason}
+        onClose={() => setScopeOpen(false)}
+        onSaved={(entries: ScopeEntry[]) => setScope(entries.map((e) => e.cidr))}
       />
     </div>
   );

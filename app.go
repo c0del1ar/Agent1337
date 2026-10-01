@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,8 +106,10 @@ func (s wailsSink) Emit(event string, payload any) {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	a.tasks.SetSink(wailsSink{ctx: ctx})
-	a.agent.SetEmitter(wailsSink{ctx: ctx})
+	sink := wailsSink{ctx: ctx}
+	a.tasks.SetSink(sink)
+	a.agent.SetEmitter(sink)
+	appRuntimeEmit = sink.Emit
 	a.logger.Info("app: startup", "workspace", a.workspace)
 	if len(a.recovered) > 0 {
 		wailsruntime.EventsEmit(ctx, "workspace:recovered", map[string]any{"taskIds": a.recovered})
@@ -237,13 +240,13 @@ func (a *App) taskDTO(row store.Task) taskmgr.DTO {
 	return dto
 }
 
-// TaskResultsPage mengembalikan satu halaman hasil + total (filter state).
-func (a *App) TaskResultsPage(taskID string, offset, limit int, state string) (ResultPage, error) {
-	rows, err := a.db.QueryResults(a.ctx, taskID, state, offset, limit)
-	if err != nil {
-		return ResultPage{}, err
-	}
-	total, err := a.db.CountResults(a.ctx, taskID, state)
+// TaskResultsPage mengembalikan satu halaman hasil + total dengan
+// filter state/search dan sort kolom (PLAN/05 §4.2).
+func (a *App) TaskResultsPage(taskID, state, search, sortBy, sortDir string, offset, limit int) (ResultPage, error) {
+	rows, total, err := a.db.QueryResultsFiltered(a.ctx, taskID, store.ResultQuery{
+		State: state, Search: search, SortBy: sortBy, SortDir: sortDir,
+		Offset: offset, Limit: limit,
+	})
 	if err != nil {
 		return ResultPage{}, err
 	}
@@ -647,4 +650,121 @@ func copyFile(src, dst string) error {
 	defer out.Close()
 	_, err = io.Copy(out, in)
 	return err
+}
+
+// ============ scope ============
+
+// ScopeGet mengembalikan daftar CIDR yang diizinkan.
+func (a *App) ScopeGet() ([]store.ScopeEntry, error) {
+	return a.db.ListScope(a.ctx)
+}
+
+// ScopeSave mengganti scope dengan daftar CIDR baru (merge overlap).
+// Hanya user yang boleh mengubah scope — model tidak punya jalur ini (S5).
+func (a *App) ScopeSave(cidrs []string) ([]store.ScopeEntry, error) {
+	before, _ := a.db.ListScope(a.ctx)
+	if _, err := a.db.ReplaceScope(a.ctx, cidrs); err != nil {
+		return nil, err
+	}
+	after, err := a.db.ListScope(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.audit.Record(audit.EventScopeChange, "", "", audit.Detail{
+		"before": cidrList(before),
+		"after":  cidrList(after),
+		"actor":  "user",
+	}, audit.OutcomeOk); err != nil {
+		a.logger.Error("app: audit scope change", "err", err)
+	}
+	wailsruntime.EventsEmit(a.ctx, "workspace:scope-changed", map[string]any{"scope": cidrList(after)})
+	return after, nil
+}
+
+func cidrList(entries []store.ScopeEntry) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.CIDR)
+	}
+	return out
+}
+
+// ScopeTest menguji apakah satu IP/host berada dalam scope (UX wizard).
+func (a *App) ScopeTest(target string) ScopeTestResult {
+	entries, err := a.db.ListScope(a.ctx)
+	if err != nil {
+		return ScopeTestResult{InScope: false, Error: err.Error()}
+	}
+	_, ipnet, err := net.ParseCIDR(target)
+	if err == nil {
+		for _, e := range entries {
+			_, n, perr := net.ParseCIDR(e.CIDR)
+			if perr == nil && (n.Contains(firstIP(ipnet)) || ipnet.Contains(firstIP(n))) {
+				return ScopeTestResult{InScope: true, Match: e.CIDR}
+			}
+		}
+		return ScopeTestResult{InScope: false}
+	}
+	ip := net.ParseIP(target)
+	if ip == nil {
+		return ScopeTestResult{InScope: false, Error: "target bukan IP/CIDR"}
+	}
+	for _, e := range entries {
+		_, n, perr := net.ParseCIDR(e.CIDR)
+		if perr == nil && n.Contains(ip) {
+			return ScopeTestResult{InScope: true, Match: e.CIDR}
+		}
+	}
+	return ScopeTestResult{InScope: false}
+}
+
+// ScopeTestResult payload ScopeTest.
+type ScopeTestResult struct {
+	InScope bool   `json:"inScope"`
+	Match   string `json:"match,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+func firstIP(n *net.IPNet) net.IP {
+	if v4 := n.IP.To4(); v4 != nil {
+		return v4
+	}
+	return n.IP
+}
+
+// ============ audit export ============
+
+// AuditExport menulis salinan audit JSONL ke path pilihan user
+// (Settings → Privacy; audit tidak pernah dikirim keluar — PLAN/07 §5).
+func (a *App) AuditExport() (string, error) {
+	path, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
+		Title:           "Export audit log",
+		DefaultFilename: "agent1337-audit.jsonl",
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	srcDir := filepath.Join(a.workspace, "audit")
+	out, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	defer out.Close()
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(srcDir, e.Name()))
+		if err != nil {
+			return "", err
+		}
+		if _, err := out.Write(b); err != nil {
+			return "", err
+		}
+	}
+	return path, nil
 }

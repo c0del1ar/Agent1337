@@ -79,3 +79,73 @@ func (d *DB) CountResults(ctx context.Context, taskID, state string) (int, error
 	}
 	return n, nil
 }
+
+// ResultQuery filter + sort tabel Results (PLAN/05 §4.2).
+type ResultQuery struct {
+	State   string
+	Search  string // substring target/detail
+	SortBy  string // target|port|state|dur_ms
+	SortDir string // asc|desc
+	Offset  int
+	Limit   int
+}
+
+var resultSortColumns = map[string]string{
+	"target": "target",
+	"port":   "port",
+	"state":  "state",
+	"dur_ms": "dur_ms",
+	"seq":    "seq",
+}
+
+// QueryResultsFiltered mengembalikan halaman hasil dengan filter + sort.
+func (d *DB) QueryResultsFiltered(ctx context.Context, taskID string, q ResultQuery) ([]ResultRow, int, error) {
+	where := ` FROM task_results WHERE task_id = ?`
+	args := []any{taskID}
+	if q.State != "" {
+		where += ` AND state = ?`
+		args = append(args, q.State)
+	}
+	if q.Search != "" {
+		where += ` AND (target LIKE ? OR detail LIKE ?)`
+		like := "%" + q.Search + "%"
+		args = append(args, like, like)
+	}
+
+	var total int
+	if err := d.QueryRowContext(ctx, `SELECT COUNT(*)`+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("store: count filtered results: %w", err)
+	}
+
+	col, ok := resultSortColumns[q.SortBy]
+	if !ok {
+		col = "seq"
+	}
+	dir := "ASC"
+	if q.SortDir == "desc" {
+		dir = "DESC"
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+
+	query := `SELECT seq, target, port, state, detail, extra, dur_ms` + where +
+		fmt.Sprintf(` ORDER BY %s %s, seq ASC LIMIT ? OFFSET ?`, col, dir)
+	args = append(args, limit, q.Offset)
+
+	rows, err := d.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("store: query results: %w", err)
+	}
+	defer rows.Close()
+	out := make([]ResultRow, 0, limit)
+	for rows.Next() {
+		var r ResultRow
+		if err := rows.Scan(&r.Seq, &r.Target, &r.Port, &r.State, &r.Detail, &r.Extra, &r.DurMS); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
+}

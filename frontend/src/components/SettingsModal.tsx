@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { providerGet, providerSave, providerTest, type ProviderInfo } from "../lib/wails";
+import { auditExport, providerGet, providerSave, providerTest, type ProviderInfo } from "../lib/wails";
 import type { Theme } from "../lib/wails";
 
 export interface SettingsModalProps {
@@ -18,6 +18,7 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
   const [saved, setSaved] = useState<{ kind: "ok" | "warn" | "error"; msg: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -160,6 +161,23 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
               samples). Never sent: attachment contents, raw logs, absolute
               paths, API keys. Audit log lives in <span className="mono">workspace/audit/</span>.
             </p>
+            <div className="settings-actions" style={{ marginTop: 8 }}>
+              <button
+                className="btn btn--ghost"
+                onClick={async () => {
+                  setExportMsg(null);
+                  try {
+                    const path = await auditExport();
+                    if (path) setExportMsg(`Exported to ${path}`);
+                  } catch (err) {
+                    setExportMsg(String(err));
+                  }
+                }}
+              >
+                Export audit log
+              </button>
+              {exportMsg && <span className="text-muted settings-note">{exportMsg}</span>}
+            </div>
           </div>
         </div>
       </div>

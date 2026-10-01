@@ -1196,3 +1196,36 @@ input.input {
 }
 
 .text-warn { color: var(--warn); }
+
+/* scope modal */
+.scope-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.scope-row .input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.scope-row-err {
+  flex-basis: 100%;
+  font-size: var(--text-xs);
+}
+
+.scope-chip--empty {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* sortable table headers */
+.th-sort {
+  cursor: pointer;
+  user-select: none;
+}
+
+.th-sort:hover {
+  color: var(--text-primary);
+}

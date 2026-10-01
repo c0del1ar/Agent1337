@@ -185,20 +185,25 @@ function OverviewTab({ task }: { task: TaskDTO }) {
 
 const RESULT_PAGE = 50;
 
+type SortDir = "asc" | "desc";
+
 function ResultsTab({ taskId }: { taskId: string }) {
   const [rows, setRows] = useState<ResultRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [state, setState] = useState("");
+  const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState<"target" | "port" | "state" | "dur_ms" | "seq">("seq");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
 
   const load = useCallback(() => {
-    taskResults(taskId, page * RESULT_PAGE, RESULT_PAGE, state)
+    taskResults(taskId, page * RESULT_PAGE, RESULT_PAGE, { state, search, sortBy, sortDir })
       .then((r) => {
         setRows(r.rows);
         setTotal(r.total);
       })
       .catch(() => undefined);
-  }, [taskId, page, state]);
+  }, [taskId, page, state, search, sortBy, sortDir]);
 
   useEffect(load, [load]);
 
@@ -207,6 +212,16 @@ function ResultsTab({ taskId }: { taskId: string }) {
   return (
     <div className="drawer-section">
       <div className="results-toolbar">
+        <input
+          className="input mono"
+          placeholder="search target…"
+          value={search}
+          onChange={(e) => {
+            setPage(0);
+            setSearch(e.target.value);
+          }}
+          aria-label="Search results"
+        />
         <select
           className="select"
           value={state}
@@ -219,7 +234,10 @@ function ResultsTab({ taskId }: { taskId: string }) {
           <option value="">All states</option>
           <option value="live">live</option>
           <option value="open">open</option>
+          <option value="responded">responded</option>
+          <option value="checked">checked</option>
           <option value="no_response">no_response</option>
+          <option value="closed">closed</option>
           <option value="error">error</option>
         </select>
         <span className="text-muted">
@@ -240,11 +258,31 @@ function ResultsTab({ taskId }: { taskId: string }) {
       <table className="result-table mono">
         <thead>
           <tr>
-            <th>Target</th>
-            <th>Port</th>
-            <th>State</th>
-            <th>Detail</th>
-            <th>ms</th>
+            {(
+              [
+                ["target", "Target"],
+                ["port", "Port"],
+                ["state", "State"],
+                ["seq", "Detail"],
+                ["dur_ms", "ms"],
+              ] as const
+            ).map(([key, label]) => (
+              <th
+                key={key}
+                className="th-sort"
+                onClick={() => {
+                  if (sortBy === key) setSortDir(sortDir === "asc" ? "desc" : "asc");
+                  else {
+                    setSortBy(key as typeof sortBy);
+                    setSortDir("asc");
+                  }
+                  setPage(0);
+                }}
+              >
+                {label}
+                {sortBy === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>

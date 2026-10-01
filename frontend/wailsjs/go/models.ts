@@ -171,6 +171,22 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class ScopeTestResult {
+	    inScope: boolean;
+	    match?: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScopeTestResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.inScope = source["inScope"];
+	        this.match = source["match"];
+	        this.error = source["error"];
+	    }
+	}
 	export class ToolInfo {
 	    name: string;
 	    version: string;
@@ -485,6 +501,22 @@ export namespace store {
 	        this.detail = source["detail"];
 	        this.extra = source["extra"];
 	        this.durMs = source["durMs"];
+	    }
+	}
+	export class ScopeEntry {
+	    id: number;
+	    cidr: string;
+	    addedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScopeEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.cidr = source["cidr"];
+	        this.addedAt = source["addedAt"];
 	    }
 	}
 	

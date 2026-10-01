@@ -9,10 +9,12 @@ export interface SidebarProps {
   collapsed: boolean;
   onNewChat: () => void;
   onOpenTask: (id: string) => void;
+  onOpenScope: () => void;
+  scope: string[];
   devPanel?: ReactNode;
 }
 
-export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarProps) {
+export function Sidebar({ collapsed, onNewChat, onOpenTask, onOpenScope, scope, devPanel }: SidebarProps) {
   const conversations = useChatStore((s) => s.conversations);
   const activeConvId = useChatStore((s) => s.activeConvId);
   const setActive = useChatStore((s) => s.setActive);
@@ -97,9 +99,25 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
       </div>
 
       <div className="sidebar-foot">
-        <button className="scope-chip" disabled title="Scope manager — coming in Phase 3">
+        <button
+          className={`scope-chip ${scope.length === 0 ? "scope-chip--empty" : ""}`}
+          onClick={onOpenScope}
+          title={
+            scope.length === 0
+              ? "No scope set — scans are blocked (deny-by-default). Click to configure."
+              : scope.join(", ")
+          }
+        >
           <ShieldIcon size={14} />
-          {!collapsed && <span>Scope: not set</span>}
+          {!collapsed && (
+            <span className="mono">
+              {scope.length === 0
+                ? "Scope: not set"
+                : scope.length === 1
+                  ? scope[0]
+                  : `${scope.length} ranges`}
+            </span>
+          )}
         </button>
       </div>
     </aside>

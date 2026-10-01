@@ -7,6 +7,8 @@ import {taskmgr} from '../models';
 
 export function AttachmentPick(arg1:string):Promise<main.AttachmentInfo>;
 
+export function AuditExport():Promise<string>;
+
 export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
 export function ConversationCreate():Promise<store.Conversation>;
@@ -25,6 +27,12 @@ export function ProviderSave(arg1:string,arg2:string,arg3:string):Promise<main.P
 
 export function ProviderTest():Promise<main.ProviderTestResult>;
 
+export function ScopeGet():Promise<Array<store.ScopeEntry>>;
+
+export function ScopeSave(arg1:Array<string>):Promise<Array<store.ScopeEntry>>;
+
+export function ScopeTest(arg1:string):Promise<main.ScopeTestResult>;
+
 export function SettingsGet():Promise<Record<string, string>>;
 
 export function SettingsSave(arg1:Record<string, string>):Promise<Record<string, string>>;
@@ -41,7 +49,7 @@ export function TaskLogTail(arg1:string,arg2:number):Promise<Array<store.LogRow>
 
 export function TaskLogs(arg1:string,arg2:number,arg3:number):Promise<Array<store.LogRow>>;
 
-export function TaskResultsPage(arg1:string,arg2:number,arg3:number,arg4:string):Promise<main.ResultPage>;
+export function TaskResultsPage(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number):Promise<main.ResultPage>;
 
 export function ToolList():Promise<Array<main.ToolInfo>>;
 

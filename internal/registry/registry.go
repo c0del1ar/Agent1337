@@ -186,3 +186,10 @@ func ValidateName(name string) error {
 	}
 	return nil
 }
+
+// Register2 mendaftarkan tool dan mengembalikannya (helper test/registrasi
+// berurutan); panic bila nama sudah terpakai.
+func Register2(t *Tool) *Tool {
+	Register(t)
+	return t
+}

@@ -6,6 +6,10 @@ export function AttachmentPick(arg1) {
   return window['go']['main']['App']['AttachmentPick'](arg1);
 }
 
+export function AuditExport() {
+  return window['go']['main']['App']['AuditExport']();
+}
+
 export function ChatSend(arg1, arg2, arg3) {
   return window['go']['main']['App']['ChatSend'](arg1, arg2, arg3);
 }
@@ -42,6 +46,18 @@ export function ProviderTest() {
   return window['go']['main']['App']['ProviderTest']();
 }
 
+export function ScopeGet() {
+  return window['go']['main']['App']['ScopeGet']();
+}
+
+export function ScopeSave(arg1) {
+  return window['go']['main']['App']['ScopeSave'](arg1);
+}
+
+export function ScopeTest(arg1) {
+  return window['go']['main']['App']['ScopeTest'](arg1);
+}
+
 export function SettingsGet() {
   return window['go']['main']['App']['SettingsGet']();
 }
@@ -74,8 +90,8 @@ export function TaskLogs(arg1, arg2, arg3) {
   return window['go']['main']['App']['TaskLogs'](arg1, arg2, arg3);
 }
 
-export function TaskResultsPage(arg1, arg2, arg3, arg4) {
-  return window['go']['main']['App']['TaskResultsPage'](arg1, arg2, arg3, arg4);
+export function TaskResultsPage(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
+  return window['go']['main']['App']['TaskResultsPage'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
 }
 
 export function ToolList() {

@@ -317,19 +317,29 @@ export async function taskGet(id: string): Promise<TaskDTO | null> {
   }
 }
 
+export interface ResultQuery {
+  state?: string;
+  search?: string;
+  sortBy?: "target" | "port" | "state" | "dur_ms" | "seq";
+  sortDir?: "asc" | "desc";
+}
+
 export async function taskResults(
   taskId: string,
   offset: number,
   limit: number,
-  state = "",
+  query: ResultQuery = {},
 ): Promise<{ rows: ResultRow[]; total: number }> {
   if (!hasBackend()) return { rows: [], total: 0 };
   const page = await callBinding<{ rows: ResultRow[] | null; total: number }>(
     "TaskResultsPage",
     taskId,
+    query.state ?? "",
+    query.search ?? "",
+    query.sortBy ?? "seq",
+    query.sortDir ?? "asc",
     offset,
     limit,
-    state,
   );
   return { rows: asArray(page?.rows), total: page?.total ?? 0 };
 }
@@ -445,6 +455,40 @@ export async function providerSave(
 export async function providerTest(): Promise<ProviderTestResult> {
   if (!hasBackend()) return { ok: false, latencyMs: 0, error: "backend not running" };
   return callBinding<ProviderTestResult>("ProviderTest");
+}
+
+// ---- scope ----
+
+export interface ScopeEntry {
+  id: number;
+  cidr: string;
+  addedAt: number;
+}
+
+export interface ScopeTestResult {
+  inScope: boolean;
+  match?: string;
+  error?: string;
+}
+
+export async function scopeGet(): Promise<ScopeEntry[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<ScopeEntry[] | null>("ScopeGet"));
+}
+
+export async function scopeSave(cidrs: string[]): Promise<ScopeEntry[]> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return asArray(await callBinding<ScopeEntry[] | null>("ScopeSave", cidrs));
+}
+
+export async function scopeTest(target: string): Promise<ScopeTestResult> {
+  if (!hasBackend()) return { inScope: false, error: "backend not running" };
+  return callBinding<ScopeTestResult>("ScopeTest", target);
+}
+
+export async function auditExport(): Promise<string> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<string>("AuditExport");
 }
 
 // ============ events ============

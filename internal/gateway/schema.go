@@ -84,6 +84,8 @@ func ValidateParams(tool *registry.Tool, args map[string]any) (map[string]any, e
 			clean[p.Name] = b
 
 		case registry.ParamHostlist:
+			// Ekspansi final (task-ref + scope check) dilakukan gateway
+			// di finalizeTargets — di sini cukup validasi bentuknya.
 			s, ok := raw.(string)
 			if !ok {
 				return nil, fmt.Errorf("parameter %q harus string hostlist", p.Name)
@@ -91,12 +93,7 @@ func ValidateParams(tool *registry.Tool, args map[string]any) (map[string]any, e
 			if strings.HasPrefix(s, "att:") {
 				return nil, fmt.Errorf("attachment belum didukung di fase ini")
 			}
-			max := tool.MaxTargets
-			hosts, err := ParseHostlist(s, max)
-			if err != nil {
-				return nil, err
-			}
-			clean[p.Name] = hosts
+			clean[p.Name] = strings.TrimSpace(s)
 
 		default:
 			return nil, fmt.Errorf("param type %q belum didukung", p.Type)

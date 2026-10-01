@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -33,16 +34,21 @@ type Result struct {
 type ContextProvider struct {
 	WorkspacePath string
 	DBSizeBytes   func() int64
-	ScopeJSON     func() string // JSON array CIDR; diisi penuh di Phase 3
+	ScopeList     func() []string // CIDR yang diizinkan; kosong = deny all
 }
+
+// RejectHook dipanggil saat tool call ditolak — bridge memakainya untuk
+// memunculkan scope wizard bila penolakan berkaitan dengan scope.
+type RejectHook func(reason string)
 
 // Gateway memvalidasi lalu mengeksekusi tool call.
 type Gateway struct {
-	db      *store.DB
-	audit   *audit.Recorder
-	tasks   *taskmgr.Manager
-	log     *slog.Logger
-	context ContextProvider
+	db       *store.DB
+	audit    *audit.Recorder
+	tasks    *taskmgr.Manager
+	log      *slog.Logger
+	context  ContextProvider
+	onReject RejectHook
 }
 
 func New(db *store.DB, aud *audit.Recorder, tasks *taskmgr.Manager, logger *slog.Logger) *Gateway {
@@ -55,6 +61,9 @@ func New(db *store.DB, aud *audit.Recorder, tasks *taskmgr.Manager, logger *slog
 // SetContext memasang context provider.
 func (g *Gateway) SetContext(c ContextProvider) { g.context = c }
 
+// SetRejectHook memasang callback penolakan (opsional).
+func (g *Gateway) SetRejectHook(h RejectHook) { g.onReject = h }
+
 // Execute menjalankan alur validasi lengkap lalu: scanner → submit task;
 // utility → eksekusi inline (sinkron, cepat).
 func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]any, convID string, attachments []store.Attachment) Result {
@@ -66,6 +75,12 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 
 	clean, err := ValidateParams(tool, args)
 	if err != nil {
+		g.reject(toolName, args, err.Error())
+		return Result{Status: "rejected", Error: err.Error()}
+	}
+
+	// Ekspansi hostlist final (task:<id> + scope check deny-by-default).
+	if err := g.finalizeTargets(ctx, tool, clean); err != nil {
 		g.reject(toolName, args, err.Error())
 		return Result{Status: "rejected", Error: err.Error()}
 	}
@@ -116,17 +131,20 @@ func (nopEmitter) Row(registry.Row)      {}
 
 // utilityExtra membangun konteks untuk utility tool.
 func (g *Gateway) utilityExtra(convID string) map[string]any {
+	scope := "[]"
+	if g.context.ScopeList != nil {
+		if b, err := json.Marshal(g.context.ScopeList()); err == nil {
+			scope = string(b)
+		}
+	}
 	extra := map[string]any{
 		"workspace_path": g.context.WorkspacePath,
 		"db_size_bytes":  int64(0),
-		"scope":          "[]",
+		"scope":          scope,
 		"results":        []registry.ConversationResults{},
 	}
 	if g.context.DBSizeBytes != nil {
 		extra["db_size_bytes"] = g.context.DBSizeBytes()
-	}
-	if g.context.ScopeJSON != nil {
-		extra["scope"] = g.context.ScopeJSON()
 	}
 	if convID != "" {
 		extra["results"] = g.conversationResults(convID)
@@ -200,6 +218,9 @@ func (g *Gateway) reject(toolName string, args map[string]any, reason string) {
 	g.record(audit.EventToolReject, toolName, "", audit.Detail{
 		"args": auditArgs(toolName, args)["args"], "reason": reason,
 	}, audit.OutcomeRejected)
+	if g.onReject != nil {
+		g.onReject(reason)
+	}
 }
 
 func (g *Gateway) record(event audit.Event, tool, taskID string, detail audit.Detail, outcome string) {
