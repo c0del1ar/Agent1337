@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -22,6 +23,15 @@ import (
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
 )
+
+// unquoteJSON membaca string JSON dari settings value.
+func unquoteJSON(s string) string {
+	var out string
+	if err := json.Unmarshal([]byte(s), &out); err == nil {
+		return out
+	}
+	return s
+}
 
 // eventSink bridge awal sebelum wails context siap; diganti saat startup.
 // Agent dipanggil hanya lewat App.ChatSend yang memakai sink dari
@@ -114,6 +124,11 @@ func main() {
 	})
 
 	keychain := secrets.OpenKeychain("agent1337")
+	if kc, ok := keychain.(*secrets.LazyKeychain); ok {
+		if v, _, err := db.GetSetting(context.Background(), "keychain.backend"); err == nil {
+			kc.SetPreferredBackend(unquoteJSON(v))
+		}
+	}
 	clientFn := agent.ProviderFromSettings(db, func() (string, error) {
 		if keychain.Available() {
 			return keychain.Get("provider.api_key")

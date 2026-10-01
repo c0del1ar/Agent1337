@@ -122,8 +122,8 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
             )}
             <p className="text-muted settings-note">
               {info && !info.keychainAvailable
-                ? "⚠ OS keychain tidak tersedia — API key tidak bisa disimpan permanen."
-                : "API key disimpan di OS keychain; tidak pernah dikirim ke log atau frontend."}
+                ? "⚠ Keychain OS tidak tersedia — API key tidak bisa disimpan. Alternatif: set env AGENT1337_API_KEY lalu restart aplikasi."
+                : "API key disimpan di keychain OS (tidak pernah ke log/frontend). Saat penyimpanan pertama, OS bisa meminta password untuk membuat/membuka wallet — cukup sekali per sesi."}
             </p>
 
             <div className="section-label" style={{ marginTop: 16 }}>

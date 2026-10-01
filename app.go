@@ -339,6 +339,7 @@ func keysOf(m map[string]string) []string {
 const (
 	settingProviderBaseURL = "provider.base_url"
 	settingProviderModel   = "provider.model"
+	SettingKeychainBackend = "keychain.backend" // non-rahasia: nama backend
 	keychainProviderKey    = "provider.api_key"
 )
 
@@ -406,6 +407,13 @@ func (a *App) ProviderSave(baseURL, model, apiKey string) (ProviderInfo, error) 
 		}
 		if err := a.keychain.Set(keychainProviderKey, apiKey); err != nil {
 			return a.ProviderGet(), err
+		}
+		// Ingat backend keychain yang bekerja agar start berikutnya
+		// tidak probing ulang (dan tidak memunculkan prompt lagi).
+		if b, ok := a.keychain.(interface{ Backend() string }); ok && b.Backend() != "" {
+			if err := a.db.SetSetting(a.ctx, SettingKeychainBackend, marshalSetting(b.Backend())); err != nil {
+				a.logger.Error("app: persist keychain backend", "err", err)
+			}
 		}
 	}
 	return a.ProviderGet(), nil
