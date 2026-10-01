@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { PlugIcon, XIcon } from "./icons";
 import { taskCancel, type TaskDTO } from "../lib/wails";
 import { useTaskStore } from "../stores/taskStore";
@@ -172,8 +173,15 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
 }
 
 export function TaskCardsArea({ onDetails }: { onDetails: (id: string) => void }) {
-  const tasks = useTaskStore((s) => s.order.map((id) => s.tasks[id]).filter(Boolean));
+  // PENTING (zustand v5): selector harus referensi stabil — turunkan
+  // array di useMemo, bukan di dalam selector (getSnapshot loop).
+  const order = useTaskStore((s) => s.order);
+  const tasksMap = useTaskStore((s) => s.tasks);
   const activity = useTaskStore((s) => s.activity);
+  const tasks = useMemo(
+    () => order.map((id) => tasksMap[id]).filter(Boolean),
+    [order, tasksMap],
+  );
   if (tasks.length === 0) return null;
   return (
     <div className="task-cards-area">

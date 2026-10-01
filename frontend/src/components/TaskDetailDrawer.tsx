@@ -272,8 +272,12 @@ function ResultsTab({ taskId }: { taskId: string }) {
   );
 }
 
+const EMPTY_LOGS: LogRow[] = [];
+
 function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
-  const liveLogs = useTaskStore((s) => s.liveLogs[taskId] ?? []);
+  // PENTING (zustand v5): fallback harus referensi konstanta, bukan
+  // array baru per snapshot.
+  const liveLogs = useTaskStore((s) => s.liveLogs[taskId] ?? EMPTY_LOGS);
   const [follow, setFollow] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const startedRef = useRef(false);

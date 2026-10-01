@@ -64,7 +64,8 @@ function ToolChip({ call }: { call: ToolCallRecord }) {
 }
 
 function MessageView({ m }: { m: ChatMessageRow }) {
-  const openTask = useChatStore((s) => s.onOpenTask ?? (() => undefined));
+  // PENTING (zustand v5): jangan buat fungsi baru di dalam selector.
+  const openTask = useChatStore((s) => s.onOpenTask);
   if (m.role === "system_error") {
     return (
       <div className="msg msg--error">
@@ -96,7 +97,7 @@ function MessageView({ m }: { m: ChatMessageRow }) {
         <div className="msg-tool-results">
           {m.toolResults!.map((tr) =>
             tr.taskId ? (
-              <button key={tr.id} className="tool-result-chip" onClick={() => openTask(tr.taskId!)}>
+              <button key={tr.id} className="tool-result-chip" onClick={() => openTask?.(tr.taskId!)}>
                 {toolDisplayName(
                   m.toolCalls?.find((c) => c.id === tr.id)?.name ?? "task",
                 )}{" "}
