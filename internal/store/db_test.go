@@ -1,0 +1,128 @@
+package store
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func openTestDB(t *testing.T) *DB {
+	t.Helper()
+	dir := t.TempDir()
+	d, err := Open(filepath.Join(dir, "app.db"), nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d
+}
+
+func TestOpenMigratesAndIsIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.db")
+
+	d, err := Open(path, nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	v, err := d.userVersion()
+	if err != nil {
+		t.Fatalf("userVersion: %v", err)
+	}
+	if v != 1 {
+		t.Fatalf("user_version = %d, want 1", v)
+	}
+	d.Close()
+
+	// Buka ulang: migrasi tidak boleh jalan lagi (tidak ada error, user_version tetap).
+	d2, err := Open(path, nil)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer d2.Close()
+	v2, _ := d2.userVersion()
+	if v2 != 1 {
+		t.Fatalf("user_version after reopen = %d, want 1", v2)
+	}
+}
+
+func TestOpenCreatesBackupBeforeMigration(t *testing.T) {
+	dir := t.TempDir()
+	d, err := Open(filepath.Join(dir, "app.db"), nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer d.Close()
+	if _, err := os.Stat(filepath.Join(dir, "app.db.bak")); err != nil {
+		t.Fatalf("backup file not created: %v", err)
+	}
+}
+
+func TestMigrationCreatesAllTables(t *testing.T) {
+	d := openTestDB(t)
+	want := []string{
+		"conversations", "messages", "attachments", "tasks",
+		"task_counters", "task_results", "task_logs", "artifacts",
+		"scope", "settings", "audit",
+	}
+	for _, table := range want {
+		var name string
+		err := d.QueryRow(
+			`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name)
+		if err != nil {
+			t.Fatalf("table %s missing: %v", table, err)
+		}
+	}
+}
+
+func TestSettingsRoundtrip(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+
+	if _, ok, err := d.GetSetting(ctx, "theme"); err != nil || ok {
+		t.Fatalf("GetSetting on empty = (%v, %v), want (false, nil)", ok, err)
+	}
+	if err := d.SetSetting(ctx, "theme", `"dark"`); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+	v, ok, err := d.GetSetting(ctx, "theme")
+	if err != nil || !ok || v != `"dark"` {
+		t.Fatalf("GetSetting = (%q, %v, %v)", v, ok, err)
+	}
+	// Upsert.
+	if err := d.SetSetting(ctx, "theme", `"light"`); err != nil {
+		t.Fatalf("SetSetting upsert: %v", err)
+	}
+	all, err := d.AllSettings(ctx)
+	if err != nil {
+		t.Fatalf("AllSettings: %v", err)
+	}
+	if len(all) != 1 || all["theme"] != `"light"` {
+		t.Fatalf("AllSettings = %v", all)
+	}
+}
+
+func TestInsertAudit(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if err := d.InsertAudit(ctx, nowUnix(), "settings.change", "", "", `{"theme":"dark"}`, "ok"); err != nil {
+		t.Fatalf("InsertAudit: %v", err)
+	}
+	var n int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM audit`).Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("audit rows = %d, want 1", n)
+	}
+}
+
+func TestForeignKeysEnforced(t *testing.T) {
+	d := openTestDB(t)
+	_, err := d.Exec(`INSERT INTO messages (id, conversation_id, role, content, created_at)
+		VALUES ('m_1', 'c_missing', 'user', 'x', 0)`)
+	if err == nil {
+		t.Fatal("FK violation accepted: foreign_keys pragma not active")
+	}
+}

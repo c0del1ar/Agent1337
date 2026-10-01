@@ -1,0 +1,62 @@
+import { HexagonIcon, MoonIcon, PanelLeftIcon, SlidersIcon, SunIcon } from "./icons";
+import type { Theme, WorkspaceInfo } from "../lib/wails";
+
+export interface HeaderBarProps {
+  theme: Theme;
+  workspace: WorkspaceInfo | null;
+  sidebarCollapsed: boolean;
+  onToggleSidebar: () => void;
+  onToggleTheme: () => void;
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function HeaderBar({
+  theme,
+  workspace,
+  sidebarCollapsed,
+  onToggleSidebar,
+  onToggleTheme,
+}: HeaderBarProps) {
+  return (
+    <header className="topbar">
+      <div className="topbar-left">
+        <button
+          className={`icon-btn ${sidebarCollapsed ? "" : "hide-sm"}`}
+          onClick={onToggleSidebar}
+          title="Toggle sidebar"
+          aria-label="Toggle sidebar"
+        >
+          <PanelLeftIcon />
+        </button>
+        <HexagonIcon size={18} className="logo-mark" />
+        <span className="app-name">Agent1337</span>
+        {workspace && (
+          <span className="workspace-chip mono" title={workspace.path}>
+            {workspace.path}
+            {workspace.dbSizeBytes > 0 && (
+              <span className="workspace-db"> · {formatBytes(workspace.dbSizeBytes)}</span>
+            )}
+          </span>
+        )}
+      </div>
+      <div className="topbar-right">
+        <button
+          className="icon-btn"
+          onClick={onToggleTheme}
+          title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          aria-label="Toggle theme"
+        >
+          {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+        </button>
+        <button className="icon-btn" disabled title="Settings — coming in Phase 2">
+          <SlidersIcon />
+        </button>
+      </div>
+    </header>
+  );
+}

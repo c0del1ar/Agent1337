@@ -1,0 +1,11 @@
+build/bin
+node_modules
+frontend/dist
+
+# runtime lokal
+*.log
+*.log.old
+app.db
+app.db.bak
+app.db-shm
+app.db-wal

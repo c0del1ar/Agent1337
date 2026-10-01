@@ -1,0 +1,114 @@
+// Package audit merekam kejadian yang berdampak keamanan/konfigurasi
+// ke audit trail append-only: file JSONL per bulan di workspace
+// (audit/audit-YYYY-MM.jsonl) plus cermin di tabel audit SQLite.
+// Lihat PLAN/07-SECURITY.md §5.
+package audit
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"agent1337/internal/store"
+)
+
+// Event adalah jenis kejadian yang direkam.
+type Event string
+
+const (
+	EventToolInvoke     Event = "tool.invoke"
+	EventToolReject     Event = "tool.reject"
+	EventScopeChange    Event = "scope.change"
+	EventSettingsChange Event = "settings.change"
+	EventProviderTest   Event = "provider.test"
+)
+
+// Outcome kejadian.
+const (
+	OutcomeOk       = "ok"
+	OutcomeRejected = "rejected"
+	OutcomeError    = "error"
+)
+
+// Detail adalah payload bebas (harus JSON-serializable, tanpa rahasia).
+type Detail map[string]any
+
+// Recorder menulis baris audit. Aman dipakai dari goroutine mana pun.
+type Recorder struct {
+	dir    string
+	db     *store.DB
+	logger *slog.Logger
+	mu     sync.Mutex
+}
+
+// Open menyiapkan recorder dengan direktori output di workspaceRoot/audit.
+func Open(workspaceRoot string, db *store.DB, logger *slog.Logger) (*Recorder, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	dir := filepath.Join(workspaceRoot, "audit")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("audit: create dir: %w", err)
+	}
+	return &Recorder{dir: dir, db: db, logger: logger}, nil
+}
+
+// Record menulis satu kejadian. Kegagalan penulisan tidak menghentikan
+// pemanggil: dicatat di log aplikasi lalu dikembalikan sebagai error
+// agar pemanggil bisa memutuskan (untuk jalur kritis: gagal berarti
+// tolak aksinya — gateway yang memakai ini di Phase 1+).
+func (r *Recorder) Record(event Event, tool, taskID string, detail Detail, outcome string) error {
+	ts := time.Now().UTC()
+	line, err := json.Marshal(auditLine{
+		TS:      ts.Format(time.RFC3339Nano),
+		Event:   string(event),
+		Tool:    tool,
+		TaskID:  taskID,
+		Detail:  detail,
+		Outcome: outcome,
+	})
+	if err != nil {
+		return fmt.Errorf("audit: marshal: %w", err)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.appendJSONL(ts, line); err != nil {
+		r.logger.Error("audit: write jsonl failed", "err", err)
+		return err
+	}
+	if r.db != nil {
+		if err := r.db.InsertAudit(context.Background(), ts.Unix(), string(event), tool, taskID, string(line), outcome); err != nil {
+			r.logger.Error("audit: write db row failed", "err", err)
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Recorder) appendJSONL(ts time.Time, line []byte) error {
+	path := filepath.Join(r.dir, fmt.Sprintf("audit-%s.jsonl", ts.Format("2006-01")))
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return fmt.Errorf("audit: open %s: %w", path, err)
+	}
+	defer f.Close()
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		return fmt.Errorf("audit: append %s: %w", path, err)
+	}
+	return nil
+}
+
+type auditLine struct {
+	TS      string `json:"ts"`
+	Event   string `json:"event"`
+	Tool    string `json:"tool,omitempty"`
+	TaskID  string `json:"task_id,omitempty"`
+	Detail  Detail `json:"detail"`
+	Outcome string `json:"outcome"`
+}
