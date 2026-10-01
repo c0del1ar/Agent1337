@@ -136,3 +136,23 @@ func TestStreamChatNoRetryOn401(t *testing.T) {
 		t.Fatalf("401 tidak boleh di-retry, calls=%d", *calls)
 	}
 }
+
+func TestStreamChatSurfaces400Body(t *testing.T) {
+	srv, _ := sseServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintln(w, `{"error":{"message":"model does not support tools","type":"invalid_request_error"}}`)
+	})
+
+	c := New(Config{BaseURL: srv.URL, Model: "test", Timeout: 5 * time.Second})
+	_, err := c.StreamChat(context.Background(), Request{Messages: []Message{{Role: RoleUser}}}, func(StreamEvent) error { return nil })
+	if err == nil {
+		t.Fatal("harus error")
+	}
+	var statusErr *ErrStatus
+	if !errors.As(err, &statusErr) {
+		t.Fatalf("error bukan ErrStatus: %v", err)
+	}
+	if !strings.Contains(err.Error(), "model does not support tools") {
+		t.Fatalf("body provider tidak muncul di pesan error: %v", err)
+	}
+}

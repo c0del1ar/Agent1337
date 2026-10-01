@@ -88,14 +88,20 @@ func (e *ErrAuth) Error() string {
 	return fmt.Sprintf("llm: auth gagal (HTTP %d) — periksa API key/endpoint di Settings", e.Status)
 }
 
-// ErrStatus error HTTP lain yang tidak di-retry.
+// ErrStatus error HTTP lain yang tidak di-retry (400/404/422/…).
+// Body disertakan di pesan — tanpa itu user hanya melihat "HTTP 400"
+// padahal provider menjelaskan penyebabnya di body.
 type ErrStatus struct {
 	Status int
 	Body   string
 }
 
 func (e *ErrStatus) Error() string {
-	return fmt.Sprintf("llm: HTTP %d dari provider", e.Status)
+	msg := fmt.Sprintf("llm: HTTP %d dari provider", e.Status)
+	if e.Body != "" {
+		msg += " · " + e.Body
+	}
+	return msg
 }
 
 // assistantAccumulator mengakumulasi delta tool_calls lintas chunk:
