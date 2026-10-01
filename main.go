@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 
@@ -154,16 +153,7 @@ func main() {
 			Assets: assets,
 			// CSP ketat: UI tidak memuat konten remote, tidak ada inline
 			// script (PLAN/07 §10). img-src data: untuk ikon inline.
-			Middleware: func(next http.Handler) http.Handler {
-				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("Content-Security-Policy",
-						"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
-							"img-src 'self' data:; connect-src 'self'; font-src 'self'; "+
-							"object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
-					w.Header().Set("X-Content-Type-Options", "nosniff")
-					next.ServeHTTP(w, r)
-				})
-			},
+			Middleware: assetMiddleware,
 		},
 		BackgroundColour: &options.RGBA{R: 17, G: 19, B: 21, A: 1}, // --bg-app #111315
 		OnStartup: func(ctx context.Context) {
