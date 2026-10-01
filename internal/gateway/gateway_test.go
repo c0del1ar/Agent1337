@@ -130,7 +130,6 @@ func TestValidateParams(t *testing.T) {
 func TestExecuteSubmitsTaskAndAudits(t *testing.T) {
 	g := newTestGateway(t)
 	registerDiscoverHosts()
-	g.SetContext(ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})
 
 	// Server dummy lokal: TCP ping ke sana harus "live".
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -192,7 +191,6 @@ func TestExecuteSubmitsTaskAndAudits(t *testing.T) {
 func TestExecuteRejectsInvalid(t *testing.T) {
 	g := newTestGateway(t)
 	registerDiscoverHosts()
-	g.SetContext(ContextProvider{ScopeList: func() []string { return []string{"10.0.0.0/8"} }})
 
 	res := g.Execute(context.Background(), "discover_hosts", map[string]any{}, "", nil)
 	if res.Status != "rejected" || res.Error == "" {
@@ -209,63 +207,10 @@ func TestExecuteRejectsInvalid(t *testing.T) {
 	}
 }
 
-func TestScopeDenyByDefault(t *testing.T) {
-	g := newTestGateway(t)
-	registerDiscoverHosts()
-
-	// Scope kosong → semua ditolak.
-	res := g.Execute(context.Background(), "discover_hosts", map[string]any{
-		"targets": "10.0.0.1", "method": "tcp",
-	}, "", nil)
-	if res.Status != "rejected" || !strings.Contains(res.Error, "scope") {
-		t.Fatalf("scope kosong = %+v, want rejected scope", res)
-	}
-
-	// Isi scope → di luar scope tetap ditolak, di dalam boleh.
-	if _, err := g.db.AddScope(context.Background(), "10.0.0.0/24"); err != nil {
-		t.Fatalf("AddScope: %v", err)
-	}
-	g.SetContext(ContextProvider{ScopeList: func() []string {
-		entries, _ := g.db.ListScope(context.Background())
-		out := make([]string, 0, len(entries))
-		for _, e := range entries {
-			out = append(out, e.CIDR)
-		}
-		return out
-	}})
-
-	res = g.Execute(context.Background(), "discover_hosts", map[string]any{
-		"targets": "10.0.0.5", "method": "tcp", "timeout_ms": 200,
-	}, "", nil)
-	if res.Status != "ok" {
-		t.Fatalf("in-scope = %+v, want ok", res)
-	}
-
-	res = g.Execute(context.Background(), "discover_hosts", map[string]any{
-		"targets": "192.168.1.1", "method": "tcp",
-	}, "", nil)
-	if res.Status != "rejected" || !strings.Contains(res.Error, "192.168.1.1") {
-		t.Fatalf("out-of-scope = %+v, want rejected dengan host", res)
-	}
-
-	// All-or-nothing: satu host luar membatalkan seluruh call.
-	res = g.Execute(context.Background(), "discover_hosts", map[string]any{
-		"targets": "10.0.0.1,192.168.1.1", "method": "tcp",
-	}, "", nil)
-	if res.Status != "rejected" {
-		t.Fatalf("campuran = %+v, want rejected", res)
-	}
-}
-
 func TestChainTaskRef(t *testing.T) {
 	g := newTestGateway(t)
 	registerDiscoverHosts()
 	registerPortScan()
-
-	if _, err := g.db.AddScope(context.Background(), "127.0.0.0/8"); err != nil {
-		t.Fatalf("AddScope: %v", err)
-	}
-	g.SetContext(ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -323,7 +268,6 @@ func TestChainTaskRef(t *testing.T) {
 func TestChainTaskRefUnfinished(t *testing.T) {
 	g := newTestGateway(t)
 	registerPortScan()
-	g.SetContext(ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})
 
 	res := g.Execute(context.Background(), "port_scan", map[string]any{
 		"targets": "task:t_missing", "ports": "443",

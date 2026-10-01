@@ -29,7 +29,7 @@
 **Tujuan:** task manager + 1 tool (`discover_hosts`) end-to-end.
 
 - [ ] Task manager penuh (lifecycle, worker, batching, ring buffer).
-- [ ] Registry + manifest + gateway (schema + limits; scope check menyusul).
+- [ ] Registry + manifest + gateway (schema + limits). *Scope check dibatalkan — PLAN/07 S9.*
 - [ ] `discover_hosts` implement penuh (ICMP + fallback TCP ping).
 - [ ] Task card + detail drawer (Overview/Logs dulu; Results/Files dasar).
 - [ ] Event bus + typed wrapper `lib/wails.ts`.
@@ -91,7 +91,7 @@ multi-workspace, command palette, updater, riwayat export laporan
 | 0 | `wails dev` jalan di 3 OS; DB + theme bekerja |
 | 1 | Task discover_hosts dari UI dev: progres live, cancel, artifact, recovery |
 | 2 | Skrip contoh overview berjalan penuh via chat, tanpa sentuhan dev |
-| 3 | Multi-tool + scope enforcement teruji (termasuk bypass test) |
+| 3 | Multi-tool + validasi bentuk teruji (scope dihapus, S9) |
 | 4 | MVP checklist penuh + installer signed 3 OS |
 
 ## 3. Struktur tim (asumsi solo dev + review)
@@ -99,7 +99,7 @@ multi-workspace, command palette, updater, riwayat export laporan
 | Peran | Tanggung jawab |
 |---|---|
 | Dev utama | Semua implementasi |
-| Reviewer eksternal (paruh waktu) | Review security (scope, injection) & UX |
+| Reviewer eksternal (paruh waktu) | Review security (injection, validasi) & UX |
 
 Bila tim lebih besar: pemisah frontend/backend sehat di Phase 2+.
 
@@ -125,14 +125,14 @@ E2E (Wails + testcontainers server)      ← sedikit, alur kritis
   ▲
 Integrasi (gateway+taskmgr+tool, SQLite in-mem)
   ▲
-Unit (schema, scope, hostlist parse, summarizer, event batch)
+Unit (schema, hostlist/url parse, summarizer, event batch)
 ```
 
 ### 5.2 Target cakupan (unit+integrasi)
 
 | Modul | Target |
 |---|---|
-| `gateway` (schema/scope) | ≥ 90% — keamanan |
+| `gateway` (schema/bentuk target) | ≥ 90% — keamanan |
 | `tools/*` | ≥ 80% |
 | `agent` (loop, budget) | ≥ 80% |
 | `taskmgr` | ≥ 75% (race test `-race`) |
@@ -142,8 +142,7 @@ Unit (schema, scope, hostlist parse, summarizer, event batch)
 
 Repo test berisi compose: nginx + SSH container + host dummy di
 `127.0.0.0/8`-style local alias — E2E menjalankan tool nyata terhadap
-server ini; scope test selalu memakai `127.0.0.0/8` sebagai scope resmi
-CI.
+server ini (target loopback); scope dihapus — PLAN/07 S9.
 
 ### 5.4 CI (GitHub Actions, matriks 3 OS)
 

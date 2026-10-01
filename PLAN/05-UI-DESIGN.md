@@ -129,7 +129,7 @@ Skala: `12 / 13 / 14 / 15 / 17 / 20 / 24` — tanpa ukuran aneh di antaranya.
 │  Tasks ▾     │                                                          │
 │  Results ▾   │                                                          │
 │  ──────────  ├──────────────────────────────────────────────────────────┤
-│  Scope:      │  Composer: [📎] [input autosize]            [Send ⏎]     │
+│  Provider:   │  Composer: [📎] [input autosize]            [Send ⏎]     │
 │  10.10.0.0/24│                                                          │
 └──────────────┴──────────────────────────────────────────────────────────┘
 ```
@@ -166,7 +166,7 @@ Status pill memakai warna + ikon + teks (bukan warna saja).
 
 ### 4.2 Task Detail (drawer/page) — tab: Overview · Results · Logs · Files
 
-**Overview:** tool + versi, parameter lengkap, scope yang dipakai, waktu
+**Overview:** tool + versi, parameter lengkap, waktu
 mulai/durasi, counters, error pertama bila ada.
 
 **Results:** tabel virtualized — kolom mengikuti tool:
@@ -239,7 +239,7 @@ Quick action = shortcut ke intent; setelah itu alurnya sama dengan chat
 
 ### 4.6 Scope & provider status
 
-- Footer sidebar: chip scope aktif; klik → scope manager.
+- Footer sidebar: status provider/worker ringkas (tanpa scope — dihapus, PLAN/07 S9).
 - Header chat: titik status provider (ok/warn/error) + nama model; klik →
   Settings. Tooltip: "Tools run locally. Chat and tool summaries are sent
   to the configured AI service."
@@ -251,22 +251,6 @@ Bagian: **Provider** (base URL, key via keychain, model, tombol Test),
 font size), **Privacy** (data yang dikirim ke provider — penjelasan +
 tombol export audit log), **About** (versi, tool versions dari registry).
 
-### 4.8 Scope wizard
-
-First-run atau saat scope kosong dan user minta scan:
-
-```text
-Targets allowed to be scanned
-┌──────────────────────────────────────────────┐
-│ 10.10.0.0/24                        [✕]      │
-│ + Add CIDR / IP                               │
-└──────────────────────────────────────────────┘
-☑ I confirm these ranges belong to my organization
-                              [Save scope]
-```
-
-Validasi: CIDR valid, dedup, overlap di-merge, warning untuk /8–/16.
-
 ## 5. State management frontend
 
 | Store (zustand) | Isi |
@@ -274,7 +258,6 @@ Validasi: CIDR valid, dedup, overlap di-merge, warning untuk /8–/16.
 | `chatStore` | Pesan aktif, streaming buffer, status giliran |
 | `taskStore` | Task map by ID (dari event + query awal), subscribed IDs |
 | `settingsStore` | Theme, provider meta, defaults |
-| `scopeStore` | Scope list + status |
 
 - Semua event Wails masuk lewat `lib/wails.ts` → dispatch ke store —
   komponen tidak subscribe event mentah.

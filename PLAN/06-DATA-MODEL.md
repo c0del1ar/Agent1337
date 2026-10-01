@@ -133,7 +133,8 @@ CREATE TABLE artifacts (
 );
 CREATE INDEX idx_artifacts_task ON artifacts(task_id);
 
--- ============ scope & settings ============
+-- ============ settings ============
+-- catatan: tabel `scope` lama dihapus (PLAN/07 S9); blok berikut historis
 CREATE TABLE scope (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     cidr        TEXT NOT NULL UNIQUE,

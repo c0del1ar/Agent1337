@@ -25,7 +25,7 @@ di WebView sistem, komunikasi via binding Wails + event bus.
 │  │ Agent       │ │ Task        │ │ Tool          │ │ Result         │   │
 │  │ Runtime     │ │ Manager     │ │ Gateway       │ │ Store          │   │
 │  │ (LLM loop,  │ │ (workers,  │ │ (schema,      │ │ (SQLite,       │   │
-│  │  tools)      │ │  lifecycle)│ │  scope, audit)│ │  artifacts)    │   │
+│  │  tools)      │ │  lifecycle)│ │  limit, audit)│ │  artifacts)    │   │
 │  └───────┬─────┘ └──────┬──────┘ └───────▲───────┘ └─────▲──────────┘   │
 │          │               │               │               │              │
 │          │        ┌──────▼───────────────┴───────────────▼──────┐      │
@@ -65,9 +65,9 @@ Agent1337/
 │   ├── src/
 │   │   ├── app/               # routes, providers, layout shell
 │   │   ├── components/        # TaskCard, ChatMessage, LogView, Table…
-│   │   ├── features/          # chat/, tasks/, settings/, scope/
+│   │   ├── features/          # chat/, tasks/, settings/
 │   │   ├── lib/wails.ts       # typed wrapper untuk EventsOn/Bindings
-│   │   ├── stores/            # zustand: chat, tasks, settings, scope
+│   │   ├── stores/            # zustand: chat, tasks, settings
 │   │   └── design/            # tokens.css, theme.css, fonts
 │   └── wailsjs/               # kode binding yang digenerate Wails
 ├── internal/
@@ -76,10 +76,10 @@ Agent1337/
 │   │   ├── context.go         # task ledger + system prompt assembly
 │   │   ├── stream.go          # SSE parsing, delta → event
 │   │   └── errors.go
-│   ├── gateway/               # validasi tool call: schema, scope, limits, audit
+│   ├── gateway/               # validasi tool call: schema, bentuk target, limits, audit
 │   │   ├── gateway.go
 │   │   ├── schema.go          # JSON Schema validator
-│   │   ├── scope.go           # CIDR allowlist enforcement
+│   │   ├── scope.go           # expand hostlist/url + task:<id> chaining
 │   │   └── audit.go           # append-only audit log
 │   ├── registry/              # fixed tool registry + manifest
 │   │   ├── registry.go
@@ -165,7 +165,7 @@ Lapisan wajib antara agent dan tool:
 gateway.Execute(ctx, toolName, args) → result | error
   1. Tool ada di registry?          (fixed set, compiled-in)
   2. Args sesuai JSON Schema?
-  3. Semua target host dalam scope? (deny by default)
+  3. Bentuk hostlist/URL valid + batas numerik? (tanpa scope — PLAN/07 S9)
   4. Numerik dalam batas? (threads, timeout, ports ≤ cap)
   5. Rate limit / satu task per tool jenis sama?
   6. Catat invokasi ke audit log
@@ -175,7 +175,7 @@ gateway.Execute(ctx, toolName, args) → result | error
 ### 4.5 Result store (`internal/store` + filesystem)
 
 - **SQLite** untuk data terstruktur: percakapan, pesan, task, metadata
-  artifact, scope, settings (non-rahasia), audit.
+  artifact, settings (non-rahasia), audit.
 - **Filesystem** untuk artifact: per task satu folder. Lihat `06-DATA-MODEL.md`.
 
 ## 5. Event bus
@@ -193,7 +193,6 @@ Semua push backend→frontend lewat Wails Events. Naming: `<domain>:<action>`.
 | ` | | |
 | `task:counters` | `{taskId, counters}` | live / no-response / errors |
 | `task:status` | `{taskId, status}` | status berubah |
-| `workspace:scope-changed` | `{scope}` | setelah simpan scope |
 | `provider:status` | `{ok, latency, error}` | heartbeat API LLM |
 
 **Kontrak batching:** event progres/log dibatch ~200 ms agar UI tidak
@@ -235,7 +234,7 @@ Scan internal network mudah menghasilkan puluhan ribu event/detik. Kendalikan:
 | API LLM putus di tengah giliran | Tool yang sedang jalan tetap selesai; UI menampilkan pesan error pada bubble; user bisa retry giliran |
 | WebView crash / app restart saat task jalan | `recover.go` menandai task `failed(interrupted)`; artifact tetap; task bisa di-restart via chat atau tombol |
 | DB korup | Backup otomatis `app.db.bak` tiap migrasi; error jelas ke UI |
-| Scope belum diisi | Wizard scope muncul saat pertama kali akan scan — bukan error |
+| Target tidak valid (bentuk) | Tool call ditolak dengan alasan jelas; model menyampaikan ke user |
 | Disk penuh saat menulis artifact | Task → `failed(disk)`, pesan jelas, artifact parsial tetap tercatat |
 
 ## 9. Keputusan

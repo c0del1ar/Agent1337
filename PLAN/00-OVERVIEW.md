@@ -63,11 +63,15 @@ Perilaku yang harus dipenuhi:
 2. **Fixed toolset.** Daftar tool ditetapkan developer, dibundel, tanpa
    mekanisme plugin. Closed source.
 3. **Deterministik di eksekusi.** LLM mengusulkan, kode Go yang memutuskan:
-   validasi schema, cek scope, batas concurrency, audit.
+   validasi schema, batas numerik, audit (tanpa scope — PLAN/07 S9).
 4. **Transparansi task.** Setiap eksekusi terlihat: parameter, progres, log,
    hasil per-target, dan artifact yang dihasilkan.
 5. **Lokal by default.** Tool dan hasil berjalan/disimpan di perangkat user.
    Hanya percakapan dan ringkasan terstruktur yang dikirim ke provider LLM.
+6. **Target ditentukan user (tanpa allowlist).** Aplikasi dapat memindai
+   target apa pun — internal maupun eksternal — yang diberikan user lewat
+   chat/attachment (IP/CIDR/domain/URL). Batas penggunaan = kebijakan dan
+   tanggung jawab pengguna; lihat PLAN/07 §2 (keputusan S9).
 
 ## 5. Non-goals (eksplisit)
 
@@ -97,7 +101,7 @@ Perilaku yang harus dipenuhi:
 ## 7. Prinsip rekayasa
 
 1. **"LLM proposes, Go disposes."** Setiap tool call divalidasi ulang di kode:
-   schema, scope target, batas numerik. Prompt bukan lapisan keamanan.
+   schema, batas numerik, bentuk target. Prompt bukan lapisan keamanan.
 2. **UI tidak pernah menunggu LLM untuk progres.** Event task mengalir
    langsung dari worker ke frontend.
 3. **Log besar tidak lewat LLM.** Model hanya menerima ringkasan terstruktur
@@ -119,8 +123,7 @@ MVP dianggap selesai bila seluruh ini terpenuhi:
 - [ ] Task card + detail (Overview/Results/Logs/Files) dengan live update.
 - [ ] Merangkai ≥2 tool dari satu permintaan user.
 - [ ] Attachment file target: pilih file → dipakai sebagai input tool.
-- [ ] Scope enforcement aktif (deny-by-default) + wizard scope saat pertama
-      kali menjalankan.
+- [x] Target ditentukan user (tanpa allowlist) — scope dihapus, PLAN/07 S9.
 - [ ] API key tersimpan di OS keychain.
 - [ ] Audit log semua invokasi tool.
 - [ ] Cancel task berfungsi (status `canceling` → `canceled`).
@@ -138,7 +141,7 @@ MVP dianggap selesai bila seluruh ini terpenuhi:
 | **Task** | Satu eksekusi tool dengan lifecycle, progres, log, dan hasil sendiri |
 | **Artifact** | File output task (`open-ports.txt`, `open-ports.jsonl`, `task.log`) |
 | **Attachment** | File yang dilampirkan user ke percakapan (mis. daftar target) |
-| **Scope** | Daftar CIDR/IP yang diizinkan menjadi target; ditegakkan di gateway |
-| **Gateway** | Komponen validasi tool call: schema, scope, limit, audit |
+| **Target** | IP/CIDR/domain/URL yang diberikan user; tanpa allowlist (PLAN/07 S9) |
+| **Gateway** | Komponen validasi tool call: schema, bentuk target, batas numerik, audit |
 | **Provider** | Endpoint LLM OpenAI-compatible yang dikonfigurasi developer |
 | **Task ledger** | Ringkasan seluruh task dalam satu percakapan, disuntik ke konteks LLM |

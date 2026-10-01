@@ -21,21 +21,11 @@ export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
-export function OnboardingAccept():Promise<main.OnboardingState>;
-
-export function OnboardingGet():Promise<main.OnboardingState>;
-
 export function ProviderGet():Promise<main.ProviderInfo>;
 
 export function ProviderSave(arg1:string,arg2:string,arg3:string):Promise<main.ProviderInfo>;
 
 export function ProviderTest():Promise<main.ProviderTestResult>;
-
-export function ScopeGet():Promise<Array<store.ScopeEntry>>;
-
-export function ScopeSave(arg1:Array<string>):Promise<Array<store.ScopeEntry>>;
-
-export function ScopeTest(arg1:string):Promise<main.ScopeTestResult>;
 
 export function SettingsGet():Promise<Record<string, string>>;
 

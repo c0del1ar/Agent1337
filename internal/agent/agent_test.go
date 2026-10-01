@@ -138,10 +138,7 @@ func newTestRuntime(t *testing.T, port int) (*Runtime, *store.DB, *collectEmitte
 	tasks.Start(ctx)
 
 	gw := gateway.New(db, aud, tasks, nil)
-	gw.SetContext(gateway.ContextProvider{
-		WorkspacePath: dir,
-		ScopeList:     func() []string { return []string{"127.0.0.0/8"} },
-	})
+	gw.SetContext(gateway.ContextProvider{WorkspacePath: dir})
 
 	emit := newCollector()
 	client := func(context.Context) (*llm.Client, error) {

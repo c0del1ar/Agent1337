@@ -6,51 +6,53 @@
 
 | Ancaman | Sumber | Mitigasi utama |
 |---|---|---|
-| Agent men-scan target yang tidak diizinkan | Kesalahan/halusinasi LLM | Scope enforcement deny-by-default di **kode** |
+| Agent men-scan target yang tidak diizinkan | Kesalahan/halusinasi LLM | **Tidak lagi dicegah di kode** (PLAN/07 S9) — tanggung jawab & kebijakan pengguna; audit mencatat semua invokasi |
 | Prompt injection via data scan | Banner/halaman yang dimanipulasi | Data jaringan tidak masuk konteks model; sanitasi sampel |
 | Kebocoran API key | Storage polos | OS keychain; tidak pernah di DB/log/event |
 | Eksekusi command arbitrer | "Agent bisa jalankan CLI" | Tidak ada shell bebas; hanya tool registry + file op allowlist |
 | Reverse engineering binary | Closed source | Hardening (§6) + menerima kenyataan; rahasia tidak di binary |
 | Kerusakan data lokal | Bug sendiri | Migrasi berbackup; `.tmp` rename; artifact append |
 | UI merender path palsu dari LLM | Halusinasi model | Path selalu dari backend (artifact table), bukan teks model |
-| SSRF via parameter URL (crawl/screenshot) | Model/args mengarahkan ke host internal di luar scope | Tipe param `url` divalidasi host-nya di gateway (`checkScope`), hanya scheme http/https; `file:`/`gopher:`/metadata cloud ditolak |
+| SSRF via parameter URL | Model mengarahkan ke scheme berbahaya | Param `url` divalidasi bentuk di gateway: hanya `http`/`https`, host wajib (tanpa pembatasan tujuan — S9) |
 
 **Prinsip:** prompt bukan kontrol keamanan. Semua batas ditegakkan di Go.
 
-## 2. Scope enforcement (deny-by-default)
+## 2. Target & scope — DIHAPUS (keputusan S9)
 
-Merupakan **fungsi keamanan inti** aplikasi.
+> **Perubahan kebijakan (revisi 2026-10-01):** mekanisme *scan scope*
+> (allowlist CIDR, wizard, deny-by-default) **dihapus** dari aplikasi.
+> Aplikasi ini menyasar penggunaan umum: target boleh **internal maupun
+> eksternal**, dan sepenuhnya ditentukan user lewat chat/attachment —
+> IP, CIDR, domain, maupun URL.
 
-### Aturan
+Alasan: produk ini adalah *alat* yang dipakai operator pada jaringan yang
+mereka berwenang menanganinya; pembatasan tujuan lewat allowlist kode
+menghalangi use case sah (uji host eksternal milik sendiri, layanan
+publik, target dari user). Batas penggunaan kini bersifat **kebijakan
+pengguna dan hukum**, bukan pembatasan teknis di dalam aplikasi.
 
-1. Setiap tool call dengan `targets` **wajib** lolos scope check di gateway
-   sebelum eksekusi — tidak ada jalur bypass (termasuk untuk utility).
-2. Scope disimpan sebagai daftar CIDR; keanggotaan diuji per IP hasil
-   ekspansi `hostlist`.
-3. **Satu host di luar scope → seluruh call ditolak** (`rejected`), pesan
-   menunjuk host pertama yang gagal. Tidak ada "skip and continue".
-4. Resolver DNS (param `resolver`) bila berupa IP → wajib dalam scope.
-5. Scope kosong = tidak ada scan yang bisa jalan → wizard muncul.
-6. Scope **tidak dapat diubah oleh model** — hanya user via UI Settings.
-   Model boleh *menampilkan* scope saat ditanya (`workspace_info`).
+Yang **tetap** ditegakkan di kode (agar tetap deterministik & aman dari
+penyalahgunaan oleh model):
 
-### Alur
+1. Daftar tool tetap (compiled-in) — model tidak bisa memanggil apa pun
+   di luar registry.
+2. Validasi bentuk parameter: tipe, enum, min/max, hostlist/URL
+   well-formed, hanya scheme `http`/`https` untuk param URL.
+3. Audit append-only untuk setiap invokasi/penolakan tool.
+4. Prompt injection dari data jaringan tetap diabaikan (data tidak masuk
+   konteks model; hanya ringkasan tersanitasi).
 
-```
-tool call ─► expand hostlist ─► for each IP: scope.Contains?
-                                 │
-                 semua lolos ────┼──── satu gagal ─► reject + audit
-                     │
-                     ▼
-                execute tool
-```
+**Konsekuensi yang harus disadari operator:** aplikasi dapat memindai
+target apa pun yang diberikan. Tidak ada lagi pengaman teknis yang
+mencegah pemindaian ke jaringan tanpa izin. Tanggung jawab sepenuhnya ada
+pada pengguna.
 
-### UX transparansi
+### Keputusan
 
-- Chip scope di sidebar; setiap task Overview menampilkan scope yang
-   dipakai saat eksekusi (snapshot).
-- Saat user menambah scope: peringatan yang jelas untuk rentang terlalu
-  lebar (/8–/16) dan konfirmasi eksplisit.
+| # | Keputusan | Alasan |
+|---|---|---|
+| S9 | Scope enforcement dihapus | Target internal+eksternal; batas = kebijakan/hukum pengguna, bukan allowlist kode |
+| S10 | Onboarding acknowledgment legal dihapus | Mengikuti S9 — tidak ada gate, dokumentasi & EULA tetap berlaku |
 
 ## 3. Kontrol LLM & data yang keluar
 
@@ -94,8 +96,7 @@ Append-only `audit/audit-YYYY-MM.jsonl` + tabel `audit`:
 | Event | Dicatat |
 |---|---|
 | `tool.invoke` | tool, task_id, args (dengan target hash bila besar), outcome |
-| `tool.reject` | alasan (scope/schema/limit) + args |
-| `scope.change` | old, new, approved_by=user |
+| `tool.reject` | alasan (schema/limit/bentuk) + args |
 | `settings.change` | kunci non-rahasia |
 | `provider.test` | status koneksi (tanpa key) |
 
@@ -151,8 +152,8 @@ node module webview tetap berupa JS. Strategi:
 
 - [ ] Fuzz argumen tool call (schema validator) — input acak, payload
       injection di semua param.
-- [ ] Scope bypass test suite: IP luar, CIDR overlap, IPv6-mapped, DNS
-      rebinding sederhana (resolver di luar scope).
+- [x] ~~Scope bypass test suite~~ — scope dihapus (PLAN/07 S9); diganti
+      uji validasi bentuk hostlist/URL + fuzz schema.
 - [ ] Audit log: verifikasi append-only + tidak ada PII/rahasia.
 - [ ] Keychain: verifikasi tidak pernah muncul di DB/log/event.
 - [ ] WebView: CSP ketat, tidak ada remote content di UI.
@@ -162,11 +163,11 @@ node module webview tetap berupa JS. Strategi:
 
 | # | Keputusan | Alasan |
 |---|---|---|
-| S1 | Scope deny-by-default, all-or-nothing | Batas keamanan harus deterministik |
+| S1 | ~~Scope deny-by-default, all-or-nothing~~ → digantikan S9 | Batas dipindah ke kebijakan pengguna |
 | S2 | Data scan tidak masuk konteks LLM | Memutus vektor injection utama + biaya token |
 | S3 | Keychain OS untuk key | Standar terbaik lintas platform |
 | S4 | Tanpa telemetry | Kepercayaan + kesederhanaan MVP |
-| S5 | Model tidak bisa mengubah scope | Kontrol aksi destruktif milik user |
+| S5 | ~~Model tidak bisa mengubah scope~~ → digantikan S9 (target bebas) | — |
 | S6 | Rahasia tidak pernah di binary | Binary bisa di-RE; rahasia tidak |
 | S7 | Garble + seed tercatat per rilis | Anti-RE tanpa kehilangan reproducibility |
-| S8 | Param `url` diperiksa scope di gateway | Tutup celah SSRF; string URL tak lagi lolos |
+| S8 | ~~Param `url` diperiksa scope~~ → validasi bentuk saja (S9) | Skema http/https + host wajib tetap divalidasi |

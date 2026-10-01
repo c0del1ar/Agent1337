@@ -44,7 +44,6 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 	tasks.Start(ctx)
 
 	gw := gateway.New(db, aud, tasks, nil)
-	gw.SetContext(gateway.ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})
 
 	app := NewApp(Deps{
 		Logger:    nil,
@@ -178,7 +177,6 @@ func TestEmptyListsMarshalAsEmptyArrays(t *testing.T) {
 	registerAllToolsOnce()
 	tasks := taskmgr.New(db, workspace, nil)
 	gw := gateway.New(db, aud, tasks, nil)
-	gw.SetContext(gateway.ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})
 	agentRT := agent.New(gw, db,
 		func(context.Context) (*llm.Client, error) { return nil, errors.New("no provider") },
 		nil, nil)

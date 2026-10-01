@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,7 +108,6 @@ func (a *App) startup(ctx context.Context) {
 	sink := wailsSink{ctx: ctx}
 	a.tasks.SetSink(sink)
 	a.agent.SetEmitter(sink)
-	appRuntimeEmit = sink.Emit
 	a.logger.Info("app: startup", "workspace", a.workspace)
 	if len(a.recovered) > 0 {
 		wailsruntime.EventsEmit(ctx, "workspace:recovered", map[string]any{"taskIds": a.recovered})
@@ -654,88 +652,6 @@ func copyFile(src, dst string) error {
 	return err
 }
 
-// ============ scope ============
-
-// ScopeGet mengembalikan daftar CIDR yang diizinkan.
-func (a *App) ScopeGet() ([]store.ScopeEntry, error) {
-	return a.db.ListScope(a.ctx)
-}
-
-// ScopeSave mengganti scope dengan daftar CIDR baru (merge overlap).
-// Hanya user yang boleh mengubah scope — model tidak punya jalur ini (S5).
-func (a *App) ScopeSave(cidrs []string) ([]store.ScopeEntry, error) {
-	before, _ := a.db.ListScope(a.ctx)
-	if _, err := a.db.ReplaceScope(a.ctx, cidrs); err != nil {
-		return nil, err
-	}
-	after, err := a.db.ListScope(a.ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := a.audit.Record(audit.EventScopeChange, "", "", audit.Detail{
-		"before": cidrList(before),
-		"after":  cidrList(after),
-		"actor":  "user",
-	}, audit.OutcomeOk); err != nil {
-		a.logger.Error("app: audit scope change", "err", err)
-	}
-	if a.ctx != nil && a.ctx.Value("events") != nil {
-		wailsruntime.EventsEmit(a.ctx, "workspace:scope-changed", map[string]any{"scope": cidrList(after)})
-	}
-	return after, nil
-}
-
-func cidrList(entries []store.ScopeEntry) []string {
-	out := make([]string, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, e.CIDR)
-	}
-	return out
-}
-
-// ScopeTest menguji apakah satu IP/host berada dalam scope (UX wizard).
-func (a *App) ScopeTest(target string) ScopeTestResult {
-	entries, err := a.db.ListScope(a.ctx)
-	if err != nil {
-		return ScopeTestResult{InScope: false, Error: err.Error()}
-	}
-	_, ipnet, err := net.ParseCIDR(target)
-	if err == nil {
-		for _, e := range entries {
-			_, n, perr := net.ParseCIDR(e.CIDR)
-			if perr == nil && (n.Contains(firstIP(ipnet)) || ipnet.Contains(firstIP(n))) {
-				return ScopeTestResult{InScope: true, Match: e.CIDR}
-			}
-		}
-		return ScopeTestResult{InScope: false}
-	}
-	ip := net.ParseIP(target)
-	if ip == nil {
-		return ScopeTestResult{InScope: false, Error: "target bukan IP/CIDR"}
-	}
-	for _, e := range entries {
-		_, n, perr := net.ParseCIDR(e.CIDR)
-		if perr == nil && n.Contains(ip) {
-			return ScopeTestResult{InScope: true, Match: e.CIDR}
-		}
-	}
-	return ScopeTestResult{InScope: false}
-}
-
-// ScopeTestResult payload ScopeTest.
-type ScopeTestResult struct {
-	InScope bool   `json:"inScope"`
-	Match   string `json:"match,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-func firstIP(n *net.IPNet) net.IP {
-	if v4 := n.IP.To4(); v4 != nil {
-		return v4
-	}
-	return n.IP
-}
-
 // ============ audit export ============
 
 // AuditExport menulis salinan audit JSONL ke path pilihan user
@@ -771,39 +687,4 @@ func (a *App) AuditExport() (string, error) {
 		}
 	}
 	return path, nil
-}
-
-// ============ onboarding / legal (PLAN/07 §9) ============
-
-// OnboardingGet melaporkan apakah acknowledgment legal sudah diterima.
-func (a *App) OnboardingGet() OnboardingState {
-	settings, _ := a.db.AllSettings(a.ctx)
-	v := unquoteSetting(settings["legal.acknowledged"])
-	return OnboardingState{
-		Acknowledged: v != "" && v != "false",
-		Version:      legalVersion,
-	}
-}
-
-// OnboardingAccept mencatat acknowledgment (dengan timestamp) + audit.
-func (a *App) OnboardingAccept() (OnboardingState, error) {
-	if err := a.db.SetSetting(a.ctx, "legal.acknowledged",
-		marshalSetting(time.Now().UTC().Format(time.RFC3339))); err != nil {
-		return OnboardingState{}, err
-	}
-	if err := a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
-		"key": "legal.acknowledged", "version": legalVersion,
-	}, audit.OutcomeOk); err != nil {
-		a.logger.Error("app: audit onboarding", "err", err)
-	}
-	return a.OnboardingGet(), nil
-}
-
-// legalVersion memaksa re-acknowledgment bila teks legal berubah.
-const legalVersion = "1"
-
-// OnboardingState payload.
-type OnboardingState struct {
-	Acknowledged bool   `json:"acknowledged"`
-	Version      string `json:"version"`
 }

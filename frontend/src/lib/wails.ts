@@ -457,50 +457,6 @@ export async function providerTest(): Promise<ProviderTestResult> {
   return callBinding<ProviderTestResult>("ProviderTest");
 }
 
-// ---- scope ----
-
-export interface ScopeEntry {
-  id: number;
-  cidr: string;
-  addedAt: number;
-}
-
-export interface ScopeTestResult {
-  inScope: boolean;
-  match?: string;
-  error?: string;
-}
-
-export async function scopeGet(): Promise<ScopeEntry[]> {
-  if (!hasBackend()) return [];
-  return asArray(await callBinding<ScopeEntry[] | null>("ScopeGet"));
-}
-
-export async function scopeSave(cidrs: string[]): Promise<ScopeEntry[]> {
-  if (!hasBackend()) throw new Error("backend not running");
-  return asArray(await callBinding<ScopeEntry[] | null>("ScopeSave", cidrs));
-}
-
-export async function scopeTest(target: string): Promise<ScopeTestResult> {
-  if (!hasBackend()) return { inScope: false, error: "backend not running" };
-  return callBinding<ScopeTestResult>("ScopeTest", target);
-}
-
-export interface OnboardingState {
-  acknowledged: boolean;
-  version: string;
-}
-
-export async function onboardingGet(): Promise<OnboardingState | null> {
-  if (!hasBackend()) return { acknowledged: true, version: "1" }; // dev tanpa backend
-  return callBinding<OnboardingState>("OnboardingGet");
-}
-
-export async function onboardingAccept(): Promise<OnboardingState> {
-  if (!hasBackend()) return { acknowledged: true, version: "1" };
-  return callBinding<OnboardingState>("OnboardingAccept");
-}
-
 export async function auditExport(): Promise<string> {
   if (!hasBackend()) throw new Error("backend not running");
   return callBinding<string>("AuditExport");

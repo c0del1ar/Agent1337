@@ -44,11 +44,8 @@ func TestHighVolumeScopeCheckPerformance(t *testing.T) {
 
 	registerDiscoverHosts()
 	g := New(db, aud, m, nil)
-	g.SetContext(ContextProvider{ScopeList: func() []string {
-		return []string{"10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12", "127.0.0.0/8"}
-	}})
 
-	// Ukur fase validasi+scope (bottleneck yang kita jaga), tanpa
+	// Ukur fase validasi+expand (bottleneck yang kita jaga), tanpa
 	// men-submit task nyata: 4094 dial ke jaringan tak dikenal bukan
 	// objek test ini dan membuat suite lambat/bergantung OS.
 	tool, _ := registry.Get("discover_hosts")
@@ -69,9 +66,9 @@ func TestHighVolumeScopeCheckPerformance(t *testing.T) {
 		t.Fatalf("hosts = %d, want 4094", len(hosts))
 	}
 	if elapsed > 2*time.Second {
-		t.Fatalf("validasi+scope 4094 host terlalu lambat: %v", elapsed)
+		t.Fatalf("validasi 4094 host terlalu lambat: %v", elapsed)
 	}
-	t.Logf("4094 host validated (parse+scope) in %v", elapsed)
+	t.Logf("4094 host validated (parse+expand) in %v", elapsed)
 }
 
 // TestEventVolumeContract memverifikasi kontrak batching task manager
@@ -97,7 +94,6 @@ func TestEventVolumeContract(t *testing.T) {
 
 	registerDiscoverHosts()
 	g := New(db, aud, m, nil)
-	g.SetContext(ContextProvider{ScopeList: func() []string { return []string{"127.0.0.0/8"} }})
 
 	// Server dummy menerima koneksi (semua live) → menghasilkan banyak row.
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")

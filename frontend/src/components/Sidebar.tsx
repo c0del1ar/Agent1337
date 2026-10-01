@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PlusIcon, ShieldIcon } from "./icons";
+import { PlusIcon } from "./icons";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
@@ -9,12 +9,10 @@ export interface SidebarProps {
   collapsed: boolean;
   onNewChat: () => void;
   onOpenTask: (id: string) => void;
-  onOpenScope: () => void;
-  scope: string[];
   devPanel?: ReactNode;
 }
 
-export function Sidebar({ collapsed, onNewChat, onOpenTask, onOpenScope, scope, devPanel }: SidebarProps) {
+export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarProps) {
   const conversations = useChatStore((s) => s.conversations);
   const activeConvId = useChatStore((s) => s.activeConvId);
   const setActive = useChatStore((s) => s.setActive);
@@ -96,29 +94,6 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, onOpenScope, scope, 
         )}
 
         {!collapsed && devPanel}
-      </div>
-
-      <div className="sidebar-foot">
-        <button
-          className={`scope-chip ${scope.length === 0 ? "scope-chip--empty" : ""}`}
-          onClick={onOpenScope}
-          title={
-            scope.length === 0
-              ? "No scope set — scans are blocked (deny-by-default). Click to configure."
-              : scope.join(", ")
-          }
-        >
-          <ShieldIcon size={14} />
-          {!collapsed && (
-            <span className="mono">
-              {scope.length === 0
-                ? "Scope: not set"
-                : scope.length === 1
-                  ? scope[0]
-                  : `${scope.length} ranges`}
-            </span>
-          )}
-        </button>
       </div>
     </aside>
   );

@@ -86,8 +86,7 @@ didistribusikan/dideteksi seperti WebView sistem — di luar itu, seluruh
 logika crawl (BFS, dedup, batas kedalaman/halaman, ekstraksi) adalah kode
 Go milik aplikasi. Screenshot disimpan sebagai PNG di `pages/`.
 
-Tipe param baru **`url`**: host URL diperiksa scope oleh gateway
-(cegah SSRF), hanya scheme http/https.
+Tipe param **`url`**: hanya scheme http/https + host wajib (validasi bentuk; tanpa scope — lihat PLAN/07 S9).
 
 ### 3.2 Utility tools (sync, cepat, tidak jadi task)
 
@@ -95,7 +94,7 @@ Tipe param baru **`url`**: host URL diperiksa scope oleh gateway
 |---|---|---|
 | U1 | `read_input` | Baca file target user → ID + jumlah baris + sampel 5 |
 | U2 | `list_results` | Daftar artifact task sebelumnya di percakapan |
-| U3 | `workspace_info` | Info workspace: path, ruang disk, scope aktif |
+| U3 | `workspace_info` | Info workspace: path, ruang disk |
 
 > **Catatan desain:** `TaskInterface()` **bukan tool**. Task manager otomatis
 > membuat task dan card setiap scanner tool dijalankan — model tidak perlu
@@ -212,7 +211,7 @@ Summary: `{"checked": n, "expired": n, "expiring_30d": n, "self_signed": n, "wea
 |---|---|---|---|---|
 | `domain` | string | ya | — | domain internal |
 | `wordlist` | enum `small,default,big` | tidak | `default` | embed, tidak dari disk user |
-| `resolver` | string | tidak | sistem | IP:port, wajib dalam scope jika IP |
+| `resolver` | string | tidak | sistem | IP:port resolver kustom |
 | `concurrency` | int | tidak | 64 | 1–256 |
 
 Output: `{subdomain, ip, cname, source: "wordlist"}`.
@@ -259,7 +258,7 @@ aktif. Untuk saat user: "tunjukkan file hasil tadi".
 
 ### U3 — `workspace_info` (utility)
 
-Output: `{workspace_path, disk_free, scope: ["10.10.0.0/24"], db_size}`.
+Output: `{workspace_path, disk_free, db_size}`.
 
 ## 5. Validasi `hostlist`
 
@@ -269,11 +268,10 @@ Output: `{workspace_path, disk_free, scope: ["10.10.0.0/24"], db_size}`.
 2. **CIDR langsung** (`10.10.0.0/24`).
 3. **IP/host tunggal.**
 
-Ekspansi CIDR di gateway (sebelum eksekusi) sehingga scope check bisa
-menolak seluruh batch sebelum satu paket pun dikirim. **Semua** host hasil
-ekspansi wajib lolos scope; satu saja gagal → seluruh call ditolak dengan
-pesan menunjuk host pertama yang di luar scope (deny-by-default, tanpa
-"skip and continue").
+Ekspansi CIDR/hostlist di gateway (sebelum eksekusi) untuk validasi
+bentuk dan referensi `task:<id>`. **Tanpa** pemeriksaan scope (dihapus —
+PLAN/07 S9): target apa pun yang diberikan user diizinkan selama bentuknya
+valid.
 
 ## 6. Kontrak output scanner tool
 
@@ -315,7 +313,7 @@ type ScanOutput struct {
 | # | Keputusan | Alasan |
 |---|---|---|
 | T1 | Satu definisi → LLM + gateway + UI | Single source of truth, tidak drift |
-| T2 | `hostlist` di-expand di gateway | Scope check sebelum paket pertama keluar |
+| T2 | `hostlist`/`url` divalidasi bentuk di gateway | Nilai bersih + chaining sebelum eksekusi |
 | T3 | Wordlist embed | Perilaku konsisten; tidak tergantung disk user |
 | T4 | SYN scan opt-in + fallback connect | Jalan tanpa admin, upgrade bila ada privilege |
 | T5 | `TaskInterface`/`WriteOutput` bukan tool | Task manager otomatis; model tidak perlu "mengelola UI" |

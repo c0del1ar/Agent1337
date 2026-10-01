@@ -186,27 +186,7 @@
   padding: var(--space-3) var(--space-2);
 }
 
-.scope-chip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
-  border: 1px dashed var(--border-strong);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  transition: background var(--dur-fast) var(--ease);
-}
 
-.scope-chip:hover:not(:disabled) {
-  background: var(--bg-raised);
-}
-
-.sidebar--collapsed .scope-chip {
-  width: 36px;
-  justify-content: center;
-}
 
 /* ============ chat area ============ */
 
@@ -1196,29 +1176,6 @@ input.input {
 }
 
 .text-warn { color: var(--warn); }
-
-/* scope modal */
-.scope-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.scope-row .input {
-  flex: 1;
-  min-width: 200px;
-}
-
-.scope-row-err {
-  flex-basis: 100%;
-  font-size: var(--text-xs);
-}
-
-.scope-chip--empty {
-  border-color: var(--warn);
-  color: var(--warn);
-}
 
 /* sortable table headers */
 .th-sort {

@@ -34,14 +34,6 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
-export function OnboardingAccept() {
-  return window['go']['main']['App']['OnboardingAccept']();
-}
-
-export function OnboardingGet() {
-  return window['go']['main']['App']['OnboardingGet']();
-}
-
 export function ProviderGet() {
   return window['go']['main']['App']['ProviderGet']();
 }
@@ -52,18 +44,6 @@ export function ProviderSave(arg1, arg2, arg3) {
 
 export function ProviderTest() {
   return window['go']['main']['App']['ProviderTest']();
-}
-
-export function ScopeGet() {
-  return window['go']['main']['App']['ScopeGet']();
-}
-
-export function ScopeSave(arg1) {
-  return window['go']['main']['App']['ScopeSave'](arg1);
-}
-
-export function ScopeTest(arg1) {
-  return window['go']['main']['App']['ScopeTest'](arg1);
 }
 
 export function SettingsGet() {

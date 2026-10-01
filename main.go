@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -32,16 +31,6 @@ func unquoteJSON(s string) string {
 		return out
 	}
 	return s
-}
-
-// appRuntimeEmit diset oleh App saat startup agar hook gateway bisa
-// mengirim event (lihat emitScopeRequired).
-var appRuntimeEmit func(event string, payload any)
-
-func emitScopeRequired(reason string) {
-	if appRuntimeEmit != nil {
-		appRuntimeEmit("workspace:scope-required", map[string]any{"reason": reason})
-	}
 }
 
 // eventSink bridge awal sebelum wails context siap; diganti saat startup.
@@ -127,25 +116,6 @@ func main() {
 			}
 			return 0
 		},
-		ScopeList: func() []string {
-			entries, err := db.ListScope(context.Background())
-			if err != nil {
-				return nil
-			}
-			out := make([]string, 0, len(entries))
-			for _, e := range entries {
-				out = append(out, e.CIDR)
-			}
-			return out
-		},
-	})
-
-	gw.SetRejectHook(func(reason string) {
-		if strings.Contains(reason, "scope") {
-			// UI menampilkan wizard scope saat model/user memicu scan
-			// tanpa scope — PLAN/05 §4.8.
-			emitScopeRequired(reason)
-		}
 	})
 
 	keychain := secrets.OpenKeychain("agent1337")
