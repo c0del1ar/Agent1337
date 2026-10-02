@@ -84,7 +84,7 @@ detection rating) berlaku untuk semua domain tanpa perubahan.
 | `tls_inspect` `[EXISTING]` | Inspeksi sertifikat | T1590.004 |
 | `dns_enum` / `dns_axfr` `[EXISTING]` | Enumerasi DNS, zone transfer | T1590.002 |
 | `web_crawl` `[EXISTING]` | Crawl + screenshot | T1595.002 |
-| `web_fuzz` | Fuzzing path/parameter dari wordlist embed → deteksi endpoint tersembunyi | T1595.003 |
+| `web_fuzz` | Fuzzing direktori/path dari wordlist embed → deteksi endpoint tersembunyi; **wajib native** agar hasil masuk laporan & matriks (Q10) | T1595.003 · wordlist: small/default/big (embed) |
 | `web_vuln_probe` | Cek kerentanan web berbasis tanda statis: SQLi echo test, XSS reflection, open redirect, header injeksi, LFI path — **deteksi, bukan exploit** | T1190 · risiko sedang |
 | `vuln_fingerprint` | Cocokkan banner/versi dengan basis CVE lokal (embed) → kandidat kerentanan | T1592 |
 | `smb_enum` | Enumerasi share/user SMB | T1135 |

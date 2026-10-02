@@ -70,6 +70,52 @@ jujur: klasifikasi bisa dilewati; ia lapisan UX/audit, bukan jaminan.
 `audit/audit-YYYY-MM.jsonl` mencatat: perintah utuh, cwd, exit code, durasi,
 hash stdout, klasifikasi risiko, dan identitas penyetuju (user) bila high.
 
+## 2b. Resolusi bertingkat: native-first (keputusan Q7–Q10)
+
+Agent **tidak boleh** langsung memakai `shell_run` untuk tugas yang sudah
+punya padanan tool native. Urutan diputuskan **di gateway** (bukan prompt —
+prompt hanya saran, bukan jaminan).
+
+```
+tool call masuk gateway
+   │
+   ├─ 1. native tersedia & argumen cocok? ──► jalankan tool native (registry)
+   │
+   ├─ 2. shell_run? cocok pola tool native? ─┬─ ya  ──► TOLAK + sarankan native
+   │                                          └─ user override? ──► lanjut (audited)
+   │
+   └─ 3. tidak ada padanan native ──► shell_run dijalankan (klasifikasi risiko tetap)
+```
+
+**Mekanisme (Q7): pencocokan POLA PERINTAH, bukan nama binary saja.**
+Gateway memetakan perintah ke tugas yang dikenal, mis.:
+
+| Pola perintah | Padanan native | Aksi |
+|---|---|---|
+| `nmap`, `masscan`, `nc -z`, `nc -vz`, `hping` | `port_scan` / `discover_hosts` | tolak + sarankan native |
+| `dirb`, `dirbuster`, `gobuster`, `feroxbuster`, `wfuzz` (mode dir), `ffuf` | `web_fuzz` | tolak + sarankan native |
+| `dig axfr`, `host -l`, `nslookup` (zone transfer) | `dns_axfr` | tolak + sarankan native |
+| `dig`/`nslookup` biasa, `dnsrecon` | `dns_enum` | tolak + sarankan native |
+| `curl -I` / `httpx` / `whatweb` (probe) | `http_probe` | tolak + sarankan native |
+| `openssl s_client` (sertifikat) | `tls_inspect` | tolak + sarankan native |
+
+Di luar pola itu → `shell_run` jalan normal (klasifikasi risiko §2.2 tetap).
+
+**Override (Q8): boleh, teraudit.** User dapat memaksa shell dengan
+perintah eksplisit di chat ("pakai nmap langsung") atau toggle "force
+shell" di UI. Override dicatat di audit sebagai keputusan user.
+
+**Penggunaan `shell_run` yang sah** (tidak ada padanan native): perintah
+ad-hoc yang diminta user, tooling yang tidak kita implementasikan, operasi
+sistem, pipeline, dsb.
+
+**Tool eksternal (Q9): HANYA lewat `shell_run` sebagai perintah biasa.**
+Tidak ada adapter/parser terstruktur, tidak dihidupkannya kembali "wrapper
+tool eksternal" (non-goal yang tetap berlaku). Konsekuensi yang diterima:
+output tool eksternal masuk sebagai **artifact teks**, **tidak** ke
+`task_results`, sehingga **tidak ikut laporan HTML maupun matriks ATT&CK**.
+Untuk hasil terstruktur, pakai tool native (mis. `web_fuzz`).
+
 ## 3. Multi-agent runtime
 
 ### 3.1 Model peran
@@ -195,3 +241,7 @@ Dua tool internal (kind `utility`, tapi berjalan di runtime, bukan task):
 | Q4 | Orkestrator + maks 10 worker, kedalaman 3 | Kendali biaya & latensi |
 | Q5 | Mailbox persist di DB, tiap pesan teraudit | Tahan restart, bisa diaudit |
 | Q6 | Batas cakupan PLAN/10 §0 tetap berlaku | Legal & etis |
+| Q7 | Native-first ditegakkan di gateway, cocok POLA perintah | Prompt bukan jaminan; deterministik & teraudit |
+| Q8 | Override user boleh, teraudit | Fleksibilitas tanpa celah diam |
+| Q9 | Tool eksternal hanya lewat shell_run (tanpa adapter) | Tidak menghidupkan non-goal "wrapper tool eksternal"; hasil tak masuk laporan (diterima) |
+| Q10 | `web_fuzz` jadi tool native (PLAN/10 M-C) | Kasus umum fuzzing direktori wajib punya hasil terstruktur |
