@@ -29,6 +29,8 @@ func WebCrawl() *registry.Tool {
 		Version:     "1.1.0",
 		Category:    "web",
 		Kind:        registry.KindScanner,
+		MitreID:     "T1595.002",
+		MitreName:   "Vulnerability Scanning: Web Crawl",
 		Description: "Crawl a website with a headless browser: renders JavaScript, collects links, titles and forms, and optionally saves a screenshot of each page. Same-host by default.",
 		MaxTargets:  16,
 		Params: []registry.Param{

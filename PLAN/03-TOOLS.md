@@ -74,6 +74,25 @@ tahu Wails, tidak tahu LLM, tidak tahu SQLite — hanya `ctx`, input, emitter.
 | S5b | `dns_bruteforce` | Brute subdomain dari wordlist besar | Dapat digabung S5 |
 | S6 | `service_banner` | Grab banner TCP (SSH, FTP, SMTP, Redis…) | Timeout ketat |
 
+### 3.1c Purple team mapping (MITRE ATT&CK)
+
+Setiap tool punya `MitreID`/`MitreName` — teknik yang diemulasikan. Ini
+fondasi workflow purple: setiap task bisa dinilai **detected /
+not_detected / unknown** + rule ID oleh blue team (PLAN/07 S12), dan
+laporan percakapan menampilkan **detection coverage matrix**
+(emulation vs detection) sebagai deliverable utama.
+
+| Tool | Teknik |
+|---|---|
+| discover_hosts | T1018 Remote System Discovery |
+| port_scan | T1046 Network Service Discovery |
+| service_banner | T1592.002 Software Discovery |
+| http_probe | T1595.002 Vulnerability Scanning |
+| tls_inspect | T1590.004 Network Security Configuration |
+| dns_enum | T1590.002 Gather Victim DNS Information |
+| dns_axfr | T1590.002 (zone transfer — misconfiguration kritis) |
+| web_crawl | T1595.002 Vulnerability Scanning |
+
 ### 3.1b `web_crawl` (browser render)
 
 | # | Tool | Fungsi | Catatan |

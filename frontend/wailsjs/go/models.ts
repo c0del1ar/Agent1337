@@ -177,6 +177,8 @@ export namespace main {
 	    description: string;
 	    params: registry.Param[];
 	    maxTargets: number;
+	    mitreId?: string;
+	    mitreName?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ToolInfo(source);
@@ -191,6 +193,8 @@ export namespace main {
 	        this.description = source["description"];
 	        this.params = this.convertValues(source["params"], registry.Param);
 	        this.maxTargets = source["maxTargets"];
+	        this.mitreId = source["mitreId"];
+	        this.mitreName = source["mitreName"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -506,6 +510,9 @@ export namespace taskmgr {
 	    counters: Record<string, number>;
 	    done?: number;
 	    total?: number;
+	    detection?: string;
+	    detectionNote?: string;
+	    detectionRule?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DTO(source);
@@ -527,6 +534,9 @@ export namespace taskmgr {
 	        this.counters = source["counters"];
 	        this.done = source["done"];
 	        this.total = source["total"];
+	        this.detection = source["detection"];
+	        this.detectionNote = source["detectionNote"];
+	        this.detectionRule = source["detectionRule"];
 	    }
 	}
 

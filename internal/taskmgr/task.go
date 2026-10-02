@@ -155,20 +155,23 @@ func (t *Task) Cancel() Status {
 
 // DTO membangun snapshot task untuk event & binding frontend.
 type DTO struct {
-	ID          string           `json:"id"`
-	Tool        string           `json:"tool"`
-	ToolVersion string           `json:"toolVersion"`
-	Status      string           `json:"status"`
-	FailReason  string           `json:"failReason,omitempty"`
-	ConvID      string           `json:"conversationId,omitempty"`
-	Params      map[string]any   `json:"params"`
-	Workdir     string           `json:"workdir"`
-	CreatedAt   int64            `json:"createdAt"`
-	StartedAt   int64            `json:"startedAt,omitempty"`
-	FinishedAt  int64            `json:"finishedAt,omitempty"`
-	Counters    map[string]int64 `json:"counters"`
-	Done        int64            `json:"done,omitempty"`
-	Total       int64            `json:"total,omitempty"`
+	ID            string           `json:"id"`
+	Tool          string           `json:"tool"`
+	ToolVersion   string           `json:"toolVersion"`
+	Status        string           `json:"status"`
+	FailReason    string           `json:"failReason,omitempty"`
+	ConvID        string           `json:"conversationId,omitempty"`
+	Params        map[string]any   `json:"params"`
+	Workdir       string           `json:"workdir"`
+	CreatedAt     int64            `json:"createdAt"`
+	StartedAt     int64            `json:"startedAt,omitempty"`
+	FinishedAt    int64            `json:"finishedAt,omitempty"`
+	Counters      map[string]int64 `json:"counters"`
+	Done          int64            `json:"done,omitempty"`
+	Total         int64            `json:"total,omitempty"`
+	Detection     string           `json:"detection,omitempty"`
+	DetectionNote string           `json:"detectionNote,omitempty"`
+	DetectionRule string           `json:"detectionRule,omitempty"`
 }
 
 // SnapshotDTO membangun DTO dari task (counters + progres live bila ada).

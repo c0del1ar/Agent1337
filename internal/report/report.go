@@ -36,10 +36,12 @@ func RenderTask(dst string, t store.Task, counters map[string]int64,
 
 // TaskReport adalah paket data satu task untuk render laporan.
 type TaskReport struct {
-	Task     store.Task
-	Counters map[string]int64
-	Rows     []store.ResultRow
-	Arts     []store.Artifact
+	Task      store.Task
+	Counters  map[string]int64
+	Rows      []store.ResultRow
+	Arts      []store.Artifact
+	MitreID   string
+	MitreName string
 }
 
 // RenderConversation menulis laporan HTML satu percakapan: semua task
@@ -67,6 +69,9 @@ func RenderConversation(dst string, conv store.Conversation, tasks []TaskReport)
 		b.WriteString(`</ol></section>`)
 	}
 
+	// Detection coverage matrix (purple team).
+	writeAttackMatrix(&b, tasks)
+
 	for i, tr := range tasks {
 		b.WriteString(`<hr>`)
 		b.WriteString(`<h1 id="` + html.EscapeString(tr.Task.ID) + `">` +
@@ -82,6 +87,50 @@ func RenderConversation(dst string, conv store.Conversation, tasks []TaskReport)
 		return err
 	}
 	return os.WriteFile(dst, []byte(b.String()), 0o644)
+}
+
+// writeAttackMatrix menulis tabel coverage MITRE ATT&CK: emulasi vs
+// deteksi — inti deliverable purple team.
+func writeAttackMatrix(b *strings.Builder, tasks []TaskReport) {
+	if len(tasks) == 0 {
+		return
+	}
+	b.WriteString(`<section><h2>Detection coverage (MITRE ATT&CK)</h2>`)
+	b.WriteString(`<table><thead><tr><th>Technique</th><th>Tool</th><th>Emulated</th><th>Detected</th><th>Detection rule</th></tr></thead><tbody>`)
+	for _, tr := range tasks {
+		tech := "—"
+		if tr.MitreID != "" {
+			tech = tr.MitreID
+			if tr.MitreName != "" {
+				tech += " " + tr.MitreName
+			}
+		}
+		label, cls := detectionLabel(tr.Task.Detection)
+		rule := "—"
+		if tr.Task.DetectionRule != "" {
+			rule = html.EscapeString(tr.Task.DetectionRule)
+		}
+		fmt.Fprintf(b, `<tr><td class="mono">%s</td><td class="mono">%s</td><td>%s</td><td><span class="pill %s">%s</span></td><td class="mono">%s</td></tr>`,
+			html.EscapeString(tech),
+			html.EscapeString(tr.Task.Tool),
+			html.EscapeString(displayName(tr.Task.Tool)),
+			cls, label, rule)
+	}
+	b.WriteString(`</tbody></table></section>`)
+}
+
+// detectionLabel memetakan status deteksi → teks + kelas pill.
+func detectionLabel(d string) (string, string) {
+	switch d {
+	case "detected":
+		return "detected", "detected"
+	case "not_detected":
+		return "NOT detected", "missed"
+	case "unknown":
+		return "unknown", "muted"
+	default:
+		return "unrated", "muted"
+	}
 }
 
 func writeHTMLHead(b *strings.Builder, title string) {
@@ -196,6 +245,9 @@ th{background:#f1f3f5;color:#52616f;font-weight:600}
 .pill.running,.pill.queued,.pill.canceling{background:#dcecfa;color:#2d6ca8}
 .pill.failed,.pill.error{background:#f7dcd8;color:#a83a30}
 .pill.canceled,.pill.no_response,.pill.closed{background:#e6e9ec;color:#52616f}
+.pill.detected{background:#d8efdf;color:#227a41}
+.pill.missed{background:#f7dcd8;color:#a83a30}
+.pill.muted{background:#e6e9ec;color:#52616f}
 .counters{display:flex;flex-wrap:wrap;gap:8px}
 .counter{background:#fff;border:1px solid #e3e7ea;border-radius:8px;padding:8px 14px;min-width:90px}
 .counter .n{display:block;font-size:20px;font-weight:700}

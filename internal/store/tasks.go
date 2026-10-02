@@ -14,6 +14,9 @@ type Task struct {
 	ToolVersion    string  `json:"toolVersion"`
 	Status         string  `json:"status"`
 	FailReason     *string `json:"failReason,omitempty"`
+	Detection      string  `json:"detection"` // ""|detected|not_detected|unknown
+	DetectionNote  string  `json:"detectionNote"`
+	DetectionRule  string  `json:"detectionRule"`
 	Params         string  `json:"params"` // JSON snapshot pasca-validasi
 	Workdir        string  `json:"workdir"`
 	CreatedAt      int64   `json:"createdAt"`
@@ -31,6 +34,17 @@ func (d *DB) CreateTask(ctx context.Context, t Task) error {
 		t.Params, t.Workdir, t.CreatedAt, t.StartedAt, t.FinishedAt)
 	if err != nil {
 		return fmt.Errorf("store: create task: %w", err)
+	}
+	return nil
+}
+
+// SetTaskDetection menyimpan hasil penilaian deteksi blue team.
+func (d *DB) SetTaskDetection(ctx context.Context, id, detection, note, rule string) error {
+	_, err := d.ExecContext(ctx, `
+		UPDATE tasks SET detection = ?, detection_note = ?, detection_rule = ?
+		WHERE id = ?`, detection, note, rule, id)
+	if err != nil {
+		return fmt.Errorf("store: set detection: %w", err)
 	}
 	return nil
 }
@@ -53,10 +67,7 @@ func (d *DB) UpdateTaskStatus(ctx context.Context, id, status string, failReason
 
 // GetTask mengembalikan satu task.
 func (d *DB) GetTask(ctx context.Context, id string) (Task, error) {
-	t, err := scanTask(d.QueryRowContext(ctx, `SELECT
-		id, conversation_id, tool, tool_version, status, fail_reason,
-		params, workdir, created_at, started_at, finished_at
-		FROM tasks WHERE id = ?`, id))
+	t, err := scanTask(d.QueryRowContext(ctx, taskSelect()+` WHERE id = ?`, id))
 	if err == sql.ErrNoRows {
 		return Task{}, fmt.Errorf("store: task %s not found", id)
 	}
@@ -65,10 +76,7 @@ func (d *DB) GetTask(ctx context.Context, id string) (Task, error) {
 
 // ListTasks mengembalikan task terbaru dulu.
 func (d *DB) ListTasks(ctx context.Context, limit int) ([]Task, error) {
-	rows, err := d.QueryContext(ctx, `SELECT
-		id, conversation_id, tool, tool_version, status, fail_reason,
-		params, workdir, created_at, started_at, finished_at
-		FROM tasks ORDER BY created_at DESC LIMIT ?`, limit)
+	rows, err := d.QueryContext(ctx, taskSelect()+` ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list tasks: %w", err)
 	}
@@ -79,11 +87,7 @@ func (d *DB) ListTasks(ctx context.Context, limit int) ([]Task, error) {
 // ListNonTerminalTasks mengembalikan task queued/running/canceling —
 // dipakai crash recovery: proses baru berarti semuanya pasti mati.
 func (d *DB) ListNonTerminalTasks(ctx context.Context) ([]Task, error) {
-	rows, err := d.QueryContext(ctx, `SELECT
-		id, conversation_id, tool, tool_version, status, fail_reason,
-		params, workdir, created_at, started_at, finished_at
-		FROM tasks WHERE status IN ('queued','running','canceling')
-		ORDER BY created_at ASC`)
+	rows, err := d.QueryContext(ctx, taskSelect()+` WHERE status IN ('queued','running','canceling') ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list non-terminal tasks: %w", err)
 	}
@@ -94,11 +98,7 @@ func (d *DB) ListNonTerminalTasks(ctx context.Context) ([]Task, error) {
 // ListTasksByConversation mengembalikan task milik percakapan terbaru
 // dulu (dipakai task ledger agent, dibatasi 50 — PLAN/02 §4.2).
 func (d *DB) ListTasksByConversation(ctx context.Context, conversationID string, limit int) ([]Task, error) {
-	rows, err := d.QueryContext(ctx, `SELECT
-		id, conversation_id, tool, tool_version, status, fail_reason,
-		params, workdir, created_at, started_at, finished_at
-		FROM tasks WHERE conversation_id = ?
-		ORDER BY created_at DESC LIMIT ?`, conversationID, limit)
+	rows, err := d.QueryContext(ctx, taskSelect()+` WHERE conversation_id = ? ORDER BY created_at DESC LIMIT ?`, conversationID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list conversation tasks: %w", err)
 	}
@@ -108,13 +108,15 @@ func (d *DB) ListTasksByConversation(ctx context.Context, conversationID string,
 
 func taskSelect() string {
 	return `SELECT id, conversation_id, tool, tool_version, status, fail_reason,
-		params, workdir, created_at, started_at, finished_at FROM tasks`
+		params, workdir, created_at, started_at, finished_at,
+		detection, detection_note, detection_rule FROM tasks`
 }
 
 func scanTask(row *sql.Row) (Task, error) {
 	var t Task
 	err := row.Scan(&t.ID, &t.ConversationID, &t.Tool, &t.ToolVersion, &t.Status,
-		&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt)
+		&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt,
+		&t.Detection, &t.DetectionNote, &t.DetectionRule)
 	return t, err
 }
 
@@ -123,7 +125,8 @@ func scanTasks(rows *sql.Rows) ([]Task, error) {
 	for rows.Next() {
 		var t Task
 		if err := rows.Scan(&t.ID, &t.ConversationID, &t.Tool, &t.ToolVersion, &t.Status,
-			&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt); err != nil {
+			&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt,
+			&t.Detection, &t.DetectionNote, &t.DetectionRule); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

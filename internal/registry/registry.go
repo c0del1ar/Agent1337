@@ -129,7 +129,11 @@ type Tool struct {
 	Description string
 	Params      []Param
 	MaxTargets  int // cap ekspansi hostlist (0 = tidak ada targets)
-	Run         RunFunc
+	// MITRE ATT&CK: teknik yang diemulasikan tool ini — vocab standar
+	// purple teaming, tampil di laporan coverage matrix.
+	MitreID   string
+	MitreName string
+	Run       RunFunc
 }
 
 // ParamByName mengembalikan definisi param by name.

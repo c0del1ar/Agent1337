@@ -98,6 +98,10 @@ export function TaskResultsPage(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
   return window['go']['main']['App']['TaskResultsPage'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
 }
 
+export function TaskSetDetection(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['TaskSetDetection'](arg1, arg2, arg3, arg4);
+}
+
 export function ToolList() {
   return window['go']['main']['App']['ToolList']();
 }

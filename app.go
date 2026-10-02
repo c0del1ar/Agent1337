@@ -154,6 +154,7 @@ func (a *App) ToolList() []ToolInfo {
 			Name: t.Name, Version: t.Version, Category: t.Category,
 			Kind: string(t.Kind), Description: t.Description,
 			Params: t.Params, MaxTargets: t.MaxTargets,
+			MitreID: t.MitreID, MitreName: t.MitreName,
 		})
 	}
 	return out
@@ -168,6 +169,8 @@ type ToolInfo struct {
 	Description string           `json:"description"`
 	Params      []registry.Param `json:"params"`
 	MaxTargets  int              `json:"maxTargets"`
+	MitreID     string           `json:"mitreId,omitempty"`
+	MitreName   string           `json:"mitreName,omitempty"`
 }
 
 // DevRunTool adalah "direct mode" dev (PLAN/08 Phase 1): menjalankan tool
@@ -214,6 +217,8 @@ func (a *App) taskDTO(row store.Task) taskmgr.DTO {
 		ID: row.ID, Tool: row.Tool, ToolVersion: row.ToolVersion,
 		Status: row.Status, Params: params, Workdir: row.Workdir,
 		CreatedAt: row.CreatedAt, Counters: counters,
+		Detection: row.Detection, DetectionNote: row.DetectionNote,
+		DetectionRule: row.DetectionRule,
 	}
 	if row.ConversationID != nil {
 		dto.ConvID = *row.ConversationID
@@ -278,6 +283,27 @@ func (a *App) TaskArtifacts(taskID string) ([]store.Artifact, error) {
 // TaskCancel meminta pembatalan task (latensi rendah, bukan via LLM — M5).
 func (a *App) TaskCancel(taskID string) error {
 	return a.tasks.Cancel(taskID)
+}
+
+// TaskSetDetection menyimpan penilaian deteksi blue team untuk satu task
+// (purple workflow): detected | not_detected | unknown + catatan + rule ID.
+// Hanya user yang menilai — model tidak bisa menyentuh ini.
+func (a *App) TaskSetDetection(taskID, detection, note, rule string) error {
+	switch detection {
+	case "detected", "not_detected", "unknown", "":
+		// ok
+	default:
+		return fmt.Errorf("nilai detection tidak valid: %q", detection)
+	}
+	if err := a.db.SetTaskDetection(a.ctx, taskID, detection, note, rule); err != nil {
+		return err
+	}
+	if err := a.audit.Record(audit.EventDetectionChange, "", taskID, audit.Detail{
+		"detection": detection, "rule": rule,
+	}, audit.OutcomeOk); err != nil {
+		a.logger.Error("app: audit detection change", "err", err)
+	}
+	return nil
 }
 
 // ============ workspace ============
@@ -728,7 +754,12 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		reports = append(reports, report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts})
+		tr := report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts}
+		if tool, ok := registry.Get(t.Tool); ok {
+			tr.MitreID = tool.MitreID
+			tr.MitreName = tool.MitreName
+		}
+		reports = append(reports, tr)
 	}
 	if err := report.RenderConversation(dst, conv, reports); err != nil {
 		return "", err

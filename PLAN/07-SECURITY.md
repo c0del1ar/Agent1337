@@ -54,6 +54,7 @@ pada pengguna.
 | S9 | Scope enforcement dihapus | Target internal+eksternal; batas = kebijakan/hukum pengguna, bukan allowlist kode |
 | S10 | Onboarding acknowledgment legal dihapus | Mengikuti S9 — tidak ada gate, dokumentasi & EULA tetap berlaku |
 | S11 | Keyring/keychain dihapus; key LLM interim di settings DB + env | Friksi keychain nyata > manfaat; produksi = API developer + kredit, user tanpa BYO key (token login menyusul) |
+| S12 | Purple team: pemetaan MITRE ATT&CK + penilaian deteksi per task | Tool = emulasi teknik; nilai tambah = coverage emulasi vs deteksi (deliverable purple), bukan sekadar hasil scan |
 
 ## 3. Kontrol LLM & data yang keluar
 

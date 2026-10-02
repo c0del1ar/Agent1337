@@ -21,11 +21,12 @@ import (
 type Event string
 
 const (
-	EventToolInvoke     Event = "tool.invoke"
-	EventToolReject     Event = "tool.reject"
-	EventScopeChange    Event = "scope.change"
-	EventSettingsChange Event = "settings.change"
-	EventProviderTest   Event = "provider.test"
+	EventToolInvoke      Event = "tool.invoke"
+	EventToolReject      Event = "tool.reject"
+	EventScopeChange     Event = "scope.change"
+	EventSettingsChange  Event = "settings.change"
+	EventProviderTest    Event = "provider.test"
+	EventDetectionChange Event = "detection.change"
 )
 
 // Outcome kejadian.

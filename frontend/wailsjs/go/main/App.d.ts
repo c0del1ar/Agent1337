@@ -53,6 +53,8 @@ export function TaskLogs(arg1:string,arg2:number,arg3:number):Promise<Array<stor
 
 export function TaskResultsPage(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number):Promise<main.ResultPage>;
 
+export function TaskSetDetection(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function ToolList():Promise<Array<main.ToolInfo>>;
 
 export function WorkspaceInfo():Promise<main.WorkspaceInfo>;

@@ -30,9 +30,12 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("userVersion: %v", err)
 	}
-	if v != 1 {
-		t.Fatalf("user_version = %d, want 1", v)
+	// Versi terbaru = jumlah migrasi embedded; longgar agar tidak rapuh
+	// saat migrasi baru ditambah.
+	if v < 1 {
+		t.Fatalf("user_version = %d, want >=1", v)
 	}
+	latest := v
 	d.Close()
 
 	// Buka ulang: migrasi tidak boleh jalan lagi (tidak ada error, user_version tetap).
@@ -42,8 +45,8 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	}
 	defer d2.Close()
 	v2, _ := d2.userVersion()
-	if v2 != 1 {
-		t.Fatalf("user_version after reopen = %d, want 1", v2)
+	if v2 != latest {
+		t.Fatalf("user_version after reopen = %d, want %d", v2, latest)
 	}
 }
 
@@ -56,6 +59,36 @@ func TestOpenCreatesBackupBeforeMigration(t *testing.T) {
 	defer d.Close()
 	if _, err := os.Stat(filepath.Join(dir, "app.db.bak")); err != nil {
 		t.Fatalf("backup file not created: %v", err)
+	}
+}
+
+func TestDetectionColumnsExist(t *testing.T) {
+	d := openTestDB(t)
+	for _, col := range []string{"detection", "detection_note", "detection_rule"} {
+		var name string
+		rows, err := d.Query(`PRAGMA table_info(tasks)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for rows.Next() {
+			var cid int
+			var cname, ctype string
+			var notnull, pk int
+			var dflt any
+			if err := rows.Scan(&cid, &cname, &ctype, &notnull, &dflt, &pk); err != nil {
+				t.Fatal(err)
+			}
+			if cname == col {
+				found = true
+				name = cname
+			}
+		}
+		rows.Close()
+		if !found {
+			t.Fatalf("kolom %s tidak ada di tasks", col)
+		}
+		_ = name
 	}
 }
 

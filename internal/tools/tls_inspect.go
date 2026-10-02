@@ -26,6 +26,8 @@ func TLSInspect() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "service",
 		Kind:        registry.KindScanner,
+		MitreID:     "T1590.004",
+		MitreName:   "Network Security Configuration",
 		Description: "Inspect TLS certificates: expiry, SANs, protocol, cipher, self-signed, weak crypto.",
 		MaxTargets:  1024,
 		Params: []registry.Param{

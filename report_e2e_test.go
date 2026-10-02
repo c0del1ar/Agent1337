@@ -97,6 +97,21 @@ func TestConversationExportReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	htmlStr := string(data)
+	// Purple: nilai deteksi + pastikan matriks ATT&CK muncul.
+	if err := db.SetTaskDetection(context.Background(), "t_conv_port_scan", "detected", "alert fired", "RULE-42"); err != nil {
+		t.Fatal(err)
+	}
+	path, err = app.ConversationExportReport(conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	htmlStr = string(data)
+	for _, want := range []string{"Detection coverage", "T1046", "detected", "RULE-42", "unrated"} {
+		if !strings.Contains(htmlStr, want) {
+			t.Fatalf("matriks ATT&CK tidak memuat %q", want)
+		}
+	}
 	for _, want := range []string{"Tasks", "Discover Hosts", "Port Scan", "t_conv_discover_hosts", "t_conv_port_scan"} {
 		if !strings.Contains(htmlStr, want) {
 			t.Fatalf("laporan percakapan tidak memuat %q", want)

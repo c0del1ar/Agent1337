@@ -31,6 +31,8 @@ func DiscoverHosts() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "discovery",
 		Kind:        registry.KindScanner,
+		MitreID:     "T1018",
+		MitreName:   "Remote System Discovery",
 		Description: "Find live hosts in a subnet or IP list via ping sweep (ICMP with TCP fallback).",
 		MaxTargets:  4096,
 		Params: []registry.Param{

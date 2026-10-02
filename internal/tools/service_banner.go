@@ -27,6 +27,8 @@ func ServiceBanner() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "service",
 		Kind:        registry.KindScanner,
+		MitreID:     "T1592.002",
+		MitreName:   "Software Discovery",
 		Description: "Grab TCP service banners (SSH, FTP, SMTP, Redis, …) to identify software and versions. Use after port_scan on open ports.",
 		MaxTargets:  512,
 		Params: []registry.Param{

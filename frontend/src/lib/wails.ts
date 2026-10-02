@@ -50,6 +50,9 @@ export interface TaskDTO {
   counters: Record<string, number>;
   done?: number;
   total?: number;
+  detection?: string;
+  detectionNote?: string;
+  detectionRule?: string;
 }
 
 export interface LogRow {
@@ -132,6 +135,8 @@ export interface ToolInfo {
   description: string;
   params: ToolParam[];
   maxTargets: number;
+  mitreId?: string;
+  mitreName?: string;
 }
 
 export interface GatewayResult {
@@ -364,6 +369,16 @@ export async function taskLogAfter(
 export async function taskArtifacts(taskId: string): Promise<ArtifactInfo[]> {
   if (!hasBackend()) return [];
   return asArray(await callBinding<ArtifactInfo[] | null>("TaskArtifacts", taskId));
+}
+
+export async function taskSetDetection(
+  taskId: string,
+  detection: string,
+  note: string,
+  rule: string,
+): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("TaskSetDetection", taskId, detection, note, rule);
 }
 
 export async function taskCancel(taskId: string): Promise<void> {

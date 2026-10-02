@@ -13,6 +13,7 @@ func RegisterAll() {
 	registry.Register(TLSInspect())
 	registry.Register(ServiceBanner())
 	registry.Register(DNSEnum())
+	registry.Register(DNSAXFR())
 	registry.Register(WebCrawl())
 	registry.Register(ReadInput())
 	registry.Register(ListResults())

@@ -105,6 +105,7 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
         <span className="task-card-title">
           <PlugIcon size={14} />
           {toolDisplayName(task.tool)}
+          {detectionBadge(task)}
         </span>
         <span className={statusPillClass(task.status)}>
           <span className="pill-dot" />
@@ -172,6 +173,19 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
       </div>
     </div>
   );
+}
+
+function detectionBadge(task: TaskDTO) {
+  switch (task.detection) {
+    case "detected":
+      return <span className="pill pill--ok" title={`rule: ${task.detectionRule || "—"}`}>✓ detected</span>;
+    case "not_detected":
+      return <span className="pill pill--error">✗ not detected</span>;
+    case "unknown":
+      return <span className="pill pill--muted">? unknown</span>;
+    default:
+      return null;
+  }
 }
 
 export function TaskCardsArea({ onDetails }: { onDetails: (id: string) => void }) {

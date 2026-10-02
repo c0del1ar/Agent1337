@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   FolderIcon,
   ListIcon,
+  ShieldIcon,
   TerminalIcon,
   XIcon,
 } from "./icons";
@@ -15,6 +16,7 @@ import {
   taskLogTail,
   taskResults,
   taskExportReport,
+  taskSetDetection,
   artifactPreview,
   devRunTool,
   workspaceOpen,
@@ -25,7 +27,7 @@ import {
 } from "../lib/wails";
 import { appendLiveLogs, resetLiveLogs, useTaskStore } from "../stores/taskStore";
 
-type Tab = "overview" | "results" | "logs" | "files";
+type Tab = "overview" | "results" | "logs" | "files" | "detection";
 
 const LOG_TAIL = 300;
 
@@ -131,6 +133,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
               ["results", "Results", ListIcon],
               ["logs", "Logs", TerminalIcon],
               ["files", "Files", FolderIcon],
+              ["detection", "Detection", ShieldIcon],
             ] as [Tab, string, typeof ListIcon][]
           ).map(([id, label, Icon]) => (
             <button
@@ -151,6 +154,9 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
           {tab === "results" && <ResultsTab taskId={taskId} />}
           {tab === "logs" && <LogsTab taskId={taskId} active={active} />}
           {tab === "files" && <FilesTab taskId={taskId} />}
+          {tab === "detection" && (
+            <DetectionTab task={task} onSaved={() => taskGet(taskId).then((t) => t && setDbTask(t))} />
+          )}
         </div>
       </aside>
     </div>
@@ -430,6 +436,74 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
           })}
           {liveLogs.length === 0 && <div className="text-muted">No log lines yet</div>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function DetectionTab({ task, onSaved }: { task: TaskDTO; onSaved: () => void }) {
+  const [status, setStatus] = useState(task.detection ?? "");
+  const [note, setNote] = useState(task.detectionNote ?? "");
+  const [rule, setRule] = useState(task.detectionRule ?? "");
+  const [saved, setSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    setStatus(task.detection ?? "");
+    setNote(task.detectionNote ?? "");
+    setRule(task.detectionRule ?? "");
+  }, [task.id, task.detection, task.detectionNote, task.detectionRule]);
+
+  const save = async () => {
+    setSaved(null);
+    try {
+      await taskSetDetection(task.id, status, note, rule);
+      setSaved("Saved.");
+      onSaved();
+    } catch (err) {
+      setSaved(String(err));
+    }
+  };
+
+  return (
+    <div className="drawer-section">
+      <div className="section-label">Purple team — detection status</div>
+      <p className="text-muted settings-note">
+        Did the blue team detect this activity? Your rating feeds the ATT&amp;CK
+        coverage matrix in the exported report.
+      </p>
+      <label className="field">
+        <span>Detection</span>
+        <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">unrated</option>
+          <option value="detected">detected</option>
+          <option value="not_detected">not detected</option>
+          <option value="unknown">unknown</option>
+        </select>
+      </label>
+      <label className="field">
+        <span>Detection rule / alert ID (opsional)</span>
+        <input
+          className="input mono"
+          placeholder="mis. SIEM-RULE-4711, EDR-alert-xyz"
+          value={rule}
+          onChange={(e) => setRule(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>Catatan (opsional)</span>
+        <textarea
+          className="input"
+          rows={3}
+          placeholder="mis. terdeteksi oleh rule Sigma, alert di-close sebagai FP"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      <div className="settings-actions">
+        <button className="btn btn--primary" onClick={save}>
+          Save detection
+        </button>
+        {saved && <span className={saved === "Saved." ? "text-ok" : "text-error"}>{saved}</span>}
       </div>
     </div>
   );
