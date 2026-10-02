@@ -1,49 +1,51 @@
 # 06 — Data Model & Storage
 
-> Draft v1.0 · 2026-10-01
+> Draft v1.1 · 2026-10-01 · Updated 2026-10-02
 
-## 1. Prinsip
+## 1. Principles
 
-- **SQLite** untuk data terstruktur yang di-query UI (percakapan, pesan,
-  task, hasil, artifact, audit).
-- **Filesystem** untuk konten besar (artifact scan, log task, attachment).
-- Semua path di bawah **satu workspace root** yang bisa dipindahkan user.
-- Skema berversi via migrasi; DB tunggal `app.db`.
+- **SQLite** for structured data the UI queries (conversations, messages,
+  tasks, results, artifacts, agents, audit).
+- **Filesystem** for large content (scan artifacts, task logs, attachments).
+- All paths live under **one workspace root** the user can move.
+- Schema is versioned via migrations; a single `app.db`.
 
-## 2. Layout workspace
+## 2. Workspace layout
 
 ```
-~/Agent1337/                        ← workspace root (dapat diubah)
-├── app.db                          ← SQLite utama
-├── app.db.bak                      ← backup pra-migrasi
+~/Agent1337/                        ← workspace root (configurable)
+├── app.db                          ← main SQLite DB
+├── app.db.bak                      ← pre-migration backup
 ├── audit/
-│   └── audit-2026-10.jsonl         ← append-only, per bulan
+│   └── audit-2026-10.jsonl         ← append-only, per month
 ├── Attachments/
 │   └── 2026-10/
-│       └── a_01HX…/targets.txt     ← salinan file user (immutable)
+│       └── a_01HX…/targets.txt     ← copy of the user file (immutable)
 └── Results/
     └── 2026-10-01/
-        ├── t_01HX…/                ← satu folder per task
+        ├── t_01HX…/                ← one folder per task
         │   ├── summary.json
         │   ├── open-ports.txt
         │   ├── open-ports.jsonl
         │   └── task.log
-        └── t_01HX….tmp/            ← in-progress (rename saat selesai)
+        └── t_01HX….tmp/            ← in-progress (renamed on completion)
 ```
 
-- Nama task folder = task ID (ULID) → sortable + unik + aman filename.
-- Artifact `.txt` untuk dibaca manusia, `.jsonl` untuk mesin — keduanya
-  selalu ditulis scanner tool agar output kompatibel CLI lama.
-- Attachment disalin ke workspace (bukan referensi file asli) agar hasil
-  reproducible bila user menghapus file sumber.
+- The task folder name = task ID (ULID) → sortable + unique + filesystem-safe.
+- `.txt` artifacts are human-readable, `.jsonl` are machine-readable — both
+  are always written so output stays compatible with the old CLI workflow.
+- Attachments are copied into the workspace (not referenced in place) so
+  results stay reproducible if the user deletes the source file.
+- Shell tasks (`shell_run`) write `stdout.txt`, `stderr.txt`,
+  `command.meta.json` into the same per-task folder (`11-SHELL-AND-MULTIAGENT.md`).
 
-## 3. Skema SQLite
+## 3. SQLite schema
 
 ```sql
--- ============ percakapan & pesan ============
+-- ============ conversations & messages ============
 CREATE TABLE conversations (
     id          TEXT PRIMARY KEY,          -- c_01HX…
-    title       TEXT NOT NULL,            -- auto dari pesan pertama
+    title       TEXT NOT NULL,            -- auto from the first message
     created_at  INTEGER NOT NULL,
     updated_at  INTEGER NOT NULL
 );
@@ -60,32 +62,35 @@ CREATE TABLE messages (
 );
 CREATE INDEX idx_messages_conv ON messages(conversation_id, created_at);
 
--- ============ attachment ============
+-- ============ attachments ============
 CREATE TABLE attachments (
     id          TEXT PRIMARY KEY,          -- a_01HX…
     filename    TEXT NOT NULL,
-    path        TEXT NOT NULL,             -- absolut di workspace
+    path        TEXT NOT NULL,             -- absolute, in the workspace
     sha256      TEXT NOT NULL,
     size_bytes  INTEGER NOT NULL,
     line_count  INTEGER,
     created_at  INTEGER NOT NULL
 );
 
--- ============ task ============
+-- ============ tasks ============
 CREATE TABLE tasks (
     id              TEXT PRIMARY KEY,      -- t_01HX…
     conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
-    tool            TEXT NOT NULL,         -- port_scan
+    tool            TEXT NOT NULL,         -- port_scan | shell_run | …
     tool_version    TEXT NOT NULL,
     status          TEXT NOT NULL,         -- queued|running|canceling|
                                            -- completed|completed_with_errors|
                                            -- failed|canceled
     fail_reason     TEXT,                  -- interrupted|disk|tool|timeout
-    params          TEXT NOT NULL,         -- JSON snapshot pasca-validasi
+    params          TEXT NOT NULL,         -- JSON snapshot, post-validation
     workdir         TEXT NOT NULL,
     created_at      INTEGER NOT NULL,
     started_at      INTEGER,
-    finished_at     INTEGER
+    finished_at     INTEGER,
+    detection       TEXT NOT NULL DEFAULT '',   -- ''|detected|not_detected|unknown
+    detection_note  TEXT NOT NULL DEFAULT '',
+    detection_rule  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_tasks_conv ON tasks(conversation_id);
 CREATE INDEX idx_tasks_status ON tasks(status);
@@ -97,15 +102,15 @@ CREATE TABLE task_counters (
     PRIMARY KEY (task_id, key)
 );
 
--- hasil per-baris scanner (dipakai tabel Results UI)
+-- per-row scanner results (used by the UI Results table)
 CREATE TABLE task_results (
     task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     seq         INTEGER NOT NULL,
     target      TEXT NOT NULL,             -- ip / host / url
     port        INTEGER,
     state       TEXT NOT NULL,             -- open|closed|live|error|…
-    detail      TEXT,                      -- service / finding utama
-    extra       TEXT,                      -- JSON kolom tool-specific
+    detail      TEXT,                      -- service / primary finding
+    extra       TEXT,                      -- JSON, tool-specific columns
     dur_ms      INTEGER,
     PRIMARY KEY (task_id, seq)
 );
@@ -119,123 +124,149 @@ CREATE TABLE task_logs (
     msg      TEXT NOT NULL
 );
 CREATE INDEX idx_logs_task ON task_logs(task_id, seq);
--- catatan: baris log lama dipruning (lihat §5)
+-- note: old log rows are pruned (see §5)
 
 CREATE TABLE artifacts (
     id          TEXT PRIMARY KEY,          -- f_01HX…
     task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     name        TEXT NOT NULL,             -- open-ports.txt
-    path        TEXT NOT NULL,             -- absolut
-    kind        TEXT NOT NULL,             -- text|jsonl|log|summary
+    path        TEXT NOT NULL,             -- absolute
+    kind        TEXT NOT NULL,             -- text|jsonl|log|summary|image|binary
     size_bytes  INTEGER NOT NULL,
-    entries     INTEGER,                   -- jumlah baris entri
+    entries     INTEGER,                   -- number of entry rows
     created_at  INTEGER NOT NULL
 );
 CREATE INDEX idx_artifacts_task ON artifacts(task_id);
 
--- ============ settings ============
--- catatan: tabel `scope` lama dihapus (PLAN/07 S9); blok berikut historis
-CREATE TABLE scope (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    cidr        TEXT NOT NULL UNIQUE,
-    added_at    INTEGER NOT NULL
+-- ============ multi-agent (PLAN/11) ============
+CREATE TABLE agents (
+    id              TEXT PRIMARY KEY,      -- ag_01HX…
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    parent_id       TEXT REFERENCES agents(id),   -- tree
+    role            TEXT NOT NULL,         -- orchestrator|worker
+    objective       TEXT NOT NULL,
+    status          TEXT NOT NULL,         -- idle|running|waiting|done|failed|canceled
+    created_at      INTEGER NOT NULL,
+    finished_at     INTEGER
 );
+CREATE INDEX idx_agents_conv ON agents(conversation_id, created_at);
 
+CREATE TABLE agent_messages (
+    id          TEXT PRIMARY KEY,
+    from_agent  TEXT NOT NULL REFERENCES agents(id),
+    to_agent    TEXT NOT NULL REFERENCES agents(id),
+    kind        TEXT NOT NULL,             -- message|question|answer|result
+    content     TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX idx_agent_msgs ON agent_messages(to_agent, created_at);
+
+-- ============ settings ============
 CREATE TABLE settings (
     key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL                    -- JSON; tidak untuk rahasia
+    value TEXT NOT NULL                    -- JSON; never for secrets beyond
+                                           -- the documented local provider key
 );
 
 -- ============ audit ============
 CREATE TABLE audit (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts          INTEGER NOT NULL,
-    event       TEXT NOT NULL,             -- tool.invoke|tool.reject|…
-    tool        TEXT,
-    task_id     TEXT,
-    detail      TEXT NOT NULL,             -- JSON: args, decision, dst.
-    outcome     TEXT NOT NULL              -- ok|rejected|error
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts      INTEGER NOT NULL,
+    event   TEXT NOT NULL,                 -- tool.invoke|tool.reject|shell.run|…
+    tool    TEXT,
+    task_id TEXT,
+    detail  TEXT NOT NULL,                 -- JSON: args, decision, etc.
+    outcome TEXT NOT NULL                  -- ok|rejected|error
 );
 CREATE INDEX idx_audit_ts ON audit(ts);
 ```
 
-Tidak ada tabel user/kredensial target — aplikasi ini tidak menyimpan
-kredensial target di MVP.
+There is no user/target-credential table. The removed `scope` table
+(`07-SECURITY.md` S9) no longer exists; migrations 0001/0002/0003 are the
+current chain.
 
-## 4. Relasi utama
+## 4. Key relations
 
 ```
 conversations 1───n messages
 conversations 1───n tasks
+conversations 1───n agents
+agents        1───n agents            (parent/child tree)
+agents        1───n agent_messages    (mailbox)
 tasks         1───n task_results / task_logs / artifacts / task_counters
-attachments   n───n messages   (via messages.attachments JSON)
-audit         (berdiri sendiri, append-only)
+attachments   n───n messages          (via messages.attachments JSON)
+audit         (standalone, append-only)
 ```
 
-Menghapus percakapan → cascade pesan + task; **artifact file tetap di
-disk** (orphan dibiarkan; fitur "purge old results" pasca-MVP).
+Deleting a conversation → cascades messages + tasks + agents; **artifact
+files stay on disk** (orphans are left; a "purge old results" feature is
+post-MVP).
 
-## 5. Retensi & housekeeping
+## 5. Retention & housekeeping
 
-| Data | Retensi |
+| Data | Retention |
 |---|---|
-| `task_logs` di DB | Prune > 7 hari (file `task.log` tetap penuh) |
-| Ring buffer memori | 10k baris (lihat 04-TASK-MANAGER §9) |
-| Audit JSONL | Selamanya (ukuran kecil) — user bisa export |
-| `task_results` | Selamanya (sampai percakapan dihapus) |
-| `.tmp` folder | Dihapus saat startup berikutnya |
-| `app.db.bak` | Overwrite tiap migrasi |
+| `task_logs` in DB | Prune > 7 days (the `task.log` file stays complete) |
+| In-memory ring buffer | 10k lines (see `04-TASK-MANAGER.md` §9) |
+| Audit JSONL | Forever (small) — the user can export it |
+| `task_results` | Forever (until the conversation is deleted) |
+| `.tmp` folders | Removed on the next startup |
+| `app.db.bak` | Overwritten on each migration |
 
-Housekeeping berjalan idle (app start + tiap 24 jam).
+Housekeeping runs while idle (app start + every 24 hours).
 
-## 5b. JSON shapes (kontrak internal)
+## 5b. JSON shapes (internal contract)
 
 ```jsonc
 // messages.tool_calls
-[{"id":"call_1","name":"port_scan","args":{"targets":{"attachment":"a_01…"},"ports":"top1000"}}]
+[{"id":"call_1","name":"port_scan","args":{"targets":"att:a_01…","ports":"top1000"}}]
 
 // messages.tool_results
 [{"id":"call_1","status":"ok","task_id":"t_01…","summary":{"counters":{"hosts":38,"open_ports":87}},"artifacts":[{"name":"open-ports.txt","entries":87}]}]
 
-// tasks.params (snapshot pasca-validasi)
+// tasks.params (post-validation snapshot)
 {"targets":["10.10.0.1","…"],"ports":"top1000","concurrency":64}
 
 // artifacts kind="jsonl" → task_results.extra
 {"banner":"OpenSSH 8.9","service":"ssh"}
+
+// agent_messages.kind="question"
+{"from_agent":"ag_orch","to_agent":"ag_w1","kind":"question","content":"did the scan reach the DB host?"}
 ```
 
-## 6. Kontrak penyimpanan hasil (flow)
+## 6. Result storage flow
 
 ```
-Tool Run() selesai
-  → task_results: insert batch 500 (dari aggregator)
-  → task_counters: upsert final
-  → artifact files: tulis .txt + .jsonl ke workdir
+Tool Run() finishes
+  → task_results: batch insert 500 (from the aggregator)
+  → task_counters: final upsert
+  → artifact files: write .txt + .jsonl into the workdir
   → artifacts table: insert refs
-  → summary.json: tulis SummarySpec final
+  → summary.json: write the final SummarySpec
   → tasks.status: terminal + finished_at
   → event task:status
 ```
 
-Urutan ini menjamin **artifact dan hasil selalu konsisten** bila crash
-terjadi di tengah: `.tmp` folder + status non-terminal di DB = indikator
-kegagalan yang bisa dipulihkan `recover.go`.
+This ordering keeps **artifacts and results always consistent** if a crash
+happens midway: a `.tmp` folder + a non-terminal DB status is the
+recoverable-failure signal for `recover.go`.
 
-## 7. Migrasi
+## 7. Migrations
 
-- Folder `internal/store/migrations/` berisi `0001_init.sql`, `0002_….sql`, …
-- Runner: `user_version` pragma; tiap migrasi transaksi tunggal.
-- **Pra-migrasi: salin `app.db` → `app.db.bak`** otomatis.
-- Migrasi tidak boleh menghapus data; hanya tambah kolom/tabel (SQLite
-  `ALTER TABLE ADD COLUMN`), atau buat tabel baru + copy.
+- The `internal/store/migrations/` folder holds `0001_init.sql`, `0002_…sql`, …
+- Runner: the `user_version` pragma; each migration is a single transaction.
+- **Pre-migration: copy `app.db` → `app.db.bak`** automatically.
+- Migrations must not delete data; only add columns/tables (SQLite
+  `ALTER TABLE ADD COLUMN`), or create a new table + copy.
 
-## 8. Keputusan
+## 8. Decisions
 
-| # | Keputusan | Alasan |
+| # | Decision | Reason |
 |---|---|---|
-| D1 | SQLite + artifact di filesystem | Query UI cepat; file besar fleksibel |
-| D2 | Artifact `.txt` + `.jsonl` ganda | Kompatibel kebiasaan CLI lama + machine-readable |
-| D3 | Attachment disalin ke workspace | Reproducibility; tidak bergantung file asli |
-| D4 | ULID untuk semua ID | Sortable, unik, aman sebagai nama folder |
-| D5 | Log DB dipruning, file log penuh | DB ramping; investigasi tetap bisa dari file |
-| D6 | Tidak simpan kredensial target | Mengurangi permukaan risiko & kompleksitas MVP |
+| D1 | SQLite + artifacts on the filesystem | Fast UI queries; large files stay flexible |
+| D2 | Dual `.txt` + `.jsonl` artifacts | Compatible with old CLI habits + machine-readable |
+| D3 | Attachments copied into the workspace | Reproducibility; independent of the source file |
+| D4 | ULID for all IDs | Sortable, unique, filesystem-safe |
+| D5 | DB logs pruned, log files complete | Slim DB; investigation still possible from files |
+| D6 | No target credentials stored | Reduces risk surface & MVP complexity |
+| D7 | Agents + mailbox persisted in SQLite | Survives restart; every message is auditable (PLAN/11) |

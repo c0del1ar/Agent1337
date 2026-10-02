@@ -1,51 +1,50 @@
-# 10 — Arah Produk: All-in-One Agentic Offensive & Security Toolkit
+# 10 — Product Direction: All-in-One Agentic Offensive & Security Toolkit
 
-> Draft v1.0 · 2026-10-02 · menggantikan asumsi sempit "internal network scanner"
+> Draft v1.1 · 2026-10-02 · supersedes the narrow "internal network scanner" assumption
 
-## 0. Ringkasan & batas cakupan (BACA DULU)
+## 0. Summary & scope limits (READ FIRST)
 
-Produk berevolusi dari "scanner jaringan internal" menjadi **toolkit
-keamanan serbaguna yang diorkestrasi agen**: satu aplikasi desktop dengan
-kumpulan tool Go native untuk offensive security, reverse engineering,
-obfuscation, dan analisis defensif — AI memilih dan merangkai tool,
-bukan melakukan pekerjaannya.
+The product evolves from "internal network scanner" into a **general-purpose,
+agent-orchestrated security toolkit**: one desktop application with a set of
+Go-native tools for offensive security, reverse engineering, obfuscation and
+defensive analysis — the AI picks and chains tools, it does not do the work.
 
-**Prinsip yang TIDAK berubah** (DNA aplikasi, wajib dipertahankan):
+**Principles that DO NOT change** (the application's DNA, mandatory):
 
-1. **Native Go, compiled-in, tanpa plugin.** Tool adalah package Go
-   deterministik; daftar tetap; tidak ada shell bebas; tidak ada tool
-   eksternal yang di-wrapper. AI mengorkestrasi, kode Go memutuskan.
-2. **Audit append-only** untuk setiap aksi; hanya user yang bisa mengubah
-   konfigurasi keamanan (bukan model).
-3. **Lokal by default.** Data dan file tidak keluar mesin kecuali ringkasan
-   yang dikirim ke provider LLM.
+1. **Native Go, compiled-in, no plugins.** Tools are deterministic Go
+   packages; the list is fixed; no free shell inside native tools. (The AI
+   may run shell; see `11-SHELL-AND-MULTIAGENT.md`.)
+2. **Append-only audit** for every action; only the user can change security
+   configuration (never the model).
+3. **Local by default.** Data and files do not leave the machine except
+   summaries sent to the LLM provider.
 
-### Batas cakupan — fungsionalitas yang TIDAK dibangun
+### Scope limits — functionality NOT built
 
-Berikut **di luar cakupan secara permanen**, bukan "belum dikerjakan":
+The following are **permanently out of scope**, not "not yet done":
 
-| Kategori | Mengapa di luar cakupan |
+| Category | Why out of scope |
 |---|---|
-| Spamming / flooding (email, SMS, pesan massal) | Tujuannya mengganggu penerima yang tidak memberi izin |
-| DoS/DDoS, resource exhaustion terhadap pihak ketiga | Merusak ketersediaan sistem orang lain |
-| Credential stuffing / pengisian kredensial ke akun milik orang lain | Akses tidak sah ke akun pihak lain |
-| Malware yang menyebar (worm, backdoor persistensi, ransomware) | Menyebarkan kode berbahaya secara mandiri |
-| C2 / dropper yang menargetkan korban tanpa izin | Infrastruktur serangan |
+| Spam/flooding (email, SMS, bulk messaging) | Its purpose is to harass recipients who did not consent |
+| DoS/DDoS, resource exhaustion against third parties | Damages other people's availability |
+| Credential stuffing into accounts owned by others | Unauthorised access to third-party accounts |
+| Self-propagating malware (worms, persistence backdoors, ransomware) | Spreads harmful code autonomously |
+| C2 / droppers targeting victims without consent | Attack infrastructure |
 
-Alasan: aplikasi ini boleh **ofensif**, tapi setiap tool harus punya
-kegunaan yang sah (lab berizin, riset, CTF, hardening, defensif). Tool
-yang *satu-satunya* fungsi adalah menyakiti pihak tanpa izin tidak
-dirancang. Ini dicatat agar tidak dipertanyakan ulang tiap milestone.
-Lihat juga `07-SECURITY.md` §9 (legal) dan `EULA-NOTICE.md`.
+Reason: the application may be **offensive**, but every tool must have a
+legitimate use (authorised lab, research, CTF, hardening, defence). A tool
+whose *only* function is to harm a non-consenting party is not designed.
+This is recorded so it is not re-litigated every milestone. See also
+`07-SECURITY.md` §9 (legal) and `EULA-NOTICE.md`.
 
-## 1. Model domain
+## 1. Domain model
 
-Empat domain, satu aplikasi. Tiap domain bisa memakai tool dari domain
-lain (mis. pentest memakai reversing untuk memahami target).
+Four domains, one application. Each domain may use tools from another
+(e.g. pentest uses reversing to understand a target).
 
 ```
 ┌───────────────────────────────────────────────────────────────────┐
-│                     Agent1337 (satu binary, Go)                    │
+│                     Agent1337 (single Go binary)                   │
 │                                                                     │
 │  ┌─────────────┐  ┌──────────────┐  ┌─────────────┐  ┌──────────┐  │
 │  │  PENTEST &  │  │   REVERSE    │  │ OBFUSCATION │  │  THREAT  │  │
@@ -54,196 +53,196 @@ lain (mis. pentest memakai reversing untuk memahami target).
 │         │                │                 │              │        │
 │         └────────────────┴────────┬────────┴──────────────┘        │
 │                                   ▼                                 │
-│                     Registry tool native (compiled-in)              │
+│                     Native tool registry (compiled-in)              │
 │                                   ▼                                 │
-│       Gateway (schema + audit) → Task Manager → Artifact Store       │
+│       Gateway (schema + audit + gate) → Task Manager → Artifacts     │
 │                                   ▼                                 │
-│                  Agent runtime (LLM memilih & merangkai tool)        │
+│                  Agent runtime (LLM picks & chains tools)            │
 └───────────────────────────────────────────────────────────────────┘
 ```
 
-**Kunci desain lintas-domain:** bukan empat aplikasi, tapi **satu
-registry** dengan kategori bertambah (`network`, `web`, `recon`, `exploit`,
-`binary`, `crypto`, `obfuscation`, `hardening`, `analysis`). Yang sudah
-ada (task manager, batching event, artifact, laporan, ATT&CK mapping,
-detection rating) berlaku untuk semua domain tanpa perubahan.
+**Key cross-domain design:** not four applications, but **one registry** with
+growing categories (`network`, `web`, `recon`, `exploit`, `binary`, `crypto`,
+`obfuscation`, `hardening`, `analysis`). Everything already built (task
+manager, event batching, artifacts, reports, ATT&CK mapping, detection
+rating) applies to every domain unchanged. Shell execution and sub-agents
+(`11`) extend reach beyond native tools.
 
-## 2. Katalog tool per domain
+## 2. Tool catalogue per domain
 
-> Format: nama · fungsi · mitra ATT&CK (bila relevan) · risiko.
-> `[EXISTING]` = sudah ada; sisanya usulan milestone.
+> Format: name · function · ATT&CK mapping (where relevant) · risk.
+> `[EXISTING]` = already implemented; otherwise a milestone proposal.
 
 ### 2.1 Pentest & Red Team
 
-| Tool | Fungsi | Catatan |
+| Tool | Function | Note |
 |---|---|---|
 | `discover_hosts` `[EXISTING]` | Host discovery | T1018 |
 | `port_scan` `[EXISTING]` | TCP connect scan | T1046 |
-| `service_banner` `[EXISTING]` | Banner grab + versi | T1592.002 |
-| `http_probe` `[EXISTING]` | Probe HTTP + fingerprint | T1595.002 |
-| `tls_inspect` `[EXISTING]` | Inspeksi sertifikat | T1590.004 |
-| `dns_enum` / `dns_axfr` `[EXISTING]` | Enumerasi DNS, zone transfer | T1590.002 |
-| `web_crawl` `[EXISTING]` | Crawl + screenshot | T1595.002 |
-| `web_fuzz` | Fuzzing direktori/path dari wordlist embed → deteksi endpoint tersembunyi; **wajib native** agar hasil masuk laporan & matriks (Q10) | T1595.003 · wordlist: small/default/big (embed) |
-| `web_vuln_probe` | Cek kerentanan web berbasis tanda statis: SQLi echo test, XSS reflection, open redirect, header injeksi, LFI path — **deteksi, bukan exploit** | T1190 · risiko sedang |
-| `vuln_fingerprint` | Cocokkan banner/versi dengan basis CVE lokal (embed) → kandidat kerentanan | T1592 |
-| `smb_enum` | Enumerasi share/user SMB | T1135 |
-| `ldap_enum` | Enumerasi direktori LDAP (domain, user, group) | T1087 |
-| `ssh_audit` | Kekuatan algoritma, versi, konfigurasi SSH | T1592 |
-| `snmp_walk` | Walk MIB ringkas | T1602 |
-| `smb_relay_check` | Deteksi SMB signing nonaktif (butuh relay) | risiko tinggi — deteksi saja |
-| `password_audit` | Uji kekuatan kata sandi **offline** terhadap hash milik user (wordlist embed, tanpa mengirim apa pun) | T1110.002 — hanya untuk hash pengguna sendiri |
-| `wordlist`–`hash` | Hash offline: identifikasi tipe, brute ringan | bagian dari password_audit |
-| `payload_gen` | Bangkitkan payload uji di lab (reverse-shell generator untuk target milik sendiri) | T1059 — lab only, audited |
+| `service_banner` `[EXISTING]` | Banner grab + version | T1592.002 |
+| `http_probe` `[EXISTING]` | HTTP probe + fingerprint | T1595.002 |
+| `tls_inspect` `[EXISTING]` | Certificate inspection | T1590.004 |
+| `dns_enum` / `dns_axfr` `[EXISTING]` | DNS enumeration, zone transfer | T1590.002 |
+| `web_crawl` `[EXISTING]` | Crawl + screenshots | T1595.002 |
+| `web_fuzz` | Directory/path fuzzing from an embedded wordlist → hidden endpoints. **Must be native** (Q10) so results feed the report & matrix | T1595.003 |
+| `vuln_fingerprint` | Match banner/version against a local CVE base (embedded) → candidate vulnerabilities | T1592 |
+| `web_vuln_probe` | Static-sign web checks: SQLi echo, reflected XSS, open redirect, header injection, LFI paths — **detection, not exploitation** | T1190 |
+| `smb_enum` | Enumerate SMB shares/users | T1135 |
+| `ldap_enum` | Enumerate the LDAP directory (domain, users, groups) | T1087 |
+| `ssh_audit` | KEX/cipher strength, version, SSH config | T1592 |
+| `snmp_walk` | Compact MIB walk | T1602 |
+| `password_audit` | Offline password strength test against the user's **own** hashes (embedded wordlist; nothing leaves the machine) | T1110.002 |
 
-Catatan: `password_audit` **offline** (hash di mesin user), bukan
-credential stuffing ke layanan.
+Note: `password_audit` is **offline** (hashes on the user's machine), not
+credential stuffing against a service.
 
 ### 2.2 Reverse Engineering
 
-| Tool | Fungsi |
+| Tool | Function |
 |---|---|
-| `file_identify` | Deteksi format (magic), arsitektur, packed/unpacked, compiler hints |
-| `strings_extract` | Strings + filter (regex, min length, unicode), deteksi URL/domain/IP/path |
-| `entropy_scan` | Peta entropi per-section → deteksi area terenkripsi/terkompresi |
-| `pe_analyze` | Header, section, import/export, TLS callback, resource, signature |
-| `elf_analyze` | Header, section, dynamic symbol, GOT/PLT, RELRO/NX/PIE/canary |
-| `macho_analyze` | Header, load command, entitlements, code signature |
-| `dex_analyze` / `apk_extract` | Manifest, permission, class/method, native lib |
-| `dotnet_analyze` | Metadata .NET, namespace/tipe/method ringkas |
-| `disasm_view` | Disassembly **ringkas** per-fungsi (integrasi engine Go, mis. gabungan lib disassembler) |
-| `decompile_hint` | Pemetaan pola kompilasi (mis. Go/Rust) → hint struktur |
-| `crypto_identify` | Deteksi algoritma dari konstanta/table (AES S-box, RSA hint) |
-| `unpack_hint` | Deteksi packer umum (UPX dsb.) + hint unpack |
-| `diff_binary` | Bandingkan dua binary → perbedaan section/import/symbol |
-| `sampel_meta` | Metadata aman sampel (bukan eksekusi) |
+| `file_identify` | Format detection (magic), architecture, packed/unpacked, compiler hints |
+| `strings_extract` | Strings + filters (regex, min length, unicode), URL/domain/IP/path detection |
+| `entropy_scan` | Per-section entropy map → detects encrypted/compressed regions |
+| `pe_analyze` | Headers, sections, imports/exports, TLS callbacks, resources, signature |
+| `elf_analyze` | Headers, sections, dynamic symbols, GOT/PLT, RELRO/NX/PIE/canary |
+| `macho_analyze` | Headers, load commands, entitlements, code signature |
+| `dex_analyze` / `apk_extract` | Manifest, permissions, classes/methods, native libs |
+| `dotnet_analyze` | .NET metadata, namespaces/types/methods summary |
+| `disasm_view` | Compact per-function disassembly (Go disassembler engine) |
+| `decompile_hint` | Compiler-pattern mapping (e.g. Go/Rust) → structural hints |
+| `crypto_identify` | Algorithm detection from constants/tables (AES S-box, RSA hints) |
+| `unpack_hint` | Detect common packers (UPX etc.) + unpack hints |
+| `diff_binary` | Compare two binaries → section/import/symbol differences |
+| `sample_meta` | Safe sample metadata (no execution) |
 
-Semua tool RE **membaca saja** — tidak menjalankan sampel.
+All RE tools are **read-only** — samples are never executed.
 
 ### 2.3 Obfuscation & Hardening
 
-| Tool | Fungsi |
+| Tool | Function |
 |---|---|
-| `obfuscate_go` | Orkestrasi garble (artefak + seed + hash) |
-| `obfuscate_config` | Paketkan konfigurasi terenkripsi (AES-GCM) + loader helper |
-| `string_encode` | Encoder string/konstanta (XOR/base64/custom) → sumber Go siap tempel |
-| `anti_debug_scaffold` | Scaffold anti-debug/anti-VM untuk binary milik sendiri (lab) |
-| `pe_entropy_pack` | Packer ringan untuk binary milik sendiri |
-| `binary_sign` | Tanda tangan + verifikasi (hash, manifest) |
-| `hardening_linux` | Checklist CIS ringkas: permission, sysctl, service, SSH |
-| `hardening_windows` | Checklist: policy, service, SMB signing, LSA, firewall profile |
-| `hardening_web` | Cek header keamanan, TLS, cookie flags, CSP (defensif) |
-| `config_audit` | Audit konfigurasi umum (nginx/apache/sshd) → laporan perbaikan |
-| `compliance_report` | Ringkasan temuan + status mitigasi (gabung purple) |
+| `obfuscate_go` | Orchestrate garble (artifact + seed + hash) |
+| `obfuscate_config` | Package an encrypted config (AES-GCM) + loader helper |
+| `string_encode` | Encode strings/constants (XOR/base64/custom) → paste-ready Go source |
+| `anti_debug_scaffold` | Anti-debug/anti-VM scaffold for the user's own binaries (lab) |
+| `pe_entropy_pack` | Light packer for the user's own binaries |
+| `binary_sign` | Sign + verify (hash, manifest) |
+| `hardening_linux` | Compact CIS checklist: permissions, sysctl, services, SSH |
+| `hardening_windows` | Checklist: policy, services, SMB signing, LSA, firewall profiles |
+| `hardening_web` | Security headers, TLS, cookie flags, CSP (defensive) |
+| `config_audit` | Audit common configs (nginx/apache/sshd) → remediation report |
+| `compliance_report` | Findings summary + mitigation status (joins purple) |
 
 ### 2.4 Threat & Malware Analysis
 
-| Tool | Fungsi |
+| Tool | Function |
 |---|---|
-| `ioc_extract` | Ekstrak IOC (IP/domain/URL/hash/path) dari file/log |
-| `yara_lite` | Pencocokan rule berbasis tanda statis (embed, format kompatibel YARA-sederhana) |
-| `log_analyze` | Analisis log (auth/web/syslog): pola mencurigakan, timeline |
-| `pcap_summary` | Ringkasan pcap: host, protokol, top talker, DNS/HTTP (read-only) |
-| `sigma_check` | Evaluasi event sederhana terhadap rule bergaya Sigma |
-| `mitre_map` | Pemetaan temuan → teknik ATT&CK (memakai mesin rating yang sudah ada) |
-| `hash_lookup` | Hitung & bandingkan hash (offline, tanpa API eksternal) |
-| `decode_encoder` | Deteksi + decode encoding umum (base64/hex/rot/URL, multi-layer) |
+| `ioc_extract` | Extract IOCs (IP/domain/URL/hash/path) from files/logs |
+| `yara_lite` | Static-sign rule matching (embedded, YARA-like format) |
+| `log_analyze` | Log analysis (auth/web/syslog): suspicious patterns, timeline |
+| `pcap_summary` | PCAP summary: hosts, protocols, top talkers, DNS/HTTP (read-only) |
+| `sigma_check` | Evaluate simple events against Sigma-style rules |
+| `mitre_map` | Map findings to ATT&CK techniques (reuses the existing rating engine) |
+| `hash_lookup` | Compute & compare hashes (offline, no external API) |
+| `decode_encoder` | Detect + decode common encodings (base64/hex/rot/URL, multi-layer) |
 
-Semua tool analisis **read-only**; tidak ada eksekusi sampel.
+All analysis tools are **read-only**; no sample execution.
 
-## 3. Kebutuhan arsitektur lintas-domain
+## 3. Cross-domain architecture needs
 
-| Aspek | Status sekarang | Yang perlu ditambah |
+| Aspect | Current state | What to add |
 |---|---|---|
-| Registry | satu daftar, `MitreID` | kategori diperluas; `RequiresPrivilege`, `RiskLevel` (info/low/medium/high) di manifest |
-| Gateway | schema + audit | kebijakan per-risiko: tool `high` minta konfirmasi eksplisit user (bukan model) |
-| Task manager | scanner async + utility sync | tool RE/analisis umumnya **utility sinkron** (file input, bukan jaringan) |
-| Input file | attachment untuk target | attachment sebagai **sampel/artefak binary** (hash, metadata, sandbox read) |
-| Artifact | txt/jsonl/png | tambah `binary`, `sqlite`, `report` (html sudah), `dot`/graph |
-| Laporan | ATT&CK matrix | laporan per-domain + **hardening checklist** + **coverage skor** |
-| Detection rating `[EXISTING]` | per task | tetap; jadi jembatan purple untuk semua domain |
-| UI | chat + task | **workspace per-domain** (tab), upload sampel, viewer hex/disasm ringan |
+| Registry | one list, `MitreID` | expanded categories; `RequiresPrivilege`, `RiskLevel` (info/low/medium/high) in the manifest |
+| Gateway | schema + audit | per-risk policy: `high` tools require explicit user confirmation (never the model) |
+| Task manager | async scanner + sync utility | RE/analysis tools are usually **synchronous utilities** (file input, not network) |
+| File input | attachments as targets | attachments as **binary samples/artifacts** (hash, metadata, sandbox read) |
+| Artifacts | txt/jsonl/png | add `binary`, `sqlite`, `report` (html exists), `dot`/graph |
+| Reports | ATT&CK matrix | per-domain report sections + **hardening checklist** + **coverage score** |
+| Detection rating `[EXISTING]` | per task | unchanged; the purple bridge for every domain |
+| UI | chat + task | **per-domain workspace** (tabs), sample upload, lightweight hex/disasm viewer |
 
-**Keputusan terbuka (perlu diputuskan sebelum milestone besar):**
+**Open decisions (to settle before a large milestone):**
 
-- **O-1: Eksekusi tool eksternal.** Model "native Go" membatasi tool
-  menjadi apa yang kita tulis. Alternatif: model eksekusi kedua yang
-  menjalankan binary allowlisted milik user (mis. `hashcat`, `radare2`,
-  `john`) lewat jalur teraudit. Ini **melanggar non-goal saat ini** dan
-  memperbesar permukaan penyalahgunaan — perlu keputusan eksplisit dan
-  desain keamanan tersendiri (konfirmasi per-invokasi, sandbox, audit).
-- **O-2: Tool high-risk** (`smb_relay_check`, `payload_gen`, `anti_debug_scaffold`)
-  — pola konfirmasi user yang seragam.
-- **O-3: Basis data CVE/wordlist** — ukuran embed vs unduh opsional
-  (offline-first vs kesegaran data).
+- **O-1: External tool execution.** The "native Go" model limits tools to
+  what we write. Alternative: a second execution model running
+  user-allowlisted binaries (e.g. `hashcat`, `radare2`, `john`) through an
+  audited path. This **violates the current non-goal** and enlarges the
+  misuse surface — it needs an explicit decision and its own security design
+  (per-invocation confirmation, sandbox, audit). *Note: partially addressed
+  by PLAN/11 `shell_run` (Q9 — external tools only as plain shell commands,
+  no structured adapters).*
+- **O-2: High-risk tools** (`web_vuln_probe`, `password_audit`,
+  `anti_debug_scaffold`) — a uniform user-confirmation pattern.
+- **O-3: CVE/wordlist databases** — embedded size vs. optional download
+  (offline-first vs. freshness).
 
-## 4. Roadmap milestone
+## 4. Milestones
 
-### M-A (fondasi lintas-domain) — prasyarat semua domain
+### M-A (cross-domain foundation) — prerequisite for every domain
 
-1. Manifest: `Category` diperluas + `RiskLevel` + `RequiresPrivilege` +
+1. Manifest: expanded `Category` + `RiskLevel` + `RequiresPrivilege` +
    `InputKind` (network/file/none).
-2. Gateway: gerbang konfirmasi untuk `RiskLevel=high`; audit keputusan user.
-3. Attachment sebagai file sampel (bukan hanya target) + tombol "Use as sample".
-4. Artifact kind baru (`binary`, `report`) + viewer ringan (hex/metadata).
-5. Laporan: skor coverage + section hardening.
+2. Gateway: a confirmation gate for `RiskLevel=high`; audit the user decision.
+3. Attachments as sample files (not just targets) + a "Use as sample" button.
+4. New artifact kinds (`binary`, `report`) + a lightweight viewer (hex/metadata).
+5. Reports: coverage score + a hardening section.
 
-**Demo M-A:** menjalankan `file_identify` + `strings_extract` atas file
-yang di-upload, lalu meng-export laporan berisi hash + IOC + ATT&CK map.
+**Demo M-A:** run `file_identify` + `strings_extract` on an uploaded file,
+then export a report with hash + IOC + ATT&CK map.
 
-### M-B (Reverse Engineering) — nilai tertinggi untuk "all-in-one"
+### M-B (Reverse Engineering) — highest value for "all-in-one"
 
 `file_identify` → `strings_extract` → `entropy_scan` → `pe_analyze` /
-`elf_analyze` → `crypto_identify` → `disasm_view` (ringkas) → `diff_binary`.
+`elf_analyze` → `crypto_identify` → `disasm_view` (compact) → `diff_binary`.
 
-**Demo M-B:** analisis sampel PE/ELF end-to-end dari chat, artifact
-metadata + strings + entropy map, ringkasan AI.
+**Demo M-B:** analyse a PE/ELF sample end-to-end from chat, metadata +
+strings + entropy map artifacts, AI summary.
 
-### M-C (Pentest & Red Team lanjutan)
+### M-C (Pentest & Red Team continued)
 
 `web_fuzz` → `vuln_fingerprint` → `web_vuln_probe` → `smb_enum` /
 `ldap_enum` → `ssh_audit` → `password_audit` (offline).
 
-**Demo M-C:** fuzz direktori + deteksi endpoint, fingerprint CVE kandidat,
-laporan temuan dengan severity.
+**Demo M-C:** directory fuzzing + endpoint detection, CVE candidate
+fingerprint, findings report with severity.
 
 ### M-D (Obfuscation & Hardening)
 
 `obfuscate_go` → `string_encode` → `pe_entropy_pack` → `hardening_*` →
 `config_audit` → `compliance_report`.
 
-**Demo M-D:** obfuscate binary contoh + audit hardening satu host Linux,
-laporan perbaikan.
+**Demo M-D:** obfuscate a sample binary + audit one Linux host's hardening,
+remediation report.
 
 ### M-E (Threat & Malware Analysis)
 
 `ioc_extract` → `decode_encoder` → `log_analyze` → `pcap_summary` →
 `yara_lite` → `mitre_map`.
 
-**Demo M-E:** analisis file + log, IOC terekstrak, timeline, peta ATT&CK.
+**Demo M-E:** analyse a file + logs, extract IOCs, build a timeline, map to ATT&CK.
 
-### Backlog lintas-domain (pasca M-E)
+### Cross-domain backlog (after M-E)
 
-Playbook per-domain (rantai tool), graph antar-temuan, workspace
-kolaborasi, impor/ekspor STIX ringkas, plugin (masih ditolak).
+Per-domain playbooks (tool chains), a graph between findings, collaborative
+workspaces, compact STIX import/export, plugins (still rejected).
 
-## 5. Risiko & mitigasi
+## 5. Risks & mitigations
 
-| Risiko | Dampak | Mitigasi |
+| Risk | Impact | Mitigation |
 |---|---|---|
-| Penyalahgunaan tool ofensif | Tinggi | Audit + gerbang risiko high + dokumentasi legal (EULA) + batas cakupan §0 |
-| Cakupan meledak (4 domain sekaligus) | Tinggi | Vertikal per domain (M-A dulu, lalu satu domain per milestone) |
-| Kualitas tool RE rendah tanpa engine matang | Sedang | Mulai read-only + engine Go yang matang; disasm ringkas dulu |
-| Basis CVE/wordlist usang | Sedang | Rilis basis data bertanggal + tampilkan versi di laporan |
-| Biner besar (embed banyak data) | Rendah | Pisah data ke file rilis opsional terverifikasi hash |
+| Misuse of offensive tools | High | Audit + high-risk gate + legal documentation (EULA) + §0 limits |
+| Scope explosion (4 domains at once) | High | Vertical per domain (M-A first, then one domain per milestone) |
+| Weak RE tools without a mature engine | Medium | Start read-only + mature Go engines; compact disasm first |
+| Stale CVE/wordlist base | Medium | Dated database releases + show the version in reports |
+| Large binary (embedded data) | Low | Split data into optional, hash-verified release files |
 
-## 6. Keputusan
+## 6. Decisions
 
-| # | Keputusan | Alasan |
+| # | Decision | Reason |
 |---|---|---|
-| P1 | Arah: toolkit serbaguna 4 domain, AI mengorkestrasi | Sesuai kebutuhan produk (all-in-one agentic) |
-| P2 | Tool tetap native Go, compiled-in | Konsistensi DNA; audit & determinisme |
-| P3 | Batas cakupan §0 permanen (spam/DoS/stuffing/malware) | Legal & etis; dijaga di desain |
-| P4 | Purple/detection-rating menjadi jembatan semua domain | Nilai unik vs scanner biasa |
-| P5 | Lintas-domain dulu (M-A), lalu satu domain per milestone | Kendalikan cakupan |
-| P6 | Eksekusi tool eksternal (O-1) tetap **tertutup** sampai keputusan eksplisit | Non-goal saat ini; perlu desain keamanan tersendiri |
+| P1 | Direction: general toolkit, 4 domains, AI orchestrates | Matches the product requirement (all-in-one agentic) |
+| P2 | Tools stay native Go, compiled-in | Consistent DNA; audit & determinism for native tools |
+| P3 | §0 scope limits are permanent | Legal & ethical; enforced by design |
+| P4 | Purple/detection rating is the bridge across all domains | Unique value vs. a plain scanner |
+| P5 | Cross-domain first (M-A), then one domain per milestone | Keep scope controlled |
+| P6 | External tool execution (O-1) stays closed until an explicit decision; `shell_run` covers ad-hoc use | Non-goal still applies to structured adapters |

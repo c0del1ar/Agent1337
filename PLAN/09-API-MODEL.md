@@ -1,61 +1,61 @@
-# 09 — Model Produksi: API Developer & Sistem Kredit
+# 09 — Production Model: Developer API & Credit System
 
-> Draft v1.0 · 2026-10-02
+> Draft v1.1 · 2026-10-02
 
-Rencana transisi dari model BYO-key (interim) ke **API developer dengan
-sistem kredit** — sesuai keputusan S11 (PLAN/07 §4).
+The plan for transitioning from the interim BYO-key model to a
+**developer API with a credit system** — per decision S11 (`07-SECURITY.md` §4).
 
-## 1. Gambaran arsitektur
+## 1. Architecture overview
 
 ```
-Agent1337 (klien desktop)
-   │  1. login/aktivasi (akun atau license key)
-   │  2. terima session token (revocable)
+Agent1337 (desktop client)
+   │  1. login/activation (account or license key)
+   │  2. receive a session token (revocable)
    ▼
-Gateway API Developer (OpenAI-compatible)  ──── metering kredit ────► DB billing
-   │  3. proxy /v1/chat/completions
+Developer API Gateway (OpenAI-compatible)  ──── credit metering ────► billing DB
+   │  3. proxies /v1/chat/completions
    ▼
-Provider LLM (key milik developer, tidak pernah ke klien)
+LLM Provider (developer-owned key, never reaches the client)
 ```
 
-Prinsip: **kredit dihitung server-side** — klien tidak dipercaya untuk
-billing. Token bocor kerugiannya terbatas (revoke dari server), tidak
-seperti key LLM pribadi user.
+Principle: **credits are metered server-side** — the client is never trusted
+for billing. A leaked token has limited impact (it is revoked server-side),
+unlike a user's own LLM key.
 
-## 2. Endpoint minimal gateway
+## 2. Minimal gateway endpoints
 
-| Endpoint | Fungsi |
+| Endpoint | Purpose |
 |---|---|
-| `POST /api/auth/login` | akun/license key → session token (+expiry) |
+| `POST /api/auth/login` | account/license key → session token (+expiry) |
 | `POST /api/auth/logout` | revoke token |
-| `GET  /api/me` | identitas + sisa kredit |
-| `POST /v1/chat/completions` | proxy OpenAI-compatible (metering di sini) |
-| `GET  /v1/models` | daftar model yang disediakan |
+| `GET  /api/me` | identity + remaining credits |
+| `POST /v1/chat/completions` | OpenAI-compatible proxy (metering happens here) |
+| `GET  /v1/models` | models the gateway offers |
 
-## 3. Perubahan klien
+## 3. Client changes
 
-| Bagian | Sekarang (interim) | Produksi |
+| Area | Now (interim) | Production |
 |---|---|---|
-| Endpoint | diisi user (Settings) | konstan, bawaan binary |
-| Autentikasi | API key user | login → session token |
-| Penyimpanan token | — | settings DB (atau keychain bila perlu, keputusan saat implementasi) |
-| UI Provider | base URL/model/key | layar login + indikator sisa kredit |
-| Model | dipilih user | dari `/v1/models` gateway |
+| Endpoint | user-supplied (Settings) | constant, built into the binary |
+| Auth | user API key | login → session token |
+| Token storage | — | settings DB (or keychain if warranted; decided at implementation) |
+| Provider UI | base URL/model/key | login screen + remaining-credit indicator |
+| Model | user-chosen | from the gateway's `/v1/models` |
 
-`llm.Client` tidak berubah — gateway cukup OpenAI-compatible.
+`llm.Client` does not change — the gateway is simply OpenAI-compatible.
 
-## 4. Keamanan
+## 4. Security
 
-- **S6 tetap:** tidak ada master key di binary — garble bukan perlindungan.
-- Token: expiry pendek + refresh, revoke per-user dari panel developer.
-- Rate limit + kuota per user di gateway.
-- HTTPS wajib; sertifikat pinning opsional pasca-MVP.
+- **S6 still holds:** no master key in the binary — garble is not protection.
+- Tokens: short expiry + refresh; per-user revocation from the developer panel.
+- Rate limiting + per-user quota at the gateway.
+- HTTPS mandatory; certificate pinning optional post-MVP.
 
-## 5. Urutan implementasi (saat backend mulai dibangun)
+## 5. Implementation order (once the backend is built)
 
-1. Gateway: auth + proxy + metering (server).
-2. Klien: layar login/aktivasi + penyimpanan token + indikator kredit.
-3. Klien: pindahkan endpoint ke konstanta; sembunyikan UI Provider BYO-key
-   (tandai deprecated, hapus di versi berikutnya).
-4. Error mapping: 402/429 dari gateway → pesan kredit habis/limit yang
-   ramah di chat bubble.
+1. Gateway: auth + proxy + metering (server side).
+2. Client: login/activation screen + token storage + credit indicator.
+3. Client: move the endpoint to a constant; hide the BYO-key provider UI
+   (mark deprecated, remove in a later version).
+4. Error mapping: 402/429 from the gateway → a friendly out-of-credit /
+   rate-limited message in the chat bubble.

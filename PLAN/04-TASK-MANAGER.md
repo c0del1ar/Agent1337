@@ -1,30 +1,30 @@
 # 04 — Task Manager
 
-> Draft v1.0 · 2026-10-01
+> Draft v1.1 · 2026-10-01 · Updated 2026-10-02
 
-## 1. Tanggung jawab
+## 1. Responsibilities
 
-Task manager adalah **satu-satunya pemilik eksekusi pekerjaan**:
+The task manager is the **sole owner of work execution**:
 
-- Membuat task dan task folder saat scanner tool dipanggil gateway.
-- Menjalankan `Run()` tool di worker pool dengan context cancellation.
-- Menyimpan progres, counter, log, dan hasil ke SQLite + filesystem.
-- Mengirim event batch ke UI (via bridge).
-- Menangani cancel, timeout, dan pemulihan saat app restart.
-- Menulis artifact saat task selesai (terlepas dari percakapan/LLM).
+- Creates a task and task folder when a scanner tool is invoked through the gateway.
+- Runs the tool's `Run()` in a worker pool with context cancellation.
+- Persists progress, counters, logs and results to SQLite + the filesystem.
+- Sends batched events to the UI (through the bridge).
+- Handles cancel, timeout and recovery on app restart.
+- Writes artifacts when a task finishes (independently of the conversation/LLM).
 
-## 2. Lifecycle task
+## 2. Task lifecycle
 
 ```
                     ┌────────────┐
-                    │  queued    │ ← dibuat; menunggu slot worker
+                    │  queued    │ ← created; waiting for a worker slot
                     └─────┬──────┘
-                          │ worker tersedia
+                          │ worker available
                           ▼
                     ┌────────────┐   cancel request
                     │  running   │───────────────┐
                     └─────┬──────┘                │
-              selesai     │        │              ▼
+              finished    │        │              ▼
         ┌─────────┬───────┴────┬─────────┐  ┌────────────┐
         ▼         ▼            ▼         ▼  └─────┬──────┘
    ┌────────┐ ┌─────────┐ ┌─────────┐ ┌────────┐  │ flush
@@ -33,30 +33,29 @@ Task manager adalah **satu-satunya pemilik eksekusi pekerjaan**:
    └────────┘ └─────────┘ └─────────┘ └────────┘
 ```
 
-### Aturan transisi
+### Transition rules
 
-| Transisi | Dipicu |
+| Transition | Triggered by |
 |---|---|
-| `queued → running` | worker slot tersedia |
-| `running → completed` | `Run()` return sukses (temuan ≠ failed) |
-| `running → completed_with_errors` | sukses + `errors > 0` |
-| `running → failed` | error fatal tool (mis. resolver mati) |
-| `running → canceling` | user tekan Cancel |
-| `canceling → canceled` | worker selesai cleanup ≤ 2 s (atau force) |
-| `running → failed(interrupted)` | app crash/restart; ditandai `recover.go` |
+| `queued → running` | A worker slot becomes available |
+| `running → completed` | `Run()` returns successfully (findings ≠ failure) |
+| `running → completed_with_errors` | Success + `errors > 0` |
+| `running → failed` | Fatal tool error (e.g. resolver down) |
+| `running → canceling` | The user presses Cancel |
+| `canceling → canceled` | The worker finishes cleanup within ≤ 2 s (or is forced) |
+| `running → failed(interrupted)` | App crash/restart; flagged by `recover.go` |
 
-**Penting secara produk:** scan yang menemukan kerentanan tetap
-`completed`. `failed` hanya untuk kegagalan eksekusi, bukan kegagalan
-menemukan. "Gagal memeriksa target X" adalah baris `error` di hasil,
-bukan status task.
+**Important as product semantics:** a scan that finds vulnerabilities is still
+`completed`. `failed` means execution failure, not "found nothing". "Failed
+to check target X" is an `error` row in the results, not a task status.
 
-## 3. Struktur worker
+## 3. Worker structure
 
 ```go
 type Manager struct {
     mu       sync.Mutex
     tasks    map[string]*Task
-    queue    chan *Task        // global; concurrency cap antar task
+    queue    chan *Task        // global; concurrency cap across tasks
     events   Emitter           // → bridge → Wails events
     store    *store.DB
     db       *sql.DB
@@ -65,128 +64,133 @@ type Manager struct {
 type Task struct {
     ID        string        // ULID: t_01J…
     Tool      string
-    Params    map[string]any // snapshot pasca-validasi
+    Params    map[string]any // post-validation snapshot
     Status    Status
     Counters  *CounterSet   // atomic counters
-    Progress  Progress       // done/total (bila diketahui)
+    Progress  Progress       // done/total (when known)
     Cancel    context.CancelFunc
     Workdir   string        // …/Results/<date>/<task_id>/
-    LogBuffer *RingBuffer   // 10k baris terakhir di memori
+    LogBuffer *RingBuffer   // last 10k lines in memory
 }
 ```
 
-### Arsitektur konkurensi
+### Concurrency architecture
 
 ```
-Manager.queue (global cap: max(2, CPU/4) task paralel)
+Manager.queue (global cap: max(2, CPU/4) concurrent tasks)
   │
-  ├── Task worker: goroutine supervisor per task
-  │     └── inner pool: goroutine per unit kerja (host/port/URL)
-  │           size = params.concurrency (1–1024, divalidasi gateway)
+  ├── Task worker: one supervisor goroutine per task
+  │     └── inner pool: one goroutine per work unit (host/port/URL)
+  │           size = params.concurrency (1–1024, validated by the gateway)
   │           pattern: errgroup + semaphore
   │
-  └── Aggregator goroutine: batch event 200 ms
+  └── Aggregator goroutine: batch events every 200 ms
         progress batch: {done, total, counters}
         log batch: lines[]
 ```
 
-- **Satu task = satu supervisor** yang memegang `ctx` + `errgroup`. Unit
-  kerja (per host) dikirim ke inner pool. Hasil per unit → channel hasil →
-  aggregator menulis DB batch + emit event.
-- **Cancel:** `CancelFunc` → semua goroutine unit menghormati `ctx.Done()`
-  dalam ≤ 200 ms; supervisor memastikan file/DB flush lalu set `canceled`.
+- **One task = one supervisor** holding the `ctx` + `errgroup`. Work units
+  (per host) are dispatched into the inner pool. Per-unit results → result
+  channel → the aggregator writes DB batches + emits events.
+- **Cancel:** `CancelFunc` → all unit goroutines observe `ctx.Done()` within
+  ≤ 200 ms; the supervisor ensures files/DB are flushed, then sets `canceled`.
 
 ## 4. Log pipeline
 
 ```
-tool (per unit kerja) ─┐
-tool (lifecycle)      ─┼─► logCh (buffered 4096)
-                       │      │
-                       ▼      ▼
-                Aggregator (tick 200 ms)
-                       │
-        ┌──────────────┼──────────────┐
-        ▼              ▼              ▼
-   RingBuffer     SQLite rows     Wails event
-   (memori 10k)   (t_log batch)   (task:log)
+tool (per work unit) ─┐
+tool (lifecycle)     ─┼─► logCh (buffered 4096)
+                      │      │
+                      ▼      ▼
+               Aggregator (tick 200 ms)
+                      │
+       ┌──────────────┼──────────────┐
+       ▼              ▼              ▼
+  RingBuffer     SQLite rows     Wails event
+  (memory 10k)   (t_log batch)   (task:log)
 ```
 
-**Format baris log:**
+**Log line format:**
 
 ```json
 {"ts":"2026-10-01T14:32:02Z","lvl":"info","msg":"check completed",
  "target":"host-b.internal","dur_ms":820}
 ```
 
-Level: `debug | info | warn | error`. Satu baris maksimal 2 KB — payload
-besar (banner panjang) dipotong + referensi ke artifact.
+Levels: `debug | info | warn | error`. A single line is at most 2 KB — large
+payloads (long banners) are truncated + reference an artifact.
 
 ## 5. Progress & counters
 
-- **`total` diketahui** (mis. 256 IP): progress `done/total` + persen.
-- **`total` tidak diketahui**: emit tahap (`"discovering…"`) + counter
-  bertambah; **UI tidak menampilkan persen atau ETA palsu**.
-- Counter agregat yang selalu ada:
+- **`total` known** (e.g. 256 IPs): progress `done/total` + percentage.
+- **`total` unknown**: emit a stage (`"discovering…"`) + a growing counter;
+  **the UI shows no fake percentage or ETA**.
+- Aggregate counters always present:
   `targets`, `live`/`open`/`found`, `no_response`/`closed`, `errors`.
-- Emit **tidak lebih dari 5 event/s per task** setelah batching.
+- Emit **at most 5 events/s per task** after batching.
 
 ## 6. Artifact writing
 
-Saat task selesai (semua status terminal):
+When a task finishes (any terminal status):
 
-1. Tulis `summary.json` (SummarySpec) — referensi tunggal untuk LLM & UI.
-2. Rename folder `Results/<date>/<task_id>.tmp/` → final (atomik-ish).
-3. Tulis referensi artifact ke SQLite (`artifact` table).
-4. Emit `task:status` terminal → UI update card + agent runtime bisa
-   mem-build ringkasan.
+1. Write `summary.json` (SummarySpec) — the single reference for the LLM & UI.
+2. Rename the folder `Results/<date>/<task_id>.tmp/` → final (atomic-ish).
+3. Write artifact references to SQLite (the `artifact` table).
+4. Emit a terminal `task:status` → the UI updates the card and the agent
+   runtime can build the summary.
 
-Kalau disk penuh / gagal tulis → status `failed(disk)`, artifact parsial
-tetap dicatat, log task mencatat penyebab.
+If the disk is full / the write fails → status `failed(disk)`, partial
+artifacts are still recorded, and the task log records the cause.
 
-## 7. Pemulihan crash
+## 7. Crash recovery
 
-Saat startup (`recover.go`):
+On startup (`recover.go`):
 
-1. Query semua task dengan status `running`/`queued`/`canceling` di DB —
-   mereka pasti mati (proses baru).
-2. Set semua ke `failed` dengan `reason=interrupted`, selesaiikan folder
-   `.tmp` (biarkan file; catat di log).
-3. Emit event agar UI menampilkan banner "2 task terputus, klik untuk
-   detail".
+1. Query all tasks with status `running`/`queued`/`canceling` in the DB —
+   they are definitely dead (new process).
+2. Set them all to `failed` with `reason=interrupted`; finalize any `.tmp`
+   folders (leave the files, note it in the log).
+3. Emit an event so the UI shows a banner: "2 tasks interrupted, click for detail".
 
-**Tidak ada resume di MVP.** Restart task = buat task baru via chat
-("scan ulang yang tadi") — agent membaca ledger untuk parameter.
+**No resume in the MVP.** Restarting a task = create a new one via chat
+("rescan what I did earlier") — the agent reads the ledger for parameters.
 
-## 8. Cancel UX kontrak
+## 8. Cancel UX contract
 
-| Aksi user | Perilaku |
+| User action | Behaviour |
 |---|---|
-| Klik Cancel di card | `task:status=canceling` → worker drain → `canceled`; tombol berubah disabled + spinner kecil |
-| Cancel saat `queued` | Langsung `canceled`, tanpa pernah jalan |
-| Chat "stop scan" | Agent memanggil `task_cancel(task_id)` — **bukan tool LLM**: binding langsung UI, karena cancel butuh latensi rendah dan tidak perlu LLM |
+| Click Cancel on a card | `task:status=canceling` → worker drains → `canceled`; the button becomes disabled with a small spinner |
+| Cancel while `queued` | Immediately `canceled`, never runs |
+| Chat "stop the scan" | The agent can call the internal cancel path — cancellation is a low-latency UI binding, not an LLM tool; the model only learns the outcome from events/the ledger |
 
-> `task_cancel` tidak masuk registry LLM. Pembatalan adalah operasi UI
-> langsung — model hanya tahu hasilnya dari event/ledger.
+> `task_cancel` is not in the LLM registry. Cancellation is a direct UI
+> operation.
 
 ## 9. Ring buffer & memory budget
 
-| Resource | Batas |
+| Resource | Limit |
 |---|---|
-| Ring buffer log per task | 10.000 baris (≈4 MB) |
-| Rows in-flight per task | 50.000 lalu flush paksa |
-| Batch insert DB | 500 baris / commit |
-| Total goroutine unit | cap global 4.096 |
+| Log ring buffer per task | 10,000 lines (≈4 MB) |
+| Rows in-flight per task | 50,000, then forced flush |
+| DB batch insert | 500 rows / commit |
+| Total unit goroutines | global cap 4,096 |
 
-Jika task melebihi batas rows in-flight → tool tetap jalan, hanya insert
-dijeda sampai drain (backpressure), progres tetap update.
+If a task exceeds the in-flight row limit → the tool keeps running; only DB
+inserts are paused until it drains (backpressure); progress still updates.
 
-## 10. Keputusan
+## 10. Shell tasks (see PLAN/11)
 
-| # | Keputusan | Alasan |
+`shell_run` uses the same lifecycle as scanner tools (one task per command),
+so shell output gets a task card, log, artifacts and audit for free. Its
+risk gate runs in the gateway before the task is created.
+
+## 11. Decisions
+
+| # | Decision | Reason |
 |---|---|---|
-| M1 | `.tmp` folder + rename final | Anti "hasil setengah jadi terbaca selesai" |
-| M2 | Canceling sebagai status eksplisit | UI jujur; drain worker butuh waktu |
-| M3 | Log batch 200 ms + ring buffer 10k | Webview tidak kuat banjir event |
-| M4 | Tidak ada resume task | Kompleksitas vs nilai di MVP; restart via chat cukup |
-| M5 | Tombol Cancel ≠ chat | Latensi + keandalan; LLM tidak di jalur kritis |
-| M6 | Temuan ≠ failed | Semantik security tool: temuan adalah produk |
+| M1 | `.tmp` folder + rename to final | Prevents "half-written results read as done" |
+| M2 | `canceling` as an explicit status | Honest UI; draining workers takes time |
+| M3 | 200 ms log batching + 10k ring buffer | A WebView can't handle an event flood |
+| M4 | No task resume | Complexity vs. value in the MVP; restart via chat is enough |
+| M5 | Cancel button ≠ chat | Latency + reliability; the LLM is not on the critical path |
+| M6 | Findings ≠ failed | Security-tool semantics: findings are the product |

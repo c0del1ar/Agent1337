@@ -1,171 +1,214 @@
-# 08 — Roadmap & Eksekusi
+# 08 — Roadmap & Execution
 
-> Draft v1.0 · 2026-10-01
+> Draft v1.1 · 2026-10-01 · Updated 2026-10-02
 
-## 0. Prinsip eksekusi
+## 0. Execution principles
 
-- Fungsional vertikal dulu (satu tool end-to-end), baru lebar (tool lain).
-- Setiap phase punya **demo yang bisa dijalankan** — bukan hanya kode yang
-  compile.
-- Testing menyertai tiap phase (lihat §5).
+- Vertical functionality first (one tool end-to-end), then breadth (more tools).
+- Every phase has a **runnable demo** — not just code that compiles.
+- Testing accompanies every phase (see §5).
 
-## 1. Fase
+## 1. Phases
 
-### Phase 0 — Fondasi (minggu 1–2)
+### Phase 0 — Foundation (weeks 1–2) ✅
 
-**Tujuan:** skeleton aplikasi berjalan di 3 OS.
+**Goal:** a skeleton app running on 3 OSes.
 
-- [ ] Repo init: Wails v2 + React + TS + Vite, config CI.
-- [ ] `internal/store`: SQLite + migrasi 0001_init + backup.
-- [ ] Design tokens `05-UI-DESIGN.md` → `frontend/src/design/tokens.css`.
-- [ ] Shell UI: sidebar + chat area + composer (dummy, tanpa LLM).
-- [ ] Keychain stub + settings dasar (theme).
-- [ ] Log `slog` + audit skeleton.
+- [x] Repo init: Wails v2 + React + TS + Vite, CI config.
+- [x] `internal/store`: SQLite + migration 0001_init + backup.
+- [x] Design tokens (`05-UI-DESIGN.md`) → `frontend/src/design/tokens.css`.
+- [x] Shell UI: sidebar + chat area + composer (dummy, no LLM).
+- [x] Keychain stub + basic settings (theme).
+- [x] `slog` logging + audit skeleton.
 
-**Demo:** app terbuka, chat dummy, ganti theme, DB terbentuk.
+**Demo:** app opens, dummy chat, theme switch, DB created.
 
-### Phase 1 — Pipeline task tanpa LLM (minggu 3–5)
+### Phase 1 — Task pipeline without an LLM (weeks 3–5) ✅
 
-**Tujuan:** task manager + 1 tool (`discover_hosts`) end-to-end.
+**Goal:** task manager + one tool (`discover_hosts`) end-to-end.
 
-- [ ] Task manager penuh (lifecycle, worker, batching, ring buffer).
-- [ ] Registry + manifest + gateway (schema + limits). *Scope check dibatalkan — PLAN/07 S9.*
-- [ ] `discover_hosts` implement penuh (ICMP + fallback TCP ping).
-- [ ] Task card + detail drawer (Overview/Logs dulu; Results/Files dasar).
-- [ ] Event bus + typed wrapper `lib/wails.ts`.
-- [ ] Cancel + crash recovery.
-- [ ] **"Direct mode" dev**: tombol dev "Run discover_hosts" tanpa chat —
-  memakai jalur gateway→taskmgr yang sama dengan produksi. Untuk testing;
-  dihilangkan pada build rilis.
+- [x] Full task manager (lifecycle, workers, batching, ring buffer).
+- [x] Registry + manifest + gateway (schema + limits).
+- [x] Full `discover_hosts` implementation (ICMP + TCP ping fallback).
+- [x] Task card + detail drawer (Overview/Logs first; basic Results/Files).
+- [x] Event bus + typed wrapper `lib/wails.ts`.
+- [x] Cancel + crash recovery.
+- [x] **"Direct mode" dev**: a dev button "Run discover_hosts" without chat —
+      using the same gateway→taskmgr path as production.
 
-**Demo:** scan /24 di LAN lokal, live progress + log + artifact.
+**Demo:** scan a local /24, live progress + log + artifact.
 
-### Phase 2 — Agent + chat (minggu 6–8)
+### Phase 2 — Agent + chat (weeks 6–8) ✅
 
-**Tujuan:** percakapan mengendalikan pipeline Phase 1.
+**Goal:** conversation controls the Phase 1 pipeline.
 
-- [ ] LLM client (OpenAI-compatible, streaming, retry).
-- [ ] Agent loop (iteration cap, ledger injection, history budget).
-- [ ] Function calling + fallback JSON; gateway wiring.
-- [ ] Utility tools: `read_input`, `workspace_info`, `list_results`.
-- [ ] Attachment flow (file dialog → copy workspace → chip di chat).
-- [ ] Param clarification UX (form mini).
-- [ ] Ringkasan pasca-task (chat bubble + tombol artifact).
+- [x] LLM client (OpenAI-compatible, streaming, retry).
+- [x] Agent loop (iteration cap, ledger injection, history budget).
+- [x] Function calling + JSON fallback wiring; gateway wiring.
+- [x] Utility tools: `read_input`, `workspace_info`, `list_results`.
+- [x] Attachment flow (file dialog → copy to workspace → chat chip).
+- [x] Param clarification UX (mini form).
+- [x] Post-task summary (chat bubble + artifact buttons).
 
-**Demo:** full flow "scan hosts in this file" dari chat, persis skrip
-contoh di `00-OVERVIEW.md` §3.
+**Demo:** the full "scan hosts in this file" flow from chat, exactly the
+example script in `00-OVERVIEW.md` §3.
 
-### Phase 3 — Scope + tool tambahan (minggu 9–11)
+### Phase 3 — Targets, more tools, chaining (weeks 9–11) ✅
 
-- [ ] Scope enforcement penuh (deny-by-default) + wizard + reject UX.
-- [ ] `port_scan`, `http_probe` (+fingerprint Laravel/WP), `tls_inspect`.
-- [ ] Tabel Results penuh (search/filter/sort/pagination).
-- [ ] Multi-tool chaining via chat (ledger → input tool berikutnya).
-- [ ] Audit log lengkap + Settings → Privacy.
+- [x] Scope enforcement → **removed** (S9); targets are user-defined.
+- [x] `port_scan`, `http_probe` (+Laravel/WP fingerprint), `tls_inspect`.
+- [x] Full Results table (search/filter/sort/pagination).
+- [x] Multi-tool chaining via `task:<id>`.
+- [x] Full audit log + Settings → Privacy.
 
-**Demo:** permintaan multi-langkah ("find live hosts, then check their
-HTTP") berjalan sebagai 2 task ter-chain.
+**Demo:** a multi-step request ("find live hosts, then check their HTTP")
+runs as 2 chained tasks.
 
-### Phase 4 — Sisanya + hardening (minggu 12–14)
+### Phase 4 — The rest + hardening (weeks 12–14) ✅
 
-- [ ] `dns_enum`, `service_banner`.
-- [ ] Light theme pillus + audit kontras (axe).
-- [ ] Onboarding + acknowledgment legal.
-- [ ] Signing/notarization ketiga OS; installer (MSI, DMG, AppImage).
-- [ ] Perf pass: volume tinggi (uji 4.096 IP), memory profiling.
-- [ ] Security test checklist `07-SECURITY.md` §10.
-- [ ] E2E suite otomatis.
+- [x] `dns_enum`, `service_banner`, `dns_axfr`, `web_crawl`.
+- [x] Light theme + contrast audit.
+- [x] Onboarding → **removed** (S10); `EULA-NOTICE.md` for distribution.
+- [x] Signing/notarization scaffolding; installer notes (real certificates
+      and installers still pending).
+- [x] Perf pass: high volume (4,096 IPs), memory.
+- [x] Security test checklist (`07-SECURITY.md` §10).
+- [x] Automated E2E suite.
 
-**Demo:** installer masing-masing OS, seluruh MVP checklist `00-OVERVIEW.md` §8.
+**Demo:** an installer per OS, the full MVP checklist (`00-OVERVIEW.md` §8).
 
-### Pasca-MVP (backlog, tidak berkomitmen)
+### Phase 5 — Purple layer (weeks 15–17) ✅
 
-Laravel/WP deep check, `reverse_ip`, headless worker & CLI mode,
-multi-workspace, command palette, updater, riwayat export laporan
-(PDF/HTML), pause/resume task, IPv6 penuh.
+- [x] MITRE ATT&CK mapping on every tool.
+- [x] Per-task detection rating (detected/not_detected/unknown + rule + note).
+- [x] Conversation HTML report with a detection coverage matrix.
+- [x] Conversation-level and task-level report export.
 
-## 2. Kriteria selesai per phase
+### Phase 6 — Shell & multi-agent runtime (weeks 18–22) — IN PLANNING
 
-| Phase | Definisi "done" |
+Per `11-SHELL-AND-MULTIAGENT.md`:
+
+- [ ] **M-1:** `shell_run` tool + audit + risk classification + confirmation gate.
+- [ ] **M-1b:** gateway native-first resolution (`11` §2b) + user override.
+- [ ] **M-2:** agent runtime — basic spawn (1 worker) + mailbox + collect.
+- [ ] **M-3:** parallel orchestrator (up to 10) + agent tree view + cancel tree.
+- [ ] **M-4:** shell hardening (process-tree timeout, env allowlist) + shell
+      trace in reports.
+- [ ] Native `web_fuzz` (so the native-first gate has a fuzzing target).
+
+### Phase 7 — Four-domain toolkit (post-MVP backlog)
+
+Per `10-ALLINONE-TOOLKIT.md`:
+
+- [ ] **M-A:** cross-domain foundation (risk levels, sample files, artifact
+      kinds, hardening reports).
+- [ ] **M-B:** reverse engineering tools (`file_identify`, `strings_extract`,
+      `entropy_scan`, `pe_analyze`/`elf_analyze`, `crypto_identify`,
+      `disasm_view`, `diff_binary`).
+- [ ] **M-C:** pentest & red team (`web_fuzz`, `vuln_fingerprint`,
+      `web_vuln_probe`, `smb_enum`, `ldap_enum`, `ssh_audit`,
+      `password_audit`).
+- [ ] **M-D:** obfuscation & hardening (`obfuscate_go`, `string_encode`,
+      `pe_entropy_pack`, `hardening_*`, `compliance_report`).
+- [ ] **M-E:** threat & malware analysis (`ioc_extract`, `decode_encoder`,
+      `log_analyze`, `pcap_summary`, `yara_lite`, `mitre_map`).
+
+### Post-MVP (backlog, non-committal)
+
+Playbooks per domain (tool chains), command palette, re-run from drawer,
+STIX-style import/export, graph between findings, multi-workspace, updater,
+PDF/HTML report history, pause/resume, full IPv6.
+
+## 2. Completion criteria per phase
+
+| Phase | Definition of "done" |
 |---|---|
-| 0 | `wails dev` jalan di 3 OS; DB + theme bekerja |
-| 1 | Task discover_hosts dari UI dev: progres live, cancel, artifact, recovery |
-| 2 | Skrip contoh overview berjalan penuh via chat, tanpa sentuhan dev |
-| 3 | Multi-tool + validasi bentuk teruji (scope dihapus, S9) |
-| 4 | MVP checklist penuh + installer signed 3 OS |
+| 0 | `wails dev` runs on 3 OS; DB + theme work |
+| 1 | A `discover_hosts` task from the dev UI: live progress, cancel, artifact, recovery |
+| 2 | The overview example script runs fully via chat, no dev touch |
+| 3 | Multi-tool + user-defined targets verified (including shape validation tests) |
+| 4 | The full MVP checklist + signed installers on 3 OS |
+| 5 | Detection matrix appears in an exported report |
+| 6 | A shell command runs with audit + gate; two sub-agents run in parallel |
+| 7 | One tool per domain runs end-to-end with a report section |
 
-## 3. Struktur tim (asumsi solo dev + review)
+## 3. Team structure (assumed solo dev + review)
 
-| Peran | Tanggung jawab |
+| Role | Responsibility |
 |---|---|
-| Dev utama | Semua implementasi |
-| Reviewer eksternal (paruh waktu) | Review security (injection, validasi) & UX |
+| Lead dev | All implementation |
+| External reviewer (part-time) | Security (injection, gating) & UX review |
 
-Bila tim lebih besar: pemisah frontend/backend sehat di Phase 2+.
+With a larger team, a clean frontend/backend split is healthy from Phase 2+.
 
-## 4. Definisi resiko utama & mitigasi
+## 4. Key risks & mitigations
 
-| Risiko | Dampak | Mitigasi |
+| Risk | Impact | Mitigation |
 |---|---|---|
-| Volume event membekukan webview | Tinggi | Batching + virtualisasi sejak Phase 1; uji 4k IP |
-| Function calling tidak stabil di provider tertentu | Sedang | Fallback JSON sejak awal; test matrix provider |
-| Wails v2 keterbatasan (mis. drag-drop) | Sedang | Deteksi dini Phase 0; fallback: file dialog |
-| Reverse engineering toolset | Sedang | Tidak ada rahasia di binary; lihat 07 §6 |
-| Scope bug → scan keluar izin | Kritis | Test suite bypass + audit + no-bypass jalur |
-| LLM biaya token membengkak | Sedang | Summary-only; budget riwayat; tak ada raw log |
-| SQLite di banyak filesystem user | Rendah | modernc pure-Go; WAL mode |
-| Burnout scope creep (MVP → pentest platform) | Tinggi | Non-goals dipegang ketat; backlog pasca-MVP |
+| Event volume freezes the WebView | High | Batching + virtualization since Phase 1; test 4k IPs |
+| Function calling unstable on some providers | Medium | JSON fallback from the start; provider test matrix |
+| Wails v2 limitations (e.g. drag-drop) | Medium | Detect early in Phase 0; fall back to a file dialog |
+| Toolset reverse engineering | Medium | No secrets in the binary; see `07` §6 |
+| Scope bug → scan outside authorisation | ~~Critical~~ | Scope removed (S9); replaced by audit + user policy |
+| Runaway multi-agent (cost/latency) | High | Hard cap 10 active, depth 3, token budget, cancel tree |
+| Shell misuse / damage | High | Audit + risk gate + EULA; documented as UX, not a sandbox |
+| LLM token cost balloons | Medium | Summary-only; history budget; no raw log |
+| SQLite on many user filesystems | Low | modernc pure Go; WAL mode |
+| Burnout from scope creep | High | Non-goals held firmly; one domain per milestone |
 
-## 5. Strategi testing
+## 5. Testing strategy
 
-### 5.1 Piramida
+### 5.1 Pyramid
 
 ```
-E2E (Wails + testcontainers server)      ← sedikit, alur kritis
+E2E (Wails + local test server)          ← few, critical paths
   ▲
-Integrasi (gateway+taskmgr+tool, SQLite in-mem)
+Integration (gateway+taskmgr+tool, in-memory SQLite)
   ▲
-Unit (schema, hostlist/url parse, summarizer, event batch)
+Unit (schema, hostlist/url parse, summarizer, event batching)
 ```
 
-### 5.2 Target cakupan (unit+integrasi)
+### 5.2 Coverage targets (unit + integration)
 
-| Modul | Target |
+| Module | Target |
 |---|---|
-| `gateway` (schema/bentuk target) | ≥ 90% — keamanan |
+| `gateway` (schema/shape) | ≥ 90% — security |
 | `tools/*` | ≥ 80% |
-| `agent` (loop, budget) | ≥ 80% |
-| `taskmgr` | ≥ 75% (race test `-race`) |
-| `store` | migrasi round-trip 100% |
+| `agent` (loop, budget, sub-agents) | ≥ 80% |
+| `taskmgr` | ≥ 75% (race tests `-race`) |
+| `store` | migration round-trip 100% |
+| shell risk classifier | ≥ 90% — gating correctness |
 
-### 5.3 Test server lokal (untuk E2E)
+### 5.3 Local test server (for E2E)
 
-Repo test berisi compose: nginx + SSH container + host dummy di
-`127.0.0.0/8`-style local alias — E2E menjalankan tool nyata terhadap
-server ini (target loopback); scope dihapus — PLAN/07 S9.
+The repo includes a local test setup: a dummy HTTP server, a dummy SSH
+banner, a local DNS server for AXFR. E2E runs the real tools against these
+fixtures; tests always use loopback targets.
 
-### 5.4 CI (GitHub Actions, matriks 3 OS)
+### 5.4 CI (GitHub Actions, 3-OS matrix)
 
 - `go vet`, `staticcheck`, `gofmt` check.
 - `go test -race ./...`.
 - `npm run build` + `tsc --noEmit`.
-- `govulncheck` + `npm audit` (non-fatal dulu, jadi fatal setelah rilis beta).
-- Build artifact per OS pada tag.
+- `govulncheck` + `npm audit` (non-fatal first, fatal after beta).
+- Per-OS build artifacts on tags.
 
 ## 6. Definition of Done (per PR)
 
-- [ ] Unit/integration test sesuai target modul.
-- [ ] Tanpa `-race` violation.
-- [ ] `gofmt`/`staticcheck`/`tsc` bersih.
-- [ ] Dokumen PLAN terkait di-update bila perilaku berubah.
-- [ ] Untuk perubahan tool: manifest + test + checklist `03-TOOLS.md` §7.
+- [ ] Unit/integration tests per the module targets.
+- [ ] No `-race` violations.
+- [ ] `gofmt`/`staticcheck`/`tsc` clean.
+- [ ] The relevant PLAN document updated if behaviour changes.
+- [ ] For a tool change: manifest + test + the `03-TOOLS.md` §7 checklist.
+- [ ] New tools wire into the native-first pattern table where applicable.
 
-## 7. Keputusan
+## 7. Decisions
 
-| # | Keputusan | Alasan |
+| # | Decision | Reason |
 |---|---|---|
-| E1 | Vertical slice dulu (`discover_hosts`) | Risiko teknis terbesar (event volume) diuji awal |
-| E2 | Dev "direct mode" memakai jalur produksi | Tidak ada jalur eksekusi kedua yang bisa drift |
-| E3 | Fallback JSON function calling sejak Phase 2 | Provider matrix luas |
-| E4 | Scope enforcement Phase 3 (setelah pipeline stabil) | Dikerjakan bersama test bypass menyeluruh |
-| E5 | Signing/notarization Phase 4 | Menghindari pemborosan cert saat iterasi cepat |
+| E1 | Vertical slice first (`discover_hosts`) | The biggest technical risk (event volume) is tested early |
+| E2 | Dev "direct mode" uses the production path | No second execution path that can drift |
+| E3 | JSON function-calling fallback from Phase 2 | Broad provider matrix |
+| E4 | Scope enforcement was Phase 3, later removed (S9) | Targets are user-defined |
+| E5 | Signing/notarization in Phase 4 | Avoids burning certificates during fast iteration |
+| E6 | Shell + multi-agent as Phase 6, gateway-gated | Highest-risk feature; needs its own security design |

@@ -1,35 +1,35 @@
 # 05 — UI & Design System
 
-> Draft v1.0 · 2026-10-01 · Arah visual: **Charcoal + Muted Teal, dark-first**
+> Draft v1.1 · 2026-10-01 · Updated 2026-10-02 · Visual direction: **Charcoal + Muted Teal, dark-first**
 
-## 1. Prinsip desain
+## 1. Design principles
 
-Karakter produk: **quiet security workspace** — tenang, presisi, modern.
-Bukan terminal hacker, bukan dashboard SOC yang penuh grafik.
+Product character: a **quiet security workspace** — calm, precise, modern.
+Not a hacker terminal, not a chart-heavy SOC dashboard.
 
-1. **Chat adalah kontrol utama**, task card adalah objek visual utama.
-2. **Warna sebagai fungsi, bukan dekorasi.** Satu aksen teal; warna status
-   hanya untuk status.
-3. **Densitas informasi terkontrol** — elegan datang dari hierarki dan
-   spacing konsisten, bukan ornamen.
-4. **Hormati data:** angka, path, IP selalu monospace dan tidak di-wrap
-   secara agresif.
-5. **Aksesibilitas sejak awal**, bukan tempelan.
+1. **Chat is the primary control**; the task card is the primary visual object.
+2. **Colour as function, not decoration.** One teal accent; status colours
+   are only for status.
+3. **Controlled information density** — elegance comes from hierarchy and
+   consistent spacing, not ornament.
+4. **Respect the data:** numbers, paths and IPs are always monospace and
+   never wrapped aggressively.
+5. **Accessibility from the start**, not bolted on.
 
 ## 2. Design tokens
 
-> Nilai awal — akan dikalibrasi dengan kontrast checker sebelum final.
+> Initial values — to be calibrated with a contrast checker before final.
 
-### 2.1 Warna — Dark theme (default)
+### 2.1 Colours — Dark theme (default)
 
 ```css
 :root[data-theme="dark"] {
   /* surfaces */
-  --bg-app:        #111315;   /* latar aplikasi            */
-  --bg-sidebar:    #0D0F10;   /* sidebar sedikit lebih gelap */
-  --bg-surface:    #191D21;   /* card / panel              */
-  --bg-raised:     #22282E;   /* hover, input, table header */
-  --bg-inset:      #0F1113;   /* kode, log shell           */
+  --bg-app:        #111315;   /* app background              */
+  --bg-sidebar:    #0D0F10;   /* sidebar, slightly darker    */
+  --bg-surface:    #191D21;   /* card / panel                */
+  --bg-raised:     #22282E;   /* hover, input, table header  */
+  --bg-inset:      #0F1113;   /* code, log shell             */
 
   /* lines */
   --border-subtle: #262C31;
@@ -43,7 +43,7 @@ Bukan terminal hacker, bukan dashboard SOC yang penuh grafik.
   /* accent — muted teal */
   --accent:        #54B8AD;
   --accent-hover:  #6BC9BF;
-  --accent-fg:     #0B1512;   /* teks di atas accent        */
+  --accent-fg:     #0B1512;   /* text on top of accent       */
 
   /* status */
   --ok:            #5DBB7B;
@@ -51,14 +51,14 @@ Bukan terminal hacker, bukan dashboard SOC yang penuh grafik.
   --error:         #D96A5F;
   --info:          #5FA8D3;
 
-  /* status bg (10% tint untuk pill) */
+  /* status bg (10% tint for pills) */
   --ok-bg:     rgba(93,187,123,.12);
   --warn-bg:   rgba(217,164,65,.12);
   --error-bg:  rgba(217,106,95,.12);
 }
 ```
 
-### 2.2 Warna — Light theme
+### 2.2 Colours — Light theme
 
 ```css
 :root[data-theme="light"] {
@@ -86,31 +86,31 @@ Bukan terminal hacker, bukan dashboard SOC yang penuh grafik.
 }
 ```
 
-### 2.3 Tipografi
+### 2.3 Typography
 
-| Peran | Font | Ukuran |
+| Role | Font | Size |
 |---|---|---|
-| UI umum | System sans (`Inter` jika dibundel) | 14–15 px |
-| Monospace (IP, port, path, log) | `JetBrains Mono` / fallback mono | 12.5–13.5 px |
-| Heading section | Sans, weight 600 | 12 px uppercase + tracking |
+| General UI | System sans (`Inter` if bundled) | 14–15 px |
+| Monospace (IP, port, path, log) | `JetBrains Mono` / mono fallback | 12.5–13.5 px |
+| Section heading | Sans, weight 600 | 12 px uppercase + tracking |
 | Task title | Sans 600 | 15 px |
 
-Skala: `12 / 13 / 14 / 15 / 17 / 20 / 24` — tanpa ukuran aneh di antaranya.
+Scale: `12 / 13 / 14 / 15 / 17 / 20 / 24` — no odd sizes in between.
 
 ### 2.4 Spacing, radius, elevation
 
-- Spacing basis 4 px: `4 8 12 16 20 24 32 40 48`.
-- Radius: `6` (input, pill) · `10` (card) · `14` (panel besar).
-- Shadow hanya untuk layer mengambang (dropdown, modal, drawer):
-  `0 8px 24px rgba(0,0,0,.35)` — panel statis memakai border, bukan shadow.
-- Border 1 px `--border-subtle` adalah pemisah default.
+- Spacing base 4 px: `4 8 12 16 20 24 32 40 48`.
+- Radius: `6` (input, pill) · `10` (card) · `14` (large panel).
+- Shadow only for floating layers (dropdown, modal, drawer):
+  `0 8px 24px rgba(0,0,0,.35)` — static panels use borders, not shadows.
+- A 1 px `--border-subtle` border is the default separator.
 
 ### 2.5 Motion
 
-- Durasi: 120 ms (hover/press) · 200 ms (panel/tab) · 300 ms (drawer).
+- Durations: 120 ms (hover/press) · 200 ms (panel/tab) · 300 ms (drawer).
 - Easing: `cubic-bezier(0.2, 0, 0, 1)`.
-- `prefers-reduced-motion: reduce` → semua transisi ke 0 kecuali opacity.
-- **Tidak ada** typing effect pada log, particles, atau glow beranimasi.
+- `prefers-reduced-motion: reduce` → all transitions to 0 except opacity.
+- **No** typing effects on logs, particles, or animated glow.
 
 ## 3. Layout shell
 
@@ -118,36 +118,36 @@ Skala: `12 / 13 / 14 / 15 / 17 / 20 / 24` — tanpa ukuran aneh di antaranya.
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ ⬢ Agent1337                                    workspace ▾    ⚙  ◫ theme │
 ├──────────────┬──────────────────────────────────────────────────────────┤
-│              │  Chat header: judul percakapan + status provider         │
+│              │  Chat header: conversation title + provider status       │
 │  SIDEBAR     ├──────────────────────────────────────────────────────────┤
-│  (dapat      │                                                          │
-│  dilipat)    │   AREA PERCAKAPAN (scroll)                              │
+│  (collapsible│                                                          │
+│  )           │   CONVERSATION AREA (scroll)                            │
 │              │                                                          │
-│  + New chat  │   [user bubble blok]                                    │
-│  ──────────  │   [assistant blok + task card]                          │
+│  + New chat  │   [user message block]                                  │
+│  ──────────  │   [assistant block + task card]                         │
 │  Recent      │                                                          │
 │  Tasks ▾     │                                                          │
 │  Results ▾   │                                                          │
 │  ──────────  ├──────────────────────────────────────────────────────────┤
 │  Provider:   │  Composer: [📎] [input autosize]            [Send ⏎]     │
-│  10.10.0.0/24│                                                          │
+│  status      │                                                          │
 └──────────────┴──────────────────────────────────────────────────────────┘
 ```
 
-- Sidebar 260 px, bisa dilipat ke rail ikon 56 px.
-- **Task detail bukan kolom ketiga tetap** — drawer kanan (480–560 px)
-  atau full-page saat "View details"; < 900 px lebar → drawer jadi sheet
-  full-width.
-- Pengguna bisa mengecilkan/minimize task card di chat tanpa menghentikan
-  task (collapse, bukan cancel — ikon & label dibedakan jelas).
+- Sidebar 260 px, collapsible to a 56 px icon rail.
+- **Task detail is not a permanent third column** — a right drawer
+  (480–560 px) or a full page on "View details"; below 900 px width the
+  drawer becomes a full-width sheet.
+- The user can collapse/minimize a task card in chat without stopping the
+  task (collapse, not cancel — icons and labels differ clearly).
 
-## 4. Komponen inti
+## 4. Core components
 
-### 4.1 Task Card (komponen terpenting)
+### 4.1 Task Card (the most important component)
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
-│ ⛭ Port Scan                                    ● Running    │
+│ ⛭ Port Scan                       ✓ detected    ● Running   │
 │ 38 hosts · top1000 · conc 64                                 │
 │                                                              │
 │ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░░  152 / 512                 │
@@ -159,17 +159,18 @@ Skala: `12 / 13 / 14 / 15 / 17 / 20 / 24` — tanpa ukuran aneh di antaranya.
 └─────────────────────────────────────────────────────────────┘
 ```
 
-Anatomi wajib: **(1) nama tool + status, (2) ringkasan parameter, (3)
-progress atau counter, (4) aktivitas terakhir (3 baris), (5) aksi.**
+Required anatomy: **(1) tool name + status, (2) parameter summary, (3)
+progress or counters, (4) last activity (3 lines), (5) actions.** A detection
+badge (purple) appears when the task has been rated.
 
-Status pill memakai warna + ikon + teks (bukan warna saja).
+The status pill uses colour + icon + text (never colour alone).
 
-### 4.2 Task Detail (drawer/page) — tab: Overview · Results · Logs · Files
+### 4.2 Task Detail (drawer/page) — tabs: Overview · Results · Logs · Files · Detection
 
-**Overview:** tool + versi, parameter lengkap, waktu
-mulai/durasi, counters, error pertama bila ada.
+**Overview:** tool + version, full parameters, start time/duration,
+counters, first error if any.
 
-**Results:** tabel virtualized — kolom mengikuti tool:
+**Results:** virtualized table — columns follow the tool:
 
 ```text
 Target         Port   State   Service   Banner
@@ -178,32 +179,37 @@ Target         Port   State   Service   Banner
 10.10.0.18     —      error   —         connection timeout
 ```
 
-Search box, filter state (open/closed/error), sort kolom, klik baris →
-detail flyout. Pagination dari SQLite (50 baris/halaman).
+Search box, state filter (open/closed/error), column sort, click a row →
+detail flyout. Pagination from SQLite (50 rows/page).
 
-**Logs:** virtualized, timestamp + level chip + msg, filter level,
-auto-follow toggle (ikon "⏸ pause scroll" ≠ "■ stop task"), indikator
-"N new lines" saat tidak follow, copy line, unduh `task.log`.
+**Logs:** virtualized — timestamp + level chip + msg, level filter,
+auto-follow toggle ("⏸ pause scroll" ≠ "■ stop task"), a "N new lines"
+indicator when not following, copy line, download `task.log`.
 
-**Files:** daftar artifact — nama, ukuran, jumlah entri, `[Open]` `[Show in folder]`.
+**Files:** artifact list — name, size, entry count, `[Open]` `[Show in
+folder]`; PNG artifacts preview inline; `[Export HTML report]`.
 
-### 4.3 Komponen chat
+**Detection:** purple rating (detected / not detected / unknown), detection
+rule ID, note (`07-SECURITY.md` S12).
 
-- **Blok, bukan bubble menggembung:** nama pengirim kecil (You/Assistant),
-  teks penuh lebar. Bubble hanya untuk pesan pendek user.
-- **Attachment chip:** ikon file + nama + jumlah baris. Klik → flyout preview
-  (maks 200 baris, monospace).
-- **Utility chip:** kartu kecil untuk `read_input` dsb — satu baris: ikon,
-  nama, ringkasan hasil ("targets.txt · 256 entries").
-- **Param form mini:** muncul saat AI meminta parameter angka/pilihan —
-  input + tombol Start; bisa juga dijawab lewat chat teks biasa.
-- **Result summary block:** setelah task selesai — counters dalam kartu
-  kecil + daftar artifact + tombol aksi.
-- **Status line thinking:** satu baris ikon + teks ("Menyiapkan scan…")
-  — bukan narasi panjang; multi-langkah tampil sebagai checklist ringkas
-  (lihat 4.4).
+### 4.3 Chat components
 
-### 4.4 Plan/step indicator (saat merangkai tool)
+- **Blocks, not inflated bubbles:** a small sender name (You/Assistant),
+  full-width text. Bubbles only for short user messages.
+- **Markdown rendering** for assistant messages (GFM): lists, code blocks,
+  tables, blockquotes; user messages stay plain text.
+- **Attachment chip:** file icon + name + line count. Click → preview flyout
+  (max 200 lines, monospace).
+- **Utility chip:** a small card for `read_input` etc — one line: icon,
+  name, result summary ("targets.txt · 256 entries").
+- **Param form mini:** appears when the AI asks for a numeric/choice
+  parameter — input + Start; it can also be answered in plain chat text.
+- **Result summary block:** after a task finishes — small counter card +
+  artifact list + action buttons.
+- **Status line thinking:** one line of icon + text ("Preparing scan…") —
+  not long narration; multi-step work shows as a compact checklist (4.4).
+
+### 4.4 Plan/step indicator (while chaining tools)
 
 ```text
 Steps
@@ -212,8 +218,7 @@ Steps
   · Check HTTP services     pending
 ```
 
-Berbasis task nyata (bukan teks AI): setiap baris = task ID; klik =
-buka detail.
+Based on real tasks (not AI text): each line = a task ID; click = open detail.
 
 ### 4.5 Landing screen (empty state)
 
@@ -234,69 +239,82 @@ buka detail.
   [📎] Describe your task…                        [Send]
 ```
 
-Quick action = shortcut ke intent; setelah itu alurnya sama dengan chat
-(agent tetap mengklarifikasi paramater). **Bukan implementasi scanner kedua.**
+A quick action is a shortcut to an intent; afterwards the flow is the same
+as chat (the agent still clarifies parameters). **Not a second scanner.**
 
-### 4.6 Scope & provider status
+### 4.6 Provider status
 
-- Footer sidebar: status provider/worker ringkas (tanpa scope — dihapus, PLAN/07 S9).
-- Header chat: titik status provider (ok/warn/error) + nama model; klik →
-  Settings. Tooltip: "Tools run locally. Chat and tool summaries are sent
-  to the configured AI service."
+- Sidebar footer: compact provider/worker status (no scope — removed,
+  `07-SECURITY.md` S9).
+- Chat header: provider status dot (ok/warn/error) + model name; click →
+  Settings. Tooltip: "Tools run locally. Chat, shell commands and tool
+  summaries are sent to the configured AI service as needed."
 
 ### 4.7 Settings
 
-Bagian: **Provider** (base URL, key via keychain, model, tombol Test),
+Sections: **Provider** (base URL, model, API key, Test button),
 **Defaults** (concurrency, timeout, workspace path), **Appearance** (theme,
-font size), **Privacy** (data yang dikirim ke provider — penjelasan +
-tombol export audit log), **About** (versi, tool versions dari registry).
+font size), **Privacy** (what is sent to the provider — explanation +
+export audit log button), **About** (version, tool versions from the registry).
 
-## 5. State management frontend
+### 4.8 Agent tree & risk gate (PLAN/11)
 
-| Store (zustand) | Isi |
+- **Agent tree view:** orchestrator → workers as an indented list with live
+  status; each node opens its own task list and message thread.
+- **Shell task card:** command, exit code, stdout/stderr tail, "Open
+  terminal log", a risk badge (`high` in warning colour).
+- **High-risk confirmation:** a modal — "This command is risky: `<cmd>` —
+  run?" with deny/allow; the approver and time are recorded.
+
+## 5. Frontend state management
+
+| Store (zustand) | Contents |
 |---|---|
-| `chatStore` | Pesan aktif, streaming buffer, status giliran |
-| `taskStore` | Task map by ID (dari event + query awal), subscribed IDs |
+| `chatStore` | Active messages, streaming buffer, turn status |
+| `taskStore` | Task map by ID (from events + initial query), subscribed IDs |
+| `agentStore` | Agent tree + mailbox view (PLAN/11) |
 | `settingsStore` | Theme, provider meta, defaults |
 
-- Semua event Wails masuk lewat `lib/wails.ts` → dispatch ke store —
-  komponen tidak subscribe event mentah.
-- Re-render aman volume tinggi: task card subscribe selector sempit
-  (`task.counters.open`), bukan objek task penuh.
-- Persist kecil (UI prefs) via localStorage; data bisnis selalu dari Go.
+- All Wails events flow through `lib/wails.ts` → dispatched to stores —
+  components never subscribe to raw events.
+- Safe re-render at high volume: task cards subscribe to narrow selectors
+  (`task.counters.open`), not the whole task object.
+- Small UI preferences persist via localStorage; business data always comes
+  from Go.
 
-## 6. Aksesibilitas
+## 6. Accessibility
 
-- Kontras: teks utama ≥ 7:1, sekunder ≥ 4.5:1 (audit dengan axe).
-- Focus ring 2 px `--accent` dengan offset — tidak pernah dihapus.
-- Status selalu warna + ikon + teks (mis. pill `● Running`).
-- Shortcut: `Ctrl+N` chat baru · `Ctrl+K` command palette (pasca-MVP) ·
-  `Esc` tutup drawer · `Ctrl+Enter` kirim · `Ctrl+Shift+C` cancel task fokus.
-- Log dan tabel: navigasi keyboard, `aria-live=polite` untuk status task.
-- Ukuran font opsional 90–110%.
+- Contrast: primary text ≥ 7:1, secondary ≥ 4.5:1 (audited with axe).
+- Focus ring 2 px `--accent` with offset — never removed.
+- Status is always colour + icon + text (e.g. a `● Running` pill).
+- Shortcuts: `Ctrl+N` new chat · `Ctrl+K` command palette (post-MVP) ·
+  `Esc` close drawer · `Ctrl+Enter` send · `Ctrl+Shift+C` cancel focused task.
+- Logs and tables: keyboard navigation, `aria-live=polite` for task status.
+- Optional font size 90–110%.
 
-## 7. Performa UI
+## 7. UI performance
 
-- Virtualisasi: log (`@tanstack/react-virtual`), tabel hasil, daftar task.
-- Streaming teks: buffer `chat:delta` → flush per frame (`requestAnimationFrame`),
-  bukan setState per token.
-- Batas DOM: maksimum 500 node baris log/hasil ter-render.
-- Task card update selector-based; progress bar pakai CSS transform.
+- Virtualization: logs (`@tanstack/react-virtual`), result table, task list.
+- Text streaming: buffer `chat:delta` → flush per frame
+  (`requestAnimationFrame`), not setState per token.
+- DOM cap: at most 500 rendered log/result row nodes.
+- Task card updates are selector-based; the progress bar uses a CSS transform.
 - Dev mode: React StrictMode + event listener audit (EventsOff leak check).
 
-## 8. Hal yang sengaja TIDAK ada (MVP)
+## 8. Deliberately absent (MVP)
 
-Grafik dashboard, node editor workflow, marketplace plugin, terminal shell
-umum, avatar agent besar, animasi thinking panjang, pause/resume (backend
-belum support), multi-window.
+Dashboard charts, workflow node editor, plugin marketplace, a general
+terminal, big agent avatars, long "thinking" animations, pause/resume
+(backend not supported), multi-window.
 
-## 9. Keputusan
+## 9. Decisions
 
-| # | Keputusan | Alasan |
+| # | Decision | Reason |
 |---|---|---|
-| U1 | Dark-first + light theme penuh | Preferensi user security tools + fleksibilitas |
-| U2 | Task detail = drawer, bukan kolom 3 | Ruang untuk tabel/log; responsif lebih baik |
-| U3 | Collapse ≠ Cancel | Kesalahan umum; ikon+label dibedakan keras |
-| U4 | Quick action = intent, bukan scanner kedua | Satu jalur eksekusi (chat), tidak ada fork |
-| U5 | Virtualisasi log & tabel wajib | Volume scan internal bisa besar |
-| U6 | Param form mini opsional di chat | Input presisi tanpa memaksa form penuh |
+| U1 | Dark-first + a complete light theme | Security-tool preference + flexibility |
+| U2 | Task detail = drawer, not a third column | Room for tables/logs; better responsive behaviour |
+| U3 | Collapse ≠ Cancel | A common mistake; icon+label differ sharply |
+| U4 | Quick action = intent, not a second scanner | One execution path (chat), no fork |
+| U5 | Log & table virtualization is mandatory | Scan volume can be large |
+| U6 | Optional mini param form in chat | Precise input without forcing a full form |
+| U7 | High-risk confirmation is colour + text, never silent | Risk must be visible, not implied |

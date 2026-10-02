@@ -1,174 +1,177 @@
 # 11 — Shell Execution & Multi-Agent Runtime
 
-> Draft v1.0 · 2026-10-02 · merevisi non-goal "tanpa shell bebas" (PLAN/00 §5)
+> Draft v1.1 · 2026-10-02 · revises the "no free shell" non-goal (`00-OVERVIEW.md` §5)
 
-## 0. Batas cakupan — tetap berlaku
+## 0. Scope limits — still in force
 
-`10-ALLINONE-TOOLKIT.md` §0 **tidak berubah** dan berlaku juga untuk shell:
-tidak dirancang/dibangun untuk spam massal, flooding/DoS, credential
-stuffing, penyebaran malware, atau C2 ke pihak tanpa izin. Membuka shell
-memperluas kemampuan sah secara besar, tapi tidak mengubah batas ini.
-Shell juga tidak "menghapus" tanggung jawab: audit tetap merekam setiap
-perintah, dan gerbang konfirmasi tetap berlaku untuk perintah berbahaya.
+`10-ALLINONE-TOOLKIT.md` §0 is **unchanged** and applies to shell too: this
+is not designed or built for bulk spam, flooding/DoS, credential stuffing,
+malware propagation, or C2 to non-consenting parties. Opening a shell
+greatly expands legitimate capability, but does not change this boundary.
+Shell also does not "remove" accountability: the audit records every
+command, and the confirmation gate still applies to dangerous ones.
 
-## 1. Perubahan model eksekusi
+## 1. Execution-model change
 
-| Aspek | Sebelum | Sesudah |
+| Aspect | Before | After |
 |---|---|---|
-| Eksekusi | hanya tool registry native | tool native **+ shell tool** |
-| Non-goal | "tidak ada shell bebas" | **direvisi**: shell tersedia, teraudit, tergerbang |
-| Kontrol | schema + audit | schema + audit + klasifikasi risiko perintah + konfirmasi user |
-| Determinisme | penuh (tool Go) | tool native tetap deterministik; shell tidak — dicatat eksplisit di laporan |
+| Execution | native registry only | native tools **+ shell tool** |
+| Non-goal | "no free shell" | **revised**: shell available, audited, gated |
+| Control | schema + audit | schema + audit + per-command risk classification + user confirmation |
+| Determinism | full (Go tools) | native tools stay deterministic; shell does not — stated explicitly in reports |
 
-Prinsip yang **tetap**: prompt bukan lapisan keamanan; batas ditegakkan di
-Go; hanya user yang bisa menyetujui aksi berisiko; audit append-only.
+Principles that **remain**: the prompt is not a security layer; boundaries
+are enforced in Go; only the user can approve a risky action; the audit is
+append-only.
 
 ## 2. Shell tool
 
-### 2.1 Kontrak
+### 2.1 Contract
 
 ```
 shell_run        (scanner-like, async task)
   params:
-    command     string   wajib   — perintah penuh
-    shell       enum     opsional (default: sistem) sh|bash|zsh|powershell|cmd
-    cwd         string   opsional (default: workspace task)
-    timeout_ms  int      opsional (default 60000, max 600000)
-    env         map      opsional (allowlist: tidak boleh override PATH/HOME tanpa konfirmasi)
+    command     string   required — the full command
+    shell       enum     optional (default: system) sh|bash|zsh|powershell|cmd
+    cwd         string   optional (default: the task workspace)
+    timeout_ms  int      optional (default 60000, max 600000)
+    env         map      optional (allowlist: overriding PATH/HOME needs confirmation)
   output:
     exit_code, stdout_ref, stderr_ref, duration_ms
-  artifact:
+  artifacts:
     stdout.txt, stderr.txt, command.meta.json
 ```
 
-**Tidak ada sanitasi/pembatasan isi perintah** (sesuai keputusan produk: shell
-apa pun). Yang ada adalah **klasifikasi + gerbang**, bukan larangan:
+**There is no sanitization/restriction of the command body** (per the product
+decision: any shell). What exists is **classification + a gate**, not a
+prohibition:
 
-### 2.2 Klasifikasi risiko
+### 2.2 Risk classification
 
-| Tingkat | Contoh | Perlakuan |
+| Level | Examples | Handling |
 |---|---|---|
-| `low` | `ls`, `cat`, `grep`, tool baca | jalan otomatis (teraudit) |
-| `medium` | menulis file, `curl` keluar, `chmod` | jalan otomatis + dicatat menonjol di UI |
-| `high` | `rm -rf`, `dd`, `mkfs`, `shutdown`, `sudo`, `curl \| sh`, fork-bomb, exfil pola besar | **butuh konfirmasi user** di UI sebelum eksekusi |
-| `blocked-by-policy` | tidak ada (semua boleh) | — |
+| `low` | `ls`, `cat`, `grep`, read-only tools | runs automatically (audited) |
+| `medium` | writing files, outbound `curl`, `chmod` | runs automatically + highlighted in the UI |
+| `high` | `rm -rf`, `dd`, `mkfs`, `shutdown`, `sudo`, `curl \| sh`, fork bombs, bulk-exfil patterns | **requires user confirmation** in the UI before execution |
 
-Klasifikasi berbasis **pola statis** (heuristik, bukan sandbox). Klarifikasi
-jujur: klasifikasi bisa dilewati; ia lapisan UX/audit, bukan jaminan.
+Classification is based on **static patterns** (heuristics, not a sandbox).
+Honest caveat: classification can be evaded; it is a UX/audit layer, not a
+guarantee.
 
-### 2.3 Isolasi & lingkungan
+### 2.3 Isolation & environment
 
-- Perintah berjalan sebagai user yang sama (tanpa elevation otomatis).
-- `cwd` default di workspace task; path tetap dicatat absolut di artifact.
-- Timeout mematikan proses tree (proses anak ikut dimatikan).
-- Env bersih + allowlist; tidak mewarisi rahasia dari proses aplikasi.
-- **Tidak ada jaminan sandbox** — dokumentasikan bahwa shell punya akses
-  penuh seperti user menjalankannya di terminal.
+- Commands run as the same user (no automatic elevation).
+- `cwd` defaults to the task workspace; the absolute path is recorded.
+- Timeout kills the whole process tree (child processes included).
+- A clean env + allowlist; it does not inherit application-process secrets.
+- **No sandbox guarantee** — documented: shell has the same access as the
+  user running it in a terminal.
 
-### 2.4 Audit (wajib)
+### 2.4 Audit (mandatory)
 
-`audit/audit-YYYY-MM.jsonl` mencatat: perintah utuh, cwd, exit code, durasi,
-hash stdout, klasifikasi risiko, dan identitas penyetuju (user) bila high.
+`audit/audit-YYYY-MM.jsonl` records: the full command, cwd, exit code,
+duration, a hash of stdout, the risk classification, and the approver
+identity (the user) when `high`.
 
-## 2b. Resolusi bertingkat: native-first (keputusan Q7–Q10)
+## 2b. Layered resolution: native-first (decisions Q7–Q10)
 
-Agent **tidak boleh** langsung memakai `shell_run` untuk tugas yang sudah
-punya padanan tool native. Urutan diputuskan **di gateway** (bukan prompt —
-prompt hanya saran, bukan jaminan).
+The agent **must not** use `shell_run` for a task a native tool already
+covers. The order is decided **in the gateway** (not the prompt — a prompt is
+advice, not a guarantee).
 
 ```
-tool call masuk gateway
+tool call enters the gateway
    │
-   ├─ 1. native tersedia & argumen cocok? ──► jalankan tool native (registry)
+   ├─ 1. native tool available & args match? ──► run the native tool
    │
-   ├─ 2. shell_run? cocok pola tool native? ─┬─ ya  ──► TOLAK + sarankan native
-   │                                          └─ user override? ──► lanjut (audited)
+   ├─ 2. shell_run? command matches a native pattern? ─┬─ yes ──► REJECT + suggest native
+   │                                                    └─ user override? ──► proceed (audited)
    │
-   └─ 3. tidak ada padanan native ──► shell_run dijalankan (klasifikasi risiko tetap)
+   └─ 3. no native equivalent ──► shell_run runs (risk classification still applies)
 ```
 
-**Mekanisme (Q7): pencocokan POLA PERINTAH, bukan nama binary saja.**
-Gateway memetakan perintah ke tugas yang dikenal, mis.:
+**Mechanism (Q7): COMMAND-PATTERN matching, not just binary name.**
+The gateway maps commands to known tasks, e.g.:
 
-| Pola perintah | Padanan native | Aksi |
+| Command pattern | Native equivalent | Action |
 |---|---|---|
-| `nmap`, `masscan`, `nc -z`, `nc -vz`, `hping` | `port_scan` / `discover_hosts` | tolak + sarankan native |
-| `dirb`, `dirbuster`, `gobuster`, `feroxbuster`, `wfuzz` (mode dir), `ffuf` | `web_fuzz` | tolak + sarankan native |
-| `dig axfr`, `host -l`, `nslookup` (zone transfer) | `dns_axfr` | tolak + sarankan native |
-| `dig`/`nslookup` biasa, `dnsrecon` | `dns_enum` | tolak + sarankan native |
-| `curl -I` / `httpx` / `whatweb` (probe) | `http_probe` | tolak + sarankan native |
-| `openssl s_client` (sertifikat) | `tls_inspect` | tolak + sarankan native |
+| `nmap`, `masscan`, `nc -z`, `nc -vz`, `hping` | `port_scan` / `discover_hosts` | reject + suggest native |
+| `dirb`, `dirbuster`, `gobuster`, `feroxbuster`, `wfuzz` (dir mode), `ffuf` | `web_fuzz` | reject + suggest native |
+| `dig axfr`, `host -l`, `nslookup` (zone transfer) | `dns_axfr` | reject + suggest native |
+| plain `dig`/`nslookup`, `dnsrecon` | `dns_enum` | reject + suggest native |
+| `curl -I` / `httpx` / `whatweb` (probe) | `http_probe` | reject + suggest native |
+| `openssl s_client` (certificate) | `tls_inspect` | reject + suggest native |
 
-Di luar pola itu → `shell_run` jalan normal (klasifikasi risiko §2.2 tetap).
+Outside those patterns → `shell_run` runs normally (risk classification §2.2
+still applies).
 
-**Override (Q8): boleh, teraudit.** User dapat memaksa shell dengan
-perintah eksplisit di chat ("pakai nmap langsung") atau toggle "force
-shell" di UI. Override dicatat di audit sebagai keputusan user.
+**Override (Q8): allowed, audited.** The user can force shell with an
+explicit chat request ("use nmap directly") or a "force shell" UI toggle.
+Overrides are recorded in the audit as a user decision.
 
-**Penggunaan `shell_run` yang sah** (tidak ada padanan native): perintah
-ad-hoc yang diminta user, tooling yang tidak kita implementasikan, operasi
-sistem, pipeline, dsb.
+**Legitimate `shell_run` use** (no native equivalent): ad-hoc commands the
+user asks for, tooling we do not implement, system operations, pipelines, etc.
 
-**Tool eksternal (Q9): HANYA lewat `shell_run` sebagai perintah biasa.**
-Tidak ada adapter/parser terstruktur, tidak dihidupkannya kembali "wrapper
-tool eksternal" (non-goal yang tetap berlaku). Konsekuensi yang diterima:
-output tool eksternal masuk sebagai **artifact teks**, **tidak** ke
-`task_results`, sehingga **tidak ikut laporan HTML maupun matriks ATT&CK**.
-Untuk hasil terstruktur, pakai tool native (mis. `web_fuzz`).
+**External tools (Q9): ONLY through `shell_run` as plain commands.** No
+structured adapter/parser; the "external tool wrapper" non-goal is not
+revived. Accepted consequence: external tool output lands as a **text
+artifact** and does **not** feed `task_results`, so it does **not** appear in
+the HTML report or the ATT&CK matrix. For structured results, use a native
+tool (e.g. `web_fuzz`).
 
 ## 3. Multi-agent runtime
 
-### 3.1 Model peran
+### 3.1 Role model
 
 ```
                     ┌──────────────────┐
-                    │   Orchestrator   │  (agent utama, 1)
-                    │  pecah tugas,    │
-                    │  pilih worker,   │
-                    │  gabung hasil    │
+                    │   Orchestrator   │  (main agent, 1)
+                    │  splits work,    │
+                    │  picks workers,  │
+                    │  merges results  │
                     └───────┬──────────┘
-             spawn/assign   │   ▲ hasil
+             spawn/assign   │   ▲ results
         ┌───────────┬────────┼────────┬───────────┐
         ▼           ▼        ▼        ▼           ▼
-   ┌────────┐ ┌────────┐ ┌────────┐ … (maks 10 worker paralel)
+   ┌────────┐ ┌────────┐ ┌────────┐ … (up to 10 parallel workers)
    │Worker 1│ │Worker 2│ │Worker 3│        │   │
-   │konteks │ │konteks │ │konteks │        │   │
-   │sendiri │ │sendiri │ │sendiri │        │   │
+   │own ctx │ │own ctx │ │own ctx │        │   │
    └───┬────┘ └───┬────┘ └───┬────┘        │   │
        └──────────┴──────────┴─────────────┘   │
-              mailbox antar-agent (kirim pesan) │
+              mailbox between agents (send messages)
 ```
 
-- **Orchestrator** = agent utama yang sekarang sudah ada; bertambah
-  kemampuan `spawn_agent`, `assign_task`, `collect`, `ask_agent`.
-- **Worker** = agent otonom dengan **konteks & riwayat sendiri**, toolset
-  sama (registry), menjalankan subtugas lalu melapor.
-- **Maksimum 10 worker aktif** per giliran; antrean bila lebih.
+- **Orchestrator** = the existing main agent; it gains `spawn_agent`,
+  `assign_task`, `collect`, `ask_agent` capabilities.
+- **Worker** = an autonomous agent with its **own context & history**, the
+  same toolset (registry), that runs a subtask and reports back.
+- **Maximum 10 active workers** per turn; the rest queue.
 
-### 3.2 Komunikasi antar-agent
+### 3.2 Inter-agent communication
 
-| Mekanisme | Deskripsi |
+| Mechanism | Description |
 |---|---|
-| `spawn_agent(role, objective)` | buat worker + beri tujuan awal |
-| `send_message(agent_id, text)` | pesan langsung (mailbox, async) |
-| `ask_agent(agent_id, question)` | panggilan sinkron: kirim pertanyaan, tunggu jawaban |
-| `broadcast(text)` | ke semua worker aktif |
-| `collect(agent_id)` | ambil hasil akhir worker |
+| `spawn_agent(role, objective)` | create a worker + give it an initial objective |
+| `send_message(agent_id, text)` | direct message (mailbox, async) |
+| `ask_agent(agent_id, question)` | synchronous call: send a question, wait for the answer |
+| `broadcast(text)` | to all active workers |
+| `collect(agent_id)` | fetch a worker's final result |
 
-Mailbox persist di DB (`agent_messages`) agar tahan restart; setiap pesan
-masuk audit. Orkestrator bisa mendelegasikan sub-orkestrasi (worker juga
-boleh punya worker) dengan **batas total kedalaman 3** dan total 10 aktif.
+The mailbox persists in the DB (`agent_messages`) so it survives restart;
+every message is audited. The orchestrator can delegate sub-orchestration
+(a worker may have its own workers) with a **total depth cap of 3** and a
+total of 10 active agents.
 
-### 3.3 Eksekusi paralel & batas
+### 3.3 Parallel execution & limits
 
-- Worker berjalan **bersamaan** (goroutine per agent), tiap agent loop
-  sendiri dengan iteration cap.
-- Batas keras: 10 aktif, kedalaman 3, total token/giliran dihitung
-  orkestrator, timeout per worker.
-- Cancel orkestrator → cancel seluruh tree (context propagation).
-- Bila provider membatasi concurrency, runtime menyesuaikan (bukan bug).
+- Workers run **concurrently** (one goroutine per agent); each agent loop has
+  its own iteration cap.
+- Hard caps: 10 active, depth 3, total tokens/turn accounted by the
+  orchestrator, a per-worker timeout.
+- Cancelling the orchestrator → cancels the whole tree (context propagation).
+- If the provider limits concurrency, the runtime adapts (not a bug).
 
-### 3.4 Skema data (baru)
+### 3.4 Data schema (new)
 
 ```sql
 CREATE TABLE agents (
@@ -192,56 +195,57 @@ CREATE TABLE agent_messages (
 );
 ```
 
-### 3.5 Kontrak tool untuk multiagent
+### 3.5 Tool contract for multi-agent
 
-Dua tool internal (kind `utility`, tapi berjalan di runtime, bukan task):
+Two internal operations (kind `utility`, but running in the runtime, not as a
+task):
 
-- `agentops` (name stabil `agent_spawn`/`agent_send`/`agent_ask`/`agent_collect`)
-  — dimanifestasikan ke LLM sebagai function calling, sehingga model yang
-  memutuskan kapan paralel & kapan sinkron.
-- Pemisahan tegas: **agent orchestration bukan task manager**. Sebuah
-  worker boleh memanggil `port_scan` (task), tapi spawn agent adalah
-  operasi runtime (tanpa artifact sendiri, kecuali hasil akhir).
+- `agentops` (stable names `agent_spawn`/`agent_send`/`agent_ask`/`agent_collect`)
+  — manifested to the LLM as function calls, so the model decides when to
+  parallelise and when to go synchronous.
+- Clear separation: **agent orchestration is not task management**. A worker
+  may call `port_scan` (a task), but spawning an agent is a runtime operation
+  (no artifact of its own, except the final result).
 
-## 4. Dampak ke UI
+## 4. UI impact
 
-- **Agent tree view**: panel/indentasi task card per agent
-  (orchestrator → worker), status live tiap agent.
-- **Shell task card**: perintah, exit code, tail stdout/stderr, tombol
-  "Open terminal log"; badge risiko (`high` diberi warna peringatan).
-- **Konfirmasi high-risk**: modal "Perintah ini berisiko: `<cmd>` —
-  jalankan?" dengan opsi tolak/izinkan (dicatat penyetuju + waktu).
-- **Message thread antar-agent** bisa dibuka untuk audit.
+- **Agent tree view**: a panel of indented task cards per agent
+  (orchestrator → worker), live status for each agent.
+- **Shell task card**: command, exit code, stdout/stderr tail, an "Open
+  terminal log" button; a risk badge (`high` in warning colour).
+- **High-risk confirmation**: a modal — "This command is risky: `<cmd>` —
+  run?" with deny/allow (the approver and time are recorded).
+- **Inter-agent message thread** openable for audit.
 
-## 5. Urutan implementasi
+## 5. Implementation order
 
-1. **M-1: shell tool + audit + klasifikasi risiko + gerbang konfirmasi.**
-2. **M-2: agent runtime — spawn dasar (1 worker) + mailbox + collect.**
-3. **M-3: orkestrator paralel (hingga 10) + tree view + cancel tree.**
-4. **M-4: hardening shell (timeout process-tree, env allowlist) + laporan
-   menyertakan jejak perintah.**
+1. **M-1: shell tool + audit + risk classification + confirmation gate.**
+2. **M-2: agent runtime — basic spawn (1 worker) + mailbox + collect.**
+3. **M-3: parallel orchestrator (up to 10) + tree view + cancel tree.**
+4. **M-4: shell hardening (process-tree timeout, env allowlist) + reports
+   include the shell trace.**
 
-## 6. Risiko & mitigasi
+## 6. Risks & mitigations
 
-| Risiko | Dampak | Mitigasi |
+| Risk | Impact | Mitigation |
 |---|---|---|
-| Shell menyalahi batas §0 | Tinggi | Batas tetap berlaku; audit; gerbang high; dokumentasi |
-| Aplikasi jadi "shell agent" generik tanpa nilai beda | Sedang | Pertahankan unggulan: laporan, ATT&CK mapping, detection rating, tool native |
-| Runaway multiagent (biaya/latensi) | Tinggi | Batas 10 aktif, kedalaman 3, budget token, cancel tree |
-| Klasifikasi risiko dilewati | Sedang | Diterima sebagai batas UX, bukan kontrol; audit yang jadi jaminan |
-| Worker saling menunggu (deadlock) | Sedang | `ask_agent` dengan timeout; mailbox tidak pernah blocking total |
+| Shell violates the §0 limits | High | Limits stay in force; audit; high-risk gate; documentation |
+| App becomes a generic shell agent with no differentiator | Medium | Keep the strengths: reporting, ATT&CK mapping, detection rating, native tools |
+| Runaway multi-agent (cost/latency) | High | Cap 10 active, depth 3, token budget, cancel tree |
+| Risk classification evaded | Medium | Accepted as a UX boundary, not a control; the audit is the guarantee |
+| Workers deadlocking on each other | Medium | `ask_agent` with a timeout; the mailbox never blocks totally |
 
-## 7. Keputusan
+## 7. Decisions
 
-| # | Keputusan | Alasan |
+| # | Decision | Reason |
 |---|---|---|
-| Q1 | Shell apa pun diperbolehkan, teraudit + gerbang risiko | Kebutuhan produk (shell agent) |
-| Q2 | Non-goal "tanpa shell bebas" direvisi | Mengikuti Q1 |
-| Q3 | Tanpa klaim sandbox; isolasi = user yang sama | Jujur soal batas keamanan |
-| Q4 | Orkestrator + maks 10 worker, kedalaman 3 | Kendali biaya & latensi |
-| Q5 | Mailbox persist di DB, tiap pesan teraudit | Tahan restart, bisa diaudit |
-| Q6 | Batas cakupan PLAN/10 §0 tetap berlaku | Legal & etis |
-| Q7 | Native-first ditegakkan di gateway, cocok POLA perintah | Prompt bukan jaminan; deterministik & teraudit |
-| Q8 | Override user boleh, teraudit | Fleksibilitas tanpa celah diam |
-| Q9 | Tool eksternal hanya lewat shell_run (tanpa adapter) | Tidak menghidupkan non-goal "wrapper tool eksternal"; hasil tak masuk laporan (diterima) |
-| Q10 | `web_fuzz` jadi tool native (PLAN/10 M-C) | Kasus umum fuzzing direktori wajib punya hasil terstruktur |
+| Q1 | Any shell allowed, audited + risk-gated | Product requirement (shell agent) |
+| Q2 | The "no free shell" non-goal is revised | Follows Q1 |
+| Q3 | No sandbox claim; isolation = the invoking user | Honest about the security boundary |
+| Q4 | Orchestrator + up to 10 workers, depth 3 | Cost & latency control |
+| Q5 | Mailbox persisted in the DB; every message audited | Survives restart, auditable |
+| Q6 | `10-ALLINONE-TOOLKIT.md` §0 limits remain | Legal & ethical |
+| Q7 | Native-first enforced in the gateway, matching COMMAND PATTERNS | A prompt is not a guarantee; deterministic & audited |
+| Q8 | User override allowed, audited | Flexibility without a silent loophole |
+| Q9 | External tools only via `shell_run` (no adapters) | Does not revive the "external tool wrapper" non-goal; results do not enter the report (accepted) |
+| Q10 | `web_fuzz` becomes a native tool (`10` M-C) | The common directory-fuzzing case must have structured results |
