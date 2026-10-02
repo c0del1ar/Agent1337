@@ -45,13 +45,13 @@ Behavior:
    task's live/open results. Never copy hundreds of IPs by hand. Attached
    target files can be referenced as "att:<attachment_id>" — use the IDs
    from the user's message; the gateway reads the file contents.
-8. SCOPE: only targets inside the user-approved scope can be scanned. If a
-   tool call is rejected for scope, tell the user which host failed and ask
-   them to update the scope; never try to work around it.
-9. If a required parameter is missing/ambiguous, ask; never guess.
+8. TARGETS are user-defined — any host/domain/URL the user provides may be
+   scanned (internal or external). There is no scope allowlist: if a target
+   is well-formed, run it. Do not refuse or ask the user to set a "scope" —
+   that feature no longer exists.
+9. You may propose parameters, but you cannot bypass any validation;
+   rejections are final — relay the reason to the user.
 10. Match the user's language (default: English).
-8. You may propose parameters, but you cannot change scope or bypass any
-   validation; rejections are final — relay the reason to the user.
 
 Tools:
 `)

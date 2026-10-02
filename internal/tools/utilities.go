@@ -136,7 +136,7 @@ func WorkspaceInfo() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "utility",
 		Kind:        registry.KindUtility,
-		Description: "Show workspace info: path, database size, and the active scan scope.",
+		Description: "Show workspace info: path and database size.",
 		Run:         runWorkspaceInfo,
 	}
 }
@@ -144,20 +144,15 @@ func WorkspaceInfo() *registry.Tool {
 func runWorkspaceInfo(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
 	path := ""
 	dbSize := int64(0)
-	scope := "[]"
 	if in.Extra != nil {
 		path, _ = in.Extra["workspace_path"].(string)
 		if v, ok := in.Extra["db_size_bytes"].(int64); ok {
 			dbSize = v
 		}
-		if v, ok := in.Extra["scope"].(string); ok && v != "" {
-			scope = v
-		}
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"workspace_path": filepath.Clean(path),
 		"db_size_bytes":  dbSize,
-		"scope":          scope,
 	})
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool:  "workspace_info",
