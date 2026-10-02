@@ -1,4 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { CompassIcon, GlobeIcon, LockIcon, PlugIcon, RadioIcon } from "./icons";
 import type { ChatMessageRow, ToolCallRecord } from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
@@ -92,7 +94,15 @@ function MessageView({ m }: { m: ChatMessageRow }) {
           ))}
         </div>
       )}
-      {m.content && <div className="msg-body">{m.content}</div>}
+      {m.content && (
+        <div className={m.role === "assistant" ? "msg-body md" : "msg-body"}>
+          {m.role === "assistant" ? (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+          ) : (
+            m.content
+          )}
+        </div>
+      )}
       {(m.toolResults?.length ?? 0) > 0 && (
         <div className="msg-tool-results">
           {m.toolResults!.map((tr) =>
@@ -117,10 +127,11 @@ function MessageView({ m }: { m: ChatMessageRow }) {
 
 export interface ChatAreaProps {
   busy: boolean;
+  onRetry: (text: string) => void;
   taskCards?: ReactNode;
 }
 
-export function ChatArea({ busy, taskCards }: ChatAreaProps) {
+export function ChatArea({ busy, taskCards, onRetry }: ChatAreaProps) {
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
   const sendError = useChatStore((s) => s.sendError);
@@ -134,6 +145,20 @@ export function ChatArea({ busy, taskCards }: ChatAreaProps) {
     return (
       <div className="chat-scroll">
         <div className="chat-inner">
+          {sendError && (
+            <div className="banner banner--error">
+              {sendError}
+              <button
+                className="btn btn--ghost"
+                onClick={() => {
+                  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+                  if (lastUser) onRetry(lastUser.content);
+                }}
+              >
+                Retry last message
+              </button>
+            </div>
+          )}
           {taskCards}
           <EmptyState />
         </div>
@@ -161,7 +186,18 @@ export function ChatArea({ busy, taskCards }: ChatAreaProps) {
           </div>
         )}
         {sendError && (
-          <div className="banner banner--error">{sendError}</div>
+          <div className="banner banner--error">
+            {sendError}
+            <button
+              className="btn btn--ghost"
+              onClick={() => {
+                const lastUser = [...messages].reverse().find((m) => m.role === "user");
+                if (lastUser) onRetry(lastUser.content);
+              }}
+            >
+              Retry last message
+            </button>
+          </div>
         )}
         <div ref={bottomRef} />
       </div>

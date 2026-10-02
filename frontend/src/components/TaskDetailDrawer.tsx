@@ -16,6 +16,7 @@ import {
   taskResults,
   taskExportReport,
   artifactPreview,
+  devRunTool,
   workspaceOpen,
   type ArtifactInfo,
   type LogRow,
@@ -35,6 +36,7 @@ export interface TaskDetailDrawerProps {
 
 export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   const [tab, setTab] = useState<Tab>("overview");
+  const [runNote, setRunNote] = useState<string | null>(null);
   const [dbTask, setDbTask] = useState<TaskDTO | null>(null);
   const liveTask = useTaskStore((s) => s.tasks[taskId]);
   const task = liveTask ?? dbTask;
@@ -87,6 +89,26 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
             </span>
           </div>
           <div className="drawer-actions">
+            {!active && (
+              <button
+                className="btn btn--ghost"
+                title="Run this tool again with the same parameters"
+                onClick={() => {
+                  devRunTool(task.tool, task.params)
+                    .then((r) =>
+                      setRunNote(
+                        r.status === "ok"
+                          ? `Re-run submitted: ${r.taskId}`
+                          : `${r.status}: ${r.error ?? "rejected"}`,
+                      ),
+                    )
+                    .catch((err) => setRunNote(String(err)));
+                }}
+              >
+                Run again
+              </button>
+            )}
+            {runNote && <span className="text-muted settings-note">{runNote}</span>}
             {active && (
               <button
                 className="btn btn--danger"

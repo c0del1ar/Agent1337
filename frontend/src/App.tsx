@@ -9,6 +9,7 @@ import { SettingsModal } from "./components/SettingsModal";
 import { DevPanel } from "./features/dev/DevPanel";
 import { useSettings } from "./features/settings/useSettings";
 import {
+  chatSend,
   conversationCreate,
   conversationGet,
   conversationList,
@@ -77,6 +78,13 @@ export default function App() {
   }, [setOpenTaskHandler]);
 
   useEffect(() => {
+    ensureConversationRef.current = ensureConversation;
+    chatSendRef.current = async (convId, text, ids) => {
+      await chatSend(convId, text, ids);
+    };
+  });
+
+  useEffect(() => {
     getWorkspaceInfo().then(setWorkspace);
   }, []);
 
@@ -96,7 +104,21 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [newChat]);
 
+  // Kirim ulang pesan user terakhir (setelah giliran gagal).
+  const resendLast = useCallback(async (text: string) => {
+    const convId = await ensureConversationRef.current?.();
+    if (!convId) return;
+    try {
+      await chatSendRef.current?.(convId, text, []);
+    } catch (err) {
+      useChatStore.getState().setSendError(String(err));
+    }
+  }, []);
+
   // Pastikan ada percakapan aktif sebelum kirim; kembalikan ID-nya.
+  const ensureConversationRef = useRef<(() => Promise<string | null>) | null>(null);
+  const chatSendRef = useRef<((convId: string, text: string, ids: string[]) => Promise<void>) | null>(null);
+
   const ensureConversation = useCallback(async (): Promise<string | null> => {
     const active = useChatStore.getState().activeConvId;
     if (active) return active;
@@ -153,6 +175,7 @@ export default function App() {
         )}
         <ChatArea
           busy={false}
+          onRetry={resendLast}
           taskCards={<TaskCardsArea onDetails={setDrawerTaskId} />}
         />
         <Composer disabled={false} onEnsureConversation={ensureConversation} />

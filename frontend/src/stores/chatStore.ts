@@ -34,6 +34,7 @@ interface ChatState {
   onOpenTask: ((taskId: string) => void) | null;
 
   setConversations: (list: Conversation[]) => void;
+  applyLocalUser: (convId: string, text: string) => void;
   setActive: (conv: ConversationDetail) => void;
   reset: () => void;
   applyDelta: (e: ChatDeltaEvent) => void;
@@ -57,6 +58,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
   onOpenTask: null,
 
   setConversations: (list) => set({ conversations: list }),
+
+  // Bubble user muncul seketika saat dikirim; DB reload menyusul di done.
+  applyLocalUser: (convId, text) =>
+    set((state) => ({
+      messages: [
+        ...state.messages,
+        {
+          id: "",
+          conversationId: convId,
+          role: "user",
+          content: text,
+          createdAt: Math.floor(Date.now() / 1000),
+        },
+      ],
+    })),
 
   setActive: (conv) =>
     set({
@@ -134,3 +150,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setOpenTaskHandler: (fn) => set({ onOpenTask: fn }),
 }));
+
+// Debug handle khusus build dev (inspeksi state dari devtools/e2e).
+if (import.meta.env.DEV) {
+  (window as unknown as { __chatStore?: unknown }).__chatStore = useChatStore;
+}

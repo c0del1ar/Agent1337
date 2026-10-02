@@ -49,6 +49,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     }
     const ids = attachments.map((a) => a.id);
     try {
+      useChatStore.getState().applyLocalUser(convId, text);
       await chatSend(convId, text, ids);
       setValue("");
       // Attachment dikonsumsi giliran ini.
