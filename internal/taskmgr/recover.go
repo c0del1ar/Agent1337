@@ -22,6 +22,30 @@ func (m *Manager) Recover() []string {
 	var recovered []string
 	for _, row := range tasks {
 		fin := time.Now().Unix()
+		// Task yang masih menunggu persetujuan tidak pernah jalan, jadi
+		// "interrupted" adalah keterangan yang salah: user memang tidak
+		// pernah menyetujuinya. Tutup sebagai denied agar tidak menggantung.
+		if row.Status == string(StatusPendingConfirmation) {
+			reason := "not_approved_app_closed"
+			if err := m.db.UpdateTaskStatus(ctx, row.ID, string(StatusCanceled), &reason, nil, &fin); err != nil {
+				m.logger.Error("taskmgr: recovery close pending gate", "task", row.ID, "err", err)
+				continue
+			}
+			if err := m.db.SetGateDecision(ctx, row.ID, "denied", fin); err != nil {
+				m.logger.Error("taskmgr: recovery gate decision", "task", row.ID, "err", err)
+			}
+			if strings.HasSuffix(row.Workdir, ".tmp") {
+				final := filepath.Join(filepath.Dir(row.Workdir), row.ID)
+				if _, err := os.Stat(row.Workdir); err == nil {
+					if err := os.Rename(row.Workdir, final); err != nil {
+						m.logger.Error("taskmgr: recovery rename", "task", row.ID, "err", err)
+					}
+				}
+			}
+			m.logger.Warn("taskmgr: closed un-approved gated task on restart", "task", row.ID, "tool", row.Tool)
+			recovered = append(recovered, row.ID)
+			continue
+		}
 		reason := "interrupted"
 		if err := m.db.UpdateTaskStatus(ctx, row.ID, string(StatusFailed), &reason, nil, &fin); err != nil {
 			m.logger.Error("taskmgr: recovery update", "task", row.ID, "err", err)

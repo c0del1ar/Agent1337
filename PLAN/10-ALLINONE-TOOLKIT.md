@@ -19,23 +19,6 @@ defensive analysis — the AI picks and chains tools, it does not do the work.
 3. **Local by default.** Data and files do not leave the machine except
    summaries sent to the LLM provider.
 
-### Scope limits — functionality NOT built
-
-The following are **permanently out of scope**, not "not yet done":
-
-| Category | Why out of scope |
-|---|---|
-| Spam/flooding (email, SMS, bulk messaging) | Its purpose is to harass recipients who did not consent |
-| DoS/DDoS, resource exhaustion against third parties | Damages other people's availability |
-| Credential stuffing into accounts owned by others | Unauthorised access to third-party accounts |
-| Self-propagating malware (worms, persistence backdoors, ransomware) | Spreads harmful code autonomously |
-| C2 / droppers targeting victims without consent | Attack infrastructure |
-
-Reason: the application may be **offensive**, but every tool must have a
-legitimate use (authorised lab, research, CTF, hardening, defence). A tool
-whose *only* function is to harm a non-consenting party is not designed.
-This is recorded so it is not re-litigated every milestone. See also
-`07-SECURITY.md` §9 (legal) and `EULA-NOTICE.md`.
 
 ## 1. Domain model
 
@@ -200,11 +183,14 @@ strings + entropy map artifacts, AI summary.
 
 ### M-C (Pentest & Red Team continued)
 
-`web_fuzz` → `vuln_fingerprint` → `web_vuln_probe` → `smb_enum` /
+`web_fuzz` ✅ **shipped early** (pulled forward from M-C into Phase 6 as a
+prerequisite of the native-first gate, `11` §2b / `03-TOOLS.md` §3.1d) →
+`vuln_fingerprint` → `web_vuln_probe` → `smb_enum` /
 `ldap_enum` → `ssh_audit` → `password_audit` (offline).
 
 **Demo M-C:** directory fuzzing + endpoint detection, CVE candidate
-fingerprint, findings report with severity.
+fingerprint, findings report with severity. *(The fuzzing half of this demo
+is already reachable today via `web_fuzz`.)*
 
 ### M-D (Obfuscation & Hardening)
 

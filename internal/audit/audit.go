@@ -27,6 +27,34 @@ const (
 	EventSettingsChange  Event = "settings.change"
 	EventProviderTest    Event = "provider.test"
 	EventDetectionChange Event = "detection.change"
+
+	// Kejadian confirmation gate shell_run (PLAN/11 §2.4). Ketiganya wajib
+	// ada: tanpa mereka, jejak "perintah mana yang dinilai berisiko
+	// tinggi, dan siapa yang menyetujui" tidak bisa direkonstruksi dari
+	// audit log.
+	EventShellApprovalRequired Event = "shell.approval_required"
+	EventShellApproved         Event = "shell.approved"
+	EventShellDenied           Event = "shell.denied"
+
+	// Native-first redirect (PLAN/11 §2b). Diekspos saat perintah shell
+	// ditolak karena sudah punya padanan tool native; Outcome "bypassed"
+	// kalau user menjalankan override dari Settings. Dua kejadian ini
+	// yang membuat jelas "kenapa perintah ini tidak jalan" bisa
+	// direkonstruksi tanpa menebak.
+	EventAgentSpawn   Event = "agent.spawn"
+	EventAgentMessage Event = "agent.message"
+	EventAgentCollect Event = "agent.collect"
+	EventAgentCancel  Event = "agent.cancel"
+	// EventAgentResult dikirim worker ke mailbox induk dari goroutine
+	// background. Tidak pernah lewat tool call, jadi tidak bisa tertangkap
+	// event agent.* di executeAgentOp.
+	EventAgentResult Event = "agent.result"
+
+	EventShellNativeRedirect Event = "shell.native_redirect"
+	EventShellNativeOverride Event = "shell.native_override"
+
+	// Outcome khusus native-first.
+	OutcomeBypassed = "bypassed"
 )
 
 // Outcome kejadian.
@@ -34,6 +62,7 @@ const (
 	OutcomeOk       = "ok"
 	OutcomeRejected = "rejected"
 	OutcomeError    = "error"
+	OutcomePending  = "pending_approval"
 )
 
 // Detail adalah payload bebas (harus JSON-serializable, tanpa rahasia).

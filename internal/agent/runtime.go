@@ -33,6 +33,15 @@ type Runtime struct {
 	client ClientFunc
 	emit   Emitter
 	turnMu sync.Mutex // satu giliran aktif global di MVP
+
+	// Giliran yang sedang berjalan. Operasi multi-agent butuh tahu
+	// conversation mana dan siapa orchestrator-nya; itu konteks giliran,
+	// bukan parameter tool (parameter tool divalidasi dan nama tak dikenal
+	// akan ditolak). turnMu menjamin hanya ada satu giliran, jadi
+	// turnStateMu hanya menjaga pembacaan dari goroutine worker.
+	turnStateMu sync.Mutex
+	curConvID   string
+	curOrchID   string
 }
 
 // New membuat runtime.
@@ -101,13 +110,15 @@ func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs [
 	}
 	_ = r.db.TouchConversation(ctx, convID, title)
 
-	// 2. Konteks.
-	tools := registry.All()
-	msgs, err := BuildContext(r.db, convID, text, attachments, tools)
+	// 2. Konteks. Daftarnya memuat operasi multi-agent supaya model tahu
+	// bahwa mendelegate itu mungkin dilakukan.
+	msgs, err := BuildContext(r.db, convID, text, attachments, turnTools())
 	if err != nil {
 		return err
 	}
 
+	// Pre-flight provider: kegagalan di sini dilaporkan sebagai giliran
+	// gagal, bukan sebagai tool error di tengah loop.
 	client, err := r.client(ctx)
 	if err != nil {
 		r.failTurn(ctx, convID, "", err.Error())
@@ -115,99 +126,55 @@ func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs [
 	}
 
 	msgID := "m_" + ulid.Make().String()
-	var (
-		content     string
-		toolCalls   []store.ToolCallRecord
-		toolResults []store.ToolResultRecord
-	)
 
-	// 3. Loop dengan iteration cap 8 (R4); 1 tool call per langkah.
-	for i := 0; i < MaxIterations; i++ {
-		result, err := client.StreamChat(ctx, llm.Request{
-			Model:    "", // client cfg
-			Messages: msgs,
-			Tools:    ToolDefinitions(tools),
-		}, func(e llm.StreamEvent) error {
-			if e.Type == "delta" && e.Content != "" {
-				r.emit.Emit("chat:delta", deltaPayload{ConvID: convID, MsgID: msgID, Delta: e.Content})
-			}
-			return nil
-		})
-		if err != nil {
-			r.persistPartial(ctx, convID, msgID, content, toolCalls, toolResults)
-			r.failTurn(ctx, convID, msgID, err.Error())
-			return nil
-		}
-		content = result.Content
+	// Baris orchestrator untuk giliran ini: parent dari setiap worker
+	// yang nanti di-spawn.
+	orchID, err := r.beginTurn(ctx, convID)
+	if err != nil {
+		r.log.Error("agent: begin orchestrator turn", "err", err)
+	}
+	r.setTurnCtx(convID, orchID)
+	defer func() {
+		r.endTurn(context.WithoutCancel(ctx), orchID)
+		r.setTurnCtx("", "")
+	}()
 
-		if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
-			break // jawaban final
-		}
+	// 3. Loop dengan iteration cap (R4); 1 tool call per langkah.
+	// Loop-nya diekstrak ke runAgentLoop supaya worker memakai kode yang
+	// persis sama (lihat loop.go).
+	out := r.runAgentLoop(ctx, loopSpec{
+		msgs:        msgs,
+		client:      client,
+		convID:      convID,
+		msgID:       msgID,
+		taskConvID:  convID,
+		attachments: attachments,
+		emit:        true,
+	})
 
-		// Eksekusi berurutan; MVP maks 1 call per langkah — kalau model
-		// mengirim lebih, sisanya dijawab dengan pesan error ringan.
-		call := result.ToolCalls[0]
-		args, argErr := call.Function.Args()
-		record := store.ToolCallRecord{ID: call.ID, Name: call.Function.Name, Args: args}
-		toolCalls = append(toolCalls, record)
-		msgs = append(msgs, llm.Message{
-			Role:      llm.RoleAssistant,
-			Content:   result.Content,
-			ToolCalls: []llm.ToolCall{call},
-		})
-
-		tr := store.ToolResultRecord{ID: call.ID}
-		if argErr != nil {
-			tr = r.rejectTool(call.ID, "argumen tool tidak valid JSON", convID, msgID, call.Function.Name, nil)
-		} else {
-			r.emit.Emit("chat:tool", toolPayload{ConvID: convID, MsgID: msgID, Tool: call.Function.Name, Args: args})
-			res := r.gw.Execute(ctx, call.Function.Name, args, convID, attachments)
-			tr.ID = call.ID
-			tr.Status = res.Status
-			tr.TaskID = res.TaskID
-			tr.Error = res.Error
-			if res.TaskID != "" {
-				// Tunggu task terminal → summary (UI melihat progres
-				// langsung dari task manager, tidak lewat LLM).
-				summary, arts, waitErr := r.gw.TaskSummary(ctx, res.TaskID)
-				if waitErr == nil {
-					tr.Summary = marshalJSON(summary)
-					tr.Artifacts = arts
-					r.emit.Emit("chat:tool", toolPayload{ConvID: convID, MsgID: msgID, Tool: call.Function.Name, TaskID: res.TaskID, Status: summary.Status})
-				} else {
-					tr.Error = "menunggu task: " + waitErr.Error()
-				}
-			} else if res.Summary != nil {
-				tr.Summary = marshalJSON(res.Summary)
-				tr.Artifacts = artifactsFromRefs(res.Artifacts)
-			}
-		}
-		toolResults = append(toolResults, tr)
-		msgs = append(msgs, llm.Message{
-			Role:       llm.RoleTool,
-			ToolCallID: call.ID,
-			Content:    toolResultPayload(tr),
-		})
-
-		if len(result.ToolCalls) > 1 {
-			// MVP: paralel tool call = 1; beri tahu model sisanya dilewati.
-			msgs = append(msgs, llm.Message{
-				Role:    llm.RoleUser,
-				Content: "Only one tool call per turn is supported; extra tool calls were ignored. Continue with the first tool's result.",
-			})
-		}
-		// Lanjut loop: model membaca summary dan merespons/men-chain.
+	// 4. Kalau loop gagal di tengah, parsial yang sudah mengalir tetap
+	//    disimpan lalu errornya dilaporkan sebagai system_error — supaya user
+	//    melihat kenapa giliran ini berhenti, bukan cuma jawaban yang terpotong.
+	if out.err != nil {
+		r.persistPartial(ctx, convID, msgID, out.content, out.toolCalls, out.toolResults)
+		r.failTurn(ctx, convID, msgID, out.err.Error())
+		return nil
+	}
+	if out.interrupted {
+		r.persistPartial(ctx, convID, msgID, out.content, out.toolCalls, out.toolResults)
+		r.failTurn(ctx, convID, msgID, "giliran dihentikan")
+		return nil
 	}
 
-	// 4. Persist jawaban (satu baris assistant berisi semua tool call +
+	// 5. Persist jawaban (satu baris assistant berisi semua tool call +
 	// hasil + konten final) lalu selesaikan giliran.
 	final := store.Message{
 		ID:             msgID,
 		ConversationID: convID,
 		Role:           "assistant",
-		Content:        content,
-		ToolCalls:      toolCalls,
-		ToolResults:    toolResults,
+		Content:        out.content,
+		ToolCalls:      out.toolCalls,
+		ToolResults:    out.toolResults,
 	}
 	if err := r.db.InsertMessage(ctx, final); err != nil {
 		r.log.Error("agent: persist assistant message", "err", err)

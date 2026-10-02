@@ -1,0 +1,267 @@
+// Package nativefirst mencegah agent memakai shell_run untuk pekerjaan yang
+// sudah ditutupi tool native (PLAN/11 §2b).
+//
+// Yang dikembalikan paket ini BUKAN security boundary. Itu urusan
+// shellrisk + confirmation gate. Ini lapisan kualitas hasil: tool native
+// menghasilkan baris terstruktur yang masuk ke task_results, HTML report,
+// dan matriks ATT&CK, sedangkan output tool eksternal hanya menjadi
+// artifact teks (Q9).
+//
+// Konsekuensinya, paket ini harus bebas false positive. Aturannya:
+//
+//   - Hanya baris perintah pertama yang dilihat. "echo nmap" bukan nmap.
+//   - Hanya argv[0] (basename) yang dicocokkan, sehingga "find / -name ffuf"
+//     tidak memicu apa pun.
+//   - Perintah majemuk (pipeline, chaining, redirect, substitusi,
+//     backgrounding) SELALU lolos ke shell_run. "curl -I x | grep nginx"
+//     adalah pekerjaan yang tidak bisa diekspresikan sebagai satu tool
+//     native, dan itulah penggunaan shell yang sah. Menolaknya akan membuat
+//     pengguna mematikan gate ini, jadi longgar di sini dan ketat di
+//     klasifikasi risiko.
+package nativefirst
+
+import (
+	"path/filepath"
+	"strings"
+)
+
+// Suggestion adalah hasil pencocokan: perintah shell ini punya padanan
+// native yang lebih baik.
+type Suggestion struct {
+	Tool   string // nama tool native yang harus dipakai
+	Why    string // alasan singkat untuk ditampilkan ke model/user
+	Binary string // binary shell yang memicu pencocokan
+}
+
+// rule adalah satu baris tabel §2b.
+//
+// Urutan rules penting dan tidak boleh diubah: mode spesifik harus dicek
+// sebelum mode umum. "dig axfr" akan selalu cocok dengan rule "dig" biasa
+// juga, sehingga dns_axfr harus diperiksa lebih dulu.
+type rule struct {
+	tool    string
+	why     string
+	trigger []string
+	match   func(fs []string) bool
+}
+
+func argv0(fs []string) string {
+	if len(fs) == 0 {
+		return ""
+	}
+	return filepath.Base(fs[0])
+}
+
+// fieldsFromBarisCommand memecah baris pertama menjadi token whitespace.
+func fieldsFromBarisCommand(head string) []string { return strings.Fields(head) }
+
+// hasValue mendeteksi flag persis, termasuk bentuk --flag=nilai.
+func hasValue(fs []string, names ...string) bool {
+	for _, f := range fs[1:] {
+		for _, n := range names {
+			if f == n || strings.HasPrefix(f, n+"=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasShortFlag mendeteksi huruf di dalam cluster flag pendek, sehingga
+// -z, -vz, dan -zv semuanya dikenali sebagai "z".
+func hasShortFlag(fs []string, letter byte) bool {
+	for _, f := range fs[1:] {
+		if len(f) < 2 || f[0] != '-' || f[1] == '-' {
+			continue
+		}
+		if strings.IndexByte(f[1:], letter) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// anyOf benar bila salah satu predikat terpenuhi; dipakai untuk "atau".
+func anyOf(fs []string, preds ...func([]string) bool) bool {
+	for _, p := range preds {
+		if p(fs) {
+			return true
+		}
+	}
+	return false
+}
+
+func any(fs []string, want ...string) bool {
+	for _, w := range want {
+		for _, f := range fs[1:] {
+			if f == w || strings.HasPrefix(f, w+"=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func always([]string) bool { return true }
+
+// rules diurutkan dari paling spesifik ke paling umum.
+var rules = []rule{
+	// --- mode spesifik lebih dulu -------------------------------------
+	{
+		tool: "dns_axfr", why: "zone transfer (AXFR)",
+		trigger: []string{"dig", "host", "nslookup"},
+		match: func(fs []string) bool {
+			switch argv0(fs) {
+			case "dig":
+				return hasValue(fs, "axfr")
+			case "host":
+				return hasShortFlag(fs, 'l')
+			case "nslookup":
+				// nslookup melakukan AXFR dengan -l, atau -type=AXFR.
+				return hasShortFlag(fs, 'l') || hasValue(fs, "-type=AXFR", "type=AXFR")
+			}
+			return false
+		},
+	},
+	{
+		tool: "dns_enum", why: "subdomain dan record DNS",
+		trigger: []string{"dig", "host", "nslookup", "dnsrecon"},
+		match:   always,
+	},
+	{
+		tool: "web_fuzz", why: "path/directory fuzzing dari wordlist",
+		trigger: []string{"dirb", "dirbuster", "gobuster", "feroxbuster", "wfuzz", "ffuf"},
+		match:   always,
+	},
+	{
+		tool: "port_scan", why: "pemindaian port",
+		trigger: []string{"nmap", "masscan", "naabu"},
+		match:   always,
+	},
+	{
+		tool: "discover_hosts", why: "penemuan host hidup",
+		trigger: []string{"hping"},
+		match:   always,
+	},
+	{
+		// nc tanpa -z hanya membuka koneksi; itu bukan pemindaian port
+		// dan tidak selalu bisa diterjemahkan ke tool native.
+		tool: "discover_hosts", why: "pemindaian host via koneksi TCP",
+		trigger: []string{"nc", "ncat", "netcat"},
+		match:   func(fs []string) bool { return hasShortFlag(fs, 'z') },
+	},
+	{
+		tool: "http_probe", why: "probe HTTP",
+		trigger: []string{"httpx", "whatweb"},
+		match:   always,
+	},
+	{
+		tool: "http_probe", why: "probe header HTTP",
+		trigger: []string{"curl"},
+		match: func(fs []string) bool {
+			if !anyOf(fs, func(f []string) bool { return hasValue(f, "-I", "--head") }) {
+				return false
+			}
+			// Kalau ada flag yang menyimpan/mengubah request, ini bukan
+			// lagi probe sederhana.
+			bad := []string{"-o", "--output", "-X", "--request", "--data", "-d",
+				"-F", "--form", "-T", "--upload-file", "-r", "--range"}
+			for _, b := range bad {
+				if hasValue(fs, b) {
+					return false
+				}
+			}
+			return true
+		},
+	},
+	{
+		tool: "tls_inspect", why: "inspeksi sertifikat TLS",
+		trigger: []string{"openssl"},
+		match: func(fs []string) bool {
+			if !any(fs, "s_client") {
+				return false
+			}
+			// Hanya flag yang benar-benar mencetak sertifikat. "-connect"
+			// sengaja tidak di sini: s_client -connect saja hanya handshake
+			// TLS, bukan inspeksi sertifikat.
+			return hasValue(fs, "-showcerts", "-servername", "-brief")
+		},
+	},
+}
+
+// Match mengembalikan saran native untuk command, atau ok=false kalau
+// perintahnya tidak punya padanan native.
+func Match(command string) (Suggestion, bool) {
+	cmd := strings.TrimSpace(command)
+	if cmd == "" {
+		return Suggestion{}, false
+	}
+	// Ambil bagian sebelum operator majemuk pertama. Kalau ada operator,
+	// ini perintah majemuk: biarkan lewat ke shell_run apa adanya.
+	head, compound := splitOnCompound(cmd)
+	if compound {
+		return Suggestion{}, false
+	}
+	fs := fieldsFromBarisCommand(head)
+	if len(fs) == 0 {
+		return Suggestion{}, false
+	}
+	bin := argv0(fs)
+	if bin == "" || strings.HasPrefix(bin, "-") {
+		return Suggestion{}, false
+	}
+	for _, r := range rules {
+		if !containsFold(r.trigger, bin) {
+			continue
+		}
+		if r.match(fs) {
+			return Suggestion{Tool: r.tool, Why: r.why, Binary: bin}, true
+		}
+	}
+	return Suggestion{}, false
+}
+
+// splitOnCompound memotong baris pada operator majemuk pertama. "<" dan
+// "<<" termasuk redirect input, jadi "openssl s_client -connect x < /dev/null"
+// ikut diperlakukan sebagai perintah majemuk.
+func splitOnCompound(line string) (head string, compound bool) {
+	for _, op := range []string{"&&", "||", "|", ";", ">", ">>", "<", "<<", "$(", "`", "&", "\n"} {
+		if i := strings.Index(line, op); i >= 0 {
+			return line[:i], true
+		}
+	}
+	return line, false
+}
+
+func containsFold(list []string, s string) bool {
+	for _, v := range list {
+		if strings.EqualFold(v, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// TargetTools mengembalikan nama tool native yang dirujuk oleh tabel §2b,
+// tanpa duplikat dan dalam urutan kemunculan. Dipakai registry untuk
+// memverifikasi bahwa setiap saran benar-benar menunjuk tool yang ada.
+func TargetTools() []string {
+	seen := make(map[string]bool, len(rules))
+	var out []string
+	for _, r := range rules {
+		if seen[r.tool] {
+			continue
+		}
+		seen[r.tool] = true
+		out = append(out, r.tool)
+	}
+	return out
+}
+
+// Message mengembalikan teks penolakan untuk model dan user.
+func Message(s Suggestion) string {
+	return "perintah `" + s.Binary + "` (" + s.Why + ") sudah ditangani tool native `" +
+		s.Tool + "`. Pakai tool itu: hasilnya terstruktur dan masuk ke report. " +
+		"Kalau memang butuh `shell_run`, aktifkan override di Settings " +
+		"(override tercatat di audit sebagai keputusan user)."
+}

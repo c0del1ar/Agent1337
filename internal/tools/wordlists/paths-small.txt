@@ -1,0 +1,11 @@
+# paths-small — wordlist path minimal untuk smoke test / target kecil.
+# Dipakai `web_fuzz` dengan wordlist=small. Format: satu path per baris,
+# relatif terhadap base URL, tanpa scheme/host. Baris kosong & "#" diabaikan.
+/
+admin
+login
+api
+robots.txt
+sitemap.xml
+.git/HEAD
+.env

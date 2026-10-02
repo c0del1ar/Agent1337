@@ -156,3 +156,102 @@ func TestStreamChatSurfaces400Body(t *testing.T) {
 		t.Fatalf("body provider tidak muncul di pesan error: %v", err)
 	}
 }
+
+// Stream yang putus di tengah harus mengembalikan ISI PARSIAL bersama
+// error-nya. Kalau parsial dibuang, teks yang sudah sampai ke user hilang dari
+// riwayat dan giliran berikutnya tidak punya konteks apa pun untuk dilanjutkan.
+func TestStreamChatReturnsPartialOnTruncatedStream(t *testing.T) {
+	srv, _ := sseServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		f := w.(http.Flusher)
+		fmt.Fprintf(w, "data: %s\n\n", chunk("Dua host hidup: 10.0.0.1 dan "))
+		f.Flush()
+		// Putus tanpa [DONE].
+		if hj, ok := w.(http.Hijacker); ok {
+			conn, _, err := hj.Hijack()
+			if err == nil {
+				conn.Close()
+			}
+		}
+	})
+	c := New(Config{BaseURL: srv.URL, Model: "test", Timeout: 5 * time.Second})
+
+	res, err := c.StreamChat(context.Background(), Request{Messages: []Message{{Role: RoleUser, Content: "hi"}}}, func(StreamEvent) error { return nil })
+	if err == nil {
+		t.Fatal("stream terpotong harus menghasilkan error")
+	}
+	if res == nil {
+		t.Fatal("hasil parsial dibuang padahal teks sudah terkirim")
+	}
+	if !strings.Contains(res.Content, "10.0.0.1") {
+		t.Errorf("isi parsial hilang: %q", res.Content)
+	}
+}
+
+// Retry mengirim ulang stream dari awal, jadi isi parsial dari percobaan
+// sebelumnya TIDAK boleh ikut dijumlahkan — kalau tidak, teks yang sama muncul
+// beberapa kali di laporan.
+func TestStreamChatDoesNotDuplicateAcrossRetries(t *testing.T) {
+	srv, calls := sseServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		f := w.(http.Flusher)
+		fmt.Fprintf(w, "data: %s\n\n", chunk("temuan: 3 port terbuka"))
+		f.Flush()
+		if hj, ok := w.(http.Hijacker); ok {
+			conn, _, err := hj.Hijack()
+			if err == nil {
+				conn.Close()
+			}
+		}
+	})
+	c := New(Config{BaseURL: srv.URL, Model: "test", Timeout: 5 * time.Second})
+
+	res, err := c.StreamChat(context.Background(), Request{Messages: []Message{{Role: RoleUser, Content: "hi"}}}, func(StreamEvent) error { return nil })
+	if err == nil {
+		t.Fatal("stream terpotong harus menghasilkan error")
+	}
+	if *calls < 2 {
+		t.Fatalf("percobaan hanya %d kali, test ini butuh retry", *calls)
+	}
+	if res == nil {
+		t.Fatal("hasil parsial dibuang")
+	}
+	if n := strings.Count(res.Content, "3 port terbuka"); n != 1 {
+		t.Errorf("isi terduplikasi %d kali lintas retry: %q", n, res.Content)
+	}
+}
+
+// onEvent harus tetap dipanggil untuk delta yang diterima — pemanggil
+// menampilkannya ke user secara langsung.
+func TestStreamChatEmitsDeltasBeforeTruncation(t *testing.T) {
+	srv, _ := sseServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		f := w.(http.Flusher)
+		fmt.Fprintf(w, "data: %s\n\n", chunk("langkah pertama"))
+		f.Flush()
+		if hj, ok := w.(http.Hijacker); ok {
+			conn, _, err := hj.Hijack()
+			if err == nil {
+				conn.Close()
+			}
+		}
+	})
+	c := New(Config{BaseURL: srv.URL, Model: "test", Timeout: 5 * time.Second})
+
+	var seen strings.Builder
+	calls := 0
+	_, _ = c.StreamChat(context.Background(), Request{Messages: []Message{{Role: RoleUser, Content: "hi"}}},
+		func(e StreamEvent) error {
+			if e.Type == "delta" {
+				calls++
+				seen.WriteString(e.Content)
+			}
+			return nil
+		})
+	if calls == 0 {
+		t.Error("tidak ada delta yang diteruskan ke pemanggil")
+	}
+	if !strings.Contains(seen.String(), "langkah pertama") {
+		t.Errorf("delta tidak sampai ke pemanggil: %q", seen.String())
+	}
+}

@@ -5,11 +5,13 @@ import type { Theme } from "../lib/wails";
 export interface SettingsModalProps {
   open: boolean;
   theme: Theme;
+  nativeBypass: boolean;
   onClose: () => void;
   onToggleTheme: () => void;
+  onToggleNativeBypass: () => void;
 }
 
-export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsModalProps) {
+export function SettingsModal({ open, theme, nativeBypass, onClose, onToggleTheme, onToggleNativeBypass }: SettingsModalProps) {
   const [info, setInfo] = useState<ProviderInfo | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
@@ -137,6 +139,28 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
               API key disimpan lokal di settings aplikasi (plaintext) dan
               tidak pernah dikirim ke log atau frontend. Untuk tanpa
               penyimpanan, set env AGENT1337_API_KEY (menimpa settings).
+            </p>
+
+            <div className="section-label" style={{ marginTop: 16 }}>
+              Shell
+            </div>
+            <div className="settings-actions">
+              <button
+                className="btn btn--ghost"
+                onClick={onToggleNativeBypass}
+                aria-pressed={nativeBypass}
+              >
+                Native-first: {nativeBypass ? "Off (shell_run bebas)" : "On"}
+              </button>
+            </div>
+            <p className="text-muted settings-note">
+              Native-first menolak perintah <span className="mono">shell_run</span>{" "}
+              yang sudah punya tool native (mis. <span className="mono">nmap</span>{" "}
+              → <span className="mono">port_scan</span>) dan mengarahkan agent ke
+              tool itu, karena hasilnya masuk ke report dan matriks ATT&amp;CK.
+              Pipeline dan perintah majemuk tetap boleh lewat. Mematikan ini
+              hanya keputusan Anda — agent tidak bisa mengubahnya, dan setiap
+              pemakaiannya tercatat di audit log.
             </p>
 
             <div className="section-label" style={{ marginTop: 16 }}>

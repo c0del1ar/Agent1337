@@ -27,6 +27,7 @@ export interface WorkspaceInfo {
 // ---- tasks (sinkron dengan taskmgr.DTO dan store rows) ----
 
 export type TaskStatus =
+  | "pending_confirmation"
   | "queued"
   | "running"
   | "canceling"
@@ -34,6 +35,20 @@ export type TaskStatus =
   | "completed_with_errors"
   | "failed"
   | "canceled";
+
+/** Level risiko hasil klasifikasi pra-eksekusi (PLAN/11 §2.2). */
+export type RiskLevel = "low" | "medium" | "high";
+
+/**
+ * Gate satu-keputusan: task `pending_confirmation` tidak masuk antrean
+ * sampai user approve. `decision` kosong selama masih menunggu.
+ */
+export interface TaskGate {
+  level: RiskLevel;
+  reason: string;
+  subject: string;
+  decision: "" | "approved" | "denied";
+}
 
 export interface TaskDTO {
   id: string;
@@ -53,6 +68,10 @@ export interface TaskDTO {
   detection?: string;
   detectionNote?: string;
   detectionRule?: string;
+  gateLevel?: RiskLevel;
+  gateReason?: string;
+  gateSubject?: string;
+  gateDecision?: "" | "approved" | "denied";
 }
 
 export interface LogRow {
@@ -91,6 +110,13 @@ export interface TaskStatusEvent {
   taskId: string;
   status: TaskStatus;
   failReason?: string;
+}
+
+/** Keputusan confirmation gate (PLAN/11 §2.2). */
+export interface TaskGateDecisionEvent {
+  taskId: string;
+  decision: "approved" | "denied";
+  reason?: string;
 }
 
 export interface TaskProgressEvent {
@@ -141,7 +167,7 @@ export interface ToolInfo {
 
 export interface GatewayResult {
   taskId?: string;
-  status: "ok" | "rejected" | "error";
+  status: "ok" | "pending_confirmation" | "rejected" | "error";
   error?: string;
 }
 
@@ -384,6 +410,24 @@ export async function taskSetDetection(
 export async function taskCancel(taskId: string): Promise<void> {
   if (!hasBackend()) return;
   return callBinding<void>("TaskCancel", taskId);
+}
+
+/**
+ * taskApprove melepas task berisiko tinggi ke antrean. Salah satu dari dua
+ * jalur yang boleh membuat perintah shell berjalan — UI adalah satu-satunya
+ * tempat keputusan itu dibuat.
+ */
+export async function taskApprove(taskId: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("TaskApprove", taskId);
+}
+
+export async function taskDeny(
+  taskId: string,
+  reason?: string,
+): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("TaskDeny", taskId, reason ?? "");
 }
 
 export async function toolList(): Promise<ToolInfo[]> {

@@ -13,9 +13,13 @@ import (
 type Status string
 
 const (
-	StatusQueued              Status = "queued"
-	StatusRunning             Status = "running"
-	StatusCanceling           Status = "canceling"
+	StatusQueued    Status = "queued"
+	StatusRunning   Status = "running"
+	StatusCanceling Status = "canceling"
+	// StatusPendingConfirmation = task ber-gate yang menunggu keputusan
+	// user (PLAN/11 §2.2). TIDAK masuk queue dan TIDAK menjalankan
+	// tool sampai Approve() dipanggil.
+	StatusPendingConfirmation Status = "pending_confirmation"
 	StatusCompleted           Status = "completed"
 	StatusCompletedWithErrors Status = "completed_with_errors"
 	StatusFailed              Status = "failed"
@@ -68,6 +72,41 @@ type Task struct {
 	em      *taskEmitter
 	ring    *RingBuffer
 	started time.Time
+
+	// Gate = data confirmation gate. gateMu melindungi seluruhnya.
+	gateMu       sync.Mutex
+	gateLevel    string
+	gateReason   string
+	gateSubject  string
+	gateDecision string
+	gateTimer    *time.Timer
+}
+
+// GateSnapshot mengembalikan level/reason/subject/decision task ("" bila
+// task tidak ber-gate).
+func (t *Task) GateSnapshot() (level, reason, subject, decision string) {
+	t.gateMu.Lock()
+	defer t.gateMu.Unlock()
+	return t.gateLevel, t.gateReason, t.gateSubject, t.gateDecision
+}
+
+// setGate menyimpan data gate saat task diparkir.
+func (t *Task) setGate(level, reason, subject string) {
+	t.gateMu.Lock()
+	t.gateLevel, t.gateReason, t.gateSubject = level, reason, subject
+	t.gateMu.Unlock()
+}
+
+// decideGate mencatat keputusan user; mengembalikan false bila task sudah
+// punya keputusan (mencegah approve setelah deny, dan timer-vs-user).
+func (t *Task) decideGate(decision string) bool {
+	t.gateMu.Lock()
+	defer t.gateMu.Unlock()
+	if t.gateDecision != "" {
+		return false
+	}
+	t.gateDecision = decision
+	return true
 }
 
 // contextCancelFunc alias agar tidak import context dua tempat.
@@ -172,6 +211,10 @@ type DTO struct {
 	Detection     string           `json:"detection,omitempty"`
 	DetectionNote string           `json:"detectionNote,omitempty"`
 	DetectionRule string           `json:"detectionRule,omitempty"`
+	GateLevel     string           `json:"gateLevel,omitempty"`
+	GateReason    string           `json:"gateReason,omitempty"`
+	GateSubject   string           `json:"gateSubject,omitempty"`
+	GateDecision  string           `json:"gateDecision,omitempty"`
 }
 
 // SnapshotDTO membangun DTO dari task (counters + progres live bila ada).
@@ -180,6 +223,7 @@ func (t *Task) SnapshotDTO() DTO {
 	status := string(t.status)
 	failReason := t.failReason
 	t.mu.Unlock()
+	level, reason, subject, decision := t.GateSnapshot()
 	startedAt := int64(0)
 	if !t.started.IsZero() {
 		startedAt = t.started.Unix()
@@ -191,6 +235,7 @@ func (t *Task) SnapshotDTO() DTO {
 		Params: t.params, Workdir: t.Workdir,
 		CreatedAt: t.CreatedAt, StartedAt: startedAt,
 		Counters: t.CountersSnapshot(), Done: done, Total: total,
+		GateLevel: level, GateReason: reason, GateSubject: subject, GateDecision: decision,
 	}
 }
 

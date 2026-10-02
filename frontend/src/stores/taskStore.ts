@@ -11,6 +11,7 @@ import type {
   TaskCountersEvent,
   TaskCreatedEvent,
   TaskDTO,
+  TaskGateDecisionEvent,
   TaskLogEvent,
   TaskProgressEvent,
   TaskStatusEvent,
@@ -34,6 +35,7 @@ interface TaskState {
   applyProgress: (e: TaskProgressEvent) => void;
   applyCounters: (e: TaskCountersEvent) => void;
   applyLog: (e: TaskLogEvent) => void;
+  applyGateDecision: (e: TaskGateDecisionEvent) => void;
   applyRecovered: (e: WorkspaceRecoveredEvent) => void;
   dismissRecovered: () => void;
 }
@@ -73,6 +75,20 @@ export const useTaskStore = create<TaskState>((set) => ({
         ...cur,
         status: e.status,
         failReason: e.failReason,
+      });
+    }),
+
+  // Keputusan gate mengubah kartu seketika, tanpa menunggu event status
+  // berikutnya. Kalau event ini hilang, tombol approve/deny masih hilang
+  // karena status ikut berubah — tapi decision-nya tampil lebih cepat.
+  applyGateDecision: (e) =>
+    set((state) => {
+      const cur = state.tasks[e.taskId];
+      if (!cur) return state;
+      return touchTask(state, {
+        ...cur,
+        gateDecision: e.decision,
+        failReason: e.decision === "denied" ? e.reason ?? "denied" : cur.failReason,
       });
     }),
 

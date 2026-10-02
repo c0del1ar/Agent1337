@@ -21,6 +21,7 @@ import {
   type ChatDoneEvent,
   type TaskCountersEvent,
   type TaskCreatedEvent,
+  type TaskGateDecisionEvent,
   type TaskLogEvent,
   type TaskProgressEvent,
   type TaskStatusEvent,
@@ -42,6 +43,7 @@ export default function App() {
   const applyProgress = useTaskStore((s) => s.applyProgress);
   const applyCounters = useTaskStore((s) => s.applyCounters);
   const applyLog = useTaskStore((s) => s.applyLog);
+  const applyGateDecision = useTaskStore((s) => s.applyGateDecision);
   const applyRecovered = useTaskStore((s) => s.applyRecovered);
   const hydrateTasks = useTaskStore((s) => s.hydrate);
 
@@ -59,6 +61,7 @@ export default function App() {
       onEvent<TaskProgressEvent>("task:progress", applyProgress),
       onEvent<TaskCountersEvent>("task:counters", applyCounters),
       onEvent<TaskLogEvent>("task:log", applyLog),
+      onEvent<TaskGateDecisionEvent>("task:gate_decision", applyGateDecision),
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
       onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
       onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
@@ -70,6 +73,7 @@ export default function App() {
     return () => offs.forEach((off) => off());
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
+    applyGateDecision,
     applyRecovered, applyDelta, applyDone, setConversations, hydrateTasks,
   ]);
 
@@ -187,10 +191,12 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         theme={settings.theme}
+        nativeBypass={settings.nativeBypass}
         onClose={() => setSettingsOpen(false)}
         onToggleTheme={() =>
           settings.setTheme(settings.theme === "dark" ? "light" : "dark")
         }
+        onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
       />
 
     </div>

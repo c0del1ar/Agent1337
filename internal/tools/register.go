@@ -15,7 +15,11 @@ func RegisterAll() {
 	registry.Register(DNSEnum())
 	registry.Register(DNSAXFR())
 	registry.Register(WebCrawl())
+	registry.Register(WebFuzz())
 	registry.Register(ReadInput())
 	registry.Register(ListResults())
 	registry.Register(WorkspaceInfo())
+	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
+	// di gateway. Mendaftarkannya di sini membuat 13 tool aktif (S9).
+	registry.Register(ShellRun())
 }

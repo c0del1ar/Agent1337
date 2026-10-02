@@ -22,18 +22,39 @@ type Task struct {
 	CreatedAt      int64   `json:"createdAt"`
 	StartedAt      *int64  `json:"startedAt,omitempty"`
 	FinishedAt     *int64  `json:"finishedAt,omitempty"`
+	// Gate = confirmation gate (PLAN/11 §2.2). Terisi hanya untuk tool
+	// yang memanggil registry.Tool.Gate dan mengembalikan level "high".
+	GateLevel     string `json:"gateLevel"`
+	GateReason    string `json:"gateReason"`
+	GateSubject   string `json:"gateSubject"`
+	GateDecision  string `json:"gateDecision"` // ""|approved|denied
+	GateDecidedAt *int64 `json:"gateDecidedAt,omitempty"`
 }
 
 // CreateTask menyimpan task baru (status queued).
 func (d *DB) CreateTask(ctx context.Context, t Task) error {
 	_, err := d.ExecContext(ctx, `
 		INSERT INTO tasks (id, conversation_id, tool, tool_version, status, fail_reason,
-		                   params, workdir, created_at, started_at, finished_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                   params, workdir, created_at, started_at, finished_at,
+		                   gate_level, gate_reason, gate_subject)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.ConversationID, t.Tool, t.ToolVersion, t.Status, t.FailReason,
-		t.Params, t.Workdir, t.CreatedAt, t.StartedAt, t.FinishedAt)
+		t.Params, t.Workdir, t.CreatedAt, t.StartedAt, t.FinishedAt,
+		t.GateLevel, t.GateReason, t.GateSubject)
 	if err != nil {
 		return fmt.Errorf("store: create task: %w", err)
+	}
+	return nil
+}
+
+// SetGateDecision mencatat keputusan user atas task yang ber-gate
+// (approved|denied) beserta waktunya.
+func (d *DB) SetGateDecision(ctx context.Context, id, decision string, decidedAt int64) error {
+	_, err := d.ExecContext(ctx, `
+		UPDATE tasks SET gate_decision = ?, gate_decided_at = ? WHERE id = ?`,
+		decision, decidedAt, id)
+	if err != nil {
+		return fmt.Errorf("store: set gate decision: %w", err)
 	}
 	return nil
 }

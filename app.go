@@ -285,6 +285,55 @@ func (a *App) TaskCancel(taskID string) error {
 	return a.tasks.Cancel(taskID)
 }
 
+// TaskApprove melepas satu task ber-gate ke antrean eksekusi. Ini
+// satu-satunya jalan masuk perintah berisiko tinggi, jadi audit-nya
+// tidak boleh dilewati: nama approver dan level risiko ikut terekam
+// (PLAN/11 §2.4).
+func (a *App) TaskApprove(taskID string) error {
+	t, ok := a.tasks.Get(taskID)
+	if !ok {
+		return fmt.Errorf("task %s tidak ditemukan", taskID)
+	}
+	level, reason, subject, _ := t.GateSnapshot()
+	if err := a.tasks.Approve(taskID); err != nil {
+		return err
+	}
+	if err := a.audit.Record(audit.EventShellApproved, t.Tool, taskID, audit.Detail{
+		"approver": ApproverLocalUser, "riskLevel": level, "reason": reason, "subject": subject,
+	}, audit.OutcomeOk); err != nil {
+		a.logger.Error("app: audit shell approval", "err", err)
+	}
+	return nil
+}
+
+// TaskDeny menolak task ber-gate. Tidak ada yang dieksekusi; alasannya
+// dicatat supaya agent bisa menjelaskan ke user kenapa langkahnya batal.
+func (a *App) TaskDeny(taskID, reason string) error {
+	t, ok := a.tasks.Get(taskID)
+	if !ok {
+		return fmt.Errorf("task %s tidak ditemukan", taskID)
+	}
+	level, why, subject, _ := t.GateSnapshot()
+	if reason == "" {
+		reason = "denied_by_user"
+	}
+	if err := a.tasks.Deny(taskID, reason); err != nil {
+		return err
+	}
+	if err := a.audit.Record(audit.EventShellDenied, t.Tool, taskID, audit.Detail{
+		"approver": ApproverLocalUser, "riskLevel": level, "reason": why,
+		"subject": subject, "denyReason": reason,
+	}, audit.OutcomeRejected); err != nil {
+		a.logger.Error("app: audit shell denial", "err", err)
+	}
+	return nil
+}
+
+// ApproverLocalUser adalah identitas approver yang tercatat di audit.
+// Aplikasi ini desktop-scope dan tidak punya login, jadi persetujuan
+// selalu datang dari orang yang memegang mesin — bukan dari model.
+const ApproverLocalUser = "local-user"
+
 // TaskSetDetection menyimpan penilaian deteksi blue team untuk satu task
 // (purple workflow): detected | not_detected | unknown + catatan + rule ID.
 // Hanya user yang menilai — model tidak bisa menyentuh ini.

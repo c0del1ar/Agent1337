@@ -129,6 +129,17 @@ func main() {
 		return os.Getenv("AGENT1337_API_KEY"), nil
 	}, "")
 	agentRT := agent.New(gw, db, clientFn, eventSink{}, logger)
+	// Operasi multi-agent hidup di runtime (ia yang menjalankan loop LLM),
+	// tapi DIEKSEKUSI gateway supaya tetap melewati validasi param yang
+	// sama seperti tool lain.
+	// *agent.Runtime sudah memenuhi gateway.AgentOp secara langsung; bridge
+	// hanya menambah lapisan tanpa menambah nilai.
+	gw.SetAgentOps(agentRT)
+	// Worker yang masih aktif dari proses sebelumnya ditutup: kalau tidak,
+	// cap "worker aktif" terkunci dan tidak ada yang bisa spawn lagi.
+	if err := agentRT.Recovery(context.Background()); err != nil {
+		logger.Warn("agent: recovery of stale workers failed", "err", err)
+	}
 
 	app := NewApp(Deps{
 		Logger:    logger,

@@ -1287,3 +1287,46 @@ input.input {
 .md a { color: var(--accent); }
 
 .banner--error .btn { margin-left: auto; }
+
+/* ---- confirmation gate (PLAN/11 §2.2) ----
+   Satu-satunya tempat di UI di mana user MEMBOLEHKAN eksekusi perintah
+   berisiko tinggi. Karena itu blok ini sengaja menonjol: warna warn,
+   border, dan menampilkan command persis seperti yang akan dijalankan. */
+
+.task-gate {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-md);
+  background: var(--warn-bg);
+}
+
+.task-gate-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.task-gate-reason {
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.task-gate-body {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.task-gate-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.task-gate-hint {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}

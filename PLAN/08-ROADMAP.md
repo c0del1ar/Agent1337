@@ -88,13 +88,45 @@ runs as 2 chained tasks.
 
 Per `11-SHELL-AND-MULTIAGENT.md`:
 
-- [ ] **M-1:** `shell_run` tool + audit + risk classification + confirmation gate.
-- [ ] **M-1b:** gateway native-first resolution (`11` §2b) + user override.
-- [ ] **M-2:** agent runtime — basic spawn (1 worker) + mailbox + collect.
+> **Ordering constraint (T8):** `web_fuzz` must ship **before or with
+> M-1b**. The native-first table (`11` §2b) maps `ffuf`/`gobuster`/`dirb`/
+> `feroxbuster`/`wfuzz` to `web_fuzz`; without the native tool the gateway
+> rejects shell and points the model at a tool it then rejects as unknown —
+> a loop between `shell_run` and the gateway. Q10 exists for this reason.
+
+- [x] **`web_fuzz` native tool** — path fuzzing with soft-404 calibration
+      (`03-TOOLS.md` §3.1d/S9). Prerequisite of M-1b.
+- [x] **M-1:** `shell_run` tool + audit + risk classification + confirmation gate.
+      Process-tree kill ships **here**, not in M-4 (see T9). Shipped:
+      `shell_run` (`T1059.004`), `shellrisk` classifier, `Tool.Gate` evaluated in
+      the gateway, `pending_confirmation` task state with approve/deny + 5-minute
+      auto-deny, three audit events, and the confirmation UI. See `11` §5a for
+      the decisions taken while building it.
+- [x] **M-1b:** gateway native-first resolution (`11` §2b) + user override.
+      Shipped: `internal/nativefirst` (the §2b table as ordered, testable data),
+      `Tool.NativeFirst` evaluated in the gateway before the risk gate, reject +
+      suggest on match, a user-only `shell.force_native_bypass` setting audited as
+      `shell.native_override`, and the Settings toggle. Compound commands
+      (pipelines etc.) deliberately fall through — see `11` §5b for the decisions
+      and the mutation checks.
+- [x] **M-2:** agent runtime — basic spawn (1 worker) + mailbox + collect.
+      Shipped: `agents` + `agent_messages` tables (`0004`), store CRUD with
+      mailbox/depth/result queries, `agent_spawn`/`agent_send`/`agent_collect` as
+      dynamic manifests resolved through `gateway.AgentOp` (no task created — §3.5
+      orkestrasi is not task management), workers running on their own conversation
+      context in the background with tools bound to the **parent** conversation so
+      findings land in the user's report, a persisted mailbox drained once per
+      iteration, `collect` reporting running/terminal honestly, restart recovery
+      that cancels *all* unfinished agents, and `agent.result` audited with report
+      bodies stored as count + sha256 + preview. See `11` §5c for the decisions,
+      the mutation checks, and the two bugs the ordering rules prevent.
 - [ ] **M-3:** parallel orchestrator (up to 10) + agent tree view + cancel tree.
-- [ ] **M-4:** shell hardening (process-tree timeout, env allowlist) + shell
-      trace in reports.
-- [ ] Native `web_fuzz` (so the native-first gate has a fuzzing target).
+      Still open from M-2: per-worker turn context (so a worker's `agent_spawn`
+      parents to that worker, not the orchestrator), `ask_agent`/`broadcast`,
+      `MaxConcurrentWorkers` 1 → 10, the tree UI over
+      `store.ListAgentsByConversation`, and cancel-tree.
+- [ ] **M-4:** shell env allowlist + shell trace in reports (process-tree
+      timeout already landed in M-1).
 
 ### Phase 7 — Four-domain toolkit (post-MVP backlog)
 
@@ -212,3 +244,5 @@ fixtures; tests always use loopback targets.
 | E4 | Scope enforcement was Phase 3, later removed (S9) | Targets are user-defined |
 | E5 | Signing/notarization in Phase 4 | Avoids burning certificates during fast iteration |
 | E6 | Shell + multi-agent as Phase 6, gateway-gated | Highest-risk feature; needs its own security design |
+| T8 | `web_fuzz` lands before M-1b, not after M-4 | The native-first gate points at it; shipping it later deadlocks the model against the gateway (`11` Q10) |
+| T9 | Process-tree timeout ships in M-1, not M-4 | M-3 runs 10 workers; leaking a process tree per worker is how the app takes down the user's machine. ~15 lines, and it belongs with the first `exec`, not with the hardening pass |

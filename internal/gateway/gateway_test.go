@@ -319,3 +319,246 @@ func TestAttachmentRefExpansion(t *testing.T) {
 		t.Fatalf("att: tanpa lampiran = %+v", res)
 	}
 }
+
+// registerShellRun mendaftarkan shell_run sekali saja.
+var shellRunOnce sync.Once
+
+func registerShellRun() { shellRunOnce.Do(func() { registry.Register(tools.ShellRun()) }) }
+
+// TestHighRiskShellIsParkedNotRun adalah uji keamanan inti M-1: perintah
+// berisiko tinggi TIDAK BOLEH dieksekusi sebelum user menyetujui. Kalau
+// test ini gagal berarti confirmation gate hanya dekoratif.
+//
+// Perintah yang dipakai benar-benar destruktif supaya efek sampingnya bisa
+// diamati: kalau gate bocor, direktori victim hilang.
+func TestHighRiskShellIsParkedNotRun(t *testing.T) {
+	registerShellRun()
+	g := newTestGateway(t)
+	convID := newTestConv(t, g)
+
+	victim := t.TempDir()
+	keep := filepath.Join(victim, "keepme")
+	if err := os.WriteFile(keep, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res := g.Execute(context.Background(), "shell_run", map[string]any{
+		"command": "rm -rf " + victim,
+	}, convID, nil)
+
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %q, ingin pending_confirmation", res.Status)
+	}
+	if res.TaskID == "" {
+		t.Fatal("taskID kosong")
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("PERINTAH BERJALAN tanpa persetujuan user — gate tidak bekerja: %v", err)
+	}
+
+	// Task harus tercatat, terlihat di UI, dan TIDAK berjalan.
+	task, ok := g.tasks.Get(res.TaskID)
+	if !ok {
+		t.Fatalf("task %s tidak ada di manager", res.TaskID)
+	}
+	if got := task.GetStatus(); got != taskmgr.StatusPendingConfirmation {
+		t.Errorf("status task = %q, ingin %s", got, taskmgr.StatusPendingConfirmation)
+	}
+	level, reason, subject, decision := task.GateSnapshot()
+	if level != "high" || reason == "" || subject == "" {
+		t.Errorf("gate tidak menyimpan level/alasan/subject: level=%q reason=%q subject=%q", level, reason, subject)
+	}
+	if decision != "" {
+		t.Errorf("decision harus kosong sebelum user memutuskan, dapat %q", decision)
+	}
+	// DTO harus membawa info gate ke frontend.
+	dto := task.SnapshotDTO()
+	if dto.GateLevel != "high" || dto.GateReason == "" {
+		t.Errorf("DTO tidak membawa gate ke UI: %+v", dto)
+	}
+}
+
+// TestSensitiveEnvOverrideParksShell: perintah biasa (low) harus tetap
+// meminta persetujuan ketika env mengarahkan ke binary lain, karena
+// meng-exec PATH miliknya sendiri adalah cara klasik menutupi PROGRAM.
+func TestSensitiveEnvOverrideParksShell(t *testing.T) {
+	registerShellRun()
+	g := newTestGateway(t)
+	convID := newTestConv(t, g)
+
+	res := g.Execute(context.Background(), "shell_run", map[string]any{
+		"command": "touch marker-prod.txt",
+		"env":     "PATH=/tmp/attacker",
+	}, convID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %q, ingin pending_confirmation saat PATH dioverride", res.Status)
+	}
+}
+
+// TestMediumShellStillRunsButIsMarked: perintah berisiko sedang berjalan
+// otomatis (hanya disorot), supaya gate tidak memblokir semua shell.
+func TestMediumShellStillRunsButIsMarked(t *testing.T) {
+	registerShellRun()
+	g := newTestGateway(t)
+	convID := newTestConv(t, g)
+	marker := filepath.Join(t.TempDir(), "made")
+
+	res := g.Execute(context.Background(), "shell_run", map[string]any{
+		"command": "touch " + marker,
+	}, convID, nil)
+	if res.Status != "ok" {
+		t.Fatalf("status = %q, ingin ok (medium tidak boleh minta persetujuan)", res.Status)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(marker); err == nil {
+			return // berhasil dijalankan
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("perintah medium tidak menghasilkan side effect dalam 20s")
+}
+
+// newTestConv membuat percakapan sungguhan di DB; task punya FK ke
+// conversation, jadi convID fiktif akan ditolak store.
+func newTestConv(t *testing.T, g *Gateway) string {
+	t.Helper()
+	conv, err := g.db.CreateConversation(context.Background(), "")
+	if err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+	return conv.ID
+}
+
+// newDestructiveCase membuat direktori berisi satu file, dan mengembalikan
+// perintah `rm -rf` atas direktori itu. Dipakai sebagai perintah
+// berisiko-tinggi yang EFEK SAMPINGNYA bisa diamati: kalau gate bocor,
+// file hilang; kalau tidak, file tetap ada.
+//
+// Sengaja TIDAK memakai override PATH untuk memaksa level high: override
+// itu membuat `touch`/`rm` tidak ditemukan (exit 127), sehingga test bisa
+// lulus karena perintah gagal, bukan karena gate bekerja.
+func newDestructiveCase(t *testing.T) (cmd, marker string) {
+	t.Helper()
+	victim := t.TempDir()
+	marker = filepath.Join(victim, "keepme.txt")
+	if err := os.WriteFile(marker, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return "rm -rf " + victim, marker
+}
+
+// TestParkedShellRunsAfterApprove adalah uji siklus penuh M-1: perintah
+// berisiko tinggi → diparkir → user menyetujui → BARU jalan. Kalau test
+// ini gagal berarti persetujuan tidak pernah melepas task (fitur mati),
+// bukan sekadar tidak aman.
+func TestParkedShellRunsAfterApprove(t *testing.T) {
+	registerShellRun()
+	g := newTestGateway(t)
+	convID := newTestConv(t, g)
+	command, marker := newDestructiveCase(t)
+
+	res := g.Execute(context.Background(), "shell_run", map[string]any{
+		"command": command,
+	}, convID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %q, ingin pending_confirmation", res.Status)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("file hilang sebelum disetujui: %v", err)
+	}
+
+	// Task harus tetap parked meski worker sempat memproses antrean.
+	time.Sleep(300 * time.Millisecond)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("task berjalan tanpa Approve — gate bocor")
+	}
+
+	if err := g.tasks.Approve(res.TaskID); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(marker); os.IsNotExist(err) {
+			task, _ := g.tasks.Get(res.TaskID)
+			if got := task.GetStatus(); got != taskmgr.StatusCompleted {
+				t.Errorf("status = %q, ingin completed setelah jalan", got)
+			}
+			if _, _, _, decision := task.GateSnapshot(); decision != "approved" {
+				t.Errorf("decision = %q, ingin approved", decision)
+			}
+			return // benar-benar berjalan setelah disetujui
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("task tidak berjalan setelah disetujui")
+}
+
+// TestDenyPreventsExecution: menolak harus benar-benar mencegah jalan.
+func TestDenyPreventsExecution(t *testing.T) {
+	registerShellRun()
+	g := newTestGateway(t)
+	convID := newTestConv(t, g)
+	command, marker := newDestructiveCase(t)
+
+	res := g.Execute(context.Background(), "shell_run", map[string]any{
+		"command": command,
+	}, convID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %q", res.Status)
+	}
+	if err := g.tasks.Deny(res.TaskID, "user_declined"); err != nil {
+		t.Fatalf("Deny: %v", err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("file hilang padahal ditolak: %v", err)
+	}
+	task, ok := g.tasks.Get(res.TaskID)
+	if !ok {
+		t.Fatal("task hilang")
+	}
+	if got := task.GetStatus(); got != taskmgr.StatusCanceled {
+		t.Errorf("status = %q, ingin canceled", got)
+	}
+	if _, _, _, decision := task.GateSnapshot(); decision != "denied" {
+		t.Errorf("decision = %q, ingin denied", decision)
+	}
+	// Second decision harus ditolak: user tidak bisa approve lalu deny.
+	if err := g.tasks.Approve(res.TaskID); err == nil {
+		t.Error("approve setelah deny seharusnya error")
+	}
+}
+
+// TestDoubleApproveRejected: dua klik Approve tidak boleh menjalankan dua
+// kali (atau melewati batas satu-keputusan).
+func TestDoubleApproveRejected(t *testing.T) {
+	registerShellRun()
+	g := newTestGateway(t)
+	convID := newTestConv(t, g)
+	command, marker := newDestructiveCase(t)
+
+	res := g.Execute(context.Background(), "shell_run", map[string]any{
+		"command": command,
+	}, convID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %q", res.Status)
+	}
+	if err := g.tasks.Approve(res.TaskID); err != nil {
+		t.Fatalf("Approve pertama: %v", err)
+	}
+	if err := g.tasks.Approve(res.TaskID); err == nil {
+		t.Error("Approve kedua seharusnya error (sudah diputuskan)")
+	}
+	// Tetap harus benar-benar berjalan: duplikasi tidak boleh menggagalkan
+	// atau menggandakan eksekusi.
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(marker); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("task tidak berjalan setelah satu Approve")
+}

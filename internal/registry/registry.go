@@ -133,8 +133,49 @@ type Tool struct {
 	// purple teaming, tampil di laporan coverage matrix.
 	MitreID   string
 	MitreName string
-	Run       RunFunc
+	// Gate mengklasifikasi pemanggilan sebelum eksekusi. Nil untuk tool
+	// yang tidak bisa memengaruhi sistem di luar aplikasi. Level "high"
+	// membuat gateway memarkir task sampai user menyetujuinya
+	// (PLAN/11 §2.2) alih-alih langsung dijalankan.
+	//
+	// Letakkan logika di tool, bukan di gateway: registry tidak boleh
+	// tahu apa itu "perintah berbahaya".
+	Gate func(params map[string]any) GateVerdict
+	// NativeFirst menandai pemanggilan yang punya padanan tool native
+	// yang lebih baik (PLAN/11 §2b). Gateway memakai verdict ini untuk
+	// menolak pemanggilan dan mengarahkan model ke tool native, KECUALI
+	// bila user mengaktifkan override di Settings — yang tercatat di audit.
+	//
+	// Sekali lagi: logikanya milik tool, bukan gateway, supaya daftar
+	// pasangan perintah-shell/tool-native tidak bocor ke lapisan routing.
+	NativeFirst func(params map[string]any) NativeFirstVerdict
+	Run         RunFunc
 }
+
+// NativeFirstVerdict adalah hasil redirection native-first.
+type NativeFirstVerdict struct {
+	// Match true kalau perintah ini memang punya padanan native.
+	Match bool `json:"match"`
+	// Tool nama tool native yang harus dipakai.
+	Tool string `json:"tool,omitempty"`
+	// Why alasan singkat yang bisa ditampilkan ke user.
+	Why string `json:"why,omitempty"`
+	// Binary binary shell yang memicu pencocokan.
+	Binary string `json:"binary,omitempty"`
+}
+
+// GateVerdict adalah hasil klasifikasi pra-eksekusi.
+type GateVerdict struct {
+	// Level: "low", "medium", atau "high". "high" butuh persetujuan.
+	Level string `json:"level"`
+	// Reason alasan yang bisa ditampilkan ke user.
+	Reason string `json:"reason,omitempty"`
+	// Subject ringkasan yang harus disetujui user (mis. command shell).
+	Subject string `json:"subject,omitempty"`
+}
+
+// NeedsApproval melaporkan apakah verdict mewajibkan persetujuan user.
+func (g GateVerdict) NeedsApproval() bool { return g.Level == "high" }
 
 // ParamByName mengembalikan definisi param by name.
 func (t *Tool) ParamByName(name string) (Param, bool) {

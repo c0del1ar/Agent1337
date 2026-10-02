@@ -125,6 +125,21 @@ func (m *Manager) Stop() {
 // Submit membuat task baru untuk scanner tool dan memasukkannya ke queue.
 // params harus sudah tervalidasi gateway (hostlist ter-expand).
 func (m *Manager) Submit(tool *registry.Tool, params map[string]any, convID string) (*Task, error) {
+	t, err := m.create(tool, params, convID, nil)
+	if err != nil {
+		return nil, err
+	}
+	m.emit("task:created", t.SnapshotDTO())
+	m.queue <- t
+	return t, nil
+}
+
+// create membuat task + folder kerja + baris DB tanpa mengantrekan,
+// lalu mendaftarkannya di memori. Dipakai Submit (langsung jalan) dan
+// SubmitPending (parkir menunggu persetujuan). gate non-nil ditulis ke
+// kolom gate_* pada baris INSERT yang sama, supaya tidak ada celah
+// "task terlihat di UI tapi gate-nya kosong di DB".
+func (m *Manager) create(tool *registry.Tool, params map[string]any, convID string, gate *registry.GateVerdict) (*Task, error) {
 	id := "t_" + ulid.Make().String()
 	now := time.Now().Unix()
 	date := time.Now().Format("2006-01-02")
@@ -134,9 +149,15 @@ func (m *Manager) Submit(tool *registry.Tool, params map[string]any, convID stri
 	}
 
 	t := newTask(id, tool.Name, tool.Version, convID, params, workdir, now)
+	if gate != nil {
+		t.setGate(gate.Level, gate.Reason, gate.Subject)
+	}
 
 	row := m.storeTask(t)
 	row.ConversationID = convIDPtr(convID)
+	if gate != nil {
+		row.GateLevel, row.GateReason, row.GateSubject = gate.Level, gate.Reason, gate.Subject
+	}
 	if err := m.db.CreateTask(context.Background(), row); err != nil {
 		return nil, err
 	}
@@ -144,10 +165,142 @@ func (m *Manager) Submit(tool *registry.Tool, params map[string]any, convID stri
 	m.mu.Lock()
 	m.tasks[id] = t
 	m.mu.Unlock()
+	return t, nil
+}
+
+// ApprovalTimeout adalah batas menunggu keputusan user untuk task
+// ber-gate. Setelah lewat, task otomatis DITOLAK (bukan dijalankan) —
+// default yang aman: tidak ada keputusan = tidak ada persetujuan.
+const ApprovalTimeout = 5 * time.Minute
+
+// SubmitPending membuat task ber-gate: task tercatat dan tampil di UI
+// dengan status pending_confirmation, tetapi TIDAK masuk queue dan TIDAK
+// menjalankan tool sampai Approve() dipanggil (PLAN/11 §2.2).
+//
+// Params tetap tervalidasi gateway; yang ditahan hanya keputusan user.
+func (m *Manager) SubmitPending(tool *registry.Tool, params map[string]any, convID string, req registry.GateVerdict) (*Task, error) {
+	t, err := m.create(tool, params, convID, &req)
+	if err != nil {
+		return nil, err
+	}
+
+	// Status diparkir di memori DAN di DB supaya restart tidak
+	// resurrected menjadi running.
+	ctxB := context.Background()
+	t.setStatus(StatusPendingConfirmation, "")
+	if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusPendingConfirmation), nil, nil, nil); err != nil {
+		m.logger.Error("taskmgr: park task", "err", err)
+	}
 
 	m.emit("task:created", t.SnapshotDTO())
-	m.queue <- t
+	m.emit("task:approval_required", approvalPayload{
+		TaskID:  t.ID,
+		Tool:    tool.Name,
+		Level:   req.Level,
+		Reason:  req.Reason,
+		Subject: req.Subject,
+	})
+
+	// Auto-deny kalau user tidak menjawab (juga menyalakan timer setelah
+	// app restart untuk task yang menggantung).
+	t.gateMu.Lock()
+	t.gateTimer = time.AfterFunc(ApprovalTimeout, func() {
+		if err := m.autoDeny(t.ID); err != nil {
+			m.logger.Warn("taskmgr: auto-deny approval", "task", t.ID, "err", err)
+		}
+	})
+	t.gateMu.Unlock()
 	return t, nil
+}
+
+// Approve melepas task ber-gate ke antrean eksekusi.
+func (m *Manager) Approve(id string) error {
+	m.mu.Lock()
+	t, ok := m.tasks[id]
+	m.mu.Unlock()
+	if !ok {
+		return errTaskNotFound{id}
+	}
+	if !t.decideGate("approved") {
+		// Sudah diputuskan (deny/timeout) atau bukan task ber-gate.
+		return fmt.Errorf("taskmgr: task %s sudah diputuskan atau tidak ber-gate", id)
+	}
+
+	m.stopGateTimer(t)
+	ctxB := context.Background()
+	now := time.Now().Unix()
+	if err := m.db.SetGateDecision(ctxB, id, "approved", now); err != nil {
+		m.logger.Error("taskmgr: record approval", "err", err)
+	}
+	if err := m.db.UpdateTaskStatus(ctxB, id, string(StatusQueued), nil, nil, nil); err != nil {
+		m.logger.Error("taskmgr: un-park task", "err", err)
+	}
+
+	t.setStatus(StatusQueued, "")
+	m.emit("task:gate_decision", gateDecisionPayload{TaskID: id, Decision: "approved"})
+	m.emit("task:status", statusPayload{id, string(StatusQueued), ""})
+	m.queue <- t
+	return nil
+}
+
+// Deny menolak task ber-gate. Tidak ada yang dieksekusi; task berakhir
+// canceled dengan alasan "denied_by_user" supaya agent tahu jawabannya
+// dan bisa menjelaskannya ke user.
+func (m *Manager) Deny(id, reason string) error {
+	m.mu.Lock()
+	t, ok := m.tasks[id]
+	m.mu.Unlock()
+	if !ok {
+		return errTaskNotFound{id}
+	}
+	if !t.decideGate("denied") {
+		return fmt.Errorf("taskmgr: task %s sudah diputuskan atau tidak ber-gate", id)
+	}
+	m.stopGateTimer(t)
+	m.finishDenied(t, reason)
+	return nil
+}
+
+// autoDeny menolak task yang menunggu persetujuan terlalu lama.
+func (m *Manager) autoDeny(id string) error {
+	m.mu.Lock()
+	t, ok := m.tasks[id]
+	m.mu.Unlock()
+	if !ok {
+		return errTaskNotFound{id}
+	}
+	if !t.decideGate("denied") {
+		return nil // user sudah memutuskan duluan
+	}
+	m.finishDenied(t, "approval_timeout")
+	return nil
+}
+
+// finishDenied menutup task yang ditolak: status canceled, fail_reason
+// dicatat, artifact folder ditutup supaya tidak ada .tmp yatim.
+func (m *Manager) finishDenied(t *Task, reason string) {
+	ctxB := context.Background()
+	now := time.Now().Unix()
+	if err := m.db.SetGateDecision(ctxB, t.ID, "denied", now); err != nil {
+		m.logger.Error("taskmgr: record denial", "err", err)
+	}
+	fail := reason
+	if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusCanceled), &fail, nil, &now); err != nil {
+		m.logger.Error("taskmgr: cancel denied task", "err", err)
+	}
+	t.setStatus(StatusCanceled, reason)
+	m.finalizeDir(t)
+	m.emit("task:gate_decision", gateDecisionPayload{TaskID: t.ID, Decision: "denied", Reason: reason})
+	m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), reason})
+}
+
+func (m *Manager) stopGateTimer(t *Task) {
+	t.gateMu.Lock()
+	if t.gateTimer != nil {
+		t.gateTimer.Stop()
+		t.gateTimer = nil
+	}
+	t.gateMu.Unlock()
 }
 
 // Get mengembalikan task aktif/tercatat di memori.
@@ -168,6 +321,16 @@ func (m *Manager) Cancel(id string) error {
 	}
 	prev := t.Cancel()
 	switch {
+	case prev == StatusPendingConfirmation:
+		// Belum ada yang berjalan; cukup batalkan tanpa sentuhan worker.
+		m.stopGateTimer(t)
+		t.setStatus(StatusCanceled, "canceled_by_user")
+		ctx := context.Background()
+		fin := time.Now().Unix()
+		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceled), strPtr("canceled_by_user"), nil, &fin)
+		m.finalizeDir(t)
+		m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), "canceled_by_user"})
+		return nil
 	case prev == StatusQueued:
 		// Belum pernah jalan → langsung canceled tanpa masuk worker.
 		t.setStatus(StatusCanceled, "")
@@ -361,6 +524,22 @@ type statusPayload struct {
 type countersPayload struct {
 	TaskID   string           `json:"taskId"`
 	Counters map[string]int64 `json:"counters"`
+}
+
+// approvalPayload → event task:approval_required (minta keputusan user).
+type approvalPayload struct {
+	TaskID  string `json:"taskId"`
+	Tool    string `json:"tool"`
+	Level   string `json:"level"`
+	Reason  string `json:"reason"`
+	Subject string `json:"subject"`
+}
+
+// gateDecisionPayload → event task:gate_decision (keputusan tercatat).
+type gateDecisionPayload struct {
+	TaskID   string `json:"taskId"`
+	Decision string `json:"decision"` // approved | denied
+	Reason   string `json:"reason,omitempty"`
 }
 
 // marshalParams untuk snapshot DB.

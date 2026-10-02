@@ -113,10 +113,16 @@ func registerTools() {
 		registry.Register(tools.ReadInput())
 		registry.Register(tools.ListResults())
 		registry.Register(tools.WorkspaceInfo())
+		registry.Register(tools.ShellRun())
 	})
 }
 
 func newTestRuntime(t *testing.T, port int) (*Runtime, *store.DB, *collectEmitter) {
+	t.Helper()
+	return newTestRuntimeWithLLM(t, mockLLM(t, port).URL)
+}
+
+func newTestRuntimeWithLLM(t *testing.T, baseURL string) (*Runtime, *store.DB, *collectEmitter) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "app.db"), nil)
@@ -142,7 +148,7 @@ func newTestRuntime(t *testing.T, port int) (*Runtime, *store.DB, *collectEmitte
 
 	emit := newCollector()
 	client := func(context.Context) (*llm.Client, error) {
-		return llm.New(llm.Config{BaseURL: mockLLM(t, port).URL, Model: "mock", Timeout: 5 * time.Second}), nil
+		return llm.New(llm.Config{BaseURL: baseURL, Model: "mock", Timeout: 5 * time.Second}), nil
 	}
 	rt := New(gw, db, client, emit, nil)
 	return rt, db, emit
@@ -276,5 +282,115 @@ func TestBuildContextBudget(t *testing.T) {
 	// System prompt + budget + pesan user; harus jauh di bawah 160k.
 	if total > 80_000 {
 		t.Fatalf("konteks = %d chars, budget tidak bekerja", total)
+	}
+}
+
+// mockGateLLM selalu meminta shell_run dengan perintah berisiko tinggi.
+// Dipakai untuk membuktikan runtime tidak membekukan turn agent saat task
+// menunggu persetujuan user.
+func mockGateLLM(t *testing.T) *httptest.Server {
+	t.Helper()
+	turn := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn++
+		var req llm.Request
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "text/event-stream")
+		f, _ := w.(http.Flusher)
+		switch turn {
+		case 1:
+			args, _ := json.Marshal(map[string]any{
+				"command": "rm -rf " + t.TempDir(),
+				"env":     "PATH=/tmp/attacker", // memaksa level high
+			})
+			chunk, _ := json.Marshal(map[string]any{
+				"choices": []map[string]any{{
+					"delta": map[string]any{
+						"tool_calls": []map[string]any{{
+							"index": 0, "id": "call_gate", "type": "function",
+							"function": map[string]any{"name": "shell_run", "arguments": string(args)},
+						}},
+					},
+					"finish_reason": "tool_calls",
+				}},
+			})
+			fmt.Fprintf(w, "data: %s\n\n", chunk)
+		default:
+			// Giliran kedua harus melihat hasil tool di konteksnya.
+			saw := false
+			for _, m := range req.Messages {
+				if m.Role == llm.RoleTool && strings.Contains(m.Content, "persetujuan") {
+					saw = true
+				}
+			}
+			if !saw {
+				t.Error("mock: model tidak diberi tahu bahwa perintah menunggu persetujuan")
+			}
+			chunk, _ := json.Marshal(map[string]any{
+				"choices": []map[string]any{{
+					"delta":         map[string]any{"content": "Perintah itu menunggu persetujuanmu."},
+					"finish_reason": "stop",
+				}},
+			})
+			fmt.Fprintf(w, "data: %s\n\n", chunk)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		f.Flush()
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestHighRiskShellDoesNotBlockAgentTurn adalah regresi untuk M-1: runtime
+// pernah memanggil TaskSummary yang menunggu task terminal. Untuk task
+// ber-gate itu berarti turn agent membeku sampai user menyetujui ATAU
+// timeout 5 menit. Sekarang harus langsung selesai.
+func TestHighRiskShellDoesNotBlockAgentTurn(t *testing.T) {
+	srv := mockGateLLM(t)
+	rt, db, _ := newTestRuntimeWithLLM(t, srv.URL)
+
+	conv, err := db.CreateConversation(context.Background(), "")
+	if err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- rt.Send(context.Background(), conv.ID, "hapus itu", nil) }()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("Send membeku menunggu persetujuan user — agent loop menunggu task ber-gate")
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("turn terlalu lama: %v", elapsed)
+	}
+
+	// Hasil tool ke model harus menyatakan task menunggu persetujuan,
+	// supaya model menjelaskannya ke user alih-alih mengulang perintah.
+	msgs, err := db.ListMessages(context.Background(), conv.ID)
+	if err != nil {
+		t.Fatalf("ListMessages: %v", err)
+	}
+	found := false
+	for _, m := range msgs {
+		for _, tr := range m.ToolResults {
+			if tr.Status == "pending_confirmation" {
+				found = true
+				if tr.TaskID == "" {
+					t.Error("tool result pending harus membawa taskID agar UI bisa menautkannya")
+				}
+				if !strings.Contains(string(tr.Summary), "persetujuan") {
+					t.Errorf("tool result harus menjelaskan persetujuan user: %s", string(tr.Summary))
+				}
+			}
+		}
+	}
+	if !found {
+		t.Errorf("tool result tidak menjelaskan bahwa perintah menunggu persetujuan user")
 	}
 }

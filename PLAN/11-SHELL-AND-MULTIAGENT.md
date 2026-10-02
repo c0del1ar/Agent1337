@@ -105,6 +105,12 @@ The gateway maps commands to known tasks, e.g.:
 Outside those patterns → `shell_run` runs normally (risk classification §2.2
 still applies).
 
+**Prerequisite: the `web_fuzz` row must be backed by a real native tool.**
+It is (`03-TOOLS.md` §3.1d/S9). Every other row above points at a tool that
+already exists, so this gate is safe to enforce. Had `web_fuzz` been left
+for later, that row would have rejected `ffuf` and pointed the model at a
+tool the gateway rejects as unknown — a loop, not a gate.
+
 **Override (Q8): allowed, audited.** The user can force shell with an
 explicit chat request ("use nmap directly") or a "force shell" UI toggle.
 Overrides are recorded in the audit as a user decision.
@@ -219,13 +225,124 @@ task):
 
 ## 5. Implementation order
 
+0. **`web_fuzz` native tool** — done, and deliberately first: the §2b table
+   below cannot be enforced while that row points at a missing tool.
 1. **M-1: shell tool + audit + risk classification + confirmation gate.**
-2. **M-2: agent runtime — basic spawn (1 worker) + mailbox + collect.**
-3. **M-3: parallel orchestrator (up to 10) + tree view + cancel tree.**
-4. **M-4: shell hardening (process-tree timeout, env allowlist) + reports
-   include the shell trace.**
+   Process-tree kill lands here, not in M-4 (§5 note). **Done.**
+2. **M-1b: native-first redirection (§2b).** **Done** — see §5b.
+3. **M-2: agent runtime — basic spawn (1 worker) + mailbox + collect.**
+   **Done** — see §5c.
+4. **M-3: parallel orchestrator (up to 10) + tree view + cancel tree.**
+5. **M-4: shell env allowlist + reports include the shell trace.** (The env
+   allowlist actually landed early with M-1, since shipping a shell that
+   inherits the app's API keys is not shippable; M-4 keeps report wiring.)
+
+Process-tree timeout is **not** in M-4: by the time M-3 runs 10 concurrent
+workers, a shell tool that leaves child processes behind on cancel is a
+denial-of-service against the user's own machine. `Setpgid` +
+`Kill(-pgid)` ships with the first `exec` in M-1.
+
+## 5a. M-1 as built
+
+Decisions taken while implementing, recorded so M-2 does not re-litigate them:
+
+| Decision | Why |
+|---|---|
+| Unknown commands classify as `medium`, **not** `low` | §2.2 defines `low` as "read-only tools". Defaulting unknown to `low` hides commands from the UI highlight and leaves `high` as the only boundary. `medium` still auto-runs, so there is no usability cost. |
+| Credential-store reads are `high` (`/etc/shadow`, private keys, `.aws/credentials`, `.kube/config`, `.netrc`, `.pgpass`, `.env`) | Account takeover is the primary abuse path; reading these is not a read-only utility use. |
+| `rm -rf` outside the workspace is `high`; the gate cannot check paths | The classifier is static. Path-sensitive judgement belongs to the user who reads the command in the modal, not to a regex. |
+| Env `PATH=`/`HOME=`/`USERPROFILE=` override forces `high` even for a benign command | Overriding `PATH` is the standard way to get an unreviewed binary to execute under the guise of a known command. |
+| Gate lives on `registry.Tool.Gate`, evaluated in the gateway | One place, so no code path can execute a high-risk tool without approval. Verified by a mutation test. |
+| A pending task does **not** block the agent turn | `TaskSummary` waits for a terminal task; waiting would freeze the turn for the 5-minute approval timeout. The turn returns immediately and tells the model to explain the gate to the user. |
+| Approval auto-denies after 5 minutes | "No decision" must mean "no", not "run later". |
+| Log lines capped at 500/stream, artifacts uncapped | A command spewing output must not be able to exhaust app RAM. Full output still lands in `stdout.txt`. |
+| Output streamed via `io.MultiWriter`, assigned **before** `Start` | `os/exec` snapshots `Stdout` at `Start`; assigning afterwards silently discards all child output to `/dev/null`. `cmd.Wait` waits for the internal copy goroutine, so no extra synchronisation is needed. |
+
+## 5b. M-1b as built
+
+`internal/nativefirst` holds the §2b table as data; `registry.Tool.NativeFirst`
+exposes it; the gateway applies it.
+
+| Decision | Reason |
+|---|---|
+| Matching lives in the tool, not the gateway (`Tool.NativeFirst` hook) | Same rule as `Gate`: the gateway must not know what a dangerous command is, and must not own the command→tool table either |
+| Only the **first command** and only **argv[0]** (basename) are inspected | `echo nmap` is not nmap; `find / -name ffuf` is not ffuf. Prevents the obvious false positives |
+| Compound commands (`\|`, `&&`, `\|\|`, `;`, `<`, `>`, `$(`, backtick, `&`, newline) always fall through | `curl -I x \| grep nginx` is legitimate shell work that no single native tool expresses. Being strict here would push users to disable the gate, so this layer is loose and §2.2 risk classification stays strict |
+| Rules are ordered, most specific first (`dig axfr` before `dig`) | Both rules match `dig axfr`; without ordering `dns_axfr` would be dead code |
+| `nc` needs `-z` (any cluster: `-z`, `-vz`, `-zw`); `curl` needs `-I`/`--head` and no body/output flags | Those exact commands are the ones a native tool replaces. `nc host 9000` opens a connection and `curl -X POST` is a request, not a probe — neither becomes a better native call |
+| `openssl s_client` requires `-showcerts`/`-servername`/`-brief` | `-connect` alone is a TLS handshake, not certificate inspection |
+| Override is a **user-only** setting `shell.force_native_bypass`, audited as `shell.native_override` | No tool can write it, so the model cannot disable the gate itself. Default **off**: without an explicit setting, redirection applies |
+| Override bypasses only redirection, never §2.2 risk classification | `sudo -n true` with the override on is still `pending_confirmation` |
+| Native-first runs **before** the confirmation gate | Asking the user to approve a command that should never run is a wasted consent prompt |
+| Settings values are JSON-encoded (`"true"` with quotes) and must be JSON-parsed | `saveSettings()` sends `JSON.stringify`; a naive raw comparison would store the toggle and never honour it |
+| `TargetTools()` derives the expected tool list from the rules themselves | A hardcoded list in the test drifts; a typo'd tool name would send the model to a tool the gateway rejects as unknown — the loop §2b warns about |
+
+Test coverage: `internal/nativefirst` (table, false positives, ordering,
+basename, case), `internal/tools` (hook wiring, gate independence,
+`TargetTools` ⊆ registry), `internal/gateway` (reject+suggest, override
+end-to-end via the JSON form the UI actually writes, default-off, fallthrough).
+
+Mutation-verified — each of these fails the suite if reintroduced:
+disabling the hook, making the override always-on, removing the compound
+exemption, and removing JSON parsing of the setting.
+
+## 5c. M-2 as built
+
+Basic spawn: one worker, persisted mailbox, `collect`. Parallel orchestrator,
+tree view, `ask_agent`/`broadcast`, and cancel-tree stay in M-3.
+
+`agent_spawn` / `agent_send` / `agent_collect` are dynamic manifests resolved
+through `gateway.AgentOp`, not `tools.RegisterAll()`. They create no task:
+§3.5 orkestrasi is not task management.
+
+| Decision | Reason |
+|---|---|
+| Worker gets its **own** conversation, but its tools run against the **parent** conversation | The worker needs its own LLM history so a 12-step subtask does not flood the user's context. But its findings must land in the user's report and ATT&CK matrix. Verified by mutation: pointing tool execution at the worker's own conversation makes worker results disappear from the report while the worker still "succeeds" |
+| Tool-result `ListChildAgents` also counts children | The M-3 tree view needs `ListAgentsByConversation`; adding it for the tree rather than for the test avoids a test-only store API |
+| Mailbox drained at worker **iteration start** | A message must be part of the LLM context for the step that reacts to it. Draining after the model call would let it sit unread for a whole iteration |
+| Messages are read once, no repeat, own result skipped | Re-reading context each iteration makes the model loop on stale instructions; a worker reading its own result tries to collect itself |
+| Active cap counts *all* unfinished agents (orchestrators included) and subtracts one | The running orchestrator is itself an agent row. Forgetting that makes `MaxConcurrentWorkers = 1` reject the very first spawn |
+| Recovery cancels **every** unfinished agent, orchestrators included | A crashed orchestrator never reaches `endTurn`, so its row stays `running` forever. Because the active cap counts it, one orphan permanently exhausts that conversation's worker budget — the user cannot spawn again until the chat is deleted. Restart is idempotent: terminal agents are untouched |
+| `finishWorker` writes the result **before** marking the worker terminal | The reverse order leaves a window where the worker is `done` but its mailbox is empty; `collect` in that window reports "worker finished without writing a result", a false failure. Order the writes so terminal ⇒ result already visible |
+| If the result cannot be persisted, the worker is marked **failed** | Reporting `done` when the report was lost hides a real failure from the parent |
+| `runWorker` treats a loop error as **failed**, not `done` | A worker whose stream dies mid-way would otherwise be reported `done` with the error string as its report; the parent would collect that and conclude the work succeeded |
+| Partial LLM output survives a mid-stream failure | Text already shown to the user must not vanish from history. `readSSE` now returns the partial result alongside its error instead of discarding it |
+| Only the **last** retry's partial is kept | Retry replays the stream from the beginning, so accumulating partials across attempts duplicates the text — a longer report with repeated findings, which the parent may then miscount |
+| `agent.result` audited explicitly | The gateway only audits tool calls, and a worker result is written from a background goroutine that never passes through it. Without the hook the trail shows "spawn" but not what the worker found. Report bodies are stored as count + sha256 + preview, per PLAN/07 §5 |
+| `gateway.record` tolerates a nil recorder | `New` accepts nil and many tests pass nil. A nil-deref panic in the audit path contradicts "audit failure never stops a scan" |
+| `*agent.Runtime` satisfies `gateway.AgentOp` directly | The gateway takes the interface rather than importing `agent` (that would be a cycle). The bridge in `main.go` only added a layer; `var _ gateway.AgentOp = (*Runtime)(nil)` pins the signature |
+
+**Known gap, deliberately not "fixed":** a polling test for the
+terminal-before-result ordering was written and **deleted**. It passed against
+the buggy ordering (the SQLite window is microseconds), so it guarded nothing
+while appearing to. The invariant is documented at `finishWorker` and covered
+deterministically by `TestTerminalStatusNeverPrecedesResult`, which checks the
+boundary state rather than racing for the window.
+
+**Still M-3, not claimed here:** worker calls would parent to the turn's
+orchestrator, not to the calling worker — there is no per-worker turn context
+yet. With the active cap at 1 no nested spawn can happen anyway. Depth is
+therefore enforced and tested at `checkCaps`, but sub-orchestration does not
+function yet.
+
+Test coverage: `internal/store` (CRUD, status-fill-once, active count, depth,
+depth cycle, child order, mailbox order/limit/isolation, `WorkerResult`
+direction, cascade delete), `internal/agent` (spawn tree shape, parent-report
+invariance, worker tool loop, manifest exposure, mailbox read/no-repeat/own-
+result/persistence, active cap, `checkCaps` naming the right limit, worker
+failure freeing the budget, terminal-before-result, running-worker collect,
+recovery + budget release, every message audited), `internal/llm` (partial on
+truncated stream, no duplication across retry, deltas still delivered).
+
+Mutation-verified — each of these fails the suite if reintroduced: worker task
+pointing at its own conversation, `RecordAgentEvent` no-op, `runWorker` not
+handling `out.err`, partial results accumulating across retries, partial
+discarded on truncation, recovery skipping orchestrators, terminal status
+preceding the result.
 
 ## 6. Risks & mitigations
+
+
 
 | Risk | Impact | Mitigation |
 |---|---|---|

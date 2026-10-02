@@ -1,10 +1,14 @@
 import { useMemo } from "react";
 import { PlugIcon, XIcon } from "./icons";
-import { taskCancel, type TaskDTO } from "../lib/wails";
+import { taskApprove, taskCancel, taskDeny, type TaskDTO } from "../lib/wails";
 import { useTaskStore } from "../stores/taskStore";
 
 export function statusPillClass(status: TaskDTO["status"]): string {
   switch (status) {
+    case "pending_confirmation":
+      // Sengaja warn, bukan info: satu-satunya status yang butuh tindakan
+      // user sebelum ada satu baris pun yang dieksekusi.
+      return "pill pill--warn";
     case "running":
     case "queued":
       return "pill pill--info";
@@ -23,6 +27,8 @@ export function statusPillClass(status: TaskDTO["status"]): string {
 
 export function statusLabel(status: TaskDTO["status"]): string {
   switch (status) {
+    case "pending_confirmation":
+      return "Needs approval";
     case "queued":
       return "Queued";
     case "running":
@@ -92,11 +98,22 @@ function counterRow(task: TaskDTO): { label: string; cls: string; n: number }[] 
 
 export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
   const active = task.status === "running" || task.status === "canceling" || task.status === "queued";
+  // pending_confirmation sengaja TIDAK `active`: task ini belum berjalan,
+  // jadi menampilkan spinner "working…" akan berbohong tentang state.
+  const awaiting = task.status === "pending_confirmation" && !task.gateDecision;
   const pct = task.total && task.total > 0 ? Math.round(((task.done ?? 0) / task.total) * 100) : null;
   const counters = counterRow(task);
 
   const onCancel = () => {
     taskCancel(task.id).catch(() => undefined);
+  };
+
+  const onApprove = () => {
+    taskApprove(task.id).catch(() => undefined);
+  };
+
+  const onDeny = () => {
+    taskDeny(task.id, "denied_by_user").catch(() => undefined);
   };
 
   return (
@@ -114,7 +131,34 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
         </span>
       </div>
 
-      <div className="task-card-params mono">{paramSummary(task) || "—"}</div>
+      {task.tool === "shell_run" ? (
+        <div className="task-card-params mono">
+          {String(task.params?.["command"] ?? "—")}
+        </div>
+      ) : (
+        <div className="task-card-params mono">{paramSummary(task) || "—"}</div>
+      )}
+
+      {awaiting && (
+        <div className="task-gate" role="alertdialog" aria-label="Confirmation required">
+          <div className="task-gate-head">
+            <span className="pill pill--warn">high risk</span>
+            <span className="task-gate-reason">{task.gateReason || "—"}</span>
+          </div>
+          <div className="task-gate-body">
+            This command will run with your user&apos;s permissions once you approve it.
+            It is <strong>not</strong> sandboxed and is recorded in the audit log.
+          </div>
+          <div className="task-gate-actions">
+            <button className="btn btn--primary" onClick={onApprove} data-testid={`approve-${task.id}`}>
+              Run anyway
+            </button>
+            <button className="btn btn--danger" onClick={onDeny} data-testid={`deny-${task.id}`}>
+              Deny
+            </button>
+          </div>
+        </div>
+      )}
 
       {pct !== null ? (
         <div className="task-card-progress">
@@ -169,6 +213,11 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
             <XIcon size={12} />
             {task.status === "canceling" ? "Canceling…" : "Cancel"}
           </button>
+        )}
+        {awaiting && (
+          <span className="task-gate-hint">
+            Nothing has run yet. Approval expires automatically.
+          </span>
         )}
       </div>
     </div>

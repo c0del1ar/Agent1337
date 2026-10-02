@@ -10,13 +10,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/oklog/ulid/v2"
 
 	"agent1337/internal/audit"
+	"agent1337/internal/nativefirst"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -38,6 +41,20 @@ type ContextProvider struct {
 	DBSizeBytes   func() int64
 }
 
+// AgentOp adalah satu operasi runtime multi-agent (PLAN/11 §3.5):
+// spawn / send / collect. Ini BUKAN tool biasa — tidak punya task,
+// artifact, atau hasil sendiri, dan hanya hidup selama giliran berjalan.
+//
+// Gateway menerima interface ini alih-alih mengimpor package agent, karena
+// agent memanggil gateway (runtime → gateway). Arah dependensi lain akan
+// jadi lingkaran.
+type AgentOp interface {
+	// Op menjalankan operasi. Parameter sudah tervalidasi gateway.
+	Op(ctx context.Context, op string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error)
+	// Tools mengembalikan manifest operasi yang boleh dipanggil model.
+	Tools() []*registry.Tool
+}
+
 // Gateway memvalidasi lalu mengeksekusi tool call.
 type Gateway struct {
 	db      *store.DB
@@ -45,6 +62,7 @@ type Gateway struct {
 	tasks   *taskmgr.Manager
 	log     *slog.Logger
 	context ContextProvider
+	agents  AgentOp
 }
 
 func New(db *store.DB, aud *audit.Recorder, tasks *taskmgr.Manager, logger *slog.Logger) *Gateway {
@@ -57,10 +75,31 @@ func New(db *store.DB, aud *audit.Recorder, tasks *taskmgr.Manager, logger *slog
 // SetContext memasang context provider.
 func (g *Gateway) SetContext(c ContextProvider) { g.context = c }
 
+// SetAgentOps memasang provider operasi multi-agent. Runtime sebagai pemilik
+// memanggilnya setelah keduanya dibuat.
+func (g *Gateway) SetAgentOps(ops AgentOp) { g.agents = ops }
+
+// isAgentOp melapor apakah nama tool ini milik operasi multi-agent.
+func isAgentOp(name string) bool {
+	return name == "agent_spawn" || name == "agent_send" || name == "agent_collect"
+}
+
 // Execute menjalankan alur validasi lengkap lalu: scanner → submit task;
 // utility → eksekusi inline (sinkron, cepat).
 func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]any, convID string, attachments []store.Attachment) Result {
 	tool, ok := registry.Get(toolName)
+	if !ok && isAgentOp(toolName) {
+		// Operasi multi-agent SENGAJA tidak didaftarkan di fixed registry
+		// (lihat internal/agent/agentops.go), jadi tool-nya diambil dari
+		// provider yang memasangnya. Kalau runtime belum hidup, jawabannya
+		// harus menyebut itu — bukan "unknown tool", yang akan membuat
+		// model menyimpulkan tool-nya tidak pernah ada.
+		if g.agents == nil {
+			g.reject(toolName, args, "multi-agent runtime tidak aktif")
+			return Result{Status: "rejected", Error: "multi-agent runtime tidak aktif"}
+		}
+		tool, ok = findAgentTool(g.agents.Tools(), toolName)
+	}
 	if !ok {
 		g.reject(toolName, args, "unknown tool")
 		return Result{Status: "rejected", Error: fmt.Sprintf("tool %q tidak tersedia", toolName)}
@@ -78,8 +117,41 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: err.Error()}
 	}
 
+	// Operasi multi-agent (PLAN/11 §3.5): bukan task, bukan tool biasa.
+	// Dispatch di gateway supaya operasi ini tetap melewati validasi param
+	// yang sama seperti tool lain; jalur terpisah akan jadi celah.
+	if isAgentOp(toolName) {
+		return g.executeAgentOp(ctx, toolName, clean, convID)
+	}
+
+	// Native-first (PLAN/11 §2b). Ditempatkan SEBELUM confirmation gate:
+	// perintah yang memang sudah salah jalur tidak boleh diparkir
+	// memintakan persetujuan user — user akan ditanya untuk
+	// persetujuan perintah yang tidak seharusnya dijalankan sama sekali.
+	if res, handled := g.applyNativeFirst(ctx, tool, clean); handled {
+		return res
+	}
+
 	// Audit invokasi sebelum eksekusi (append-only, S5).
 	g.record(audit.EventToolInvoke, toolName, "", auditArgs(toolName, clean), audit.OutcomeOk)
+
+	// Confirmation gate (PLAN/11 §2.2). Harus DI SESUDAH validasi param
+	// supaya alasan risiko dibangun dari parameter yang sudah dibersihkan,
+	// dan DI SESUDAH finalizeTargets. Level `high` tidak pernah boleh
+	// langsung dieksekusi: task diparkir sebagai pending_confirmation dan
+	// hanya berjalan setelah user menyetujui lewat UI.
+	if tool.Gate != nil {
+		if v := tool.Gate(clean); v.NeedsApproval() {
+			t, err := g.tasks.SubmitPending(tool, clean, convID, v)
+			if err != nil {
+				g.log.Error("gateway: submit pending task", "err", err)
+				return Result{Status: "error", Error: "gagal membuat task tertunda: " + err.Error()}
+			}
+			g.record(audit.EventShellApprovalRequired, toolName, t.ID,
+				auditArgs(toolName, clean), audit.OutcomePending)
+			return Result{TaskID: t.ID, Status: "pending_confirmation"}
+		}
+	}
 
 	switch tool.Kind {
 	case registry.KindUtility:
@@ -92,6 +164,98 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		}
 		return Result{TaskID: t.ID, Status: "ok"}
 	}
+}
+
+// SettingNativeBypass adalah kunci settings yang mengizinkan user
+// menjalankan perintah shell yang punya padanan tool native. Kunci ini
+// hanya bisa ditulis lewat SettingsSave (jalur user/frontend); tidak ada
+// tool yang bisa menyetelnya, jadi model tidak dapat menolak gate ini
+// atas namanya sendiri.
+const SettingNativeBypass = "shell.force_native_bypass"
+
+// applyNativeFirst menolak pemanggilan yang punya padanan tool native dan
+// mengarahkan model ke tool tersebut, kecuali user sudah mengaktifkan
+// override — yang tetap diaudit.
+//
+// handled=false berarti pemanggilan boleh diteruskan ke jalur normal.
+func (g *Gateway) applyNativeFirst(ctx context.Context, tool *registry.Tool, clean map[string]any) (Result, bool) {
+	if tool.NativeFirst == nil {
+		return Result{}, false
+	}
+	v := tool.NativeFirst(clean)
+	if !v.Match {
+		return Result{}, false
+	}
+	if g.nativeBypassEnabled(ctx) {
+		// Override: user sudah menyalakannya, dan keputusan itu tercatat.
+		g.record(audit.EventShellNativeOverride, tool.Name, "",
+			audit.Detail{"tool": v.Tool, "binary": v.Binary, "why": v.Why},
+			audit.OutcomeBypassed)
+		return Result{}, false
+	}
+	g.record(audit.EventShellNativeRedirect, tool.Name, "",
+		audit.Detail{"suggested_tool": v.Tool, "binary": v.Binary, "why": v.Why},
+		audit.OutcomeRejected)
+	return Result{
+		Status: "rejected",
+		Error: nativefirst.Message(nativefirst.Suggestion{
+			Tool: v.Tool, Why: v.Why, Binary: v.Binary,
+		}),
+	}, true
+}
+
+// nativeBypassEnabled membaca override user. Default-nya MATI: tanpa
+// setting eksplisit, redirection native-first berlaku.
+//
+// Nilai di settings disimpan sebagai JSON (frontend memakai
+// JSON.stringify, dan SettingsSave memaksa json.Valid), jadi "true" tersimpan
+// SEBAGAI `"true"` — lengkap dengan tanda kutip. Membandingkan nilai mentah
+// dengan "true" akan selalu gagal dan toggle-nya jadi tidak berfungsi
+// sama sekali; jadi nilainya harus di-parse dulu.
+func (g *Gateway) nativeBypassEnabled(ctx context.Context) bool {
+	all, err := g.db.AllSettings(ctx)
+	if err != nil {
+		// Gagal baca settings berarti kita tidak bisa membuktikan user
+		// pernah menyalakan override, jadi default yang aman: menolak.
+		g.log.Warn("gateway: gagal baca settings, native-first tetap aktif",
+			"err", err, "setting", SettingNativeBypass)
+		return false
+	}
+	raw, ok := all[SettingNativeBypass]
+	if !ok {
+		return false
+	}
+	return parseSettingBool(raw)
+}
+
+// parseSettingBool menerima JSON (hasil SettingsSave) maupun teks polos
+// (settings yang ditulis manual / di-set lewat SQL).
+func parseSettingBool(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return false
+	}
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err == nil {
+		switch t := v.(type) {
+		case bool:
+			return t
+		case string:
+			return truthy(t)
+		case float64:
+			return t != 0
+		}
+	}
+	return truthy(s)
+}
+
+// truthy mengenali ejaan yang lazim dipakai user di kolom settings.
+func truthy(s string) bool {
+	switch strings.TrimSpace(strings.ToLower(s)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // executeUtility menjalankan tool utility inline dengan emitter nop;
@@ -190,10 +354,10 @@ func (g *Gateway) TaskSummary(ctx context.Context, taskID string) (registry.Summ
 	if err != nil {
 		return registry.SummarySpec{}, nil, err
 	}
-	refs := make([]registry.ArtifactRef, 0, len(arts))
-	for _, a := range arts {
-		refs = append(refs, registry.ArtifactRef{Name: a.Name, Kind: a.Kind, Entries: a.Entries, SizeBytes: a.SizeBytes})
-	}
+	// Catatan: pernah ada `refs := ...ArtifactRef` di sini, tapi
+	// SummarySpec tidak punya field artifact sehingga hasilnya dibuang
+	// (staticcheck SA4010). Artifact dikembalikan sebagai []store.Artifact
+	// dan sudah dipakai pemanggil untuk report/UI.
 	return registry.SummarySpec{
 		Tool: row.Tool, Status: row.Status, Counters: counters,
 	}, arts, nil
@@ -207,9 +371,42 @@ func (g *Gateway) reject(toolName string, args map[string]any, reason string) {
 }
 
 func (g *Gateway) record(event audit.Event, tool, taskID string, detail audit.Detail, outcome string) {
+	// Recorder boleh nil (New menerimanya, dan banyak test memakainya begitu).
+	// Audit gagal tidak boleh menjatuhkan scan — termasuk berarti tidak boleh
+	// panic. Kalau penjaga ini hilang, satu tool call di jalur ini meledak.
+	if g.audit == nil {
+		return
+	}
 	if err := g.audit.Record(event, tool, taskID, detail, outcome); err != nil {
 		// Kegagalan audit tidak menghentikan scan, tapi harus kelihatan.
 		g.log.Error("gateway: audit write", "err", err)
+	}
+}
+
+// RecordAgentEvent menuliskan kejadian multi-agent yang BUKAN hasil tool call.
+//
+// Gateway hanya mengaudit saat model memanggil tool. Worker selesai di
+// goroutine background dan mengirim laporan ke mailbox induk tanpa melewati
+// gateway sama sekali, sehingga tanpa hook ini ada langkah "spawn worker" di
+// audit trail tapi hasil worker-nya hilang — persis bagian yang paling ingin
+// ditelusuri saat menyelidiki insiden.
+func (g *Gateway) RecordAgentEvent(event audit.Event, tool string, detail audit.Detail, outcome string) {
+	g.record(event, tool, "", detail, outcome)
+}
+
+// TextDetail meringkas teks panjang sebagai count + sha256 + sample, mengikuti
+// aturan PLAN/07 §5 "target hash bila besar". Isi laporan worker bisa besar
+// dan sering memuat temuan target, jadi audit menyimpan referensinya saja.
+func TextDetail(key, text string) audit.Detail {
+	n := len(text)
+	if n <= 512 {
+		return audit.Detail{key: text}
+	}
+	sum := sha256.Sum256([]byte(text))
+	return audit.Detail{
+		key:      text[:512],
+		"bytes":  n,
+		"sha256": hex.EncodeToString(sum[:8]),
 	}
 }
 
@@ -239,4 +436,51 @@ func redactTargets(list []string) map[string]any {
 	summary["sha256"] = hex.EncodeToString(sum[:8])
 	summary["sample"] = list[:3]
 	return summary
+}
+
+// executeAgentOp menjalankan operasi multi-agent secara inline. Tidak ada
+// task yang dibuat: sesuai §3.5, orkestrasi agen BUKAN manajemen task.
+func (g *Gateway) executeAgentOp(ctx context.Context, toolName string, clean map[string]any, convID string) Result {
+	if g.agents == nil {
+		g.reject(toolName, clean, "multi-agent runtime tidak aktif")
+		return Result{Status: "rejected", Error: "multi-agent runtime tidak aktif"}
+	}
+	summary, arts, err := g.agents.Op(ctx, toolName, clean)
+	g.record(agentAuditEvent(toolName), toolName, "", auditArgs(toolName, clean),
+		outcomeFor(err))
+	if err != nil {
+		g.log.Warn("gateway: agent op failed", "op", toolName, "err", err)
+		return Result{Status: "error", Error: err.Error()}
+	}
+	return Result{Status: "ok", Summary: summary, Artifacts: arts}
+}
+
+// agentAuditEvent memetakan nama operasi ke event audit-nya, supaya
+// gateway tidak perlu tahu detail mailbox.
+func agentAuditEvent(toolName string) audit.Event {
+	switch toolName {
+	case "agent_spawn":
+		return audit.EventAgentSpawn
+	case "agent_collect":
+		return audit.EventAgentCollect
+	default:
+		return audit.EventAgentMessage
+	}
+}
+
+func outcomeFor(err error) string {
+	if err != nil {
+		return audit.OutcomeError
+	}
+	return audit.OutcomeOk
+}
+
+// findAgentTool mencari manifest operasi multi-agent by name.
+func findAgentTool(tools []*registry.Tool, name string) (*registry.Tool, bool) {
+	for _, t := range tools {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return nil, false
 }

@@ -77,6 +77,14 @@ tool knows nothing about Wails, the LLM, or SQLite — only `ctx`, input, emitte
 | S6 | `service_banner` | Grab TCP banners (SSH, FTP, SMTP, Redis…) | Strict timeout |
 | S7 | `dns_axfr` | Attempt a full zone transfer | Success = critical misconfiguration finding |
 | S8 | `web_crawl` | Same-host crawl with an internal headless browser | See §3.1b |
+| S9 | `web_fuzz` | Path/directory fuzzing from an embedded wordlist | See §3.1d; required by the native-first gate (`11` §2b) |
+| S10 | `shell_run` | Run any shell command as an audited task | See `11` §2; high risk requires user confirmation; not a sandbox |
+
+`shell_run` is listed here because the native-first gate (`11` §2b) needs to
+know when a shell call is genuinely unavoidable — but it is a special case,
+not a peer of S1-S9: it is the one tool whose body is never sanitised. See
+`11` §2 for the risk classification, §5a for what shipped in M-1, and §5b for
+the native-first gate that shipped in M-1b.
 
 ### 3.1b `web_crawl` (browser render)
 
@@ -92,6 +100,33 @@ Go code. Screenshots are saved as PNG under `pages/`.
 
 The **`url`** param type: only `http`/`https` scheme, host required (shape
 validation; no scope — see `07-SECURITY.md` S9).
+
+### 3.1d `web_fuzz` (native-first prerequisite)
+
+| # | Tool | Function | Note |
+|---|---|---|---|
+| S9 | `web_fuzz` | Enumerate hidden paths/directories on a web server from an embedded wordlist; reports status, size and redirect target | Plain HTTP, **no browser** — fuzzing needs thousands of cheap requests, not JS render |
+
+**Why it is in the MVP:** the native-first gate (`11-SHELL-AND-MULTIAGENT.md`
+§2b, decision Q10) rejects `ffuf`/`gobuster`/`dirb`/`dirbuster`/
+`feroxbuster`/`wfuzz` in the shell and redirects the model to `web_fuzz`. If
+`web_fuzz` did not exist, the gate would tell the model to call a tool the
+gateway rejects as unknown → a live deadlock between `shell_run` and the
+gateway. `web_fuzz` is therefore a **prerequisite of M-1b**, not a
+parallel nice-to-have.
+
+**Soft-404 calibration.** A server that answers `200` to every path would
+otherwise mark the entire wordlist as found. Before fuzzing, the tool issues
+one request per base URL to a random path that cannot exist
+(`zz-agent1337-probe-<12 hex>`) and treats any response whose **status code
+and body length both match** that baseline as not-found. The counter
+`soft_404` and a summary note state how many hits were discarded this way,
+so a report never silently claims 100% coverage of a catch-all server.
+
+Deliberate limits: body is read up to 1 MiB and only its length is used
+(status + length is the calibration signature — a content hash would require
+downloading whole responses); redirects are not followed by default, so a
+`30x` is itself a finding.
 
 ### 3.1c Purple team mapping (MITRE ATT&CK)
 
@@ -111,6 +146,7 @@ coverage matrix** (emulation vs detection) as the primary deliverable.
 | dns_enum | T1590.002 Gather Victim DNS Information |
 | dns_axfr | T1590.002 (zone transfer — critical misconfiguration) |
 | web_crawl | T1595.002 Vulnerability Scanning |
+| web_fuzz | T1595.003 Active Scanning: Wordlist Scanning |
 
 ### 3.2 Utility tools (sync, fast, not a task)
 
@@ -304,6 +340,37 @@ Artifacts: `crawl-report.txt`, `crawl-report.jsonl`, `pages/*.png` when
 `screenshot=true`.
 
 Summary: `{"pages": n, "links_total": n, "errors": n, "screenshots": n}` + 20 samples.
+
+---
+
+### S9 — `web_fuzz`
+
+| Param | Type | Required | Default | Limit |
+|---|---|---|---|---|
+| `targets` | url | yes | — | ≤ 8 base URLs |
+| `wordlist` | enum `small,default` | no | `default` | embedded, not from user disk |
+| `base_path` | string | no | `""` | prefix for every word, e.g. `/app` |
+| `extensions` | string | no | `""` | e.g. `.php,.html`; each word is tried bare **and** with each extension |
+| `status_filter` | string | no | `200,204,301,302,307,401,403` | comma-separated 100–599 codes, or `all` |
+| `match_size` | int | no | −1 | −1 = off; else exact body-length match |
+| `follow_redirects` | bool | no | false | max 3 hops |
+| `timeout_ms` | int | no | 8000 | 500–30,000 |
+| `concurrency` | int | no | 20 | 1–50 |
+| `max_requests` | int | no | 2000 | 1–20,000 |
+
+Output per hit: `{url, word, status, size, kind}` where `kind` carries the
+redirect location or content type.
+
+Artifacts: `fuzz-report.txt`, `fuzz-report.jsonl`.
+
+Summary: `{"requests": n, "found": n, "errors": n, "soft_404": n}` plus a
+`status_<code>` counter per observed status code, + 20 samples. Notes record
+that calibration is active and how many hits it discarded; when
+`max_requests` truncates the run, a note says so instead of letting the
+report imply full wordlist coverage.
+
+Status/size/extension strings are validated inside `Run` (rejected with an
+error), so a malformed `status_filter` never reaches the network.
 
 ---
 

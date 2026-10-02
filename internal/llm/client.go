@@ -53,10 +53,16 @@ type StreamResult struct {
 func (c *Client) StreamChat(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
 	req.Stream = true
 	var lastErr error
+	// partial menahan isi dari percobaan terakhir yang sudah streaming
+	// sebelum putus, supaya tidak hilang saat retry.
+	var partial *StreamResult
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		res, err := c.streamOnce(ctx, req, onEvent)
 		if err == nil {
 			return res, nil
+		}
+		if res != nil {
+			partial = res
 		}
 		lastErr = err
 		switch err.(type) {
@@ -76,7 +82,10 @@ func (c *Client) StreamChat(ctx context.Context, req Request, onEvent func(Strea
 			}
 		}
 	}
-	return nil, fmt.Errorf("llm: gagal setelah retry: %w", lastErr)
+	// Percobaan terakhir yang partly-streaming: kembalikan isinya. Isi dari
+	// retry SEBELUMNYA sengaja dibuang karena provider mengirim ulang dari
+	// awal, jadi menjumlahkannya akan menduplikasi teks.
+	return partial, fmt.Errorf("llm: gagal setelah retry: %w", lastErr)
 }
 
 func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
@@ -170,7 +179,16 @@ func readSSE(r io.Reader, onEvent func(StreamEvent) error) (*StreamResult, error
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("llm: stream read: %w", err)
+		// Kembalikan PARSIAL bersama error-nya.
+		//
+		// Stream yang putus di tengah tetap berisi teks yang sudah terkirim
+		// ke user; membuangnya berarti isi itu hilang dari riwayat. Pemanggil
+		// butuh keduanya: teks untuk disimpan, error untuk dilaporkan.
+		return &StreamResult{
+			Content:      acc.content,
+			ToolCalls:    acc.orderedToolCalls(),
+			FinishReason: acc.finish,
+		}, fmt.Errorf("llm: stream read: %w", err)
 	}
 	return &StreamResult{
 		Content:      acc.content,
