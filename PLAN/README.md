@@ -21,11 +21,13 @@ internal deterministik — intinya: **menu scanner CLI yang "di-agentic-kan"**.
 
 ## Ringkasan satu halaman
 
-**Produk:** aplikasi desktop (Windows/macOS/Linux) untuk assessment jaringan
-internal. Antarmuka utama adalah chat. AI (LLM via API yang ditentukan
-developer) bertugas memilih tool dan mengumpulkan parameter dari user.
-Pekerjaan sebenarnya dijalankan **tool internal berbasis Go yang deterministik
-dan ter-bundling** — bukan wrapper atas nmap/sqlmap/tool eksternal.
+**Produk:** aplikasi desktop (Windows/macOS/Linux) — **toolkit keamanan
+serbaguna yang diorkestrasi agen**. Antarmuka utama adalah chat. AI (LLM)
+memilih tool dan mengumpulkan parameter; pekerjaan sebenarnya dijalankan
+**tool Go native yang deterministik dan ter-bundling** — bukan wrapper tool
+eksternal. Arah lengkap: `10-ALLINONE-TOOLKIT.md` (pentest/red team,
+reverse engineering, obfuscation & hardening, threat analysis), dengan
+batas cakupan eksplisit (tanpa spam/DoS/stuffing/malware).
 
 **Alur inti:**
 

@@ -73,9 +73,20 @@ Perilaku yang harus dipenuhi:
    chat/attachment (IP/CIDR/domain/URL). Batas penggunaan = kebijakan dan
    tanggung jawab pengguna; lihat PLAN/07 §2 (keputusan S9).
 
+## 4b. Arah produk diperluas (revisi 2026-10-02)
+
+Produk berevolusi menjadi **toolkit serbaguna 4 domain** (pentest & red
+team, reverse engineering, obfuscation & hardening, threat analysis) —
+lihat `10-ALLINONE-TOOLKIT.md`. Prinsip tetap: tool Go native
+compiled-in, AI mengorkestrasi, audit lengkap, tanpa shell bebas.
+
 ## 5. Non-goals (eksplisit)
 
-- ❌ Agent pentest otonom dengan analisis lanjutan / exploit chaining.
+- ❌ Spamming/flooding, DoS/DDoS, credential stuffing, malware menyebar —
+  **permanen** (lihat `10-ALLINONE-TOOLKIT.md` §0).
+- ⚠️ Agent pentest otonom dengan analisis lanjutan / exploit chaining —
+  direvisi: explo**deteksi** & emulasi teknik (server-side) diizinkan di
+  dalam batas §0, eksekusi exploit penuh atas pihak tanpa izin tidak.
 - ❌ Marketplace plugin, custom skill, atau user-defined tool.
 - ❌ Wrapper tool eksternal (nmap, sqlmap, nuclei, masscan, dsb).
 - ❌ Eksekusi di cloud / remote worker (MVP; headless worker mungkin pasca-MVP).
