@@ -54,6 +54,19 @@ jobs:
       - name: go build
         run: go build -tags webkit2_41 ./...
 
+      # Dependency & vulnerability scan (PLAN/08 §5.4). Non-fatal dulu;
+      # jadikan fatal setelah rilis beta.
+      - name: govulncheck
+        continue-on-error: true
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+      - name: npm audit
+        continue-on-error: true
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
       # E2E otomatis: alur multi-tool + scope enforcement terhadap server
       # test lokal di loopback (PLAN/08 §5.3). Tegas: tanpa jaringan luar.
       - name: E2E suite

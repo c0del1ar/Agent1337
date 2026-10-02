@@ -16,6 +16,7 @@ import (
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
+	"golang.org/x/sync/errgroup"
 
 	"agent1337/internal/registry"
 )
@@ -26,7 +27,7 @@ import (
 func WebCrawl() *registry.Tool {
 	return &registry.Tool{
 		Name:        "web_crawl",
-		Version:     "1.0.0",
+		Version:     "1.1.0",
 		Category:    "web",
 		Kind:        registry.KindScanner,
 		Description: "Crawl a website with a headless browser: renders JavaScript, collects links, titles and forms, and optionally saves a screenshot of each page. Same-host by default.",
@@ -45,7 +46,7 @@ func WebCrawl() *registry.Tool {
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(10000), Min: i64(1000), Max: i64(30000),
 				Description: "Per-page navigation timeout in milliseconds"},
 			{Name: "concurrency", Type: registry.ParamInt, Default: int64(4), Min: i64(1), Max: i64(8),
-				Description: "Parallel page tabs"},
+				Description: "Parallel browser tabs"},
 		},
 		Run: runWebCrawl,
 	}
@@ -62,6 +63,11 @@ type crawlPage struct {
 	Error      string   `json:"error,omitempty"`
 }
 
+type crawlItem struct {
+	url   string
+	depth int
+}
+
 func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
 	startURLs, _ := in.Params["targets"].([]string)
 	if len(startURLs) == 0 {
@@ -72,6 +78,7 @@ func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 	sameHost := boolParam(in.Params, "same_host", true)
 	shoot := boolParam(in.Params, "screenshot", false)
 	timeout := time.Duration(intParam(in.Params, "timeout_ms", 10000)) * time.Millisecond
+	conc := int(intParam(in.Params, "concurrency", 4))
 
 	binPath, err := findChromium()
 	if err != nil {
@@ -101,93 +108,132 @@ func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 		}
 	}
 
-	// BFS same-host.
+	// Host yang diizinkan = host URL awal (same-host filter).
 	allowedHosts := map[string]bool{}
-	queue := make([]crawlItem, 0, maxPages)
-	seen := map[string]bool{}
 	for _, u := range startURLs {
-		norm := normalizeURL(u)
-		if norm == "" {
-			continue
-		}
-		if h := hostOf(norm); h != "" {
+		if h := hostOf(u); h != "" {
 			allowedHosts[h] = true
-		}
-		if !seen[norm] {
-			seen[norm] = true
-			queue = append(queue, crawlItem{url: norm, depth: 0})
 		}
 	}
 
 	ev.Progress(0, int64(maxPages))
-	var done, pages, errs, linksTotal, shots int
-	var mu sync.Mutex
-	results := make([]crawlPage, 0, maxPages)
+	var (
+		mu         sync.Mutex
+		done       int
+		pages      int
+		errs       int
+		linksTotal int
+		shots      int
+		results    = make([]crawlPage, 0, maxPages)
+	)
 
-	page := browser.MustPage()
-	defer page.Close()
+	// Crawl per-wave (BFS): frontier satu level diproses paralel dengan
+	// `concurrency` tab; link baru menjadi wave berikutnya — semantik
+	// depth & max_pages tetap eksak. Setiap goroutine memakai tab-nya
+	// sendiri (rod Page tidak aman dipakai bersama untuk navigasi).
+	wave := make([]crawlItem, 0, len(startURLs))
+	seen := map[string]bool{}
+	for _, u := range startURLs {
+		norm := normalizeURL(u)
+		if norm == "" || seen[norm] {
+			continue
+		}
+		seen[norm] = true
+		wave = append(wave, crawlItem{url: norm, depth: 0})
+	}
 
-	for len(queue) > 0 && pages < maxPages {
+	for len(wave) > 0 && pages < maxPages {
 		if ctx.Err() != nil {
 			break
 		}
-		item := queue[0]
-		queue = queue[1:]
-
-		title, status, links, forms, err := crawlOne(ctx, page, item.url, timeout)
-		done++
-		ev.Progress(int64(done), int64(min(maxPages, done+len(queue))))
-
-		rec := crawlPage{URL: item.url, Depth: item.depth, Title: sanitizeDetail(title), Status: status}
-		if err != nil {
-			errs++
-			rec.Error = sanitizeDetail(err.Error())
-			ev.Counter("errors", 1)
-			ev.Row(registry.Row{Target: item.url, State: "error", Detail: rec.Error})
-			mu.Lock()
-			results = append(results, rec)
-			mu.Unlock()
-			continue
+		// Sisakan slot sesuai sisa budget halaman.
+		if rest := maxPages - pages; len(wave) > rest {
+			wave = wave[:rest]
 		}
-		pages++
-		rec.Links = len(links)
-		rec.Forms = forms
-		linksTotal += len(links)
-		ev.Counter("pages", 1)
+		nextWave := make([]crawlItem, 0, len(wave))
 
-		if shoot {
-			name := fmt.Sprintf("%03d-%s.png", pages, slug(item.url))
-			if shotErr := saveScreenshot(page, filepath.Join(in.Workdir, "pages", name)); shotErr == nil {
-				rec.Screenshot = "pages/" + name
-				shots++
-				ev.Counter("screenshots", 1)
-			} else {
-				ev.Log("warn", "screenshot gagal: "+sanitizeDetail(shotErr.Error()))
-			}
+		g, gctx := errgroup.WithContext(ctx)
+		g.SetLimit(conc)
+		for _, item := range wave {
+			item := item
+			g.Go(func() error {
+				tab := browser.MustPage()
+				defer tab.Close()
+
+				rec := crawlPage{URL: item.url, Depth: item.depth}
+				title, status, links, forms, err := crawlOne(gctx, tab, item.url, timeout)
+
+				mu.Lock()
+				done++
+				mu.Unlock()
+
+				if err != nil {
+					rec.Error = sanitizeDetail(err.Error())
+					mu.Lock()
+					errs++
+					results = append(results, rec)
+					mu.Unlock()
+					ev.Counter("errors", 1)
+					ev.Row(registry.Row{Target: item.url, State: "error", Detail: rec.Error})
+					return nil
+				}
+
+				rec.Status = status
+				rec.Title = sanitizeDetail(title)
+				rec.Links = len(links)
+				rec.Forms = forms
+				mu.Lock()
+				pages++
+				linksTotal += len(links)
+				mu.Unlock()
+				ev.Counter("pages", 1)
+
+				if shoot {
+					mu.Lock()
+					shots++
+					name := fmt.Sprintf("%03d-%s.png", shots, slug(item.url))
+					mu.Unlock()
+					if shotErr := saveScreenshot(tab, filepath.Join(in.Workdir, "pages", name)); shotErr == nil {
+						rec.Screenshot = "pages/" + name
+						ev.Counter("screenshots", 1)
+					} else {
+						ev.Log("warn", "screenshot gagal: "+sanitizeDetail(shotErr.Error()))
+					}
+				}
+
+				ev.Row(registry.Row{
+					Target: item.url, State: "crawled",
+					Detail: fmt.Sprintf("%d %s (%d links)", status, rec.Title, len(links)),
+					Extra:  marshalAny(rec),
+				})
+				mu.Lock()
+				results = append(results, rec)
+				mu.Unlock()
+
+				if item.depth < maxDepth {
+					for _, link := range links {
+						norm := normalizeURL(link)
+						if norm == "" || seen[norm] {
+							continue
+						}
+						if sameHost && !allowedHosts[hostOf(norm)] {
+							continue
+						}
+						seen[norm] = true
+						mu.Lock()
+						nextWave = append(nextWave, crawlItem{url: norm, depth: item.depth + 1})
+						mu.Unlock()
+					}
+				}
+				return nil
+			})
 		}
+		_ = g.Wait()
 
-		ev.Row(registry.Row{
-			Target: item.url, State: "crawled",
-			Detail: fmt.Sprintf("%d %s (%d links)", status, rec.Title, len(links)),
-			Extra:  marshalAny(rec),
-		})
 		mu.Lock()
-		results = append(results, rec)
+		ev.Progress(int64(done), int64(maxPages))
 		mu.Unlock()
-
-		if item.depth < maxDepth {
-			for _, link := range links {
-				norm := normalizeURL(link)
-				if norm == "" || seen[norm] {
-					continue
-				}
-				if sameHost && !allowedHosts[hostOf(norm)] {
-					continue
-				}
-				seen[norm] = true
-				queue = append(queue, crawlItem{url: norm, depth: item.depth + 1})
-			}
-		}
+		wave = nextWave
 	}
 
 	refs, artErr := writeCrawlArtifacts(in.Workdir, results, shoot)
@@ -217,11 +263,6 @@ func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 	}, nil
 }
 
-type crawlItem struct {
-	url   string
-	depth int
-}
-
 // crawlOne membuka satu URL dan mengekstrak metadata + link + form.
 func crawlOne(ctx context.Context, page *rod.Page, rawURL string, timeout time.Duration) (title string, status int, links []string, forms []string, err error) {
 	done := make(chan struct{})
@@ -238,12 +279,11 @@ func crawlOne(ctx context.Context, page *rod.Page, rawURL string, timeout time.D
 		if info, e := p.Info(); e == nil {
 			title = info.Title
 		}
-		// Status HTTP via performance/resource? Sederhana: ambil dari
-		// document.readyState—status tidak selalu tersedia; pakai 0 bila
-		// tak terbaca (tidak fatal).
+		// Status indikatif: readyState bukan kode HTTP; detail status
+		// bukan tujuan tool ini.
 		if v, e := p.Eval(`() => document.readyState`); e == nil {
 			if v.Value.Str() == "complete" || v.Value.Str() == "interactive" {
-				status = 200 // indikatif; detail status bukan tujuan tool ini
+				status = 200
 			}
 		}
 		links = extractLinks(p)
@@ -334,20 +374,20 @@ func writeCrawlArtifacts(workdir string, rows []crawlPage, withShots bool) ([]re
 		{Name: "crawl-report.jsonl", Kind: "jsonl", Entries: int64(len(rows)), SizeBytes: fileSize(infoJSON)},
 	}
 	if withShots {
-		shots := 0
+		shotCount := 0
 		var bytes int64
 		entries, _ := os.ReadDir(filepath.Join(workdir, "pages"))
 		for _, e := range entries {
 			if strings.HasSuffix(e.Name(), ".png") {
-				shots++
+				shotCount++
 				if fi, err := e.Info(); err == nil {
 					bytes += fi.Size()
 				}
 			}
 		}
-		if shots > 0 {
+		if shotCount > 0 {
 			refs = append(refs, registry.ArtifactRef{
-				Name: "pages/", Kind: "image", Entries: int64(shots), SizeBytes: bytes,
+				Name: "pages/", Kind: "image", Entries: int64(shotCount), SizeBytes: bytes,
 			})
 		}
 	}
@@ -356,10 +396,8 @@ func writeCrawlArtifacts(workdir string, rows []crawlPage, withShots bool) ([]re
 
 // ---- util ----
 
-var urlNoiseRe = regexp.MustCompile(`[#?].*$`)
-
-// normalizeURL membuang fragment/query untuk dedup, dan menolak scheme
-// selain http/https (pertahanan kedua; gateway sudah memfilter).
+// normalizeURL membuang fragment untuk dedup, dan menolak scheme selain
+// http/https (pertahanan kedua; gateway sudah memfilter).
 func normalizeURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -400,13 +438,6 @@ func slug(raw string) string {
 		return "page"
 	}
 	return s
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 var _ = runtime.GOOS

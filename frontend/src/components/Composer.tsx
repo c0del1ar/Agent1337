@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PaperclipIcon, SendIcon, XIcon } from "./icons";
-import { attachmentPick, chatSend } from "../lib/wails";
+import { attachmentPick, attachmentPreview, chatSend } from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
 
 export interface ComposerProps {
@@ -15,7 +15,21 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const removeAttachment = useChatStore((s) => s.removeAttachment);
   const streaming = useChatStore((s) => s.streaming);
   const setSendError = useChatStore((s) => s.setSendError);
+  const [preview, setPreview] = useState<{ id: string; lines: string[] } | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+
+  const openPreview = async (id: string) => {
+    if (preview?.id === id) {
+      setPreview(null);
+      return;
+    }
+    try {
+      const lines = await attachmentPreview(id);
+      setPreview({ id, lines });
+    } catch {
+      setPreview(null);
+    }
+  };
 
   // Autosize: tinggi mengikuti konten, maksimum 8 baris.
   useEffect(() => {
@@ -58,7 +72,12 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       {attachments.length > 0 && (
         <div className="composer-attachments">
           {attachments.map((a) => (
-            <span key={a.id} className="attach-chip" title={a.path}>
+            <span
+              key={a.id}
+              className="attach-chip attach-chip--clickable"
+              title={a.path}
+              onClick={() => void openPreview(a.id)}
+            >
               <PaperclipIcon size={12} />
               <span className="mono">
                 {a.filename} · {a.lineCount.toLocaleString()} entries
@@ -71,6 +90,17 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                 <XIcon size={11} />
               </button>
             </span>
+          ))}
+        </div>
+      )}
+      {preview && (
+        <div className="attach-preview mono" role="dialog" aria-label="Attachment preview">
+          <div className="attach-preview-head">
+            <span className="section-label">Preview (first {preview.lines.length} lines)</span>
+            <button className="icon-btn" onClick={() => setPreview(null)} aria-label="Close preview">×</button>
+          </div>
+          {preview.lines.map((l, i) => (
+            <div key={i} className="log-line">{l || " "}</div>
           ))}
         </div>
       )}

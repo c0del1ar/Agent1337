@@ -5,7 +5,11 @@ import {store} from '../models';
 import {gateway} from '../models';
 import {taskmgr} from '../models';
 
+export function ArtifactPreview(arg1:string):Promise<string>;
+
 export function AttachmentPick(arg1:string):Promise<main.AttachmentInfo>;
+
+export function AttachmentPreview(arg1:string):Promise<Array<string>>;
 
 export function AuditExport():Promise<string>;
 

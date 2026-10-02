@@ -391,6 +391,18 @@ export async function taskExportReport(taskId: string): Promise<string> {
   return callBinding<string>("TaskExportReport", taskId);
 }
 
+export async function artifactPreview(path: string): Promise<string> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<string>("ArtifactPreview", path);
+}
+
+export async function attachmentPreview(
+  attachmentId: string,
+): Promise<string[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<string[] | null>("AttachmentPreview", attachmentId));
+}
+
 export async function workspaceOpen(path: string): Promise<void> {
   if (!hasBackend()) return;
   return callBinding<void>("WorkspaceOpen", path);

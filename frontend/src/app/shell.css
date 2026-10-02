@@ -1196,3 +1196,59 @@ input.input {
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
+
+/* preview: PNG artifact + attachment flyout */
+.file-row-wrap {
+  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-2) 0;
+}
+
+.file-clickable {
+  cursor: pointer;
+}
+
+.file-clickable:hover .file-name {
+  color: var(--accent);
+}
+
+.png-preview {
+  max-width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  margin-top: var(--space-2);
+}
+
+.attach-chip--clickable {
+  cursor: pointer;
+}
+
+.attach-chip--clickable:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.attach-preview {
+  width: 100%;
+  max-width: var(--composer-max-w);
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.attach-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-1);
+}
+
+/* virtualized log line: nowrap + tetap terbaca saat terpotong */
+.log-line--virtual {
+  height: 20px;
+  display: flex;
+  align-items: center;
+}

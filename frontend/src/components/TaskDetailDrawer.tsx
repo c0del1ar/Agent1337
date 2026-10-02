@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   FolderIcon,
   ListIcon,
@@ -14,6 +15,7 @@ import {
   taskLogTail,
   taskResults,
   taskExportReport,
+  artifactPreview,
   workspaceOpen,
   type ArtifactInfo,
   type LogRow,
@@ -350,6 +352,22 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
     }
   }, [liveLogs, follow]);
 
+  const parentRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: liveLogs.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 20,
+    overscan: 20,
+  });
+
+  // Auto-follow: scroll ke bawah saat log baru masuk.
+  useEffect(() => {
+    if (follow && parentRef.current) {
+      const el = parentRef.current;
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [liveLogs.length, follow]);
+
   return (
     <div className="drawer-section drawer-section--log">
       <div className="results-toolbar">
@@ -361,17 +379,35 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
           />
           Auto-follow
         </label>
-        <span className="text-muted">{liveLogs.length} lines (buffered)</span>
+        <span className="text-muted">
+          {liveLogs.length} lines (virtualized, buffer {LOG_TAIL})
+        </span>
       </div>
-      <div className="log-view" ref={scrollRef}>
-        {liveLogs.map((l: LogRow) => (
-          <div key={l.seq} className={`log-line mono task-log--${l.level}`}>
-            <span className="log-ts">{new Date(l.ts * 1000).toLocaleTimeString()}</span>
-            <span className={`log-level log-level--${l.level}`}>{l.level}</span>
-            <span className="log-msg">{l.msg}</span>
-          </div>
-        ))}
-        {liveLogs.length === 0 && <div className="text-muted">No log lines yet</div>}
+      <div className="log-view" ref={parentRef}>
+        <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+          {virtualizer.getVirtualItems().map((vRow) => {
+            const l = liveLogs[vRow.index];
+            if (!l) return null;
+            return (
+              <div
+                key={l.seq}
+                className={`log-line mono task-log--${l.level} log-line--virtual`}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  transform: `translateY(${vRow.start}px)`,
+                }}
+              >
+                <span className="log-ts">{new Date(l.ts * 1000).toLocaleTimeString()}</span>
+                <span className={`log-level log-level--${l.level}`}>{l.level}</span>
+                <span className="log-msg">{l.msg}</span>
+              </div>
+            );
+          })}
+          {liveLogs.length === 0 && <div className="text-muted">No log lines yet</div>}
+        </div>
       </div>
     </div>
   );
@@ -380,6 +416,20 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
 function FilesTab({ taskId }: { taskId: string }) {
   const [files, setFiles] = useState<ArtifactInfo[]>([]);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ name: string; dataUrl: string } | null>(null);
+
+  const openPng = async (f: ArtifactInfo) => {
+    if (preview?.name === f.name) {
+      setPreview(null);
+      return;
+    }
+    try {
+      const dataUrl = await artifactPreview(f.path);
+      setPreview({ name: f.name, dataUrl });
+    } catch {
+      setPreview(null);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -417,9 +467,14 @@ function FilesTab({ taskId }: { taskId: string }) {
         {exportMsg && <span className="text-muted settings-note">{exportMsg}</span>}
       </div>
       {files.map((f) => (
-        <div key={f.id} className="file-row">
+        <div key={f.id} className="file-row-wrap">
+          <div className="file-row">
           <FolderIcon size={14} className="file-icon" />
-          <div className="file-meta">
+          <div
+            className={'file-meta' + (f.name.endsWith(".png") ? " file-clickable" : "")}
+            onClick={() => f.name.endsWith(".png") && void openPng(f)}
+            title={f.name.endsWith(".png") ? "Klik untuk preview" : undefined}
+          >
             <span className="file-name mono">{f.name}</span>
             <span className="file-sub text-muted">
               {f.kind} · {fmtSize(f.sizeBytes)}
@@ -433,6 +488,10 @@ function FilesTab({ taskId }: { taskId: string }) {
           <button className="btn btn--ghost" onClick={() => workspaceOpen(f.path).catch(() => undefined)}>
             Show in folder
           </button>
+          </div>
+          {preview?.name === f.name && (
+            <img className="png-preview" src={preview.dataUrl} alt={`Preview ${f.name}`} />
+          )}
         </div>
       ))}
       {files.length === 0 && (
