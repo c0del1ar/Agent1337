@@ -17,7 +17,6 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
-	"agent1337/internal/secrets"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
@@ -175,7 +174,7 @@ func newE2EApp(t *testing.T) (*App, *store.DB, *taskmgr.Manager, *gateway.Gatewa
 		return nil, fmt.Errorf("no provider in e2e")
 	}, nil, nil)
 	app := NewApp(Deps{
-		DB: db, Audit: aud, Keychain: secrets.OpenStub(), Workspace: workspace,
+		DB: db, Audit: aud, Workspace: workspace,
 		Tasks: tasks, Gateway: gw, Agent: agentRT,
 	})
 	app.startup(context.Background())

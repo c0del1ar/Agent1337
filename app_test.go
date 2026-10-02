@@ -13,7 +13,6 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
-	"agent1337/internal/secrets"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 )
@@ -49,7 +48,6 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		Logger:    nil,
 		DB:        db,
 		Audit:     aud,
-		Keychain:  secrets.OpenStub(),
 		Workspace: workspace,
 		Tasks:     tasks,
 		Gateway:   gw,
@@ -181,7 +179,7 @@ func TestEmptyListsMarshalAsEmptyArrays(t *testing.T) {
 		func(context.Context) (*llm.Client, error) { return nil, errors.New("no provider") },
 		nil, nil)
 	app := NewApp(Deps{
-		DB: db, Audit: aud, Keychain: secrets.OpenStub(),
+		DB: db, Audit: aud,
 		Workspace: workspace, Tasks: tasks, Gateway: gw, Agent: agentRT,
 	})
 	app.startup(context.Background())

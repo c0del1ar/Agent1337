@@ -192,8 +192,8 @@ export interface ProviderInfo {
   model: string;
   hasKey: boolean;
   keyMask?: string;
-  keychainAvailable: boolean;
-  keySessionOnly?: boolean;
+  /** Key berasal dari env AGENT1337_API_KEY, bukan settings. */
+  fromEnv?: boolean;
 }
 
 export interface ProviderTestResult {

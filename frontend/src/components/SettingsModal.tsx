@@ -39,16 +39,12 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
       const next = await providerSave(baseUrl.trim(), model.trim(), apiKey.trim());
       setInfo(next);
       setApiKey("");
-      if (next.keySessionOnly) {
-        setSaved({
-          kind: "warn",
-          msg:
-            "Keychain OS tidak berfungsi — key dipakai untuk sesi ini saja " +
-            "(di memori, tidak tersimpan; hilang saat aplikasi ditutup).",
-        });
-      } else {
-        setSaved({ kind: "ok", msg: "Saved." });
-      }
+      setSaved({
+        kind: "ok",
+        msg: next.fromEnv
+          ? "Saved — note: key dari env AGENT1337_API_KEY masih diprioritaskan."
+          : "Saved.",
+      });
     } catch (err) {
       setSaved({ kind: "error", msg: String(err) });
     } finally {
@@ -106,7 +102,7 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
                   {info?.hasKey && (
                     <span className="text-muted mono">
                       ({info.keyMask}
-                      {info.keySessionOnly ? " · sesi ini" : ""})
+                      {info.fromEnv ? " · env" : ""})
                     </span>
                   )}
                 </span>
@@ -138,9 +134,9 @@ export function SettingsModal({ open, theme, onClose, onToggleTheme }: SettingsM
               </p>
             )}
             <p className="text-muted settings-note">
-              {info && !info.keychainAvailable
-                ? "⚠ Keychain OS tidak tersedia — API key tidak bisa disimpan. Alternatif: set env AGENT1337_API_KEY lalu restart aplikasi."
-                : "API key disimpan di keychain OS (tidak pernah ke log/frontend). Saat penyimpanan pertama, OS bisa meminta password untuk membuat/membuka wallet — cukup sekali per sesi."}
+              API key disimpan lokal di settings aplikasi (plaintext) dan
+              tidak pernah dikirim ke log atau frontend. Untuk tanpa
+              penyimpanan, set env AGENT1337_API_KEY (menimpa settings).
             </p>
 
             <div className="section-label" style={{ marginTop: 16 }}>

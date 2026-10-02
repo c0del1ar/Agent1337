@@ -17,7 +17,6 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/logging"
-	"agent1337/internal/secrets"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
@@ -117,15 +116,15 @@ func main() {
 		},
 	})
 
-	keychain := secrets.OpenKeychain("agent1337")
-	if kc, ok := keychain.(*secrets.LazyKeychain); ok {
-		if v, _, err := db.GetSetting(context.Background(), "keychain.backend"); err == nil {
-			kc.SetPreferredBackend(unquoteJSON(v))
-		}
-	}
+	// API key LLM dibaca agent dari settings DB / env (S11) — sama
+	// sumbernya dengan bridge ProviderGet/Save.
 	clientFn := agent.ProviderFromSettings(db, func() (string, error) {
-		if keychain.Available() {
-			return keychain.Get("provider.api_key")
+		settings, err := db.AllSettings(context.Background())
+		if err != nil {
+			return "", err
+		}
+		if k := unquoteJSON(settings["provider.api_key"]); k != "" {
+			return k, nil
 		}
 		return os.Getenv("AGENT1337_API_KEY"), nil
 	}, "")
@@ -135,7 +134,6 @@ func main() {
 		Logger:    logger,
 		DB:        db,
 		Audit:     aud,
-		Keychain:  keychain,
 		Workspace: workspace,
 		Tasks:     tasks,
 		Gateway:   gw,

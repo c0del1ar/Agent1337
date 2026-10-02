@@ -93,7 +93,7 @@ Perilaku yang harus dipenuhi:
 | Database lokal | **SQLite** via `modernc.org/sqlite` (pure Go) | Build lintas platform tanpa kerumitan CGO ekstra |
 | LLM | **API OpenAI-compatible** (base URL + key + model dikonfigurasi) | Provider-agnostic; developer menentukan endpoint |
 | Logging backend | **`log/slog`** (stdlib) | Tanpa dependensi ekstra |
-| Secret | **OS keychain** via `99designs/keyring` | API key tidak di file polos |
+| Secret | ~~OS keychain~~ → settings lokal + env (S11); produksi: API developer + kredit | Keychain dihapus — friksi > manfaat; token revocable server-side nanti |
 
 > Catatan Wails: v2 adalah versi stabil. Wails v3 masih alpha — dievaluasi
 > ulang saat Phase 0, tapi rencana ini ditulis untuk v2.

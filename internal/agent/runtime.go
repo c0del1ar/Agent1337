@@ -260,7 +260,7 @@ func marshalJSON(v any) json.RawMessage {
 }
 
 // ProviderFromSettings membangun ClientFunc yang membaca settings DB +
-// keychain tiap dipanggil (ubah provider tanpa restart aplikasi).
+// settings DB/env tiap dipanggil (ubah provider tanpa restart aplikasi).
 func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallbackModel string) ClientFunc {
 	return func(ctx context.Context) (*llm.Client, error) {
 		settings, err := db.AllSettings(ctx)

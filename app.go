@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -30,7 +29,6 @@ import (
 	"agent1337/internal/llm"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
-	"agent1337/internal/secrets"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 )
@@ -46,16 +44,11 @@ type App struct {
 	logger    *slog.Logger
 	db        *store.DB
 	audit     *audit.Recorder
-	keychain  secrets.Keychain
 	workspace string
 	tasks     *taskmgr.Manager
 	gateway   *gateway.Gateway
 	agent     *agent.Runtime
 	recovered []string
-
-	keyMu        sync.Mutex
-	sessionKey   string // in-memory saja; tidak pernah di-persist
-	keyIsSession bool
 }
 
 // Deps menyimpan layanan yang disiapkan main.go sebelum Wails berjalan,
@@ -65,7 +58,6 @@ type Deps struct {
 	Logger    *slog.Logger
 	DB        *store.DB
 	Audit     *audit.Recorder
-	Keychain  secrets.Keychain
 	Workspace string
 	Tasks     *taskmgr.Manager
 	Gateway   *gateway.Gateway
@@ -83,7 +75,6 @@ func NewApp(d Deps) *App {
 		logger:    logger,
 		db:        d.DB,
 		audit:     d.Audit,
-		keychain:  d.Keychain,
 		workspace: d.Workspace,
 		tasks:     d.Tasks,
 		gateway:   d.Gateway,
@@ -132,7 +123,6 @@ func (a *App) SettingsGet() (map[string]string, error) {
 
 // SettingsSave menerapkan patch pada settings, mem-persist, merekam
 // audit settings.change, lalu mengembalikan settings hasil merge.
-// API key provider tidak pernah lewat sini — milik keychain.
 func (a *App) SettingsSave(patch map[string]string) (map[string]string, error) {
 	if len(patch) == 0 {
 		return a.db.AllSettings(a.ctx)
@@ -346,34 +336,29 @@ func keysOf(m map[string]string) []string {
 const (
 	settingProviderBaseURL = "provider.base_url"
 	settingProviderModel   = "provider.model"
-	SettingKeychainBackend = "keychain.backend" // non-rahasia: nama backend
-	keychainProviderKey    = "provider.api_key"
+	settingProviderAPIKey  = "provider.api_key" // lokal, milik user (lihat S11)
 )
 
 // ProviderInfo status provider aktif (key tidak pernah keluar utuh).
 type ProviderInfo struct {
-	BaseURL        string `json:"baseUrl"`
-	Model          string `json:"model"`
-	HasKey         bool   `json:"hasKey"`
-	KeyMask        string `json:"keyMask,omitempty"`
-	Keychain       bool   `json:"keychainAvailable"`
-	KeySessionOnly bool   `json:"keySessionOnly,omitempty"` // key hanya di memori sesi ini
+	BaseURL string `json:"baseUrl"`
+	Model   string `json:"model"`
+	HasKey  bool   `json:"hasKey"`
+	KeyMask string `json:"keyMask,omitempty"`
+	FromEnv bool   `json:"fromEnv,omitempty"` // key berasal dari env, bukan settings
 }
 
-// providerKey mengambil API key: keychain OS → key sesi (memori) → env.
-// Hanya sumber pertama yang punya nilai yang dipakai.
+// providerKey mengambil API key: settings DB → env AGENT1337_API_KEY.
+// Penyimpanan lokal plaintext adalah keputusan S11 (keyring dihapus);
+// di produksi nanti key LLM tidak pernah disentuh user — lewat API
+// developer dengan sistem kredit (login/token), bukan BYO key.
 func (a *App) providerKey() (string, error) {
-	if a.keychain != nil && a.keychain.Available() {
-		v, err := a.keychain.Get(keychainProviderKey)
-		if err == nil && v != "" {
-			return v, nil
-		}
-		// ErrNotFound / keychain ternyata gagal → sumber berikutnya.
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return "", err
 	}
-	a.keyMu.Lock()
-	defer a.keyMu.Unlock()
-	if a.sessionKey != "" {
-		return a.sessionKey, nil
+	if k := unquoteSetting(settings[settingProviderAPIKey]); k != "" {
+		return k, nil
 	}
 	return os.Getenv("AGENT1337_API_KEY"), nil
 }
@@ -392,21 +377,23 @@ func maskKey(k string) string {
 func (a *App) ProviderGet() ProviderInfo {
 	settings, _ := a.db.AllSettings(a.ctx)
 	key, _ := a.providerKey()
-	a.keyMu.Lock()
-	sessionOnly := a.keyIsSession
-	a.keyMu.Unlock()
+	fromEnv := false
+	if stored := unquoteSetting(settings[settingProviderAPIKey]); stored == "" &&
+		os.Getenv("AGENT1337_API_KEY") != "" {
+		fromEnv = true
+	}
 	return ProviderInfo{
-		BaseURL:        unquoteSetting(settings[settingProviderBaseURL]),
-		Model:          unquoteSetting(settings[settingProviderModel]),
-		HasKey:         key != "",
-		KeyMask:        maskKey(key),
-		Keychain:       a.keychain != nil && a.keychain.Available(),
-		KeySessionOnly: sessionOnly,
+		BaseURL: unquoteSetting(settings[settingProviderBaseURL]),
+		Model:   unquoteSetting(settings[settingProviderModel]),
+		HasKey:  key != "",
+		KeyMask: maskKey(key),
+		FromEnv: fromEnv,
 	}
 }
 
-// ProviderSave menyimpan endpoint + model (settings) dan API key
-// (keychain). Key kosong berarti tidak mengubah key tersimpan.
+// ProviderSave menyimpan endpoint + model + API key ke settings DB
+// (plaintext lokal, milik user — keputusan S11). Key kosong berarti
+// tidak mengubah key tersimpan.
 func (a *App) ProviderSave(baseURL, model, apiKey string) (ProviderInfo, error) {
 	patch := map[string]string{}
 	if baseURL != "" {
@@ -415,49 +402,15 @@ func (a *App) ProviderSave(baseURL, model, apiKey string) (ProviderInfo, error) 
 	if model != "" {
 		patch[settingProviderModel] = marshalSetting(model)
 	}
+	if apiKey != "" {
+		patch[settingProviderAPIKey] = marshalSetting(apiKey)
+	}
 	if len(patch) > 0 {
 		if _, err := a.SettingsSave(patch); err != nil {
 			return ProviderInfo{}, err
 		}
 	}
-	if apiKey != "" {
-		if err := a.keychain.Set(keychainProviderKey, apiKey); err != nil {
-			// Keychain tidak berfungsi → pegang key di memori untuk
-			// sesi ini. Tidak pernah di-persist ke disk (PLAN/07 §4) —
-			// hilang saat aplikasi ditutup, tapi chat langsung bisa
-			// dipakai tanpa prompt OS.
-			a.keyMu.Lock()
-			a.sessionKey = apiKey
-			a.keyIsSession = true
-			a.keyMu.Unlock()
-			a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
-				"key":    "provider.api_key",
-				"mode":   "session-only",
-				"reason": keychainReason(a.keychain),
-			}, audit.OutcomeOk)
-			return a.ProviderGet(), nil
-		}
-		a.keyMu.Lock()
-		a.sessionKey = ""
-		a.keyIsSession = false
-		a.keyMu.Unlock()
-		// Ingat backend keychain yang bekerja agar start berikutnya
-		// tidak probing ulang (dan tidak memunculkan prompt lagi).
-		if b, ok := a.keychain.(interface{ Backend() string }); ok && b.Backend() != "" {
-			if err := a.db.SetSetting(a.ctx, SettingKeychainBackend, marshalSetting(b.Backend())); err != nil {
-				a.logger.Error("app: persist keychain backend", "err", err)
-			}
-		}
-	}
 	return a.ProviderGet(), nil
-}
-
-// keychainReason mengambil alasan unavailable bila implementasi menyediakan.
-func keychainReason(kc secrets.Keychain) string {
-	if r, ok := kc.(interface{ Reason() string }); ok {
-		return r.Reason()
-	}
-	return "tidak tersedia"
 }
 
 // ProviderTest menguji koneksi provider (GET /models).
