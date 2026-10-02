@@ -72,8 +72,8 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: err.Error()}
 	}
 
-	// Ekspansi target final (task:<id> + validasi bentuk hostlist/URL).
-	if err := g.finalizeTargets(ctx, tool, clean); err != nil {
+	// Ekspansi target final (att:<id> file, task:<id> chaining, bentuk).
+	if err := g.finalizeTargets(ctx, tool, clean, attachments); err != nil {
 		g.reject(toolName, args, err.Error())
 		return Result{Status: "rejected", Error: err.Error()}
 	}

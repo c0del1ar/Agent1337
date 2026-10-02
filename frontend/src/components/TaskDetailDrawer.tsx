@@ -13,6 +13,7 @@ import {
   taskLogAfter,
   taskLogTail,
   taskResults,
+  taskExportReport,
   workspaceOpen,
   type ArtifactInfo,
   type LogRow,
@@ -378,6 +379,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
 
 function FilesTab({ taskId }: { taskId: string }) {
   const [files, setFiles] = useState<ArtifactInfo[]>([]);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -397,8 +399,23 @@ function FilesTab({ taskId }: { taskId: string }) {
     return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   };
 
+  const exportReport = async () => {
+    try {
+      const path = await taskExportReport(taskId);
+      if (path) setExportMsg(`Report exported: ${path}`);
+    } catch (err) {
+      setExportMsg(String(err));
+    }
+  };
+
   return (
     <div className="drawer-section">
+      <div className="results-toolbar">
+        <button className="btn btn--ghost" onClick={exportReport}>
+          Export HTML report
+        </button>
+        {exportMsg && <span className="text-muted settings-note">{exportMsg}</span>}
+      </div>
       {files.map((f) => (
         <div key={f.id} className="file-row">
           <FolderIcon size={14} className="file-icon" />

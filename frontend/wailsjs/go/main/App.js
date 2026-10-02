@@ -62,6 +62,10 @@ export function TaskCancel(arg1) {
   return window['go']['main']['App']['TaskCancel'](arg1);
 }
 
+export function TaskExportReport(arg1) {
+  return window['go']['main']['App']['TaskExportReport'](arg1);
+}
+
 export function TaskGet(arg1) {
   return window['go']['main']['App']['TaskGet'](arg1);
 }

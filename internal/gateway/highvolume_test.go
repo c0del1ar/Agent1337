@@ -57,7 +57,7 @@ func TestHighVolumeScopeCheckPerformance(t *testing.T) {
 		t.Fatalf("ValidateParams: %v", err)
 	}
 	start := time.Now()
-	if err := g.finalizeTargets(ctx, tool, clean); err != nil {
+	if err := g.finalizeTargets(ctx, tool, clean, nil); err != nil {
 		t.Fatalf("finalizeTargets: %v", err)
 	}
 	elapsed := time.Since(start)

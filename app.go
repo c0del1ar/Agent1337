@@ -29,6 +29,7 @@ import (
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
 	"agent1337/internal/registry"
+	"agent1337/internal/report"
 	"agent1337/internal/secrets"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -687,4 +688,50 @@ func (a *App) AuditExport() (string, error) {
 		}
 	}
 	return path, nil
+}
+
+// ============ report export ============
+
+// TaskExportReport merender laporan HTML satu task (dengan screenshot
+// ter-embed) ke path pilihan user, lalu mengembalikan path-nya.
+func (a *App) TaskExportReport(taskID string) (string, error) {
+	t, err := a.db.GetTask(a.ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	dst := filepath.Join(os.TempDir(), "agent1337-"+t.Tool+"-"+taskID+".html")
+	if a.ctx != nil && a.ctx.Value("events") != nil {
+		// Mode GUI: minta path dari user.
+		asked, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
+			Title:           "Export task report",
+			DefaultFilename: filepath.Base(dst),
+			Filters:         []wailsruntime.FileFilter{{DisplayName: "HTML report", Pattern: "*.html"}},
+		})
+		if err != nil {
+			return "", err
+		}
+		if asked == "" {
+			return "", nil // user cancel
+		}
+		dst = asked
+	}
+	counters, err := a.db.GetCounters(a.ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	rows, _, err := a.db.QueryResultsFiltered(a.ctx, taskID, store.ResultQuery{
+		Limit: 100000, // seluruh baris task
+	})
+	if err != nil {
+		return "", err
+	}
+	arts, err := a.db.ListArtifacts(a.ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	if err := report.RenderTask(dst, t, counters, rows, arts); err != nil {
+		return "", err
+	}
+	a.logger.Info("app: report exported", "task", taskID, "path", dst)
+	return dst, nil
 }

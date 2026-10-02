@@ -84,14 +84,12 @@ func ValidateParams(tool *registry.Tool, args map[string]any) (map[string]any, e
 			clean[p.Name] = b
 
 		case registry.ParamHostlist:
-			// Ekspansi final (task-ref + scope check) dilakukan gateway
-			// di finalizeTargets — di sini cukup validasi bentuknya.
+			// Ekspansi final (att:<id> file target, task:<id> chaining)
+			// dilakukan gateway di finalizeTargets — di sini cukup
+			// validasi bentuknya.
 			s, ok := raw.(string)
 			if !ok {
 				return nil, fmt.Errorf("parameter %q harus string hostlist", p.Name)
-			}
-			if strings.HasPrefix(s, "att:") {
-				return nil, fmt.Errorf("attachment belum didukung di fase ini")
 			}
 			clean[p.Name] = strings.TrimSpace(s)
 

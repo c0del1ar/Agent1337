@@ -1,13 +1,16 @@
 package gateway
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 
 	"agent1337/internal/registry"
+	"agent1337/internal/store"
 )
 
 // Catatan kebijakan (PLAN/07, keputusan S9): penegakan scope CIDR dihapus.
@@ -17,14 +20,20 @@ import (
 // benar, hostlist/URL well-formed) dan ekspansi referensi task, bukan
 // pembatasan tujuan.
 
+// attRefPattern menangkap referensi file attachment di hostlist, mis.
+// "att:a_01HX…". File target dilampirkan user lewat chat; isinya dibaca
+// gateway (bukan model — R5) dan digabung ke hostlist.
+var attRefPattern = regexp.MustCompile(`att:a_[0-9A-Za-z]+`)
+
 // taskRefPattern menangkap referensi hasil task di hostlist, mis.
 // "task:t_01HX…". Chaining: model tidak menyalin ratusan IP ke konteks;
 // ia cukup merujuk task sebelumnya (raw output tetap tidak masuk model).
 var taskRefPattern = regexp.MustCompile(`task:t_[0-9A-Za-z]+`)
 
 // finalizeTargets mengubah param hostlist/url (masih string mentah hasil
-// ValidateParams) menjadi []string final: task-ref expansion → parse.
-func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clean map[string]any) error {
+// ValidateParams) menjadi []string final: att/task-ref expansion → parse.
+// attachments = file yang dilampirkan user pada giliran ini (untuk att:).
+func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clean map[string]any, attachments []store.Attachment) error {
 	for _, p := range tool.Params {
 		raw, ok := clean[p.Name].(string)
 		if !ok {
@@ -32,7 +41,15 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 		}
 		switch p.Type {
 		case registry.ParamHostlist:
-			expanded, err := g.expandTaskRefs(ctx, raw)
+			expanded := raw
+			if refs := attRefPattern.FindAllString(expanded, -1); len(refs) > 0 {
+				var err error
+				expanded, err = g.expandAttRefs(expanded, attachments)
+				if err != nil {
+					return err
+				}
+			}
+			expanded, err := g.expandTaskRefs(ctx, expanded)
 			if err != nil {
 				return err
 			}
@@ -110,6 +127,53 @@ func (g *Gateway) finalizeURLs(ctx context.Context, raw string, max int) ([]stri
 		return nil, fmt.Errorf("url: %d melebihi batas %d", len(out), max)
 	}
 	return out, nil
+}
+
+// expandAttRefs mengganti tiap att:<id> dengan isi file target user
+// (satu entri per baris, '#' = komentar) — digabung koma.
+func (g *Gateway) expandAttRefs(value string, attachments []store.Attachment) (string, error) {
+	out := value
+	for _, ref := range attRefPattern.FindAllString(value, -1) {
+		id := strings.TrimPrefix(ref, "att:")
+		var att *store.Attachment
+		for i := range attachments {
+			if attachments[i].ID == id {
+				att = &attachments[i]
+				break
+			}
+		}
+		if att == nil {
+			return "", fmt.Errorf("hostlist: attachment %s tidak dilampirkan pada giliran ini", id)
+		}
+		hosts, err := readAttachmentLines(att.Path)
+		if err != nil {
+			return "", fmt.Errorf("hostlist: baca attachment %s: %w", att.Filename, err)
+		}
+		if len(hosts) == 0 {
+			return "", fmt.Errorf("hostlist: attachment %s tidak punya entri valid", att.Filename)
+		}
+		out = strings.ReplaceAll(out, ref, strings.Join(hosts, ","))
+	}
+	return out, nil
+}
+
+// readAttachmentLines membaca baris entri target (skip kosong/komentar).
+func readAttachmentLines(path string) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []string
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(strings.SplitN(sc.Text(), "#", 2)[0])
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out, sc.Err()
 }
 
 // expandTaskRefs mengganti tiap referensi task:<id> di nilai hostlist

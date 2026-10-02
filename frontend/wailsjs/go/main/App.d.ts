@@ -35,6 +35,8 @@ export function TaskArtifacts(arg1:string):Promise<Array<store.Artifact>>;
 
 export function TaskCancel(arg1:string):Promise<void>;
 
+export function TaskExportReport(arg1:string):Promise<string>;
+
 export function TaskGet(arg1:string):Promise<taskmgr.DTO>;
 
 export function TaskList():Promise<Array<taskmgr.DTO>>;

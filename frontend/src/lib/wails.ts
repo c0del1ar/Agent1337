@@ -386,6 +386,11 @@ export async function devRunTool(
   return callBinding<GatewayResult>("DevRunTool", tool, args);
 }
 
+export async function taskExportReport(taskId: string): Promise<string> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<string>("TaskExportReport", taskId);
+}
+
 export async function workspaceOpen(path: string): Promise<void> {
   if (!hasBackend()) return;
   return callBinding<void>("WorkspaceOpen", path);

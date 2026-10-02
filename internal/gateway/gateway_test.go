@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -274,5 +275,47 @@ func TestChainTaskRefUnfinished(t *testing.T) {
 	}, "", nil)
 	if res.Status != "rejected" || !strings.Contains(res.Error, "tidak ditemukan") {
 		t.Fatalf("ref invalid = %+v", res)
+	}
+}
+
+func TestAttachmentRefExpansion(t *testing.T) {
+	g := newTestGateway(t)
+	registerDiscoverHosts()
+
+	// File target user: 3 host + komentar.
+	dir := t.TempDir()
+	targets := filepath.Join(dir, "targets.txt")
+	if err := os.WriteFile(targets, []byte("# lab targets\n10.0.0.5\n10.0.0.6\n\n10.0.0.7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	att := store.Attachment{
+		ID: "a_01TEST", Filename: "targets.txt", Path: targets,
+		SizeBytes: 40, LineCount: 3, CreatedAt: time.Now().Unix(),
+	}
+	if err := g.db.InsertAttachment(context.Background(), att); err != nil {
+		t.Fatal(err)
+	}
+
+	// att: + host manual dicampur.
+	res := g.Execute(context.Background(), "discover_hosts", map[string]any{
+		"targets": "att:a_01TEST,127.0.0.1", "method": "tcp", "timeout_ms": 200,
+	}, "", []store.Attachment{att})
+	if res.Status != "ok" {
+		t.Fatalf("att: expansion = %+v", res)
+	}
+	row, _ := g.db.GetTask(context.Background(), res.TaskID)
+	var params map[string]any
+	_ = json.Unmarshal([]byte(row.Params), &params)
+	targetsOut, _ := params["targets"].([]any)
+	if len(targetsOut) != 4 {
+		t.Fatalf("targets = %v, want 4 entri", params["targets"])
+	}
+
+	// att: tanpa lampiran pada giliran ini → ditolak jelas.
+	res = g.Execute(context.Background(), "discover_hosts", map[string]any{
+		"targets": "att:a_01TEST", "method": "tcp",
+	}, "", nil)
+	if res.Status != "rejected" || !strings.Contains(res.Error, "tidak dilampirkan") {
+		t.Fatalf("att: tanpa lampiran = %+v", res)
 	}
 }
