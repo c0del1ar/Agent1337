@@ -1,4 +1,4 @@
-import { HexagonIcon, MoonIcon, PanelLeftIcon, SlidersIcon, SunIcon } from "./icons";
+import { FileTextIcon, HexagonIcon, MoonIcon, PanelLeftIcon, SlidersIcon, SunIcon } from "./icons";
 import type { Theme, WorkspaceInfo } from "../lib/wails";
 
 export interface HeaderBarProps {
@@ -8,6 +8,8 @@ export interface HeaderBarProps {
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
+  onExportReport: () => void;
+  canExport: boolean;
 }
 
 function formatBytes(n: number): string {
@@ -23,6 +25,8 @@ export function HeaderBar({
   onToggleSidebar,
   onToggleTheme,
   onOpenSettings,
+  onExportReport,
+  canExport,
 }: HeaderBarProps) {
   return (
     <header className="topbar">
@@ -54,6 +58,15 @@ export function HeaderBar({
           aria-label="Toggle theme"
         >
           {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+        </button>
+        <button
+          className="icon-btn"
+          onClick={onExportReport}
+          disabled={!canExport}
+          title="Export conversation report (HTML)"
+          aria-label="Export conversation report"
+        >
+          <FileTextIcon />
         </button>
         <button className="icon-btn" onClick={onOpenSettings} title="Settings">
           <SlidersIcon />

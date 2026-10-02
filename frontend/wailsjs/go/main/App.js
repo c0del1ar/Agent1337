@@ -30,6 +30,10 @@ export function ConversationDelete(arg1) {
   return window['go']['main']['App']['ConversationDelete'](arg1);
 }
 
+export function ConversationExportReport(arg1) {
+  return window['go']['main']['App']['ConversationExportReport'](arg1);
+}
+
 export function ConversationGet(arg1) {
   return window['go']['main']['App']['ConversationGet'](arg1);
 }

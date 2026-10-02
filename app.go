@@ -690,6 +690,53 @@ func (a *App) TaskExportReport(taskID string) (string, error) {
 	return dst, nil
 }
 
+// ConversationExportReport merender laporan HTML seluruh task dalam
+// satu percakapan (deliverable per-engagement) ke path pilihan user.
+func (a *App) ConversationExportReport(convID string) (string, error) {
+	conv, err := a.db.GetConversation(a.ctx, convID)
+	if err != nil {
+		return "", err
+	}
+	tasks, err := a.db.ListTasksByConversation(a.ctx, convID, 200)
+	if err != nil {
+		return "", err
+	}
+	dst := filepath.Join(os.TempDir(), "agent1337-report-"+convID+".html")
+	if a.ctx != nil && a.ctx.Value("events") != nil {
+		asked, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
+			Title:           "Export conversation report",
+			DefaultFilename: filepath.Base(dst),
+			Filters:         []wailsruntime.FileFilter{{DisplayName: "HTML report", Pattern: "*.html"}},
+		})
+		if err != nil {
+			return "", err
+		}
+		if asked == "" {
+			return "", nil // user cancel
+		}
+		dst = asked
+	}
+
+	reports := make([]report.TaskReport, 0, len(tasks))
+	for _, t := range tasks {
+		counters, _ := a.db.GetCounters(a.ctx, t.ID)
+		rows, _, err := a.db.QueryResultsFiltered(a.ctx, t.ID, store.ResultQuery{Limit: 100000})
+		if err != nil {
+			return "", err
+		}
+		arts, err := a.db.ListArtifacts(a.ctx, t.ID)
+		if err != nil {
+			return "", err
+		}
+		reports = append(reports, report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts})
+	}
+	if err := report.RenderConversation(dst, conv, reports); err != nil {
+		return "", err
+	}
+	a.logger.Info("app: conversation report exported", "conv", convID, "path", dst)
+	return dst, nil
+}
+
 // ============ preview ============
 
 // ArtifactPreview membaca file PNG artifact (path wajib di workspace)

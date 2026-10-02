@@ -12,6 +12,7 @@ import {
   conversationCreate,
   conversationGet,
   conversationList,
+  conversationExportReport,
   getWorkspaceInfo,
   onEvent,
   taskList,
@@ -132,6 +133,14 @@ export default function App() {
             settings.setTheme(settings.theme === "dark" ? "light" : "dark")
           }
           onOpenSettings={() => setSettingsOpen(true)}
+          canExport={!!useChatStore.getState().activeConvId}
+          onExportReport={() => {
+            const convId = useChatStore.getState().activeConvId;
+            if (!convId) return;
+            conversationExportReport(convId)
+              .then((path) => path && console.info("report:", path))
+              .catch((err) => console.error("export failed:", err));
+          }}
         />
         {recovered && recovered.length > 0 && (
           <div className="banner banner--warn" role="alert">

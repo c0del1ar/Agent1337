@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"net"
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"agent1337/internal/store"
 )
 
 // TestTaskExportReport: discover → export HTML → pastikan laporan
@@ -51,6 +55,51 @@ func TestTaskExportReport(t *testing.T) {
 	for _, want := range []string{"Discover Hosts", "Summary", "Parameters", "Results", "127.0.0.1", "completed"} {
 		if !strings.Contains(htmlStr, want) {
 			t.Fatalf("laporan tidak memuat %q", want)
+		}
+	}
+}
+
+// TestConversationExportReport: dua task dalam satu percakapan →
+// laporan percakapan memuat keduanya + daftar isi.
+func TestConversationExportReport(t *testing.T) {
+	app, db, _, _ := newE2EApp(t)
+
+	conv, err := app.ConversationCreate()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Dua task disematkan ke percakapan yang sama (data sintetis cukup
+	// untuk uji render; alur run nyata sudah dicover test lain).
+	now := time.Now().Unix()
+	for _, tool := range []string{"discover_hosts", "port_scan"} {
+		if err := db.CreateTask(context.Background(), store.Task{
+			ID: "t_conv_" + tool, ConversationID: &conv.ID,
+			Tool: tool, ToolVersion: "1.0.0", Status: "completed",
+			Params:    `{"targets":["127.0.0.1"]}`,
+			Workdir:   t.TempDir(),
+			CreatedAt: now, StartedAt: &now, FinishedAt: &now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.UpsertCounters(context.Background(), "t_conv_"+tool,
+			map[string]int64{"targets": 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	path, err := app.ConversationExportReport(conv.ID)
+	if err != nil {
+		t.Fatalf("ConversationExportReport: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlStr := string(data)
+	for _, want := range []string{"Tasks", "Discover Hosts", "Port Scan", "t_conv_discover_hosts", "t_conv_port_scan"} {
+		if !strings.Contains(htmlStr, want) {
+			t.Fatalf("laporan percakapan tidak memuat %q", want)
 		}
 	}
 }

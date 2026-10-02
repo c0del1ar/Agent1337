@@ -19,6 +19,8 @@ export function ConversationCreate():Promise<store.Conversation>;
 
 export function ConversationDelete(arg1:string):Promise<void>;
 
+export function ConversationExportReport(arg1:string):Promise<string>;
+
 export function ConversationGet(arg1:string):Promise<main.ConversationDetail>;
 
 export function ConversationList():Promise<Array<store.Conversation>>;

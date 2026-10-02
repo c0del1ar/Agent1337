@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -439,5 +438,3 @@ func slug(raw string) string {
 	}
 	return s
 }
-
-var _ = runtime.GOOS
