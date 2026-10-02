@@ -60,8 +60,10 @@ Perilaku yang harus dipenuhi:
 
 1. **Chat sebagai kontrol, bukan hiasan.** Seluruh kemampuan diakses lewat
    percakapan; tidak ada form scanner paralel yang menjadi "jalan kedua".
-2. **Fixed toolset.** Daftar tool ditetapkan developer, dibundel, tanpa
-   mekanisme plugin. Closed source.
+2. **Fixed native toolset + shell.** Daftar tool native ditetapkan
+   developer dan dibundel (tanpa plugin dinamis); di atasnya agent boleh
+   menjalankan shell perintah apa pun — teraudit dan tergerbang risiko.
+   Closed source.
 3. **Deterministik di eksekusi.** LLM mengusulkan, kode Go yang memutuskan:
    validasi schema, batas numerik, audit (tanpa scope — PLAN/07 S9).
 4. **Transparansi task.** Setiap eksekusi terlihat: parameter, progres, log,
@@ -78,7 +80,10 @@ Perilaku yang harus dipenuhi:
 Produk berevolusi menjadi **toolkit serbaguna 4 domain** (pentest & red
 team, reverse engineering, obfuscation & hardening, threat analysis) —
 lihat `10-ALLINONE-TOOLKIT.md`. Prinsip tetap: tool Go native
-compiled-in, AI mengorkestrasi, audit lengkap, tanpa shell bebas.
+compiled-in untuk tool native, **plus shell execution teraudit** untuk
+tugas bebas, AI mengorkestrasi, audit lengkap. Diferensiasi produk ada di
+**purple layer** (ATT&CK mapping, detection rating, laporan) di atas agent
+generik.
 
 ## 5. Non-goals (eksplisit)
 

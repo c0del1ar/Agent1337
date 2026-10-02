@@ -9,7 +9,7 @@
 | Agent men-scan target yang tidak diizinkan | Kesalahan/halusinasi LLM | **Tidak lagi dicegah di kode** (PLAN/07 S9) — tanggung jawab & kebijakan pengguna; audit mencatat semua invokasi |
 | Prompt injection via data scan | Banner/halaman yang dimanipulasi | Data jaringan tidak masuk konteks model; sanitasi sampel |
 | Kebocoran API key | Storage lokal | Interim: plaintext settings + env (diterima, S11); produksi: user tanpa key, token revocable server-side; tidak pernah di log/event |
-| Eksekusi command arbitrer | "Agent bisa jalankan CLI" | Tidak ada shell bebas; hanya tool registry + file op allowlist |
+| Eksekusi command arbitrer | Agent menjalankan shell | **Diperbolehkan** (PLAN/11 Q1); kontrol = audit lengkap + klasifikasi risiko + gerbang konfirmasi user untuk perintah berbahaya. Tanpa klaim sandbox — isolasi = user pemanggil |
 | Reverse engineering binary | Closed source | Hardening (§6) + menerima kenyataan; rahasia tidak di binary |
 | Kerusakan data lokal | Bug sendiri | Migrasi berbackup; `.tmp` rename; artifact append |
 | UI merender path palsu dari LLM | Halusinasi model | Path selalu dari backend (artifact table), bukan teks model |
@@ -31,11 +31,11 @@ menghalangi use case sah (uji host eksternal milik sendiri, layanan
 publik, target dari user). Batas penggunaan kini bersifat **kebijakan
 pengguna dan hukum**, bukan pembatasan teknis di dalam aplikasi.
 
-Yang **tetap** ditegakkan di kode (agar tetap deterministik & aman dari
-penyalahgunaan oleh model):
+Yang **tetap** ditegakkan di kode (agar teraudit & terkendali — bukan lagi
+klaim determinisme penuh, karena shell tidak deterministik):
 
-1. Daftar tool tetap (compiled-in) — model tidak bisa memanggil apa pun
-   di luar registry.
+1. Daftar tool native tetap (compiled-in); `shell_run` adalah satu-satunya
+   jalur eksekusi bebas dan ia teraudit + tergerbang risiko.
 2. Validasi bentuk parameter: tipe, enum, min/max, hostlist/URL
    well-formed, hanya scheme `http`/`https` untuk param URL.
 3. Audit append-only untuk setiap invokasi/penolakan tool.
@@ -148,7 +148,8 @@ node module webview tetap berupa JS. Strategi:
      tidak muncul di binary; nama binding Wails tetap (kontrak frontend).
 3. **GoGuard/core business logic tetap server-side? Tidak — produk ini
    offline-first.** Yang melindungi adalah: legal (lisensi), tidak ada
-   mekanisme dinamis yang bisa di-inject (registry compiled-in), dan
+   mekanisme dinamis yang bisa di-inject ke tool native (registry
+compiled-in), kebijakan audit/gerbang pada shell_run, dan
    update resmi bertanda tangan.
 4. Telemetry: **none by default** (lihat §7).
 

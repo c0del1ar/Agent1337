@@ -5,8 +5,9 @@
 ## 1. Filosofi
 
 Tool adalah **satu-satunya kemampuan eksekusi** aplikasi. Daftarnya tetap
-(compiled-in), didefinisikan developer, tanpa mekanisme plugin — sesuai
-posisi produk closed source.
+(compiled-in), didefinisikan developer, tanpa mekanisme plugin dinamis —
+sesuai posisi produk closed source. Sejak PLAN/11, registry juga memuat
+`shell_run` yang menjalankan perintah OS apa pun secara teraudit.
 
 Setiap tool mengikuti pola yang sama sehingga bisa dipakai ulang di tiga
 tempat tanpa duplikasi:

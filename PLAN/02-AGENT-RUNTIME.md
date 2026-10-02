@@ -10,12 +10,14 @@ Agent adalah **orkestrator percakapan**, bukan analis pentest.
 boleh:  memilih tool, mengumpulkan parameter, merangkai tool,
         membaca ringkasan task, memandu user ke artifact,
         menjawab pertanyaan tentang hasil task sebelumnya
-tidak boleh: mengarang hasil, menjalankan shell bebas, memanggil tool
+tidak boleh: mengarang hasil, memanggil tool
         eksternal, melewati validasi gateway
 ```
 
-Model mental: *"menu scanner diubah jadi bahasa natural"* — di balik
-percakapan, perilakunya deterministik dan dapat diprediksi.
+Model mental: **agent generik yang mengorkestrasi tool native + shell**
+(PLAN/11). Perilaku tidak lagi sepenuhnya deterministik — tool native
+deterministik, shell tidak; yang menjamin akuntabilitas adalah **audit
+lengkap** dan **gerbang konfirmasi** untuk perintah berisiko.
 
 ## 2. Loop utama
 

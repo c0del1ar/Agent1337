@@ -29,7 +29,7 @@ di WebView sistem, komunikasi via binding Wails + event bus.
 │  └───────┬─────┘ └──────┬──────┘ └───────▲───────┘ └─────▲──────────┘   │
 │          │               │               │               │              │
 │          │        ┌──────▼───────────────┴───────────────▼──────┐      │
-│          │        │ Tool Registry — fixed, compiled-in           │      │
+│          │        │ Tool Registry — native compiled-in + shell   │      │
 │          │        │ discover_hosts · port_scan · http_probe · …  │      │
 │          │        └──────────────────────────────────────────────┘      │
 │          │                                                                 │
@@ -123,8 +123,11 @@ llm → (hanya HTTP provider; tidak mengenal gateway/tools)
 
 - `tools/` **tidak boleh** import `agent/` atau `taskmgr/`. Tool menerima
   `context.Context`, input terstruktur, dan emit event via interface.
-- `agent/` memanggil tool hanya melalui `gateway`. Tidak ada jalan pintas.
-  (Revisi PLAN/11: registry kini termasuk `shell_run`; tetap lewat gateway.)
+- `agent/` memanggil tool melalui `gateway`. Registry kini juga memuat
+  `shell_run` (PLAN/11). Catatan jujur: **tidak lagi bisa diklaim "tidak
+  ada jalan pintas"** — perintah shell dapat melakukan hampir apa saja.
+  Gateway kini menjalankan peran **audit + gerbang risiko**, bukan
+  pembatas kemampuan.
 - `llm/` tidak tahu apa pun tentang tool — hanya mem-parse tool call JSON.
 
 ## 4. Layanan inti
@@ -164,7 +167,7 @@ Lapisan wajib antara agent dan tool:
 
 ```
 gateway.Execute(ctx, toolName, args) → result | error
-  1. Tool ada di registry?          (fixed set, compiled-in)
+  1. Tool ada di registry?          (native set + shell_run)
   2. Args sesuai JSON Schema?
   3. Bentuk hostlist/URL valid + batas numerik? (tanpa scope — PLAN/07 S9)
   4. Numerik dalam batas? (threads, timeout, ports ≤ cap)
@@ -244,7 +247,7 @@ Scan internal network mudah menghasilkan puluhan ribu event/detik. Kendalikan:
 |---|---|---|
 | A1 | Wails v2, satu proses | Tanpa daemon eksternal; cross-platform matang |
 | A2 | SQLite pure-Go | CGO-off build sederhana untuk 3 OS |
-| A3 | Fixed registry compiled-in | Closed source; tidak ada loading dinamis |
+| A3 | Native registry compiled-in; shell_run sebagai tool tetap | Closed source, tidak ada loading dinamis; shell diperbolehkan namun teraudit (PLAN/11) |
 | A4 | Event push dibatch | UI webview tidak kuat ribuan event/dtk |
 | A5 | LLM hanya via gateway | Single choke point untuk validasi + audit |
 | A6 | Fallback ping pure-Go | Aplikasi jalan tanpa admin rights di MVP |

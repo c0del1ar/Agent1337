@@ -3,7 +3,9 @@
 > Status: **Draft v1.0** · Dibuat: 2026-10-01 · Nama kerja sementara: **Agent1337**
 
 Rencana lengkap untuk aplikasi desktop red teaming berbasis chat dengan tool
-internal deterministik — intinya: **menu scanner CLI yang "di-agentic-kan"**.
+internal deterministik, **ditambah shell execution teraudit dan runtime
+multi-agent** — intinya: **agent generik + purple-team tooling** sebagai
+pembeda. Lihat `11-SHELL-AND-MULTIAGENT.md` dan `10-ALLINONE-TOOLKIT.md`.
 
 ## Cara membaca dokumen ini
 
@@ -24,8 +26,10 @@ internal deterministik — intinya: **menu scanner CLI yang "di-agentic-kan"**.
 **Produk:** aplikasi desktop (Windows/macOS/Linux) — **toolkit keamanan
 serbaguna yang diorkestrasi agen**. Antarmuka utama adalah chat. AI (LLM)
 memilih tool dan mengumpulkan parameter; pekerjaan sebenarnya dijalankan
-**tool Go native yang deterministik dan ter-bundling** — bukan wrapper tool
-eksternal. Arah lengkap: `10-ALLINONE-TOOLKIT.md` (pentest/red team,
+**tool Go native yang ter-bundling** (untuk tugas yang memang kita
+implementasikan sendiri) **maupun shell perintah apa pun** yang dijalankan
+teraudit oleh agent. Model: agent generik sebagai fondasi, purple-team
+tooling sebagai diferensiasi. Arah lengkap: `10-ALLINONE-TOOLKIT.md` (pentest/red team,
 reverse engineering, obfuscation & hardening, threat analysis), dengan
 batas cakupan eksplisit (tanpa spam/DoS/stuffing/malware).
 
@@ -38,8 +42,11 @@ simpan hasil → agent meringkas
 
 **Batasan produk yang disepakati:**
 
-- Tidak ada plugin/skill tambahan dari user (fixed toolset, closed source).
-- Agent tidak menjalankan shell bebas dan tidak memanggil tool eksternal.
+- Tidak ada plugin/skill tambahan dari user (closed source) — tetapi agent
+  **boleh menjalankan shell perintah apa pun** (teraudit + gerbang risiko).
+  ~~Tidak ada shell bebas~~ dibatalkan, lihat `11-SHELL-AND-MULTIAGENT.md` Q1/Q2.
+- Batas tetap: tanpa spam/flooding/DoS/credential stuffing/penyebaran
+  malware (`10-ALLINONE-TOOLKIT.md` §0, `11` §0).
 - Semua eksekusi tool, network, dan penyimpanan hasil berjalan lokal.
 - Agent boleh merangkai beberapa tool untuk satu tujuan user.
 - Agent tidak melakukan analisis pentest otonom lanjutan — cukup eksekusi,
