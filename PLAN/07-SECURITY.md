@@ -55,6 +55,8 @@ pada pengguna.
 | S10 | Onboarding acknowledgment legal dihapus | Mengikuti S9 — tidak ada gate, dokumentasi & EULA tetap berlaku |
 | S11 | Keyring/keychain dihapus; key LLM interim di settings DB + env | Friksi keychain nyata > manfaat; produksi = API developer + kredit, user tanpa BYO key (token login menyusul) |
 | S12 | Purple team: pemetaan MITRE ATT&CK + penilaian deteksi per task | Tool = emulasi teknik; nilai tambah = coverage emulasi vs deteksi (deliverable purple), bukan sekadar hasil scan |
+| S13 | Shell bebas diperbolehkan (teraudit + gerbang risiko) | Kebutuhan produk (shell agent); non-goal lama dibatalkan — tanpa klaim sandbox, audit jadi jaminan |
+| S14 | Multi-agent: orkestrator + maks 10 worker, kedalaman 3 | Paralelisasi tugas; batas keras untuk kendali biaya & latensi |
 
 ## 3. Kontrol LLM & data yang keluar
 

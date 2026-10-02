@@ -124,6 +124,7 @@ llm → (hanya HTTP provider; tidak mengenal gateway/tools)
 - `tools/` **tidak boleh** import `agent/` atau `taskmgr/`. Tool menerima
   `context.Context`, input terstruktur, dan emit event via interface.
 - `agent/` memanggil tool hanya melalui `gateway`. Tidak ada jalan pintas.
+  (Revisi PLAN/11: registry kini termasuk `shell_run`; tetap lewat gateway.)
 - `llm/` tidak tahu apa pun tentang tool — hanya mem-parse tool call JSON.
 
 ## 4. Layanan inti

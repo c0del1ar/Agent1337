@@ -91,8 +91,11 @@ compiled-in, AI mengorkestrasi, audit lengkap, tanpa shell bebas.
 - ❌ Wrapper tool eksternal (nmap, sqlmap, nuclei, masscan, dsb).
 - ❌ Eksekusi di cloud / remote worker (MVP; headless worker mungkin pasca-MVP).
 - ❌ Aplikasi mobile / sinkronisasi lintas perangkat.
-- ❌ Shell bebas untuk agent. Perintah OS hanya berupa operasi file yang
-  di-allowlist (baca input, daftar file workspace, buka folder hasil).
+- ⚠️ ~~Shell bebas untuk agent~~ → **direvisi** (PLAN/11 Q1/Q2): shell
+  perintah apa pun **diperbolehkan**, dengan audit lengkap + klasifikasi
+  risiko + gerbang konfirmasi user untuk perintah berbahaya. Non-goal ini
+  dibatalkan atas keputusan produk; konsekuensinya didokumentasikan di
+  `11-SHELL-AND-MULTIAGENT.md` (tanpa klaim sandbox).
 
 ## 6. Ringkasan stack
 
