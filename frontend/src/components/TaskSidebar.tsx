@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { XIcon } from "./icons";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
+import { AgentTree } from "./AgentTree";
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import { taskCancel, type TaskDTO } from "../lib/wails";
 
@@ -71,6 +72,8 @@ export function TaskSidebar({ onClose, onOpenTask }: TaskSidebarProps) {
       </div>
 
       <div className="task-sidebar-body">
+        <AgentTree />
+
         {chatTasks.length === 0 ? (
           <div className="task-sidebar-empty">
             <p className="task-sidebar-empty-title">

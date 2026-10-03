@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AgentTree } from "./components/AgentTree";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
 import { HeaderBar } from "./components/HeaderBar";
@@ -53,6 +52,15 @@ export default function App() {
           ).length
         : 0,
     [tasks, activeConvId],
+  );
+
+  const agents = useAgentStore((s) => s.agents);
+  const activeAgentsCount = useMemo(
+    () =>
+      Object.values(agents).filter(
+        (a) => a.status === "running" || a.status === "waiting",
+      ).length,
+    [agents],
   );
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
@@ -234,7 +242,7 @@ export default function App() {
           }}
           tasksOpen={tasksOpen}
           onToggleTasks={() => setTasksOpen((v) => !v)}
-          runningTasksCount={runningTasksCount}
+          runningTasksCount={runningTasksCount + activeAgentsCount}
         />
         {recovered && recovered.length > 0 && (
           <div className="banner banner--warn" role="alert">
@@ -245,7 +253,21 @@ export default function App() {
             </button>
           </div>
         )}
-        <AgentTree />
+        {activeAgentsCount > 0 && !tasksOpen && (
+          <div className="agent-compact-banner">
+            <span className="agent-compact-dot" />
+            <span className="agent-compact-text">
+              {activeAgentsCount} agent{activeAgentsCount > 1 ? "s" : ""} active
+            </span>
+            <button
+              type="button"
+              className="agent-compact-btn"
+              onClick={() => setTasksOpen(true)}
+            >
+              View tree ↗
+            </button>
+          </div>
+        )}
         <ChatArea
           busy={false}
           onRetry={resendLast}
