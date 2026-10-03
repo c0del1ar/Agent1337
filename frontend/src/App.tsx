@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AgentTree } from "./components/AgentTree";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
 import { HeaderBar } from "./components/HeaderBar";
@@ -17,6 +18,7 @@ import {
   getWorkspaceInfo,
   onEvent,
   taskList,
+  type AgentUpdateEvent,
   type ChatDeltaEvent,
   type ChatDoneEvent,
   type TaskCountersEvent,
@@ -28,6 +30,7 @@ import {
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
 } from "./lib/wails";
+import { useAgentStore } from "./stores/agentStore";
 import { useChatStore } from "./stores/chatStore";
 import { useTaskStore } from "./stores/taskStore";
 
@@ -52,6 +55,8 @@ export default function App() {
   const setConversations = useChatStore((s) => s.setConversations);
   const resetChat = useChatStore((s) => s.reset);
   const setOpenTaskHandler = useChatStore((s) => s.setOpenTaskHandler);
+  const applyAgentUpdate = useAgentStore((s) => s.applyUpdate);
+  const clearAgents = useAgentStore((s) => s.clear);
 
   // Event bus + hydrate awal (PLAN/01 §6).
   useEffect(() => {
@@ -65,6 +70,7 @@ export default function App() {
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
       onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
       onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
+      onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
     ];
     taskList().then(hydrateTasks).catch(() => undefined);
     conversationList()
@@ -75,7 +81,28 @@ export default function App() {
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
     applyGateDecision,
     applyRecovered, applyDelta, applyDone, setConversations, hydrateTasks,
+    applyAgentUpdate,
   ]);
+
+  // Pohon agen mengikuti conversation aktif: hydrate saat berpindah,
+  // kosongkan saat chat baru.
+  useEffect(() => {
+    const unsub = useChatStore.subscribe((state, prev) => {
+      if (state.activeConvId === prev.activeConvId) return;
+      if (state.activeConvId) {
+        void useAgentStore.getState().hydrate(state.activeConvId);
+      } else {
+        clearAgents();
+      }
+    });
+    return unsub;
+  }, [clearAgents]);
+
+  // Hydrate pertama saat aplikasi buka conversation tersimpan.
+  const activeConvId = useChatStore((s) => s.activeConvId);
+  useEffect(() => {
+    if (activeConvId) void useAgentStore.getState().hydrate(activeConvId);
+  }, [activeConvId]);
 
   useEffect(() => {
     setOpenTaskHandler(setDrawerTaskId);
@@ -177,6 +204,7 @@ export default function App() {
             </button>
           </div>
         )}
+        <AgentTree />
         <ChatArea
           busy={false}
           onRetry={resendLast}

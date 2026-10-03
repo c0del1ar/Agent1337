@@ -42,6 +42,22 @@ type Runtime struct {
 	turnStateMu sync.Mutex
 	curConvID   string
 	curOrchID   string
+
+	// turnCancels: cancel func giliran per conversation, dipakai StopTurn
+	// (tombol Stop). Dijaga turnStateMu karena selalu disentuh bersama
+	// konteks giliran.
+	turnCancels map[string]context.CancelFunc
+
+	// spawnMu membuat pasangan checkCaps+insert di opSpawn atomik (M-3:
+	// 10 worker bisa spawn di detik yang sama; tanpa mutex, dua spawn
+	// yang sama-sama membaca "active=9" menghasilkan 11 worker).
+	spawnMu sync.Mutex
+
+	// cancels: cancel func per worker yang hidup, dipakai CancelAgent /
+	// StopTurn. Kunci ke agent id, bukan conversation, supaya membatalk
+	// SATU worker (dan sub-pohonnya) tidak menyentuh worker lain.
+	cancelsMu sync.Mutex
+	cancels   map[string]context.CancelFunc
 }
 
 // New membuat runtime.
@@ -78,6 +94,39 @@ type donePayload struct {
 	MsgID  string `json:"msgId,omitempty"`
 	Reason string `json:"reason"` // complete|error|iteration_cap
 	Error  string `json:"error,omitempty"`
+}
+
+// agentPayload event agent:update — penuh baris agen, karena UI pohon
+// butuh status + parent + objective sekaligus dan frekuensinya rendah
+// (sekali per transisi status, bukan per token).
+type agentPayload struct {
+	ConvID string      `json:"convId"`
+	Agent  store.Agent `json:"agent"`
+}
+
+// emitAgent memberi tahu UI bahwa satu baris agen berubah (dibuat /
+// terminal). Aman dari goroutine worker: EventsEmit thread-safe.
+func (r *Runtime) emitAgent(a store.Agent) {
+	if r.emit == nil {
+		return
+	}
+	r.emit.Emit("agent:update", agentPayload{ConvID: a.ConversationID, Agent: a})
+}
+
+// registerTurnCancel mencatat cancel func giliran aktif per conversation.
+func (r *Runtime) registerTurnCancel(convID string, cancel context.CancelFunc) {
+	r.turnStateMu.Lock()
+	defer r.turnStateMu.Unlock()
+	if r.turnCancels == nil {
+		r.turnCancels = map[string]context.CancelFunc{}
+	}
+	r.turnCancels[convID] = cancel
+}
+
+func (r *Runtime) unregisterTurnCancel(convID string) {
+	r.turnStateMu.Lock()
+	defer r.turnStateMu.Unlock()
+	delete(r.turnCancels, convID)
 }
 
 // Send menjalankan satu giliran: simpan pesan user → loop LLM/tool →
@@ -127,6 +176,17 @@ func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs [
 
 	msgID := "m_" + ulid.Make().String()
 
+	// Cancel giliran bisa dijangkau dari UI (Stop → StopTurn): ctx dibungkus
+	// cancel sendiri dan dicatat per conversation. Worker TIDAK ikut mati
+	// oleh cancel ini — rantainya diputus di opSpawn (worker hidup melewati
+	// akhir giliran); StopTurn membatalk worker secara eksplisit.
+	ctx, turnCancel := context.WithCancel(ctx)
+	r.registerTurnCancel(convID, turnCancel)
+	defer func() {
+		r.unregisterTurnCancel(convID)
+		turnCancel() // loop sudah selesai; ini hanya mencegah leak ctx
+	}()
+
 	// Baris orchestrator untuk giliran ini: parent dari setiap worker
 	// yang nanti di-spawn.
 	orchID, err := r.beginTurn(ctx, convID)
@@ -139,10 +199,17 @@ func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs [
 		r.setTurnCtx("", "")
 	}()
 
+	// Identitas pemanggil untuk operasi multi-agent dari giliran ini: baris
+	// orchestrator (bukan variabel global) — supaya worker yang memanggil
+	// operasi yang sama dibedakan lewat caller.go, bukan saling menimpa.
+	if orchID != "" {
+		ctx = withAgentCaller(ctx, agentCaller{AgentID: orchID, ConvID: convID})
+	}
+
 	// 3. Loop dengan iteration cap (R4); 1 tool call per langkah.
 	// Loop-nya diekstrak ke runAgentLoop supaya worker memakai kode yang
 	// persis sama (lihat loop.go).
-	out := r.runAgentLoop(ctx, loopSpec{
+	spec := loopSpec{
 		msgs:        msgs,
 		client:      client,
 		convID:      convID,
@@ -150,19 +217,33 @@ func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs [
 		taskConvID:  convID,
 		attachments: attachments,
 		emit:        true,
-	})
+		agentID:     orchID,
+	}
+	if orchID != "" {
+		// Orchestrator ikut membaca mailbox-nya (M-3): worker bisa bertanya
+		// balik lewat agent_ask, dan hasil worker yang selesai saat giliran
+		// masih berjalan masuk konteks tanpa harus di-collect satu-satu.
+		// Drain yang sama seperti worker — cursor per giliran.
+		mb := &mailboxCursor{}
+		spec.drain = func(int) []llm.Message { return mb.drain(ctx, r, orchID) }
+	}
+	out := r.runAgentLoop(ctx, spec)
 
 	// 4. Kalau loop gagal di tengah, parsial yang sudah mengalir tetap
 	//    disimpan lalu errornya dilaporkan sebagai system_error — supaya user
 	//    melihat kenapa giliran ini berhenti, bukan cuma jawaban yang terpotong.
+	//    Persist-nya PAKAI WithoutCancel: penyebab paling umum loop berhenti
+	//    adalah Stop/cancel (tombol Stop M-3), dan menulis DB dengan ctx yang
+	//    sudah cancel membuang riwayat parsial persis saat user meminta
+	//    berhenti.
 	if out.err != nil {
-		r.persistPartial(ctx, convID, msgID, out.content, out.toolCalls, out.toolResults)
-		r.failTurn(ctx, convID, msgID, out.err.Error())
+		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.toolCalls, out.toolResults)
+		r.failTurn(context.WithoutCancel(ctx), convID, msgID, out.err.Error())
 		return nil
 	}
 	if out.interrupted {
-		r.persistPartial(ctx, convID, msgID, out.content, out.toolCalls, out.toolResults)
-		r.failTurn(ctx, convID, msgID, "giliran dihentikan")
+		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.toolCalls, out.toolResults)
+		r.failTurn(context.WithoutCancel(ctx), convID, msgID, "giliran dihentikan")
 		return nil
 	}
 

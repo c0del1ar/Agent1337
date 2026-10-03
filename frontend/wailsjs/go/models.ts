@@ -303,6 +303,36 @@ export namespace registry {
 
 export namespace store {
 	
+	export class Agent {
+	    id: string;
+	    conversationId: string;
+	    parentId?: string;
+	    role: string;
+	    objective: string;
+	    status: string;
+	    createdAt: number;
+	    finishedAt?: number;
+	    result?: string;
+	    failReason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Agent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.conversationId = source["conversationId"];
+	        this.parentId = source["parentId"];
+	        this.role = source["role"];
+	        this.objective = source["objective"];
+	        this.status = source["status"];
+	        this.createdAt = source["createdAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.result = source["result"];
+	        this.failReason = source["failReason"];
+	    }
+	}
 	export class Artifact {
 	    id: string;
 	    taskId: string;

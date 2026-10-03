@@ -68,8 +68,41 @@ func AgentCollect() *registry.Tool {
 	}
 }
 
+// AgentAsk bertanya ke agen lain dan MENUNGGU jawabannya (sinkron, dengan
+// timeout) — beda dengan agent_send yang async.
+func AgentAsk() *registry.Tool {
+	return &registry.Tool{
+		Name:        "agent_ask",
+		Version:     "1.0.0",
+		Category:    "agent",
+		Kind:        registry.KindUtility,
+		Description: "Ask another agent a question and BLOCK until it answers (or the timeout hits). Use it when the next step depends on the answer — otherwise prefer agent_send. The target reads the question at its next iteration and must reply with agent_send. Prefer agent_collect when you just want the worker's final result.",
+		Params: []registry.Param{
+			{Name: "agent_id", Type: registry.ParamString, Required: true,
+				Description: "Agent id (ag_…) to ask; must be a non-terminal agent"},
+			{Name: "question", Type: registry.ParamString, Required: true,
+				Description: "One self-contained question — the target does not see this conversation"},
+		},
+	}
+}
+
+// Broadcast mengirim satu pesan ke semua agen aktif dalam conversation.
+func Broadcast() *registry.Tool {
+	return &registry.Tool{
+		Name:        "broadcast",
+		Version:     "1.0.0",
+		Category:    "agent",
+		Kind:        registry.KindUtility,
+		Description: "Send one message to ALL active agents in this conversation at once (asynchronous, like agent_send). Use it for shared updates that change everyone's work — a changed deadline, a corrected target, a stop-work notice. Do not use it for messages meant for one agent.",
+		Params: []registry.Param{
+			{Name: "text", Type: registry.ParamString, Required: true,
+				Description: "Message body, delivered to every non-terminal agent except yourself"},
+		},
+	}
+}
+
 // AgentOpTools mengembalikan seluruh operasi multi-agent yang boleh dipanggil
 // model.
 func AgentOpTools() []*registry.Tool {
-	return []*registry.Tool{AgentSpawn(), AgentSend(), AgentCollect()}
+	return []*registry.Tool{AgentSpawn(), AgentSend(), AgentAsk(), Broadcast(), AgentCollect()}
 }

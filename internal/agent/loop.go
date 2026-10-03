@@ -35,6 +35,11 @@ type loopSpec struct {
 
 	// maxIter default ke MaxIterations bila 0.
 	maxIter int
+	// agentID: baris agen yang menjalankan loop ini (orchestrator turn atau
+	// worker). Kalau terisi, ctx setiap tool call dilampiri identitas ini
+	// (caller.go) supaya operasi multi-agent tahu SIAPA yang memanggil —
+	// worker yang spawn menjadi parent anaknya, bukan orchestrator.
+	agentID string
 	// emit false untuk worker: event chat milik giliran user, bukan
 	// worker, dan mencampurkannya akan merusak UI.
 	emit bool
@@ -84,6 +89,12 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		toolResults []store.ToolResultRecord
 	)
 	msgs := spec.msgs
+
+	// Identitas pemanggil dilampirkan SEKALI di awal, bukan per Execute:
+	// seluruh tool call dalam loop ini milik agen yang sama.
+	if spec.agentID != "" {
+		ctx = withAgentCaller(ctx, agentCaller{AgentID: spec.agentID, ConvID: spec.taskConvID})
+	}
 
 	for i := 0; i < maxIter; i++ {
 		if err := ctx.Err(); err != nil {

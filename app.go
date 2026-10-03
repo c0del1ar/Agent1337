@@ -285,6 +285,26 @@ func (a *App) TaskCancel(taskID string) error {
 	return a.tasks.Cancel(taskID)
 }
 
+// ============ multi-agent (M-3) ============
+
+// AgentList mengembalikan seluruh baris agen satu percakapan (pohon
+// orchestrator → worker) untuk AgentTree UI. Urutan: waktu dibuat.
+func (a *App) AgentList(convID string) ([]store.Agent, error) {
+	return a.db.ListAgentsByConversation(a.ctx, convID)
+}
+
+// AgentCancel membatalkan satu worker beserta seluruh sub-pohonnya.
+func (a *App) AgentCancel(agentID string) error {
+	return a.agent.CancelAgent(a.ctx, agentID)
+}
+
+// ChatStop membatalkan giliran aktif percakapan ini beserta SELURUH worker
+// yang masih hidup — tombol Stop di composer. Gagal karena memang tidak
+// ada giliran berjalan bukan error aplikasi.
+func (a *App) ChatStop(convID string) error {
+	return a.agent.StopTurn(a.ctx, convID)
+}
+
 // TaskApprove melepas satu task ber-gate ke antrean eksekusi. Ini
 // satu-satunya jalan masuk perintah berisiko tinggi, jadi audit-nya
 // tidak boleh dilewati: nama approver dan level risiko ikut terekam

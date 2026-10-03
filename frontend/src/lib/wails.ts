@@ -233,6 +233,29 @@ export interface ProviderTestResult {
   error?: string;
 }
 
+// ---- multi-agent (M-3, sinkron dengan store.Agent) ----
+
+export type AgentRole = "orchestrator" | "worker";
+export type AgentStatus = "idle" | "running" | "waiting" | "done" | "failed" | "canceled";
+
+export interface AgentInfo {
+  id: string;
+  conversationId: string;
+  parentId?: string;
+  role: AgentRole;
+  objective: string;
+  status: AgentStatus;
+  createdAt: number;
+  finishedAt?: number;
+  result?: string;
+  failReason?: string;
+}
+
+export interface AgentUpdateEvent {
+  convId: string;
+  agent: AgentInfo;
+}
+
 // ---- chat events ----
 
 export interface ChatDeltaEvent {
@@ -510,6 +533,24 @@ export async function chatSend(
 ): Promise<void> {
   if (!hasBackend()) throw new Error("backend not running");
   return callBinding<void>("ChatSend", convId, text, attachmentIds);
+}
+
+// ---- multi-agent bindings (M-3) ----
+
+export async function agentList(convId: string): Promise<AgentInfo[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<AgentInfo[] | null>("AgentList", convId));
+}
+
+export async function agentCancel(agentId: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("AgentCancel", agentId);
+}
+
+/** Stop membatalkan giliran aktif beserta seluruh worker yang masih hidup. */
+export async function chatStop(convId: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("ChatStop", convId);
 }
 
 export async function attachmentPick(

@@ -157,11 +157,11 @@ tool (e.g. `web_fuzz`).
 
 | Mechanism | Description |
 |---|---|
-| `spawn_agent(role, objective)` | create a worker + give it an initial objective |
-| `send_message(agent_id, text)` | direct message (mailbox, async) |
-| `ask_agent(agent_id, question)` | synchronous call: send a question, wait for the answer |
+| `agent_spawn(role, objective)` | create a worker + give it an initial objective |
+| `agent_send(agent_id, text)` | direct message (mailbox, async) |
+| `agent_ask(agent_id, question)` | synchronous call: send a question, wait for the answer (shipped name; the draft said `ask_agent`) |
 | `broadcast(text)` | to all active workers |
-| `collect(agent_id)` | fetch a worker's final result |
+| `agent_collect(agent_id)` | fetch a worker's final result |
 
 The mailbox persists in the DB (`agent_messages`) so it survives restart;
 every message is audited. The orchestrator can delegate sub-orchestration
@@ -233,6 +233,7 @@ task):
 3. **M-2: agent runtime — basic spawn (1 worker) + mailbox + collect.**
    **Done** — see §5c.
 4. **M-3: parallel orchestrator (up to 10) + tree view + cancel tree.**
+   **Done** — see §5d.
 5. **M-4: shell env allowlist + reports include the shell trace.** (The env
    allowlist actually landed early with M-1, since shipping a shell that
    inherits the app's API keys is not shippable; M-4 keeps report wiring.)
@@ -339,6 +340,46 @@ pointing at its own conversation, `RecordAgentEvent` no-op, `runWorker` not
 handling `out.err`, partial results accumulating across retries, partial
 discarded on truncation, recovery skipping orchestrators, terminal status
 preceding the result.
+
+## 5d. M-3 as built
+
+Parallel orchestrator: `MaxConcurrentWorkers` 1 → 10, per-worker turn
+context, `agent_ask`/`broadcast`, cancel-tree, tree UI.
+
+| Decision | Reason |
+|---|---|
+| Caller identity travels in **ctx**, not a global (`internal/agent/caller.go`) | M-2 read the caller from `r.curOrchID` — a single global. With 10 workers calling ops concurrently, two simultaneous spawns would overwrite each other's parent. Identity is request-scoped data; `context.Value` is the Go-shaped answer. Tool params are validated by the gateway (unknown names rejected), so it cannot leak as a tool parameter either. |
+| Loop wraps its exec ctx ONCE with the caller identity (`loopSpec.agentID`) | Every tool call in a loop belongs to the same agent; wrapping per-`Execute` would re-derive it per step for no benefit. |
+| Cap check + insert made atomic by `spawnMu` | Two spawns reading "active = 9" at the same microsecond both pass and the cap becomes 11. A cap that a race can break is not a cap. Spawn frequency is negligible next to LLM latency, so the mutex is never a bottleneck. |
+| Worker lifecycle by **parent row's role**: orchestrator caller → `WithoutCancel`, worker caller → inherit ctx | Worker-outlives-turn is a real requirement (the model may forget to `collect` and answer; the user asks later — the mailbox is persistent), but a *sub*-tree must die with its parent or cancel-tree is defeated. The discriminator cannot be "has caller identity" (orchestrators have one since M-3), and it cannot be a flag threaded through the loop — the DB row is the source of truth. |
+| Invariant: **a worker's subtree never outlives the worker's loop** | The `defer cancel()` in `runWorker` kills still-running children when the parent's loop ends — by finishing, cancel, timeout, or panic. A parent's report cannot contain results it never collected, so children running past it burn tokens nobody will ever read: the runaway case §6 guards against. The worker system prompt warns the model to collect children before finishing. Verified by `TestWorkerFinishCancelsRunningChildren`. |
+| `agent_ask` = question row + poll the mailbox for a later message from the target | No new state table: the mailbox is the transport, ask is a read pattern over it. Stops early when the target goes terminal without answering (waiting 90 s for a dead agent is an expensive polite fiction), and honors ctx cancellation so Stop/cancel-tree unblocks it (§6: "the mailbox never blocks totally"). |
+| `broadcast` skips terminal agents and the sender | A terminal agent's mailbox is never read again — rows delivered there are dead weight. Self-delivery would make a worker read its own instruction back. |
+| Orchestrator drains its mailbox too | Results arriving while the turn is still open enter the model's context without one `agent_collect` per worker, and worker questions via `agent_ask` actually get seen. Same cursor mechanism as workers. |
+| Stop = `turnCancel` **plus** explicit cancel of every live worker in the conversation (`StopTurn`) | The turn→worker chain is deliberately cut (`WithoutCancel`), so context propagation alone cannot stop orchestrator-level workers. Stop is the one operation that must reach them all. |
+| `persistPartial`/`failTurn` run under `WithoutCancel` | The most common cause of a stopped loop is Stop itself; writing history with a canceled ctx discards the partial content exactly when the user asked to stop. Found by `TestStopTurnCancelsWorkers`. |
+| Result messages are no longer skipped wholesale by the drain — only **own** results | A sub-orchestrator's mailbox legitimately holds its children's `result` rows; skipping all results hid sub-reports from the parent worker. Own results are still skipped (a worker reading its own report is a useless loop). |
+| Gateway `isAgentOp` stays a hardcoded list, guarded by `TestAgentOpNamesAreRecognised` | The gateway cannot import `agent` (cycle). The test pins the list against `AgentOpTools()` so a new op without a gateway entry fails CI instead of surfacing as "unknown tool" at runtime — the multi-agent flavor of the §2b loop. |
+| Tree UI reads `ListAgentsByConversation`, updates via `agent:update` events (full row per transition) | Frequency is one event per status transition — low; sending the full row keeps the UI free of join logic. Events for other conversations are ignored by the store, so two windows don't bleed into each other. |
+
+Not done in M-3, deliberate: an inter-agent message-thread viewer (§4 last
+bullet) — the data is in `agent_messages` and the tree UI already exposes
+agent state; the thread view is a read-only surface that can follow in a
+polish pass without schema changes.
+
+Test coverage: `internal/agent/m3_test.go` (drift test gateway↔manifests,
+nested spawn parenting, parallel spawn with a barrier proving true
+concurrency, 20-way concurrent spawn respecting the cap exactly, cancel-tree
+including terminal-reject, Stop-turn with partial-history preservation,
+`agent_ask` round-trip + terminal-target + self-ask, broadcast reach +
+self/terminal skip, `resolveCaller` precedence, gateway dispatch), updated
+M-2 cap tests to the new constant.
+
+Mutation-verified — each of these fails the suite if reintroduced: caller
+identity falling back to `turnCtx` (nested spawn mis-parents), worker-path
+`WithoutCancel` (subtree survives cancel; both cancel tests fail), removed
+`spawnMu` (20-way spawn exceeds the cap deterministically under `-count`),
+`isAgentOp` missing `agent_ask`/`broadcast` (drift + dispatch tests fail).
 
 ## 6. Risks & mitigations
 

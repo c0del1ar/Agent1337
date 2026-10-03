@@ -688,9 +688,22 @@ func TestMailboxPersistsToDB(t *testing.T) {
 // Test: caps
 // ---------------------------------------------------------------------------
 
+// Cap konkurensi: sampai MaxConcurrentWorkers worker boleh hidup bersamaan,
+// spawn berikutnya ditolak. (M-2: cap 1; M-3: cap 10 — test mengikuti
+// konstanta, jadi menaikkan/menurunkan cap tetap tertutup.)
+//
+// Worker diblok di turn pertamanya: kalau dibiarkan gagal cepat, budget
+// bisa lepas sebelum spawn penguji — test jadi race, bukan pengujian cap.
 func TestSpawnRespectsConcurrentWorkerCap(t *testing.T) {
-	rt, db, _, _ := newM2Runtime(t, httptest.NewServer(http.HandlerFunc(
-		func(w http.ResponseWriter, r *http.Request) {})))
+	release := make(chan struct{})
+	defer close(release)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	rt, db, _, _ := newM2Runtime(t, srv)
 	convID := newTestConv(t, db)
 	orchID, err := rt.beginTurn(context.Background(), convID)
 	if err != nil {
@@ -698,17 +711,19 @@ func TestSpawnRespectsConcurrentWorkerCap(t *testing.T) {
 	}
 	rt.setTurnCtx(convID, orchID)
 
-	if _, _, err := rt.Op(context.Background(), "agent_spawn", map[string]any{
-		"objective": "pertama", "role": "scout",
-	}); err != nil {
-		t.Fatalf("spawn pertama: %v", err)
+	for i := 0; i < MaxConcurrentWorkers; i++ {
+		if _, _, err := rt.Op(context.Background(), "agent_spawn", map[string]any{
+			"objective": fmt.Sprintf("worker %d", i), "role": "scout",
+		}); err != nil {
+			t.Fatalf("spawn ke-%d ditolak padahal masih di bawah cap: %v", i+1, err)
+		}
 	}
-	// Worker kedua harus ditolak karena cap = 1.
+	// Satu lagi harus ditolak karena cap penuh.
 	_, _, err = rt.Op(context.Background(), "agent_spawn", map[string]any{
-		"objective": "kedua", "role": "scout",
+		"objective": "kelebihan", "role": "scout",
 	})
 	if err == nil {
-		t.Fatal("worker kedua seharusnya ditolak oleh cap konkurensi")
+		t.Fatalf("spawn ke-%d seharusnya ditolak oleh cap konkurensi", MaxConcurrentWorkers+1)
 	}
 	if !strings.Contains(err.Error(), "batas") {
 		t.Errorf("error cap tidak menjelaskan batas: %v", err)
@@ -797,12 +812,16 @@ func TestCheckCapsErrorNamesTheRightLimit(t *testing.T) {
 		t.Errorf("cap aktif menolak padahal belum ada worker: %v", err)
 	}
 
-	// Tambahkan worker yang masih jalan → cap aktif (1) terlampaui.
-	if err := db.InsertAgent(context.Background(), store.Agent{
-		ID: "ag_w", ConversationID: convID, Role: store.AgentRoleWorker,
-		Objective: "x", Status: store.AgentStatusRunning, CreatedAt: 2,
-	}); err != nil {
-		t.Fatalf("InsertAgent worker: %v", err)
+	// Tambahkan MaxConcurrentWorkers worker yang masih jalan → cap aktif
+	// terlampaui (orchestrator + 10 worker = 11 active, cap worker 10).
+	for i := 0; i < MaxConcurrentWorkers; i++ {
+		if err := db.InsertAgent(context.Background(), store.Agent{
+			ID:             fmt.Sprintf("ag_w%d", i),
+			ConversationID: convID, Role: store.AgentRoleWorker,
+			Objective: "x", Status: store.AgentStatusRunning, CreatedAt: int64(2 + i),
+		}); err != nil {
+			t.Fatalf("InsertAgent worker %d: %v", i, err)
+		}
 	}
 	err = rt.checkCaps(context.Background(), convID, "ag_o")
 	if err == nil {

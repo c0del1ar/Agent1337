@@ -23,11 +23,13 @@ import (
 var _ gateway.AgentOp = (*Runtime)(nil)
 
 // Batas keras multi-agent (PLAN/11 §3.3).
-//
-// MaxConcurrentWorkers masih 1 pada M-2 — itu definisi "basic spawn" di
-// §5. M-3 menaikkan ke 10; kodenya tidak berubah, hanya konstanta ini.
 const (
-	MaxConcurrentWorkers = 1
+	// MaxConcurrentWorkers dinaikkan 1 → 10 di M-3 (parallel orchestrator).
+	// Cap dihitung dari baris agen yang belum terminal, bukan dari
+	// goroutine, jadi worker yang mati bersama proses tetap dihitung sampai
+	// Recovery menutupnya — itu harga yang benar untuk "tidak pernah
+	// melebihi 10 tanpa sadar".
+	MaxConcurrentWorkers = 10
 	MaxAgentDepth        = 3
 
 	// Batas per-worker supaya objective yang macet tidak memakai token
@@ -44,16 +46,23 @@ const (
 	workerResultMax    = 8000
 )
 
+// askTimeout adalah berapa lama agent_ask menunggu jawaban sebelum menyerah
+// (PLAN/11 §6: "ask_agent with a timeout; the mailbox never blocks totally").
+// Var, bukan const, supaya test tidak menunggu 90 detik.
+var (
+	askTimeout      = 90 * time.Second
+	askPollInterval = 200 * time.Millisecond
+)
+
 // ---------------------------------------------------------------------------
 // Operasi multi-agent (implementasi gateway.AgentOp)
 //
 // Metodanya menempel pada *Runtime karena itu satu-satunya yang bisa
 // menjalankan LLM loop DAN menulis ke DB.
 //
-// Konteks giliran (conversation + orchestrator id) dibaca dari
-// r.curConvID / r.curOrchID, BUKAN lewat param tool. Parameter tool
-// melewati ValidateParams dan akan ditolak kalau namanya tidak dikenal,
-// jadi "__conv" tidak akan pernah sampai ke sini.
+// Identitas pemanggil dibaca dari ctx (lihat caller.go) dengan fallback ke
+// r.curConvID/r.curOrchID untuk giliran orchestrator. Parameter tool
+// melewati ValidateParams dan akan ditolak kalau namanya tidak dikenal.
 // ---------------------------------------------------------------------------
 
 // Op menjalankan satu operasi multi-agent.
@@ -63,6 +72,10 @@ func (r *Runtime) Op(ctx context.Context, op string, args map[string]any) (*regi
 		return r.opSpawn(ctx, args)
 	case "agent_send":
 		return r.opSend(ctx, args)
+	case "agent_ask":
+		return r.opAsk(ctx, args)
+	case "broadcast":
+		return r.opBroadcast(ctx, args)
 	case "agent_collect":
 		return r.opCollect(ctx, args)
 	}
@@ -91,6 +104,7 @@ func (r *Runtime) beginTurn(ctx context.Context, convID string) (string, error) 
 	if err := r.db.InsertAgent(ctx, a); err != nil {
 		return "", err
 	}
+	r.emitAgent(a)
 	return id, nil
 }
 
@@ -102,6 +116,10 @@ func (r *Runtime) endTurn(ctx context.Context, agentID string) {
 	now := time.Now().Unix()
 	if err := r.db.SetAgentStatus(context.WithoutCancel(ctx), agentID, store.AgentStatusDone, &now); err != nil {
 		r.log.Warn("agent: end orchestrator turn", "err", err)
+		return
+	}
+	if a, err := r.db.GetAgent(context.WithoutCancel(ctx), agentID); err == nil {
+		r.emitAgent(a)
 	}
 }
 
@@ -136,7 +154,7 @@ func (r *Runtime) checkCaps(ctx context.Context, convID, parentID string) error 
 // ---------------------------------------------------------------------------
 
 func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
-	convID, parentID := r.turnCtx()
+	convID, parentID := r.resolveCaller(ctx)
 
 	objective := strings.TrimSpace(strArg(args, "objective"))
 	if objective == "" {
@@ -156,6 +174,17 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 	if convID == "" {
 		return nil, nil, errors.New("tidak ada giliran aktif — agent_spawn hanya bisa dipanggil dari dalam percakapan")
 	}
+
+	// spawnMu memperlakukan checkCaps + insert sebagai satu langkah atomik.
+	//
+	// Dengan 10 worker paralel, dua worker yang spawn di mikrodetik yang
+	// sama sama-sama membaca "active = 9", keduanya lolos, dan hasilnya 11
+	// worker — cap dilanggar tanpa satu pun operasi yang salah. Cap yang
+	// bisa dilanggar oleh race bukan cap. Spawn jarang dibanding latensi
+	// LLM, jadi mutex di sini tidak pernah jadi bottleneck.
+	r.spawnMu.Lock()
+	defer r.spawnMu.Unlock()
+
 	if err := r.checkCaps(ctx, convID, parentID); err != nil {
 		return nil, nil, err
 	}
@@ -190,10 +219,36 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 		{Role: llm.RoleUser, Content: "OBJECTIVE:\n" + objective + "\n\nMulai sekarang."},
 	}
 
-	// Context diturunkan dari ctx giliran: cancel orchestrator berarti
-	// cancel seluruh pohon (§3.3).
-	workerCtx, cancel := context.WithTimeout(ctx, WorkerTimeout)
+	// Siklus hidup worker vs giliran (keputusan M-3):
+	//
+	// - Dipanggil ORCHESTRATOR: ctx adalah ctx giliran, yang sekarang bisa
+	//   di-cancel oleh StopTurn, TAPI juga berakhir normal saat giliran
+	//   selesai. Worker TIDAK boleh ikut mati begitu giliran selesai —
+	//   kalau model lupa collect lalu menjawab final, user masih bisa
+	//   menanyakan hasilnya di pesan berikutnya (mailbox persisten). Maka
+	//   rantai cancel giliran DIPUTUS: WithoutCancel.
+	//
+	// - Dipanggil WORKER (sub-orkestrasi): ctx adalah ctx loop worker itu,
+	//   dan anak HARUS ikut mati saat parent di-cancel (cancel-tree, §3.3).
+	//   Tanpa WithoutCancel di jalur ini, membatalk satu worker
+	//   meninggalkan seluruh sub-pohonnya hidup — kebalikan fitur yang
+	//   diminta.
+	//
+	// Pembedanya peran baris parent (bukan ada-tidaknya caller identity —
+	// orchestrator juga membawa identitas sejak M-3).
+	runCtx := ctx
+	if parentID != "" {
+		if parent, err := r.db.GetAgent(ctx, parentID); err != nil || parent.Role != store.AgentRoleWorker {
+			runCtx = context.WithoutCancel(ctx)
+		}
+	} else {
+		runCtx = context.WithoutCancel(ctx)
+	}
+	workerCtx, cancel := context.WithTimeout(runCtx, WorkerTimeout)
+	r.registerCancel(id, cancel)
+
 	go r.runWorker(workerCtx, cancel, id, workConv.ID, convID, parentID, msgs)
+	r.emitAgent(a)
 
 	return &registry.SummarySpec{
 		Tool:     "agent_spawn",
@@ -238,6 +293,8 @@ func workerSystemPrompt(role, objective string) string {
 		"- You have your own context and do not see the main conversation. Everything you need is in the objective.\n" +
 		"- Run real tools to get real data. Never state a finding you have not observed from a tool result.\n" +
 		"- Stay inside the objective and only scan the targets named in it.\n" +
+		"- If you receive a QUESTION from another agent, answer it promptly with agent_send — the asker is blocked waiting.\n" +
+		"- If you spawned sub-workers, collect their results with agent_collect BEFORE you finish: finishing cancels any children still running.\n" +
 		"- Your final message is the report back to the orchestrator: what you did, what you found, any blockers.\n" +
 		"- A high-risk command needs user approval you cannot request — note it as blocked and move on."
 }
@@ -247,7 +304,17 @@ func workerSystemPrompt(role, objective string) string {
 // ---------------------------------------------------------------------------
 
 func (r *Runtime) runWorker(ctx context.Context, cancel context.CancelFunc, agentID, workConvID, taskConvID, parentID string, msgs []llm.Message) {
+	// cancel() di defer adalah separuh dari invarian cancel-tree M-3:
+	// loop worker BERAKHIR — selesai normal, cancel user, timeout, atau
+	// panic — maka seluruh sub-pohonnya ikut berakhir, karena ctx anak
+	// diturunkan dari ctx worker ini (lihat opSpawn). Anak yang masih jalan
+	// saat parent selesai memang sengaja dibunuh: laporan parent tidak bisa
+	// memuat hasil anak yang belum terkumpul, jadi membiarkannya jalan hanya
+	// membakar token tanpa ada yang mengoleksi — persis kasus "runaway
+	// multi-agent" yang dijaga §3.3/§6. workerSystemPrompt memperingatkan
+	// model soal ini.
 	defer cancel()
+	defer r.unregisterCancel(agentID)
 	defer func() {
 		// Satu worker yang panic tidak boleh menutup proses — seluruh
 		// worker lain ikut hilang secara diam-diam. Status tetap ditulis
@@ -264,6 +331,7 @@ func (r *Runtime) runWorker(ctx context.Context, cancel context.CancelFunc, agen
 		msgs:       msgs,
 		convID:     workConvID,
 		taskConvID: taskConvID,
+		agentID:    agentID,
 		maxIter:    WorkerMaxIterations,
 		emit:       false, // worker bukan giliran user
 		drain:      func(int) []llm.Message { return mailbox.drain(ctx, r, agentID) },
@@ -286,7 +354,7 @@ func (r *Runtime) runWorker(ctx context.Context, cancel context.CancelFunc, agen
 	case out.interrupted:
 		r.finishWorker(context.WithoutCancel(ctx), agentID, parentID,
 			store.AgentStatusCanceled, out.content,
-			"dibatalkan: orchestrator berhenti atau context habis")
+			"dibatalkan: cancel tree, Stop, atau context habis")
 	case out.err != nil:
 		// Stream worker putus di tengah. out.content masih berisi temuan
 		// parsial yang layak dikirim, TAPI status HARUS failed.
@@ -369,6 +437,10 @@ func (r *Runtime) finishWorker(ctx context.Context, agentID, parentID, status, r
 
 	if err := r.db.SetAgentStatus(ctx, agentID, status, &now); err != nil {
 		r.log.Warn("agent: finish worker", "agent", agentID, "err", err)
+		return
+	}
+	if a, err := r.db.GetAgent(ctx, agentID); err == nil {
+		r.emitAgent(a)
 	}
 }
 
@@ -377,7 +449,7 @@ func (r *Runtime) finishWorker(ctx context.Context, agentID, parentID, status, r
 // ---------------------------------------------------------------------------
 
 func (r *Runtime) opSend(ctx context.Context, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
-	_, parentID := r.turnCtx()
+	_, fromID := r.resolveCaller(ctx)
 	toID := strings.TrimSpace(strArg(args, "agent_id"))
 	text := strings.TrimSpace(strArg(args, "text"))
 	if toID == "" || text == "" {
@@ -393,13 +465,19 @@ func (r *Runtime) opSend(ctx context.Context, args map[string]any) (*registry.Su
 	if target.Terminal() {
 		return nil, nil, fmt.Errorf("agent %s sudah selesai (%s) dan tidak bisa menerima pesan lagi", toID, target.Status)
 	}
-	from := parentID
-	if from == "" {
-		from = "orchestrator"
+	// from_agent punya FK ke agents(id), jadi pengirim harus baris agen yang
+	// nyata. Untuk giliran orchestrator itu baris orchestrator giliran ini;
+	// jalur dev tanpa giliran memakai orchestrator giliran aktif.
+	if fromID == "" {
+		if _, orchID := r.turnCtx(); orchID != "" {
+			fromID = orchID
+		} else {
+			return nil, nil, errors.New("tidak ada giliran aktif — agent_send hanya bisa dipanggil dari dalam percakapan")
+		}
 	}
 	msg := store.AgentMessage{
 		ID:        "am_" + ulid.Make().String(),
-		FromAgent: from,
+		FromAgent: fromID,
 		ToAgent:   toID,
 		Kind:      store.AgentMsgMessage,
 		Content:   text,
@@ -439,30 +517,205 @@ func (m *mailboxCursor) drain(ctx context.Context, r *Runtime, agentID string) [
 	}
 	var out []llm.Message
 	for _, msg := range msgs {
-		// Hasil milik worker itu sendiri: jangan dibacakan balik.
-		if msg.Kind == store.AgentMsgResult {
-			continue
-		}
 		key := msgKey(msg)
 		if key <= m.lastKey {
 			continue
 		}
 		m.lastKey = key
+		// Pesan kind=result DARI AGENT INI SENDIRI tidak pernah ada di
+		// mailbox-nya (hasil dikirim ke induk), tapi kalau barisnya ada
+		// (data lama/manual), skip — agen yang membaca laporannya sendiri
+		// adalah loop yang tidak ada gunanya. Result dari ANAK (sub-
+		// orkestrasi) justru harus dibacakan: itu laporan yang harus masuk
+		// report parent.
+		if msg.Kind == store.AgentMsgResult && msg.FromAgent == agentID {
+			continue
+		}
 		who := "orchestrator"
 		if a, err := r.db.GetAgent(ctx, msg.FromAgent); err == nil && a.Role != "" {
 			who = a.Role
 		}
 		out = append(out, llm.Message{
 			Role:    llm.RoleUser,
-			Content: fmt.Sprintf("MESSAGE FROM %s (%s):\n%s", who, msg.FromAgent, msg.Content),
+			Content: renderMailboxMessage(who, msg),
 		})
 	}
 	return out
 }
 
+// renderMailboxMessage memformat satu pesan mailbox untuk konteks model.
+//
+// Hasil (kind=result) dan pertanyaan (kind=question) butuh format berbeda
+// dari pesan biasa: hasil adalah laporan anak yang selesai (penerima tidak
+// perlu lagi agent_collect untuk itu), pertanyaan HARUS dijawab lewat
+// agent_send karena pengirimnya sedang terblokir menunggu (agent_ask).
+func renderMailboxMessage(who string, msg store.AgentMessage) string {
+	switch msg.Kind {
+	case store.AgentMsgResult:
+		return fmt.Sprintf("RESULT FROM %s (%s):\n%s\n\n(worker ini sudah terminal; hasil di atas boleh dipakai langsung)",
+			who, msg.FromAgent, msg.Content)
+	case store.AgentMsgQuestion:
+		return fmt.Sprintf("QUESTION FROM %s (%s):\n%s\n\nReply NOW with agent_send(agent_id=%q, text=...) — the asker is blocked waiting for your answer.",
+			who, msg.FromAgent, msg.Content, msg.FromAgent)
+	default:
+		return fmt.Sprintf("MESSAGE FROM %s (%s):\n%s", who, msg.FromAgent, msg.Content)
+	}
+}
+
 // msgKey menghasilkan kunci kronologis yang bisa dibandingkan dengan ">=".
 func msgKey(m store.AgentMessage) string {
 	return fmt.Sprintf("%020d|%s", m.CreatedAt, m.ID)
+}
+
+// ---------------------------------------------------------------------------
+// agent_ask (sinkron) + broadcast
+// ---------------------------------------------------------------------------
+
+// opAsk mengirim pertanyaan lalu MENUNGGU jawaban (beda dengan agent_send).
+//
+// Jawaban dikirim target lewat agent_send biasa; ask hanya mencocokkan
+// "pesan baru dari target ke aku setelah pertanyaan ini". Tidak ada tabel
+// state tambahan: mailbox yang sama, dibaca dua cara.
+func (r *Runtime) opAsk(ctx context.Context, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
+	_, fromID := r.resolveCaller(ctx)
+	if fromID == "" {
+		return nil, nil, errors.New("tidak ada giliran aktif — agent_ask hanya bisa dipanggil dari dalam percakapan")
+	}
+	toID := strings.TrimSpace(strArg(args, "agent_id"))
+	question := strings.TrimSpace(strArg(args, "question"))
+	if toID == "" || question == "" {
+		return nil, nil, errors.New("agent_id dan question wajib diisi")
+	}
+	if len(question) > workerMessageMax {
+		question = question[:workerMessageMax] + "… [dipotong]"
+	}
+	if toID == fromID {
+		return nil, nil, errors.New("tidak bisa bertanya ke diri sendiri")
+	}
+	target, err := r.db.GetAgent(ctx, toID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if target.Terminal() {
+		return nil, nil, fmt.Errorf("agent %s sudah selesai (%s) — ambil hasilnya dengan agent_collect", toID, target.Status)
+	}
+
+	qMsg := store.AgentMessage{
+		ID:        "am_" + ulid.Make().String(),
+		FromAgent: fromID,
+		ToAgent:   toID,
+		Kind:      store.AgentMsgQuestion,
+		Content:   question,
+		CreatedAt: time.Now().Unix(),
+	}
+	if err := r.db.InsertAgentMessage(ctx, qMsg); err != nil {
+		return nil, nil, err
+	}
+	questionKey := msgKey(qMsg)
+
+	// Poll: jawaban datang sebagai pesan dari target ke aku. Juga berhenti
+	// awal kalau target terminal tanpa menjawab — menunggu penuh 90 detik
+	// untuk agen yang sudah mati adalah bug polos yang mahal.
+	deadline := time.Now().Add(askTimeout)
+	for {
+		msgs, err := r.db.ListAgentMessages(ctx, fromID, 200)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, msg := range msgs {
+			if msg.FromAgent == toID && msg.Kind != store.AgentMsgResult && msgKey(msg) > questionKey {
+				return &registry.SummarySpec{
+					Tool:     "agent_ask",
+					Status:   "ok",
+					Counters: map[string]int64{"answered": 1},
+					Samples:  []string{"dari " + toID},
+					Notes:    []string{"ANSWER:\n" + msg.Content},
+				}, nil, nil
+			}
+		}
+		cur, err := r.db.GetAgent(ctx, toID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if cur.Terminal() {
+			return nil, nil, fmt.Errorf(
+				"agent %s selesai (%s) tanpa menjawab pertanyaan — ambil hasil akhirnya dengan agent_collect",
+				toID, cur.Status)
+		}
+		if time.Now().After(deadline) {
+			return nil, nil, fmt.Errorf("agent %s tidak menjawab dalam %s — pertanyaan tetap ada di mailbox-nya, kirim agent_send atau lanjut tanpa jawaban",
+				toID, askTimeout)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, errors.New("agent_ask dibatalkan: giliran/cancel-tree dihentikan")
+		case <-time.After(askPollInterval):
+		}
+	}
+}
+
+// opBroadcast mengirim satu pesan ke SEMUA agen aktif conversation ini
+// (kecuali si pengirim). Worker yang sudah terminal tidak punya mailbox
+// yang akan dibaca lagi, jadi mengirim ke mereka hanya menambah baris yang
+// tidak pernah dibaca.
+func (r *Runtime) opBroadcast(ctx context.Context, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
+	convID, fromID := r.resolveCaller(ctx)
+	if convID == "" {
+		return nil, nil, errors.New("tidak ada giliran aktif — broadcast hanya bisa dipanggil dari dalam percakapan")
+	}
+	if fromID == "" {
+		if _, orchID := r.turnCtx(); orchID != "" {
+			fromID = orchID
+		} else {
+			return nil, nil, errors.New("tidak ada giliran aktif — broadcast hanya bisa dipanggil dari dalam percakapan")
+		}
+	}
+	text := strings.TrimSpace(strArg(args, "text"))
+	if text == "" {
+		return nil, nil, errors.New("text wajib diisi")
+	}
+	if len(text) > workerMessageMax {
+		text = text[:workerMessageMax] + "… [dipotong]"
+	}
+
+	agents, err := r.db.ListAgentsByConversation(ctx, convID)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := time.Now().Unix()
+	var ids []string
+	for _, a := range agents {
+		if a.Terminal() || a.ID == fromID {
+			continue
+		}
+		msg := store.AgentMessage{
+			ID:        "am_" + ulid.Make().String(),
+			FromAgent: fromID,
+			ToAgent:   a.ID,
+			Kind:      store.AgentMsgMessage,
+			Content:   text,
+			CreatedAt: now,
+		}
+		if err := r.db.InsertAgentMessage(ctx, msg); err != nil {
+			return nil, nil, err
+		}
+		ids = append(ids, a.ID)
+	}
+	if len(ids) == 0 {
+		return &registry.SummarySpec{
+			Tool:     "broadcast",
+			Status:   "ok",
+			Counters: map[string]int64{"recipients": 0},
+			Notes:    []string{"Tidak ada worker aktif selain kamu — broadcast tidak mengirim apa pun."},
+		}, nil, nil
+	}
+	return &registry.SummarySpec{
+		Tool:     "broadcast",
+		Status:   "ok",
+		Counters: map[string]int64{"recipients": int64(len(ids))},
+		Samples:  ids,
+		Notes:    []string{"Setiap worker membacanya pada iterasi berikutnya; tidak ada balasan otomatis."},
+	}, nil, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +758,96 @@ func (r *Runtime) opCollect(ctx context.Context, args map[string]any) (*registry
 		sum.Notes = []string{"Worker selesai tanpa menulis hasil."}
 	}
 	return sum, nil, nil
+}
+
+// ---------------------------------------------------------------------------
+// Cancel tree (M-3)
+// ---------------------------------------------------------------------------
+
+// registerCancel mencatat cancel func worker supaya bisa dibatalkan dari UI.
+// Anak dari worker ini diturunkan dari ctx worker (bukan WithoutCancel,
+// lihat opSpawn), jadi memanggil cancel di sini mematikan SELURUH
+// sub-pohonnya — itulah "cancel tree".
+func (r *Runtime) registerCancel(agentID string, cancel context.CancelFunc) {
+	r.cancelsMu.Lock()
+	defer r.cancelsMu.Unlock()
+	if r.cancels == nil {
+		r.cancels = map[string]context.CancelFunc{}
+	}
+	r.cancels[agentID] = cancel
+}
+
+func (r *Runtime) unregisterCancel(agentID string) {
+	r.cancelsMu.Lock()
+	defer r.cancelsMu.Unlock()
+	delete(r.cancels, agentID)
+}
+
+// CancelAgent membatalkan satu worker beserta seluruh sub-pohonnya.
+// Dipanggil dari UI (tombol cancel di kartu agent). Agen yang sudah
+// terminal ditolak — membatalk yang sudah selesai adalah noop yang
+// menyembunyikan bug pemanggil.
+func (r *Runtime) CancelAgent(ctx context.Context, agentID string) error {
+	a, err := r.db.GetAgent(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	if a.Terminal() {
+		return fmt.Errorf("agent %s sudah selesai (%s)", agentID, a.Status)
+	}
+	r.cancelsMu.Lock()
+	cancel := r.cancels[agentID]
+	r.cancelsMu.Unlock()
+	if cancel == nil {
+		// Baris aktif tanpa goroutine hidup: sisa restart sebelum Recovery
+		// jalan, atau worker milik proses sebelumnya. Statusnya tetap harus
+		// terminal supaya budget aktifnya lepas.
+		now := time.Now().Unix()
+		if err := r.db.SetAgentStatus(ctx, agentID, store.AgentStatusCanceled, &now); err != nil {
+			return err
+		}
+		r.gw.RecordAgentEvent(audit.EventAgentCancel, "agent",
+			audit.Detail{"agent": agentID, "how": "no-runtime"}, audit.OutcomeOk)
+		return nil
+	}
+	r.gw.RecordAgentEvent(audit.EventAgentCancel, "agent",
+		audit.Detail{"agent": agentID, "how": "tree"}, audit.OutcomeOk)
+	cancel()
+	return nil
+}
+
+// StopTurn membatalkan giliran aktif sebuah conversation beserta SELURUH
+// worker yang masih hidup di conversation itu — tombol Stop di UI.
+//
+// Context propagation saja tidak cukup untuk worker level-orkestrator:
+// rantai cancel ke worker sengaja diputus (worker hidup melewati akhir
+// giliran, lihat opSpawn), jadi Stop harus membatalk mereka eksplisit.
+func (r *Runtime) StopTurn(ctx context.Context, convID string) error {
+	r.turnStateMu.Lock()
+	tc := r.turnCancels[convID]
+	r.turnStateMu.Unlock()
+	if tc != nil {
+		tc()
+	}
+	agents, err := r.db.ListAgentsByConversation(ctx, convID)
+	if err != nil {
+		return err
+	}
+	r.cancelsMu.Lock()
+	var cancels []context.CancelFunc
+	for _, a := range agents {
+		if c := r.cancels[a.ID]; c != nil {
+			cancels = append(cancels, c)
+		}
+	}
+	r.cancelsMu.Unlock()
+	for _, c := range cancels {
+		c()
+	}
+	r.gw.RecordAgentEvent(audit.EventAgentCancel, "agent",
+		audit.Detail{"conversation": convID, "how": "stop-turn", "workers": len(cancels)},
+		audit.OutcomeOk)
+	return nil
 }
 
 // strArg membaca param string dari map yang sudah tervalidasi.

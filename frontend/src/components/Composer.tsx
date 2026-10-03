@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PaperclipIcon, SendIcon, XIcon } from "./icons";
-import { attachmentPick, attachmentPreview, chatSend } from "../lib/wails";
+import { attachmentPick, attachmentPreview, chatSend, chatStop } from "../lib/wails";
+import { useAgentStore } from "../stores/agentStore";
 import { useChatStore } from "../stores/chatStore";
 
 export interface ComposerProps {
@@ -57,6 +58,16 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     } catch (err) {
       setSendError(String(err));
     }
+  };
+
+  // Stop: batalkan giliran aktif + seluruh worker-nya (M-3 cancel-tree),
+  // lalu sinkronkan pohon agen — event status bisa menyusul terlambat.
+  const stop = () => {
+    const convId = useChatStore.getState().activeConvId;
+    if (!convId) return;
+    chatStop(convId)
+      .then(() => useAgentStore.getState().refresh(convId))
+      .catch(() => undefined);
   };
 
   const pick = async () => {
@@ -130,15 +141,26 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           }}
           aria-label="Message"
         />
-        <button
-          className="btn-send"
-          onClick={() => void submit()}
-          disabled={disabled || streaming || value.trim().length === 0}
-          title="Send (Enter)"
-          aria-label="Send message"
-        >
-          <SendIcon />
-        </button>
+        {streaming ? (
+          <button
+            className="btn-stop"
+            onClick={stop}
+            title="Stop the turn and cancel all its workers"
+            aria-label="Stop"
+          >
+            ■
+          </button>
+        ) : (
+          <button
+            className="btn-send"
+            onClick={() => void submit()}
+            disabled={disabled || value.trim().length === 0}
+            title="Send (Enter)"
+            aria-label="Send message"
+          >
+            <SendIcon />
+          </button>
+        )}
       </div>
       <p className="composer-hint">
         Enter to send · Shift+Enter for a new line — chat drives the scan tools;

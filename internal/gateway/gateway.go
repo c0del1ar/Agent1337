@@ -79,9 +79,23 @@ func (g *Gateway) SetContext(c ContextProvider) { g.context = c }
 // memanggilnya setelah keduanya dibuat.
 func (g *Gateway) SetAgentOps(ops AgentOp) { g.agents = ops }
 
+// IsAgentOp adalah bentuk exported dari isAgentOp: package agent tidak bisa
+// diimpor gateway (lingkaran), tapi test-nya butuh memastikan semua nama
+// operasi multi-agent dikenali di sini — kalau tidak, Execute akan menolak
+// operasi baru sebagai "unknown tool" meski runtime-nya hidup.
+func IsAgentOp(name string) bool { return isAgentOp(name) }
+
 // isAgentOp melapor apakah nama tool ini milik operasi multi-agent.
+//
+// Daftar hardcoded harus mencakup SEMUA nama di agent.AgentOpTools() —
+// TestAgentOpNamesAreRecognised menegakkan itu, jadi menambah operasi baru
+// tanpa memperbarui daftar ini langsung gagal test.
 func isAgentOp(name string) bool {
-	return name == "agent_spawn" || name == "agent_send" || name == "agent_collect"
+	switch name {
+	case "agent_spawn", "agent_send", "agent_ask", "broadcast", "agent_collect":
+		return true
+	}
+	return false
 }
 
 // Execute menjalankan alur validasi lengkap lalu: scanner → submit task;

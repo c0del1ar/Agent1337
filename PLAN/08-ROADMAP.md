@@ -84,7 +84,7 @@ runs as 2 chained tasks.
 - [x] Conversation HTML report with a detection coverage matrix.
 - [x] Conversation-level and task-level report export.
 
-### Phase 6 — Shell & multi-agent runtime (weeks 18–22) — IN PLANNING
+### Phase 6 — Shell & multi-agent runtime (weeks 18–22) — M-4 OPEN
 
 Per `11-SHELL-AND-MULTIAGENT.md`:
 
@@ -120,11 +120,15 @@ Per `11-SHELL-AND-MULTIAGENT.md`:
       that cancels *all* unfinished agents, and `agent.result` audited with report
       bodies stored as count + sha256 + preview. See `11` §5c for the decisions,
       the mutation checks, and the two bugs the ordering rules prevent.
-- [ ] **M-3:** parallel orchestrator (up to 10) + agent tree view + cancel tree.
-      Still open from M-2: per-worker turn context (so a worker's `agent_spawn`
-      parents to that worker, not the orchestrator), `ask_agent`/`broadcast`,
-      `MaxConcurrentWorkers` 1 → 10, the tree UI over
-      `store.ListAgentsByConversation`, and cancel-tree.
+- [x] **M-3:** parallel orchestrator (up to 10) + agent tree view + cancel tree.
+      Shipped: caller identity in ctx (`internal/agent/caller.go`) so a
+      worker's `agent_spawn` parents to that worker (per-worker turn
+      context), `agent_ask` (synchronous, timeout, mailbox-based) +
+      `broadcast`, `MaxConcurrentWorkers` 1 → 10 with an atomic
+      check+insert (`spawnMu`), cancel-tree (subtree ctx inheritance) +
+      `CancelAgent`/`StopTurn` + the Stop button, the agent tree UI over
+      `store.ListAgentsByConversation` with per-node cancel, `agent:update`
+      events, and per-worker parent-role-based lifecycle (see `11` §5d).
 - [ ] **M-4:** shell env allowlist + shell trace in reports (process-tree
       timeout already landed in M-1).
 
