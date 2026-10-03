@@ -513,6 +513,10 @@ export namespace taskmgr {
 	    detection?: string;
 	    detectionNote?: string;
 	    detectionRule?: string;
+	    gateLevel?: string;
+	    gateReason?: string;
+	    gateSubject?: string;
+	    gateDecision?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DTO(source);
@@ -537,6 +541,10 @@ export namespace taskmgr {
 	        this.detection = source["detection"];
 	        this.detectionNote = source["detectionNote"];
 	        this.detectionRule = source["detectionRule"];
+	        this.gateLevel = source["gateLevel"];
+	        this.gateReason = source["gateReason"];
+	        this.gateSubject = source["gateSubject"];
+	        this.gateDecision = source["gateDecision"];
 	    }
 	}
 

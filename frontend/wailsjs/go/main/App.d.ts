@@ -37,9 +37,13 @@ export function SettingsGet():Promise<Record<string, string>>;
 
 export function SettingsSave(arg1:Record<string, string>):Promise<Record<string, string>>;
 
+export function TaskApprove(arg1:string):Promise<void>;
+
 export function TaskArtifacts(arg1:string):Promise<Array<store.Artifact>>;
 
 export function TaskCancel(arg1:string):Promise<void>;
+
+export function TaskDeny(arg1:string,arg2:string):Promise<void>;
 
 export function TaskExportReport(arg1:string):Promise<string>;
 

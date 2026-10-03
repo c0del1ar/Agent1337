@@ -66,12 +66,20 @@ export function SettingsSave(arg1) {
   return window['go']['main']['App']['SettingsSave'](arg1);
 }
 
+export function TaskApprove(arg1) {
+  return window['go']['main']['App']['TaskApprove'](arg1);
+}
+
 export function TaskArtifacts(arg1) {
   return window['go']['main']['App']['TaskArtifacts'](arg1);
 }
 
 export function TaskCancel(arg1) {
   return window['go']['main']['App']['TaskCancel'](arg1);
+}
+
+export function TaskDeny(arg1, arg2) {
+  return window['go']['main']['App']['TaskDeny'](arg1, arg2);
 }
 
 export function TaskExportReport(arg1) {
