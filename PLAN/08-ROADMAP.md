@@ -341,7 +341,7 @@ cannot drift below what the checks need.
 
 | Module | Before | After | Target | Met |
 |---|---|---|---|---|
-| `gateway` | 60.3% | **87.9%** | ≥ 90% | No |
+| `gateway` | 60.3% | **98.8%** | ≥ 90% | Yes |
 | `tools` | 74.2% | **80.5%** | ≥ 80% | Yes |
 | `agent` | 82.3% | **82.1%** | ≥ 80% | Yes |
 | `taskmgr` | 65.4% | **84.5%** | ≥ 75% | Yes |
@@ -349,10 +349,8 @@ cannot drift below what the checks need.
 | `store` (migration round-trip) | — | success path 100% | 100% | Partial |
 | `shellrisk` | 90.9% | **90.9%** | ≥ 90% | Yes |
 
-Two gaps, stated plainly:
+One gap remains, stated plainly:
 
-- **`gateway` is 2.1 points short.** The remainder is error-handling and
-  provider-adapter branches, not the security verdict path.
 - **`store` migration round-trip.** The round-trip itself is now fully
   exercised — fresh open applies all five migrations, the pre-migration
   backup is created and is a valid SQLite file, reopening is a verified
@@ -467,3 +465,56 @@ panicking or hanging, `openICMP` never returns `(nil, nil)`, no fd leak over 20
 calls) rather than pretending to cover the reply loop. `ldap_enum` is
 untouched for the same reason: go-ldap is client-only, so coverage requires a
 BER server fixture.
+
+### 8.8 Closing the last coverage target: gateway 87.9% → 98.8%
+
+§5.2 sets `gateway` at ≥ 90% ("security") and §8.4 was the only row still
+marked No. Per-file coverage showed 60 uncovered statements spread over four
+files; classifying them honestly said most were *reachable* and simply never
+written, so this was a test-writing job rather than a seam-building job.
+
+**Two fixtures made it possible without mocking anything.** `newBareGateway`
+builds a gateway on a live DB whose `taskmgr.Manager` is never `Start`ed, so
+nothing can touch the DB concurrently and it is safe to close the DB
+mid-test; `newDeadDBGateway` then closes it. Every "DB failed" path in the
+package is exercised through a genuine I/O failure at the real layer rather
+than a stub — `Submit`, `SubmitPending`, `AllSettings`, `GetTask`,
+`ListTasksByConversation`, and the audit recorder all behave as they would
+if the disk went away. That is what surfaced the assertion that a dead DB
+must produce `Status: "error"` on both the normal and the gated submit path:
+returning `pending_confirmation` would have asked the user to approve a
+task that was never created.
+
+**The rest was pure-shape coverage**, all of it previously unexecuted: the
+hostlist and CIDR caps plus hostname label edges, `ValidateParams` defaults
+and min-bounds, bool params arriving as `"false"`/`"0"`/`"no"`, non-string
+values for hostlist/url/file/string params, an unknown `ParamType`,
+attachment teeth (unreadable, empty, outside the workspace, over the 256 MB
+limit — tested with a sparse `Truncate`, so no real 256 MB is ever
+written), and `task:` chaining for a running task, for a task with no usable
+results, and for a results row whose target cannot become a URL.
+
+**Two real defects, both found by the tests rather than by reading:**
+
+| # | Site | Defect |
+|---|---|---|
+| 1 | `gateway/hostlist.go` | The IPv6 width guard `if total > 65536` is **unreachable**. The guard above it already rejects `ones < 112`, so `128-ones ≤ 16` and `total ≤ 65536` always — the second check can never be true. Worse, it was the check that *looked* authoritative. Removed; the comment now names the bound that actually applies. |
+| 2 | `gateway/hostlist.go` | The IPv4 rejection message said `max /16` while the guard (`bits-ones >= 16`) rejects `/16` itself. A user scanning a perfectly ordinary `/16` (256 addresses) was told they had exceeded a limit that does not exist. Now says `minimal /17`. |
+
+Defect 2 was found because a test asserting the message failed, and the
+failure text said more than the assertion had asked for.
+
+**Not covered, and why.** Six statements remain: `GetCounters` and
+`ListArtifacts` failing inside `TaskSummary` after `GetTask` succeeded,
+`QueryContext` failing inside `taskUsableHosts` after `GetTask` succeeded,
+a `rows.Scan` failure, and two `filepath.Abs` failures. The first three all
+need the *first* query in a sequence to succeed while a *later* one on the
+same handle fails — that requires a seam on `*sql.DB` which the package does
+not have. They are left uncovered rather than mocked.
+
+One test written here claimed more than it delivered: it closed the DB and
+asserted the chaining query reported its own failure, but `GetTask` runs
+first on the same context and fails first, so it never reached that query.
+It was replaced with a test that reaches a genuinely reachable uncovered
+branch, and the unreachable one is documented in the file rather than
+asserted.

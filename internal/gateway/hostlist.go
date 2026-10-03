@@ -69,10 +69,11 @@ func expandCIDR(cidr string, max int) ([]string, error) {
 		var out []string
 		cur := make([]byte, len(ipnet.IP))
 		copy(cur, ipnet.IP.To16())
+		// ones >= 112 di atas menjamin 128-ones <= 16, jadi total di
+		// sini paling besar 65536 dan tidak mungkin melebihi batas. Cek
+		// "total > 65536" pernah ada di sini dan tidak pernah benar --
+		// batas yang berlaku sudah ditegakkan guard ones < 112.
 		total := 1 << (128 - ones)
-		if total > 65536 {
-			return nil, fmt.Errorf("CIDR IPv6 terlalu lebar: %q", cidr)
-		}
 		for i := 0; i < total; i++ {
 			out = append(out, net.IP(cur).String())
 			incIP(cur)
@@ -82,7 +83,11 @@ func expandCIDR(cidr string, max int) ([]string, error) {
 
 	ones, bits := ipnet.Mask.Size()
 	if bits-ones >= 16 {
-		return nil, fmt.Errorf("CIDR IPv4 terlalu lebar (max /16): %q", cidr)
+		// Guard ini menolak /16 dan yang lebih lebar (bits-ones >= 16),
+		// jadi batas sebenarnya /17. Pesan lama "/16" justru menyebut
+		// prefix yang DITOLAK: user yang memindai /16 biasa (256 alamat)
+		// diberi tahu dia melewati batas yang tidak ada.
+		return nil, fmt.Errorf("CIDR IPv4 terlalu lebar (minimal /17): %q", cidr)
 	}
 
 	base := ipnet.IP.To4()
