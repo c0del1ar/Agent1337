@@ -1,0 +1,47 @@
+import { describe, it, expect } from "vitest";
+import { statusLabel, statusPillClass, toolDisplayName } from "../components/TaskCard";
+import type { TaskDTO } from "../lib/wails";
+
+describe("TaskCard vocabulary & status mappings", () => {
+  const allStatuses: TaskDTO["status"][] = [
+    "pending_confirmation",
+    "queued",
+    "running",
+    "canceling",
+    "completed",
+    "completed_with_errors",
+    "failed",
+    "canceled",
+  ];
+
+  it("provides distinct human-readable labels for all 8 task statuses", () => {
+    const labels = allStatuses.map((s) => statusLabel(s));
+    expect(new Set(labels).size).toBe(8);
+    expect(statusLabel("pending_confirmation")).toBe("Needs approval");
+    expect(statusLabel("queued")).toBe("Queued");
+    expect(statusLabel("running")).toBe("Running");
+    expect(statusLabel("canceling")).toBe("Canceling");
+    expect(statusLabel("completed")).toBe("Completed");
+    expect(statusLabel("completed_with_errors")).toBe("Done (errors)");
+    expect(statusLabel("failed")).toBe("Failed");
+    expect(statusLabel("canceled")).toBe("Canceled");
+  });
+
+  it("maps each status to the correct design token pill class", () => {
+    expect(statusPillClass("pending_confirmation")).toBe("pill pill--warn");
+    expect(statusPillClass("running")).toBe("pill pill--info");
+    expect(statusPillClass("queued")).toBe("pill pill--info");
+    expect(statusPillClass("canceling")).toBe("pill pill--warn");
+    expect(statusPillClass("completed")).toBe("pill pill--ok");
+    expect(statusPillClass("completed_with_errors")).toBe("pill pill--warn");
+    expect(statusPillClass("failed")).toBe("pill pill--error");
+    expect(statusPillClass("canceled")).toBe("pill pill--muted");
+  });
+
+  it("formats snake_case tool names into Title Case display names", () => {
+    expect(toolDisplayName("discover_hosts")).toBe("Discover Hosts");
+    expect(toolDisplayName("port_scan")).toBe("Port Scan");
+    expect(toolDisplayName("shell_run")).toBe("Shell Run");
+    expect(toolDisplayName("single")).toBe("Single");
+  });
+});

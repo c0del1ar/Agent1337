@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { CompassIcon, GlobeIcon, LockIcon, PlugIcon, RadioIcon } from "./icons";
 import type { ChatMessageRow, ToolCallRecord } from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
+import { StepIndicator } from "./StepIndicator";
 import { toolDisplayName } from "./TaskCard";
 
 const QUICK_ACTIONS: { icon: typeof RadioIcon; title: string; sub: string; prompt: string }[] = [
@@ -160,6 +161,7 @@ export function ChatArea({ busy, taskCards, onRetry }: ChatAreaProps) {
             </div>
           )}
           {taskCards}
+          <StepIndicator />
           <EmptyState />
         </div>
       </div>
@@ -173,6 +175,7 @@ export function ChatArea({ busy, taskCards, onRetry }: ChatAreaProps) {
         {messages.map((m) => (
           <MessageView key={m.id || m.createdAt} m={m} />
         ))}
+        <StepIndicator />
         {streaming && (
           <div className="msg msg--assistant">
             <div className="msg-label">

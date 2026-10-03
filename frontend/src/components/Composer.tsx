@@ -145,7 +145,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           disabled={disabled || streaming}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if ((e.key === "Enter" && !e.shiftKey) || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) {
               e.preventDefault();
               void submit();
             }

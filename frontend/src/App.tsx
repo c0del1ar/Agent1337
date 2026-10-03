@@ -17,6 +17,7 @@ import {
   conversationExportReport,
   getWorkspaceInfo,
   onEvent,
+  taskCancel,
   taskList,
   type AgentUpdateEvent,
   type ChatDeltaEvent,
@@ -134,6 +135,31 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [newChat]);
+
+  // Ctrl+Shift+C: cancel focused or active running task (PLAN/05 §6, PLAN/06 §8).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        const currentTasks = useTaskStore.getState().tasks;
+        if (drawerTaskId && currentTasks[drawerTaskId]) {
+          const t = currentTasks[drawerTaskId];
+          if (t.status === "running" || t.status === "queued" || t.status === "canceling") {
+            taskCancel(t.id).catch(() => undefined);
+            return;
+          }
+        }
+        const active = Object.values(currentTasks).find(
+          (t) => t.status === "running" || t.status === "queued",
+        );
+        if (active) {
+          taskCancel(active.id).catch(() => undefined);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerTaskId]);
 
   // Kirim ulang pesan user terakhir (setelah giliran gagal).
   const resendLast = useCallback(async (text: string) => {

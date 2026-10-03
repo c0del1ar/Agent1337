@@ -127,6 +127,9 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
         <span className={statusPillClass(task.status)}>
           <span className="pill-dot" />
           {statusLabel(task.status)}
+          {task.status === "completed_with_errors" && task.counters?.["errors"]
+            ? ` (${task.counters["errors"]} error${task.counters["errors"] > 1 ? "s" : ""})`
+            : ""}
           {task.status === "failed" && task.failReason ? ` (${task.failReason})` : ""}
         </span>
       </div>
@@ -150,13 +153,34 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
             It is <strong>not</strong> sandboxed and is recorded in the audit log.
           </div>
           <div className="task-gate-actions">
-            <button className="btn btn--primary" onClick={onApprove} data-testid={`approve-${task.id}`}>
-              Run anyway
+            <button
+              className="btn btn--primary"
+              onClick={onApprove}
+              data-testid={`approve-${task.id}`}
+              aria-label="Run anyway unconfined"
+            >
+              Run anyway (unconfined)
             </button>
-            <button className="btn btn--danger" onClick={onDeny} data-testid={`deny-${task.id}`}>
-              Deny
+            <button
+              className="btn btn--danger"
+              onClick={onDeny}
+              data-testid={`deny-${task.id}`}
+              aria-label="Deny and cancel task"
+            >
+              Deny &amp; Cancel task
             </button>
           </div>
+        </div>
+      )}
+
+      {task.gateDecision && (
+        <div className="task-gate-resolved" role="status">
+          <span className={task.gateDecision === "approved" ? "pill pill--ok" : "pill pill--error"}>
+            {task.gateDecision === "approved" ? "✓ Gate approved by user" : "✗ Gate denied by user"}
+          </span>
+          {task.gateDecision === "denied" && task.failReason && (
+            <span className="text-muted text-xs mono">({task.failReason})</span>
+          )}
         </div>
       )}
 

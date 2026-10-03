@@ -1,0 +1,198 @@
+/**
+ * StepIndicator — PLAN/05 §4.4: "plan/step indicator (while chaining
+ * tools)", dengan aturan yang mengikat: "based on real tasks (not AI
+ * text): each line = a task ID; click = open detail".
+ *
+ * Kenapa tidak ada baris "pending": loop agent SEKUENSIAL dan blocking
+ * (internal/agent/loop.go memanggil gw.TaskSummary yang menunggu task
+ * terminal sebelum iterasi berikutnya). Model baru memutuskan tool
+ * berikutnya setelah melihat ringkasan tool sebelumnya, jadi pada
+ * detik ini memang belum ada task yang "menunggu". Baris yang
+ * dicentang ke depan hanya akan mengarang-something yang belum ada,
+ * persis yang dilarang spec. Yang ditampilkan: task yang benar-benar
+ * ada, dengan status langsung dari task manager.
+ *
+ * Karena itu fitur ini tidak butuh backend baru sama sekali. Sumbernya
+ * sudah ada di store: taskStore menyimpan setiap task beserta
+ * conversationId-nya, dan event task:status / task:progress memperbarui
+ * baris yang sedang berjalan tanpa render ulang daftar.
+ */
+
+import { useMemo } from "react";
+import { statusLabel, toolDisplayName } from "./TaskCard";
+import { useChatStore } from "../stores/chatStore";
+import { useTaskStore } from "../stores/taskStore";
+import type { TaskDTO } from "../lib/wails";
+
+/** chains panjang di-scroll, bukan dipotong diam-diam. */
+const STEPS_MAX = 12;
+
+export interface Step {
+  id: string;
+  tool: string;
+  label: string;
+  status: TaskDTO["status"];
+  icon: string;
+  detail: string;
+  tone: "ok" | "warn" | "error" | "muted" | "info";
+  done: boolean;
+}
+
+/**
+ * Ringkasan progres satu task. Memakai angka yang SUDAH ada di store
+ * (done/total atau counter) — bukan mengarang progres dari status.
+ */
+function stepDetail(t: TaskDTO): string {
+  const running = t.status === "running" || t.status === "queued";
+  if (running && t.total && t.total > 0) {
+    return `${t.done ?? 0}/${t.total}`;
+  }
+  if (running) {
+    const c = t.counters ?? {};
+    for (const key of ["live", "open", "found", "responded", "grabbed", "pages", "errors"]) {
+      if (c[key] !== undefined && c[key] > 0) {
+        return `${key.replace("_", " ")} ${c[key]}`;
+      }
+    }
+  }
+  if (t.status === "completed_with_errors") {
+    const errCount = t.counters?.["errors"] ?? t.counters?.["error"];
+    if (errCount !== undefined && errCount > 0) {
+      return `Done (${errCount} error${errCount > 1 ? "s" : ""})`;
+    }
+    return "Done (with errors)";
+  }
+  if (t.status === "failed" && t.failReason) return t.failReason;
+  if (t.status === "pending_confirmation") {
+    return t.gateReason || "needs approval";
+  }
+  return statusLabel(t.status);
+}
+
+/** Ikon + nada per status. Warna tidak pernah sendirian: selalu ikon
+ *  DAN teks (PLAN/05 §6, keputusan U7). */
+function stepVisual(status: TaskDTO["status"]): { icon: string; tone: Step["tone"]; done: boolean } {
+  switch (status) {
+    case "completed":
+      return { icon: "✓", tone: "ok", done: true };
+    case "completed_with_errors":
+      return { icon: "✓", tone: "warn", done: true };
+    case "failed":
+      return { icon: "✗", tone: "error", done: true };
+    case "canceled":
+      return { icon: "⊘", tone: "muted", done: true };
+    case "canceling":
+      return { icon: "⟳", tone: "warn", done: false };
+    case "running":
+      return { icon: "⟳", tone: "info", done: false };
+    case "queued":
+      return { icon: "⟳", tone: "info", done: false };
+    case "pending_confirmation":
+      return { icon: "⚠", tone: "warn", done: false };
+  }
+}
+
+/**
+ * deriveSteps — seluruh logika tampilan, dipisah dari React supaya
+ * bisa diuji tanpa DOM. Input: task milik percakapan aktif (urut
+ * creation time), output: baris untuk checklist.
+ *
+ * Ekspor untuk pengujian; bukan API publik.
+ */
+export function deriveSteps(tasks: TaskDTO[]): Step[] {
+  const ordered = [...tasks].sort((a, b) => a.createdAt - b.createdAt);
+  const visible = ordered.slice(-STEPS_MAX);
+  const hidden = ordered.length - visible.length;
+  const steps: Step[] = visible.map((t) => {
+    const v = stepVisual(t.status);
+    return {
+      id: t.id,
+      tool: t.tool,
+      label: toolDisplayName(t.tool),
+      status: t.status,
+      icon: v.icon,
+      tone: v.tone,
+      done: v.done,
+      detail: stepDetail(t),
+    };
+  });
+  if (hidden > 0) {
+    // TASK, bukan langkah UI: penanda bahwa daftar dipotong. Menempelkan
+    // "N langkah lain disembunyikan" di UI bisa dibaca sebagai langkah
+    // yang bisa diklik, padahal tidak ada.
+    steps.unshift({
+      id: "__older__",
+      tool: "",
+      label: `+${hidden} task sebelumnya`,
+      status: "completed",
+      icon: "…",
+      tone: "muted",
+      done: true,
+      detail: "",
+    });
+  }
+  return steps;
+}
+
+export function StepIndicator() {
+  const convId = useChatStore((s) => s.activeConvId);
+  const openTask = useChatStore((s) => s.onOpenTask);
+
+  // Selector sempit (PLAN/05 §5): hanya peta task, bukan objek task.
+  const tasks = useTaskStore((s) => s.tasks);
+  const busy = useChatStore((s) => s.streaming);
+
+  const steps = useMemo(() => {
+    if (!convId) return [];
+    const mine = Object.values(tasks).filter((t) => t.conversationId === convId);
+    return deriveSteps(mine);
+  }, [tasks, convId]);
+
+  // Hanya tampil saat ada kerja nyata. Percakapan yang selesai dengan
+  // satu toolutility (read_input) tidak perlu blok "Steps" — clutter
+  // tanpa isi.
+  const active = steps.some((s) => !s.done);
+  if (steps.length === 0 || (!active && !busy)) return null;
+
+  return (
+    <section className="steps" role="region" aria-label="Steps in this conversation" aria-live="polite">
+      <header className="steps-head">
+        <span className="steps-title">Steps</span>
+        {active && <span className="steps-live-dot mono">in progress</span>}
+      </header>
+      <ol className="steps-list">
+        {steps.map((s) => {
+          const clickable = s.id !== "__older__";
+          const cls = `steps-row steps-row--${s.tone}${s.done ? " steps-row--done" : ""}`;
+          const inner = (
+            <>
+              <span className="steps-icon" aria-hidden="true">
+                {s.icon}
+              </span>
+              <span className="steps-label">{s.label}</span>
+              {s.detail !== "" && <span className="steps-detail mono">{s.detail}</span>}
+            </>
+          );
+          return (
+            <li key={s.id} className={cls}>
+              {clickable ? (
+                <button
+                  type="button"
+                  className="steps-btn"
+                  onClick={() => openTask?.(s.id)}
+                  // Nama aksesibel menyertakan status: "Discover Hosts,
+                  // Running" — bukan cuma "Discover Hosts".
+                  aria-label={`${s.label}, ${s.detail || statusLabel(s.status)}`}
+                >
+                  {inner}
+                </button>
+              ) : (
+                <span className="steps-btn steps-btn--static">{inner}</span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}

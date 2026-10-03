@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { PlusIcon } from "./icons";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
@@ -20,7 +20,22 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   const reset = useChatStore((s) => s.reset);
   const taskOrder = useTaskStore((s) => s.order);
   const tasks = useTaskStore((s) => s.tasks);
-  const recentTasks = taskOrder.slice(0, 6).map((id) => tasks[id]).filter(Boolean);
+
+  // PLAN/06 §5: Pending approvals are an inbox, not a chat bubble.
+  // Every pending_confirmation task surfaces regardless of which conversation is active.
+  const pendingGates = useMemo(
+    () => Object.values(tasks).filter((t) => t.status === "pending_confirmation" && !t.gateDecision),
+    [tasks],
+  );
+
+  const recentTasks = useMemo(() => {
+    const pendingIds = new Set(pendingGates.map((p) => p.id));
+    const nonPending = taskOrder
+      .filter((id) => !pendingIds.has(id))
+      .map((id) => tasks[id])
+      .filter(Boolean);
+    return [...pendingGates, ...nonPending.slice(0, 6)];
+  }, [tasks, taskOrder, pendingGates]);
 
   const openConv = async (id: string) => {
     const detail = await conversationGet(id);
@@ -51,8 +66,43 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
           {!collapsed && <span>New chat</span>}
         </button>
 
+        {collapsed && pendingGates.length > 0 && (
+          <button
+            className="sidebar-collapsed-badge"
+            title={`${pendingGates.length} pending gate approval(s)`}
+            aria-label={`${pendingGates.length} pending approvals`}
+            onClick={() => onOpenTask(pendingGates[0].id)}
+          >
+            ⚠
+          </button>
+        )}
+
         {!collapsed && (
           <nav className="sidebar-nav" aria-label="History">
+            {pendingGates.length > 0 && (
+              <div className="sidebar-gate-inbox" role="region" aria-label="Pending approvals inbox">
+                <div className="section-label sidebar-section-title sidebar-gate-title">
+                  <span>Approvals</span>
+                  <span className="pill pill--warn">{pendingGates.length}</span>
+                </div>
+                <ul className="task-list">
+                  {pendingGates.map((t) => (
+                    <li key={t.id}>
+                      <button
+                        className="task-list-item sidebar-gate-item"
+                        onClick={() => onOpenTask(t.id)}
+                        title={`Approval required: ${toolDisplayName(t.tool)} - ${t.gateReason || "high risk"}`}
+                        aria-label={`Pending approval: ${toolDisplayName(t.tool)}, ${t.gateReason || "high risk"}`}
+                      >
+                        <span className="dot-status dot-status--canceling" />
+                        <span className="task-list-name">{toolDisplayName(t.tool)}</span>
+                        <span className="sidebar-gate-pill">Review</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="section-label sidebar-section-title">Recent</div>
             {conversations.length === 0 ? (
               <p className="sidebar-empty">No conversations yet</p>

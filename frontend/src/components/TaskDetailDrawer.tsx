@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  CopyIcon,
   FolderIcon,
   ListIcon,
   ShieldIcon,
   TerminalIcon,
+  UsersIcon,
   XIcon,
 } from "./icons";
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import {
+  agentCancel,
+  taskApprove,
   taskArtifacts,
   taskCancel,
+  taskDeny,
   taskGet,
   taskLogAfter,
   taskLogTail,
@@ -21,15 +26,17 @@ import {
   artifactPreview,
   devRunTool,
   workspaceOpen,
+  type AgentInfo,
   type ArtifactInfo,
   type HexDump,
   type LogRow,
   type ResultRow,
   type TaskDTO,
 } from "../lib/wails";
+import { useAgentStore } from "../stores/agentStore";
 import { appendLiveLogs, resetLiveLogs, useTaskStore } from "../stores/taskStore";
 
-type Tab = "overview" | "results" | "logs" | "files" | "detection";
+type Tab = "overview" | "results" | "logs" | "files" | "detection" | "workers";
 
 const LOG_TAIL = 300;
 
@@ -80,6 +87,26 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
     );
   }
 
+  const agentsMap = useAgentStore((s) => s.agents);
+  const convAgents = useMemo(() => {
+    if (!task?.conversationId) return [];
+    return Object.values(agentsMap).filter((a) => a.conversationId === task.conversationId);
+  }, [agentsMap, task?.conversationId]);
+
+  const tabsList = useMemo(() => {
+    const list: [Tab, string, typeof ListIcon][] = [
+      ["overview", "Overview", ListIcon],
+      ["results", "Results", ListIcon],
+      ["logs", "Logs", TerminalIcon],
+      ["files", "Files", FolderIcon],
+      ["detection", "Detection", ShieldIcon],
+    ];
+    if (convAgents.length > 0) {
+      list.push(["workers", `Workers (${convAgents.length})`, UsersIcon]);
+    }
+    return list;
+  }, [convAgents.length]);
+
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label={`Task detail ${task.tool}`}>
@@ -89,6 +116,9 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
             <span className={statusPillClass(task.status)}>
               <span className="pill-dot" />
               {statusLabel(task.status)}
+              {task.status === "completed_with_errors" && task.counters?.["errors"]
+                ? ` (${task.counters["errors"]} error${task.counters["errors"] > 1 ? "s" : ""})`
+                : ""}
               {task.status === "failed" && task.failReason ? ` (${task.failReason})` : ""}
             </span>
           </div>
@@ -129,15 +159,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
         </div>
 
         <div className="drawer-tabs" role="tablist">
-          {(
-            [
-              ["overview", "Overview", ListIcon],
-              ["results", "Results", ListIcon],
-              ["logs", "Logs", TerminalIcon],
-              ["files", "Files", FolderIcon],
-              ["detection", "Detection", ShieldIcon],
-            ] as [Tab, string, typeof ListIcon][]
-          ).map(([id, label, Icon]) => (
+          {tabsList.map(([id, label, Icon]) => (
             <button
               key={id}
               role="tab"
@@ -152,13 +174,28 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
         </div>
 
         <div className="drawer-body">
-          {tab === "overview" && <OverviewTab task={task} />}
+          {tab === "overview" && (
+            <OverviewTab
+              task={task}
+              onApprove={() => {
+                taskApprove(task.id)
+                  .then(() => taskGet(task.id).then((t) => t && setDbTask(t)))
+                  .catch(() => undefined);
+              }}
+              onDeny={() => {
+                taskDeny(task.id, "denied_by_user")
+                  .then(() => taskGet(task.id).then((t) => t && setDbTask(t)))
+                  .catch(() => undefined);
+              }}
+            />
+          )}
           {tab === "results" && <ResultsTab taskId={taskId} />}
           {tab === "logs" && <LogsTab taskId={taskId} active={active} />}
           {tab === "files" && <FilesTab taskId={taskId} />}
           {tab === "detection" && (
             <DetectionTab task={task} onSaved={() => taskGet(taskId).then((t) => t && setDbTask(t))} />
           )}
+          {tab === "workers" && <WorkersTab conversationId={task.conversationId} />}
         </div>
       </aside>
     </div>
@@ -170,10 +207,62 @@ function fmtTime(unix: number): string {
   return new Date(unix * 1000).toLocaleString();
 }
 
-function OverviewTab({ task }: { task: TaskDTO }) {
+function OverviewTab({
+  task,
+  onApprove,
+  onDeny,
+}: {
+  task: TaskDTO;
+  onApprove?: () => void;
+  onDeny?: () => void;
+}) {
   return (
     <div className="drawer-section">
-      <div className="kv">
+      {(task.status === "pending_confirmation" || task.gateReason || task.gateLevel || task.gateDecision) && (
+        <div className="drawer-gate-card">
+          <div className="section-label">Risk &amp; Gate Confirmation</div>
+          <div className="task-gate" role="alertdialog" aria-label="Risk gate status">
+            <div className="task-gate-head">
+              <span className="pill pill--warn">{task.gateLevel || "high"} risk</span>
+              <span className="task-gate-reason">{task.gateReason || "User approval required"}</span>
+            </div>
+            {task.gateSubject && (
+              <div className="task-gate-subject mono text-xs" style={{ marginTop: 6 }}>
+                Target/Command: {task.gateSubject}
+              </div>
+            )}
+            {task.status === "pending_confirmation" && !task.gateDecision ? (
+              <div className="task-gate-actions" style={{ marginTop: 10 }}>
+                <button
+                  className="btn btn--primary"
+                  onClick={onApprove}
+                  aria-label="Run anyway unconfined"
+                >
+                  Run anyway (unconfined)
+                </button>
+                <button
+                  className="btn btn--danger"
+                  onClick={onDeny}
+                  aria-label="Deny and cancel task"
+                >
+                  Deny &amp; Cancel task
+                </button>
+              </div>
+            ) : task.gateDecision ? (
+              <div className="task-gate-resolved" style={{ marginTop: 8 }}>
+                <span className={task.gateDecision === "approved" ? "pill pill--ok" : "pill pill--error"}>
+                  {task.gateDecision === "approved" ? "✓ Gate approved by user" : "✗ Gate denied by user"}
+                </span>
+                {task.gateDecision === "denied" && task.failReason && (
+                  <span className="text-muted text-xs mono">({task.failReason})</span>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      <div className="kv" style={{ marginTop: 8 }}>
         <span className="kv-key">Tool</span>
         <span className="kv-val mono">
           {task.tool} <span className="text-muted">v{task.toolVersion}</span>
@@ -346,12 +435,16 @@ function ResultsTab({ taskId }: { taskId: string }) {
 const EMPTY_LOGS: LogRow[] = [];
 
 function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
-  // PENTING (zustand v5): fallback harus referensi konstanta, bukan
-  // array baru per snapshot.
   const liveLogs = useTaskStore((s) => s.liveLogs[taskId] ?? EMPTY_LOGS);
   const [follow, setFollow] = useState(true);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [levelFilter, setLevelFilter] = useState<string>("");
+  const [search, setSearch] = useState<string>("");
+  const [copied, setCopied] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const parentRef = useRef<HTMLDivElement>(null);
   const startedRef = useRef(false);
+  const prevLenRef = useRef(liveLogs.length);
 
   // Muat tail sekali saat drawer dibuka pertama kali.
   useEffect(() => {
@@ -375,68 +468,140 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
     return () => clearInterval(t);
   }, [taskId, active]);
 
-  // Auto-follow: scroll ke bawah saat log baru masuk.
+  // Track unread lines when auto-follow is paused (PLAN/05 §4.2)
   useEffect(() => {
-    if (follow && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    if (!follow && liveLogs.length > prevLenRef.current) {
+      setUnreadCount((c) => c + (liveLogs.length - prevLenRef.current));
     }
-  }, [liveLogs, follow]);
-
-  const parentRef = useRef<HTMLDivElement>(null);
-  const virtualizer = useVirtualizer({
-    count: liveLogs.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => 20,
-    overscan: 20,
-  });
+    prevLenRef.current = liveLogs.length;
+  }, [liveLogs.length, follow]);
 
   // Auto-follow: scroll ke bawah saat log baru masuk.
   useEffect(() => {
     if (follow && parentRef.current) {
-      const el = parentRef.current;
-      el.scrollTop = el.scrollHeight;
+      parentRef.current.scrollTop = parentRef.current.scrollHeight;
+      setUnreadCount(0);
     }
   }, [liveLogs.length, follow]);
 
+  const filteredLogs = useMemo(() => {
+    return liveLogs.filter((l) => {
+      if (levelFilter && l.level !== levelFilter) return false;
+      if (search && !l.msg.toLowerCase().includes(search.toLowerCase())) return false;
+      return true;
+    });
+  }, [liveLogs, levelFilter, search]);
+
+  const virtualizer = useVirtualizer({
+    count: filteredLogs.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 20,
+    overscan: 20,
+  });
+
+  const copyLogs = () => {
+    const text = filteredLogs
+      .map((l) => `[${new Date(l.ts * 1000).toLocaleTimeString()}] [${l.level}] ${l.msg}`)
+      .join("\n");
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  const jumpToBottom = () => {
+    setFollow(true);
+    setUnreadCount(0);
+    if (parentRef.current) {
+      parentRef.current.scrollTop = parentRef.current.scrollHeight;
+    }
+  };
+
   return (
     <div className="drawer-section drawer-section--log">
-      <div className="results-toolbar">
+      <div className="results-toolbar" style={{ flexWrap: "wrap", gap: 8 }}>
         <label className="check">
           <input
             type="checkbox"
             checked={follow}
-            onChange={(e) => setFollow(e.target.checked)}
+            onChange={(e) => {
+              setFollow(e.target.checked);
+              if (e.target.checked) setUnreadCount(0);
+            }}
           />
           Auto-follow
         </label>
-        <span className="text-muted">
-          {liveLogs.length} lines (virtualized, buffer {LOG_TAIL})
+        <select
+          className="select"
+          value={levelFilter}
+          onChange={(e) => setLevelFilter(e.target.value)}
+          aria-label="Filter log level"
+        >
+          <option value="">All levels</option>
+          <option value="info">info</option>
+          <option value="warn">warn</option>
+          <option value="error">error</option>
+          <option value="debug">debug</option>
+        </select>
+        <input
+          className="input mono"
+          placeholder="filter logs…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ maxWidth: 140 }}
+          aria-label="Filter log text"
+        />
+        <div className="spacer" />
+        <button
+          className="btn btn--ghost"
+          onClick={copyLogs}
+          title="Copy visible log lines to clipboard"
+          aria-label="Copy logs"
+          style={{ fontSize: 12 }}
+        >
+          <CopyIcon size={12} />
+          {copied ? "Copied!" : "Copy"}
+        </button>
+        <span className="text-muted text-xs">
+          {filteredLogs.length} / {liveLogs.length} lines
         </span>
       </div>
-      <div className="log-view" ref={parentRef}>
-        <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-          {virtualizer.getVirtualItems().map((vRow) => {
-            const l = liveLogs[vRow.index];
-            if (!l) return null;
-            return (
-              <div
-                key={l.seq}
-                className={`log-line mono task-log--${l.level} log-line--virtual`}
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  width: "100%",
-                  transform: `translateY(${vRow.start}px)`,
-                }}
-              >
-                <span className="log-ts">{new Date(l.ts * 1000).toLocaleTimeString()}</span>
-                <span className={`log-level log-level--${l.level}`}>{l.level}</span>
-                <span className="log-msg">{l.msg}</span>
-              </div>
-            );
-          })}
-          {liveLogs.length === 0 && <div className="text-muted">No log lines yet</div>}
+
+      <div style={{ position: "relative", flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+        {unreadCount > 0 && !follow && (
+          <button
+            className="log-unread-badge"
+            onClick={jumpToBottom}
+            aria-label={`${unreadCount} new log lines, click to jump to bottom`}
+          >
+            ↓ {unreadCount} new line{unreadCount === 1 ? "" : "s"}
+          </button>
+        )}
+        <div className="log-view" ref={parentRef}>
+          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+            {virtualizer.getVirtualItems().map((vRow) => {
+              const l = filteredLogs[vRow.index];
+              if (!l) return null;
+              return (
+                <div
+                  key={l.seq}
+                  className={`log-line mono task-log--${l.level} log-line--virtual`}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${vRow.start}px)`,
+                  }}
+                >
+                  <span className="log-ts">{new Date(l.ts * 1000).toLocaleTimeString()}</span>
+                  <span className={`log-level log-level--${l.level}`}>{l.level}</span>
+                  <span className="log-msg">{l.msg}</span>
+                </div>
+              );
+            })}
+            {filteredLogs.length === 0 && <div className="text-muted">No log lines match</div>}
+          </div>
         </div>
       </div>
     </div>
@@ -651,3 +816,194 @@ function HexPreview({ dump, onOpen }: { dump: HexDump | null; onOpen: () => void
     </div>
   );
 }
+
+function elapsedSecs(createdAt: number, finishedAt?: number, now?: number): string {
+  const end = finishedAt ?? now ?? Math.floor(Date.now() / 1000);
+  const secs = Math.max(0, Math.floor(end - createdAt));
+  if (secs < 60) return `${secs}s`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m${secs % 60 ? ` ${secs % 60}s` : ""}`;
+  return `${Math.floor(mins / 60)}h${mins % 60}m`;
+}
+
+// WorkersTab — multi-agent orchestrator & workers fan-out view (PLAN/06 §6).
+// Concurrency made visible (X of Y finished), orchestrator as parent,
+// isolated worker failures, and per-worker actions.
+function WorkersTab({ conversationId }: { conversationId?: string }) {
+  const agents = useAgentStore((s) => s.agents);
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const [filter, setFilter] = useState<"all" | "active" | "finished" | "failed">("all");
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const convAgents = useMemo(() => {
+    if (!conversationId) return [];
+    return Object.values(agents)
+      .filter((a) => a.conversationId === conversationId)
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }, [agents, conversationId]);
+
+  const orchestrator = convAgents.find((a) => a.role === "orchestrator" || !a.parentId);
+  const workers = convAgents.filter((a) => a.role === "worker" || (orchestrator && a.id !== orchestrator.id));
+
+  const total = workers.length;
+  const finished = workers.filter(
+    (w) => w.status === "done" || w.status === "failed" || w.status === "canceled",
+  ).length;
+  const running = workers.filter(
+    (w) => w.status === "running" || w.status === "waiting" || w.status === "idle",
+  ).length;
+  const failed = workers.filter((w) => w.status === "failed").length;
+
+  const filteredWorkers = useMemo(() => {
+    switch (filter) {
+      case "active":
+        return workers.filter((w) => w.status === "running" || w.status === "waiting" || w.status === "idle");
+      case "finished":
+        return workers.filter((w) => w.status === "done" || w.status === "failed" || w.status === "canceled");
+      case "failed":
+        return workers.filter((w) => w.status === "failed");
+      default:
+        return workers;
+    }
+  }, [workers, filter]);
+
+  if (convAgents.length === 0) {
+    return (
+      <div className="drawer-section">
+        <p className="text-muted">No multi-agent workers recorded for this conversation.</p>
+      </div>
+    );
+  }
+
+  const pct = total > 0 ? Math.round((finished / total) * 100) : 0;
+
+  return (
+    <div className="drawer-section drawer-workers">
+      <div className="workers-concurrency-card">
+        <div className="workers-concurrency-stats">
+          <span className="workers-concurrency-title">
+            {finished} of {total} worker{total === 1 ? "" : "s"} finished
+          </span>
+          <span className="mono text-muted text-xs">
+            {running} active · {failed} failed
+          </span>
+        </div>
+        <div className="progress-track" style={{ marginTop: 8 }}>
+          <div className="progress-fill" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+
+      {orchestrator && (
+        <div className="orchestrator-card">
+          <div className="orchestrator-head">
+            <span className="agent-role mono">orchestrator</span>
+            <span
+              className={`pill ${
+                orchestrator.status === "done"
+                  ? "pill--ok"
+                  : orchestrator.status === "failed"
+                  ? "pill--error"
+                  : "pill--info"
+              }`}
+            >
+              <span className="pill-dot" />
+              {orchestrator.status}
+            </span>
+            <span className="mono text-muted text-xs" style={{ marginLeft: "auto" }}>
+              {elapsedSecs(orchestrator.createdAt, orchestrator.finishedAt, now)}
+            </span>
+          </div>
+          <div className="orchestrator-obj">{orchestrator.objective}</div>
+        </div>
+      )}
+
+      <div className="workers-toolbar">
+        <span className="section-label">Workers ({filteredWorkers.length})</span>
+        <div className="spacer" />
+        <div className="workers-filter-btns">
+          {(["all", "active", "finished", "failed"] as const).map((mode) => (
+            <button
+              key={mode}
+              className={`btn btn--ghost ${filter === mode ? "btn--filter-active" : ""}`}
+              onClick={() => setFilter(mode)}
+              style={{ fontSize: 11, padding: "2px 8px" }}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="workers-list">
+        {filteredWorkers.map((w) => {
+          const isTerminal = w.status === "done" || w.status === "failed" || w.status === "canceled";
+          return (
+            <div key={w.id} className={`worker-item worker-item--${w.status}`}>
+              <div className="worker-item-head">
+                <span
+                  className={`dot-status dot-status--${
+                    w.status === "done"
+                      ? "completed"
+                      : w.status === "failed"
+                      ? "failed"
+                      : w.status === "canceled"
+                      ? "canceled"
+                      : "running"
+                  }`}
+                />
+                <span className="agent-role mono">{w.role || "worker"}</span>
+                <span
+                  className={`pill ${
+                    w.status === "done"
+                      ? "pill--ok"
+                      : w.status === "failed"
+                      ? "pill--error"
+                      : w.status === "canceled"
+                      ? "pill--muted"
+                      : "pill--info"
+                  }`}
+                >
+                  {w.status}
+                </span>
+                <span className="mono text-muted text-xs" style={{ marginLeft: "auto" }}>
+                  {elapsedSecs(w.createdAt, w.finishedAt, now)}
+                </span>
+                {!isTerminal && (
+                  <button
+                    className="icon-btn"
+                    onClick={() => agentCancel(w.id).catch(() => undefined)}
+                    title={`Cancel worker ${w.id}`}
+                    aria-label={`Cancel worker ${w.id}`}
+                    style={{ width: 22, height: 22 }}
+                  >
+                    <XIcon size={12} />
+                  </button>
+                )}
+              </div>
+              <div className="worker-item-obj">{w.objective}</div>
+              {w.status === "failed" && w.failReason && (
+                <div className="worker-item-error mono text-xs">{w.failReason}</div>
+              )}
+              {w.result && (
+                <div className="worker-item-result mono text-xs">
+                  <span className="text-muted">Result: </span>
+                  {w.result}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {filteredWorkers.length === 0 && (
+          <p className="text-muted" style={{ padding: "8px 0" }}>
+            No workers match filter.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+

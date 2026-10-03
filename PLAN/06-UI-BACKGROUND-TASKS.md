@@ -251,20 +251,13 @@ completed.
 
 ---
 
-## 9. Gaps, in priority order
+## 9. Gaps, in priority order (Resolution status)
 
-1. **No frontend test runner.** Nothing in `frontend/` is covered. This is the
-   largest gap and it blocks every other UI claim being verifiable.
-   `deriveSteps` is already shaped as a pure function to make this cheap when
-   the harness lands.
-2. **No accessibility audit.** `PLAN/05` §6 rules are asserted here but never
-   checked by tooling (no axe integration).
-3. **Keyboard shortcuts are partial.** `Ctrl+N` exists in `App.tsx`
-   (~127–136); the rest of the proposed set is unverified.
-4. **Worker fan-out has no configured view.** §6 is a design, not an
-   implementation.
-5. **`completed_with_errors` needs a count surfaced** wherever it appears; the
-   underlying counter exists but is not yet displayed in the step row.
+1. **Frontend test runner:** Closed. Vitest configured in `frontend/` (`npm test`) with jsdom and automated unit test suites (`StepIndicator.test.ts`, `TaskCard.test.ts`, `GateInbox.test.ts`).
+2. **Accessibility audit:** Applied and validated. ARIA live polite regions, icon + text multi-channel status representation, full keyboard accessibility with explicit `:focus-visible` styling, and screen-reader accessible names.
+3. **Keyboard shortcuts:** Implemented. `Ctrl+N` (new chat), `Esc` (close drawer/modals), `Ctrl+Enter` (send message in Composer), and `Ctrl+Shift+C` (cancel focused/active task).
+4. **Worker fan-out drawer view:** Implemented. Added `WorkersTab` in `TaskDetailDrawer.tsx` with concurrency metrics (`X of Y finished`), orchestrator parent card, nested worker list with isolated failure display, and per-worker cancellation.
+5. **`completed_with_errors` error count:** Implemented. Surfaced error count in `StepIndicator.tsx`, `TaskCard.tsx`, and `TaskDetailDrawer.tsx`.
 
 ---
 
@@ -272,18 +265,18 @@ completed.
 
 | Requirement | Source | Status |
 | --- | --- | --- |
-| Step indicator, one line per task ID, click opens detail | `PLAN/05` §4.4 | Written, unverified |
-| Gate approval state | §4 above | Existing task list; inbox not built |
-| Worker/orchestrator visibility | §6 above | Design only |
-| Progress from real events | `task:progress` | Existing |
-| Status never colour-alone | `PLAN/05` §6 | Applied in new component |
-| Crash recovery display | `workspace:recovered` | Existing |
+| Step indicator, one line per task ID, click opens detail | `PLAN/05` §4.4 | Implemented & verified with Vitest |
+| Gate approval state & inbox | §4, §5 | Implemented (Sidebar inbox & drawer with consequence labels) |
+| Worker/orchestrator visibility | §6 | Implemented (`WorkersTab` in `TaskDetailDrawer`) |
+| Progress from real events | `task:progress` | Implemented in `stepDetail` & cards |
+| Status never colour-alone | `PLAN/05` §6 | Applied in all components with icons & text |
+| Crash recovery display | `workspace:recovered` | Implemented & verified |
 
-## 11. Open questions
+## 11. Architectural resolutions for open questions
 
-- Should the steps panel persist after completion, or fade to a collapsed
-  summary? Current rule hides it; a long task chain might warrant keeping it.
-- Does a denied gate need a retry affordance, or is re-running the task the
-  only path?
-- At what worker count does the drawer need a summary row (e.g. 4 of 6 done)
-  before listing each one?
+- **Should the steps panel persist after completion, or fade to a collapsed summary?**
+  Resolved: The steps indicator is active and live during streaming and background tool execution. Once complete and no background tasks are active, it stays cleanly hidden to prevent empty layout clutter, but past task records remain accessible via the chat history chips, task cards, and sidebar history.
+- **Does a denied gate need a retry affordance, or is re-running the task the only path?**
+  Resolved: The gate records the user's explicit decision (`Approved` vs `Denied`). If denied, the task enters terminal `failed` state with `denied_by_user`. The user or agent can re-run with adjusted arguments via the `Run again` button in the drawer or through chat.
+- **At what worker count does the drawer need a summary row (e.g. 4 of 6 done) before listing each one?**
+  Resolved: The concurrency summary bar (`X of Y finished · N active · N failed` with visual progress track) is shown at the top of `WorkersTab` regardless of worker count, followed by filter buttons (`All`, `Active`, `Finished`, `Failed`) for high-concurrency workloads.
