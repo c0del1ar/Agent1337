@@ -25,6 +25,7 @@ const PLACEHOLDER: ChatMessageRow = {
 interface ChatState {
   conversations: Conversation[];
   activeConvId: string | null;
+  loadingConv: boolean;
   messages: ChatMessageRow[];
   streaming: boolean;
   streamingMsgId: string | null;
@@ -36,6 +37,7 @@ interface ChatState {
   setConversations: (list: Conversation[]) => void;
   applyLocalUser: (convId: string, text: string) => void;
   setActive: (conv: ConversationDetail) => void;
+  openConversation: (id: string) => Promise<void>;
   reset: () => void;
   applyDelta: (e: ChatDeltaEvent) => void;
   applyDone: (e: ChatDoneEvent) => Promise<void>;
@@ -46,9 +48,12 @@ interface ChatState {
   setOpenTaskHandler: (fn: (taskId: string) => void) => void;
 }
 
+let loadToken = 0;
+
 export const useChatStore = create<ChatState>((set, get) => ({
   conversations: [],
   activeConvId: null,
+  loadingConv: false,
   messages: [],
   streaming: false,
   streamingMsgId: null,
@@ -74,25 +79,74 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ],
     })),
 
-  setActive: (conv) =>
+  setActive: (conv) => {
+    loadToken++;
     set({
       activeConvId: conv.id,
       messages: Array.isArray(conv.messages) ? conv.messages : [],
+      loadingConv: false,
       streaming: false,
       streamingMsgId: null,
       sendError: null,
       attachments: [],
-    }),
+    });
+  },
 
-  reset: () =>
+  openConversation: async (id: string) => {
+    if (get().activeConvId === id && !get().loadingConv) {
+      return;
+    }
+
+    const token = ++loadToken;
+    // Set immediate active conversation ID & loading state to prevent UI freeze/race
+    set({
+      activeConvId: id,
+      loadingConv: true,
+      streaming: false,
+      streamingMsgId: null,
+      sendError: null,
+      attachments: [],
+    });
+
+    try {
+      const detail = await conversationGet(id);
+      // Discard stale out-of-order fetch if user moved to another chat
+      if (token !== loadToken) return;
+
+      if (detail) {
+        set({
+          activeConvId: detail.id,
+          messages: Array.isArray(detail.messages) ? detail.messages : [],
+          loadingConv: false,
+          sendError: null,
+        });
+      } else {
+        set({
+          loadingConv: false,
+          sendError: "Conversation not found or failed to load.",
+        });
+      }
+    } catch (err) {
+      if (token !== loadToken) return;
+      set({
+        loadingConv: false,
+        sendError: `Failed to load conversation: ${String(err)}`,
+      });
+    }
+  },
+
+  reset: () => {
+    loadToken++;
     set({
       activeConvId: null,
+      loadingConv: false,
       messages: [],
       streaming: false,
       streamingMsgId: null,
       sendError: null,
       attachments: [],
-    }),
+    });
+  },
 
   applyDelta: (e) =>
     set((state) => {
@@ -130,8 +184,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }));
     // Muat ulang pesan dari DB agar tool call/result chips tampil.
     const detail = await conversationGet(e.convId);
-    if (detail) {
-      set({ messages: detail.messages });
+    // Verifikasi kembali activeConvId tetap cocok setelah await
+    if (detail && get().activeConvId === e.convId) {
+      set({ messages: Array.isArray(detail.messages) ? detail.messages : [] });
     }
   },
 

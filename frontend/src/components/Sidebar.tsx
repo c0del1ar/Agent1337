@@ -15,10 +15,8 @@ export interface SidebarProps {
 export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarProps) {
   const conversations = useChatStore((s) => s.conversations);
   const activeConvId = useChatStore((s) => s.activeConvId);
-  const setActive = useChatStore((s) => s.setActive);
   const setConversations = useChatStore((s) => s.setConversations);
   const reset = useChatStore((s) => s.reset);
-  const taskOrder = useTaskStore((s) => s.order);
   const tasks = useTaskStore((s) => s.tasks);
 
   // PLAN/06 §5: Pending approvals are an inbox, not a chat bubble.
@@ -28,19 +26,7 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
     [tasks],
   );
 
-  const recentTasks = useMemo(() => {
-    const pendingIds = new Set(pendingGates.map((p) => p.id));
-    const nonPending = taskOrder
-      .filter((id) => !pendingIds.has(id))
-      .map((id) => tasks[id])
-      .filter(Boolean);
-    return [...pendingGates, ...nonPending.slice(0, 6)];
-  }, [tasks, taskOrder, pendingGates]);
-
-  const openConv = async (id: string) => {
-    const detail = await conversationGet(id);
-    if (detail) setActive(detail);
-  };
+  const openConversation = useChatStore((s) => s.openConversation);
 
   const deleteConv = async (id: string, ev: React.MouseEvent) => {
     ev.stopPropagation();
@@ -110,32 +96,25 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
               <ul className="task-list">
                 {conversations.map((c) => (
                   <li key={c.id} className={c.id === activeConvId ? "conv-active" : ""}>
-                    <button className="task-list-item" onClick={() => void openConv(c.id)} title={c.title}>
-                      <span className="task-list-name">{c.title || "New chat"}</span>
-                      <span
+                    <div className="conv-row">
+                      <button
+                        type="button"
+                        className="task-list-item conv-btn"
+                        onClick={() => void openConversation(c.id)}
+                        title={c.title || "New chat"}
+                      >
+                        <span className="task-list-name">{c.title || "New chat"}</span>
+                      </button>
+                      <button
+                        type="button"
                         className="conv-delete"
-                        role="button"
                         aria-label="Delete conversation"
+                        title="Delete conversation"
                         onClick={(e) => void deleteConv(c.id, e)}
                       >
                         ×
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="section-label sidebar-section-title">Tasks</div>
-            {recentTasks.length === 0 ? (
-              <p className="sidebar-empty">No tasks yet</p>
-            ) : (
-              <ul className="task-list">
-                {recentTasks.map((t) => (
-                  <li key={t.id}>
-                    <button className="task-list-item" onClick={() => onOpenTask(t.id)} title={t.tool}>
-                      <span className={`dot-status dot-status--${t.status}`} />
-                      <span className="task-list-name">{toolDisplayName(t.tool)}</span>
-                    </button>
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

@@ -495,7 +495,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
   const virtualizer = useVirtualizer({
     count: filteredLogs.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 20,
+    estimateSize: () => 24,
     overscan: 20,
   });
 

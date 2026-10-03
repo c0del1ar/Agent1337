@@ -154,10 +154,10 @@ func main() {
 
 	err = wails.Run(&options.App{
 		Title:     "Agent1337",
-		Width:     1280,
-		Height:    800,
-		MinWidth:  940,
-		MinHeight: 600,
+		Width:     1180,
+		Height:    820,
+		MinWidth:  880,
+		MinHeight: 580,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 			// CSP ketat: UI tidak memuat konten remote, tidak ada inline

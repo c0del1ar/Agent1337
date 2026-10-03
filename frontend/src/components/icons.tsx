@@ -53,6 +53,12 @@ export const SendIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const ArrowDownIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 5v14M19 12l-7 7-7-7" />
+  </Icon>
+);
+
 export const SunIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="12" cy="12" r="4" />
@@ -79,6 +85,13 @@ export const PanelLeftIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect width="18" height="18" x="3" y="3" rx="2" />
     <path d="M9 3v18" />
+  </Icon>
+);
+
+export const PanelRightIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M15 3v18" />
   </Icon>
 );
 

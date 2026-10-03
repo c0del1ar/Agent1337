@@ -1,4 +1,4 @@
-import { FileTextIcon, HexagonIcon, MoonIcon, PanelLeftIcon, SlidersIcon, SunIcon } from "./icons";
+import { FileTextIcon, HexagonIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SlidersIcon, SunIcon } from "./icons";
 import type { Theme, WorkspaceInfo } from "../lib/wails";
 
 export interface HeaderBarProps {
@@ -10,6 +10,9 @@ export interface HeaderBarProps {
   onOpenSettings: () => void;
   onExportReport: () => void;
   canExport: boolean;
+  tasksOpen?: boolean;
+  onToggleTasks?: () => void;
+  runningTasksCount?: number;
 }
 
 function formatBytes(n: number): string {
@@ -27,6 +30,9 @@ export function HeaderBar({
   onOpenSettings,
   onExportReport,
   canExport,
+  tasksOpen,
+  onToggleTasks,
+  runningTasksCount = 0,
 }: HeaderBarProps) {
   return (
     <header className="topbar">
@@ -71,6 +77,19 @@ export function HeaderBar({
         <button className="icon-btn" onClick={onOpenSettings} title="Settings">
           <SlidersIcon />
         </button>
+        {onToggleTasks && (
+          <button
+            className={`icon-btn header-tasks-btn ${tasksOpen ? "is-active" : ""}`}
+            onClick={onToggleTasks}
+            title={tasksOpen ? "Hide tasks sidebar" : "Show tasks sidebar"}
+            aria-label="Toggle tasks sidebar"
+          >
+            <PanelRightIcon />
+            {runningTasksCount > 0 && (
+              <span className="header-badge-dot" title={`${runningTasksCount} running task(s)`} />
+            )}
+          </button>
+        )}
       </div>
     </header>
   );

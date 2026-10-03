@@ -75,7 +75,11 @@ func (d *DB) InsertMessage(ctx context.Context, m Message) error {
 // ListMessages mengembalikan pesan percakapan terurut naik.
 func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT id, conversation_id, role, content, tool_calls, tool_results, attachments, created_at
+		SELECT id, conversation_id, role, content,
+		       COALESCE(tool_calls, '[]'),
+		       COALESCE(tool_results, '[]'),
+		       COALESCE(attachments, '[]'),
+		       created_at
 		FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, id ASC`, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list messages: %w", err)
@@ -88,9 +92,15 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &tc, &tr, &att, &m.CreatedAt); err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal([]byte(tc), &m.ToolCalls)
-		_ = json.Unmarshal([]byte(tr), &m.ToolResults)
-		_ = json.Unmarshal([]byte(att), &m.Attachments)
+		if tc != "" && tc != "null" {
+			_ = json.Unmarshal([]byte(tc), &m.ToolCalls)
+		}
+		if tr != "" && tr != "null" {
+			_ = json.Unmarshal([]byte(tr), &m.ToolResults)
+		}
+		if att != "" && att != "null" {
+			_ = json.Unmarshal([]byte(att), &m.Attachments)
+		}
 		out = append(out, m)
 	}
 	return out, rows.Err()

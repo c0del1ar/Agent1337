@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentTree } from "./components/AgentTree";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
 import { HeaderBar } from "./components/HeaderBar";
 import { Sidebar } from "./components/Sidebar";
-import { TaskCardsArea } from "./components/TaskCard";
 import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
+import { TaskSidebar } from "./components/TaskSidebar";
 import { SettingsModal } from "./components/SettingsModal";
 import { DevPanel } from "./features/dev/DevPanel";
 import { useSettings } from "./features/settings/useSettings";
@@ -41,6 +41,19 @@ export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
+
+  const tasks = useTaskStore((s) => s.tasks);
+  const activeConvId = useChatStore((s) => s.activeConvId);
+  const runningTasksCount = useMemo(
+    () =>
+      activeConvId
+        ? Object.values(tasks).filter(
+            (t) => t.conversationId === activeConvId && (t.status === "running" || t.status === "queued"),
+          ).length
+        : 0,
+    [tasks, activeConvId],
+  );
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
   const applyStatus = useTaskStore((s) => s.applyStatus);
@@ -100,7 +113,6 @@ export default function App() {
   }, [clearAgents]);
 
   // Hydrate pertama saat aplikasi buka conversation tersimpan.
-  const activeConvId = useChatStore((s) => s.activeConvId);
   useEffect(() => {
     if (activeConvId) void useAgentStore.getState().hydrate(activeConvId);
   }, [activeConvId]);
@@ -220,6 +232,9 @@ export default function App() {
               .then((path) => path && console.info("report:", path))
               .catch((err) => console.error("export failed:", err));
           }}
+          tasksOpen={tasksOpen}
+          onToggleTasks={() => setTasksOpen((v) => !v)}
+          runningTasksCount={runningTasksCount}
         />
         {recovered && recovered.length > 0 && (
           <div className="banner banner--warn" role="alert">
@@ -234,10 +249,16 @@ export default function App() {
         <ChatArea
           busy={false}
           onRetry={resendLast}
-          taskCards={<TaskCardsArea onDetails={setDrawerTaskId} />}
         />
         <Composer disabled={false} onEnsureConversation={ensureConversation} />
       </div>
+
+      {tasksOpen && (
+        <TaskSidebar
+          onClose={() => setTasksOpen(false)}
+          onOpenTask={setDrawerTaskId}
+        />
+      )}
 
       {drawerTaskId && (
         <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
@@ -245,11 +266,13 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         theme={settings.theme}
+        fontScale={settings.fontScale}
         nativeBypass={settings.nativeBypass}
         onClose={() => setSettingsOpen(false)}
         onToggleTheme={() =>
           settings.setTheme(settings.theme === "dark" ? "light" : "dark")
         }
+        onSetFontScale={settings.setFontScale}
         onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
       />
 

@@ -1,17 +1,29 @@
 import { useEffect, useState } from "react";
 import { auditExport, providerGet, providerSave, providerTest, type ProviderInfo } from "../lib/wails";
 import type { Theme } from "../lib/wails";
+import type { FontScale } from "../features/settings/useSettings";
 
 export interface SettingsModalProps {
   open: boolean;
   theme: Theme;
+  fontScale: FontScale;
   nativeBypass: boolean;
   onClose: () => void;
   onToggleTheme: () => void;
+  onSetFontScale: (scale: FontScale) => void;
   onToggleNativeBypass: () => void;
 }
 
-export function SettingsModal({ open, theme, nativeBypass, onClose, onToggleTheme, onToggleNativeBypass }: SettingsModalProps) {
+export function SettingsModal({
+  open,
+  theme,
+  fontScale,
+  nativeBypass,
+  onClose,
+  onToggleTheme,
+  onSetFontScale,
+  onToggleNativeBypass,
+}: SettingsModalProps) {
   const [info, setInfo] = useState<ProviderInfo | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
@@ -164,12 +176,34 @@ export function SettingsModal({ open, theme, nativeBypass, onClose, onToggleThem
             </p>
 
             <div className="section-label" style={{ marginTop: 16 }}>
-              Appearance
+              Appearance &amp; Layout
             </div>
             <div className="settings-actions">
               <button className="btn btn--ghost" onClick={onToggleTheme}>
                 Theme: {theme === "dark" ? "Dark" : "Light"}
               </button>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <div className="settings-sublabel">UI Font Size Scale</div>
+              <div className="font-scale-group" role="radiogroup" aria-label="UI Font Size Scale">
+                {(["compact", "normal", "comfortable", "large"] as const).map((s) => (
+                  <button
+                    key={s}
+                    className={`btn ${fontScale === s ? "btn--primary" : "btn--ghost"}`}
+                    onClick={() => onSetFontScale(s)}
+                    aria-checked={fontScale === s}
+                    role="radio"
+                  >
+                    {s === "compact"
+                      ? "Compact (90%)"
+                      : s === "normal"
+                      ? "Standard (100%)"
+                      : s === "comfortable"
+                      ? "Comfortable (110%)"
+                      : "Large (120%)"}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="section-label" style={{ marginTop: 16 }}>

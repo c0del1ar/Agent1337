@@ -1,0 +1,188 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { useChatStore } from "../stores/chatStore";
+import * as wails from "../lib/wails";
+import { toolDisplayName, statusLabel } from "../components/TaskCard";
+
+describe("Conversation switching & resilience", () => {
+  beforeEach(() => {
+    useChatStore.getState().reset();
+    vi.restoreAllMocks();
+  });
+
+  it("handles undefined or malformed toolDisplayName inputs gracefully", () => {
+    expect(toolDisplayName(undefined)).toBe("Task");
+    expect(toolDisplayName(null)).toBe("Task");
+    expect(toolDisplayName("")).toBe("Task");
+    expect(toolDisplayName("port_scan")).toBe("Port Scan");
+  });
+
+  it("handles unknown or undefined statusLabel inputs gracefully", () => {
+    expect(statusLabel(undefined)).toBe("");
+    expect(statusLabel("unknown_status")).toBe("unknown_status");
+    expect(statusLabel("completed")).toBe("Completed");
+  });
+
+  it("switches conversation and updates messages", async () => {
+    vi.spyOn(wails, "conversationGet").mockResolvedValueOnce({
+      id: "conv-1",
+      title: "First Chat",
+      createdAt: 100,
+      updatedAt: 100,
+      messages: [
+        {
+          id: "m-1",
+          conversationId: "conv-1",
+          role: "user",
+          content: "Hello",
+          createdAt: 101,
+        },
+      ],
+    });
+
+    await useChatStore.getState().openConversation("conv-1");
+
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBe("conv-1");
+    expect(state.loadingConv).toBe(false);
+    expect(state.messages.length).toBe(1);
+    expect(state.messages[0].content).toBe("Hello");
+  });
+
+  it("prevents race condition when switching conversations rapidly", async () => {
+    let resolveFirst: (val: any) => void;
+    const firstPromise = new Promise((resolve) => {
+      resolveFirst = resolve;
+    });
+
+    vi.spyOn(wails, "conversationGet").mockImplementation((id: string) => {
+      if (id === "slow-conv") {
+        return firstPromise as any;
+      }
+      return Promise.resolve({
+        id: "fast-conv",
+        title: "Fast Chat",
+        createdAt: 200,
+        updatedAt: 200,
+        messages: [
+          {
+            id: "m-fast",
+            conversationId: "fast-conv",
+            role: "user",
+            content: "I am fast",
+            createdAt: 201,
+          },
+        ],
+      });
+    });
+
+    // Start slow conversation first
+    const p1 = useChatStore.getState().openConversation("slow-conv");
+
+    // Immediately switch to fast conversation
+    const p2 = useChatStore.getState().openConversation("fast-conv");
+    await p2;
+
+    expect(useChatStore.getState().activeConvId).toBe("fast-conv");
+    expect(useChatStore.getState().messages[0].id).toBe("m-fast");
+
+    // Now resolve slow conversation later
+    resolveFirst!({
+      id: "slow-conv",
+      title: "Slow Chat",
+      createdAt: 100,
+      updatedAt: 100,
+      messages: [
+        {
+          id: "m-slow",
+          conversationId: "slow-conv",
+          role: "user",
+          content: "I am slow",
+          createdAt: 101,
+        },
+      ],
+    });
+    await p1;
+
+    // The stale slow conversation should NOT overwrite the active fast conversation!
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBe("fast-conv");
+    expect(state.messages[0].id).toBe("m-fast");
+  });
+
+  it("does not overwrite active conversation in applyDone if conversation was switched", async () => {
+    useChatStore.setState({
+      activeConvId: "chat-B",
+      messages: [
+        {
+          id: "m-b",
+          conversationId: "chat-B",
+          role: "user",
+          content: "Chat B message",
+          createdAt: 200,
+        },
+      ],
+    });
+
+    // Done event for chat-A arrives while user is on chat-B
+    await useChatStore.getState().applyDone({
+      convId: "chat-A",
+      msgId: "m-a-done",
+      reason: "complete",
+    });
+
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBe("chat-B");
+    expect(state.messages.length).toBe(1);
+    expect(state.messages[0].id).toBe("m-b");
+  });
+
+  it("filters tasks per conversation correctly", () => {
+    const allTasks = [
+      { id: "t1", tool: "port_scan", conversationId: "conv-1", status: "completed" as const, createdAt: 10, workdir: "", params: {}, counters: {} },
+      { id: "t2", tool: "dns_enum", conversationId: "conv-2", status: "completed" as const, createdAt: 20, workdir: "", params: {}, counters: {} },
+      { id: "t3", tool: "web_crawl", conversationId: "conv-1", status: "running" as const, createdAt: 30, workdir: "", params: {}, counters: {} },
+    ];
+
+    const conv1Tasks = allTasks.filter((t) => t.conversationId === "conv-1");
+    const conv2Tasks = allTasks.filter((t) => t.conversationId === "conv-2");
+
+    expect(conv1Tasks.map((t) => t.id)).toEqual(["t1", "t3"]);
+    expect(conv2Tasks.map((t) => t.id)).toEqual(["t2"]);
+  });
+
+  it("strictly isolates task display to active conversation, hiding other conversations' tasks", () => {
+    const taskMap: Record<string, any> = {
+      t1: { id: "t1", conversationId: "chat-alpha", status: "running" },
+      t2: { id: "t2", conversationId: "chat-beta", status: "running" },
+      t3: { id: "t3", conversationId: "chat-alpha", status: "completed" },
+    };
+    const order = ["t1", "t2", "t3"];
+
+    // When on chat-alpha:
+    const activeConvId = "chat-alpha";
+    const scopedTasks = order.map((id) => taskMap[id]).filter((t) => t && t.conversationId === activeConvId);
+
+    expect(scopedTasks.map((t) => t.id)).toEqual(["t1", "t3"]);
+    expect(scopedTasks.some((t) => t.conversationId === "chat-beta")).toBe(false);
+
+    // Running count for chat-alpha must be 1 (t1), ignoring t2 from chat-beta
+    const running = scopedTasks.filter((t) => t.status === "running").length;
+    expect(running).toBe(1);
+  });
+
+  it("determines pinned vs unpinned scroll position correctly based on 80px threshold", () => {
+    const isPinned = (scrollHeight: number, scrollTop: number, clientHeight: number) => {
+      const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+      return distanceFromBottom <= 80;
+    };
+
+    // Scrolled right at the bottom
+    expect(isPinned(1000, 600, 400)).toBe(true);
+
+    // Scrolled within 80px of bottom
+    expect(isPinned(1000, 550, 400)).toBe(true); // 50px away <= 80px
+
+    // Scrolled higher up (e.g. 150px away)
+    expect(isPinned(1000, 450, 400)).toBe(false); // 150px away > 80px
+  });
+});

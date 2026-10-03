@@ -25,7 +25,8 @@ export function statusPillClass(status: TaskDTO["status"]): string {
   }
 }
 
-export function statusLabel(status: TaskDTO["status"]): string {
+export function statusLabel(status?: TaskDTO["status"] | string): string {
+  if (!status) return "";
   switch (status) {
     case "pending_confirmation":
       return "Needs approval";
@@ -43,6 +44,8 @@ export function statusLabel(status: TaskDTO["status"]): string {
       return "Failed";
     case "canceled":
       return "Canceled";
+    default:
+      return String(status);
   }
 }
 
@@ -53,11 +56,13 @@ export interface TaskCardProps {
 }
 
 /** Tool display name: discover_hosts → Host Discovery. */
-export function toolDisplayName(tool: string): string {
+export function toolDisplayName(tool?: string | null): string {
+  if (!tool || typeof tool !== "string") return "Task";
   return tool
     .split("_")
+    .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+    .join(" ") || "Task";
 }
 
 function paramSummary(task: TaskDTO): string {

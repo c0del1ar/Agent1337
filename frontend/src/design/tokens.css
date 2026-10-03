@@ -5,20 +5,24 @@
  */
 
 :root {
+  /* skala penskalaan UI (bisa disetel via settings/appearance: 0.9 / 1.0 / 1.1 / 1.2) */
+  --font-scale: 1;
+
   /* tipografi */
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono",
     Menlo, Consolas, monospace;
 
-  /* skala ukuran: 12 / 13 / 14 / 15 / 17 / 20 / 24 */
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 14px;
-  --text-base: 15px;
-  --text-lg: 17px;
-  --text-xl: 20px;
-  --text-2xl: 24px;
+  /* skala ukuran terkalibrasi (11 / 13 / 14 / 15 / 16 / 18 / 22 / 28) */
+  --text-2xs: calc(11px * var(--font-scale, 1));
+  --text-xs: calc(13px * var(--font-scale, 1));
+  --text-sm: calc(14px * var(--font-scale, 1));
+  --text-md: calc(15px * var(--font-scale, 1));
+  --text-base: calc(16px * var(--font-scale, 1));
+  --text-lg: calc(18px * var(--font-scale, 1));
+  --text-xl: calc(22px * var(--font-scale, 1));
+  --text-2xl: calc(28px * var(--font-scale, 1));
 
   /* spacing basis 4px */
   --space-1: 4px;
@@ -35,6 +39,7 @@
   --radius-sm: 6px;   /* input, pill */
   --radius-md: 10px;  /* card */
   --radius-lg: 14px;  /* panel besar */
+  --radius-xl: 18px;  /* composer/modal */
 
   /* shadow hanya untuk layer mengambang */
   --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -46,10 +51,11 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* dimensi shell */
-  --sidebar-w: 260px;
-  --sidebar-rail-w: 56px;
-  --header-h: 48px;
-  --composer-max-w: 780px;
+  --sidebar-w: 270px;
+  --sidebar-rail-w: 60px;
+  --header-h: 52px;
+  --chat-max-w: 860px;
+  --composer-max-w: 860px;
 }
 
 /* ============ Dark theme (default) ============ */

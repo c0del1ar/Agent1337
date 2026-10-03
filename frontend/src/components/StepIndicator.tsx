@@ -71,7 +71,7 @@ function stepDetail(t: TaskDTO): string {
 
 /** Ikon + nada per status. Warna tidak pernah sendirian: selalu ikon
  *  DAN teks (PLAN/05 §6, keputusan U7). */
-function stepVisual(status: TaskDTO["status"]): { icon: string; tone: Step["tone"]; done: boolean } {
+function stepVisual(status?: TaskDTO["status"]): { icon: string; tone: Step["tone"]; done: boolean } {
   switch (status) {
     case "completed":
       return { icon: "✓", tone: "ok", done: true };
@@ -89,6 +89,8 @@ function stepVisual(status: TaskDTO["status"]): { icon: string; tone: Step["tone
       return { icon: "⟳", tone: "info", done: false };
     case "pending_confirmation":
       return { icon: "⚠", tone: "warn", done: false };
+    default:
+      return { icon: "•", tone: "muted", done: false };
   }
 }
 
@@ -100,14 +102,15 @@ function stepVisual(status: TaskDTO["status"]): { icon: string; tone: Step["tone
  * Ekspor untuk pengujian; bukan API publik.
  */
 export function deriveSteps(tasks: TaskDTO[]): Step[] {
-  const ordered = [...tasks].sort((a, b) => a.createdAt - b.createdAt);
+  const validTasks = (Array.isArray(tasks) ? tasks : []).filter(Boolean);
+  const ordered = [...validTasks].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
   const visible = ordered.slice(-STEPS_MAX);
   const hidden = ordered.length - visible.length;
   const steps: Step[] = visible.map((t) => {
     const v = stepVisual(t.status);
     return {
       id: t.id,
-      tool: t.tool,
+      tool: t.tool || "",
       label: toolDisplayName(t.tool),
       status: t.status,
       icon: v.icon,
