@@ -58,6 +58,6 @@ func RegisterAll() {
 	registry.Register(YaraLite())
 	registry.Register(MitreMap())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
-	// di gateway. Mendaftarkannya di sini membuat 40 tool aktif (S9).
+	// di gateway. Baris ini completing 41 tool aktif (S9).
 	registry.Register(ShellRun())
 }

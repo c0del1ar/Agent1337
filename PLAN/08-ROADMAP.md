@@ -162,8 +162,14 @@ Per `10-ALLINONE-TOOLKIT.md`:
       `web_vuln_probe` (first RiskLevel=high tool in production — manifest
       gate live), `password_audit` (RiskLevel=high, fully offline). New
       deps: `go-smb2`, `go-ldap/v3`. See `10` §3d.
-- [ ] **M-D:** obfuscation & hardening (`obfuscate_go`, `string_encode`,
-      `pe_entropy_pack`, `hardening_*`, `compliance_report`).
+- [x] **M-D:** obfuscation & hardening. Shipped: `string_encode`,
+      `obfuscate_go` (RiskLevel=high — orchestrates `garble` over the user's
+      own module; the one sanctioned external-tool exception), `pe_entropy_pack`
+      (RiskLevel=high — pack + manifest + compile-it-yourself stub, deliberately
+      not a runtime packer), `hardening_linux`/`hardening_windows`/`hardening_web`
+      (read-only checklists, honest `skip` rows off-platform), `config_audit`
+      (config type detected from content, not filename; compact rule sets, not
+      CIS), `compliance_report` (HTML + JSON cross-task status). See `10` §3e.
 - [x] **M-E:** threat & malware analysis. Shipped: `ioc_extract`,
       `decode_encoder` (multi-layer), `log_analyze` (auth/web/syslog),
       `pcap_summary` (classic pcap + pcapng), `yara_lite` (subset matcher
@@ -412,3 +418,52 @@ concretely — `topN` returning `g,a,b` on one run and `a,b,c` on the next;
 `timelineSpikes` selecting `20,21,22,24,26` then `21,22,23,25,26`;
 `yaraConditionMet("2 of them", 5 hits of a single string)` returning `true`;
 the gateway error naming `"zulu"` instead of `"alpha"`.
+
+### 8.7 Sweep of never-executed tools
+
+The §8.6 audit asked "which loops can see order?". This one asked the blunter
+question: **which shipped code has never run at all?** Per-file coverage named
+three files that are registered, user-reachable, and effectively untested:
+
+| File | Before | After | Still uncovered |
+|---|---|---|---|
+| `smb_enum.go` | 0.6% | **56.6%** | 76 stmts (`smbListShares` — needs a full SMB2 session) |
+| `icmp.go` | 0.0% | **9.4%** | 48 stmts (needs CAP_NET_RAW) |
+| `ldap_enum.go` | 0.9% | 0.9% | 111 stmts (needs a BER-encoding LDAP server) |
+| `tools` package total | 80.7% | **82.4%** | — |
+
+Both defects were real, and neither was reachable by inspection alone.
+
+**`smb_enum.go` — all three NEGOTIATE fields parsed from the wrong offsets.**
+The SMB2 header is 64 bytes behind a 4-byte NetBIOS header, so the NEGOTIATE
+Response body starts at `buf[68]` and `DialectRevision` is at `buf[72:74]`,
+`SecurityMode` at `buf[70:72]`, `Capabilities` at `buf[92:96]`. The code read
+`buf[70:72]` as the dialect, `buf[72:74]` as the security mode, and `buf[76:80]`
+as capabilities — that last one being the **first four bytes of the server
+GUID**. So `smb_enum` reported the security mode as a dialect name, derived
+signing from the dialect revision, and derived encryption capability from
+random-looking GUID bytes, for every host, on every scan. Nothing errored: a
+dialect renders as plausible hex and a capability as a plausible bool.
+
+Caught by a fake SMB2 server that sends fields deliberately set to different
+values (`TestSmbNegotiateProbeParsesResponseFields`). Against the old code the
+reported dialect came back as `0x0000`, `0x0002`, `0x0003` — exactly the
+security modes the fixture sent.
+
+**`icmp.go` — a branch that could never execute.** The Destination Unreachable
+handling read `errors.Is(err, os.ErrDeadlineExceeded)` *after* an
+`if err != nil { continue }` had already filtered every error out, so `err` was
+provably `nil` and the condition was always false. Replaced with the check the
+comment described (`m.Type == ipv4.ICMPTypeDestinationUnreachable`), so an
+unreachable host is now reported on the first reply instead of after burning
+the full timeout. The reply path now also verifies `ID`/`Seq` against the probe
+that was sent — without it, any echo reply arriving on the socket counts as
+proof of life.
+
+`icmp.go` is only 9.4% covered and that is the honest ceiling: `pingICMP` opens
+an ICMP socket inline with no seam, so testing it means implementing an ICMP
+server. The test that ships pins the contract (`icmpCapable` returns without
+panicking or hanging, `openICMP` never returns `(nil, nil)`, no fd leak over 20
+calls) rather than pretending to cover the reply loop. `ldap_enum` is
+untouched for the same reason: go-ldap is client-only, so coverage requires a
+BER server fixture.

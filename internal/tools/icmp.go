@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"net"
 	"os"
 	"sync/atomic"
@@ -89,13 +88,25 @@ func pingICMP(ctx context.Context, ip string, timeout time.Duration) (string, in
 		if err != nil {
 			continue
 		}
-		if m.Type == ipv4.ICMPTypeEchoReply {
-			return "live", rtt
+		// Balasan harus milik probe ini. Tanpa cek ID/Seq, echo reply dari
+		// probe lain yang kebetulan lewat di socket yang sama akan dipakai
+		// sebagai bukti host hidup.
+		if echo, ok := m.Body.(*icmp.Echo); ok {
+			if m.Type == ipv4.ICMPTypeEchoReply &&
+				echo.ID == body.ID && echo.Seq == body.Seq {
+				return "live", rtt
+			}
 		}
-		// Destination unreachable dsb: host atau router menjawab —
-		// tetap tanda host tak hidup; lanjut baca sampai deadline.
-		if errors.Is(err, os.ErrDeadlineExceeded) {
+		// Destination unreachable: router/host menjawab, jadi host tidak hidup
+		// — laporkan sekarang, jangan tunggu sampai deadline habis.
+		//
+		// Kode sebelumnya wrote `errors.Is(err, os.ErrDeadlineExceeded)`
+		// di titik ini, padahal `err` sudah pasti nil (casus di atas sudah
+		// continue). Percabangan itu tidak pernah bisa true — sama seperti
+		// kolom gate_decided_at yang tidak pernah terseleksi.
+		if m.Type == ipv4.ICMPTypeDestinationUnreachable {
 			return "no_response", rtt
 		}
+		// Selain itu (mis. echo reply milik probe lain): baca lagi.
 	}
 }

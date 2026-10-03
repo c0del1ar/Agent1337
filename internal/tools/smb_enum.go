@@ -203,9 +203,19 @@ func smbNegotiateProbe(ctx context.Context, host string, port int, timeout time.
 	if binary.LittleEndian.Uint32(buf[4:8]) != 0xFE534D42 {
 		return nil, fmt.Errorf("bukan SMB2 (bukan SMB-over-TCP / port bukan SMB?)")
 	}
-	dialectRaw := binary.LittleEndian.Uint16(buf[70:72])
-	securityMode := binary.LittleEndian.Uint16(buf[72:74])
-	caps := binary.LittleEndian.Uint32(buf[76:80])
+	// NEGOTIATE Response (MS-SMB2 §2.2.3). Body mulai di buf[68] —
+	// 4 byte NBS + 64 byte header SMB2 — jadi offset relatif terhadap buf:
+	//   +68 StructureSize(2)   +70 SecurityMode(2)   +72 DialectRevision(2)
+	//   +74 NegotiateContextCount(2)   +76 ServerGuid(16)   +92 Capabilities(4)
+	//
+	// Ketiga offset sebelumnya SALAH: "dialect" dibaca dari SecurityMode,
+	// "securityMode" dibaca dari DialectRevision, dan Capabilities dibaca dari
+	// 4 byte pertama ServerGuid. Ketiga field yang dilaporkan jadi selalu
+	// salah untuk setiap host, dan karena nilainya tetap terlihat masuk akal
+	// (hex dialect, bool signing) tidak pernah gagal dengan suara keras.
+	dialectRaw := binary.LittleEndian.Uint16(buf[72:74])
+	securityMode := binary.LittleEndian.Uint16(buf[70:72])
+	caps := binary.LittleEndian.Uint32(buf[92:96])
 
 	probe := &smbProbe{
 		Dialect:    smbDialectName(dialectRaw),
