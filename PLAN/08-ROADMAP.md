@@ -84,7 +84,7 @@ runs as 2 chained tasks.
 - [x] Conversation HTML report with a detection coverage matrix.
 - [x] Conversation-level and task-level report export.
 
-### Phase 6 — Shell & multi-agent runtime (weeks 18–22) — M-4 OPEN
+### Phase 6 — Shell & multi-agent runtime (weeks 18–22) ✅
 
 Per `11-SHELL-AND-MULTIAGENT.md`:
 
@@ -129,8 +129,13 @@ Per `11-SHELL-AND-MULTIAGENT.md`:
       `CancelAgent`/`StopTurn` + the Stop button, the agent tree UI over
       `store.ListAgentsByConversation` with per-node cancel, `agent:update`
       events, and per-worker parent-role-based lifecycle (see `11` §5d).
-- [ ] **M-4:** shell env allowlist + shell trace in reports (process-tree
-      timeout already landed in M-1).
+- [x] **M-4:** shell trace in reports. Shipped: per-task "Shell trace"
+      section (command, exit, duration, risk pill + reason, gate decision,
+      killed-by, cwd, embedded stdout/stderr tails with disclosed
+      truncation) and an aggregate "Shell trace" table in the conversation
+      report, both carrying the §1 non-determinism note. The env allowlist
+      already landed with M-1 (§5 note); M-4 verified it needed nothing
+      more. See `11` §5e.
 
 ### Phase 7 — Four-domain toolkit (post-MVP backlog)
 

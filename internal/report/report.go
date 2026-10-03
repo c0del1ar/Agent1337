@@ -5,8 +5,10 @@ package report
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"html"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +74,11 @@ func RenderConversation(dst string, conv store.Conversation, tasks []TaskReport)
 	// Detection coverage matrix (purple team).
 	writeAttackMatrix(&b, tasks)
 
+	// Shell trace agregat (M-4, PLAN/11 §5): semua perintah shell yang
+	// dijalankan selama engagement, satu tabel — jejak "apa yang shell
+	// lakukan di mesin ini" tanpa membuka tiap task.
+	writeShellTraceSummary(&b, tasks)
+
 	for i, tr := range tasks {
 		b.WriteString(`<hr>`)
 		b.WriteString(`<h1 id="` + html.EscapeString(tr.Task.ID) + `">` +
@@ -133,6 +140,319 @@ func detectionLabel(d string) (string, string) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Shell trace (M-4, PLAN/11 §5): jejak eksekusi shell_run dalam laporan.
+//
+// Alasannya di PLAN/11 §1: tool native deterministik, shell TIDAK — dan itu
+// harus dinyatakan eksplisit di laporan. Laporan shell bukan prosedur yang
+// bisa direproduksi; ia adalah CATATAN apa yang berjalan, dengan exit code,
+// klasifikasi risiko, dan keputusan gate-nya.
+// ---------------------------------------------------------------------------
+
+// shellTailMax membatasi berapa byte stdout/stderr yang di-embed per stream.
+// Output penuh tetap ada di artifact (stdout.txt / stderr.txt) yang tercantum
+// di section Artifacts.
+const shellTailMax = 2048
+
+// shellMetaLite adalah subset command.meta.json yang dibutuhkan laporan.
+type shellMetaLite struct {
+	Shell      string `json:"shell"`
+	Resolved   string `json:"resolvedBinary"`
+	Cwd        string `json:"cwd"`
+	RiskLevel  string `json:"riskLevel"`
+	RiskReason string `json:"riskReason"`
+	Killed     bool   `json:"killed"`
+	KilledBy   string `json:"killedBy"`
+}
+
+// ShellTrace adalah jejak satu task shell_run.
+type ShellTrace struct {
+	Command    string
+	Shell      string
+	Resolved   string
+	Cwd        string
+	ExitCode   int64
+	DurationMS int64
+	RiskLevel  string // high|medium|low|unknown
+	RiskReason string
+	Killed     bool
+	KilledBy   string
+	// Gate = confirmation gate (PLAN/11 §2.2). Kosong untuk perintah yang
+	// tidak pernah lewat gate (low/medium).
+	GateLevel    string
+	GateReason   string
+	GateDecision string
+	StdoutBytes  int64
+	StderrBytes  int64
+	StdoutTail   string
+	StderrTail   string
+	StdoutTrunc  bool
+	StderrTrunc  bool
+}
+
+// shellTraceOf mengekstrak jejak shell dari data task. Nil = bukan task
+// shell. Data diambil dari tiga sumber: Params (command), Counters (exit,
+// durasi, byte), dan command.meta.json di disk (risiko, cwd, killed —
+// laporan sudah membaca file dari disk untuk screenshot, pola yang sama).
+func shellTraceOf(t store.Task, counters map[string]int64, arts []store.Artifact) *ShellTrace {
+	if t.Tool != "shell_run" {
+		return nil
+	}
+	tr := &ShellTrace{ExitCode: -1}
+
+	// Command dari snapshot parameter.
+	var params map[string]any
+	if t.Params != "" {
+		_ = json.Unmarshal([]byte(t.Params), &params)
+	}
+	tr.Command, _ = params["command"].(string)
+	tr.Shell, _ = params["shell"].(string)
+	if tr.Shell == "" || tr.Shell == "system" {
+		tr.Shell = "system default"
+	}
+
+	if counters != nil {
+		if v, ok := counters["exit_code"]; ok {
+			tr.ExitCode = v
+		}
+		tr.DurationMS = counters["duration_ms"]
+		tr.StdoutBytes = counters["stdout_bytes"]
+		tr.StderrBytes = counters["stderr_bytes"]
+	}
+
+	// command.meta.json: sumber risiko/killed/cwd terbaik. Missing (task
+	// gagal sebelum exec, data lama) bukan error — fallback di bawah.
+	meta, err := readShellMeta(arts)
+	if err == nil && meta != nil {
+		tr.Shell = firstNonEmpty(meta.Shell, tr.Shell)
+		tr.Resolved = meta.Resolved
+		tr.Cwd = meta.Cwd
+		tr.RiskLevel = meta.RiskLevel
+		tr.RiskReason = meta.RiskReason
+		tr.Killed = meta.Killed
+		tr.KilledBy = meta.KilledBy
+	} else if t.GateLevel == "high" {
+		// Task ber-gate tinggi yang dibatalkan/ditolak mungkin tidak pernah
+		// exec — level dari keputusan gate tetap lebih jujur daripada
+		// "unknown".
+		tr.RiskLevel = t.GateLevel
+		tr.RiskReason = t.GateReason
+	} else {
+		tr.RiskLevel = "unknown"
+	}
+
+	tr.GateLevel = t.GateLevel
+	tr.GateReason = t.GateReason
+	tr.GateDecision = t.GateDecision
+
+	tr.StdoutTail, tr.StdoutBytes, tr.StdoutTrunc = artifactTail(arts, "stdout.txt")
+	tr.StderrTail, tr.StderrBytes, tr.StderrTrunc = artifactTail(arts, "stderr.txt")
+	if tr.StdoutBytes == 0 {
+		tr.StdoutBytes = counters0(counters, "stdout_bytes")
+	}
+	if tr.StderrBytes == 0 {
+		tr.StderrBytes = counters0(counters, "stderr_bytes")
+	}
+	return tr
+}
+
+// counters0 membaca counter dengan aman (counters bisa nil).
+func counters0(counters map[string]int64, key string) int64 {
+	if counters == nil {
+		return 0
+	}
+	return counters[key]
+}
+
+// readShellMeta membaca command.meta.json dari daftar artifact.
+func readShellMeta(arts []store.Artifact) (*shellMetaLite, error) {
+	for _, a := range arts {
+		if a.Name != "command.meta.json" {
+			continue
+		}
+		b, err := os.ReadFile(a.Path)
+		if err != nil {
+			return nil, err
+		}
+		var m shellMetaLite
+		if err := json.Unmarshal(b, &m); err != nil {
+			return nil, err
+		}
+		return &m, nil
+	}
+	return nil, os.ErrNotExist
+}
+
+// artifactTail membaca N byte TERAKHIR artifact teks (error biasanya di
+// akhir output). Total = ukuran file sebenarnya dari disk (bukan counter,
+// yang bisa stale) — label "last N of M bytes" harus jujur tentang apa yang
+// di-embed. Trunc=true berarti dipotong dan itu harus disebut.
+func artifactTail(arts []store.Artifact, name string) (string, int64, bool) {
+	var path string
+	for _, a := range arts {
+		if a.Name == name {
+			path = a.Path
+			break
+		}
+	}
+	if path == "" {
+		return "", 0, false
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", 0, false
+	}
+	total := fi.Size()
+	f, err := os.Open(path)
+	if err != nil {
+		return "", total, false
+	}
+	defer f.Close()
+
+	trunc := total > shellTailMax
+	if trunc {
+		if _, err := f.Seek(total-shellTailMax, io.SeekStart); err != nil {
+			return "", total, false
+		}
+	}
+	// Guard tambahan: file bisa berubah setelah Stat; jangan pernah baca
+	// lebih dari shellTailMax.
+	b, err := io.ReadAll(io.LimitReader(f, shellTailMax))
+	if err != nil {
+		return "", total, false
+	}
+	return strings.TrimRight(string(b), "\n"), total, trunc
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// writeShellTraceSummary menulis tabel agregat semua shell_run di laporan
+// percakapan. Section dilewati kalau tidak ada shell sama sekali.
+func writeShellTraceSummary(b *strings.Builder, tasks []TaskReport) {
+	var shells []TaskReport
+	for _, tr := range tasks {
+		if tr.Task.Tool == "shell_run" {
+			shells = append(shells, tr)
+		}
+	}
+	if len(shells) == 0 {
+		return
+	}
+	b.WriteString(`<section><h2>Shell trace (` + fmt.Sprint(len(shells)) + `)</h2>`)
+	b.WriteString(`<p class="note">Shell output is <strong>not deterministic</strong> — ` +
+		`this section records what ran on this machine, not a reproducible procedure. ` +
+		`Native tool results in this report are deterministic.</p>`)
+	b.WriteString(`<table><thead><tr><th>Command</th><th>Exit</th><th>Duration</th><th>Risk</th><th>Gate</th></tr></thead><tbody>`)
+	for _, tr := range shells {
+		st := shellTraceOf(tr.Task, tr.Counters, tr.Arts)
+		if st == nil {
+			continue
+		}
+		gate := "—"
+		if st.GateLevel != "" {
+			decision := st.GateDecision
+			if decision == "" {
+				decision = "pending"
+			}
+			gate = `<span class="pill ` + riskClass(st.GateLevel) + `">` + html.EscapeString(st.GateLevel) + `</span> ` +
+				html.EscapeString(decision)
+		}
+		fmt.Fprintf(b, `<tr><td class="mono shell-cmd">%s</td><td>%d</td><td>%dms</td><td><span class="pill %s">%s</span></td><td>%s</td></tr>`,
+			html.EscapeString(st.Command),
+			st.ExitCode,
+			st.DurationMS,
+			riskClass(st.RiskLevel), html.EscapeString(st.RiskLevel),
+			gate)
+	}
+	b.WriteString(`</tbody></table></section>`)
+}
+
+// riskClass memetakan level risiko shell → kelas pill.
+func riskClass(level string) string {
+	switch level {
+	case "high":
+		return "missed" // merah: butuh persetujuan / paling berisiko
+	case "medium":
+		return "warn"
+	case "low":
+		return "completed"
+	default:
+		return "muted"
+	}
+}
+
+// writeShellTrace menulis section jejak shell detail untuk satu task.
+func writeShellTrace(b *strings.Builder, st *ShellTrace) {
+	b.WriteString(`<section><h2>Shell trace</h2>`)
+	b.WriteString(`<p class="note">Shell output is <strong>not deterministic</strong> — ` +
+		`what follows is a record of this execution, not a reproducible procedure ` +
+		`(native tools are deterministic; shell is not). shell_run is not a sandbox: ` +
+		`the command ran with the invoking user's privileges.</p>`)
+
+	b.WriteString(`<pre class="shell-cmd">$ ` + html.EscapeString(st.Command) + `</pre>`)
+	b.WriteString(`<div class="meta">`)
+	b.WriteString(`<span class="pill ` + riskClass(st.RiskLevel) + `">risk: ` + html.EscapeString(st.RiskLevel) + `</span>`)
+	if st.RiskReason != "" {
+		b.WriteString(` · ` + html.EscapeString(st.RiskReason))
+	}
+	exitCls := "completed"
+	if st.ExitCode != 0 {
+		exitCls = "missed"
+	}
+	b.WriteString(` · exit <span class="pill ` + exitCls + `">` + fmt.Sprint(st.ExitCode) + `</span>`)
+	b.WriteString(` · ` + html.EscapeString(st.Shell))
+	if st.Resolved != "" {
+		b.WriteString(` (<code>` + html.EscapeString(st.Resolved) + `</code>)`)
+	}
+	if st.DurationMS > 0 {
+		b.WriteString(` · ` + fmt.Sprint(st.DurationMS) + `ms`)
+	}
+	if st.Cwd != "" {
+		b.WriteString(` · cwd <code>` + html.EscapeString(st.Cwd) + `</code>`)
+	}
+	if st.Killed && st.KilledBy != "" {
+		b.WriteString(` · <strong>killed by ` + html.EscapeString(st.KilledBy) + `</strong>`)
+	}
+	b.WriteString(`</div>`)
+
+	if st.GateLevel != "" {
+		decision := st.GateDecision
+		if decision == "" {
+			decision = "pending"
+		}
+		b.WriteString(`<div class="meta">confirmation gate: <span class="pill ` + riskClass(st.GateLevel) + `">` +
+			html.EscapeString(st.GateLevel) + `</span> — ` + html.EscapeString(decision))
+		if st.GateReason != "" {
+			b.WriteString(` (` + html.EscapeString(st.GateReason) + `)`)
+		}
+		b.WriteString(`</div>`)
+	}
+
+	for _, tail := range []struct {
+		name  string
+		body  string
+		trunc bool
+		bytes int64
+	}{{name: "stdout", body: st.StdoutTail, trunc: st.StdoutTrunc, bytes: st.StdoutBytes},
+		{name: "stderr", body: st.StderrTail, trunc: st.StderrTrunc, bytes: st.StderrBytes}} {
+		if tail.body == "" {
+			continue
+		}
+		label := tail.name
+		if tail.trunc {
+			label += fmt.Sprintf(" — last %d of %d bytes", shellTailMax, tail.bytes)
+		}
+		fmt.Fprintf(b, `<div class="tail-label mono">%s</div><pre>%s</pre>`,
+			html.EscapeString(label), html.EscapeString(tail.body))
+	}
+	b.WriteString(`</section>`)
+}
+
 func writeHTMLHead(b *strings.Builder, title string) {
 	b.WriteString(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">`)
 	b.WriteString(`<meta name="viewport" content="width=device-width,initial-scale=1">`)
@@ -155,9 +475,17 @@ func writeTaskMeta(b *strings.Builder, t store.Task) {
 }
 
 // writeTaskSection menulis summary/counters/parameters/results/artifacts
-// (termasuk screenshot ter-embed) untuk satu task.
+// (termasuk screenshot ter-embed) untuk satu task. Task shell_run mendapat
+// section Shell trace tambahan (M-4).
 func writeTaskSection(b *strings.Builder, t store.Task, counters map[string]int64,
 	rows []store.ResultRow, arts []store.Artifact, withShots bool) {
+
+	// Jejak shell diekstrak di sini supaya section-nya bisa disisipkan
+	// tepat setelah Parameters (command memang parameternya).
+	var trace *ShellTrace
+	if t.Tool == "shell_run" {
+		trace = shellTraceOf(t, counters, arts)
+	}
 
 	b.WriteString(`<section><h2>Summary</h2><div class="counters">`)
 	keys := make([]string, 0, len(counters))
@@ -177,6 +505,12 @@ func writeTaskSection(b *strings.Builder, t store.Task, counters map[string]int6
 	// Parameters.
 	b.WriteString(`<section><h2>Parameters</h2><pre>` +
 		html.EscapeString(t.Params) + `</pre></section>`)
+
+	// Shell trace (M-4): command, exit, risiko, gate, tail output —
+	// ditempatkan setelah Parameters karena command memang parameternya.
+	if trace != nil {
+		writeShellTrace(b, trace)
+	}
 
 	// Results table.
 	b.WriteString(`<section><h2>Results (` + fmt.Sprint(len(rows)) + `)</h2>`)
@@ -255,6 +589,11 @@ th{background:#f1f3f5;color:#52616f;font-weight:600}
 figure{margin:12px 0}figure img{max-width:100%;border:1px solid #e3e7ea;border-radius:8px}
 figcaption{font-size:12px;color:#8a97a4}
 footer{margin-top:32px;color:#8a97a4;font-size:12px}
+.note{background:#fdf6e3;border:1px solid #ece0c0;border-radius:8px;padding:8px 12px;font-size:12px;color:#6b5b2a}
+.shell-cmd{background:#1a2430;color:#d7e2ec;border-radius:8px;padding:10px 12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;overflow:auto}
+td.shell-cmd{background:#1a2430;color:#d7e2ec}
+.pill.warn{background:#f7ecd4;color:#8a6a1f}
+.tail-label{margin:10px 0 4px;color:#52616f;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
 </style>`
 
 func statusClass(s string) string {

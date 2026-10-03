@@ -234,9 +234,10 @@ task):
    **Done** — see §5c.
 4. **M-3: parallel orchestrator (up to 10) + tree view + cancel tree.**
    **Done** — see §5d.
-5. **M-4: shell env allowlist + reports include the shell trace.** (The env
-   allowlist actually landed early with M-1, since shipping a shell that
-   inherits the app's API keys is not shippable; M-4 keeps report wiring.)
+5. **M-4: shell env allowlist + reports include the shell trace.**
+   **Done** — the env allowlist landed early with M-1 (shipping a shell
+   that inherits the app's API keys is not shippable); the report wiring
+   is §5e.
 
 Process-tree timeout is **not** in M-4: by the time M-3 runs 10 concurrent
 workers, a shell tool that leaves child processes behind on cancel is a
@@ -380,6 +381,30 @@ identity falling back to `turnCtx` (nested spawn mis-parents), worker-path
 `WithoutCancel` (subtree survives cancel; both cancel tests fail), removed
 `spawnMu` (20-way spawn exceeds the cap deterministically under `-count`),
 `isAgentOp` missing `agent_ask`/`broadcast` (drift + dispatch tests fail).
+
+## 5e. M-4 as built
+
+Shell trace in reports. (The env allowlist half of M-4 was already §5a's
+clean-env work; nothing more was needed there.)
+
+| Decision | Reason |
+|---|---|
+| Trace sources: `command.meta.json` + `stdout.txt`/`stderr.txt` read from disk, counters only as fallback | The report package is self-contained by design (screenshots are already embedded from disk — same pattern). `meta.json` carries risk/cwd/killed that never reach `tasks` counters; a report that dropped a shell task because its meta is missing would hide the trace exactly when something went wrong, so the fallback chain is meta → gate level (`high` only) → `unknown`. |
+| Tails embed the LAST 2048 bytes, and the truncation is disclosed ("last N of M bytes") | Errors land at the end of output; heads are boilerplate. Silent truncation in a report is a lie of omission — the label names both the embedded and the full size. |
+| Tail size comes from `os.Stat`, not the `stdout_bytes` counter | The counter is written at task time and can go stale relative to the file; the label must describe the bytes actually embedded. |
+| The §1 non-determinism note is rendered verbatim in both the per-task section and the conversation summary table | "Native tools stay deterministic; shell does not — stated explicitly in reports" was a promise, not a footnote; a reader must not treat a shell command as a reproducible procedure. |
+| Gate decision (`approved`/`denied`/`pending`) shown next to the command | §2.4 records the approver; the report is where that record becomes visible. A denied command is also part of the trace — rejected commands explain why nothing ran. |
+| Command and tails are HTML-escaped | The command comes from the model; without escaping, an exported HTML report becomes a second injection vector (`<script>` in a command must render as text). |
+| Aggregate table only when shell tasks exist; native tools get no trace section | An empty section is noise that trains readers to skip sections — the section must mean "shell ran here". |
+
+Test coverage: `internal/report/report_test.go` — per-task trace rendering
+(command, exit, risk+reason, gate decision, resolved binary, tails),
+tail truncation at the byte level with disclosure, conversation-level
+aggregate (position before the first task section, shell-only rows),
+absence for native tools / shell-less reports, HTML escaping of
+model-controlled commands, and the meta-missing fallback chain.
+
+Mutation-verified — neutering either renderer fails four tests at once.
 
 ## 6. Risks & mitigations
 
