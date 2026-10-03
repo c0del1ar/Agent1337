@@ -195,13 +195,29 @@ As-built decisions are recorded in §3b below.
 | Coverage score counts rated tasks, not detections | `2/3 rated · 1 detected` makes UNRATED work visible — the matrix alone looks equally "green" whether 1 of 20 or 20 of 20 tasks were rated. |
 | Hardening section renders rows of `Category=hardening` tasks as a pass/fail/warn checklist | The section contract ships in M-A (so M-D tools need zero report changes); no hardening tool exists yet, so the section appears only when such a task does — no empty noise. |
 
-### M-B (Reverse Engineering) — highest value for "all-in-one"
+### M-B (Reverse Engineering) — ✅ DONE, highest value for "all-in-one"
 
-`file_identify` → `strings_extract` → `entropy_scan` → `pe_analyze` /
-`elf_analyze` → `crypto_identify` → `disasm_view` (compact) → `diff_binary`.
+`file_identify` ✅ → `strings_extract` ✅ → `entropy_scan` ✅ →
+`pe_analyze` ✅ / `elf_analyze` ✅ → `crypto_identify` ✅ →
+`disasm_view` ✅ (compact) → `diff_binary` ✅.
 
 **Demo M-B:** analyse a PE/ELF sample end-to-end from chat, metadata +
-strings + entropy map artifacts, AI summary.
+strings + entropy map artifacts, AI summary. ✅ (attach a sample → the
+model chains identify/strings/entropy → pe/elf_analyze for structure →
+disasm_view for the entry/main functions → diff_binary when two builds are
+provided; every artifact lands in the exported report.)
+
+### §3c. M-B as built (2026-10-03)
+
+| Decision | Reason |
+|---|---|
+| Engines are stdlib `debug/elf` / `debug/pe` + `golang.org/x/arch/x86` | The §5 mitigation "start read-only + mature Go engines" taken literally: no hand-rolled parsers, no new execution surface. `x/arch` is the only new dependency of the milestone. |
+| `disasm_view` is decode-only, stated twice (manifest + output notes) | The read-only rule is the domain's DNA; decoding without executing is the entire point, and linear-sweep limits (no data-flow) are disclosed rather than hidden. |
+| Function selection: symtab → dynsym → entry point, plus a `filter` regex | Real samples are usually non-stripped enough for symtab; stripped ELF/PE fall back to the entry point. The filter makes "disassemble main.main" a one-call ask instead of paging through runtime functions (which also sorted main.main out of the first-N cap during testing). |
+| `entropy_scan` maps per-WINDOW first, per-SECTION second | Windows work on any file; sections (when ELF/PE parses) answer the actionable question "which region is encrypted?" — both land in one artifact, threshold 7.2/8 disclosed. |
+| `crypto_identify` scans byte signatures with offsets and reports absence honestly | Constants (AES S-box, MD5/SHA-1/SHA-256/SHA-512 init/K, Blowfish P-array, CRC-32 table, RSA/EC DER OIDs, Ed25519 base point) are cheap, high-precision signals. The notes explicitly say a miss is NOT proof of absence — obfuscated tables break the scan. |
+| Mitigations read from structure, not guesses: NX = PT_GNU_STACK without PF_X, RELRO = PT_GNU_RELRO (full when DF_BIND_NOW), PIE = ET_DYN, canary = `__stack_chk_fail` symbol | Each flag maps to a checkable structural fact; the report says "not found" per fact instead of one vague "hardened: yes/no". |
+| Test fixtures are real compiled binaries (`go build` locally, `GOOS=windows` cross-compile), skipped when no toolchain | Hand-crafted headers verify only that the parser accepts the crafted file; genuine Go/PE binaries exercise real section tables, symbols, and mitigation flags end-to-end. |
 
 ### M-C (Pentest & Red Team continued)
 

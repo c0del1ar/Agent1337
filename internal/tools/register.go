@@ -19,11 +19,17 @@ func RegisterAll() {
 	registry.Register(ReadInput())
 	registry.Register(ListResults())
 	registry.Register(WorkspaceInfo())
-	// Domain binary (M-A vertical, PLAN/10 §2.2) — read-only, sampel dari
-	// attachment user (att:<id>), tidak pernah dieksekusi.
+	// Domain binary (M-A vertical + M-B, PLAN/10 §2.2) — read-only, sampel
+	// dari attachment user (att:<id>), tidak pernah dieksekusi.
 	registry.Register(FileIdentify())
 	registry.Register(StringsExtract())
+	registry.Register(EntropyScan())
+	registry.Register(PEAnalyze())
+	registry.Register(ELFAnalyze())
+	registry.Register(CryptoIdentify())
+	registry.Register(DisasmView())
+	registry.Register(DiffBinary())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
-	// di gateway. Mendaftarkannya di sini membuat 15 tool aktif (S9).
+	// di gateway. Mendaftarkannya di sini membuat 21 tool aktif (S9).
 	registry.Register(ShellRun())
 }

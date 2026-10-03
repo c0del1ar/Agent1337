@@ -151,9 +151,12 @@ Per `10-ALLINONE-TOOLKIT.md`:
       button; `ArtifactHex` hex/metadata viewer for binary artifacts;
       report coverage score + hardening checklist sections; and the M-A
       vertical `file_identify` + `strings_extract`. See `10` §3b.
-- [ ] **M-B:** reverse engineering (`file_identify` ✅, `strings_extract` ✅
-      — both shipped early with M-A — `entropy_scan`, `pe_analyze`/
-      `elf_analyze`, `crypto_identify`, `disasm_view`, `diff_binary`).
+- [x] **M-B:** reverse engineering. Shipped: `file_identify` +
+      `strings_extract` (early, with M-A), `entropy_scan`, `pe_analyze`,
+      `elf_analyze`, `crypto_identify`, `disasm_view`, `diff_binary` —
+      all read-only, sample via `att:<id>` only. Engines: stdlib
+      `debug/elf`/`debug/pe` + `golang.org/x/arch/x86` (PLAN/10 §5
+      "mature Go engines"). See `10` §3c.
 - [ ] **M-C:** pentest & red team (`web_fuzz`, `vuln_fingerprint`,
       `web_vuln_probe`, `smb_enum`, `ldap_enum`, `ssh_audit`,
       `password_audit`).

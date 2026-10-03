@@ -81,6 +81,7 @@ tool knows nothing about Wails, the LLM, or SQLite — only `ctx`, input, emitte
 | S10 | `shell_run` | Run any shell command as an audited task | See `11` §2; high risk requires user confirmation; not a sandbox |
 | S11 | `file_identify` | Format by magic bytes, arch from headers, file hashes (raw), entropy + packed hint | M-A vertical (PLAN/10 M-A); read-only, sample via `att:<id>`; never executes the sample |
 | S12 | `strings_extract` | Printable strings (ASCII + UTF-16LE opt) with IOC classification (URL/IP/domain/email/path) | M-A vertical (PLAN/10 M-A); read-only, sample via `att:<id>` |
+| S13-S18 | binary analysis suite | `entropy_scan`, `pe_analyze`, `elf_analyze`, `crypto_identify`, `disasm_view`, `diff_binary` | M-B; see §3.1f |
 
 `shell_run` is listed here because the native-first gate (`11` §2b) needs to
 know when a shell call is genuinely unavoidable — but it is a special case,
@@ -139,6 +140,21 @@ scanner-kind tasks (artifacts + report + task card work unchanged), take a
 sample. `file_identify` reports magic format, arch, raw-file
 SHA-256/SHA-1/MD5, entropy with a packed hint; artifacts `identify.json`.
 `strings_extract` writes `strings.txt` (capped 100k lines) + `iocs.json`.
+
+### 3.1f M-B binary analysis tools (PLAN/10 §2.2)
+
+| # | Tool | Function | Note |
+|---|---|---|---|
+| S13 | `entropy_scan` | Per-window + per-section Shannon entropy map → encrypted/compressed regions | Window default 4096; threshold 7.2/8; sections read from ELF/PE headers |
+| S14 | `pe_analyze` | PE32/PE32+ headers, sections, import table, TLS callbacks, W+X section detection | `debug/pe`; flags WX sections as suspicious rows |
+| S15 | `elf_analyze` | Headers, sections, DT_NEEDED deps, symbols, mitigations (NX/PIE/RELRO/canary), Go buildinfo | `debug/elf`; mitigation rows feed the report |
+| S16 | `crypto_identify` | Algorithm detection from embedded constants: AES S-box, MD5/SHA-1/SHA-256/SHA-512, Blowfish, CRC-32, RSA/EC DER OIDs, Ed25519 base point | Signature scan with offsets; absence is explicitly not proof of absence |
+| S17 | `disasm_view` | Compact per-function x86/x86-64 disassembly (decode-only) | `golang.org/x/arch/x86`; functions from symtab/dynsym or entry point; `filter` regex + caps |
+| S18 | `diff_binary` | Two-sample diff: format/machine/size/hash, section tables, dependencies, first differing byte | Same-family/patch-diff triage |
+
+All six: `RiskLevel=info`, `InputKind=file`, sample via `att:<id>` only,
+decode/parse only — never execute (mutation of the read-only rule is the
+thing tests must keep failing).
 
 ### 3.1c Purple team mapping (MITRE ATT&CK)
 
