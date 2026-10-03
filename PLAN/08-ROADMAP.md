@@ -345,21 +345,14 @@ cannot drift below what the checks need.
 | `tools` | 74.2% | **80.5%** | ≥ 80% | Yes |
 | `agent` | 82.3% | **82.1%** | ≥ 80% | Yes |
 | `taskmgr` | 65.4% | **84.5%** | ≥ 75% | Yes |
-| `store` (package) | 35.9% | **83.1%** | — | — |
-| `store` (migration round-trip) | — | success path 100% | 100% | Partial |
+| `store` (package) | 35.9% | **85.9%** | — | — |
+| `store` (migration round-trip) | — | **11 of 13** | 100% | Yes (§8.9) |
 | `shellrisk` | 90.9% | **90.9%** | ≥ 90% | Yes |
 
-One gap remains, stated plainly:
-
-- **`store` migration round-trip.** The round-trip itself is now fully
-  exercised — fresh open applies all five migrations, the pre-migration
-  backup is created and is a valid SQLite file, reopening is a verified
-  no-op that preserves data and does **not** overwrite the backup, and a
-  backup failure aborts `Open` instead of migrating an unbacked-up database.
-  What is not covered is the 14 fault-injection error returns around that
-  path (unreadable DB, corrupt migration filename, failed `VACUUM INTO`).
-  Several are unreachable without injecting a filesystem seam into the
-  embedded migrations FS, which was judged not worth the refactor.
+No coverage gap remains against §5.2. The two that used to be listed here
+were closed in §8.8 (gateway) and §8.9 (store migration faults); what they
+had in common was that both needed a seam the code did not have, not more
+tests.
 
 ### 8.5 CI
 
@@ -518,3 +511,49 @@ first on the same context and fails first, so it never reached that query.
 It was replaced with a test that reaches a genuinely reachable uncovered
 branch, and the unreachable one is documented in the file rather than
 asserted.
+
+### 8.9 Fault injection for the store migration path
+
+§8.4 used to carry the last honest gap: the migration round-trip was
+exercised on its success path only, and the fault-injection error returns
+around it were called unreachable because the embedded migrations FS has no
+seam. That was half right — a seam was needed for five of the thirteen, and
+the other eight were reachable all along.
+
+**The seam.** `migrationsFS` was an `embed.FS`, a concrete type that is
+healthy in any program that has finished compiling. It is now an interface
+with the two methods `pendingMigrations` actually calls, initialised to the
+embedded FS; tests swap in `fstest.MapFS` or a hand-written failing source
+and restore it on cleanup. No store test calls `t.Parallel`, so swapping a
+package variable is safe under `-race`. Production behaviour is unchanged —
+`TestPendingMigrationsOrderingAndNames` and `TestMigrationFreshOpenAppliesEverything`
+still read the real embedded files and pass.
+
+**The eight that needed no seam**, each reached through a real failure rather
+than a stub: a DB path containing `?` or `#` (and the assertion that no file
+is created — a rejected path must not leave a half-built database behind), a
+parent path that is a regular file so `MkdirAll` fails, a closed handle for
+`userVersion`/`migrate`/`apply`, a syntactically broken migration script, and
+a `VACUUM INTO` target whose parent directory does not exist.
+
+**Two claims were checked rather than assumed.** `sql.Open("sqlite", ...)` was
+probed with paths containing `%`, `{`, a newline, a backslash, `:`, `;`, and a
+300-character name — every one returned `err=nil`, because the driver defers
+all work to the first connection. That statement needs an unregistered driver
+name, which is a compile-time constant here, so it stays uncovered.
+`tx.Exec("PRAGMA user_version = N")` cannot fail either: `N` is formatted from
+an `int`, so the statement is always valid PRAGMA syntax. Both are recorded in
+the test file rather than asserted.
+
+**One finding from a mutation check.** Removing `defer tx.Rollback()` from
+`apply` does not merely leave a version behind — it *hangs the test suite*.
+`Open` pins the pool to `MaxOpenConns(1)`, so a transaction still open after a
+failed `Exec` starves every later query on that handle. The rollback is
+load-bearing for liveness, not just for correctness, and the test now says so.
+
+Two production guards were also mutated to confirm the new tests are not
+vacuous: deleting the `?`/`#` check fails `TestOpenRejectsPathWithQueryOrFragment`,
+and ignoring the `VACUUM INTO` error fails `TestBackupReportsVacuumIntoFailure`.
+
+Result: `store` 83.1% → **85.9%**, and `db.go` goes from 13 uncovered
+statements to 2, both documented as unreachable.

@@ -240,7 +240,6 @@ func TestCountersUpsertMerges(t *testing.T) {
 	}
 	// Upsert adalah snapshot FINAL: menimpa, bukan menjumlah. Kalau diubah
 	// jadi increment, re-run task akan melaporkan angka kumulatif yang salah.
-	// increment, re-run task akan melaporkan angka kumulatif yang salah.
 	if err := db.UpsertCounters(ctx, "task_c", map[string]int64{"hosts": 2}); err != nil {
 		t.Fatalf("UpsertCounters kedua: %v", err)
 	}

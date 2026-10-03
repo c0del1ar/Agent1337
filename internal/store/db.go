@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -19,7 +20,20 @@ import (
 )
 
 //go:embed migrations/*.sql
-var migrationsFS embed.FS
+var embeddedMigrations embed.FS
+
+// migrationsSource adalah seam fault-injection untuk sumber migrasi.
+// Produksi selalu memakai embeddedMigrations; test menukarnya dengan
+// sumber yang sengaja rusak (direktori hilang, nama file tak terparse,
+// skrip tak terbaca). embed.FS bertipe konkret dan selalu sehat di
+// program yang sudah terkompilasi, jadi tanpa interface ini ketiga
+// jalur error di pendingMigrations tidak bisa diuji sama sekali.
+type migrationsSource interface {
+	ReadDir(name string) ([]fs.DirEntry, error)
+	ReadFile(name string) ([]byte, error)
+}
+
+var migrationsFS migrationsSource = embeddedMigrations
 
 // DB membuka koneksi database aplikasi (app.db).
 type DB struct {
