@@ -244,13 +244,30 @@ in the report; web_vuln_probe needs user approval — by design.)
 | ldap_enum uses anonymous bind by default via `go-ldap/v3`, entry caps at 500 | Anonymous visibility is itself the finding; caps keep one search from flooding the workspace. |
 | Network-tool targets accept `[]string` from the gateway AND comma-strings from direct/dev calls | Direct tool invocation (dev mode, tests) bypasses gateway expansion; tools that segfault on the wrong type at that boundary produce useless errors. One shared `targetsParam` helper normalises. |
 
-### M-D (Obfuscation & Hardening)
+### M-D (Obfuscation & Hardening) — ✅ DONE
 
-`obfuscate_go` → `string_encode` → `pe_entropy_pack` → `hardening_*` →
-`config_audit` → `compliance_report`.
+`obfuscate_go` ✅ → `string_encode` ✅ → `pe_entropy_pack` ✅ →
+`hardening_linux` ✅ / `hardening_windows` ✅ / `hardening_web` ✅ →
+`config_audit` ✅ → `compliance_report` ✅.
 
 **Demo M-D:** obfuscate a sample binary + audit one Linux host's hardening,
-remediation report.
+remediation report. ✅ (obfuscate_go builds the user's module with garble +
+seed + hash manifest behind user approval; hardening_linux runs the local
+checklist; compliance_report emits the remediation/status deliverable to
+workspace Reports/.)
+
+### §3e. M-D as built (2026-10-03)
+
+| Decision | Reason |
+|---|---|
+| `obfuscate_go` is the ONE sanctioned external-tool exception to Q9 | The §2.3 catalogue explicitly names garble ("orchestrate garble, artifact + seed + hash") — that named entry is the exception; Q9's no-adapter rule still governs everything else. Guardrails: garble must already be in PATH (honest error + install hint, never auto-download), source_dir confined to the workspace, deterministic argv (`garble -seed=<seed> build -o …`), manifest records seed + original/obfuscated sha256. |
+| `pe_entropy_pack` ships as pack+manifest+STUB SOURCE — deliberately NOT a runtime packer | A full packer (rewritten PE sections / in-memory self-exec) is a malware primitive; the defensive value does not justify it. What ships: gzip+tar archive with sha256 manifest, plus a paste-ready Go extraction stub the user compiles and audits themselves. The limit is stated in the tool output, the manifest, and the generated stub. RiskLevel=high either way (T1027.002). |
+| `obfuscate_go` and `pe_entropy_pack` are RiskLevel=high | Both produce evasion-adjacent artifacts for the user's own code — exactly the O-2 family. The M-A manifest gate parks them for user approval before anything runs. |
+| hardening_linux/windows audit the LOCAL machine, read-only, and degrade to honest `skip` rows off-platform | The app runs on the user's host — "audit one Linux host" means reading that host (permissions, sysctl, sshd). Windows checks run via registry on Windows (build-tag split); on Linux they yield skip rows — a checklist TEMPLATE, never fake pass/fail. Remediation text ships in every row. |
+| `config_audit` detects config TYPE from content, not filename | Users attach config files with arbitrary names (att:<id>); directive fingerprints (PermitRootLogin / server_tokens / ServerTokens) route to the right rule set. Rules are compact and honest — "no findings" notes say the rule set is compact, not CIS-complete. |
+| `compliance_report` is a utility that writes Reports/ files, not a task | Aggregation is sync work over data the gateway already has; utilities have no task workdir, but workspace_path is in Extra — JSON + self-contained HTML land in workspace Reports/ (the M-A "report" artifact kind made real). |
+| `ConversationResults` extended with Detection + Category | The purple join ("what did we do vs what was detected") needs the user's detection ratings and domain grouping; the gateway fills both from the task row + registry, so compliance_report (and list_results' ledger) stay store-free. |
+| Gotcha recorded: a file named `*_windows.go` is implicitly GOOS=windows | The shared manifest for hardening_windows lived in hardening_windows.go and silently vanished from Linux builds (go list IgnoredGoFiles). Renamed to hardening_windows_shared.go; the build-tag split (_windows.go / _other.go) carries the platform code. |
 
 ### M-E (Threat & Malware Analysis)
 

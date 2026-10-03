@@ -136,11 +136,15 @@ type AttachmentFile struct {
 }
 
 // ConversationResults adalah ringkasan task+artifact percakapan aktif,
-// di-inject gateway untuk tool list_results (tools bebas dari store).
+// di-inject gateway untuk tool list_results & compliance_report (tools
+// bebas dari store). Detection + Category (M-D) menghubungkan status
+// deteksi purple dan kategori domain tanpa tool mengakses store.
 type ConversationResults struct {
 	TaskID    string           `json:"taskId"`
 	Tool      string           `json:"tool"`
 	Status    string           `json:"status"`
+	Category  string           `json:"category,omitempty"`
+	Detection string           `json:"detection,omitempty"`
 	Counters  map[string]int64 `json:"counters"`
 	Artifacts []ArtifactRef    `json:"artifacts"`
 }

@@ -381,8 +381,13 @@ func (g *Gateway) conversationResults(convID string) []registry.ConversationResu
 		for _, a := range arts {
 			refs = append(refs, registry.ArtifactRef{Name: a.Name, Kind: a.Kind, Entries: a.Entries, SizeBytes: a.SizeBytes})
 		}
+		category := ""
+		if tool, ok := registry.Get(t.Tool); ok {
+			category = tool.Category
+		}
 		out = append(out, registry.ConversationResults{
-			TaskID: t.ID, Tool: t.Tool, Status: t.Status, Counters: counters, Artifacts: refs,
+			TaskID: t.ID, Tool: t.Tool, Status: t.Status, Category: category,
+			Detection: t.Detection, Counters: counters, Artifacts: refs,
 		})
 	}
 	return out

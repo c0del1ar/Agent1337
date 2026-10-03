@@ -38,7 +38,18 @@ func RegisterAll() {
 	registry.Register(LdapEnum())
 	registry.Register(WebVulnProbe())
 	registry.Register(PasswordAudit())
+	// Domain obfuscation & hardening (M-D, PLAN/10 §2.3). obfuscate_go dan
+	// pe_entropy_pack ber-RiskLevel HIGH (gate manifest, O-2 family);
+	// hardening_* read-only terhadap host lokal / target user.
+	registry.Register(StringEncode())
+	registry.Register(ObfuscateGo())
+	registry.Register(PackPayload())
+	registry.Register(HardeningLinux())
+	registry.Register(HardeningWindows())
+	registry.Register(HardeningWeb())
+	registry.Register(ConfigAudit())
+	registry.Register(ComplianceReport())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
-	// di gateway. Mendaftarkannya di sini membuat 27 tool aktif (S9).
+	// di gateway. Mendaftarkannya di sini membuat 34 tool aktif (S9).
 	registry.Register(ShellRun())
 }

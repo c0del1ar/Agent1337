@@ -167,6 +167,19 @@ thing tests must keep failing).
 | S23 | `web_vuln_probe` | Canary DETECTION (SQL error echo, XSS reflection, open redirect, header injection, LFI paths) | **RiskLevel=high** (O-2) → manifest gate; hard caps: 8 req/target, 32 targets; never exploitation |
 | S24 | `password_audit` | OFFLINE dictionary audit of user's own unsalted hashes (md5/sha1/sha256) vs embedded list + variants | **RiskLevel=high** (O-2) → manifest gate; no network at all |
 
+### 3.1h M-D obfuscation & hardening tools (PLAN/10 §2.3)
+
+| # | Tool | Function | Note |
+|---|---|---|---|
+| S25 | `string_encode` | Encode literals (base64/hex/rot13/XOR) → paste-ready Go source | Utility, info; pure text |
+| S26 | `obfuscate_go` | Build the user's Go module with garble (seed reproducible) → obfuscated.bin + manifest (seed, hashes) | **RiskLevel=high** (gate); garble must be in PATH — never downloaded; the catalogue item is the SANCTIONED exception to Q9 |
+| S27 | `pe_entropy_pack` | Compress a sample into .pack (gzip+manifest+sha256) + paste-ready extraction stub | **RiskLevel=high** (gate); deliberate limit: no runtime unpacker / self-executing binary (§3e) |
+| S28 | `hardening_linux` | Local checklist: file perms, sysctl, sshd config, firewall/auditd presence | Read-only local; pass/fail/warn/skip rows |
+| S29 | `hardening_windows` | Local registry checks: LSA PPL, SMB signing, UAC, NTLMv2, RDP NLA, wuauserv | Real checks on Windows; skip template elsewhere (build-tag split) |
+| S30 | `hardening_web` | Security headers + cookie flags on user targets | One GET per target, defensive |
+| S31 | `config_audit` | sshd/nginx/apache config vs hardening rules, remediation advice | Sample via att:<id>; content-based type detection |
+| S32 | `compliance_report` | Aggregate all conversation tasks → findings + mitigation status (JSON + HTML to workspace Reports/) | Utility; uses ConversationResults incl. Detection + Category |
+
 ### 3.1c Purple team mapping (MITRE ATT&CK)
 
 Every tool declares `MitreID`/`MitreName` — the technique it emulates. This
