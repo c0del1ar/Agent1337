@@ -1,7 +1,18 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowDownIcon, CheckIcon, CompassIcon, CopyIcon, GlobeIcon, HexagonIcon, PlugIcon, RadioIcon } from "./icons";
+import {
+  ArrowDownIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CompassIcon,
+  CopyIcon,
+  GlobeIcon,
+  HexagonIcon,
+  PlugIcon,
+  RadioIcon,
+} from "./icons";
 import {
   taskApprove,
   taskDeny,
@@ -10,6 +21,7 @@ import {
   type ToolResultRecord,
 } from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
+import { useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
 import { toolDisplayName } from "./TaskCard";
 
@@ -69,14 +81,17 @@ function EmptyState() {
   );
 }
 
-function formatShortArgs(args?: Record<string, unknown>): string {
-  if (!args) return "";
+export function formatShortArgs(args?: Record<string, unknown>): string {
+  if (!args || typeof args !== "object") return "";
   const parts: string[] = [];
   if (args.command) return String(args.command);
   if (args.targets) {
     if (Array.isArray(args.targets)) parts.push(`${args.targets.length} targets`);
     else parts.push(String(args.targets));
   }
+  if (args.target) parts.push(String(args.target));
+  if (args.url) parts.push(String(args.url));
+  if (args.path) parts.push(String(args.path));
   if (args.domain) parts.push(String(args.domain));
   if (args.ports) parts.push(`ports: ${args.ports}`);
   if (parts.length > 0) return parts.join(" · ");
@@ -84,7 +99,7 @@ function formatShortArgs(args?: Record<string, unknown>): string {
   return keys.map((k) => `${k}: ${String(args[k])}`).join(" · ");
 }
 
-function ZCodeToolRow({
+export function ZCodeToolRow({
   call,
   result,
   onOpenTask,
@@ -93,77 +108,275 @@ function ZCodeToolRow({
   result?: ToolResultRecord;
   onOpenTask?: ((id: string) => void) | null;
 }) {
-  const isError = result?.status === "error" || result?.status === "failed";
-  const isDone = result?.status === "completed" || result?.status === "ok";
-  const isRunning = !result || result.status === "running" || result.status === "queued";
-  const isGate = result?.status === "pending_confirmation";
+  const [expanded, setExpanded] = useState(false);
+  const [copiedInfo, setCopiedInfo] = useState(false);
+
+  const taskId = result?.taskId;
+  const task = useTaskStore((s) => (taskId ? s.tasks[taskId] : undefined));
+  const liveLogs = useTaskStore((s) => (taskId ? s.liveLogs[taskId] : undefined));
+  const activity = useTaskStore((s) => (taskId ? s.activity[taskId] : undefined));
+
+  const logs = useMemo(() => {
+    if (liveLogs && liveLogs.length > 0) {
+      return liveLogs.slice(-5);
+    }
+    return activity ?? [];
+  }, [liveLogs, activity]);
+
+  const isError = result?.status === "error" || result?.status === "failed" || task?.status === "failed";
+  const isDone = result?.status === "completed" || result?.status === "ok" || task?.status === "completed";
+  const isRunning =
+    !result ||
+    result.status === "running" ||
+    result.status === "queued" ||
+    task?.status === "running" ||
+    task?.status === "queued";
+  const isGate = result?.status === "pending_confirmation" || task?.status === "pending_confirmation";
   const argsText = formatShortArgs(call.args);
-  const isBackgroundTask = Boolean(result?.taskId);
+  const isBackgroundTask = Boolean(taskId);
+
+  const handleCopyInfo = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      const payload: Record<string, unknown> = {
+        tool: call.name,
+        status: result?.status ?? task?.status ?? "unknown",
+      };
+      if (taskId) payload.taskId = taskId;
+      if (call.args) payload.args = call.args;
+      if (result?.error || task?.failReason) payload.error = result?.error || task?.failReason;
+      if (task?.done !== undefined) payload.done = task.done;
+      if (task?.total !== undefined) payload.total = task.total;
+      if (task?.counters && Object.keys(task.counters).length > 0) payload.counters = task.counters;
+
+      navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).then(() => {
+        setCopiedInfo(true);
+        setTimeout(() => setCopiedInfo(false), 2000);
+      });
+    },
+    [call, result, task, taskId]
+  );
 
   return (
     <div
       className={`zcode-tool ${
         isError ? "zcode-tool--error" : isDone ? "zcode-tool--done" : "zcode-tool--running"
-      }`}
+      } ${expanded ? "is-expanded" : ""}`}
+      data-testid="zcode-tool-row"
     >
-      <div className="zcode-tool-main">
-        <span className="zcode-tool-icon">
-          {isRunning ? (
-            <span className="zcode-spin">⟳</span>
-          ) : isError ? (
-            <span className="text-error">✗</span>
-          ) : isGate ? (
-            <span className="text-warn">⚠</span>
-          ) : (
-            <span className="text-ok">✓</span>
+      <div
+        className="zcode-tool-header"
+        onClick={() => setExpanded((prev) => !prev)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setExpanded((prev) => !prev);
+          }
+        }}
+        aria-expanded={expanded}
+        aria-label={`${toolDisplayName(call.name)} details`}
+      >
+        <div className="zcode-tool-main">
+          <button
+            type="button"
+            className={`zcode-tool-chevron ${expanded ? "is-expanded" : ""}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded((prev) => !prev);
+            }}
+            aria-label={expanded ? "Collapse details" : "Expand details"}
+            title={expanded ? "Collapse details" : "Expand output & arguments"}
+          >
+            {expanded ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
+          </button>
+          <span className="zcode-tool-icon">
+            {isRunning ? (
+              <span className="zcode-spin">⟳</span>
+            ) : isError ? (
+              <span className="text-error">✗</span>
+            ) : isGate ? (
+              <span className="text-warn">⚠</span>
+            ) : (
+              <span className="text-ok">✓</span>
+            )}
+          </span>
+          <span
+            className={`zcode-badge ${
+              isBackgroundTask ? "zcode-badge--task" : "zcode-badge--tool"
+            }`}
+            title={
+              isBackgroundTask
+                ? "Background Task (runs independently, tracks output/logs)"
+                : "Inline Tool Execution"
+            }
+          >
+            {isBackgroundTask ? "Task" : "Tool"}
+          </span>
+          <span className="zcode-tool-name">{toolDisplayName(call.name)}</span>
+          {argsText && <span className="zcode-tool-param mono">{argsText}</span>}
+        </div>
+        <div className="zcode-tool-actions" onClick={(e) => e.stopPropagation()}>
+          <span
+            className={`zcode-status-tag ${
+              isError ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
+            }`}
+          >
+            {isGate ? "Needs approval" : result ? result.status : "running…"}
+          </span>
+          {isGate && taskId && (
+            <div className="zcode-gate-btns">
+              <button
+                type="button"
+                className="btn btn--primary zcode-btn-sm"
+                onClick={() => taskApprove(taskId).catch(() => undefined)}
+              >
+                Allow
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger zcode-btn-sm"
+                onClick={() => taskDeny(taskId, "denied_by_user").catch(() => undefined)}
+              >
+                Deny
+              </button>
+            </div>
           )}
-        </span>
-        <span
-          className={`zcode-badge ${
-            isBackgroundTask ? "zcode-badge--task" : "zcode-badge--tool"
-          }`}
-          title={isBackgroundTask ? "Background Task (runs independently, tracks output/logs)" : "Inline Tool Execution"}
-        >
-          {isBackgroundTask ? "Task" : "Tool"}
-        </span>
-        <span className="zcode-tool-name">{toolDisplayName(call.name)}</span>
-        {argsText && <span className="zcode-tool-param mono">{argsText}</span>}
-      </div>
-      <div className="zcode-tool-actions">
-        <span
-          className={`zcode-status-tag ${
-            isError ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
-          }`}
-        >
-          {isGate ? "Needs approval" : result ? result.status : "running…"}
-        </span>
-        {isGate && result?.taskId && (
-          <div className="zcode-gate-btns">
+          {taskId && onOpenTask && (
             <button
-              className="btn btn--primary zcode-btn-sm"
-              onClick={() => taskApprove(result.taskId!).catch(() => undefined)}
+              type="button"
+              className="zcode-tool-open-btn"
+              onClick={() => onOpenTask(taskId)}
+              title="Inspect background task details"
+              aria-label={`Open ${call.name} task details`}
             >
-              Allow
+              Task details ↗
             </button>
+          )}
+        </div>
+      </div>
+
+      {expanded && (
+        <div
+          className="zcode-tool-foldout"
+          onClick={(e) => e.stopPropagation()}
+          role="region"
+          aria-label={`${call.name} details`}
+        >
+          {(isError || result?.error || task?.failReason) && (
+            <div className="zcode-foldout-error mono">
+              <span className="zcode-foldout-error-icon">✕</span>
+              <span>{result?.error || task?.failReason || "Tool execution failed"}</span>
+            </div>
+          )}
+
+          {task && (
+            <div className="zcode-foldout-metrics">
+              <div className="zcode-metric-item">
+                <span className="zcode-metric-label">Status:</span>
+                <span className="mono zcode-metric-val">{task.status}</span>
+              </div>
+              {typeof task.done === "number" && typeof task.total === "number" && task.total > 0 && (
+                <div className="zcode-metric-item">
+                  <span className="zcode-metric-label">Progress:</span>
+                  <span className="mono zcode-metric-val">
+                    {task.done} / {task.total} ({Math.round((task.done / task.total) * 100)}%)
+                  </span>
+                </div>
+              )}
+              {task.startedAt ? (
+                <div className="zcode-metric-item">
+                  <span className="zcode-metric-label">Started:</span>
+                  <span className="mono zcode-metric-val">
+                    {new Date(
+                      task.startedAt > 1e11 ? task.startedAt : task.startedAt * 1000
+                    ).toLocaleTimeString()}
+                  </span>
+                </div>
+              ) : null}
+              {task.counters && Object.keys(task.counters).length > 0 && (
+                <div className="zcode-metric-counters">
+                  {Object.entries(task.counters).map(([key, val]) => (
+                    <span key={key} className="zcode-counter-badge mono">
+                      {key}: {val}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {call.args && Object.keys(call.args).length > 0 && (
+            <div className="zcode-foldout-section">
+              <div className="zcode-foldout-section-title">Arguments</div>
+              <pre className="zcode-foldout-code mono">{JSON.stringify(call.args, null, 2)}</pre>
+            </div>
+          )}
+
+          <div className="zcode-foldout-section">
+            <div className="zcode-foldout-section-title">
+              Live Output {logs.length > 0 ? `(${logs.length} lines)` : ""}
+            </div>
+            {logs.length > 0 ? (
+              <div className="zcode-foldout-terminal mono">
+                {logs.map((l) => (
+                  <div key={l.seq} className={`zcode-terminal-line zcode-log--${l.level}`}>
+                    <span className="zcode-term-ts">
+                      {new Date(
+                        l.ts > 1e11 ? l.ts : l.ts * 1000
+                      ).toLocaleTimeString()}
+                    </span>
+                    <span className="zcode-term-level">{l.level.toUpperCase()}</span>
+                    <span className="zcode-term-msg">{l.msg}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="zcode-foldout-empty mono">
+                {isRunning
+                  ? "Waiting for output logs…"
+                  : isDone
+                  ? "Completed without additional stdout."
+                  : "No output logs recorded."}
+              </div>
+            )}
+          </div>
+
+          <div className="zcode-foldout-footer">
+            {taskId && onOpenTask && (
+              <button
+                type="button"
+                className="btn btn--secondary zcode-foldout-action-btn"
+                onClick={() => onOpenTask(taskId)}
+                title="Inspect full details, artifacts, and complete log stream in drawer"
+                aria-label="Open task in drawer"
+              >
+                Open in drawer ↗
+              </button>
+            )}
             <button
-              className="btn btn--danger zcode-btn-sm"
-              onClick={() => taskDeny(result.taskId!, "denied_by_user").catch(() => undefined)}
+              type="button"
+              className={`btn btn--ghost zcode-foldout-action-btn ${copiedInfo ? "is-copied" : ""}`}
+              onClick={handleCopyInfo}
+              title="Copy tool execution info to clipboard"
+              aria-label="Copy tool execution info"
             >
-              Deny
+              {copiedInfo ? (
+                <>
+                  <CheckIcon size={12} className="text-ok" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <CopyIcon size={12} />
+                  <span>Copy info</span>
+                </>
+              )}
             </button>
           </div>
-        )}
-        {result?.taskId && onOpenTask && (
-          <button
-            className="zcode-tool-open-btn"
-            onClick={() => onOpenTask(result.taskId!)}
-            title="Inspect background task details"
-            aria-label={`Open ${call.name} task details`}
-          >
-            Task details ↗
-          </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

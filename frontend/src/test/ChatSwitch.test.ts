@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import React from "react";
+import { render, fireEvent, screen, act } from "@testing-library/react";
 import { useChatStore } from "../stores/chatStore";
+import { useTaskStore } from "../stores/taskStore";
 import * as wails from "../lib/wails";
 import { toolDisplayName, statusLabel } from "../components/TaskCard";
+import { ZCodeToolRow, formatShortArgs } from "../components/ChatArea";
 
 describe("Conversation switching & resilience", () => {
   beforeEach(() => {
@@ -238,3 +242,140 @@ describe("Conversation switching & resilience", () => {
     expect(meta2.lineCount).toBe(3);
   });
 });
+
+describe("Inline Tool Output Fold-out (Option 2)", () => {
+  beforeEach(() => {
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn().mockImplementation(() => Promise.resolve()),
+      },
+    });
+    useTaskStore.setState({
+      tasks: {},
+      activity: {},
+      liveLogs: {},
+      order: [],
+    });
+  });
+
+  it("formats short argument summaries cleanly", () => {
+    expect(formatShortArgs(undefined)).toBe("");
+    expect(formatShortArgs({})).toBe("");
+    expect(formatShortArgs({ command: "whoami" })).toBe("whoami");
+    expect(formatShortArgs({ targets: ["192.168.1.1", "192.168.1.2"] })).toBe("2 targets");
+    expect(formatShortArgs({ target: "10.0.0.1", ports: "80,443" })).toBe("10.0.0.1 · ports: 80,443");
+    expect(formatShortArgs({ url: "https://example.com" })).toBe("https://example.com");
+  });
+
+  it("renders collapsed initially and expands when clicked", () => {
+    const call = { id: "call-1", name: "port_scan", args: { target: "127.0.0.1", ports: "80,443" } };
+    const result = { id: "res-1", status: "completed" };
+
+    const { container } = render(
+      React.createElement(ZCodeToolRow, { call, result })
+    );
+
+    // Initial state: not expanded
+    const row = container.querySelector(".zcode-tool");
+    expect(row).toBeTruthy();
+    expect(row?.classList.contains("is-expanded")).toBe(false);
+    expect(container.querySelector(".zcode-tool-foldout")).toBeNull();
+
+    // Click header to expand
+    const header = container.querySelector(".zcode-tool-header");
+    fireEvent.click(header!);
+
+    expect(row?.classList.contains("is-expanded")).toBe(true);
+    const foldout = container.querySelector(".zcode-tool-foldout");
+    expect(foldout).toBeTruthy();
+
+    // Foldout displays arguments JSON
+    expect(foldout?.textContent).toContain('"target": "127.0.0.1"');
+    expect(foldout?.textContent).toContain('"ports": "80,443"');
+
+    // Click again to collapse
+    fireEvent.click(header!);
+    expect(container.querySelector(".zcode-tool-foldout")).toBeNull();
+  });
+
+  it("surfaces error banner when tool fails", () => {
+    const call = { id: "call-err", name: "tcp_ping", args: { target: "10.255.255.1" } };
+    const result = { id: "res-err", status: "error", error: "Connection timed out after 5000ms" };
+
+    const { container } = render(
+      React.createElement(ZCodeToolRow, { call, result })
+    );
+
+    const header = container.querySelector(".zcode-tool-header");
+    fireEvent.click(header!);
+
+    const errBanner = container.querySelector(".zcode-foldout-error");
+    expect(errBanner).toBeTruthy();
+    expect(errBanner?.textContent).toContain("Connection timed out after 5000ms");
+  });
+
+  it("displays task metrics, live log stream, and handles actions", async () => {
+    const taskId = "task-recon-42";
+    useTaskStore.setState({
+      tasks: {
+        [taskId]: {
+          id: taskId,
+          tool: "port_scan",
+          toolVersion: "1.0",
+          status: "running",
+          workdir: "/tmp",
+          createdAt: 1000,
+          startedAt: 1005,
+          done: 45,
+          total: 100,
+          counters: { open: 4, filtered: 2 },
+          params: {},
+        },
+      },
+      liveLogs: {
+        [taskId]: [
+          { seq: 1, ts: 1006, level: "info", msg: "Discovered open port 22/tcp" },
+          { seq: 2, ts: 1007, level: "info", msg: "Discovered open port 80/tcp" },
+          { seq: 3, ts: 1008, level: "warn", msg: "Port 443 filtered" },
+        ],
+      },
+    });
+
+    const onOpenTask = vi.fn();
+    const call = { id: "call-live", name: "port_scan", args: { target: "192.168.1.1" } };
+    const result = { id: "res-live", status: "running", taskId };
+
+    const { container } = render(
+      React.createElement(ZCodeToolRow, { call, result, onOpenTask })
+    );
+
+    const header = container.querySelector(".zcode-tool-header");
+    fireEvent.click(header!);
+
+    const foldout = container.querySelector(".zcode-tool-foldout");
+    expect(foldout).toBeTruthy();
+
+    // Check progress metric
+    expect(foldout?.textContent).toContain("45 / 100 (45%)");
+    expect(foldout?.textContent).toContain("open: 4");
+
+    // Check live terminal logs
+    expect(foldout?.textContent).toContain("Discovered open port 22/tcp");
+    expect(foldout?.textContent).toContain("Port 443 filtered");
+
+    // Click "Open in drawer ↗"
+    const drawerBtn = screen.getByRole("button", { name: "Open task in drawer" });
+    fireEvent.click(drawerBtn);
+    expect(onOpenTask).toHaveBeenCalledWith(taskId);
+    // Clicking action button should not collapse foldout
+    expect(container.querySelector(".zcode-tool-foldout")).toBeTruthy();
+
+    // Click "Copy info"
+    const copyBtn = screen.getByRole("button", { name: "Copy tool execution info" });
+    await act(async () => {
+      fireEvent.click(copyBtn);
+    });
+    expect(navigator.clipboard.writeText).toHaveBeenCalled();
+  });
+});
+
