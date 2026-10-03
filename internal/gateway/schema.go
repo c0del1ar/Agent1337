@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -20,10 +21,17 @@ func ValidateParams(tool *registry.Tool, args map[string]any) (map[string]any, e
 	}
 
 	// Tolak param tak dikenal — model tidak boleh menyelipkan field.
+	// Nama param yang disebut di error diurutkan dulu: kalau ada lebih dari
+	// satu, pesan yang sama akan menunjuk param yang berbeda tiap run.
+	unknown := make([]string, 0, len(args))
 	for k := range args {
 		if !known[k] {
-			return nil, fmt.Errorf("parameter %q tidak dikenal untuk tool %s", k, tool.Name)
+			unknown = append(unknown, k)
 		}
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return nil, fmt.Errorf("parameter %q tidak dikenal untuk tool %s", unknown[0], tool.Name)
 	}
 
 	for _, p := range tool.Params {

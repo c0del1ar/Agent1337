@@ -286,9 +286,16 @@ func appendUnique(list []string, s string) []string {
 
 func decodeFlags(v uint16, names map[uint16]string) []string {
 	var out []string
-	for mask, name := range names {
+	// `names` map: urutkan mask dulu, kalau tidak daftar flag pada pe.json
+	// dan kolom detail berubah urutan tiap run.
+	masks := make([]uint16, 0, len(names))
+	for mask := range names {
+		masks = append(masks, mask)
+	}
+	sort.Slice(masks, func(i, j int) bool { return masks[i] < masks[j] })
+	for _, mask := range masks {
 		if v&mask == mask {
-			out = append(out, name)
+			out = append(out, names[mask])
 		}
 	}
 	if len(out) == 0 {

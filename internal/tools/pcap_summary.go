@@ -450,7 +450,15 @@ func topN(m map[string]int64, n int) []kv {
 	for k, v := range m {
 		out = append(out, kv{k, v})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].V > out[j].V })
+	// Tie-break wajib: tanpa itu, entri dengan V sama diurutkan acak dan
+	// pemotongan ke n mengambil yang berbeda tiap run — angka utama
+	// pcap_summary jadi tidak reproducible pada data yang sama.
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].V != out[j].V {
+			return out[i].V > out[j].V
+		}
+		return out[i].K < out[j].K
+	})
 	if len(out) > n {
 		out = out[:n]
 	}

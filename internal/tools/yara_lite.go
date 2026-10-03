@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"agent1337/internal/registry"
@@ -32,6 +33,12 @@ import (
 
 // YaraRulesVersion menandai versi rules embedded (§5 freshness).
 const YaraRulesVersion = "embedded-rules-2026-10"
+
+// yaraMaxHitsPerString batas occurrence yang dicatat per string id dalam satu
+// rule. Dipakai PER PATTERN, bukan per rule: dengan batas global, satu string
+// yang cocok puluhan kali menghabiskan kuota dan string lain pada rule yang
+// sama tidak pernah muncul di evidence.
+const yaraMaxHitsPerString = 32
 
 // yaraPattern = byte pattern + mask (0xFF = harus sama, 0x00 = wildcard).
 type yaraPattern struct {
@@ -137,16 +144,27 @@ func runYaraLite(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 	var matches []yaraMatch
 	for _, rule := range rules {
 		hits := []string{}
-		for id, pattern := range rule.Strings {
+		// rule.Strings adalah map dan Go mengacak urutan iterasinya.
+		// Tanpa pengurutan ini, isi `hits` — dan dengan itu yara.json serta
+		// kolom detail pada baris hasil — berubah tiap run untuk sampel
+		// yang sama persis.
+		ids := make([]string, 0, len(rule.Strings))
+		for id := range rule.Strings {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
 			searchFrom := 0
+			found := 0
 			for {
-				off := indexOfPattern(data[searchFrom:], pattern)
+				off := indexOfPattern(data[searchFrom:], rule.Strings[id])
 				if off < 0 {
 					break
 				}
 				hits = append(hits, fmt.Sprintf("%s @ 0x%x", id, searchFrom+off))
 				searchFrom += off + 1
-				if len(hits) >= 32 {
+				found++
+				if found >= yaraMaxHitsPerString {
 					break
 				}
 			}
@@ -329,16 +347,22 @@ func yaraConditionMet(cond string, strs map[string]yaraPattern, hits []string) b
 	for _, h := range hits {
 		hitIDs[strings.SplitN(h, " ", 2)[0]] = true
 	}
+	// "N of them" / "all of them" menghitung ID STRING yang berbeda, bukan
+	// jumlah kemunculan. Kalau yang dihitung len(hits), satu string yang cocok
+	// 40 kali sudah memenuhi "2 of them" padahal string kedua tidak pernah
+	// cocok (false positive), dan "all of them" nyaris mustahil terpenuhi
+	// karena satu string saja sudah melewati len(strs).
+	matched := len(hitIDs)
 	cond = strings.TrimSpace(strings.ToLower(cond))
 	switch {
 	case cond == "any of them":
-		return len(hits) > 0
+		return matched > 0
 	case cond == "all of them":
-		return len(hits) == len(strs)
+		return matched == len(strs)
 	case strings.HasSuffix(cond, " of them"):
 		var n int
 		fmt.Sscanf(cond, "%d", &n)
-		return n > 0 && len(hits) >= n
+		return n > 0 && matched >= n
 	default:
 		// $a | $a and $b | $a or $b — evaluasi per id.
 		if strings.Contains(cond, " and ") {

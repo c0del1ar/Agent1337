@@ -365,3 +365,50 @@ Two gaps, stated plainly:
   `waitUntilStable`) are fixed.
 - New `fuzz` job runs all five fuzz targets at `-fuzztime=20s`; the release
   job now `needs: [backend, frontend, fuzz]`.
+
+### 8.6 Map-iteration order audit
+
+Go randomises map iteration order on every `range`. That is invisible until a
+loop over a map does one of three things: consumes a shared budget, truncates
+its own result, or emits something the user reads. `staticcheck` does not flag
+it and no coverage number would have caught it — `web_vuln_probe` (§8.3) is
+the same bug and survived a full test suite.
+
+Every `range` loop in non-test Go source was enumerated (**329 loops across 62
+files**) and each one whose ranged expression is a map was classified:
+
+| Outcome | Count | Verdict |
+|---|---|---|
+| Ranged expression is a slice/array/channel/string, not a map | ~300 | Not affected |
+| Map loop, result only ever written into another map or a SQL upsert | 6 | Order-independent |
+| Map loop, output sorted afterwards (`sort.Strings`, sorted `keys` slice) | 5 | Already deterministic |
+| Map lookup returning early, with at most one match by construction | 2 | At most one iteration can hit |
+| **Map loop with order observable or a shared budget** | **13** | **Fixed** |
+
+Thirteen loops, fixed in nine places (log_analyze's four finding-building
+loops share one fix — `sortFindings`), all in shipped and registered tools:
+
+| Site | Defect | Severity |
+|---|---|---|
+| `yara_lite.go` — scan loop over `rule.Strings` | Shared 32-hit quota spent in random order: the first pattern scanned exhausted the budget and later patterns were absent from the evidence entirely | High |
+| `yara_lite.go` — `yaraConditionMet` | `any`/`all`/`N of them` counted total **occurrences**, not distinct string ids. One string matching 40 times satisfied `2 of them` while the second never matched (false positive), and `all of them` was near-unsatisfiable because a single string already exceeded `len(strs)` | High |
+| `pcap_summary.go` — `topN` | Sorted on value alone, then truncated to n. Tied entries were ordered randomly, so the headline "top talkers" table picked a different set on every run | Medium |
+| `log_analyze.go` — `sortFindings` | `sort.SliceStable` on kind weight only. The input order came from map iteration, so "stable" merely preserved the random order — brute-force findings from different IPs appeared in random order | Medium |
+| `log_analyze.go` — `timelineSpikes` | Unstable `sort.Slice` on count only, then truncated to 5: among tied spike minutes, a different five were selected every run | Medium |
+| `pe_analyze.go` — `decodeFlags` | Flag names appended in map order; PE characteristic lists churned between identical scans | Low |
+| `password_audit.go` — algo loop | A password stored as both md5 and sha256 produced two hits whose order flipped per run | Low |
+| `hardening_linux.go`, `hardening_windows_shared.go` | `for k := range counts` emitted counter rows in random order | Low |
+| `gateway/schema.go` — unknown-param rejection | With more than one unrecognised parameter, the error named a different one each run | Low |
+
+Every fix is a total ordering (sort the keys, or add a tie-break so the sort
+is not partial) rather than a call to `sort.Slice` in the wrong place — a
+partial comparator plus a truncation is the same defect one layer down.
+
+Ten regression tests pin these (`internal/tools/determinism_test.go`,
+`internal/gateway/determinism_test.go`). Each was verified to **fail against the
+pre-fix code** before being accepted: the production changes were reverted
+while keeping the test file compiling, and the failures were observed
+concretely — `topN` returning `g,a,b` on one run and `a,b,c` on the next;
+`timelineSpikes` selecting `20,21,22,24,26` then `21,22,23,25,26`;
+`yaraConditionMet("2 of them", 5 hits of a single string)` returning `true`;
+the gateway error naming `"zulu"` instead of `"alpha"`.

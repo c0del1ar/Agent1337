@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"agent1337/internal/registry"
@@ -79,6 +80,19 @@ var commonPasswords = []string{
 
 // passwordAuditRules varian sederhana yang layak: suffix angka & kapital.
 // Rules ringan — dihitung on-the-fly per kandidat dasar.
+// auditAlgos mengembalikan nama algo dalam `sets` dengan urutan stabil.
+// `sets` adalah map dan Go mengacak iterasinya; tanpa pengurutan ini,
+// password yang sama yang tersimpan sebagai md5 DAN sha256 menghasilkan
+// urutan entri `hits` yang berbeda tiap run.
+func auditAlgos(sets map[string]map[string]bool) []string {
+	out := make([]string, 0, len(sets))
+	for algo := range sets {
+		out = append(out, algo)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func passwordAuditVariants(base string) []string {
 	out := []string{base}
 	// kapital pertama
@@ -225,7 +239,8 @@ done:
 			}
 			candidates++
 			tried++
-			for algo, set := range sets {
+			for _, algo := range auditAlgos(sets) {
+				set := sets[algo]
 				digest := elapsed(algo, variant)
 				if set[digest] {
 					// Temukan hash asli untuk laporan.

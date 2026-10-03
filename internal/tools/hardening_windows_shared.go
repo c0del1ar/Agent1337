@@ -70,7 +70,7 @@ var windowsChecks = []winCheck{
 }
 
 func runHardeningWindows(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	counts := map[string]int64{"pass": 0, "fail": 0, "warn": 0, "skip": 0}
+	counts := hardeningCounts()
 	for _, c := range windowsChecks {
 		if err := ctx.Err(); err != nil {
 			return registry.Output{}, fmt.Errorf("dibatalkan")
@@ -80,8 +80,10 @@ func runHardeningWindows(ctx context.Context, in registry.Input, ev registry.Emi
 		ev.Row(registry.Row{Target: c.Name, State: state, Detail: detail})
 	}
 	ev.Progress(1, 1)
-	for k, v := range counts {
-		ev.Counter(k, v)
+	for _, k := range hardeningCounterOrder {
+		if v, ok := counts[k]; ok {
+			ev.Counter(k, v)
+		}
 	}
 
 	notes := []string{"read-only: checklist hanya membaca state lokal; remediasi di kolom detail"}

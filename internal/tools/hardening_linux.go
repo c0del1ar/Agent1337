@@ -40,6 +40,14 @@ type hardeningCheck struct {
 	Run  func() (state string, detail string)
 }
 
+// hardeningCounterOrder urutan tetap emisi counter. `counts` map, jadi
+// `for k := range counts` mengacak urutan baris counter tiap run.
+var hardeningCounterOrder = []string{"pass", "fail", "warn", "skip"}
+
+func hardeningCounts() map[string]int64 {
+	return map[string]int64{"pass": 0, "fail": 0, "warn": 0, "skip": 0}
+}
+
 func runHardeningLinux(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
 	if runtime.GOOS != "linux" {
 		return registry.Output{}, fmt.Errorf("hardening_linux mengaudit mesin Linux lokal — host ini %s (pakai config_audit untuk file konfigurasi)", runtime.GOOS)
@@ -59,7 +67,7 @@ func runHardeningLinux(ctx context.Context, in registry.Input, ev registry.Emitt
 		{"sudo_nopasswd", checkSudoNOPasswd},
 	}
 
-	counts := map[string]int64{"pass": 0, "fail": 0, "warn": 0, "skip": 0}
+	counts := hardeningCounts()
 	for _, c := range checks {
 		if err := ctx.Err(); err != nil {
 			return registry.Output{}, fmt.Errorf("dibatalkan")
@@ -69,8 +77,10 @@ func runHardeningLinux(ctx context.Context, in registry.Input, ev registry.Emitt
 		ev.Row(registry.Row{Target: c.Name, State: state, Detail: detail})
 	}
 	ev.Progress(1, 1)
-	for k, v := range counts {
-		ev.Counter(k, v)
+	for _, k := range hardeningCounterOrder {
+		if v, ok := counts[k]; ok {
+			ev.Counter(k, v)
+		}
 	}
 
 	notes := []string{

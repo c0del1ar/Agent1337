@@ -282,7 +282,15 @@ func timelineSpikes(tl map[string]int) []spike {
 			out = append(out, spike{ts: ts, count: v, median: median})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].count > out[j].count })
+	// Tie-break ts wajib: sort.Slice tidak stabil dan pemotongan ke 5 di
+	// bawahnya akan mengambil spike yang berbeda tiap run kalau count-nya
+	// sama. bandingkan dua-duanya supaya total order.
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].count != out[j].count {
+			return out[i].count > out[j].count
+		}
+		return out[i].ts < out[j].ts
+	})
 	if len(out) > 5 {
 		out = out[:5]
 	}
@@ -308,7 +316,18 @@ func kindCount(kind string) int64 {
 
 func sortFindings(fs []logFinding) {
 	weight := map[string]int{"bruteforce_success": 0, "bruteforce": 1, "user_enumeration": 2, "web_scanning": 3, "sensitive_path": 4, "timeline_spike": 5}
-	sort.SliceStable(fs, func(i, j int) bool { return weight[fs[i].Kind] < weight[fs[j].Kind] })
+	// SliceStable saja tidak cukup: urutan masuknya finding berasal dari
+	// iterasi map, jadi "stabil" hanya mempertahankan urutan acak itu.
+	// Tie-break Subject+Count membuat pengurutan total.
+	sort.SliceStable(fs, func(i, j int) bool {
+		if weight[fs[i].Kind] != weight[fs[j].Kind] {
+			return weight[fs[i].Kind] < weight[fs[j].Kind]
+		}
+		if fs[i].Subject != fs[j].Subject {
+			return fs[i].Subject < fs[j].Subject
+		}
+		return fs[i].Count > fs[j].Count
+	})
 }
 
 func findingSamples(fs []logFinding, n int) []string {
