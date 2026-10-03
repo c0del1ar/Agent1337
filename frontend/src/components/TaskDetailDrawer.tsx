@@ -17,10 +17,12 @@ import {
   taskResults,
   taskExportReport,
   taskSetDetection,
+  artifactHex,
   artifactPreview,
   devRunTool,
   workspaceOpen,
   type ArtifactInfo,
+  type HexDump,
   type LogRow,
   type ResultRow,
   type TaskDTO,
@@ -513,6 +515,7 @@ function FilesTab({ taskId }: { taskId: string }) {
   const [files, setFiles] = useState<ArtifactInfo[]>([]);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; dataUrl: string } | null>(null);
+  const [hex, setHex] = useState<HexDump | null>(null);
 
   const openPng = async (f: ArtifactInfo) => {
     if (preview?.name === f.name) {
@@ -524,6 +527,20 @@ function FilesTab({ taskId }: { taskId: string }) {
       setPreview({ name: f.name, dataUrl });
     } catch {
       setPreview(null);
+    }
+  };
+
+  // Hex viewer (M-A): buka/tutup dump untuk artifact biner.
+  const openHex = async (f: ArtifactInfo) => {
+    if (hex?.path === f.path) {
+      setHex(null);
+      return;
+    }
+    try {
+      const dump = await artifactHex(f.path, 0, 512);
+      setHex(dump);
+    } catch {
+      setHex(null);
     }
   };
 
@@ -588,11 +605,49 @@ function FilesTab({ taskId }: { taskId: string }) {
           {preview?.name === f.name && (
             <img className="png-preview" src={preview.dataUrl} alt={`Preview ${f.name}`} />
           )}
+          {f.kind === "binary" && (
+            <HexPreview dump={hex && hex.path === f.path ? hex : null} onOpen={() => void openHex(f)} />
+          )}
         </div>
       ))}
       {files.length === 0 && (
         <p className="text-muted">No artifacts yet — files appear when the task finishes.</p>
       )}
+    </div>
+  );
+}
+
+
+// HexPreview — viewer ringan artifact biner (M-A): metadata (size, sha256)
+// + dump hex/ascii 512 byte pertama. Read-only.
+function HexPreview({ dump, onOpen }: { dump: HexDump | null; onOpen: () => void }) {
+  if (!dump) {
+    return (
+      <button className="btn btn--ghost hex-open" onClick={onOpen}>
+        Hex view
+      </button>
+    );
+  }
+  return (
+    <div className="hex-viewer mono">
+      <div className="hex-meta">
+        <span>{dump.filename}</span>
+        <span>{dump.size.toLocaleString()} bytes</span>
+        <span title={dump.sha256}>sha256 {dump.sha256.slice(0, 16)}…</span>
+      </div>
+      <div className="hex-rows">
+        {dump.rows.map((r) => (
+          <div key={r.offset} className="hex-row">
+            <span className="hex-off">{r.offset.toString(16).padStart(8, "0")}</span>
+            <span className="hex-bytes">{r.hex}</span>
+            <span className="hex-ascii">{r.ascii}</span>
+          </div>
+        ))}
+        {dump.rows.length === 0 && <p className="text-muted">Empty file.</p>}
+      </div>
+      <button className="btn btn--ghost" onClick={onOpen}>
+        Close
+      </button>
     </div>
   );
 }

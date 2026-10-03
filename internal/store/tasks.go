@@ -130,14 +130,16 @@ func (d *DB) ListTasksByConversation(ctx context.Context, conversationID string,
 func taskSelect() string {
 	return `SELECT id, conversation_id, tool, tool_version, status, fail_reason,
 		params, workdir, created_at, started_at, finished_at,
-		detection, detection_note, detection_rule FROM tasks`
+		detection, detection_note, detection_rule,
+		gate_level, gate_reason, gate_subject, gate_decision FROM tasks`
 }
 
 func scanTask(row *sql.Row) (Task, error) {
 	var t Task
 	err := row.Scan(&t.ID, &t.ConversationID, &t.Tool, &t.ToolVersion, &t.Status,
 		&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt,
-		&t.Detection, &t.DetectionNote, &t.DetectionRule)
+		&t.Detection, &t.DetectionNote, &t.DetectionRule,
+		&t.GateLevel, &t.GateReason, &t.GateSubject, &t.GateDecision)
 	return t, err
 }
 
@@ -147,7 +149,8 @@ func scanTasks(rows *sql.Rows) ([]Task, error) {
 		var t Task
 		if err := rows.Scan(&t.ID, &t.ConversationID, &t.Tool, &t.ToolVersion, &t.Status,
 			&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt,
-			&t.Detection, &t.DetectionNote, &t.DetectionRule); err != nil {
+			&t.Detection, &t.DetectionNote, &t.DetectionRule,
+			&t.GateLevel, &t.GateReason, &t.GateSubject, &t.GateDecision); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

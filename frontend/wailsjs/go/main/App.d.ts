@@ -9,6 +9,8 @@ export function AgentCancel(arg1:string):Promise<void>;
 
 export function AgentList(arg1:string):Promise<Array<store.Agent>>;
 
+export function ArtifactHex(arg1:string,arg2:number,arg3:number):Promise<main.HexDump>;
+
 export function ArtifactPreview(arg1:string):Promise<string>;
 
 export function AttachmentPick(arg1:string):Promise<main.AttachmentInfo>;

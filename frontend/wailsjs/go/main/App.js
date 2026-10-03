@@ -10,6 +10,10 @@ export function AgentList(arg1) {
   return window['go']['main']['App']['AgentList'](arg1);
 }
 
+export function ArtifactHex(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ArtifactHex'](arg1, arg2, arg3);
+}
+
 export function ArtifactPreview(arg1) {
   return window['go']['main']['App']['ArtifactPreview'](arg1);
 }

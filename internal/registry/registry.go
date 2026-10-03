@@ -32,6 +32,34 @@ const (
 	// diperiksa scope di gateway (cegah SSRF/scope bypass). Lihat
 	// PLAN/07 §2.
 	ParamURL ParamType = "url"
+	// ParamFile adalah path file SAMPEL (M-A, PLAN/10 §3): model hanya
+	// bisa mengisi "att:<id>" — file yang dilampirkan USER lewat chat.
+	// Gateway meng-expands-nya ke path absolut dan menolak bentuk lain,
+	// jadi model tidak punya jalur membaca file sembarang milik user
+	// (mis. ~/.ssh/id_rsa) lewat param tool.
+	ParamFile ParamType = "file"
+)
+
+// Risk adalah level risiko manifest sebuah tool (PLAN/10 §3, keputusan
+// O-2): dasar kebijakan gate seragam. "high" wajib melewati persetujuan
+// user di gateway — ATURAN MANIFEST, bukan keputusan model.
+type Risk string
+
+const (
+	RiskInfo   Risk = "info"   // read-only, tanpa efek di luar aplikasi
+	RiskLow    Risk = "low"    // efek terbatas/lokal
+	RiskMedium Risk = "medium" // aktif terhadap target (scan/probe)
+	RiskHigh   Risk = "high"   // wajib persetujuan user (O-2)
+)
+
+// InputKind menunjukkan jenis input utama tool (PLAN/10 §3): network
+// (target host/URL), file (sampel yang dilampirkan user), atau none.
+type InputKind string
+
+const (
+	InputNetwork InputKind = "network"
+	InputFile    InputKind = "file"
+	InputNone    InputKind = "none"
 )
 
 // Param adalah definisi satu parameter tool — dipakai LLM (manifest),
@@ -124,11 +152,23 @@ type RunFunc func(ctx context.Context, in Input, ev Emitter) (Output, error)
 type Tool struct {
 	Name        string
 	Version     string
-	Category    string // discovery | service | web | utility
+	Category    string // discovery | service | web | shell | binary | hardening | analysis | utility
 	Kind        Kind
 	Description string
 	Params      []Param
 	MaxTargets  int // cap ekspansi hostlist (0 = tidak ada targets)
+	// Klasifikasi lintas-domain (M-A, PLAN/10 §3):
+	//   RiskLevel          — dasar kebijakan gate seragam; "high" berarti
+	//                        gateway memarkir task untuk persetujuan user
+	//                        BAHKAN tanpa Gate func (O-2: web_vuln_probe,
+	//                        password_audit, anti_debug_scaffold, dst).
+	//   RequiresPrivilege  — tool butuh OS privilege untuk fungsi penuh
+	//                        (mis. raw socket); tampil di manifest & UI.
+	//   InputKind          — network | file | none; memandu UI form dan
+	//                        dokumentasi alur kerja per domain.
+	RiskLevel         Risk
+	RequiresPrivilege bool
+	InputKind         InputKind
 	// MITRE ATT&CK: teknik yang diemulasikan tool ini — vocab standar
 	// purple teaming, tampil di laporan coverage matrix.
 	MitreID   string

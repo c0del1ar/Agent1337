@@ -49,6 +49,7 @@ export namespace main {
 	    path: string;
 	    sizeBytes: number;
 	    lineCount: number;
+	    kind?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AttachmentInfo(source);
@@ -61,6 +62,7 @@ export namespace main {
 	        this.path = source["path"];
 	        this.sizeBytes = source["sizeBytes"];
 	        this.lineCount = source["lineCount"];
+	        this.kind = source["kind"];
 	    }
 	}
 	export class ConversationDetail {
@@ -101,6 +103,65 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class HexRow {
+	    offset: number;
+	    hex: string;
+	    ascii: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HexRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.offset = source["offset"];
+	        this.hex = source["hex"];
+	        this.ascii = source["ascii"];
+	    }
+	}
+	export class HexDump {
+	    path: string;
+	    filename: string;
+	    size: number;
+	    sha256: string;
+	    offset: number;
+	    eof: boolean;
+	    rows: HexRow[];
+	
+	    static createFrom(source: any = {}) {
+	        return new HexDump(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.filename = source["filename"];
+	        this.size = source["size"];
+	        this.sha256 = source["sha256"];
+	        this.offset = source["offset"];
+	        this.eof = source["eof"];
+	        this.rows = this.convertValues(source["rows"], HexRow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class ProviderInfo {
 	    baseUrl: string;
 	    model: string;

@@ -198,6 +198,13 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 	if len(attachments) > 0 {
 		var lines []string
 		for _, a := range attachments {
+			if a.Kind == "sample" {
+				// Sampel (M-A): tool berbasis file menerimanya lewat
+				// param bertipe file, diisi "att:<id>" — path-nya tidak
+				// pernah diberitahu ke model.
+				lines = append(lines, fmt.Sprintf("- attached SAMPLE file %q (id=%s, %d bytes) — pass \"att:%s\" as the file/sample parameter of file tools (file_identify, strings_extract, ...)", a.Filename, a.ID, a.SizeBytes, a.ID))
+				continue
+			}
 			lines = append(lines, fmt.Sprintf("- attached file %q (id=%s, %d entries)", a.Filename, a.ID, a.LineCount))
 		}
 		content += "\n\n" + strings.Join(lines, "\n")

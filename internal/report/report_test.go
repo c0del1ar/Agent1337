@@ -285,3 +285,69 @@ func TestShellTraceFallbackWithoutMeta(t *testing.T) {
 		t.Error("keputusan gate denied tidak dirender")
 	}
 }
+
+// ---- M-A: coverage score + hardening checklist ----
+
+// TestCoverageScoreInMatrix: matriks ATT&CK membawa skor coverage —
+// berapa task yang SUDAH dinilai deteksinya. Tanpa skor, matriks dengan 1
+// dari 3 task dinilai tampak sama "hijau"-nya dengan engagement yang penuh.
+func TestCoverageScoreInMatrix(t *testing.T) {
+	rated := nativeTask("t_1")
+	rated.Detection = "detected"
+	unrated := nativeTask("t_2")
+	unrated.Detection = ""
+	missed := nativeTask("t_3")
+	missed.Detection = "not_detected"
+
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{
+		{Task: rated}, {Task: unrated}, {Task: missed},
+	}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	b, _ := os.ReadFile(dst)
+	out := string(b)
+
+	if !strings.Contains(out, "Coverage: <strong>2/3</strong> rated · <strong>1</strong> detected") {
+		t.Errorf("skor coverage tidak benar: cari 'Coverage: 2/3 rated · 1 detected'")
+	}
+}
+
+// TestHardeningSectionRendering: task ber-kategori hardening dirender
+// sebagai checklist pass/fail; kategori lain tidak.
+func TestHardeningSectionRendering(t *testing.T) {
+	hard := TaskReport{
+		Task:     store.Task{ID: "t_h", Tool: "hardening_linux", Status: "completed", Params: "{}"},
+		Category: "hardening",
+		Rows: []store.ResultRow{
+			{Target: "ssh PermitRootLogin", State: "fail", Detail: "root login dibolehkan"},
+			{Target: "permissions /etc/shadow", State: "pass", Detail: "640 root:shadow"},
+			{Target: "auditd", State: "warn", Detail: "terinstal, tidak aktif"},
+		},
+	}
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{hard}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	b, _ := os.ReadFile(dst)
+	out := string(b)
+	for _, want := range []string{
+		"Hardening — Hardening Linux",
+		"ssh PermitRootLogin",
+		"root login dibolehkan",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("checklist hardening tidak memuat %q", want)
+		}
+	}
+
+	// Task non-hardening tidak mendapat section.
+	dst2 := filepath.Join(t.TempDir(), "native.html")
+	if err := RenderConversation(dst2, store.Conversation{}, []TaskReport{{Task: nativeTask("t_9")}}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	b2, _ := os.ReadFile(dst2)
+	if strings.Contains(string(b2), "Hardening —") {
+		t.Error("task non-hardening mendapat section hardening")
+	}
+}

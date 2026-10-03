@@ -44,6 +44,8 @@ func ShellRun() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "shell",
 		Kind:        registry.KindScanner, // async: punya task, log, artifact
+		RiskLevel:   registry.RiskMedium,
+		InputKind:   registry.InputNone,
 		MitreID:     "T1059.004",
 		MitreName:   "Command and Scripting Interpreter: Unix Shell",
 		Description: "Run any shell command as an audited task. Prefer a native tool when one covers the task (native-first is enforced in the gateway). High-risk commands require explicit user approval before they run.",

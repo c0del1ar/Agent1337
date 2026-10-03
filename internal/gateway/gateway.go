@@ -149,22 +149,27 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	// Audit invokasi sebelum eksekusi (append-only, S5).
 	g.record(audit.EventToolInvoke, toolName, "", auditArgs(toolName, clean), audit.OutcomeOk)
 
-	// Confirmation gate (PLAN/11 §2.2). Harus DI SESUDAH validasi param
-	// supaya alasan risiko dibangun dari parameter yang sudah dibersihkan,
-	// dan DI SESUDAH finalizeTargets. Level `high` tidak pernah boleh
-	// langsung dieksekusi: task diparkir sebagai pending_confirmation dan
-	// hanya berjalan setelah user menyetujui lewat UI.
-	if tool.Gate != nil {
-		if v := tool.Gate(clean); v.NeedsApproval() {
-			t, err := g.tasks.SubmitPending(tool, clean, convID, v)
-			if err != nil {
-				g.log.Error("gateway: submit pending task", "err", err)
-				return Result{Status: "error", Error: "gagal membuat task tertunda: " + err.Error()}
-			}
-			g.record(audit.EventShellApprovalRequired, toolName, t.ID,
-				auditArgs(toolName, clean), audit.OutcomePending)
-			return Result{TaskID: t.ID, Status: "pending_confirmation"}
+	// Confirmation gate (PLAN/11 §2.2 + M-A PLAN/10 §3 O-2). Harus DI
+	// SESUDAH validasi param supaya alasan risiko dibangun dari parameter
+	// yang sudah dibersihkan, dan DI SESUDAH finalizeTargets. Level `high`
+	// tidak pernah boleh langsung dieksekusi: task diparkir sebagai
+	// pending_confirmation dan hanya berjalan setelah user menyetujui
+	// lewat UI.
+	//
+	// Sumber verdict dua-duanya sah: Gate func milik tool (klasifikasi
+	// per-pemanggilan, mis. shellrisk) ATAU manifest RiskLevel=high
+	// (kebijakan statis per tool, O-2) — keduanya bermuara di mekanisme
+	// persetujuan yang sama, dan model tidak bisa memilih melewatkannya.
+	verdict, gated := g.gateVerdict(tool, clean)
+	if gated && verdict.NeedsApproval() {
+		t, err := g.tasks.SubmitPending(tool, clean, convID, verdict)
+		if err != nil {
+			g.log.Error("gateway: submit pending task", "err", err)
+			return Result{Status: "error", Error: "gagal membuat task tertunda: " + err.Error()}
 		}
+		g.record(approvalRequiredEvent(tool), toolName, t.ID,
+			auditArgs(toolName, clean), audit.OutcomePending)
+		return Result{TaskID: t.ID, Status: "pending_confirmation"}
 	}
 
 	switch tool.Kind {
@@ -178,6 +183,49 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		}
 		return Result{TaskID: t.ID, Status: "ok"}
 	}
+}
+
+// gateVerdict menghitung verdict confirmation gate sebuah pemanggilan:
+// Gate func tool bila ada (klasifikasi dinamis), kalau tidak manifest
+// RiskLevel=high (kebijakan statis O-2). gated=false berarti pemanggilan
+// tidak pernah lewat gate — langsung dieksekusi.
+func (g *Gateway) gateVerdict(tool *registry.Tool, clean map[string]any) (registry.GateVerdict, bool) {
+	if tool.Gate != nil {
+		return tool.Gate(clean), true
+	}
+	if tool.RiskLevel == registry.RiskHigh {
+		return registry.GateVerdict{
+			Level:   string(registry.RiskHigh),
+			Reason:  "tool " + tool.Name + " berlevel risiko tinggi (manifest)",
+			Subject: gateSubject(tool, clean),
+		}, true
+	}
+	return registry.GateVerdict{}, false
+}
+
+// approvalRequiredEvent memilih event audit sesuai sumber gate: gate dari
+// Gate func (shell) memakai event shell.*; gate dari manifest memakai
+// event tool.* generik — jejak audit tidak boleh menuduh "shell" untuk
+// tool yang bukan shell.
+func approvalRequiredEvent(tool *registry.Tool) audit.Event {
+	if tool.Gate != nil {
+		return audit.EventShellApprovalRequired
+	}
+	return audit.EventToolApprovalRequired
+}
+
+// gateSubject merangkum pemanggilan untuk modal persetujuan: param string
+// pertama yang terisi (command, sample, target, ...) dipotong 200 char.
+func gateSubject(tool *registry.Tool, clean map[string]any) string {
+	for _, p := range tool.Params {
+		if s, ok := clean[p.Name].(string); ok && s != "" {
+			if len(s) > 200 {
+				s = s[:200] + "…"
+			}
+			return s
+		}
+	}
+	return tool.Name
 }
 
 // SettingNativeBypass adalah kunci settings yang mengizinkan user

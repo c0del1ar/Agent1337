@@ -161,17 +161,39 @@ All analysis tools are **read-only**; no sample execution.
 
 ## 4. Milestones
 
-### M-A (cross-domain foundation) — prerequisite for every domain
+### M-A (cross-domain foundation) — ✅ DONE, prerequisite for every domain
 
 1. Manifest: expanded `Category` + `RiskLevel` + `RequiresPrivilege` +
-   `InputKind` (network/file/none).
-2. Gateway: a confirmation gate for `RiskLevel=high`; audit the user decision.
-3. Attachments as sample files (not just targets) + a "Use as sample" button.
-4. New artifact kinds (`binary`, `report`) + a lightweight viewer (hex/metadata).
-5. Reports: coverage score + a hardening section.
+   `InputKind` (network/file/none). ✅
+2. Gateway: a confirmation gate for `RiskLevel=high`; audit the user decision. ✅
+3. Attachments as sample files (not just targets) + a "Use as sample" button. ✅
+4. New artifact kinds (`binary`, `report`) + a lightweight viewer (hex/metadata). ✅
+5. Reports: coverage score + a hardening section. ✅
+6. Vertical: `file_identify` + `strings_extract` (the M-B first two tools,
+   pulled forward so the foundation has a runnable demo). ✅
 
 **Demo M-A:** run `file_identify` + `strings_extract` on an uploaded file,
-then export a report with hash + IOC + ATT&CK map.
+then export a report with hash + IOC + ATT&CK map. ✅ (reachable: attach a
+sample → the model chains both tools → export the conversation report; the
+file_identify task renders in the ATT&CK section and its identify.json
+carries the raw-file hash; strings artifacts carry the IOCs.)
+
+As-built decisions are recorded in §3b below.
+
+### §3b. M-A as built (2026-10-03)
+
+| Decision | Reason |
+|---|---|
+| `RiskLevel` measures system/abuse impact, not scan noisiness | Recon tools (`discover_hosts`, `port_scan`, DNS, `web_crawl`, `web_fuzz`) = `medium` (network-active); `tls_inspect` = `low` (plain client behaviour); read-only file tools = `info`. The O-2 tools (`web_vuln_probe`, `password_audit`, `anti_debug_scaffold`) land as `high` in their milestones — the gateway policy for `high` already exists, so adding them never requires touching the gateway. |
+| Manifest gate reuses the shell confirmation mechanism verbatim | `RiskLevel=high` with no `Gate` func synthesises a `GateVerdict` in the gateway and parks the task as `pending_confirmation` — one approval path, one auto-deny timer, one UI, instead of a second mechanism for a second gate kind. |
+| Audit events split by gate source: `shell.*` for Gate-func tools, `tool.*` for manifest-gated tools | The audit trail must not accuse "shell" for a tool that never ran a shell. The approver identity (`local-user`) is recorded the same way. |
+| `ParamFile` accepts ONLY `att:<id>` — never a path | The model must never be able to point a file tool at arbitrary user files (`~/.ssh/id_rsa`, `/etc/shadow`). Resolution: attachment must be attached in THIS turn, must exist, ≤256 MB, path confined to the workspace. Mutation-verified: literal-path calls are rejected. |
+| `file_identify`/`strings_extract` are scanner-kind tasks, deviating from §3's "sync utility" expectation | Utilities have no workdir → no artifacts → no report section → the M-A demo (report with hash + IOC) breaks. Scanner tasks reuse artifacts, logs, cancellation, and the report pipeline unchanged; local-file latency is negligible. |
+| Sample hashes are raw-file hashes (`io.Copy`), attachment import fixed to match | The old importer hashed scanner-line output (with artificial `\n`, `\r`-stripped, line-length-limited) — not the file. `file_identify` reports hashes in an exported report; they must equal `sha256sum`. |
+| Attachment `kind` (`targets`/`sample`) is presentation + model metadata, NOT access control | Access control lives in the gateway resolution rule (above). The column tags the chip icon, the BuildContext metadata line, and legacy rows default to `targets` (normalised on insert, since an explicit empty string would override the column DEFAULT). |
+| Hex viewer: backend `ArtifactHex(path, offset, length)` reads ≤4096-byte windows, workspace-confined, read-only | The viewer runs in the UI process; confinement and the read-only contract (never parse, never execute) are enforced backend-side, same rule as `ArtifactPreview`. |
+| Coverage score counts rated tasks, not detections | `2/3 rated · 1 detected` makes UNRATED work visible — the matrix alone looks equally "green" whether 1 of 20 or 20 of 20 tasks were rated. |
+| Hardening section renders rows of `Category=hardening` tasks as a pass/fail/warn checklist | The section contract ships in M-A (so M-D tools need zero report changes); no hardening tool exists yet, so the section appears only when such a task does — no empty noise. |
 
 ### M-B (Reverse Engineering) — highest value for "all-in-one"
 

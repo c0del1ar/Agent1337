@@ -29,6 +29,8 @@ func DNSEnum() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "discovery",
 		Kind:        registry.KindScanner,
+		RiskLevel:   registry.RiskMedium,
+		InputKind:   registry.InputNetwork,
 		MitreID:     "T1590.002",
 		MitreName:   "Gather Victim DNS Information",
 		Description: "Enumerate subdomains of a domain using a built-in wordlist and a configurable resolver.",

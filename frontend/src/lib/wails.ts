@@ -214,6 +214,26 @@ export interface AttachmentInfo {
   path: string;
   sizeBytes: number;
   lineCount: number;
+  /** "targets" (daftar host/URL) atau "sample" (file untuk tool berbasis file, M-A). */
+  kind?: "targets" | "sample";
+}
+
+// ---- hex viewer (M-A, PLAN/10 §3 item 4) ----
+
+export interface HexRow {
+  offset: number;
+  hex: string;
+  ascii: string;
+}
+
+export interface HexDump {
+  path: string;
+  filename: string;
+  size: number;
+  sha256: string;
+  offset: number;
+  eof: boolean;
+  rows: HexRow[];
 }
 
 // ---- provider ----
@@ -554,10 +574,25 @@ export async function chatStop(convId: string): Promise<void> {
 }
 
 export async function attachmentPick(
-  kind: "targets" | "any",
+  kind: "targets" | "sample",
 ): Promise<AttachmentInfo | null> {
   if (!hasBackend()) return null;
   return callBinding<AttachmentInfo | null>("AttachmentPick", kind);
+}
+
+/** artifactHex membaca jendela file artifact sebagai hexdump (read-only). */
+export async function artifactHex(
+  path: string,
+  offset: number,
+  length: number,
+): Promise<HexDump | null> {
+  if (!hasBackend()) return null;
+  try {
+    const dump = await callBinding<HexDump>("ArtifactHex", path, offset, length);
+    return dump ? { ...dump, rows: asArray(dump.rows) } : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---- provider bindings ----

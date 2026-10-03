@@ -21,6 +21,8 @@ func ReadInput() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "utility",
 		Kind:        registry.KindUtility,
+		RiskLevel:   registry.RiskInfo,
+		InputKind:   registry.InputFile,
 		Description: "Inspect a user-attached target file: entry count and a short sample. Use before scanning to confirm the input.",
 		Params: []registry.Param{
 			{Name: "attachment_id", Type: registry.ParamString, Required: true,
@@ -88,6 +90,8 @@ func ListResults() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "utility",
 		Kind:        registry.KindUtility,
+		RiskLevel:   registry.RiskInfo,
+		InputKind:   registry.InputNone,
 		Description: "List artifacts produced by previous tasks in this conversation.",
 		Run:         runListResults,
 	}
@@ -136,6 +140,8 @@ func WorkspaceInfo() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "utility",
 		Kind:        registry.KindUtility,
+		RiskLevel:   registry.RiskInfo,
+		InputKind:   registry.InputNone,
 		Description: "Show workspace info: path and database size.",
 		Run:         runWorkspaceInfo,
 	}

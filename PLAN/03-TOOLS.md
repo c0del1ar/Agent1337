@@ -79,6 +79,8 @@ tool knows nothing about Wails, the LLM, or SQLite — only `ctx`, input, emitte
 | S8 | `web_crawl` | Same-host crawl with an internal headless browser | See §3.1b |
 | S9 | `web_fuzz` | Path/directory fuzzing from an embedded wordlist | See §3.1d; required by the native-first gate (`11` §2b) |
 | S10 | `shell_run` | Run any shell command as an audited task | See `11` §2; high risk requires user confirmation; not a sandbox |
+| S11 | `file_identify` | Format by magic bytes, arch from headers, file hashes (raw), entropy + packed hint | M-A vertical (PLAN/10 M-A); read-only, sample via `att:<id>`; never executes the sample |
+| S12 | `strings_extract` | Printable strings (ASCII + UTF-16LE opt) with IOC classification (URL/IP/domain/email/path) | M-A vertical (PLAN/10 M-A); read-only, sample via `att:<id>` |
 
 `shell_run` is listed here because the native-first gate (`11` §2b) needs to
 know when a shell call is genuinely unavoidable — but it is a special case,
@@ -127,6 +129,16 @@ Deliberate limits: body is read up to 1 MiB and only its length is used
 (status + length is the calibration signature — a content hash would require
 downloading whole responses); redirects are not followed by default, so a
 `30x` is itself a finding.
+
+### 3.1e `file_identify` / `strings_extract` (M-A, binary domain)
+
+First two RE tools (full catalogue: `10` §2.2, milestone M-B). Both are
+scanner-kind tasks (artifacts + report + task card work unchanged), take a
+`sample` param of type `file` that the gateway resolves ONLY from
+`att:<attachment_id>` (user-attached file, ≤256 MB), and never execute the
+sample. `file_identify` reports magic format, arch, raw-file
+SHA-256/SHA-1/MD5, entropy with a packed hint; artifacts `identify.json`.
+`strings_extract` writes `strings.txt` (capped 100k lines) + `iocs.json`.
 
 ### 3.1c Purple team mapping (MITRE ATT&CK)
 

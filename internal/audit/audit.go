@@ -36,6 +36,13 @@ const (
 	EventShellApproved         Event = "shell.approved"
 	EventShellDenied           Event = "shell.denied"
 
+	// Gate seragam manifest (M-A, PLAN/10 §3/O-2): tool dengan
+	// RiskLevel=high memakai mekanisme persetujuan yang sama seperti
+	// shell, tapi event-nya generik — jejaknya bukan soal shell.
+	EventToolApprovalRequired Event = "tool.approval_required"
+	EventToolApproved         Event = "tool.approved"
+	EventToolDenied           Event = "tool.denied"
+
 	// Native-first redirect (PLAN/11 §2b). Diekspos saat perintah shell
 	// ditolak karena sudah punya padanan tool native; Outcome "bypassed"
 	// kalau user menjalankan override dari Settings. Dua kejadian ini

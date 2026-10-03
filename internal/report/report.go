@@ -44,6 +44,9 @@ type TaskReport struct {
 	Arts      []store.Artifact
 	MitreID   string
 	MitreName string
+	// Category domain tool (M-A, PLAN/10 §3): dari manifest registry.
+	// Task "hardening" dirender sebagai checklist pass/fail.
+	Category string
 }
 
 // RenderConversation menulis laporan HTML satu percakapan: semua task
@@ -71,8 +74,12 @@ func RenderConversation(dst string, conv store.Conversation, tasks []TaskReport)
 		b.WriteString(`</ol></section>`)
 	}
 
-	// Detection coverage matrix (purple team).
+	// Detection coverage matrix (purple team) + coverage score (M-A).
 	writeAttackMatrix(&b, tasks)
+
+	// Checklist hardening (M-A): task ber-kategori hardening dirender
+	// sebagai daftar pass/fail — bentuk section M-D, isi menyusul.
+	writeHardeningSections(&b, tasks)
 
 	// Shell trace agregat (M-4, PLAN/11 §5): semua perintah shell yang
 	// dijalankan selama engagement, satu tabel — jejak "apa yang shell
@@ -123,7 +130,61 @@ func writeAttackMatrix(b *strings.Builder, tasks []TaskReport) {
 			html.EscapeString(displayName(tr.Task.Tool)),
 			cls, label, rule)
 	}
-	b.WriteString(`</tbody></table></section>`)
+	b.WriteString(`</tbody></table>`)
+
+	// Coverage score (M-A, PLAN/10 §3 item 5): seberapa besar bagian
+	// engagement yang SUDAH dinilai deteksinya, dan berapa yang terdeteksi.
+	// Tanpa skor ini, matriks dengan 1 dari 20 task dinilai terlihat sama
+	// "hijau"-nya dengan engagement yang dinilai penuh — skor membuat
+	// kekosongan penilaian jadi terlihat.
+	rated, detected := 0, 0
+	for _, tr := range tasks {
+		switch tr.Task.Detection {
+		case "detected":
+			rated++
+			detected++
+		case "not_detected", "unknown":
+			rated++
+		}
+	}
+	b.WriteString(`<div class="meta coverage">Coverage: <strong>` + fmt.Sprint(rated) + `/` + fmt.Sprint(len(tasks)) +
+		`</strong> rated · <strong>` + fmt.Sprint(detected) + `</strong> detected</div>`)
+	b.WriteString(`</section>`)
+}
+
+// writeHardeningSections merender task ber-kategori "hardening" sebagai
+// checklist pass/fail (M-A, PLAN/10 §3 item 5; tools-nya menyusul di M-D).
+// Kontraknya generik: baris hasil hardening memakai State pass|fail|warn.
+func writeHardeningSections(b *strings.Builder, tasks []TaskReport) {
+	for _, tr := range tasks {
+		if tr.Category != "hardening" {
+			continue
+		}
+		if len(tr.Rows) == 0 {
+			continue
+		}
+		b.WriteString(`<section><h2>Hardening — ` + html.EscapeString(displayName(tr.Task.Tool)) + `</h2>`)
+		b.WriteString(`<table><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody>`)
+		for _, r := range tr.Rows {
+			fmt.Fprintf(b, `<tr><td class="mono">%s</td><td><span class="pill %s">%s</span></td><td>%s</td></tr>`,
+				html.EscapeString(r.Target), hardeningClass(r.State), html.EscapeString(r.State), html.EscapeString(r.Detail))
+		}
+		b.WriteString(`</tbody></table></section>`)
+	}
+}
+
+// hardeningClass memetakan status check hardening → kelas pill.
+func hardeningClass(state string) string {
+	switch strings.ToLower(state) {
+	case "pass", "ok", "compliant":
+		return "completed"
+	case "fail", "non_compliant", "noncompliant":
+		return "missed"
+	case "warn", "review":
+		return "warn"
+	default:
+		return "muted"
+	}
 }
 
 // detectionLabel memetakan status deteksi → teks + kelas pill.
@@ -592,8 +653,9 @@ footer{margin-top:32px;color:#8a97a4;font-size:12px}
 .note{background:#fdf6e3;border:1px solid #ece0c0;border-radius:8px;padding:8px 12px;font-size:12px;color:#6b5b2a}
 .shell-cmd{background:#1a2430;color:#d7e2ec;border-radius:8px;padding:10px 12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;overflow:auto}
 td.shell-cmd{background:#1a2430;color:#d7e2ec}
-.pill.warn{background:#f7ecd4;color:#8a6a1f}
 .tail-label{margin:10px 0 4px;color:#52616f;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.coverage{margin-top:8px;font-size:13px}
+.pill.warn{background:#f7ecd4;color:#8a6a1f}
 </style>`
 
 func statusClass(s string) string {

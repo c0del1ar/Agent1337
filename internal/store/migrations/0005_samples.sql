@@ -1,0 +1,13 @@
+-- 0005_samples: attachment sebagai SAMPEL file, bukan hanya daftar target
+-- (M-A, PLAN/10 §3 item 3).
+--
+-- kind membedakan alur kerjanya:
+--   'targets' — file berisi host/URL per baris (alur lama, default).
+--   'sample'  — file biner/dokumen untuk tool berbasis file (file_identify,
+--               strings_extract, dst.). line_count tidak bermakna di sini.
+--
+-- Tool TIDAK PERNAH menerima sampel selain lewat referensi att:<id> yang
+-- diresolusi gateway ke file yang dilampirkan user pada gilirannya — kolom
+-- ini hanya menandai maksud lampiran (ikon, validasi UI, teks metadata ke
+-- model), bukan kontrol akses.
+ALTER TABLE attachments ADD COLUMN kind TEXT NOT NULL DEFAULT 'targets';

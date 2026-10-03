@@ -42,7 +42,12 @@ func newTestGateway(t *testing.T) *Gateway {
 		m.Stop()
 		db.Close()
 	})
-	return New(db, aud, m, nil)
+	g := New(db, aud, m, nil)
+	// Workspace HARUS disetel: resolusi sampel (M-A) menulis/membaca di
+	// dalam workspace — tanpa ini path relatif jatuh ke CWD test dan
+	// fixture bocor ke folder source.
+	g.SetContext(ContextProvider{WorkspacePath: dir})
+	return g
 }
 
 type nopSink struct{}

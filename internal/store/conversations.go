@@ -85,15 +85,24 @@ type Attachment struct {
 	SHA256    string `json:"sha256"`
 	SizeBytes int64  `json:"sizeBytes"`
 	LineCount int64  `json:"lineCount,omitempty"`
+	// Kind lampiran (M-A): "targets" (daftar host/URL) atau "sample"
+	// (file untuk tool berbasis file). Default kolom: targets.
+	Kind      string `json:"kind,omitempty"`
 	CreatedAt int64  `json:"createdAt"`
 }
 
 // InsertAttachment merekam attachment.
 func (d *DB) InsertAttachment(ctx context.Context, a Attachment) error {
+	// Normalisasi kind: kosong = alur lama → "targets". Insert dengan
+	// string kosong eksplisit menimpa DEFAULT kolom, jadi normalisasi
+	// harus di sini, bukan diandalkan pada schema.
+	if a.Kind == "" {
+		a.Kind = "targets"
+	}
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO attachments (id, filename, path, sha256, size_bytes, line_count, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.Filename, a.Path, a.SHA256, a.SizeBytes, a.LineCount, a.CreatedAt)
+		INSERT INTO attachments (id, filename, path, sha256, size_bytes, line_count, kind, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.Filename, a.Path, a.SHA256, a.SizeBytes, a.LineCount, a.Kind, a.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("store: insert attachment: %w", err)
 	}
@@ -104,9 +113,9 @@ func (d *DB) InsertAttachment(ctx context.Context, a Attachment) error {
 func (d *DB) GetAttachment(ctx context.Context, id string) (Attachment, error) {
 	var a Attachment
 	err := d.QueryRowContext(ctx, `
-		SELECT id, filename, path, sha256, size_bytes, line_count, created_at
+		SELECT id, filename, path, sha256, size_bytes, line_count, COALESCE(kind, 'targets'), created_at
 		FROM attachments WHERE id = ?`, id).
-		Scan(&a.ID, &a.Filename, &a.Path, &a.SHA256, &a.SizeBytes, &a.LineCount, &a.CreatedAt)
+		Scan(&a.ID, &a.Filename, &a.Path, &a.SHA256, &a.SizeBytes, &a.LineCount, &a.Kind, &a.CreatedAt)
 	if err == sql.ErrNoRows {
 		return Attachment{}, fmt.Errorf("store: attachment %s not found", id)
 	}

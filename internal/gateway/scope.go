@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -65,9 +66,60 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 				return err
 			}
 			clean[p.Name] = urls
+
+		case registry.ParamFile:
+			// Sampel file (M-A, PLAN/10 §3): "att:<id>" → path absolut.
+			// Hanya file yang dilampirkan USER pada giliran ini yang sah —
+			// model tidak pernah punya jalur memilih file sembarang.
+			path, err := g.resolveSampleRef(raw, attachments)
+			if err != nil {
+				return err
+			}
+			clean[p.Name] = path
 		}
 	}
 	return nil
+}
+
+// sampleMaxBytes membatasi ukuran sampel yang bisa diteruskan ke tool.
+// Cukup longgar untuk binary sungguhan; cukup ketat agar satu lampiran
+// tidak membuat task menghabiskan RAM/disk tanpa batas.
+const sampleMaxBytes = 256 << 20 // 256 MB
+
+// resolveSampleRef menvalidasi referensi sampel: HARUS att:<id> penuh
+// (bukan tertanam di teks lain), attachment-nya harus dilampirkan pada
+// giliran ini, file-nya ada, dan path-nya tetap di dalam workspace.
+func (g *Gateway) resolveSampleRef(raw string, attachments []store.Attachment) (string, error) {
+	if !attRefPattern.MatchString(raw) || raw != attRefPattern.FindString(raw) {
+		return "", fmt.Errorf("sample: %q harus referensi att:<id> dari file yang dilampirkan user", raw)
+	}
+	id := strings.TrimPrefix(raw, "att:")
+	for i := range attachments {
+		if attachments[i].ID != id {
+			continue
+		}
+		att := attachments[i]
+		st, err := os.Stat(att.Path)
+		if err != nil {
+			return "", fmt.Errorf("sample: file %s tidak bisa dibaca: %w", att.Filename, err)
+		}
+		if st.Size() > sampleMaxBytes {
+			return "", fmt.Errorf("sample: %s lebih besar dari batas %d MB", att.Filename, sampleMaxBytes>>20)
+		}
+		absAtt, err := filepath.Abs(att.Path)
+		if err != nil {
+			return "", err
+		}
+		absWS, err := filepath.Abs(g.context.WorkspacePath)
+		if err != nil {
+			return "", err
+		}
+		if rel, err := filepath.Rel(absWS, absAtt); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("sample: path attachment di luar workspace")
+		}
+		return absAtt, nil
+	}
+	return "", fmt.Errorf("sample: attachment %s tidak dilampirkan pada giliran ini", id)
 }
 
 // finalizeURLs memvalidasi daftar URL (dipisah koma/baris baru), mendukung

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PaperclipIcon, SendIcon, XIcon } from "./icons";
+import { BoxIcon, PaperclipIcon, SendIcon, XIcon } from "./icons";
 import { attachmentPick, attachmentPreview, chatSend, chatStop } from "../lib/wails";
 import { useAgentStore } from "../stores/agentStore";
 import { useChatStore } from "../stores/chatStore";
@@ -70,9 +70,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       .catch(() => undefined);
   };
 
-  const pick = async () => {
+  const pick = async (kind: "targets" | "sample") => {
     try {
-      const a = await attachmentPick("targets");
+      const a = await attachmentPick(kind);
       if (a) addAttachment(a);
     } catch {
       // user cancel / error dialog — abaikan
@@ -90,9 +90,12 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               title={a.path}
               onClick={() => void openPreview(a.id)}
             >
-              <PaperclipIcon size={12} />
+              {a.kind === "sample" ? <BoxIcon size={12} /> : <PaperclipIcon size={12} />}
               <span className="mono">
-                {a.filename} · {a.lineCount.toLocaleString()} entries
+                {a.filename}
+                {a.kind === "sample"
+                  ? ` · sample · ${(a.sizeBytes / 1024).toFixed(1)} KB`
+                  : ` · ${a.lineCount.toLocaleString()} entries`}
               </span>
               <button
                 className="attach-remove"
@@ -119,11 +122,19 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       <div className="composer">
         <button
           className="icon-btn"
-          onClick={pick}
+          onClick={() => void pick("targets")}
           title="Attach target list"
-          aria-label="Attach file"
+          aria-label="Attach target list"
         >
           <PaperclipIcon />
+        </button>
+        <button
+          className="icon-btn"
+          onClick={() => void pick("sample")}
+          title="Attach sample file (for file tools: file_identify, strings_extract, ...)"
+          aria-label="Attach sample file"
+        >
+          <BoxIcon />
         </button>
         <textarea
           ref={ref}

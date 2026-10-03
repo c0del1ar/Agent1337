@@ -617,16 +617,30 @@ type AttachmentInfo struct {
 	Path      string `json:"path"`
 	SizeBytes int64  `json:"sizeBytes"`
 	LineCount int64  `json:"lineCount"`
+	Kind      string `json:"kind,omitempty"` // targets | sample (M-A)
 }
 
 // AttachmentPick membuka file dialog, menyalin file ke workspace
-// (immutable, reproducible — D3), dan merekamnya. kind: targets|any.
+// (immutable, reproducible — D3), dan merekamnya. kind: targets|sample.
 func (a *App) AttachmentPick(kind string) (*AttachmentInfo, error) {
-	filters := []wailsruntime.FileFilter{
-		{DisplayName: "Target list (*.txt, *.csv, *.lst)", Pattern: "*.txt;*.csv;*.lst;*"},
+	if kind != "targets" && kind != "sample" {
+		kind = "targets"
+	}
+	var filters []wailsruntime.FileFilter
+	title := "Attach target file"
+	if kind == "targets" {
+		filters = []wailsruntime.FileFilter{
+			{DisplayName: "Target list (*.txt, *.csv, *.lst)", Pattern: "*.txt;*.csv;*.lst;*"},
+		}
+	} else {
+		// Sampel (M-A): biner/dokumen apa pun — EXE, ELF, log, dump.
+		title = "Attach sample file"
+		filters = []wailsruntime.FileFilter{
+			{DisplayName: "All files", Pattern: "*"},
+		}
 	}
 	path, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title:   "Attach target file",
+		Title:   title,
 		Filters: filters,
 	})
 	if err != nil {
@@ -635,11 +649,17 @@ func (a *App) AttachmentPick(kind string) (*AttachmentInfo, error) {
 	if path == "" {
 		return nil, nil // user cancel
 	}
-	return a.importAttachment(path)
+	return a.importAttachment(path, kind)
 }
 
 // importAttachment menyalin file ke workspace + hitung metadata.
-func (a *App) importAttachment(src string) (*AttachmentInfo, error) {
+//
+// SHA-256 dihitung atas byte mentah (io.Copy), BUKAN lewat scanner:
+// scanner memotong per baris dan menambah '\n' artifisial — hash-nya bukan
+// hash file. Untuk daftar target dulu tidak ada yang memverifikasi, tapi
+// sampel (file_identify) mengklaim hash di laporan — harus sama persis
+// dengan `sha256sum` user.
+func (a *App) importAttachment(src, kind string) (*AttachmentInfo, error) {
 	f, err := os.Open(src)
 	if err != nil {
 		return nil, err
@@ -647,23 +667,27 @@ func (a *App) importAttachment(src string) (*AttachmentInfo, error) {
 	defer f.Close()
 
 	h := sha256.New()
-	var lines int64
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		h.Write(sc.Bytes())
-		h.Write([]byte("\n"))
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) > 0 && line[0] != '#' {
-			lines++
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return nil, err
-	}
-	st, err := os.Stat(src)
+	size, err := io.Copy(h, f)
 	if err != nil {
 		return nil, err
+	}
+
+	var lines int64
+	if kind == "targets" {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 1024*1024)
+		for sc.Scan() {
+			line := bytes.TrimSpace(sc.Bytes())
+			if len(line) > 0 && line[0] != '#' {
+				lines++
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return nil, err
+		}
 	}
 
 	id := "a_" + ulid.Make().String()
@@ -678,13 +702,13 @@ func (a *App) importAttachment(src string) (*AttachmentInfo, error) {
 
 	att := store.Attachment{
 		ID: id, Filename: filepath.Base(src), Path: dst,
-		SHA256: hex.EncodeToString(h.Sum(nil)), SizeBytes: st.Size(),
-		LineCount: lines, CreatedAt: time.Now().Unix(),
+		SHA256: hex.EncodeToString(h.Sum(nil)), SizeBytes: size,
+		LineCount: lines, Kind: kind, CreatedAt: time.Now().Unix(),
 	}
 	if err := a.db.InsertAttachment(a.ctx, att); err != nil {
 		return nil, err
 	}
-	return &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount}, nil
+	return &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount, Kind: att.Kind}, nil
 }
 
 func copyFile(src, dst string) error {
@@ -827,6 +851,7 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 		if tool, ok := registry.Get(t.Tool); ok {
 			tr.MitreID = tool.MitreID
 			tr.MitreName = tool.MitreName
+			tr.Category = tool.Category
 		}
 		reports = append(reports, tr)
 	}
@@ -838,6 +863,112 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 }
 
 // ============ preview ============
+
+// HexRow satu baris hexdump viewer (M-A, PLAN/10 §3 item 4).
+type HexRow struct {
+	Offset int64  `json:"offset"`
+	Hex    string `json:"hex"`
+	ASCII  string `json:"ascii"`
+}
+
+// HexDump metadata + jendela hex file artifact.
+type HexDump struct {
+	Path     string   `json:"path"`
+	Filename string   `json:"filename"`
+	Size     int64    `json:"size"`
+	SHA256   string   `json:"sha256"`
+	Offset   int64    `json:"offset"`
+	Eof      bool     `json:"eof"`
+	Rows     []HexRow `json:"rows"`
+}
+
+// hexChunkMax membatasi berapa byte yang dikirim ke UI per permintaan.
+const hexChunkMax = 4096
+
+// ArtifactHex membaca jendela file artifact sebagai hexdump — viewer
+// ringan untuk artifact biner (M-A). Path wajib di dalam workspace.
+// Konten TIDAK dieksekusi/di-parse: read-only metadata + bytes.
+func (a *App) ArtifactHex(path string, offset, length int) (*HexDump, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	wsAbs, _ := filepath.Abs(a.workspace)
+	if !strings.HasPrefix(abs, wsAbs+string(os.PathSeparator)) {
+		return nil, fmt.Errorf("path di luar workspace")
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if length <= 0 || length > hexChunkMax {
+		length = hexChunkMax
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if st.IsDir() {
+		return nil, fmt.Errorf("path adalah folder")
+	}
+	// SHA-256 streaming atas file utuh: viewer yang menampilkan hash yang
+	// salah lebih buruk daripada yang tidak menampilkan sama sekali.
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return nil, err
+	}
+
+	if offset > int(st.Size()) {
+		offset = int(st.Size())
+	}
+	if _, err := f.Seek(int64(offset), io.SeekStart); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, length)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return nil, err
+	}
+	buf = buf[:n]
+
+	dump := &HexDump{
+		Path:     abs,
+		Filename: filepath.Base(abs),
+		Size:     st.Size(),
+		SHA256:   hex.EncodeToString(h.Sum(nil)),
+		Offset:   int64(offset),
+		Eof:      offset+n >= int(st.Size()),
+		Rows:     []HexRow{},
+	}
+	for i := 0; i < len(buf); i += 16 {
+		end := i + 16
+		if end > len(buf) {
+			end = len(buf)
+		}
+		row := buf[i:end]
+		hexPart := make([]string, 0, 16)
+		var ascii strings.Builder
+		for _, b := range row {
+			hexPart = append(hexPart, fmt.Sprintf("%02x", b))
+			if b >= 0x20 && b < 0x7f {
+				ascii.WriteByte(b)
+			} else {
+				ascii.WriteByte('.')
+			}
+		}
+		dump.Rows = append(dump.Rows, HexRow{
+			Offset: int64(offset + i),
+			Hex:    strings.Join(hexPart, " "),
+			ASCII:  ascii.String(),
+		})
+	}
+	return dump, nil
+}
 
 // ArtifactPreview membaca file PNG artifact (path wajib di workspace)
 // dan mengembalikannya sebagai data URL untuk <img> di UI.

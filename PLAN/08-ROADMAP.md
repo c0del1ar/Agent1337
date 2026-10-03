@@ -141,11 +141,19 @@ Per `11-SHELL-AND-MULTIAGENT.md`:
 
 Per `10-ALLINONE-TOOLKIT.md`:
 
-- [ ] **M-A:** cross-domain foundation (risk levels, sample files, artifact
-      kinds, hardening reports).
-- [ ] **M-B:** reverse engineering tools (`file_identify`, `strings_extract`,
-      `entropy_scan`, `pe_analyze`/`elf_analyze`, `crypto_identify`,
-      `disasm_view`, `diff_binary`).
+- [x] **M-A:** cross-domain foundation. Shipped: manifest `RiskLevel`/
+      `RequiresPrivilege`/`InputKind` on every tool; the unified gateway
+      gate (`RiskLevel=high` → the same `pending_confirmation` mechanism as
+      shell, audited as `tool.approval_required`/`tool.approved`/
+      `tool.denied`); `ParamFile` samples resolved only from `att:<id>`
+      (user-attached, workspace-confined, ≤256 MB); attachment `kind`
+      column + sample import with raw-file hashing + the composer sample
+      button; `ArtifactHex` hex/metadata viewer for binary artifacts;
+      report coverage score + hardening checklist sections; and the M-A
+      vertical `file_identify` + `strings_extract`. See `10` §3b.
+- [ ] **M-B:** reverse engineering (`file_identify` ✅, `strings_extract` ✅
+      — both shipped early with M-A — `entropy_scan`, `pe_analyze`/
+      `elf_analyze`, `crypto_identify`, `disasm_view`, `diff_binary`).
 - [ ] **M-C:** pentest & red team (`web_fuzz`, `vuln_fingerprint`,
       `web_vuln_probe`, `smb_enum`, `ldap_enum`, `ssh_audit`,
       `password_audit`).

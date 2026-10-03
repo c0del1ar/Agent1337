@@ -30,6 +30,8 @@ func PortScan() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "service",
 		Kind:        registry.KindScanner,
+		RiskLevel:   registry.RiskMedium,
+		InputKind:   registry.InputNetwork,
 		MitreID:     "T1046",
 		MitreName:   "Network Service Discovery",
 		Description: "Scan TCP ports on a list of hosts (connect scan). Use discover_hosts first to find live hosts.",

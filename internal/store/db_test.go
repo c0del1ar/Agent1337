@@ -159,3 +159,44 @@ func TestForeignKeysEnforced(t *testing.T) {
 		t.Fatal("FK violation accepted: foreign_keys pragma not active")
 	}
 }
+
+// TestAttachmentKindRoundTrip (M-A): kind lampiran ("sample"/"targets")
+// tersimpan dan terbaca kembali — baris lama (sebelum kolom ada) jatuh ke
+// default "targets".
+func TestAttachmentKindRoundTrip(t *testing.T) {
+	db := openTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	if _, err := db.CreateConversation(ctx, "k"); err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+
+	att := Attachment{
+		ID: "a_sample1", Filename: "sample.bin", Path: "/ws/Attachments/sample.bin",
+		SHA256: "abc", SizeBytes: 12, Kind: "sample", CreatedAt: 1,
+	}
+	if err := db.InsertAttachment(ctx, att); err != nil {
+		t.Fatalf("InsertAttachment: %v", err)
+	}
+	got, err := db.GetAttachment(ctx, "a_sample1")
+	if err != nil {
+		t.Fatalf("GetAttachment: %v", err)
+	}
+	if got.Kind != "sample" {
+		t.Errorf("kind = %q, ingin sample", got.Kind)
+	}
+
+	// Default kolom: insert tanpa kind eksplisit (baris lama) → targets.
+	att2 := Attachment{ID: "a_legacy1", Filename: "t.txt", Path: "/ws/t.txt",
+		SHA256: "d", SizeBytes: 3, CreatedAt: 2}
+	if err := db.InsertAttachment(ctx, att2); err != nil {
+		t.Fatalf("InsertAttachment legacy: %v", err)
+	}
+	got2, err := db.GetAttachment(ctx, "a_legacy1")
+	if err != nil {
+		t.Fatalf("GetAttachment legacy: %v", err)
+	}
+	if got2.Kind != "targets" {
+		t.Errorf("kind legacy = %q, ingin targets (default kolom)", got2.Kind)
+	}
+}

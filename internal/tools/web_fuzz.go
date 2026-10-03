@@ -35,6 +35,8 @@ func WebFuzz() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "web",
 		Kind:        registry.KindScanner,
+		RiskLevel:   registry.RiskMedium,
+		InputKind:   registry.InputNetwork,
 		MitreID:     "T1595.003",
 		MitreName:   "Active Scanning: Wordlist Scanning",
 		Description: "Find hidden paths and directories on a web server using a built-in path wordlist. Calibrates against soft-404 responses so a server that returns 200 for everything is not reported as all-found. Use this instead of running ffuf/gobuster/dirb in a shell.",

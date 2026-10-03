@@ -23,6 +23,8 @@ func DNSAXFR() *registry.Tool {
 		Version:     "1.0.0",
 		Category:    "discovery",
 		Kind:        registry.KindScanner,
+		RiskLevel:   registry.RiskMedium,
+		InputKind:   registry.InputNetwork,
 		Description: "Attempt a DNS zone transfer (AXFR) against a resolver — tests whether the target DNS leaks its full zone. A successful transfer is a high-value misconfiguration finding.",
 		MitreID:     "T1590.002",
 		MitreName:   "Gather Victim Network Information: DNS",
