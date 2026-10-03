@@ -19,7 +19,7 @@ import type {
 } from "../lib/wails";
 
 const ACTIVITY_MAX = 3;
-const LIVE_LOG_MAX = 500;
+const LIVE_LOG_MAX = 2000;
 
 interface TaskState {
   tasks: Record<string, TaskDTO>;

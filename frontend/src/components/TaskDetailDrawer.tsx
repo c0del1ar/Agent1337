@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   CopyIcon,
+  DownloadIcon,
   FolderIcon,
   ListIcon,
   ShieldIcon,
@@ -439,6 +440,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
   const [follow, setFollow] = useState(true);
   const [levelFilter, setLevelFilter] = useState<string>("");
   const [search, setSearch] = useState<string>("");
+  const [windowLimit, setWindowLimit] = useState<number>(300);
   const [copied, setCopied] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -492,21 +494,48 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
     });
   }, [liveLogs, levelFilter, search]);
 
+  // P3: Window slicing to prevent DOM node explosion during high-frequency scans
+  const displayedLogs = useMemo(() => {
+    if (windowLimit > 0 && filteredLogs.length > windowLimit) {
+      return filteredLogs.slice(-windowLimit);
+    }
+    return filteredLogs;
+  }, [filteredLogs, windowLimit]);
+
   const virtualizer = useVirtualizer({
-    count: filteredLogs.length,
+    count: displayedLogs.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 24,
     overscan: 20,
   });
 
   const copyLogs = () => {
-    const text = filteredLogs
+    const text = displayedLogs
       .map((l) => `[${new Date(l.ts * 1000).toLocaleTimeString()}] [${l.level}] ${l.msg}`)
       .join("\n");
     navigator.clipboard?.writeText(text).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
+  };
+
+  const downloadLogs = () => {
+    if (liveLogs.length === 0) return;
+    const text = liveLogs
+      .map((l) => `[${new Date(l.ts * 1000).toISOString()}] [${l.level.toUpperCase()}] ${l.msg}`)
+      .join("\n");
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `task-${taskId.slice(0, 8)}-logs.log`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const clearLogsView = () => {
+    resetLiveLogs(taskId, []);
+    setUnreadCount(0);
   };
 
   const jumpToBottom = () => {
@@ -543,12 +572,23 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
           <option value="error">error</option>
           <option value="debug">debug</option>
         </select>
+        <select
+          className="select"
+          value={windowLimit}
+          onChange={(e) => setWindowLimit(Number(e.target.value))}
+          title="Limit rendered log lines in DOM"
+          aria-label="Buffer window limit"
+        >
+          <option value={300}>Latest 300</option>
+          <option value={1000}>Latest 1,000</option>
+          <option value={0}>All buffered</option>
+        </select>
         <input
           className="input mono"
           placeholder="filter logs…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          style={{ maxWidth: 140 }}
+          style={{ maxWidth: 120 }}
           aria-label="Filter log text"
         />
         <div className="spacer" />
@@ -562,8 +602,30 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
           <CopyIcon size={12} />
           {copied ? "Copied!" : "Copy"}
         </button>
+        <button
+          className="btn btn--ghost"
+          onClick={downloadLogs}
+          disabled={liveLogs.length === 0}
+          title={`Download full logs (${liveLogs.length} lines)`}
+          aria-label="Download logs"
+          style={{ fontSize: 12 }}
+        >
+          <DownloadIcon size={12} />
+          Download
+        </button>
+        <button
+          className="btn btn--ghost"
+          onClick={clearLogsView}
+          title="Clear view buffer"
+          aria-label="Clear view"
+          style={{ fontSize: 12 }}
+        >
+          Clear
+        </button>
         <span className="text-muted text-xs">
-          {filteredLogs.length} / {liveLogs.length} lines
+          {displayedLogs.length}
+          {displayedLogs.length !== filteredLogs.length ? ` of ${filteredLogs.length}` : ""}
+          {filteredLogs.length !== liveLogs.length ? ` / ${liveLogs.length} total` : " lines"}
         </span>
       </div>
 
@@ -580,7 +642,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
         <div className="log-view" ref={parentRef}>
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vRow) => {
-              const l = filteredLogs[vRow.index];
+              const l = displayedLogs[vRow.index];
               if (!l) return null;
               return (
                 <div
@@ -600,7 +662,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
                 </div>
               );
             })}
-            {filteredLogs.length === 0 && <div className="text-muted">No log lines match</div>}
+            {displayedLogs.length === 0 && <div className="text-muted">No log lines match</div>}
           </div>
         </div>
       </div>

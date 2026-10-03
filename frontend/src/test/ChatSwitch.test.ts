@@ -185,4 +185,34 @@ describe("Conversation switching & resilience", () => {
     // Scrolled higher up (e.g. 150px away)
     expect(isPinned(1000, 450, 400)).toBe(false); // 150px away > 80px
   });
+
+  it("slices log buffer correctly to prevent DOM explosion during high-frequency streaming", () => {
+    const fakeLogs = Array.from({ length: 800 }, (_, i) => ({
+      seq: i + 1,
+      ts: 1000 + i,
+      level: "info" as const,
+      msg: `Log entry #${i + 1}`,
+    }));
+
+    const sliceLogs = (logs: typeof fakeLogs, limit: number) => {
+      if (limit > 0 && logs.length > limit) {
+        return logs.slice(-limit);
+      }
+      return logs;
+    };
+
+    // 300 limit slices latest 300
+    const sliced300 = sliceLogs(fakeLogs, 300);
+    expect(sliced300.length).toBe(300);
+    expect(sliced300[0].seq).toBe(501);
+    expect(sliced300[299].seq).toBe(800);
+
+    // 1000 limit returns all 800
+    const sliced1000 = sliceLogs(fakeLogs, 1000);
+    expect(sliced1000.length).toBe(800);
+
+    // 0 (unlimited) returns all 800
+    const slicedAll = sliceLogs(fakeLogs, 0);
+    expect(slicedAll.length).toBe(800);
+  });
 });
