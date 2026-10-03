@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowDownIcon, CompassIcon, GlobeIcon, HexagonIcon, PlugIcon, RadioIcon } from "./icons";
+import { ArrowDownIcon, CheckIcon, CompassIcon, CopyIcon, GlobeIcon, HexagonIcon, PlugIcon, RadioIcon } from "./icons";
 import {
   taskApprove,
   taskDeny,
@@ -204,6 +204,55 @@ class MessageErrorBoundary extends Component<MessageErrorBoundaryProps, MessageE
   }
 }
 
+function CodeBlock({ language, code }: { language?: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const lines = useMemo(() => code.split("\n"), [code]);
+  const lineCount = lines.length;
+
+  const handleCopy = useCallback(() => {
+    navigator.clipboard?.writeText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }, [code]);
+
+  const displayLang = (language || "code").toLowerCase();
+
+  return (
+    <div className="chat-code-block" data-language={displayLang}>
+      <div className="chat-code-header">
+        <span className="chat-code-lang mono">{displayLang}</span>
+        <span className="chat-code-meta mono">
+          {lineCount} {lineCount === 1 ? "line" : "lines"}
+        </span>
+        <button
+          type="button"
+          className={`chat-code-copy-btn ${copied ? "is-copied" : ""}`}
+          onClick={handleCopy}
+          title="Copy code to clipboard"
+          aria-label="Copy code to clipboard"
+        >
+          {copied ? (
+            <>
+              <CheckIcon size={12} className="text-ok" />
+              <span>Copied!</span>
+            </>
+          ) : (
+            <>
+              <CopyIcon size={12} />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="chat-code-pre mono">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
 function MessageView({ m }: { m: ChatMessageRow }) {
   const openTask = useChatStore((s) => s.onOpenTask);
 
@@ -272,7 +321,27 @@ function MessageView({ m }: { m: ChatMessageRow }) {
 
       {m.content && (
         <div className="zcode-msg-body md">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              pre({ children }) {
+                return <>{children}</>;
+              },
+              code({ className, children, ...props }) {
+                const match = /language-([a-zA-Z0-9_-]+)/.exec(className || "");
+                const codeStr = String(children).replace(/\n$/, "");
+                const isBlock = Boolean(match) || String(children).includes("\n");
+                if (isBlock) {
+                  return <CodeBlock language={match ? match[1] : undefined} code={codeStr} />;
+                }
+                return (
+                  <code className="zcode-inline-code" {...props}>
+                    {children}
+                  </code>
+                );
+              },
+            }}
+          >
             {typeof m.content === "string" ? m.content : String(m.content)}
           </ReactMarkdown>
         </div>

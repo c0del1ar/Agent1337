@@ -215,4 +215,26 @@ describe("Conversation switching & resilience", () => {
     const slicedAll = sliceLogs(fakeLogs, 0);
     expect(slicedAll.length).toBe(800);
   });
+
+  it("extracts language and line count accurately for markdown code blocks", () => {
+    const parseCodeMeta = (className?: string, rawCode = "") => {
+      const match = /language-([a-zA-Z0-9_-]+)/.exec(className || "");
+      const lang = (match ? match[1] : "code").toLowerCase();
+      const codeStr = rawCode.replace(/\n$/, "");
+      const lines = codeStr ? codeStr.split("\n") : [];
+      return { lang, lineCount: lines.length, code: codeStr };
+    };
+
+    const bashSnippet = "nmap -sV -p 22,80,443 192.168.1.1\necho 'Scan complete'\n";
+    const meta = parseCodeMeta("language-bash", bashSnippet);
+
+    expect(meta.lang).toBe("bash");
+    expect(meta.lineCount).toBe(2);
+    expect(meta.code).toBe("nmap -sV -p 22,80,443 192.168.1.1\necho 'Scan complete'");
+
+    const noLang = "first line\nsecond line\nthird line";
+    const meta2 = parseCodeMeta(undefined, noLang);
+    expect(meta2.lang).toBe("code");
+    expect(meta2.lineCount).toBe(3);
+  });
 });

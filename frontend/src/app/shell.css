@@ -2294,6 +2294,104 @@ input.input {
   margin: 10px 0;
 }
 .md pre code { background: none; border: none; padding: 0; font-size: var(--text-sm); }
+
+/* ============ enhanced chat code blocks (Option 1) ============ */
+
+.chat-code-block {
+  margin: 12px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.chat-code-block:hover {
+  border-color: rgba(84, 184, 173, 0.4);
+}
+
+.chat-code-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+}
+
+.chat-code-lang {
+  font-weight: 600;
+  color: var(--accent);
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+}
+
+.chat-code-meta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.chat-code-copy-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--dur-fast) var(--ease);
+}
+
+.chat-code-copy-btn:hover {
+  background: var(--bg-raised);
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.chat-code-copy-btn.is-copied {
+  background: rgba(84, 184, 173, 0.15);
+  border-color: var(--ok, #4ade80);
+  color: var(--ok, #4ade80);
+}
+
+.chat-code-pre {
+  margin: 0 !important;
+  padding: var(--space-3) var(--space-4) !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  overflow-x: auto;
+  font-size: 13px !important;
+  line-height: 1.6;
+}
+
+.chat-code-pre code {
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  font-family: var(--font-mono) !important;
+  white-space: pre;
+  word-break: normal;
+  word-spacing: normal;
+  tab-size: 2;
+}
+
+.zcode-inline-code {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  color: var(--accent);
+}
 .md table { border-collapse: collapse; font-size: var(--text-sm); margin: 10px 0; }
 .md th, .md td { border: 1px solid var(--border-subtle); padding: 6px 12px; text-align: left; }
 .md th { background: var(--bg-raised); font-weight: 600; }
