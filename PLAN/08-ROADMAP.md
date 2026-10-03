@@ -164,8 +164,11 @@ Per `10-ALLINONE-TOOLKIT.md`:
       deps: `go-smb2`, `go-ldap/v3`. See `10` §3d.
 - [ ] **M-D:** obfuscation & hardening (`obfuscate_go`, `string_encode`,
       `pe_entropy_pack`, `hardening_*`, `compliance_report`).
-- [ ] **M-E:** threat & malware analysis (`ioc_extract`, `decode_encoder`,
-      `log_analyze`, `pcap_summary`, `yara_lite`, `mitre_map`).
+- [x] **M-E:** threat & malware analysis. Shipped: `ioc_extract`,
+      `decode_encoder` (multi-layer), `log_analyze` (auth/web/syslog),
+      `pcap_summary` (classic pcap + pcapng), `yara_lite` (subset matcher
+      + embedded dated rules), `mitre_map` (ATT&CK coverage from manifests
+      + detection ratings). All read-only. See `10` §3f.
 
 ### Post-MVP (backlog, non-committal)
 

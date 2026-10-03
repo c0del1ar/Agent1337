@@ -49,7 +49,15 @@ func RegisterAll() {
 	registry.Register(HardeningWeb())
 	registry.Register(ConfigAudit())
 	registry.Register(ComplianceReport())
+	// Domain threat & malware analysis (M-E, PLAN/10 §2.4) — read-only,
+	// sampel/log/capture dari attachment user, tidak ada eksekusi.
+	registry.Register(IOCExtract())
+	registry.Register(DecodeEncoder())
+	registry.Register(LogAnalyze())
+	registry.Register(PcapSummary())
+	registry.Register(YaraLite())
+	registry.Register(MitreMap())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
-	// di gateway. Mendaftarkannya di sini membuat 34 tool aktif (S9).
+	// di gateway. Mendaftarkannya di sini membuat 40 tool aktif (S9).
 	registry.Register(ShellRun())
 }

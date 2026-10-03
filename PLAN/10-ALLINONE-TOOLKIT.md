@@ -269,12 +269,28 @@ workspace Reports/.)
 | `ConversationResults` extended with Detection + Category | The purple join ("what did we do vs what was detected") needs the user's detection ratings and domain grouping; the gateway fills both from the task row + registry, so compliance_report (and list_results' ledger) stay store-free. |
 | Gotcha recorded: a file named `*_windows.go` is implicitly GOOS=windows | The shared manifest for hardening_windows lived in hardening_windows.go and silently vanished from Linux builds (go list IgnoredGoFiles). Renamed to hardening_windows_shared.go; the build-tag split (_windows.go / _other.go) carries the platform code. |
 
-### M-E (Threat & Malware Analysis)
+### M-E (Threat & Malware Analysis) — ✅ DONE
 
-`ioc_extract` → `decode_encoder` → `log_analyze` → `pcap_summary` →
-`yara_lite` → `mitre_map`.
+`ioc_extract` ✅ → `decode_encoder` ✅ → `log_analyze` ✅ →
+`pcap_summary` ✅ → `yara_lite` ✅ → `mitre_map` ✅.
 
-**Demo M-E:** analyse a file + logs, extract IOCs, build a timeline, map to ATT&CK.
+**Demo M-E:** analyse a file + logs, extract IOCs, build a timeline, map to ATT&CK. ✅
+(attach the sample/log/capture → ioc_extract + log_analyze run in the chain →
+pcap_summary triages captures → yara_lite confirms signatures → mitre_map
+summarises ATT&CK coverage for the engagement.)
+
+### §3f. M-E as built (2026-10-03)
+
+| Decision | Reason |
+|---|---|
+| All six tools are RiskLevel=info and never execute the sample | Domain DNA (§2.4: "All analysis tools are read-only; no sample execution") — decoding, matching, and parsing only; the decode tool even states that its output is never executed. |
+| IOC hash extraction masks long→short | A 64-char hex string contains a 40- and 32-char substring; extracting in order sha256 → sha1 → md5 with masking of already-matched spans prevents one hash becoming three findings. |
+| decode_encoder multi-layer with per-layer heuristics | rot13 is an involution — without a vowel-ratio heuristic the decoder loops to the layer cap; hex requires length ≥16 AND a hex letter so ordinary numbers don't decode. Both heuristics are visible in tests. |
+| pcap_summary parses classic pcap AND pcapng EPB with its own wire code, Ethernet link only | No cgo/libpcap dependency; both formats' block/record structures are small enough for a bounded read-only parser. Other link types fail with an honest error instead of garbage output. |
+| yara_lite supports a DISCLOSED subset (literal, hex + ?? wildcards via pattern/mask, any/all/N of them, $id and/or) | A full YARA engine (pe.*, for-loops, modules) is out of scope; the subset covers the common IOC rules and the limitation is printed in every output. Wildcards need pattern+mask pairs — matching a literal 0x00 byte against '??' as a plain zero byte was a real bug caught by the hex-wildcard test. |
+| Embedded yara rules are generic and dated (`embedded-rules-2026-10`) | EICAR, UPX marker, PowerShell -enc, PHP eval(base64_decode), credential-dumping marker — safe to ship, honest to label; users pass their own rules text for targeted scans. |
+| mitre_map joins manifest MitreID + user detection ratings (no new source of truth) | The rating engine stays user-owned; the tool only aggregates — and surfaces UNRATED techniques so coverage gaps are visible instead of implied-green. |
+| log_analyze detects format from content (auth/web/syslog) and reports brute-force success-after-failures | The strongest triage signal in auth logs is an Accepted login from an IP that just failed 5+ times — it is its own finding kind, not just a failed-login count. |
 
 ### Cross-domain backlog (after M-E)
 

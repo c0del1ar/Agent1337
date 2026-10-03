@@ -15,6 +15,11 @@ import (
 	"agent1337/internal/registry"
 )
 
+// encodingBase64 helper (dipakai test decode_encoder).
+func encodingBase64(s string) string {
+	return base64.StdEncoding.EncodeToString([]byte(s))
+}
+
 // StringEncode membuat tool `string_encode`.
 func StringEncode() *registry.Tool {
 	return &registry.Tool{

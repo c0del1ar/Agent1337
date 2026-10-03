@@ -180,6 +180,17 @@ thing tests must keep failing).
 | S31 | `config_audit` | sshd/nginx/apache config vs hardening rules, remediation advice | Sample via att:<id>; content-based type detection |
 | S32 | `compliance_report` | Aggregate all conversation tasks → findings + mitigation status (JSON + HTML to workspace Reports/) | Utility; uses ConversationResults incl. Detection + Category |
 
+### 3.1i M-E threat & malware analysis tools (PLAN/10 §2.4)
+
+| # | Tool | Function | Note |
+|---|---|---|---|
+| S33 | `ioc_extract` | IOCs from logs/files: md5/sha1/sha256, URLs, IPs, domains, emails, paths — deduped with counts | Hash matching long→short with masking (no double-count) |
+| S34 | `decode_encoder` | Multi-layer auto decode (base64/hex/rot13/URL, ≤8 layers), per-layer scheme + preview | Heuristic rot13 detection (vowel ratio); never executes the result |
+| S35 | `log_analyze` | SSH auth / web access / syslog: brute-force sources, success-after-failures, user enumeration, 4xx scanning, sensitive paths, per-minute spikes | Content-based format detection |
+| S36 | `pcap_summary` | Classic pcap + pcapng (EPB): hosts, protocols, top talkers, DNS queries, HTTP requests | Ethernet link only; read-only triage, not Wireshark |
+| S37 | `yara_lite` | YARA-LIKE subset scanning: literal + hex `??` wildcards (mask-based), any/all/N of them, `$id` and/or | Embedded dated generic rules; subset disclosed in output |
+| S38 | `mitre_map` | Conversation tasks → ATT&CK techniques with detection coverage; unrated surfaced | Uses manifest MitreID + user detection ratings |
+
 ### 3.1c Purple team mapping (MITRE ATT&CK)
 
 Every tool declares `MitreID`/`MitreName` — the technique it emulates. This
