@@ -96,12 +96,10 @@ func startFakeSSH(t *testing.T, version string, kex, hostkeys, ciphers, macs str
 		fmt.Fprintf(conn, "%s\r\n", version)
 		// Baca versi client (sampai \n).
 		buf := make([]byte, 1)
-		line := []byte{}
 		for {
 			if _, err := conn.Read(buf); err != nil || buf[0] == '\n' {
 				break
 			}
-			line = append(line, buf[0])
 		}
 		// Baca KEXINIT client (unencrypted packet) — dibaca & dibuang:
 		// kita tidak mengevaluasi tawaran client, hanya membalas.
@@ -254,6 +252,131 @@ func TestWebVulnProbeUnknownCheckRejected(t *testing.T) {
 	}, nopEmitter{})
 	if err == nil || !strings.Contains(err.Error(), "tidak dikenal") {
 		t.Errorf("err = %v, ingin penolakan check tak dikenal", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Determinisme web_vuln_probe (P0 hardening)
+//
+// Dulu `for name := range enabled` mengiterasi map Go, yang urutannya
+// diacak. Cap keras 8 request/target lebih kecil dari biaya satu pass penuh
+// kelima check (13), jadi check yang kebagian urutan akhir kadang tidak
+// jalan sama sekali — kandidat sqli/xss hilang-timbul pada scan yang
+// identik. Empat test di bawah mengunci invariannya.
+
+// TestWebVulnProbeCapCoversFullPass: cap per target harus >= biaya satu pass
+// penuh, kalau tidak check terakhir bisa kelewatan oleh cap.
+func TestWebVulnProbeCapCoversFullPass(t *testing.T) {
+	need := 0
+	for _, name := range webVulnCheckOrder {
+		switch name {
+		case "redirect":
+			need += len(redirectParams)
+		case "lfi":
+			need += len(lfiPayloads)
+		default:
+			need++
+		}
+	}
+	if webVulnMaxReqPerTarget < need {
+		t.Errorf("cap %d < biaya pass penuh %d — check terakhir bisa kelewatan",
+			webVulnMaxReqPerTarget, need)
+	}
+}
+
+// TestWebVulnProbeOrderCoversEveryCheck: setiap check yang bisa diaktifkan
+// harus punya entri di webVulnCheckOrder, kalau tidak check itu tidak pernah
+// dieksekusi. Ini menjaga urutan tetap sinkron dengan peta `enabled`.
+func TestWebVulnProbeOrderCoversEveryCheck(t *testing.T) {
+	wanted := []string{"sqli", "xss", "redirect", "header", "lfi"}
+	if len(webVulnCheckOrder) != len(wanted) {
+		t.Fatalf("webVulnCheckOrder = %v, ingin %d check", webVulnCheckOrder, len(wanted))
+	}
+	for _, name := range wanted {
+		found := false
+		for _, got := range webVulnCheckOrder {
+			if got == name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("check %q tidak ada di webVulnCheckOrder — tidak akan pernah jalan", name)
+		}
+	}
+}
+
+// TestWebVulnProbeDeterministicAcrossRuns: scan yang sama berulang kali
+// harus memberi counter yang sama persis. Inilah yang dulu gagal 2-in-7.
+func TestWebVulnProbeDeterministicAcrossRuns(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ref", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "search: %s", r.URL.Query().Get("id"))
+	})
+	mux.HandleFunc("/item", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Query().Get("id"), "'") {
+			fmt.Fprint(w, "Warning: mysql_query(): You have an error in your SQL syntax near")
+			return
+		}
+		fmt.Fprint(w, "item ok")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	targets := []string{srv.URL + "/ref?id=1", srv.URL + "/item?id=1"}
+	var first string
+	for i := 0; i < 12; i++ {
+		out := mcRun(t, WebVulnProbe(), map[string]any{"targets": targets})
+		got := fmt.Sprintf("sqli=%d xss=%d total=%d",
+			out.Summary.Counters["candidates_sqli"],
+			out.Summary.Counters["candidates_xss"],
+			out.Summary.Counters["candidates_total"])
+		if i == 0 {
+			first = got
+			continue
+		}
+		if got != first {
+			t.Fatalf("run %d tidak deterministik: %s, run 0 = %s", i, got, first)
+		}
+	}
+	if first != "sqli=1 xss=1 total=2" {
+		t.Errorf("counter stabil tapi salah: %s, ingin sqli=1 xss=1 total=2", first)
+	}
+}
+
+// TestWebVulnProbeAllChecksDetected: target yang rentan ke kelima check harus
+// menghasilkan lima kandidat dalam satu pass — bukti cap cukup untuk semua.
+func TestWebVulnProbeAllChecksDetected(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		// Param redirect hanya muncul kalau checkOpenRedirect menyuntikkannya;
+		// target sendiri tidak memakainya, jadi request lain tidak ikut 302.
+		for _, p := range redirectParams {
+			if v := q.Get(p); v != "" {
+				w.Header().Set("Location", "https://"+v)
+				w.WriteHeader(http.StatusFound)
+				return
+			}
+		}
+		w.Header().Set("X-Agent1337-Injected", "1")
+		// Echo nilai param apa adanya (refleksi mentah) + signature DB + /etc/passwd.
+		fmt.Fprintf(w, "sql syntax error /bin/bash %s", q.Get("id"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	out := mcRun(t, WebVulnProbe(), map[string]any{
+		"targets": []string{srv.URL + "/x?id=1"},
+	})
+	for _, check := range []string{"sqli", "xss", "redirect", "header", "lfi"} {
+		key := "candidates_" + check
+		if out.Summary.Counters[key] != 1 {
+			t.Errorf("%s = %d, ingin 1 (samples: %v)", key, out.Summary.Counters[key], out.Summary.Samples)
+		}
+	}
+	if out.Summary.Counters["candidates_total"] != 5 {
+		t.Errorf("candidates_total = %d, ingin 5", out.Summary.Counters["candidates_total"])
 	}
 }
 

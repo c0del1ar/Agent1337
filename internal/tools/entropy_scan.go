@@ -166,16 +166,14 @@ func runEntropyScan(ctx context.Context, in registry.Input, ev registry.Emitter)
 	ev.Counter("windows_high", int64(rep.HighWindows))
 	ev.Counter("entropy_max_milli", int64(rep.MaxEntropy*1000))
 
-	rows := []registry.Row{
-		{Target: name, State: "entropy_map",
-			Detail: fmt.Sprintf("windows=%d high=%d mean=%.3f", rep.TotalWindows, rep.HighWindows, rep.MeanEntropy)},
-	}
+	ev.Row(registry.Row{Target: name, State: "entropy_map",
+		Detail: fmt.Sprintf("windows=%d high=%d mean=%.3f", rep.TotalWindows, rep.HighWindows, rep.MeanEntropy)})
 	// Section entropy tinggi adalah temuan paling actionable.
 	for _, s := range highestEntropySections(rep.Sections, 3) {
 		if !s.High {
 			continue
 		}
-		rows = append(rows, registry.Row{Target: s.Name, State: "high_entropy_section",
+		ev.Row(registry.Row{Target: s.Name, State: "high_entropy_section",
 			Detail: fmt.Sprintf("%.3f @offset=%d size=%d — kandidat terenkripsi/terkompresi", s.Entropy, s.Offset, s.Size)})
 	}
 

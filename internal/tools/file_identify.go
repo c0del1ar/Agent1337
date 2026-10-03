@@ -128,14 +128,13 @@ func runFileIdentify(ctx context.Context, in registry.Input, ev registry.Emitter
 	ev.Counter("size_bytes", size)
 	ev.Counter("entropy_milli", int64(rep.Entropy*1000))
 
-	// Row per fakta utama — masuk task_results, report, dan ATT&CK matrix
-	// tetap konsisten dengan tool lain.
-	rows := []registry.Row{
-		{Target: name, State: rep.Format, Detail: fmt.Sprintf("size=%d sha256=%s", size, shortHash(rep.SHA256))},
-		{Target: name, State: "entropy", Detail: fmt.Sprintf("%.3f/8.000", rep.Entropy)},
-	}
+	// Row per fakta utama — masuk task_results lewat emitter (SATU-satunya
+	// jalur rows ke task_results; string biasa di variabel tidak pernah
+	// sampai ke DB).
+	ev.Row(registry.Row{Target: name, State: rep.Format, Detail: fmt.Sprintf("size=%d sha256=%s", size, shortHash(rep.SHA256))})
+	ev.Row(registry.Row{Target: name, State: "entropy", Detail: fmt.Sprintf("%.3f/8.000", rep.Entropy)})
 	if rep.Packed {
-		rows = append(rows, registry.Row{Target: name, State: "packed_hint", Detail: rep.PackedWhy})
+		ev.Row(registry.Row{Target: name, State: "packed_hint", Detail: rep.PackedWhy})
 	}
 
 	if b, err := json.MarshalIndent(rep, "", "  "); err == nil {
@@ -218,9 +217,11 @@ func sniffFormat(head []byte, size int64) (format string, details []string, arch
 		format = "GZIP"
 	case len(head) >= 3 && string(head[0:3]) == "BZh":
 		format = "BZIP2"
-	case len(head) >= 4 && string(head[0:4]) == "\xfd7zXZ":
+		// Panjang slice harus sama dengan panjang literal, kalau tidak
+	// perbandingan tidak pernah true dan format ini mati diam-diam.
+	case len(head) >= 5 && string(head[0:5]) == "\xfd7zXZ":
 		format = "XZ"
-	case len(head) >= 8 && string(head[0:8]) == "Rar!\x1a\x07":
+	case len(head) >= 6 && string(head[0:6]) == "Rar!\x1a\x07":
 		format = "RAR"
 	case len(head) >= 8 && string(head[0:8]) == "\x89PNG\r\n\x1a\n":
 		format = "PNG"
@@ -246,7 +247,9 @@ func sniffFormat(head []byte, size int64) (format string, details []string, arch
 		if i := indexByteLimit(head, '\n', 128); i > 2 {
 			details = append(details, "shebang: "+strings.TrimSpace(string(head[2:i])))
 		}
-	case len(head) >= 2 && head[0] == 0x25 && head[1] == 0x50 && head[2] == 0x53 && head[3] == 0x2d:
+	// Guard >= 4 wajib: case ini membaca head[2] dan head[3], sehingga
+	// len>=2 membuat input "%P" (2 byte) panic index out of range.
+	case len(head) >= 4 && head[0] == 0x25 && head[1] == 0x50 && head[2] == 0x53 && head[3] == 0x2d:
 		format = "PostScript"
 	case len(head) >= 4 && (string(head[0:4]) == "\x00asm" || string(head[0:4]) == "dex\n"):
 		if head[0] == 0x00 {

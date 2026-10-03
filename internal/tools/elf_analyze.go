@@ -200,17 +200,15 @@ func runELFAnalyze(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	ev.Counter("sections", int64(len(rep.Sections)))
 	ev.Counter("symbols", int64(rep.SymbolCount))
 
-	rows := []registry.Row{
-		{Target: name, State: rep.Type, Detail: fmt.Sprintf("%s %s %s entry=0x%x", rep.Class, rep.Machine, rep.Endian, rep.Entry)},
+	ev.Row(registry.Row{Target: name, State: rep.Type, Detail: fmt.Sprintf("%s %s %s entry=0x%x", rep.Class, rep.Machine, rep.Endian, rep.Entry)})
+	if len(missing) > 0 {
+		ev.Row(registry.Row{Target: name, State: "missing_mitigation",
+			Detail: "tidak ditemukan: " + strings.Join(missing, ", ")})
 	}
-	if len(mit) > 0 {
-		rows = append(rows, registry.Row{Target: name, State: "missing_mitigation",
-			Detail: "tidak ditemukan: " + strings.Join(mit, ", ")})
-	}
-	rows = append(rows, registry.Row{Target: name, State: "mitigations",
+	ev.Row(registry.Row{Target: name, State: "mitigations",
 		Detail: "aktif: " + orNone(mit)})
 	if len(rep.Deps) > 0 {
-		rows = append(rows, registry.Row{Target: name, State: "dependencies",
+		ev.Row(registry.Row{Target: name, State: "dependencies",
 			Detail: strings.Join(rep.Deps, ", ")})
 	}
 

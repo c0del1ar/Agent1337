@@ -203,7 +203,45 @@ func newM2Runtime(t *testing.T, srv *httptest.Server) (*Runtime, *store.DB, *col
 	}
 	rt := New(gw, db, client, emit, nil)
 	gw.SetAgentOps(rt)
+
+	// Worker hidup dengan context.WithoutCancel (M-3: worker boleh melewati
+	// akhir giliran), jadi cancel() di atas TIDAK menghentikan mereka. Tanpa
+	// drain di sini, goroutine worker masih menulis ke DB dan direktori audit
+	// SETELAH db.Close() dan SETELAH t.TempDir() dihapus — gejalanya
+	// "database is closed" plus "TempDir RemoveAll cleanup: audit: directory
+	// not empty". Terdaftar paling akhir karena t.Cleanup LIFO: jadi jalan
+	// paling duluan, selagi DB dan temp dir masih hidup.
+	t.Cleanup(func() { quiesceRuntime(t, rt, db) })
+
 	return rt, db, emit, dir
+}
+
+// quiesceRuntime membatalkan turn yang masih jalan lalu menunggu sampai tidak
+// ada agen non-terminal. Best-effort: kegagalan di sini tidak boleh gagalkan
+// test yang sedang diuji — lonjakan hanya boleh memperlambat, bukan mengubah
+// hasil assertion.
+func quiesceRuntime(t *testing.T, rt *Runtime, db *store.DB) {
+	t.Helper()
+	for _, a := range unfinishedAgents(db) {
+		_ = rt.CancelAgent(context.Background(), a.ID)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		pending := unfinishedAgents(db)
+		if len(pending) == 0 || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// unfinishedAgents mengembalikan agen yang belum terminal di seluruh DB test.
+func unfinishedAgents(db *store.DB) []store.Agent {
+	rows, err := db.ListUnfinishedAgents(context.Background())
+	if err != nil {
+		return nil // DB sudah tertutup: tidak ada yang bisa didrain
+	}
+	return rows
 }
 
 func newTestConv(t *testing.T, db *store.DB) string {
@@ -218,6 +256,26 @@ func newTestConv(t *testing.T, db *store.DB) string {
 // ---------------------------------------------------------------------------
 // Test: alur spawn → worker jalan → collect
 // ---------------------------------------------------------------------------
+
+// waitAgentTerminal menunggu agen mencapai status terminal dengan DEADLINE
+// (bukan iterasi tetap): di bawah beban CI paralel, 4 detik iterasi-tetap
+// terbukti flaky — goroutine worker bisa starve sementara.
+func waitAgentTerminal(t *testing.T, db *store.DB, id string, timeout time.Duration) store.Agent {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		a, err := db.GetAgent(context.Background(), id)
+		if err == nil && a.Terminal() {
+			return a
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	a, err := db.GetAgent(context.Background(), id)
+	if err != nil {
+		t.Fatalf("GetAgent %s: %v", id, err)
+	}
+	return a
+}
 
 func TestSpawnWorkerAndCollect(t *testing.T) {
 	script := &m2Script{
@@ -271,13 +329,7 @@ func TestSpawnWorkerAndCollect(t *testing.T) {
 
 	// Worker berjalan di background, jadi tunggu terminal sebelum
 	//hasilnya boleh diasumsikan ada.
-	for i := 0; i < 400; i++ {
-		if a, err := db.GetAgent(context.Background(), w.ID); err == nil && a.Terminal() {
-			w = a
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	w = waitAgentTerminal(t, db, w.ID, 30*time.Second)
 	if w.Status != store.AgentStatusDone {
 		t.Errorf("status worker = %q, ingin done", w.Status)
 	}
@@ -382,18 +434,7 @@ func TestOrchestratorSurvivesWorkerFailure(t *testing.T) {
 	wID := kids[0].ID
 
 	// Tunggu sampai worker terminal.
-	var st store.Agent
-	for i := 0; i < 400; i++ {
-		a, err := db.GetAgent(ctx, wID)
-		if err != nil {
-			t.Fatalf("GetAgent: %v", err)
-		}
-		if a.Terminal() {
-			st = a
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	st := waitAgentTerminal(t, db, wID, 30*time.Second)
 	if !st.Terminal() {
 		t.Fatal("worker tidak pernah sampai status terminal — orchestrator akan menggantung")
 	}
@@ -1032,9 +1073,10 @@ func TestWorkerTasksLandInParentConversation(t *testing.T) {
 		t.Fatalf("agent_spawn: %v", err)
 	}
 
-	// Tunggu worker selesai.
+	// Tunggu worker selesai (deadline, bukan iterasi tetap).
 	var w store.Agent
-	for i := 0; i < 400; i++ {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
 		kids, _ := db.ListChildAgents(context.Background(), orchID)
 		if len(kids) > 0 {
 			a, err := db.GetAgent(context.Background(), kids[0].ID)
@@ -1141,9 +1183,10 @@ func TestEveryAgentMessageIsAudited(t *testing.T) {
 		t.Fatalf("agent_spawn lewat gateway: %s", res.Error)
 	}
 
-	// tunggu terminal
+	// tunggu terminal (deadline, bukan iterasi tetap)
 	var wID string
-	for i := 0; i < 400; i++ {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
 		kids, _ := db.ListChildAgents(context.Background(), orchID)
 		if len(kids) > 0 {
 			a, _ := db.GetAgent(context.Background(), kids[0].ID)
@@ -1446,18 +1489,7 @@ func TestWorkerPartialResultStillReported(t *testing.T) {
 		t.Fatalf("jumlah worker = %d, ingin 1", len(kids))
 	}
 	wID := kids[0].ID
-	var st store.Agent
-	for i := 0; i < 400; i++ {
-		a, err := db.GetAgent(ctx, wID)
-		if err != nil {
-			t.Fatalf("GetAgent: %v", err)
-		}
-		if a.Terminal() {
-			st = a
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	st := waitAgentTerminal(t, db, wID, 30*time.Second)
 
 	// Stream worker MATI di tengah. Statusnya harus failed — kalau done,
 	// parent akan mengoleksi string error dan mengira pekerjaannya selesai.

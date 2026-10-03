@@ -171,7 +171,10 @@ func (m *Manager) create(tool *registry.Tool, params map[string]any, convID stri
 // ApprovalTimeout adalah batas menunggu keputusan user untuk task
 // ber-gate. Setelah lewat, task otomatis DITOLAK (bukan dijalankan) —
 // default yang aman: tidak ada keputusan = tidak ada persetujuan.
-const ApprovalTimeout = 5 * time.Minute
+// Var, bukan const, supaya test dapat(memendekkan) batasnya alih-alih
+// menunggu lima menit sungguhan. Pola yang sama dengan askTimeout di
+// internal/agent/worker.go.
+var ApprovalTimeout = 5 * time.Minute
 
 // SubmitPending membuat task ber-gate: task tercatat dan tampil di UI
 // dengan status pending_confirmation, tetapi TIDAK masuk queue dan TIDAK

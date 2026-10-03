@@ -187,9 +187,8 @@ func runCryptoIdentify(ctx context.Context, in registry.Input, ev registry.Emitt
 	ev.Counter("algorithms", int64(len(algos)))
 	ev.Counter("hits", int64(len(hits)))
 
-	rows := []registry.Row{}
 	for _, a := range algos {
-		rows = append(rows, registry.Row{Target: name, State: "crypto_constant", Detail: a})
+		ev.Row(registry.Row{Target: name, State: "crypto_constant", Detail: a})
 	}
 	notes := []string{"read-only: sampel tidak dieksekusi; deteksi dari konstanta, bukan dari perilaku"}
 	if len(algos) == 0 {

@@ -1,0 +1,117 @@
+package tools
+
+// Fuzz target hardening-pass (PLAN/08 §5.5): parser yang memakan byte
+// TAK TERKENDALI dari file user harus tidak pernah panic/hang. Corpus
+// seed-nya dibangun dari fixture valid supaya mutasi menjelajahi sekitar
+// struktur yang benar, bukan byte acak buta.
+
+import (
+	"bytes"
+	"context"
+	"net/url"
+	"strings"
+	"testing"
+
+	"agent1337/internal/registry"
+)
+
+type fuzzEmitter struct{}
+
+func (fuzzEmitter) Log(string, string)    {}
+func (fuzzEmitter) Counter(string, int64) {}
+func (fuzzEmitter) Progress(int64, int64) {}
+func (fuzzEmitter) Row(registry.Row)      {}
+
+// FuzzPCAPSummary: data capture acak/termutasi → parser tidak boleh panic.
+// Property: kembalikan error ATAU stats valid (packet count >= 0).
+func FuzzPCAPSummary(f *testing.F) {
+	// Seed: capture valid buatan + header-only + magic salah.
+	valid := craftTestPcap()
+	f.Add(valid)
+	f.Add(valid[:24])                     // global header saja
+	f.Add([]byte{0x0a, 0x0d, 0x0d, 0x0a}) // magic pcapng, tanpa block
+	f.Add([]byte("not a capture at all"))
+	f.Add([]byte{})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		r := bytes.NewReader(data)
+		st := &pcapStats{
+			Hosts: map[string]int64{}, Protocols: map[string]int64{},
+			Talkers: map[string]int64{}, DNSQueries: map[string]int64{}, HTTPReqs: map[string]int64{},
+		}
+		// Boleh error — yang dilarang adalah panic/hang.
+		_, _, _ = summarizePcap(context.Background(), r, 1000, st, fuzzEmitter{})
+	})
+}
+
+// FuzzYaraRules: rules text acak → parser tidak panic; error hanya via
+// return. Pola hasil dicocokkan ke data tetap (juga melatih indexOfPattern
+// dengan mask).
+func FuzzYaraRules(f *testing.F) {
+	f.Add(`rule a { strings: $x = "UPX!" condition: any of them }`)
+	f.Add(`rule b { strings: $m = { 4D 5A ?? 00 } condition: $m }`)
+	f.Add(`rule c { strings: $a = "x" $b = "y" condition: 2 of them }`)
+	f.Add(`rule broken { strings: $a = "x"`)
+	f.Add("")
+
+	data := []byte("MZ\x90\x00 UPX! packed payload")
+
+	f.Fuzz(func(t *testing.T, rules string) {
+		parsed, err := yaraRulesFrom(rules)
+		if err != nil {
+			return // parse error adalah jalur normal
+		}
+		for _, rule := range parsed {
+			for _, pat := range rule.Strings {
+				_ = indexOfPattern(data, pat)
+			}
+		}
+	})
+}
+
+// FuzzDecodeLayer: string acak → decodeOneLayer tidak panic dan (kunci)
+// TERMINATE dengan hasil deterministik.
+func FuzzDecodeLayer(f *testing.F) {
+	f.Add("aGVsbG8gd29ybGQ=")
+	f.Add(strings.Repeat("41", 40))
+	f.Add("uryyb jbeyq")
+	f.Add("%2Fetc%2Fpasswd")
+	f.Add("")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		scheme, out, ok := decodeOneLayer(s)
+		if !ok {
+			return
+		}
+		if scheme == "" {
+			t.Errorf("ok=true tapi scheme kosong (input %q)", s)
+		}
+		_ = out
+	})
+}
+
+// FuzzWebVulnInjectParam: URL + param + payload acak → injectParam harus
+// menghasilkan URL yang tetap parse-able (jaga pemakaian di probe).
+func FuzzWebVulnInjectParam(f *testing.F) {
+	f.Add("http://h.t/p?a=1", "a", "x")
+	f.Add("http://h.t/p", "next", "https://x.example/")
+
+	f.Fuzz(func(t *testing.T, rawurl, param, value string) {
+		out := injectParam(rawurl, param, value)
+		if _, err := url.Parse(rawurl); err != nil {
+			// Kontrak produksi: gateway (ParamURL) hanya melewatkan URL yang
+			// parse-able, dan injectParam defensif — input tak-parse-able
+			// dikembalikan apa adanya, bukan diparse paksa. Percobaan pertama
+			//MENGGANTI t.Skip() dengan asersi ini: skip menyembunyikan cabang
+			//yang justru paling menarik untuk diobseru.
+			if out != rawurl {
+				t.Errorf("injectParam mengubah URL tak-parse-able: %q -> %q", rawurl, out)
+			}
+			return
+		}
+		// "Valid in → valid out".
+		if _, err := url.Parse(out); err != nil {
+			t.Errorf("injectParam menghasilkan URL tak-parse-able: %q dari %q", out, rawurl)
+		}
+	})
+}

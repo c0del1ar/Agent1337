@@ -70,29 +70,12 @@ func runPcapSummary(ctx context.Context, in registry.Input, ev registry.Emitter)
 	name := filepath.Base(path)
 	ev.Log("info", "pcap triage: "+name)
 
-	// Deteksi format dari magic.
-	magic := make([]byte, 4)
-	if _, err := io.ReadFull(f, magic); err != nil {
-		return registry.Output{}, fmt.Errorf("file terlalu pendek")
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return registry.Output{}, err
-	}
-
+	// Deteksi format dari magic, lalu parse dari awal stream.
 	st := &pcapStats{
 		Hosts: map[string]int64{}, Protocols: map[string]int64{},
 		Talkers: map[string]int64{}, DNSQueries: map[string]int64{}, HTTPReqs: map[string]int64{},
 	}
-	var packets int
-	var dropped int
-	switch {
-	case isClassicPcap(magic):
-		packets, dropped, err = parsePcapClassic(ctx, f, maxPackets, st, ev)
-	case isPcapng(magic):
-		packets, dropped, err = parsePcapng(ctx, f, maxPackets, st, ev)
-	default:
-		return registry.Output{}, fmt.Errorf("bukan pcap/pcapng yang dikenali (magic %x)", magic)
-	}
+	packets, dropped, err := summarizePcap(ctx, f, maxPackets, st, ev)
 	if err != nil {
 		return registry.Output{}, err
 	}
@@ -117,18 +100,17 @@ func runPcapSummary(ctx context.Context, in registry.Input, ev registry.Emitter)
 	ev.Counter("packets", int64(packets))
 	ev.Counter("hosts", int64(len(st.Hosts)))
 
-	rows := []registry.Row{}
 	for _, kv := range topN(st.Protocols, 8) {
-		rows = append(rows, registry.Row{Target: kv.K, State: "protocol", Detail: fmt.Sprintf("%d paket", int64(kv.V))})
+		ev.Row(registry.Row{Target: kv.K, State: "protocol", Detail: fmt.Sprintf("%d paket", int64(kv.V))})
 	}
 	for _, kv := range topTalkers {
-		rows = append(rows, registry.Row{Target: kv.K, State: "talker", Detail: fmt.Sprintf("%d bytes", int64(kv.V))})
+		ev.Row(registry.Row{Target: kv.K, State: "talker", Detail: fmt.Sprintf("%d bytes", int64(kv.V))})
 	}
 	for _, kv := range topDNS {
-		rows = append(rows, registry.Row{Target: kv.K, State: "dns_query", Detail: fmt.Sprintf("x%d", int64(kv.V))})
+		ev.Row(registry.Row{Target: kv.K, State: "dns_query", Detail: fmt.Sprintf("x%d", int64(kv.V))})
 	}
 	for _, kv := range topHTTP {
-		rows = append(rows, registry.Row{Target: kv.K, State: "http_request", Detail: fmt.Sprintf("x%d", int64(kv.V))})
+		ev.Row(registry.Row{Target: kv.K, State: "http_request", Detail: fmt.Sprintf("x%d", int64(kv.V))})
 	}
 
 	notes := []string{"read-only: capture dibaca, tidak ada paket yang di-inject/replay"}
@@ -146,6 +128,26 @@ func runPcapSummary(ctx context.Context, in registry.Input, ev registry.Emitter)
 	}, nil
 }
 
+// summarizePcap mendeteksi format (classic/pcapng) dari stream lalu
+// mem-parse seluruh paket — dipakai tool run DAN fuzz target (satu jalur
+// kode berarti properti "tidak boleh panic" diuji pada jalur produksi).
+func summarizePcap(ctx context.Context, r io.ReadSeeker, maxPackets int, st *pcapStats, ev registry.Emitter) (int, int, error) {
+	magic := make([]byte, 4)
+	if _, err := io.ReadFull(r, magic); err != nil {
+		return 0, 0, fmt.Errorf("file terlalu pendek")
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return 0, 0, err
+	}
+	switch {
+	case isClassicPcap(magic):
+		return parsePcapClassic(ctx, r, maxPackets, st, ev)
+	case isPcapng(magic):
+		return parsePcapng(ctx, r, maxPackets, st, ev)
+	}
+	return 0, 0, fmt.Errorf("bukan pcap/pcapng yang dikenali (magic %x)", binary.BigEndian.Uint32(magic))
+}
+
 // ---- format detection ----
 
 func isClassicPcap(m []byte) bool {
@@ -159,7 +161,7 @@ func isPcapng(m []byte) bool {
 
 // ---- classic pcap ----
 
-func parsePcapClassic(ctx context.Context, f *os.File, maxPackets int, st *pcapStats, ev registry.Emitter) (int, int, error) {
+func parsePcapClassic(ctx context.Context, f io.Reader, maxPackets int, st *pcapStats, ev registry.Emitter) (int, int, error) {
 	g := make([]byte, 24)
 	if _, err := io.ReadFull(f, g); err != nil {
 		return 0, 0, fmt.Errorf("global header: %w", err)
@@ -210,7 +212,7 @@ func parsePcapClassic(ctx context.Context, f *os.File, maxPackets int, st *pcapS
 
 // ---- pcapng (minimal: SHB → IDB(linktype) → EPB) ----
 
-func parsePcapng(ctx context.Context, f *os.File, maxPackets int, st *pcapStats, ev registry.Emitter) (int, int, error) {
+func parsePcapng(ctx context.Context, f io.Reader, maxPackets int, st *pcapStats, ev registry.Emitter) (int, int, error) {
 	count, dropped := 0, 0
 	linkType := uint32(0)
 	sawIDB := false

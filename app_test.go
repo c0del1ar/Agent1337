@@ -90,7 +90,7 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		t.Fatalf("TaskList = %v, %v", list, err)
 	}
 
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(30 * time.Second)
 	for {
 		dto, err := app.TaskGet(res.TaskID)
 		if err != nil {

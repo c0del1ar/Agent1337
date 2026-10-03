@@ -70,7 +70,6 @@ var windowsChecks = []winCheck{
 }
 
 func runHardeningWindows(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	rows := make([]registry.Row, 0, len(windowsChecks))
 	counts := map[string]int64{"pass": 0, "fail": 0, "warn": 0, "skip": 0}
 	for _, c := range windowsChecks {
 		if err := ctx.Err(); err != nil {
@@ -78,7 +77,7 @@ func runHardeningWindows(ctx context.Context, in registry.Input, ev registry.Emi
 		}
 		state, detail := runWindowsCheck(c)
 		counts[state]++
-		rows = append(rows, registry.Row{Target: c.Name, State: state, Detail: detail})
+		ev.Row(registry.Row{Target: c.Name, State: state, Detail: detail})
 	}
 	ev.Progress(1, 1)
 	for k, v := range counts {

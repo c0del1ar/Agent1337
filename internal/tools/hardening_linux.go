@@ -59,7 +59,6 @@ func runHardeningLinux(ctx context.Context, in registry.Input, ev registry.Emitt
 		{"sudo_nopasswd", checkSudoNOPasswd},
 	}
 
-	rows := make([]registry.Row, 0, len(checks))
 	counts := map[string]int64{"pass": 0, "fail": 0, "warn": 0, "skip": 0}
 	for _, c := range checks {
 		if err := ctx.Err(); err != nil {
@@ -67,7 +66,7 @@ func runHardeningLinux(ctx context.Context, in registry.Input, ev registry.Emitt
 		}
 		state, detail := c.Run()
 		counts[state]++
-		rows = append(rows, registry.Row{Target: c.Name, State: state, Detail: detail})
+		ev.Row(registry.Row{Target: c.Name, State: state, Detail: detail})
 	}
 	ev.Progress(1, 1)
 	for k, v := range counts {

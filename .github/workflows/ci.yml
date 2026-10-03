@@ -41,6 +41,15 @@ jobs:
       - name: go vet
         run: go vet -tags webkit2_41 ./...
 
+      # Roadmap §5.4/staticcheck. Sengaja TIDAK continue-on-error: di audit
+      # terakhir staticcheck menemukan ~15 bug nyata (slice `rows` yang diisi
+      # lalu tak pernah di-emit, jadi seluruh temuan tool hilang diam-diam).
+      # Gerbang keras, bukan informational.
+      - name: staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.1
+          "$(go env GOPATH)/bin/staticcheck" ./...
+
       - name: go test -race
         run: go test -race -tags webkit2_41 ./...
 
@@ -72,6 +81,38 @@ jobs:
       - name: E2E suite
         run: go test -race -tags webkit2_41 -run 'TestE2E|TestScope|TestFuzz' ./...
 
+  # Fuzz smoke: parser yang memakan byte TAK TERKENDALI (pcap/pcapng, yara
+  # rules, decode layer, URL injection, hostlist). Tujuannya bukan menemukan
+  # bug baru tiap build, melainkan membuktikan tidak ada panic dan menangkap
+  # regresi. Anggaran sengaja kecil (20s per target) supaya CI tetap murah;
+  # input yang ditemukan fuzzer tersimpan di testdata/fuzz dan selamanya
+  # di-replay sebagai regression seed.
+  fuzz:
+    name: Fuzz smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      # Go hanya menerima satu -fuzz per invokasi, jadi targetnya di-loop.
+      - name: Fuzz untrusted-input parsers
+        run: |
+          set -euo pipefail
+          for target in \
+            FuzzPCAPSummary \
+            FuzzYaraRules \
+            FuzzDecodeLayer \
+            FuzzWebVulnInjectParam
+          do
+            echo "::group::$target"
+            go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s
+            echo "::endgroup::"
+          done
+          go test ./internal/gateway/ -run='^$' -fuzz='^FuzzParseHostlist$' -fuzztime=20s
+
   frontend:
     name: Frontend (tsc + vite build)
     runs-on: ubuntu-latest
@@ -97,7 +138,7 @@ jobs:
     name: Release garble (${{ matrix.os }})
     # Release build hanya pada tag v*, setelah backend + frontend hijau.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [backend, frontend]
+    needs: [backend, frontend, fuzz]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

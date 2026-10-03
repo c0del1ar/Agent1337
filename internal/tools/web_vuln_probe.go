@@ -26,8 +26,13 @@ import (
 
 // Batas runtime web_vuln_probe — keras, bukan saran.
 const (
-	webVulnMaxTargets      = 32
-	webVulnMaxReqPerTarget = 8
+	webVulnMaxTargets = 32
+	// webVulnMaxReqPerTarget = biaya SATU pass penuh kelima check atas satu
+	// target: sqli 1 + xss 1 + header 1 + lfi len(lfiPayloads) +
+	// redirect len(redirectParams) = 13. Cap ini membatasi TRAFIK (anti-spam),
+	// bukan memotong check: kalau cap < kebutuhan, check berurutan akhir bisa
+	// tidak jalan sama sekali. 32 target x 13 = 416 request, tetap bounded.
+	webVulnMaxReqPerTarget = 13
 	webVulnTimeout         = 8 * time.Second
 	webVulnMaxBody         = 512 * 1024
 )
@@ -49,6 +54,20 @@ var lfiSignatures = []string{
 }
 
 var redirectParams = []string{"next", "redirect", "url", "return", "returnurl", "goto", "dest", "destination"}
+
+// lfiPayloads: traversal pasif pada nilai param.
+var lfiPayloads = []string{
+	"../../../../etc/passwd",
+	"....//....//....//etc/passwd",
+}
+
+// webVulnCheckOrder urutan EKSEKUSI check — slice tetap, bukan iterasi map.
+// Go mengacak urutan iterasi map. Sebelumnya `for name := range enabled`
+// membuat check mana yang kebagian sisa cap berubah SETIAP RUN, jadi hasil
+// scan tidak deterministik: kandidat sqli kadang muncul, kadang hilang pada
+// scan yang persis sama. Check 1-request didahulukan; check multi-probe
+// (redirect, lfi) paling akhir.
+var webVulnCheckOrder = []string{"sqli", "xss", "header", "lfi", "redirect"}
 
 // WebVulnProbe membuat tool `web_vuln_probe`.
 func WebVulnProbe() *registry.Tool {
@@ -161,7 +180,7 @@ func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 		}
 		ev.Progress(int64(i), int64(len(urls)))
 		used := 0
-		for name := range enabled {
+		for _, name := range webVulnCheckOrder {
 			if !want[name] || used >= webVulnMaxReqPerTarget {
 				continue
 			}
@@ -298,6 +317,9 @@ func checkReflection(ctx context.Context, c *vulnClient, target string, used *in
 func checkOpenRedirect(ctx context.Context, c *vulnClient, target string, used *int) []webVulnFinding {
 	evil := "https://" + c.canary + ".example.invalid/"
 	for _, p := range redirectParams {
+		if *used >= webVulnMaxReqPerTarget {
+			return nil
+		}
 		payloadURL := injectParam(target, p, evil)
 		*used++
 		status, header, _, err := c.get(ctx, payloadURL)
@@ -309,7 +331,6 @@ func checkOpenRedirect(ctx context.Context, c *vulnClient, target string, used *
 			return []webVulnFinding{{Check: "redirect", URL: payloadURL,
 				Evidence: "server me-redirect ke domain eksternal dari param '" + p + "' (KANDIDAT open redirect)"}}
 		}
-		return nil // satu percobaan cukup per target
 	}
 	return nil
 }
@@ -341,10 +362,7 @@ func checkLFI(ctx context.Context, c *vulnClient, target string, used *int) []we
 	if param == "" {
 		return nil
 	}
-	for _, payload := range []string{
-		"../../../../etc/passwd",
-		"....//....//....//etc/passwd",
-	} {
+	for _, payload := range lfiPayloads {
 		if *used >= webVulnMaxReqPerTarget {
 			return nil
 		}

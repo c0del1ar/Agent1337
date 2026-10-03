@@ -101,9 +101,8 @@ func runDiffBinary(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	ev.Progress(1, 1)
 	ev.Counter("differences", int64(len(d.Differences)))
 
-	rows := make([]registry.Row, 0, len(d.Differences))
 	for _, diff := range d.Differences {
-		rows = append(rows, registry.Row{Target: s1.Filename + " ↔ " + s2.Filename, State: "diff", Detail: diff})
+		ev.Row(registry.Row{Target: s1.Filename + " ↔ " + s2.Filename, State: "diff", Detail: diff})
 	}
 	notes := []string{"read-only: kedua sampel tidak dieksekusi"}
 	if d.Same {

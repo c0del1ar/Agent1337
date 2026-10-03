@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -207,7 +206,7 @@ func TestExecuteRejectsInvalid(t *testing.T) {
 		t.Fatalf("unknown tool = %+v, want rejected", res)
 	}
 	var n int
-	_ = g.db.QueryRow(fmt.Sprintf(`SELECT COUNT(*) FROM audit WHERE event = 'tool.reject'`)).Scan(&n)
+	_ = g.db.QueryRow(`SELECT COUNT(*) FROM audit WHERE event = 'tool.reject'`).Scan(&n)
 	if n != 2 {
 		t.Fatalf("audit reject rows = %d, want 2", n)
 	}

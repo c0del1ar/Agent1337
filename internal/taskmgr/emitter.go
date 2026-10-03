@@ -23,7 +23,6 @@ type taskEmitter struct {
 	mu       sync.Mutex
 	logBuf   []store.LogRow
 	rowBuf   []store.ResultRow
-	taskLog  *os.File
 	logFile  *os.File
 	progress bool // pending progress event
 	closed   bool

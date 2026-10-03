@@ -262,9 +262,8 @@ done:
 	ev.Counter("cracked", int64(len(hits)))
 	ev.Counter("candidates", int64(candidates))
 
-	rows := make([]registry.Row, 0, len(hits))
 	for _, h := range hits {
-		rows = append(rows, registry.Row{Target: h.Hash[:12] + "…", State: "cracked",
+		ev.Row(registry.Row{Target: h.Hash[:12] + "…", State: "cracked",
 			Detail: fmt.Sprintf("algo=%s password=%q", h.Algo, h.Password)})
 	}
 

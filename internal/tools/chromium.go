@@ -41,7 +41,7 @@ func findChromium() (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("Chromium tidak ditemukan — set AGENT1337_CHROMIUM ke path binary Chrome/Chromium (mis. ~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome)")
+	return "", fmt.Errorf("chromium tidak ditemukan — set AGENT1337_CHROMIUM ke path binary Chrome/Chromium (mis. ~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome)")
 }
 
 func chromiumNames() []string {

@@ -145,17 +145,15 @@ func runIOCExtract(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	ev.Counter("ioc_unique", int64(total))
 	ev.Counter("hashes", int64(len(iocs.SHA256)+len(iocs.SHA1)+len(iocs.MD5)))
 
-	rows := []registry.Row{
-		{Target: name, State: "iocs", Detail: fmt.Sprintf(
-			"sha256=%d sha1=%d md5=%d urls=%d ips=%d domains=%d emails=%d paths=%d",
-			len(iocs.SHA256), len(iocs.SHA1), len(iocs.MD5),
-			countURL, countIP, countDom, countMail, countPath)},
-	}
+	ev.Row(registry.Row{Target: name, State: "iocs", Detail: fmt.Sprintf(
+		"sha256=%d sha1=%d md5=%d urls=%d ips=%d domains=%d emails=%d paths=%d",
+		len(iocs.SHA256), len(iocs.SHA1), len(iocs.MD5),
+		countURL, countIP, countDom, countMail, countPath)})
 	for _, h := range firstStrings(iocs.SHA256, 3) {
-		rows = append(rows, registry.Row{Target: h, State: "sha256", Detail: "hash unik"})
+		ev.Row(registry.Row{Target: h, State: "sha256", Detail: "hash unik"})
 	}
 	for _, u := range firstStrings(iocs.URLs, 3) {
-		rows = append(rows, registry.Row{Target: u, State: "url", Detail: "IOC URL"})
+		ev.Row(registry.Row{Target: u, State: "url", Detail: "IOC URL"})
 	}
 
 	notes := []string{"read-only: regex di atas isi sampel; kehadiran IOC bukan kesimpulan kompromi"}

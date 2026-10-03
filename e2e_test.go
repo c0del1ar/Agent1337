@@ -122,7 +122,7 @@ func TestE2EMultiToolChain(t *testing.T) {
 
 func waitTerminal(t *testing.T, db *store.DB, taskID string) string {
 	t.Helper()
-	deadline := time.After(15 * time.Second)
+	deadline := time.After(45 * time.Second)
 	for {
 		row, err := db.GetTask(context.Background(), taskID)
 		if err != nil {

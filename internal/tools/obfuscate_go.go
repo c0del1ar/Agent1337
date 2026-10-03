@@ -139,12 +139,10 @@ func runObfuscateGo(ctx context.Context, in registry.Input, ev registry.Emitter)
 	ev.Progress(1, 1)
 	ev.Counter("output_bytes", fi.Size())
 
-	rows := []registry.Row{
-		{Target: "obfuscated", State: "built",
-			Detail: fmt.Sprintf("%d bytes sha256=%s seed=%s", fi.Size(), shortHash(obfHash), seed)},
-	}
+	ev.Row(registry.Row{Target: "obfuscated", State: "built",
+		Detail: fmt.Sprintf("%d bytes sha256=%s seed=%s", fi.Size(), shortHash(obfHash), seed)})
 	if origHash != "" && origHash != obfHash {
-		rows = append(rows, registry.Row{Target: "hash_change", State: "pass",
+		ev.Row(registry.Row{Target: "hash_change", State: "pass",
 			Detail: fmt.Sprintf("original=%s → obfuscated=%s", shortHash(origHash), shortHash(obfHash))})
 	}
 	return registry.Output{

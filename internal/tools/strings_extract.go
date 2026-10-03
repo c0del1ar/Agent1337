@@ -286,11 +286,9 @@ func runStringsExtract(ctx context.Context, in registry.Input, ev registry.Emitt
 		notes = append(notes, "filter regex aktif: "+filterRaw)
 	}
 
-	rows := []registry.Row{
-		{Target: name, State: "strings", Detail: fmt.Sprintf("total=%d dropped=%d", total, dropped)},
-	}
+	ev.Row(registry.Row{Target: name, State: "strings", Detail: fmt.Sprintf("total=%d dropped=%d", total, dropped)})
 	if iocTotal > 0 {
-		rows = append(rows, registry.Row{Target: name, State: "ioc",
+		ev.Row(registry.Row{Target: name, State: "ioc",
 			Detail: fmt.Sprintf("urls=%d ips=%d domains=%d emails=%d paths=%d",
 				len(iocs.URLs), len(iocs.IPs), len(iocs.Domains), len(iocs.Emails), len(iocs.Paths))})
 	}

@@ -271,3 +271,97 @@ fixtures; tests always use loopback targets.
 | E6 | Shell + multi-agent as Phase 6, gateway-gated | Highest-risk feature; needs its own security design |
 | T8 | `web_fuzz` lands before M-1b, not after M-4 | The native-first gate points at it; shipping it later deadlocks the model against the gateway (`11` Q10) |
 | T9 | Process-tree timeout ships in M-1, not M-4 | M-3 runs 10 workers; leaking a process tree per worker is how the app takes down the user's machine. ~15 lines, and it belongs with the first `exec`, not with the hardening pass |
+
+---
+
+## 8. Hardening pass (P0 — determinism, fuzzing, coverage, CI)
+
+A milestone with **no new features**. Scope was the four P0 items: make the
+suite deterministic, fuzz the untrusted-input parsers, measure coverage
+against this document's own §5.2 targets, and finish CI.
+
+### 8.1 Flaky tests
+
+Two live flakes were found and fixed; both were timing assumptions, not
+test-logic errors.
+
+- **`internal/agent/m3_test.go`** — worker rows were read once after a
+  fixed delay and then indexed `[0]`. Replaced with `waitWorkersByTag`, a
+  deadline poll (30s, 10ms interval) that fails with a useful message
+  instead of indexing out of range.
+- **`internal/agent/worker_test.go`** — `newM2Runtime` cancelled agents in
+  `t.Cleanup` but never waited for them to reach a terminal state, leaking
+  goroutines into the next test. `quiesceRuntime` now cancels and then polls
+  `ListUnfinishedAgents` until empty (10s cap), registered last so it runs
+  first under LIFO cleanup.
+
+Everything that waits on concurrent work now polls a deadline. No test
+asserts on a fixed sleep.
+
+### 8.2 Fuzzing
+
+Five Go native fuzz targets over the parsers that consume untrusted input:
+`FuzzPCAPSummary`, `FuzzYaraRules`, `FuzzDecodeLayer`,
+`FuzzWebVulnInjectParam` (tools) and `FuzzParseHostlist` (gateway). The pcap
+and pcapng paths were refactored into `parsePcap`/`parsePcapng` with
+`io.Reader` inputs so they are reachable from a fuzz harness. CI runs each
+for 20s; locally all five pass at 5s.
+
+`FuzzWebVulnInjectParam` originally carried a `t.Skip` precondition instead
+of asserting anything. It now asserts the real contract on both branches:
+an unparseable URL must come back unchanged, and a parseable one must
+produce a parseable result.
+
+### 8.3 Bugs found while closing coverage
+
+The coverage work was not purely additive — it surfaced five real defects.
+
+| # | Where | Defect |
+|---|---|---|
+| 1 | `store/taskSelect` | `gate_decided_at` was never selected, so `Task.GateDecidedAt` was write-only — the gate decision timestamp never round-tripped. |
+| 2 | `tools/web_vuln_probe.go` | Checks ran in Go map-iteration order against a shared 8-request/target cap, but one full pass over all five checks needs 13. A user asking for all five checks got a **random subset** — the same scan could report an SQLi candidate or not. |
+| 3 | `tools/file_identify.go` | The PostScript magic guarded `len(head) >= 2` but read `head[2]` and `head[3]`, so a 2-byte input starting `%P` panicked with index-out-of-range. |
+| 4 | `tools/file_identify.go` | The XZ magic compared `head[0:4]` (4 bytes) against a 5-byte literal and RAR compared `head[0:8]` (8 bytes) against a 6-byte literal. Neither could ever match — **XZ and RAR files were never identified**. |
+| 5 | — | `ApprovalTimeout` was a `const`, making the 5-minute approval deadline impossible to shorten in tests; it is now a `var`, matching `askTimeout` in the agent runtime. |
+
+Fix 2 is the one with security weight: a detection tool that silently skips
+checks depending on map order cannot be trusted to report the same result
+twice. Checks now run in a fixed `webVulnCheckOrder`, and the cap is set to
+the cost of one full pass (13) rather than an arbitrary number, with
+`TestWebVulnProbeCapCoversFullPass` pinning that relationship so the cap
+cannot drift below what the checks need.
+
+### 8.4 Coverage vs. §5.2 targets
+
+| Module | Before | After | Target | Met |
+|---|---|---|---|---|
+| `gateway` | 60.3% | **87.9%** | ≥ 90% | No |
+| `tools` | 74.2% | **80.5%** | ≥ 80% | Yes |
+| `agent` | 82.3% | **82.1%** | ≥ 80% | Yes |
+| `taskmgr` | 65.4% | **84.5%** | ≥ 75% | Yes |
+| `store` (package) | 35.9% | **83.1%** | — | — |
+| `store` (migration round-trip) | — | success path 100% | 100% | Partial |
+| `shellrisk` | 90.9% | **90.9%** | ≥ 90% | Yes |
+
+Two gaps, stated plainly:
+
+- **`gateway` is 2.1 points short.** The remainder is error-handling and
+  provider-adapter branches, not the security verdict path.
+- **`store` migration round-trip.** The round-trip itself is now fully
+  exercised — fresh open applies all five migrations, the pre-migration
+  backup is created and is a valid SQLite file, reopening is a verified
+  no-op that preserves data and does **not** overwrite the backup, and a
+  backup failure aborts `Open` instead of migrating an unbacked-up database.
+  What is not covered is the 14 fault-injection error returns around that
+  path (unreadable DB, corrupt migration filename, failed `VACUUM INTO`).
+  Several are unreachable without injecting a filesystem seam into the
+  embedded migrations FS, which was judged not worth the refactor.
+
+### 8.5 CI
+
+- `staticcheck` added to the `backend` job, pinned to
+  `honnef.co/go/tools/cmd/staticcheck@v0.8.1`. It is a hard gate — the
+  findings it produced on the way in (dead `rows` bindings, an always-nil
+  `waitUntilStable`) are fixed.
+- New `fuzz` job runs all five fuzz targets at `-fuzztime=20s`; the release
+  job now `needs: [backend, frontend, fuzz]`.

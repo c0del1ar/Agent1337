@@ -172,13 +172,12 @@ func runYaraLite(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 	ev.Counter("rules", int64(len(rules)))
 	ev.Counter("matches", int64(len(matches)))
 
-	rows := make([]registry.Row, 0, len(matches))
 	for _, m := range matches {
 		detail := "—"
 		if len(m.Hits) > 0 {
 			detail = strings.Join(m.Hits[:min(3, len(m.Hits))], ", ")
 		}
-		rows = append(rows, registry.Row{Target: m.Rule, State: "match", Detail: detail})
+		ev.Row(registry.Row{Target: m.Rule, State: "match", Detail: detail})
 	}
 
 	notes := []string{

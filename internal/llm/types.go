@@ -162,21 +162,3 @@ type streamDelta struct {
 		} `json:"function"`
 	} `json:"tool_calls,omitempty"`
 }
-
-func (d *streamDelta) toToolCalls() []toolCallDelta {
-	out := make([]toolCallDelta, 0, len(d.ToolCalls))
-	for _, tc := range d.ToolCalls {
-		out = append(out, toolCallDelta{
-			Index: tc.Index, ID: tc.ID, Type: tc.Type,
-			Name: tc.Function.Name, Arguments: tc.Function.Arguments,
-		})
-	}
-	return out
-}
-
-type toolCallDelta struct {
-	Index     int
-	ID, Type  string
-	Name      string
-	Arguments string
-}

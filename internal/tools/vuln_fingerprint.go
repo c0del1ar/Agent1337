@@ -191,9 +191,8 @@ func runVulnFingerprint(ctx context.Context, in registry.Input, ev registry.Emit
 		ev.Counter("sev_"+c.Severity, 1)
 	}
 
-	rows := make([]registry.Row, 0, len(candidates))
 	for _, c := range candidates {
-		rows = append(rows, registry.Row{Target: c.CVE, State: c.Severity,
+		ev.Row(registry.Row{Target: c.CVE, State: c.Severity,
 			Detail: fmt.Sprintf("%s %s — %s", c.Product, c.Version, c.Summary)})
 	}
 

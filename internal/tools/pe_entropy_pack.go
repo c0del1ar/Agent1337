@@ -107,10 +107,8 @@ func runPackPayload(ctx context.Context, in registry.Input, ev registry.Emitter)
 	ev.Counter("original_bytes", int64(len(raw)))
 	ev.Counter("packed_bytes", int64(gz.Len()))
 
-	rows := []registry.Row{
-		{Target: name, State: "packed",
-			Detail: fmt.Sprintf("%d → %d bytes (%.1f%%) sha256=%s", len(raw), gz.Len(), ratio, shortHash(hex.EncodeToString(sum[:])))},
-	}
+	packDetail := fmt.Sprintf("%d → %d bytes (%.1f%%) sha256=%s", len(raw), gz.Len(), ratio, shortHash(hex.EncodeToString(sum[:])))
+	ev.Row(registry.Row{Target: name, State: "packed", Detail: packDetail})
 
 	notes := []string{
 		"lab tool untuk binari MILIK USER: hasil pack + stub loader berupa source Go yang user compile sendiri",
@@ -123,7 +121,7 @@ func runPackPayload(ctx context.Context, in registry.Input, ev registry.Emitter)
 			Counters: map[string]int64{
 				"original_bytes": int64(len(raw)), "packed_bytes": int64(gz.Len()),
 			},
-			Samples: []string{rows[0].Detail},
+			Samples: []string{packDetail},
 			Notes:   notes,
 		},
 		Artifacts: []registry.ArtifactRef{

@@ -164,16 +164,15 @@ func runConfigAudit(ctx context.Context, in registry.Input, ev registry.Emitter)
 	ev.Counter("fail", int64(fail))
 	ev.Counter("warn", int64(warn))
 
-	rows := make([]registry.Row, 0, len(findings))
 	for _, fd := range findings {
 		state := fd.State
-		detail := fd.Advice
+		var detail string
 		if fd.Condition == "absent" {
 			detail = fmt.Sprintf("directive %s tidak disetel — %s", fd.Key, fd.Advice)
 		} else {
 			detail = fmt.Sprintf("%s = %s — %s", fd.Key, gotForKey(values, fd.Key), fd.Advice)
 		}
-		rows = append(rows, registry.Row{Target: name, State: state, Detail: detail})
+		ev.Row(registry.Row{Target: name, State: state, Detail: detail})
 	}
 
 	notes := []string{"read-only: file dibaca, tidak ada perubahan"}

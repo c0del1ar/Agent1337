@@ -159,9 +159,7 @@ func runPEAnalyze(ctx context.Context, in registry.Input, ev registry.Emitter) (
 	ev.Counter("sections", int64(len(rep.Sections)))
 	ev.Counter("imports", int64(rep.ImportCount))
 
-	rows := []registry.Row{
-		{Target: name, State: rep.Format, Detail: fmt.Sprintf("machine=%s entry_rva=0x%x", rep.Machine, rep.EntryRVA)},
-	}
+	ev.Row(registry.Row{Target: name, State: rep.Format, Detail: fmt.Sprintf("machine=%s entry_rva=0x%x", rep.Machine, rep.EntryRVA)})
 	wx := []string{}
 	for _, s := range rep.Sections {
 		if s.Writable && s.Executable {
@@ -169,15 +167,15 @@ func runPEAnalyze(ctx context.Context, in registry.Input, ev registry.Emitter) (
 		}
 	}
 	if len(wx) > 0 {
-		rows = append(rows, registry.Row{Target: name, State: "wx_section",
+		ev.Row(registry.Row{Target: name, State: "wx_section",
 			Detail: "section writable+executable: " + strings.Join(wx, ", ") + " — mencurigakan (self-modifying?)"})
 	}
 	if len(rep.ImportLibs) > 0 {
-		rows = append(rows, registry.Row{Target: name, State: "imports",
+		ev.Row(registry.Row{Target: name, State: "imports",
 			Detail: fmt.Sprintf("%d libraries, %d functions", len(rep.ImportLibs), rep.ImportCount)})
 	}
 	for _, cb := range rep.TLSCallbacks {
-		rows = append(rows, registry.Row{Target: name, State: "tls_callback", Detail: cb})
+		ev.Row(registry.Row{Target: name, State: "tls_callback", Detail: cb})
 	}
 
 	notes := []string{"read-only: sampel tidak dieksekusi"}

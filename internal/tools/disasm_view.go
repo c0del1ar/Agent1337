@@ -158,9 +158,8 @@ func runDisasmView(ctx context.Context, in registry.Input, ev registry.Emitter) 
 		total += len(fn.Instr)
 	}
 
-	rows := []registry.Row{}
 	for _, fn := range rep.Funcs {
-		rows = append(rows, registry.Row{Target: fn.Name,
+		ev.Row(registry.Row{Target: fn.Name,
 			State:  fmt.Sprintf("@0x%x", fn.Addr),
 			Detail: strings.Join(fn.Instr[:min(3, len(fn.Instr))], "; ")})
 	}

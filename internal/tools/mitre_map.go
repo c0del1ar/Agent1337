@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"agent1337/internal/registry"
 )
@@ -123,20 +122,16 @@ func runMitreMap(_ context.Context, in registry.Input, ev registry.Emitter) (reg
 	ev.Counter("techniques", int64(len(list)))
 	ev.Counter("unrated", int64(unrated))
 
-	rows := make([]registry.Row, 0, len(list))
+	// Utility: tidak punya emitter task_results — detail per teknik
+	// disampaikan lewat Summary + artifact mitre_map.json di workspace.
+	var samples []string
 	for _, t := range list {
 		state := t.Detection
 		if state == "unrated" {
-			state = "unrated_technique"
+			state = "unrated"
 		}
-		rows = append(rows, registry.Row{Target: t.Technique, State: state,
-			Detail: fmt.Sprintf("%s — %s (task: %s)", t.Name, t.Detection, strings.Join(t.Tasks, ", "))})
-	}
-
-	var samples []string
-	for _, t := range list {
-		samples = append(samples, fmt.Sprintf("%s %s [%s]", t.Technique, t.Name, t.Detection))
-		if len(samples) >= 8 {
+		samples = append(samples, fmt.Sprintf("%s %s — %s (tasks: %d)", t.Technique, t.Name, state, t.Total))
+		if len(samples) >= 10 {
 			break
 		}
 	}

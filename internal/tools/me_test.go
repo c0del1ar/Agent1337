@@ -148,6 +148,12 @@ func TestLogAnalyzeWebScanning(t *testing.T) {
 // buildPcap menyusun classic pcap dengan paket: TCP HTTP GET + UDP DNS.
 func buildPcap(t *testing.T) []byte {
 	t.Helper()
+	return craftTestPcap()
+}
+
+// craftTestPcap versi murni tanpa *testing.T — dipakai juga sebagai seed
+// fuzz target (hardening pass).
+func craftTestPcap() []byte {
 	var buf bytes.Buffer
 	// Global header: magic LE, ver 2.4, snaplen, Ethernet.
 	g := make([]byte, 24)

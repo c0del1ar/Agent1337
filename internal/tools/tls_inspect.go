@@ -203,9 +203,7 @@ func inspectTLS(ctx context.Context, host string, port int, timeout time.Duratio
 	res.Expired = time.Now().After(cert.NotAfter)
 	res.SelfSigned = strings.EqualFold(cert.Subject.CommonName, cert.Issuer.CommonName) ||
 		cert.Subject.String() == cert.Issuer.String()
-	for _, dns := range cert.DNSNames {
-		res.SANs = append(res.SANs, dns)
-	}
+	res.SANs = append(res.SANs, cert.DNSNames...)
 	for _, ip := range cert.IPAddresses {
 		res.SANs = append(res.SANs, ip.String())
 	}
@@ -216,6 +214,7 @@ func inspectTLS(ctx context.Context, host string, port int, timeout time.Duratio
 // isWeakTLS: protokol < TLS1.2 atau cipher RC4/3DES dianggap lemah.
 func isWeakTLS(version uint16, cipher uint16) bool {
 	switch version {
+	//lint:ignore SA1019 mendeteksi SSLv3 di config server memang tujuan tool
 	case tls.VersionSSL30, tls.VersionTLS10, tls.VersionTLS11:
 		return true
 	}
@@ -228,6 +227,7 @@ func isWeakTLS(version uint16, cipher uint16) bool {
 
 func tlsVersionName(v uint16) string {
 	switch v {
+	//lint:ignore SA1019 penamaan versi SSLv3 untuk report
 	case tls.VersionSSL30:
 		return "SSL3.0"
 	case tls.VersionTLS10:

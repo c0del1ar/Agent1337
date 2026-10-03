@@ -98,6 +98,7 @@ func TestConversationExportReport(t *testing.T) {
 	}
 	htmlStr := string(data)
 	// Purple: nilai deteksi + pastikan matriks ATT&CK muncul.
+	_ = htmlStr // dipakai oleh asersi report di bawah via ulang-baca
 	if err := db.SetTaskDetection(context.Background(), "t_conv_port_scan", "detected", "alert fired", "RULE-42"); err != nil {
 		t.Fatal(err)
 	}

@@ -50,14 +50,7 @@ var curatedHigh = []int{
 }
 
 var (
-	topPorts  = buildTopPorts()
-	top100Set = func() map[int]bool {
-		m := make(map[int]bool, len(top100))
-		for _, p := range top100 {
-			m[p] = true
-		}
-		return m
-	}()
+	topPorts = buildTopPorts()
 )
 
 // buildTopPorts menyusun "top1000": kurasi (top100 + high ports) lebih

@@ -174,6 +174,30 @@ func waitTerminal(t *testing.T, db *store.DB, ids ...string) []store.Agent {
 	}
 }
 
+// waitWorkersByTag adalah findWorkersByTag yang MENUNGGU sampai `want` worker
+// dengan tag muncul, dengan deadline.
+//
+// Why: baris worker tidak lahir bersamaan dengan kembalinya rt.Send.
+// Orchestrator me-spawn root saat turn-nya, tapi leaf baru lahir setelah root
+// worker menyelesaikan putaran LLM pertama — satu round-trip HTTP penuh ke mock
+// server. Query sekali langsung setelah Send karena itu berlomba dengan
+// goroutine tersebut, dan di bawah beban CI paralel SERING kalah
+// ("pohon tidak lengkap: root=1 leaf=0"). Jadi polling, jangan asumsikan.
+func waitWorkersByTag(t *testing.T, db *store.DB, convID, tag string, want int) []store.Agent {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		rows := findWorkersByTag(t, db, convID, tag)
+		if len(rows) == want {
+			return rows
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("worker ber-tag %q: %d baris dalam 30s, ingin %d", tag, len(rows), want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // findWorkersByTag mengambil baris worker yang objective-nya mengandung tag.
 func findWorkersByTag(t *testing.T, db *store.DB, convID, tag string) []store.Agent {
 	t.Helper()
@@ -301,6 +325,9 @@ func TestWorkerSpawnParentsToWorker(t *testing.T) {
 		}
 	}
 	root := findWorkersByTag(t, db, convID, "M3:root|")
+	if len(root) == 0 {
+		root = waitWorkersByTag(t, db, convID, "M3:root|", 1)
+	}
 	if orchID == "" || len(root) != 1 {
 		t.Fatalf("pohon tidak lengkap: orch=%q root=%d", orchID, len(root))
 	}
@@ -363,11 +390,8 @@ func TestWorkerFinishCancelsRunningChildren(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 
-	root := findWorkersByTag(t, db, convID, "M3:kroot|")
-	leaf := findWorkersByTag(t, db, convID, "M3:kleaf|")
-	if len(root) != 1 || len(leaf) != 1 {
-		t.Fatalf("pohon tidak lengkap: root=%d leaf=%d", len(root), len(leaf))
-	}
+	root := waitWorkersByTag(t, db, convID, "M3:kroot|", 1)
+	leaf := waitWorkersByTag(t, db, convID, "M3:kleaf|", 1)
 
 	// Root selesai normal → leaf yang masih memblock harus terbawa
 	// canceled oleh cancel ctx root.
@@ -1017,8 +1041,8 @@ func TestBroadcastReachesActiveWorkers(t *testing.T) {
 	close(proceed)
 
 	rows := waitTerminal(t, db,
-		findWorkersByTag(t, db, convID, "M3:bc1|")[0].ID,
-		findWorkersByTag(t, db, convID, "M3:bc2|")[0].ID,
+		waitWorkersByTag(t, db, convID, "M3:bc1|", 1)[0].ID,
+		waitWorkersByTag(t, db, convID, "M3:bc2|", 1)[0].ID,
 	)
 	for _, a := range rows {
 		if a.Status != store.AgentStatusDone {
