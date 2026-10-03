@@ -219,16 +219,30 @@ provided; every artifact lands in the exported report.)
 | Mitigations read from structure, not guesses: NX = PT_GNU_STACK without PF_X, RELRO = PT_GNU_RELRO (full when DF_BIND_NOW), PIE = ET_DYN, canary = `__stack_chk_fail` symbol | Each flag maps to a checkable structural fact; the report says "not found" per fact instead of one vague "hardened: yes/no". |
 | Test fixtures are real compiled binaries (`go build` locally, `GOOS=windows` cross-compile), skipped when no toolchain | Hand-crafted headers verify only that the parser accepts the crafted file; genuine Go/PE binaries exercise real section tables, symbols, and mitigation flags end-to-end. |
 
-### M-C (Pentest & Red Team continued)
+### M-C (Pentest & Red Team continued) — ✅ DONE
 
 `web_fuzz` ✅ **shipped early** (pulled forward from M-C into Phase 6 as a
 prerequisite of the native-first gate, `11` §2b / `03-TOOLS.md` §3.1d) →
-`vuln_fingerprint` → `web_vuln_probe` → `smb_enum` /
-`ldap_enum` → `ssh_audit` → `password_audit` (offline).
+`vuln_fingerprint` ✅ → `web_vuln_probe` ✅ → `smb_enum` ✅ /
+`ldap_enum` ✅ → `ssh_audit` ✅ → `password_audit` ✅ (offline).
 
 **Demo M-C:** directory fuzzing + endpoint detection, CVE candidate
-fingerprint, findings report with severity. *(The fuzzing half of this demo
-is already reachable today via `web_fuzz`.)*
+fingerprint, findings report with severity. ✅ (web_fuzz chains into
+vuln_fingerprint on the probed banners; ssh_audit/smb_enum findings land
+in the report; web_vuln_probe needs user approval — by design.)
+
+### §3d. M-C as built (2026-10-03)
+
+| Decision | Reason |
+|---|---|
+| `web_vuln_probe` and `password_audit` are the first production `RiskLevel=high` tools | The O-2 pattern ships for real: both park as `pending_confirmation` via the M-A manifest gate before a single request/hash is touched. The model cannot run them without the user. |
+| web_vuln_probe = canary detection with HARD caps (8 requests/target, 32 targets, passive payloads) | §0 anti-spam is enforced in code, not prompt: caps and the detection-only payload set (error echo, reflection canary, redirect probe, CRLF, classic traversal) are constants. Findings are labelled KANDIDAT — the tool reports, the human confirms. |
+| ssh_audit reads the server's KEXINIT with its own wire parser — ONE connection, handshake never completed | Algorithm probing (a handshake per algorithm) is 50+ connections per host — a misuse surface and §0 problem. Reading the KEXINIT reply yields the complete offered list in one connect. Wire detail learned the hard way and tested: the packet body starts with the padding-length byte, not the message type. |
+| vuln_fingerprint matches against a small, dated, embedded base and always says so | §5 freshness rule: the base version string (`embedded-base-2026-10`) appears in the output and report. Results are version-range CANDIDATES; "no match" is explicitly not "secure" — a small honest base beats a fake-complete one. |
+| password_audit is fully offline with no network code at all | §0: password audit targets the user's own hashes on this machine. Supported: unsalted md5/sha1/sha256 (auto by length or `algo:hex`), salted crypt lines counted as skipped honestly. Embedded seed list (~170 classic entries + variants) — small and dated, results limited to dictionary hits. |
+| smb_enum splits into a self-written Negotiate probe + `go-smb2` for share listing | The probe (dialect, signing, encryption caps) is one packet pair — own code, unit-testable; share enumeration needs real SMB2 session logic, so the mature pure-Go client covers it. Guest/anonymous by default; at most ONE user-provided credential — never spraying (§0). |
+| ldap_enum uses anonymous bind by default via `go-ldap/v3`, entry caps at 500 | Anonymous visibility is itself the finding; caps keep one search from flooding the workspace. |
+| Network-tool targets accept `[]string` from the gateway AND comma-strings from direct/dev calls | Direct tool invocation (dev mode, tests) bypasses gateway expansion; tools that segfault on the wrong type at that boundary produce useless errors. One shared `targetsParam` helper normalises. |
 
 ### M-D (Obfuscation & Hardening)
 

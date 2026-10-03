@@ -157,9 +157,11 @@ Per `10-ALLINONE-TOOLKIT.md`:
       all read-only, sample via `att:<id>` only. Engines: stdlib
       `debug/elf`/`debug/pe` + `golang.org/x/arch/x86` (PLAN/10 §5
       "mature Go engines"). See `10` §3c.
-- [ ] **M-C:** pentest & red team (`web_fuzz`, `vuln_fingerprint`,
-      `web_vuln_probe`, `smb_enum`, `ldap_enum`, `ssh_audit`,
-      `password_audit`).
+- [x] **M-C:** pentest & red team. Shipped: `web_fuzz` (early, Phase 6),
+      `vuln_fingerprint`, `ssh_audit`, `smb_enum`, `ldap_enum`,
+      `web_vuln_probe` (first RiskLevel=high tool in production — manifest
+      gate live), `password_audit` (RiskLevel=high, fully offline). New
+      deps: `go-smb2`, `go-ldap/v3`. See `10` §3d.
 - [ ] **M-D:** obfuscation & hardening (`obfuscate_go`, `string_encode`,
       `pe_entropy_pack`, `hardening_*`, `compliance_report`).
 - [ ] **M-E:** threat & malware analysis (`ioc_extract`, `decode_encoder`,

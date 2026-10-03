@@ -430,7 +430,9 @@ func TestParallelSpawnsRunConcurrently(t *testing.T) {
 				mu.Unlock()
 				select {
 				case <-allArrived:
-				case <-time.After(5 * time.Second):
+				case <-time.After(30 * time.Second):
+					// 30s: barrier, bukan gate — hanya timeout benchmark
+					// CI yang lambat.
 					t.Error("worker tidak semua tiba — tidak benar-benar paralel")
 				}
 				streamToolCall(w, f, tag+"-tool", "workspace_info", map[string]any{})
@@ -607,8 +609,18 @@ func TestCancelTreeKillsDescendants(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 
-	root := findWorkersByTag(t, db, convID, "M3:croot|")
-	leaf := findWorkersByTag(t, db, convID, "M3:cleaf|")
+	// Leaf dibuat oleh ROOT WORKER (bukan orchestrator) — barisnya bisa
+	// muncul belakangan; POLL, jangan asumsikan sudah ada saat Send kembali.
+	var root, leaf []store.Agent
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		root = findWorkersByTag(t, db, convID, "M3:croot|")
+		leaf = findWorkersByTag(t, db, convID, "M3:cleaf|")
+		if len(root) == 1 && len(leaf) == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if len(root) != 1 || len(leaf) != 1 {
 		t.Fatalf("pohon tidak lengkap: root=%d leaf=%d", len(root), len(leaf))
 	}

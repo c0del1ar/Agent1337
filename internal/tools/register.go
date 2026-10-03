@@ -29,7 +29,16 @@ func RegisterAll() {
 	registry.Register(CryptoIdentify())
 	registry.Register(DisasmView())
 	registry.Register(DiffBinary())
+	// Domain pentest & red team (M-C, PLAN/10 §2.1). Dua tool pertama
+	// ber-RiskLevel HIGH (web_vuln_probe, password_audit) — keduanya
+	// melewati manifest gate M-A: wajib persetujuan user sebelum jalan.
+	registry.Register(VulnFingerprint())
+	registry.Register(SSHAudit())
+	registry.Register(SMBEnum())
+	registry.Register(LdapEnum())
+	registry.Register(WebVulnProbe())
+	registry.Register(PasswordAudit())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
-	// di gateway. Mendaftarkannya di sini membuat 21 tool aktif (S9).
+	// di gateway. Mendaftarkannya di sini membuat 27 tool aktif (S9).
 	registry.Register(ShellRun())
 }

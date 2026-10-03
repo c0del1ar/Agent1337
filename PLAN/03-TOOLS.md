@@ -156,6 +156,17 @@ All six: `RiskLevel=info`, `InputKind=file`, sample via `att:<id>` only,
 decode/parse only — never execute (mutation of the read-only rule is the
 thing tests must keep failing).
 
+### 3.1g M-C pentest & red team tools (PLAN/10 §2.1)
+
+| # | Tool | Function | Note |
+|---|---|---|---|
+| S19 | `vuln_fingerprint` | Match observed banner/version against a small, dated, embedded CVE base → CANDIDATES | `RiskLevel=info`, no network; base version shown in output (§5 freshness rule) |
+| S20 | `ssh_audit` | Server algorithms from ONE connection (version + KEXINIT read, handshake never completed); each algo rated strong/ok/weak/deprecated | Own KEXINIT wire parser — no probing storms (§0) |
+| S21 | `smb_enum` | SMB2 Negotiate probe (own parser: dialect, signing, encryption) + share enumeration via guest/anonymous or ONE credential | `go-smb2`; never password spraying |
+| S22 | `ldap_enum` | rootDSE + user/group search, anonymous or one bind | `go-ldap/v3`; entry caps |
+| S23 | `web_vuln_probe` | Canary DETECTION (SQL error echo, XSS reflection, open redirect, header injection, LFI paths) | **RiskLevel=high** (O-2) → manifest gate; hard caps: 8 req/target, 32 targets; never exploitation |
+| S24 | `password_audit` | OFFLINE dictionary audit of user's own unsalted hashes (md5/sha1/sha256) vs embedded list + variants | **RiskLevel=high** (O-2) → manifest gate; no network at all |
+
 ### 3.1c Purple team mapping (MITRE ATT&CK)
 
 Every tool declares `MitreID`/`MitreName` — the technique it emulates. This
