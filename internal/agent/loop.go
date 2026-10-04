@@ -287,14 +287,56 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 	return tr
 }
 
-// turnTools mengembalikan daftar tool untuk giliran ini: tool fixed plus
-// operasi multi-agent.
-//
 // Worker mendapat operasi yang SAMA supaya cap kedalaman benar-benar bisa
 // diuji (bukan sekadar aturan yang tak pernah dijalankan). Yang membatasi
 // jumlah adalah MaxConcurrentWorkers/MaxAgentDepth, bukan disembunyikan
 // daftar tool — model harus bisa melihat risikonya.
+//
+// turnTools mengembalikan daftar tool untuk giliran ini: tool fixed,
+// operasi multi-agent, dan tool MCP (PLAN/12 §3).
+// mcpSource adalah sumber tool MCP untuk giliran ini. Disimpan
+// sebagai pointer di balik mutex, bukan variabel biasa: penyetelan
+// terjadi di goroutine startup bridge sementara turnTools dipanggil
+// dari goroutine giliran, dan -race akan menandainya sebagai data
+// race kalau keduanya tidak disinkronkan.
+var (
+	mcpMu     sync.RWMutex
+	mcpSource ToolsSource
+)
+
+// ToolsSource adalah bentuk minimal dari gateway.MCPProvider yang
+// dibutuhkan loop: daftar tool yang boleh dipanggil model. Agent
+// hanya butuh daftar, bukan Invoke — Invoke发生时 dipanggil gateway,
+// di choke point yang sama dengan tool biasa.
+type ToolsSource interface {
+	Tools() []*registry.Tool
+}
+
+// SetMCPTools memasang sumber tool MCP. Dipanggil sekali dari main
+// saat Manager MCP dibuat. Provider boleh nil (MCP tidak dikonfigurasi).
+func SetMCPTools(src ToolsSource) {
+	mcpMu.Lock()
+	defer mcpMu.Unlock()
+	mcpSource = src
+}
+
+// mcpTools mengembalikan salinan daftar tool MCP saat ini. Salinan
+// supaya append di turnTools tidak menulis ke slice milik Manager.
+func mcpTools() []*registry.Tool {
+	mcpMu.RLock()
+	defer mcpMu.RUnlock()
+	if mcpSource == nil {
+		return nil
+	}
+	return append([]*registry.Tool(nil), mcpSource.Tools()...)
+}
+
 func turnTools() []*registry.Tool {
 	tools := registry.All()
-	return append(tools, AgentOpTools()...)
+	tools = append(tools, AgentOpTools()...)
+	// Sumber ketiga: tool MCP. Manager hanya mengembalikan cache
+	// (hasil tools/list terakhir), jadi menyambungkannya di sini tidak
+	// menjalankan server — proses baru hidup saat tool-nya dipanggil.
+	tools = append(tools, mcpTools()...)
+	return tools
 }

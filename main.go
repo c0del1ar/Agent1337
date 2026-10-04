@@ -17,6 +17,7 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/logging"
+	"agent1337/internal/mcp"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
@@ -135,6 +136,21 @@ func main() {
 	// *agent.Runtime sudah memenuhi gateway.AgentOp secara langsung; bridge
 	// hanya menambah lapisan tanpa menambah nilai.
 	gw.SetAgentOps(agentRT)
+
+	// MCP (PLAN/12). Manager yang sama di-mount di dua tempat: gateway
+	// mengeksekusinya (inline, bukan sebagai task), dan loop
+	// mendaftarkannya sebagai tool giliran. Tidak ada proses server
+	// yang dijalankan di sini — Tools() hanya membaca cache hasil
+	// tools/list, proses hidup baru saat tool-nya benar-benar dipanggil.
+	mcpMgr := mcp.New(db, logger)
+	gw.SetMCPProvider(mcpMgr)
+	agent.SetMCPTools(mcpMgr)
+	// Probe awal supaya tool MCP langsung terlihat di giliran pertama.
+	// Server yang gagal connect sengaja TIDAK mematikan startup: satu
+	// server salah konfigurasi tidak boleh membuat aplikasi gagal dibuka.
+	if err := mcpMgr.Refresh(context.Background()); err != nil {
+		logger.Warn("mcp: initial refresh", "err", err)
+	}
 	// Worker yang masih aktif dari proses sebelumnya ditutup: kalau tidak,
 	// cap "worker aktif" terkunci dan tidak ada yang bisa spawn lagi.
 	if err := agentRT.Recovery(context.Background()); err != nil {
@@ -149,6 +165,7 @@ func main() {
 		Tasks:     tasks,
 		Gateway:   gw,
 		Agent:     agentRT,
+		MCP:       mcpMgr,
 		Recovered: recovered,
 	})
 

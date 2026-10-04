@@ -57,6 +57,17 @@ type AgentOp interface {
 	Tools() []*registry.Tool
 }
 
+// MCPProvider adalah sumber tool Model Context Protocol (PLAN/12).
+//
+// Pola identik dengan AgentOp: gateway mengimpor interface, bukan package
+// internal/mcp. Manager MCP yang memasang yang mengimplementasikan.
+type MCPProvider interface {
+	// Invoke menjalankan satu tool MCP. Parameter sudah tervalidasi gateway.
+	Invoke(ctx context.Context, toolName string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error)
+	// Tools mengembalikan manifest tool MCP yang aktif saat ini.
+	Tools() []*registry.Tool
+}
+
 // Gateway memvalidasi lalu mengeksekusi tool call.
 type Gateway struct {
 	db      *store.DB
@@ -65,6 +76,7 @@ type Gateway struct {
 	log     *slog.Logger
 	context ContextProvider
 	agents  AgentOp
+	mcp     MCPProvider
 }
 
 func New(db *store.DB, aud *audit.Recorder, tasks *taskmgr.Manager, logger *slog.Logger) *Gateway {
@@ -80,6 +92,10 @@ func (g *Gateway) SetContext(c ContextProvider) { g.context = c }
 // SetAgentOps memasang provider operasi multi-agent. Runtime sebagai pemilik
 // memanggilnya setelah keduanya dibuat.
 func (g *Gateway) SetAgentOps(ops AgentOp) { g.agents = ops }
+
+// SetMCPProvider memasang provider tool MCP. Dipanggil setelah Manager MCP
+// dibuat; gateway tidak pernah mengimpor package internal/mcp.
+func (g *Gateway) SetMCPProvider(m MCPProvider) { g.mcp = m }
 
 // IsAgentOp adalah bentuk exported dari isAgentOp: package agent tidak bisa
 // diimpor gateway (lingkaran), tapi test-nya butuh memastikan semua nama
@@ -114,7 +130,18 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 			g.reject(toolName, args, "multi-agent runtime tidak aktif")
 			return Result{Status: "rejected", Error: "multi-agent runtime tidak aktif"}
 		}
-		tool, ok = findAgentTool(g.agents.Tools(), toolName)
+		tool, ok = findTool(g.agents.Tools(), toolName)
+	}
+	// Tool MCP tidak terdaftar di fixed registry: daftarnya datang dari
+	// server yang dikonfigurasi user dan berubah mengikuti server mana
+	// yang aktif. Sumbernya provider MCP, sama seperti operasi
+	// multi-agent di atas.
+	if !ok && isMCPTool(toolName) {
+		if g.mcp == nil {
+			g.reject(toolName, args, "MCP tidak aktif")
+			return Result{Status: "rejected", Error: "MCP tidak aktif — tidak ada server MCP yang dikonfigurasi"}
+		}
+		tool, ok = findTool(g.mcp.Tools(), toolName)
 	}
 	if !ok {
 		g.reject(toolName, args, "unknown tool")
@@ -203,6 +230,15 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		g.record(approvalRequiredEvent(tool), toolName, t.ID,
 			auditArgs(toolName, clean), audit.OutcomePending)
 		return Result{TaskID: t.ID, Status: "pending_confirmation"}
+	}
+
+	// Tool MCP (PLAN/12 §5): dieksekusi inline di gateway, bukan
+	// dijadwalkan sebagai task — output-nya masuk konteks giliran
+	// langsung. Ditempatkan SESUDAH confirmation gate supaya tool
+	// MCP berlevel risiko tinggi tetap butuh persetujuan user, dan
+	// SESUDAH applyNativeFirst supaya redirection tidak dilewati.
+	if isMCPTool(toolName) {
+		return g.executeMCP(ctx, toolName, clean)
 	}
 
 	switch tool.Kind {
@@ -605,11 +641,90 @@ func outcomeFor(err error) string {
 }
 
 // findAgentTool mencari manifest operasi multi-agent by name.
-func findAgentTool(tools []*registry.Tool, name string) (*registry.Tool, bool) {
+// findTool mencari manifest tool by name di daftar yang diberikan. Dipakai
+// untuk operasi multi-agent dan tool MCP, yang keduanya tidak ada di
+// fixed registry.
+func findTool(tools []*registry.Tool, name string) (*registry.Tool, bool) {
 	for _, t := range tools {
 		if t.Name == name {
 			return t, true
 		}
 	}
 	return nil, false
+}
+
+// Konvensi nama tool MCP disalin dari internal/mcp, bukan diimpor
+// dari sana: gateway tidak boleh bergantung pada package MCP (arah
+// dependensi sama seperti AgentOp di atas). Yang penting di sini
+// hanya POLA nama — manager MCP yang memutuskan tool mana yang
+// benar-benar ada, lewat Tools().
+const (
+	mcpToolPrefix = "mcp_"
+	mcpToolSep    = "__"
+)
+
+// IsMCPTool adalah bentuk exported dari isMCPTool, untuk alasan yang
+// sama dengan IsAgentOp: test di package lain harus bisa memastikan
+// gateway mengenali nama tool MCP, kalau tidak panggilan MCP akan
+// ditolak sebagai unknown tool padahal servernya hidup.
+func IsMCPTool(name string) bool { return isMCPTool(name) }
+
+// isMCPTool melapor apakah nama tool ini milik sebuah server MCP.
+// Bentuknya mcp_<server>__<tool>, dengan server dan tool sama-sama
+// tidak kosong. Pemeriksaan loosened Sengaja di sini: yang Sah adalah
+// POLA nama, sedangkan kelayakan nama itu dicek ulang internal/mcp
+// saat config disimpan.
+func isMCPTool(name string) bool {
+	if !strings.HasPrefix(name, mcpToolPrefix) {
+		return false
+	}
+	rest := strings.TrimPrefix(name, mcpToolPrefix)
+	i := strings.Index(rest, mcpToolSep)
+	return i > 0 && i+len(mcpToolSep) < len(rest)
+}
+
+// splitMCPTool memecah mcp_<server>__<tool>. Tool boleh memuat
+// __ sendiri, jadi yang dipisah adalah separator PERTAMA.
+func splitMCPTool(name string) (server, tool string, ok bool) {
+	if !isMCPTool(name) {
+		return "", "", false
+	}
+	rest := strings.TrimPrefix(name, mcpToolPrefix)
+	i := strings.Index(rest, mcpToolSep)
+	return rest[:i], rest[i+len(mcpToolSep):], true
+}
+
+// executeMCP menjalankan satu tool MCP secara inline: tidak ada task,
+// tidak ada artifact worker, hasilnya langsung dikembalikan ke
+// giliran. Event audit-nya TERSISA dari tool.invoke (PLAN/12 §5)
+// karena sumbernya pihak ketiga — laporan harus bisa menunjukkan
+// server mana yang dipanggil, dengan outcome dan durasi berapa.
+func (g *Gateway) executeMCP(ctx context.Context, toolName string, clean map[string]any) Result {
+	if g.mcp == nil {
+		g.reject(toolName, clean, "MCP tidak aktif")
+		return Result{Status: "rejected", Error: "MCP tidak aktif"}
+	}
+	start := time.Now()
+	summary, arts, err := g.mcp.Invoke(ctx, toolName, clean)
+	server, tool, _ := splitMCPTool(toolName)
+	g.record(audit.EventMCPInvoke, toolName, "",
+		mcpAuditDetail(server, tool, clean, time.Since(start)),
+		outcomeFor(err))
+	if err != nil {
+		g.log.Warn("gateway: mcp call failed", "tool", toolName, "err", err)
+		return Result{Status: "error", Error: err.Error()}
+	}
+	return Result{Status: "ok", Summary: summary, Artifacts: arts}
+}
+
+// mcpAuditDetail merangkum panggilan MCP untuk audit. Argumen ikut
+// lewat auditArgs supaya daftar target besar direduksi jadi count +
+// hash, dan server/tool dipisah supaya laporan bisa memfilter
+// tanpa harus mem-parse nama "mcp_x__y".
+func mcpAuditDetail(server, tool string, clean map[string]any, dur time.Duration) audit.Detail {
+	d := auditArgs("", clean)
+	d["server"] = server
+	d["tool"] = tool
+	d["duration_ms"] = dur.Milliseconds()
+	return d
 }

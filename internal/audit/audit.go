@@ -46,6 +46,14 @@ const (
 	EventToolApproved         Event = "tool.approved"
 	EventToolDenied           Event = "tool.denied"
 
+	// Panggilan tool MCP (PLAN/12 §5). Event terpisah dari tool.invoke
+	// karena sumbernya pihak ketiga: audit harus bisa menunjukkan server
+	// MCP mana yang dipanggil, dengan outcome apa, dan combien lama.
+	// Argumen tidak direkam mentah — redaksi rahasia diterapkan di Recorder
+	// (redactDetail), bukan di pemanggil.
+	EventMCPInvoke Event = "mcp.invoke"
+	// Perubahan daftar server MCP yang disimpan user (Settings).
+	EventMCPServerSaved Event = "mcp.server_saved"
 	// Native-first redirect (PLAN/11 §2b). Diekspos saat perintah shell
 	// ditolak karena sudah punya padanan tool native; Outcome "bypassed"
 	// kalau user menjalankan override dari Settings. Dua kejadian ini

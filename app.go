@@ -28,6 +28,7 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/housekeeping"
+	"agent1337/internal/mcp"
 	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
@@ -51,6 +52,7 @@ type App struct {
 	gateway   *gateway.Gateway
 	agent     *agent.Runtime
 	recovered []string
+	mcp       *mcp.Manager
 }
 
 // Deps menyimpan layanan yang disiapkan main.go sebelum Wails berjalan,
@@ -65,6 +67,7 @@ type Deps struct {
 	Gateway   *gateway.Gateway
 	Agent     *agent.Runtime
 	Recovered []string
+	MCP       *mcp.Manager
 }
 
 // NewApp membuat bridge dengan dependensi yang sudah siap.
@@ -82,6 +85,7 @@ func NewApp(d Deps) *App {
 		gateway:   d.Gateway,
 		agent:     d.Agent,
 		recovered: d.Recovered,
+		mcp:       d.MCP,
 	}
 }
 
@@ -113,6 +117,12 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(ctx context.Context) {
 	a.logger.Info("app: shutdown")
+	// Server MCP adalah proses milik aplikasi: harus ditutup saat
+	// shutdown, kalau tidak ia ikut mati bersama parent — atau lebih
+	// buruk, selamat sebagai proses yatim yang masih memegang stdio.
+	if a.mcp != nil {
+		a.mcp.Close()
+	}
 	a.tasks.Stop()
 	if err := a.db.Close(); err != nil {
 		a.logger.Error("app: close db", "err", err)

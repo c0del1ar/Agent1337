@@ -154,6 +154,48 @@ export interface ToolParam {
   max?: number;
 }
 
+
+// ---- MCP (PLAN/12) ----
+
+/**
+ * Satu server MCP yang dikonfigurasi user. Bentuknya cerminan
+ * internal/mcp.ServerConfig — command + args + env, bukan URL: server
+ * MCP di app ini dijalankan sebagai proses lokal milik user.
+ */
+export interface MCPServer {
+  name: string;
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+  enabled: boolean;
+  timeout_s?: number;
+  risk?: Record<string, string>;
+  allowed_tools?: string[];
+  transport?: string;
+}
+
+/**
+ * Status hasil probe terakhir. Err terisi kalau server tidak bisa
+ * dibaca — config-nya boleh saja sudah benar, jadi UI harus
+ * menampilkan ini terpisah dari form, bukan-disablekan save.
+ */
+export interface MCPServerStatus {
+  name: string;
+  enabled: boolean;
+  tool_count: number;
+  error?: string;
+}
+
+export interface MCPSettingsView {
+  servers: MCPServer[];
+  status: MCPServerStatus[];
+}
+
+export interface MCPServerTestView {
+  tools: string[];
+  error?: string;
+}
+
 export interface ToolInfo {
   name: string;
   version: string;
@@ -388,6 +430,42 @@ export async function saveSettings(patch: SettingsMap): Promise<SettingsMap> {
     return merged;
   }
   return callBinding<SettingsMap>("SettingsSave", encoded);
+}
+
+
+/**
+ * Daftar server MCP + statusnya. Satu panggilan: UI tidak boleh
+ * menyusun ulang status dari cache frontend sendiri, karena probe
+ * terjadi di backend saat config disimpan atau saat startup.
+ */
+export async function mcpSettings(): Promise<MCPSettingsView | null> {
+  if (!hasBackend()) return null;
+  try {
+    return await callBinding<MCPSettingsView>("MCPSettings");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Simpan daftar server MCP. Error di sini berarti config ditolak
+ * (nama duplikat, nama bentrok dengan tool bawaan, command kosong);
+ * server yang tidak bisa.connect TIDAK jadi error — itu muncul lewat
+ * MCPSettingsView.status.
+ */
+export async function mcpSettingsSave(
+  servers: MCPServer[],
+): Promise<MCPSettingsView | null> {
+  if (!hasBackend()) return null;
+  return callBinding<MCPSettingsView>("MCPSettingsSave", servers);
+}
+
+/** Uji satu server: handshake + tools/list, lalu sesi ditutup lagi. */
+export async function mcpServerTest(
+  name: string,
+): Promise<MCPServerTestView | null> {
+  if (!hasBackend()) return null;
+  return callBinding<MCPServerTestView>("MCPServerTest", name);
 }
 
 export async function getWorkspaceInfo(): Promise<WorkspaceInfo | null> {

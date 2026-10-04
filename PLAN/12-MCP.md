@@ -220,3 +220,39 @@ fake agent + gateway fixtures.
    (Recommend: global + enabled flag; per-conversation is UI noise.)
 3. Streamable-HTTP in v1 or stdio-only? (Recommend: stdio-only until a
    real remote server is needed.)
+## 11. Status
+
+| Slice | State | Shipped in |
+|---|---|---|
+| 1 — SDK client, stdio, handshake, list/call, timeout, process-group kill | ✅ done | `internal/mcp/{config,manifest,server,manager,procattr_*}.go` |
+| 2 — dynamic registry + gateway path + `mcp.invoke` audit + `turnTools()` merge | ✅ done | `internal/gateway/gateway.go`, `internal/agent/loop.go`, `internal/audit/audit.go`, `mcp_binding.go` |
+| 3 — Settings UI + trust dialog + test-connection | 🟡 backend only | `MCPSettings` / `MCPSettingsSave` / `MCPServerTest` + typed wrappers in `frontend/src/lib/wails.ts`; panel UI not built |
+| 4 — risk overrides, `allowed_tools`, error taxonomy | 🟡 partial | config + manifest mapping landed with slice 1; model-facing error text still raw |
+| 5 — streamable-HTTP | ⬜ not started | — |
+| 6 — resources/prompts | ⬜ not started | — |
+
+### Deviations from the plan text
+
+- **`mcp.CommandTransport` is not used.** It calls `Start()` on the
+  command itself, and this app needs the process group and the stderr
+  tail attached *before* the process starts. `server.ensureLocked`
+  owns the pipes (`StdoutPipe`/`StdinPipe`/`Start`) and hands them to
+  the SDK through `mcp.IOTransport`.
+- **`Manager.Refresh` never fails as a whole.** A server that cannot
+  be probed is recorded in `Manager.errs` and surfaced through
+  `Manager.Status()`, so one broken server cannot make every other
+  one invisible.
+- **`Manager.Save` returns validation errors only.** An unreachable
+  server is not a config error; the config is written and the failure
+  shows up in `Status()`.
+- **Gateway does not import `internal/mcp`.** It declares
+  `gateway.MCPProvider` and checks the tool-name shape itself
+  (`mcp_<server>__<tool>`), mirroring the existing `AgentOp` split —
+  `internal/mcp` imports `internal/registry`, and gateway importing
+  it would invert the dependency direction the runtime enforces.
+
+### Not yet verified
+
+- Slice 1's fake server is a scripted Go subprocess only. The manual
+  smoke test against a real reference server (e.g. the filesystem MCP
+  server) has **not** been run.
