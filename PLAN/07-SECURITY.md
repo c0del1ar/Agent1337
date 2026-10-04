@@ -144,9 +144,18 @@ modules remain JS. Strategy:
    are always the user's. Embedded wordlists are not sensitive.
 2. Release build: `-trimpath`, `-ldflags="-s -w"`, CGO off (pure Go,
    modernc SQLite) → code signing + notarization:
-   - Windows: EV/OV code signing (SmartScreen).
-   - macOS: Developer ID + notarytool.
-   - Linux: AppImage + optional apt/rpm repo post-MVP.
+   - Windows: EV/OV code signing (SmartScreen) — `build/release.ps1`
+     signs exe + NSIS installer via signtool when `WINDOWS_PFX_FILE`/
+     `WINDOWS_PFX_PASSWORD` are set (CI decodes `WINDOWS_PFX_BASE64`).
+   - macOS: Developer ID + notarytool — `build/release.sh` codesigns
+     (`MACOS_CODESIGN_IDENT`, keychain imported from `MACOS_P12_BASE64`),
+     submits via notarytool (`APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/
+     `APPLE_TEAM_ID`), staples, and produces a DMG.
+   - Linux: .deb + tarball from `build/release.sh` (apt/rpm repo stays
+     post-MVP).
+   - All signing steps are secrets-gated and OPTIONAL: without
+     certificates the pipeline builds and uploads UNSIGNED artifacts with
+     a hard warning — never distribute those publicly.
    - **Garble obfuscation** (`-literals -tiny`) via `build/release.sh` /
      `release.ps1`: a random seed per build, saved to
      `build/bin/agent1337.seed` — same seed = reproducible binary (a release

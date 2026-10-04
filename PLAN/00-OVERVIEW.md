@@ -132,7 +132,11 @@ Required behaviour:
 
 MVP is complete when all of this holds:
 
-- [x] Installer runs on Windows, macOS, Linux (signing pending certificates).
+- [x] Installer runs on Windows, macOS, Linux — packaging scripted
+      (`build/release.sh` / `release.ps1`): NSIS installer (Windows),
+      notarized DMG (macOS), .deb + tarball (Linux). Code signing and
+      notarization are wired and secrets-gated; actual certificates are
+      still pending (see `07-SECURITY.md` §6.2).
 - [x] Chat: send a request → clarify parameters → streaming answers.
 - [x] 8 native tools functional (see `03-TOOLS.md`).
 - [x] Task card + detail (Overview/Results/Logs/Files/Detection) with live updates.

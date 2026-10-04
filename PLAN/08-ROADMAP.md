@@ -69,8 +69,10 @@ runs as 2 chained tasks.
 - [x] `dns_enum`, `service_banner`, `dns_axfr`, `web_crawl`.
 - [x] Light theme + contrast audit.
 - [x] Onboarding → **removed** (S10); `EULA-NOTICE.md` for distribution.
-- [x] Signing/notarization scaffolding; installer notes (real certificates
-      and installers still pending).
+- [x] Signing/notarization scaffolding — real installers scripted
+      (2026-10-04): NSIS (Windows) + signtool, DMG + notarytool/stapler
+      (macOS), .deb + tarball (Linux); all secrets-gated, unsigned builds
+      emit a hard warning. Real certificates still pending.
 - [x] Perf pass: high volume (4,096 IPs), memory.
 - [x] Security test checklist (`07-SECURITY.md` §10).
 - [x] Automated E2E suite.

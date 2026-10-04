@@ -145,8 +145,11 @@ jobs:
         run: npm run build
 
   release:
-    name: Release garble (${{ matrix.os }})
+    name: Release (${{ matrix.os }})
     # Release build hanya pada tag v*, setelah backend + frontend hijau.
+    # Signing/notarization opsional: tanpa sertifikat (secret kosong)
+    # artifacts tetap dibangun UNSIGNED dengan peringatan keras —
+    # lihat build/release.sh / release.ps1 (PLAN/07 §6.2).
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [backend, frontend, fuzz]
     runs-on: ${{ matrix.os }}
@@ -154,6 +157,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      # Tag v1.2.3 → versi "v1.2.3" untuk penamaan dmg/deb/installer.
+      RELEASE_VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -187,9 +193,62 @@ jobs:
           npm ci
           npm run build
 
-      # -s: frontend dist sudah dibangun di atas; bindings tetap digenerate.
-      - name: Obfuscated release build (garble + seed)
+      # Windows: NSIS untuk installer; sertifikat dari secret (opsional).
+      - name: Install NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append
+          }
+
+      - name: Decode code-signing certificate (Windows)
+        if: runner.os == 'Windows' && secrets.WINDOWS_PFX_BASE64 != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "agent1337.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String("${{ secrets.WINDOWS_PFX_BASE64 }}"))
+          "WINDOWS_PFX_FILE=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "WINDOWS_PFX_PASSWORD=${{ secrets.WINDOWS_PFX_PASSWORD }}" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      # macOS: import p12 ke keychain sementara (opsional, dari secret).
+      # Password keychain sementara dibuat acak per run dan tidak disimpan.
+      - name: Import code-signing identity (macOS)
+        if: runner.os == 'macOS' && secrets.MACOS_P12_BASE64 != ''
         shell: bash
+        env:
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+        run: |
+          p12="$RUNNER_TEMP/agent1337.p12"
+          keychain="$RUNNER_TEMP/agent1337.keychain-db"
+          kcpass="$RUNNER_TEMP/kc.pass"
+          head -c 32 /dev/urandom | base64 > "$kcpass"
+          # BSD base64 di macOS: -D untuk decode.
+          echo -n "${{ secrets.MACOS_P12_BASE64 }}" | base64 -D -o "$p12"
+          security create-keychain -p "$(cat "$kcpass")" "$keychain"
+          security default-keychain -s "$keychain"
+          security unlock-keychain -p "$(cat "$kcpass")" "$keychain"
+          security import "$p12" -k "$keychain" -P "$MACOS_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$(cat "$kcpass")" "$keychain"
+          rm -f "$kcpass" "$p12"
+          echo "MACOS_CODESIGN_IDENT=${{ secrets.MACOS_CODESIGN_IDENT }}" >> "$GITHUB_ENV"
+
+      - name: Notarization credentials (macOS)
+        if: runner.os == 'macOS' && secrets.APPLE_ID != ''
+        shell: bash
+        run: |
+          {
+            echo "APPLE_ID=${{ secrets.APPLE_ID }}"
+            echo "APPLE_APP_SPECIFIC_PASSWORD=${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}"
+            echo "APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID }}"
+          } >> "$GITHUB_ENV"
+
+      # -s: frontend dist sudah dibangun di atas; bindings tetap digenerate.
+      - name: Obfuscated release build + packaging (garble + seed)
+        shell: bash
+        env:
+          RELEASE_NSIS: "1"
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             pwsh build/release.ps1 -s
@@ -203,4 +262,5 @@ jobs:
           name: agent1337-${{ runner.os }}
           path: |
             build/bin/agent1337*
+            build/bin/Agent1337*
           if-no-files-found: error

@@ -1,8 +1,21 @@
-# Release build Agent1337 (Windows) — obfuscasi garble dengan seed tercatat.
+# Release build Agent1337 (Windows) — obfuscasi garble dengan seed
+# tercatat + NSIS installer + code signing (PLAN/07 §6.2).
 #
 # Seed acak per build, disimpan ke build/bin/agent1337.seed agar binary
 # rilis bisa dibangun ulang persis. Override: $env:GARBLE_SEED="<hex>"
 # Lihat build/release.sh untuk penjelasan flag garble.
+#
+# ============ packaging & signing (semua OPSIONAL) ============
+# Tanpa env di bawah, build tetap jalan sebagai UNSIGNED dengan
+# peringatan keras — jangan pernah rilis publik tanpa tanda tangan
+# (SmartScreen akan memblokir binary unsigned).
+#
+#   RELEASE_NSIS=1                  bangun NSIS installer (butuh makensis di PATH)
+#   RELEASE_VERSION                 versi untuk penamaan (default 0.0.0-dev)
+#   WINDOWS_PFX_FILE                path ke sertifikat .pfx (code signing)
+#   WINDOWS_PFX_PASSWORD            password .pfx
+#
+# .pfx TIDAK di-commit; di CI di-decode dari secret WINDOWS_PFX_BASE64.
 
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -23,10 +36,42 @@ if ($env:GARBLE_SEED) {
     $seed = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
 }
 
+$version = if ($env:RELEASE_VERSION) { $env:RELEASE_VERSION } else { "0.0.0-dev" }
 New-Item -ItemType Directory -Force -Path build/bin | Out-Null
+Write-Host "[release] version: $version"
 Write-Host "[release] garble seed: $seed"
 
-wails build -obfuscated -garbleargs "-literals -tiny -seed=$seed" @args
+$wailsArgs = @("build", "-obfuscated", "-garbleargs", "-literals -tiny -seed=$seed")
+if ($env:RELEASE_NSIS -eq "1") {
+    if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+        Write-Warning "RELEASE_NSIS=1 tapi makensis tidak ada di PATH — installer dilewati (binary tetap dibangun)."
+    } else {
+        $wailsArgs += "-nsis"
+    }
+}
+wails @wailsArgs @args
 
 Set-Content -NoNewline -Path build/bin/agent1337.seed -Value $seed
+
+# ============ code signing (signtool, opsi) ============
+if ($env:WINDOWS_PFX_FILE -and $env:WINDOWS_PFX_PASSWORD) {
+    $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $signtool) {
+        Write-Warning "signtool.exe tidak ditemukan di Windows Kits — binary tetap unsigned."
+    } else {
+        $targets = @(Get-ChildItem build/bin -Filter "agent1337*.exe") +
+                   @(Get-ChildItem build/bin -Filter "*installer*.exe")
+        foreach ($t in ($targets | Sort-Object FullName -Unique)) {
+            Write-Host "[release] signing: $($t.Name)"
+            & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+                /f $env:WINDOWS_PFX_FILE /p $env:WINDOWS_PFX_PASSWORD $t.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signtool gagal untuk $($t.Name)" }
+        }
+    }
+} else {
+    Write-Warning "WINDOWS_PFX_FILE/WINDOWS_PFX_PASSWORD tidak diset — build UNSIGNED. " +
+        "SmartScreen akan memblokir; jangan distribusikan tanpa tanda tangan."
+}
+
 Write-Host "[release] done: build/bin/agent1337.exe (seed tersimpan di build/bin/agent1337.seed)"
