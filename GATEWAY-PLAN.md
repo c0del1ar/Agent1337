@@ -4,12 +4,10 @@
 > Companion to `PLAN/09-API-MODEL.md` (client side, already shipped).
 > The gateway does not exist yet — this is the build plan for it.
 >
-> **Status update 2026-10-04:** implemented as its own Go module at
-> `gateway/` in this workspace (decision D2 adapted: separate module =
-> separate deploy unit; move to its own git repo at push time if
-> preferred). Slices 1, 2, 3, 4 and 6 are done and race-tested; slice 5
-> (deploy behind Caddy) is operational work. Run instructions:
-> `gateway/README.md`.
+> **Status update 2026-10-04:** implemented as its own Go module in the
+> sibling repository `../agent1337gateway` (decision D2). Slices 1, 2,
+> 3, 4 and 6 are done and race-tested; slice 5 (deploy behind Caddy) is
+> operational work. Run instructions: that repo's `README.md`.
 
 ## 0. What this service IS and IS NOT
 
@@ -204,9 +202,8 @@ Fixed-window per key in memory (authoritative) + the `rpm_limit` column:
   `ADMIN_TOKEN`, `GATEWAY_DB_PATH`, `MODELS_FILE`.
 - Deploy: one systemd unit on the box behind Caddy
   (`9roooter.aryakun.id` → `127.0.0.1:8080`). Caddy does TLS.
-- Repo layout proposal (separate repo or `gateway/` here — decision D2):
-  `cmd/gateway/`, `internal/auth/`, `internal/proxy/`, `internal/store/`,
-  `internal/admin/`.
+- Repo layout (decision D2, sibling repo `../agent1337gateway`):
+  `cmd/gateway/`, `internal/gateway/` (store, auth, proxy, admin).
 
 ## 9. Implementation order
 
@@ -219,7 +216,7 @@ Fixed-window per key in memory (authoritative) + the `rpm_limit` column:
 | 5 | deploy behind Caddy with TLS | the shipped client activates against production with zero changes |
 | 6 | hardening: caps, hashed keys, usage estimation fallback | ✅ done — 1 MB body cap, argon2id-hashed keys, per-model max_tokens cap, bytes/4 estimation fallback |
 
-Slices 1–4 + 6: **implemented** (`gateway/` module: store/auth/models/
+Slices 1–4 + 6: **implemented** (`agent1337gateway` module: store/auth/models/
 limiter/handlers/admin, 10 test functions incl. contract shapes, metering
 math, SSE relay identity, 401/403/402/429 semantics — all under `-race`).
 
