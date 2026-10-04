@@ -38,6 +38,7 @@ func RegisterAll() {
 	registry.Register(DecompileHint())
 	registry.Register(DexAnalyze())
 	registry.Register(DotnetAnalyze())
+	registry.Register(APKExtract())
 	// Domain pentest & red team (M-C, PLAN/10 §2.1). Dua tool pertama
 	// ber-RiskLevel HIGH (web_vuln_probe, password_audit) — keduanya
 	// melewati manifest gate M-A: wajib persetujuan user sebelum jalan.
@@ -61,6 +62,11 @@ func RegisterAll() {
 	registry.Register(HardeningWeb())
 	registry.Register(ConfigAudit())
 	registry.Register(ComplianceReport())
+	// Sisa katalog M-D (PLAN/10 §2.3): generator scaffold anti-debug
+	// (HIGH — O-2), enkripsi config milik user, manifest hash binary.
+	registry.Register(AntiDebugScaffold())
+	registry.Register(ObfuscateConfig())
+	registry.Register(BinarySign())
 	// Domain threat & malware analysis (M-E, PLAN/10 §2.4) — read-only,
 	// sampel/log/capture dari attachment user, tidak ada eksekusi.
 	registry.Register(IOCExtract())
