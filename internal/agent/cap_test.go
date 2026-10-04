@@ -169,4 +169,39 @@ func TestContinueWithoutHistory(t *testing.T) {
 	}
 }
 
-var _ = llm.RoleTool // jaga import bila mock berubah
+// Mode otonomi (PLAN/13): BuildContext menyuntikkan instruksi mode ke
+// system prompt — plan/cautious/full terlihat model, standard tanpa
+// injeksi.
+func TestBuildContextInjectsModeInstruction(t *testing.T) {
+	_, db, _ := newModeGateway(t)
+	ctx := context.Background()
+	conv, _ := db.CreateConversation(ctx, "mode test")
+	if err := db.SetSetting(ctx, "agent.mode."+conv.ID, `"plan"`); err != nil {
+		t.Fatalf("set mode: %v", err)
+	}
+	msgs, err := BuildContext(db, conv.ID, "scan subnet", nil, turnTools())
+	if err != nil {
+		t.Fatalf("BuildContext: %v", err)
+	}
+	if len(msgs) == 0 || msgs[0].Role != llm.RoleSystem {
+		t.Fatal("pesan system hilang")
+	}
+	if !strings.Contains(msgs[0].Content, "CURRENT MODE: plan") {
+		t.Error("instruksi plan mode tidak ada di system prompt")
+	}
+
+	// Standard: tanpa injeksi.
+	if err := db.SetSetting(ctx, "agent.mode."+conv.ID, `"standard"`); err != nil {
+		t.Fatalf("reset mode: %v", err)
+	}
+	msgs2, _ := BuildContext(db, conv.ID, "scan subnet", nil, turnTools())
+	if strings.Contains(msgs2[0].Content, "CURRENT MODE") {
+		t.Error("standard tidak boleh menyuntik instruksi mode")
+	}
+}
+
+// newModeGateway: runtime + gateway + store untuk BuildContext mode test.
+func newModeGateway(t *testing.T) (*Runtime, *store.DB, *collectEmitter) {
+	t.Helper()
+	return newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
+}

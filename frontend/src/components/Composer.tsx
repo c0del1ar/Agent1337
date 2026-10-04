@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { BoxIcon, PaperclipIcon, SendIcon, XIcon } from "./icons";
-import { attachmentPick, attachmentPreview, chatSend, chatStop } from "../lib/wails";
+import {
+  agentModeGet,
+  agentModeSet,
+  attachmentPick,
+  attachmentPreview,
+  chatSend,
+  chatStop,
+  type AgentMode,
+} from "../lib/wails";
 import { useAgentStore } from "../stores/agentStore";
 import { useChatStore } from "../stores/chatStore";
 
@@ -9,6 +17,20 @@ export interface ComposerProps {
   onEnsureConversation: () => Promise<string | null>;
 }
 
+const MODE_LABELS: Record<AgentMode, string> = {
+  plan: "Plan",
+  cautious: "Cautious",
+  standard: "Standard",
+  full: "Full Access",
+};
+
+const MODE_HINTS: Record<AgentMode, string> = {
+  plan: "Tidak mengeksekusi apa pun — agent menyusun rencana saja",
+  cautious: "Semua tool eksekusi minta persetujuan dulu",
+  standard: "Perintah berisiko tinggi minta persetujuan",
+  full: "Semua gate dilewati — audit tetap merekam",
+};
+
 export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const [value, setValue] = [useChatStore((s) => s.composerText), useChatStore((s) => s.setComposerText)];
   const attachments = useChatStore((s) => s.attachments);
@@ -16,8 +38,38 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const removeAttachment = useChatStore((s) => s.removeAttachment);
   const streaming = useChatStore((s) => s.streaming);
   const setSendError = useChatStore((s) => s.setSendError);
+  const activeConvId = useChatStore((s) => s.activeConvId);
   const [preview, setPreview] = useState<{ id: string; lines: string[] } | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+
+  // Mode otonomi (PLAN/13): per-conversation, default standard.
+  const [mode, setMode] = useState<AgentMode>("standard");
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [confirmFull, setConfirmFull] = useState(false);
+
+  useEffect(() => {
+    if (!activeConvId) {
+      setMode("standard");
+      return;
+    }
+    agentModeGet(activeConvId).then(setMode).catch(() => undefined);
+  }, [activeConvId]);
+
+  const applyMode = (next: AgentMode) => {
+    if (!activeConvId) return;
+    setModeMenuOpen(false);
+    setConfirmFull(false);
+    setMode(next);
+    agentModeSet(activeConvId, next).then(setMode).catch(() => undefined);
+  };
+
+  const chooseMode = (m: AgentMode) => {
+    if (m === "full" && !confirmFull) {
+      setConfirmFull(true);
+      return;
+    }
+    applyMode(m);
+  };
 
   const openPreview = async (id: string) => {
     if (preview?.id === id) {
@@ -120,6 +172,46 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         </div>
       )}
       <div className="composer">
+        <div className="mode-select">
+          <button
+            className={`mode-pill mode-pill--${mode}`}
+            onClick={() => setModeMenuOpen((v) => !v)}
+            title={`Mode: ${MODE_LABELS[mode]} — ${MODE_HINTS[mode]}`}
+            aria-label={`Agent mode: ${MODE_LABELS[mode]}`}
+            aria-expanded={modeMenuOpen}
+          >
+            {MODE_LABELS[mode]}
+          </button>
+          {modeMenuOpen && (
+            <div className="mode-menu" role="menu" aria-label="Agent mode">
+              {(Object.keys(MODE_LABELS) as AgentMode[]).map((m) => (
+                <button
+                  key={m}
+                  className={`mode-item ${m === mode ? "is-active" : ""}`}
+                  role="menuitem"
+                  onClick={() => chooseMode(m)}
+                >
+                  <span className={`mode-dot mode-pill--${m}`}>{MODE_LABELS[m]}</span>
+                  <span className="mode-hint">{MODE_HINTS[m]}</span>
+                </button>
+              ))}
+              {confirmFull && (
+                <div className="mode-confirm" role="alertdialog" aria-label="Confirm full access">
+                  Agent dapat menjalankan apa pun — termasuk perintah destruktif — tanpa
+                  bertanya. Audit tetap merekam. Lanjut?
+                  <div>
+                    <button className="btn btn--danger" onClick={() => applyMode("full")}>
+                      Confirm Full Access
+                    </button>
+                    <button className="btn btn--ghost" onClick={() => setConfirmFull(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         <button
           className="icon-btn"
           onClick={() => void pick("targets")}

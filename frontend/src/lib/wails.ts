@@ -600,6 +600,24 @@ export async function chatContinue(convId: string): Promise<void> {
   return callBinding<void>("ChatContinue", convId);
 }
 
+// ---- agent modes (PLAN/13) ----
+
+export type AgentMode = "plan" | "cautious" | "standard" | "full";
+
+export async function agentModeGet(convId: string): Promise<AgentMode> {
+  if (!hasBackend()) return "standard";
+  try {
+    return (await callBinding<AgentMode>("AgentModeGet", convId)) || "standard";
+  } catch {
+    return "standard";
+  }
+}
+
+export async function agentModeSet(convId: string, mode: AgentMode): Promise<AgentMode> {
+  if (!hasBackend()) return mode;
+  return callBinding<AgentMode>("AgentModeSet", convId, mode);
+}
+
 // ---- multi-agent bindings (M-3) ----
 
 export async function agentList(convId: string): Promise<AgentInfo[]> {

@@ -289,6 +289,34 @@ func (a *App) TaskCancel(taskID string) error {
 	return a.tasks.Cancel(taskID)
 }
 
+// AgentModeGet mengembalikan mode otonomi aktif untuk satu conversation
+// (PLAN/13): override per-conversation → default global → standard.
+func (a *App) AgentModeGet(convID string) (string, error) {
+	return string(gateway.ModeFor(a.ctx, a.db, convID)), nil
+}
+
+// AgentModeSet mengganti mode otonomi conversation (plan | cautious |
+// standard | full). Setiap perubahan masuk audit dengan mode sebelum/
+// sesudah — "kapan full access dinyalakan" harus bisa direkonstruksi.
+func (a *App) AgentModeSet(convID, mode string) (string, error) {
+	parsed, err := gateway.ParseMode(mode)
+	if err != nil {
+		return "", err
+	}
+	prev := string(gateway.ModeFor(a.ctx, a.db, convID))
+	if _, err := a.SettingsSave(map[string]string{
+		"agent.mode." + convID: marshalSetting(string(parsed)),
+	}); err != nil {
+		return "", err
+	}
+	if err := a.audit.Record(audit.EventModeChange, "", "", audit.Detail{
+		"conv": convID, "from": prev, "to": string(parsed),
+	}, audit.OutcomeOk); err != nil {
+		a.logger.Error("app: audit mode change", "err", err)
+	}
+	return string(parsed), nil
+}
+
 // TaskPause menjeda task yang sedang berjalan (PLAN/04 §7). Operasi UI
 // langsung latensi rendah — pola sama dengan TaskCancel, bukan tool LLM.
 func (a *App) TaskPause(taskID string) error {

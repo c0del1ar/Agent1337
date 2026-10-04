@@ -121,6 +121,16 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: fmt.Sprintf("tool %q tidak tersedia", toolName)}
 	}
 
+	// Mode kebijakan otonomi (PLAN/13): dibaca per-pemanggilan supaya
+	// pergantian mode di tengah giliran langsung berlaku. Plan menolak
+	// tool eksekusi sebelum validasi — sinyal utama untuk model.
+	mode := ModeFor(ctx, g.db, convID)
+	if mode == ModePlan && tool.RiskLevel != registry.RiskInfo {
+		g.reject(toolName, args, "plan mode aktif — tool eksekusi dinonaktifkan")
+		return Result{Status: "rejected", Error: "plan mode aktif: tool eksekusi dinonaktifkan — " +
+			"susun rencana di chat dan tunggu user mengganti mode"}
+	}
+
 	clean, err := ValidateParams(tool, args)
 	if err != nil {
 		g.reject(toolName, args, err.Error())
@@ -148,8 +158,14 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return res
 	}
 
-	// Audit invokasi sebelum eksekusi (append-only, S5).
-	g.record(audit.EventToolInvoke, toolName, "", auditArgs(toolName, clean), audit.OutcomeOk)
+	// Audit invokasi sebelum eksekusi (append-only, S5). Mode ikut
+	// terekam — laporan bisa menunjukkan panggilan mana yang berjalan
+	// tanpa gate (full access).
+	invokeDetail := auditArgs(toolName, clean)
+	if mode != ModeStandard {
+		invokeDetail["mode"] = string(mode)
+	}
+	g.record(audit.EventToolInvoke, toolName, "", invokeDetail, audit.OutcomeOk)
 
 	// Confirmation gate (PLAN/11 §2.2 + M-A PLAN/10 §3 O-2). Harus DI
 	// SESUDAH validasi param supaya alasan risiko dibangun dari parameter
@@ -162,8 +178,23 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	// per-pemanggilan, mis. shellrisk) ATAU manifest RiskLevel=high
 	// (kebijakan statis per tool, O-2) — keduanya bermuara di mekanisme
 	// persetujuan yang sama, dan model tidak bisa memilih melewatkannya.
+	//
+	// Modifikasi mode (PLAN/13): full melewati gate semua (audit tetap,
+	// lihat detail invoke di atas); cautious memaksa gate untuk SEMUA
+	// tool eksekusi (scanner + risk medium ke atas) meski verdict-nya low.
 	verdict, gated := g.gateVerdict(tool, clean)
-	if gated && verdict.NeedsApproval() {
+	if mode == ModeFull {
+		gated = false
+	}
+	if mode == ModeCautious && !gated && (tool.Kind == registry.KindScanner || tool.RiskLevel == registry.RiskMedium || tool.RiskLevel == registry.RiskHigh) {
+		gated = true
+		verdict = registry.GateVerdict{
+			Level:   string(registry.RiskMedium),
+			Reason:  "mode cautious — semua tool eksekusi butuh persetujuan",
+			Subject: gateSubject(tool, clean),
+		}
+	}
+	if gated && (mode == ModeCautious || verdict.NeedsApproval()) {
 		t, err := g.tasks.SubmitPending(tool, clean, convID, verdict)
 		if err != nil {
 			g.log.Error("gateway: submit pending task", "err", err)

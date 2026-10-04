@@ -27,6 +27,9 @@ const (
 	EventSettingsChange  Event = "settings.change"
 	EventProviderTest    Event = "provider.test"
 	EventDetectionChange Event = "detection.change"
+	// Perubahan mode otonomi agent (PLAN/13) — jejak "kapan mode penuh
+	// dinyalakan" wajib ada di audit sama seperti keputusan gate.
+	EventModeChange Event = "mode.change"
 
 	// Kejadian confirmation gate shell_run (PLAN/11 §2.4). Ketiganya wajib
 	// ada: tanpa mereka, jejak "perintah mana yang dinilai berisiko

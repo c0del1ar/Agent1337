@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
@@ -167,7 +168,14 @@ func TaskLedger(db *store.DB, convID string) []LedgerEntry {
 // BuildContext merakit pesan protokol untuk satu giliran: system prompt +
 // task ledger + riwayat (dengan budget), lalu konteks giliran baru.
 func BuildContext(db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool) ([]llm.Message, error) {
-	msgs := []llm.Message{{Role: llm.RoleSystem, Content: SystemPrompt(tools)}}
+	sysContent := SystemPrompt(tools)
+	// Mode otonomi (PLAN/13) diberitahu ke model — plan mode yang tidak
+	// diketahui model hanya menghasilkan spam penolakan, bukan rencana.
+	mode := gateway.ModeFor(context.Background(), db, convID)
+	if instr := mode.Instruction(); instr != "" {
+		sysContent += "\n\n" + instr
+	}
+	msgs := []llm.Message{{Role: llm.RoleSystem, Content: sysContent}}
 
 	if ledger := TaskLedger(db, convID); len(ledger) > 0 {
 		b, _ := json.MarshalIndent(ledger, "", "  ")
