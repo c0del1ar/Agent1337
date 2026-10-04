@@ -23,6 +23,7 @@ as the differentiator. See `11-SHELL-AND-MULTIAGENT.md` and
 | 10 | `09-API-MODEL.md` | Production model: developer API + credit system (S11) |
 | 11 | `10-ALLINONE-TOOLKIT.md` | Four-domain toolkit direction + scope limits |
 | 12 | `11-SHELL-AND-MULTIAGENT.md` | Audited shell execution + multi-agent runtime |
+| 13 | `12-MCP.md` | MCP (Model Context Protocol) support — user-extensible tools |
 
 ## One-page summary
 
