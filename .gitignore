@@ -9,3 +9,6 @@ app.db
 app.db.bak
 app.db-shm
 app.db-wal
+gateway/gateway.db
+gateway/gateway.db-*
+gateway/gateway

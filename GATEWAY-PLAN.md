@@ -3,6 +3,13 @@
 > Status: **Draft v1.0** · Created: 2026-10-04
 > Companion to `PLAN/09-API-MODEL.md` (client side, already shipped).
 > The gateway does not exist yet — this is the build plan for it.
+>
+> **Status update 2026-10-04:** implemented as its own Go module at
+> `gateway/` in this workspace (decision D2 adapted: separate module =
+> separate deploy unit; move to its own git repo at push time if
+> preferred). Slices 1, 2, 3, 4 and 6 are done and race-tested; slice 5
+> (deploy behind Caddy) is operational work. Run instructions:
+> `gateway/README.md`.
 
 ## 0. What this service IS and IS NOT
 
@@ -210,7 +217,11 @@ Fixed-window per key in memory (authoritative) + the `rpm_limit` column:
 | 3 | chat proxy, streaming relay, no metering yet | the app completes a real chat turn through the gateway |
 | 4 | metering + 402 pre-check + rate limit | balance decrements per turn; a zeroed key gets 402 |
 | 5 | deploy behind Caddy with TLS | the shipped client activates against production with zero changes |
-| 6 | hardening: caps, hashed keys if not already, usage estimation fallback | 1M-token abuse attempt fails safely |
+| 6 | hardening: caps, hashed keys, usage estimation fallback | ✅ done — 1 MB body cap, argon2id-hashed keys, per-model max_tokens cap, bytes/4 estimation fallback |
+
+Slices 1–4 + 6: **implemented** (`gateway/` module: store/auth/models/
+limiter/handlers/admin, 10 test functions incl. contract shapes, metering
+math, SSE relay identity, 401/403/402/429 semantics — all under `-race`).
 
 Slice 2 is deliberately before proxying: it makes the shipped client
 fully activatable early, with chat still pointed at a dev upstream.
