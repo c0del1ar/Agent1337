@@ -5,6 +5,7 @@ import (
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"context"
+	"sync"
 	"time"
 )
 
@@ -155,83 +156,40 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			break // jawaban final
 		}
 
-		// Eksekusi berurutan; MVP maks 1 call per langkah — kalau model
-		// mengirim lebih, sisanya dijawab dengan pesan error ringan.
-		call := result.ToolCalls[0]
-		args, argErr := call.Function.Args()
-		record := store.ToolCallRecord{ID: call.ID, Name: call.Function.Name, Args: args}
-		toolCalls = append(toolCalls, record)
+		calls := result.ToolCalls
+		// Argumen di-parse sekali di muka, sekuensial: catatan tool
+		// call, event chat:tool, dan eksekusinya harus memakai hasil
+		// parse yang sama.
+		args := make([]map[string]any, len(calls))
+		argErrs := make([]error, len(calls))
+		for i, call := range calls {
+			args[i], argErrs[i] = call.Function.Args()
+		}
+		for i, call := range calls {
+			toolCalls = append(toolCalls, store.ToolCallRecord{ID: call.ID, Name: call.Function.Name, Args: args[i]})
+			if argErrs[i] == nil && spec.emit {
+				// Semua call diumumkan sebelum satu pun dijalankan, supaya
+				// UI menunjukkan langkah yang sebenarnya sedang berjalan —
+				// bukan cuma yang kebetulan selesai duluan.
+				r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, Args: args[i]})
+			}
+		}
+
 		msgs = append(msgs, llm.Message{
 			Role:      llm.RoleAssistant,
 			Content:   result.Content,
-			ToolCalls: []llm.ToolCall{call},
+			ToolCalls: calls,
 		})
 
-		tr := store.ToolResultRecord{ID: call.ID}
-		if argErr != nil {
-			tr = r.rejectTool(call.ID, "argumen tool tidak valid JSON", spec.convID, spec.msgID, call.Function.Name, nil)
-		} else {
-			if spec.toolHook != nil {
-				spec.toolHook(call.Function.Name, args)
-			}
-			if spec.emit {
-				r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, Args: args})
-			}
-			res := r.gw.Execute(ctx, call.Function.Name, args, spec.taskConvID, spec.attachments)
-			tr.ID = call.ID
-			tr.Status = res.Status
-			tr.TaskID = res.TaskID
-			tr.Error = res.Error
-			switch {
-			case res.Status == "pending_confirmation":
-				// JANGAN panggil TaskSummary di sini: ia menunggu task
-				// terminal, sedangkan task ini menunggu keputusan user
-				// (bisa 5 menit). Menunggu akan membekukan giliran ini.
-				//
-				// Untuk worker yang tidak bisa bertanya ke user, catatannya
-				// dibuat lebih tegas: ia tidak akan pernah disetujui.
-				note := "Menunggu persetujuan user di UI. Jangan mengulang perintah ini; " +
-					"task yang sama akan berjalan otomatis setelah disetujui."
-				if !spec.emit {
-					note = "Perintah ini berisiko tinggi dan diparkir untuk persetujuan user di UI. " +
-						"Kamu tidak bisa meminta persetujuan itu, jadi JANGAN menunggu atau mengulang: " +
-						"lanjutkan dengan objective lain dan sebutkan perintah ini belum dijalankan."
-				}
-				tr.Summary = marshalJSON(map[string]any{
-					"tool":  call.Function.Name,
-					"task":  res.TaskID,
-					"state": "pending_confirmation",
-					"note":  note,
-				})
-			case res.TaskID != "":
-				// Tunggu task terminal → summary (UI melihat progres
-				// langsung dari task manager, tidak lewat LLM).
-				summary, arts, waitErr := r.gw.TaskSummary(ctx, res.TaskID)
-				if waitErr == nil {
-					tr.Summary = marshalJSON(summary)
-					tr.Artifacts = arts
-					if spec.emit {
-						r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, TaskID: res.TaskID, Status: summary.Status})
-					}
-				} else {
-					tr.Error = "menunggu task: " + waitErr.Error()
-				}
-			case res.Summary != nil:
-				tr.Summary = marshalJSON(res.Summary)
-				tr.Artifacts = artifactsFromRefs(res.Artifacts)
-			}
-		}
-		toolResults = append(toolResults, tr)
-		msgs = append(msgs, llm.Message{
-			Role:       llm.RoleTool,
-			ToolCallID: call.ID,
-			Content:    toolResultPayload(tr),
-		})
-
-		if len(result.ToolCalls) > 1 {
+		// Satu pesan assistant berisi semua call, lalu SATU tool message
+		// per call dalam urutan pemanggilan — model mencocokkannya lewat
+		// tool_call_id, jadi urutannya harus persis seperti yang dikirim.
+		for i, tr := range r.runToolCalls(ctx, spec, calls, args, argErrs) {
+			toolResults = append(toolResults, tr)
 			msgs = append(msgs, llm.Message{
-				Role:    llm.RoleUser,
-				Content: "Only one tool call per turn is supported; extra tool calls were ignored. Continue with the first tool's result.",
+				Role:       llm.RoleTool,
+				ToolCallID: calls[i].ID,
+				Content:    toolResultPayload(tr),
 			})
 		}
 	}
@@ -241,6 +199,92 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	out.toolResults = toolResults
 	out.capped = !final && out.err == nil && !out.interrupted
 	return out
+}
+
+// runToolCalls menjalankan seluruh tool call satu iterasi dengan
+// konkurensi terbatas dan mengembalikan hasil DALAM URUTAN PEMANGGILAN.
+//
+// Batasnya MaxParallelToolCalls, bukan "serb bebas": model boleh mengirim
+// banyak call sekaligus, dan menjalankan semuanya tanpa batas akan
+// membanjiri gateway, task manager, dan jaringan target bersamaan.
+// Call melebihi batas dibagi menjadi gelombang — tidak ada yang dibuang,
+// jadi tidak ada pekerjaan model yang hilang.
+func (r *Runtime) runToolCalls(ctx context.Context, spec loopSpec, calls []llm.ToolCall, args []map[string]any, argErrs []error) []store.ToolResultRecord {
+	out := make([]store.ToolResultRecord, len(calls))
+	for start := 0; start < len(calls); start += MaxParallelToolCalls {
+		end := start + MaxParallelToolCalls
+		if end > len(calls) {
+			end = len(calls)
+		}
+		var wg sync.WaitGroup
+		for i := start; i < end; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				// Tulis ke indeks sendiri: hasil tetap dikembalikan
+				// dalam urutan model mengirim, bukan urutan selesai.
+				out[i] = r.executeToolCall(ctx, spec, calls[i], args[i], argErrs[i])
+			}(i)
+		}
+		wg.Wait()
+	}
+	return out
+}
+
+// executeToolCall menjalankan satu tool call dan merakit hasil untuk
+// model. Tidak menyentuh msgs/toolCalls/toolResults — itu milik goroutine
+// loop dan hanya boleh ditulis setelah seluruh gelombang selesai.
+func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.ToolCall, args map[string]any, argErr error) store.ToolResultRecord {
+	tr := store.ToolResultRecord{ID: call.ID}
+	if argErr != nil {
+		return r.rejectTool(call.ID, "argumen tool tidak valid JSON", spec.convID, spec.msgID, call.Function.Name, nil)
+	}
+	if spec.toolHook != nil {
+		spec.toolHook(call.Function.Name, args)
+	}
+	res := r.gw.Execute(ctx, call.Function.Name, args, spec.taskConvID, spec.attachments)
+	tr.Status = res.Status
+	tr.TaskID = res.TaskID
+	tr.Error = res.Error
+	switch {
+	case res.Status == "pending_confirmation":
+		// JANGAN panggil TaskSummary di sini: ia menunggu task
+		// terminal, sedangkan task ini menunggu keputusan user
+		// (bisa 5 menit). Menunggu akan membekukan giliran ini.
+		//
+		// Untuk worker yang tidak bisa bertanya ke user, catatannya
+		// dibuat lebih tegas: ia tidak akan pernah disetujui.
+		note := "Menunggu persetujuan user di UI. Jangan mengulang perintah ini; " +
+			"task yang sama akan berjalan otomatis setelah disetujui."
+		if !spec.emit {
+			note = "Perintah ini berisiko tinggi dan diparkir untuk persetujuan user di UI. " +
+				"Kamu tidak bisa meminta persetujuan itu, jadi JANGAN menunggu atau mengulang: " +
+				"lanjutkan dengan objective lain dan sebutkan perintah ini belum dijalankan."
+		}
+		tr.Summary = marshalJSON(map[string]any{
+			"tool":  call.Function.Name,
+			"task":  res.TaskID,
+			"state": "pending_confirmation",
+			"note":  note,
+		})
+	case res.TaskID != "":
+		// Tunggu task terminal → summary (UI melihat progres
+		// langsung dari task manager, tidak lewat LLM).
+		summary, arts, waitErr := r.gw.TaskSummary(ctx, res.TaskID)
+		if waitErr == nil {
+			tr.Summary = marshalJSON(summary)
+			tr.Artifacts = arts
+			if spec.emit {
+				r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, TaskID: res.TaskID, Status: summary.Status})
+			}
+		} else {
+			tr.Error = "menunggu task: " + waitErr.Error()
+		}
+	case res.Summary != nil:
+		tr.Summary = marshalJSON(res.Summary)
+		tr.Artifacts = artifactsFromRefs(res.Artifacts)
+	}
+	return tr
 }
 
 // turnTools mengembalikan daftar tool untuk giliran ini: tool fixed plus

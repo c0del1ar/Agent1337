@@ -101,11 +101,15 @@ ioc_extract, sigma_check, …). One-time sweep of 54 manifests, mechanical.
 | 5 | **Slash commands / quick actions** | none | `/scan <cidr>`, `/report`, `/cancel` as composer sugar | S |
 | 6 | **Per-tool deny lists** | none (native-first only) | policy regex list audited like modes — fold into a later policy pass | S |
 
-Settled on 2026-10-04: row **2 (message queueing)** and row **5
-(slash commands / quick actions)** are shipped — the queue lives in
-`internal/agent/queue.go` (drained FIFO by whoever holds the turn lock)
-and the commands in `frontend/src/lib/slashCommands.ts`. Rows 1, 3, 4
-and 6 are still open.
+Settled on 2026-10-04: rows **1 (parallel tool calls)**, **2
+(message queueing)** and **5 (slash commands / quick actions)** are
+shipped. Parallel calls live in `runToolCalls` in
+`internal/agent/loop.go` — one assistant message carries every call of
+the step, they run in waves of `MaxParallelToolCalls` (4) and results
+are written back by index so tool messages keep the order the model
+sent them. The queue lives in `internal/agent/queue.go` (drained FIFO by
+whoever holds the turn lock); the commands in
+`frontend/src/lib/slashCommands.ts`. Rows 3, 4 and 6 are still open.
 
 Not missing (verified): iteration cap + Continue, Stop/cancel, task
 cards + live progress, multi-agent workers with per-agent cancel,

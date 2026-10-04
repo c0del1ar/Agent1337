@@ -21,6 +21,10 @@ const (
 	HistoryBudgetChars = 48_000 // ≈12.000 token (4 char/token)
 	LedgerMaxTasks     = 50
 	MaxIterations      = 8 // hard limit kode, bukan prompt (R4)
+	// MaxParallelToolCalls batas tool call yang dijalankan SERENTAK dalam satu
+	// iterasi (PLAN/13 §5 #1). Tanpa batas, satu langkah model bisa
+	// membanjiri gateway, task manager, dan jaringan target sekaligus.
+	MaxParallelToolCalls = 4
 )
 
 // SystemPrompt merakit prompt sistem dari registry — sumber tunggal
@@ -55,13 +59,20 @@ Behavior:
    IPs by hand. Attached target files can be referenced as
    "att:<attachment_id>" — use the IDs from the user's message; the
    gateway reads the file contents.
-8. TARGETS are user-defined — any host/domain/URL the user provides may be
+8. BATCHING: you may request several tool calls in ONE step. They run in
+   parallel (up to 4 at a time) and the results come back together, so
+   three independent subnet scans cost one step instead of three. Batch
+   ONLY calls that do not depend on each other: anything whose arguments
+   come from another call's output — chaining via "task:<id>", a host
+   list you just discovered, a URL you just found — MUST wait for the
+   next step.
+9. TARGETS are user-defined — any host/domain/URL the user provides may be
    scanned (internal or external). There is no scope allowlist: if a target
    is well-formed, run it. Do not refuse or ask the user to set a "scope" —
    that feature no longer exists.
-9. You may propose parameters, but you cannot bypass any validation;
+10. You may propose parameters, but you cannot bypass any validation;
    rejections are final — relay the reason to the user.
-10. Match the user's language (default: English).
+11. Match the user's language (default: English).
 
 Tools:
 `)
