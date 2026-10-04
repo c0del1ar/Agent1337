@@ -25,6 +25,7 @@ import {
   type ChatDeltaEvent,
   type ChatDoneEvent,
   type ProviderStatusEvent,
+  type QueuedMessage,
   type TaskCountersEvent,
   type TaskCreatedEvent,
   type TaskGateDecisionEvent,
@@ -81,6 +82,7 @@ export default function App() {
   const applyDelta = useChatStore((s) => s.applyDelta);
   const applyDone = useChatStore((s) => s.applyDone);
   const applyProviderStatus = useChatStore((s) => s.applyProviderStatus);
+  const applyQueueEvent = useChatStore((s) => s.applyQueueEvent);
   const providerStatus = useChatStore((s) => s.providerStatus);
   const setConversations = useChatStore((s) => s.setConversations);
   const resetChat = useChatStore((s) => s.reset);
@@ -101,6 +103,7 @@ export default function App() {
       onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
       onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
       onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
+      onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
     ];
     taskList().then(hydrateTasks).catch(() => undefined);

@@ -105,3 +105,15 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 	}
 	return out, rows.Err()
 }
+
+// DeleteMessage menghapus satu pesan. Dipakai saat user membatalkan
+// giliran yang masih antre: pesannya sudah masuk riwayat sejak antrean
+// dibuat, jadi pembatalan antrean harus menghapusnya juga — kalau tidak,
+// percakapan akan menyimpan pesan yang sudah dibatalkan dan tidak akan
+// pernah dibalas.
+func (d *DB) DeleteMessage(ctx context.Context, id string) error {
+	if _, err := d.ExecContext(ctx, `DELETE FROM messages WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("store: delete message: %w", err)
+	}
+	return nil
+}

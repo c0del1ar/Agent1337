@@ -244,8 +244,11 @@ func TestSendRejectsConcurrentTurn(t *testing.T) {
 	rt.turnMu.Lock()
 	err = rt.Send(context.Background(), conv.ID, "second turn", nil)
 	rt.turnMu.Unlock()
-	if err != ErrTurnInProgress {
-		t.Fatalf("err = %v, want ErrTurnInProgress", err)
+	if err != nil {
+		t.Fatalf("Send saat giliran lain berjalan harus mengantre, bukan error: %v", err)
+	}
+	if got := len(rt.Queue()); got != 1 {
+		t.Fatalf("antrean = %d, want 1", got)
 	}
 }
 

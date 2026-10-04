@@ -680,6 +680,10 @@ type ConversationDetail struct {
 
 // ConversationDelete menghapus percakapan (artifact file tetap).
 func (a *App) ConversationDelete(id string) error {
+	// Giliran antrean untuk percakapan ini dibuang lebih dulu: kalau
+	// tidak, giliran tertunda bisa menyala untuk percakapan yang sudah
+	// dihapus.
+	a.agent.QueueDropConversation(a.ctx, id)
 	return a.db.DeleteConversation(a.ctx, id)
 }
 
@@ -722,6 +726,23 @@ func (a *App) ChatContinue(convID string) error {
 		}
 	}()
 	return nil
+}
+
+// ChatQueueList mengembalikan giliran yang menunggu di antrean runtime.
+// UI memakainya untuk menyusun ulang tampilan setelah reload: event
+// chat:queue yang sudah terjadi tidak akan diulang.
+func (a *App) ChatQueueList() []agent.QueueInfo {
+	return a.agent.Queue()
+}
+
+// ChatQueueRemove membatalkan satu giliran antrean, termasuk pesan user
+// yang sudah tercatat di riwayat.
+func (a *App) ChatQueueRemove(id string) bool {
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return a.agent.QueueRemove(ctx, id)
 }
 
 // ============ attachments ============

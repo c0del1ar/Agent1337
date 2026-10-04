@@ -600,6 +600,29 @@ export async function chatContinue(convId: string): Promise<void> {
   return callBinding<void>("ChatContinue", convId);
 }
 
+// ---- antrean giliran (PLAN/13 §5 #2) ----
+
+/**
+ * Satu pesan user yang menunggu giliran. position 0 berarti item
+ * dikeluarkan dari antrean — sudah dikirim atau dibatalkan user.
+ */
+export interface QueuedMessage {
+  id: string;
+  convId: string;
+  text: string;
+  position: number;
+}
+
+export async function chatQueueList(): Promise<QueuedMessage[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<QueuedMessage[] | null>("ChatQueueList"));
+}
+
+export async function chatQueueRemove(id: string): Promise<boolean> {
+  if (!hasBackend()) return false;
+  return callBinding<boolean>("ChatQueueRemove", id);
+}
+
 // ---- agent modes (PLAN/13) ----
 
 export type AgentMode = "plan" | "cautious" | "standard" | "full";

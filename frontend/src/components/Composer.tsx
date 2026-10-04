@@ -1,14 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BoxIcon, PaperclipIcon, SendIcon, XIcon } from "./icons";
 import {
   agentModeGet,
   agentModeSet,
   attachmentPick,
   attachmentPreview,
+  chatQueueList,
+  chatQueueRemove,
   chatSend,
   chatStop,
   type AgentMode,
 } from "../lib/wails";
+import {
+  completeSlash,
+  expandSlash,
+  filterSlash,
+  isSlashToken,
+  parseSlash,
+  type SlashCommand,
+} from "../lib/slashCommands";
 import { useAgentStore } from "../stores/agentStore";
 import { useChatStore } from "../stores/chatStore";
 
@@ -39,6 +49,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const streaming = useChatStore((s) => s.streaming);
   const setSendError = useChatStore((s) => s.setSendError);
   const activeConvId = useChatStore((s) => s.activeConvId);
+  const queue = useChatStore((s) => s.queue);
+  const setQueue = useChatStore((s) => s.setQueue);
+  const dropQueued = useChatStore((s) => s.dropQueued);
   const [preview, setPreview] = useState<{ id: string; lines: string[] } | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -46,6 +59,31 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const [mode, setMode] = useState<AgentMode>("standard");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
+
+  // Slash command (PLAN/13 §5 #5): menu hanya terbuka selagi yang diketik
+  // masih satu token nama, jadi Enter selalu berarti "selesai nama" di
+  // sana dan "kirim" di mana-mana.
+  const [slashIndex, setSlashIndex] = useState(0);
+  const slashMatches = useMemo(() => (isSlashToken(value) ? filterSlash(value) : []), [value]);
+  const slashOpen = slashMatches.length > 0;
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [value]);
+
+  // Antrean global per runtime, tapi UI hanya menampilkan antrean
+  // percakapan yang sedang dibuka. Setelah reload event chat:queue sudah
+  // terlewat, jadi daftar diambil ulang sekali.
+  const queuedHere = useMemo(
+    () => queue.filter((q) => q.convId === activeConvId).sort((a, b) => a.position - b.position),
+    [queue, activeConvId],
+  );
+
+  useEffect(() => {
+    chatQueueList()
+      .then(setQueue)
+      .catch(() => undefined);
+  }, [setQueue]);
 
   useEffect(() => {
     if (!activeConvId) {
@@ -89,12 +127,51 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    el.style.height = Math.min(el.scrollHeight, 200) + "px";
   }, [value]);
 
+  const takeSlash = (cmd: SlashCommand) => {
+    setValue(completeSlash(cmd));
+    setSlashIndex(0);
+    ref.current?.focus();
+  };
+
+  const cancelQueued = (id: string) => {
+    // Optimis: chip hilang seketika, daftar penuh dikembalikan backend
+    // kalau pemanggilannya gagal.
+    dropQueued(id);
+    chatQueueRemove(id).catch(() => {
+      chatQueueList()
+        .then(setQueue)
+        .catch(() => undefined);
+    });
+  };
+
   const submit = async () => {
-    const text = value.trim();
-    if (!text || disabled || streaming) return;
+    let text = value.trim();
+    if (!text || disabled) return;
+
+    const parsed = parseSlash(text);
+    if (parsed) {
+      const outcome = expandSlash(parsed.name, parsed.arg);
+      if (outcome.kind === "stop") {
+        setValue("");
+        stop();
+        return;
+      }
+      if (outcome.kind === "mode") {
+        setValue("");
+        chooseMode(outcome.mode);
+        return;
+      }
+      if (outcome.kind === "error") {
+        setValue("");
+        setSendError(outcome.text);
+        return;
+      }
+      text = outcome.text;
+    }
+
     const convId = await onEnsureConversation();
     if (!convId) {
       setSendError("Gagal membuat percakapan");
@@ -102,6 +179,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     }
     const ids = attachments.map((a) => a.id);
     try {
+      // Saat giliran lain berjalan backend mengantre, bukan menolak —
+      // jadi bubble di sini akan cocok dengan riwayat setelah giliran
+      // berjalan.
       useChatStore.getState().applyLocalUser(convId, text);
       await chatSend(convId, text, ids);
       setValue("");
@@ -133,6 +213,24 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
 
   return (
     <div className="composer-bar">
+      {queuedHere.length > 0 && (
+        <div className="composer-queue">
+          <span className="section-label">Antrean ({queuedHere.length})</span>
+          {queuedHere.map((q) => (
+            <span key={q.id} className="queue-chip" title={q.text}>
+              <span className="queue-pos mono">{q.position}</span>
+              <span className="queue-text">{q.text}</span>
+              <button
+                className="attach-remove"
+                onClick={() => cancelQueued(q.id)}
+                aria-label={"Cancel queued message " + q.position}
+              >
+                <XIcon size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       {attachments.length > 0 && (
         <div className="composer-attachments">
           {attachments.map((a) => (
@@ -146,13 +244,13 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               <span className="mono">
                 {a.filename}
                 {a.kind === "sample"
-                  ? ` · sample · ${(a.sizeBytes / 1024).toFixed(1)} KB`
-                  : ` · ${a.lineCount.toLocaleString()} entries`}
+                  ? " · sample · " + (a.sizeBytes / 1024).toFixed(1) + " KB"
+                  : " · " + a.lineCount.toLocaleString() + " entries"}
               </span>
               <button
                 className="attach-remove"
                 onClick={() => removeAttachment(a.id)}
-                aria-label={`Remove ${a.filename}`}
+                aria-label={"Remove " + a.filename}
               >
                 <XIcon size={11} />
               </button>
@@ -163,21 +261,27 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       {preview && (
         <div className="attach-preview mono" role="dialog" aria-label="Attachment preview">
           <div className="attach-preview-head">
-            <span className="section-label">Preview (first {preview.lines.length} lines)</span>
-            <button className="icon-btn" onClick={() => setPreview(null)} aria-label="Close preview">×</button>
+            <span className="section-label">
+              Preview (first {preview.lines.length} lines)
+            </span>
+            <button className="icon-btn" onClick={() => setPreview(null)} aria-label="Close preview">
+              ×
+            </button>
           </div>
           {preview.lines.map((l, i) => (
-            <div key={i} className="log-line">{l || " "}</div>
+            <div key={i} className="log-line">
+              {l || " "}
+            </div>
           ))}
         </div>
       )}
       <div className="composer">
         <div className="mode-select">
           <button
-            className={`mode-pill mode-pill--${mode}`}
+            className={"mode-pill mode-pill--" + mode}
             onClick={() => setModeMenuOpen((v) => !v)}
-            title={`Mode: ${MODE_LABELS[mode]} — ${MODE_HINTS[mode]}`}
-            aria-label={`Agent mode: ${MODE_LABELS[mode]}`}
+            title={"Mode: " + MODE_LABELS[mode] + " — " + MODE_HINTS[mode]}
+            aria-label={"Agent mode: " + MODE_LABELS[mode]}
             aria-expanded={modeMenuOpen}
           >
             {MODE_LABELS[mode]}
@@ -187,18 +291,18 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               {(Object.keys(MODE_LABELS) as AgentMode[]).map((m) => (
                 <button
                   key={m}
-                  className={`mode-item ${m === mode ? "is-active" : ""}`}
+                  className={"mode-item " + (m === mode ? "is-active" : "")}
                   role="menuitem"
                   onClick={() => chooseMode(m)}
                 >
-                  <span className={`mode-dot mode-pill--${m}`}>{MODE_LABELS[m]}</span>
+                  <span className={"mode-dot mode-pill--" + m}>{MODE_LABELS[m]}</span>
                   <span className="mode-hint">{MODE_HINTS[m]}</span>
                 </button>
               ))}
               {confirmFull && (
                 <div className="mode-confirm" role="alertdialog" aria-label="Confirm full access">
-                  Agent dapat menjalankan apa pun — termasuk perintah destruktif — tanpa
-                  bertanya. Audit tetap merekam. Lanjut?
+                  Agent dapat menjalankan apa pun — termasuk perintah destruktif — tanpa bertanya. Audit
+                  tetap merekam. Lanjut?
                   <div>
                     <button className="btn btn--danger" onClick={() => applyMode("full")}>
                       Confirm Full Access
@@ -228,24 +332,73 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         >
           <BoxIcon />
         </button>
-        <textarea
-          ref={ref}
-          id="chat-composer-input"
-          className="composer-input"
-          placeholder={streaming ? "Assistant is working…" : "Describe your task… (Ctrl+K)"}
-          rows={1}
-          value={value}
-          disabled={disabled || streaming}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.key === "Enter" && !e.shiftKey) || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) {
-              e.preventDefault();
-              void submit();
+        <div className="composer-input-wrap">
+          {slashOpen && (
+            <div className="slash-menu" role="listbox" aria-label="Slash commands">
+              {slashMatches.map((c, i) => (
+                <button
+                  key={c.name}
+                  role="option"
+                  aria-selected={i === slashIndex}
+                  className={"slash-item " + (i === slashIndex ? "is-active" : "")}
+                  onMouseEnter={() => setSlashIndex(i)}
+                  onClick={() => takeSlash(c)}
+                >
+                  <span className="slash-name">/{c.name}</span>
+                  {c.placeholder && <span className="slash-arg">{c.placeholder}</span>}
+                  <span className="slash-hint">{c.hint}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <textarea
+            ref={ref}
+            id="chat-composer-input"
+            className="composer-input"
+            placeholder={
+              streaming
+                ? "Assistant is working — anything you type is queued…"
+                : "Describe your task… (/ for commands, Ctrl+K)"
             }
-          }}
-          aria-label="Message"
-        />
-        {streaming ? (
+            rows={1}
+            value={value}
+            disabled={disabled}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (slashOpen) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setSlashIndex((i) => (i + 1) % slashMatches.length);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+                  return;
+                }
+                if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                  e.preventDefault();
+                  takeSlash(slashMatches[slashIndex] ?? slashMatches[0]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setValue("");
+                  return;
+                }
+              }
+              if (
+                (e.key === "Enter" && !e.shiftKey) ||
+                ((e.ctrlKey || e.metaKey) && e.key === "Enter")
+              ) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+            aria-label="Message"
+          />
+        </div>
+        {streaming && (
           <button
             className="btn-stop"
             onClick={stop}
@@ -254,20 +407,19 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           >
             ■
           </button>
-        ) : (
-          <button
-            className="btn-send"
-            onClick={() => void submit()}
-            disabled={disabled || value.trim().length === 0}
-            title="Send (Enter)"
-            aria-label="Send message"
-          >
-            <SendIcon />
-          </button>
         )}
+        <button
+          className="btn-send"
+          onClick={() => void submit()}
+          disabled={disabled || value.trim().length === 0}
+          title={streaming ? "Send (queued after this turn)" : "Send (Enter)"}
+          aria-label="Send message"
+        >
+          <SendIcon />
+        </button>
       </div>
       <p className="composer-hint">
-        Enter to send · Shift+Enter for a new line — chat drives the scan tools;
+        Enter to send · Shift+Enter for a new line · /slash for commands — chat drives the scan tools;
         tasks run locally with live progress.
       </p>
     </div>

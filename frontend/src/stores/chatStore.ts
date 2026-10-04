@@ -13,6 +13,7 @@ import {
   type ChatMessageRow,
   type Conversation,
   type ProviderStatusEvent,
+  type QueuedMessage,
 } from "../lib/wails";
 
 const PLACEHOLDER: ChatMessageRow = {
@@ -37,6 +38,8 @@ interface ChatState {
   providerStatus: ProviderStatusEvent | null;
   attachments: AttachmentInfo[];
   composerText: string;
+  /** Pesan user yang menunggu giliran (PLAN/13 §5 #2). */
+  queue: QueuedMessage[];
   onOpenTask: ((taskId: string) => void) | null;
 
   setConversations: (list: Conversation[]) => void;
@@ -51,6 +54,9 @@ interface ChatState {
   addAttachment: (a: AttachmentInfo) => void;
   removeAttachment: (id: string) => void;
   setComposerText: (text: string) => void;
+  setQueue: (list: QueuedMessage[]) => void;
+  applyQueueEvent: (e: QueuedMessage) => void;
+  dropQueued: (id: string) => void;
   setOpenTaskHandler: (fn: (taskId: string) => void) => void;
 }
 
@@ -68,6 +74,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   providerStatus: null,
   attachments: [],
   composerText: "",
+  queue: [],
   onOpenTask: null,
 
   setConversations: (list) => set({ conversations: list }),
@@ -218,6 +225,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })),
 
   setComposerText: (text) => set({ composerText: text }),
+
+  setQueue: (list) =>
+    set({ queue: [...list].sort((a, b) => a.position - b.position) }),
+
+  // position 0 berarti keluar dari antrean: dikirim, atau dibatalkan
+  // user. Selain itu item masuk, selalu di ekor — urutan antrean global
+  // dijaga backend, jadi UI tidak perlu menebak.
+  applyQueueEvent: (e) =>
+    set((state) => {
+      const rest = state.queue.filter((q) => q.id !== e.id);
+      if (!e.position) return { ...state, queue: rest };
+      return { ...state, queue: [...rest, { ...e, position: rest.length + 1 }] };
+    }),
+
+  dropQueued: (id) =>
+    set((state) => ({ ...state, queue: state.queue.filter((q) => q.id !== id) })),
 
   setOpenTaskHandler: (fn) => set({ onOpenTask: fn }),
 }));

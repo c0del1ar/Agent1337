@@ -36,6 +36,13 @@ type Runtime struct {
 	emit   Emitter
 	turnMu sync.Mutex // satu giliran aktif global di MVP
 
+	// Antrean giliran (queue.go): pesan user yang dikirim saat giliran
+	// lain masih berjalan. Satu antrean global, karena turnMu juga
+	// global — dua giliran dari dua percakapan tidak bisa jalan
+	// bersamaan juga.
+	queueMu sync.Mutex
+	queue   []queuedTurn
+
 	// Giliran yang sedang berjalan. Operasi multi-agent butuh tahu
 	// conversation mana dan siapa orchestrator-nya; itu konteks giliran,
 	// bukan parameter tool (parameter tool divalidasi dan nama tak dikenal
@@ -156,38 +163,58 @@ func (r *Runtime) unregisterTurnCancel(convID string) {
 // giliran selesai; UI mengikuti lewat event. Kegagalan LLM tidak
 // membatalkan task yang sudah jalan (prinsip 6 PLAN/00 §7).
 func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs []string) error {
-	if !r.turnMu.TryLock() {
-		return ErrTurnInProgress
+	if r.turnMu.TryLock() {
+		defer r.pump()
+		return r.sendLocked(ctx, convID, text, attachmentIDs, false)
 	}
-	defer r.turnMu.Unlock()
+	// Giliran lain sedang berjalan: antrekan, jangan ditolak. Pesan
+	// yang hilang begitu saja adalah bug — user sudah mengetik dan
+	// mengirakannya terkirim.
+	return r.enqueue(ctx, convID, text, attachmentIDs)
+}
 
-	// 1. Simpan pesan user.
+// sendLocked menyimpan pesan user lalu menjalankan satu giliran.
+// turnMu harus dipegang pemanggil. alreadyPersisted=true untuk giliran
+// dari antrean: pesannya sudah ditulis ke riwayat saat diantre.
+func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmentIDs []string, alreadyPersisted bool) error {
+	// 1. Konteks. Daftarnya memuat operasi multi-agent supaya model tahu
+	// bahwa mendelegate itu mungkin dilakukan.
 	attachments, err := r.db.GetAttachments(ctx, attachmentIDs)
 	if err != nil {
 		return err
 	}
-	userMsg := store.Message{
+	if !alreadyPersisted {
+		if _, err := r.persistUserMessage(ctx, convID, text, attachmentIDs); err != nil {
+			return err
+		}
+	}
+	msgs, err := BuildContext(r.db, convID, text, attachments, turnTools())
+	if err != nil {
+		return err
+	}
+	return r.runTurn(ctx, convID, msgs, attachments)
+}
+
+// persistUserMessage menulis pesan user ke riwayat dan menyentuh judul
+// percakapan. Id pesannya dikembalikan supaya giliran dari antrean bisa
+// menghapusnya kembali saat user membatalkan antrean.
+func (r *Runtime) persistUserMessage(ctx context.Context, convID, text string, attachmentIDs []string) (string, error) {
+	msg := store.Message{
+		ID:             "m_" + ulid.Make().String(),
 		ConversationID: convID,
 		Role:           "user",
 		Content:        text,
 		Attachments:    attachmentIDs,
 	}
-	if err := r.db.InsertMessage(ctx, userMsg); err != nil {
-		return err
+	if err := r.db.InsertMessage(ctx, msg); err != nil {
+		return "", err
 	}
 	title := text
 	if len(title) > 60 {
 		title = title[:60]
 	}
 	_ = r.db.TouchConversation(ctx, convID, title)
-
-	// 2. Konteks. Daftarnya memuat operasi multi-agent supaya model tahu
-	// bahwa mendelegate itu mungkin dilakukan.
-	msgs, err := BuildContext(r.db, convID, text, attachments, turnTools())
-	if err != nil {
-		return err
-	}
-	return r.runTurn(ctx, convID, msgs, attachments)
+	return msg.ID, nil
 }
 
 // continueInstruction disuntikkan ke konteks saat melanjutkan giliran
@@ -204,7 +231,7 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 	if !r.turnMu.TryLock() {
 		return ErrTurnInProgress
 	}
-	defer r.turnMu.Unlock()
+	defer r.pump()
 
 	msgs, err := BuildContext(r.db, convID, continueInstruction, nil, turnTools())
 	if err != nil {
