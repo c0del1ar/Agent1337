@@ -253,6 +253,11 @@ fake agent + gateway fixtures.
 
 ### Not yet verified
 
-- Slice 1's fake server is a scripted Go subprocess only. The manual
+- ~~Slice 1's fake server is a scripted Go subprocess only. The manual
   smoke test against a real reference server (e.g. the filesystem MCP
-  server) has **not** been run.
+  server) has **not** been run.~~ Verified 2026-10-04:
+  `internal/mcp/smoke_real_test.go` runs against the official
+  `@modelcontextprotocol/server-everything` (stdio, npx) and passes —
+  handshake, tools/list, an echo round-trip, and image-content
+  handling. It is opt-in (`AGENT1337_MCP_SMOKE=1`) because it downloads
+  an npm package and spawns node; normal `go test ./...` skips it.
