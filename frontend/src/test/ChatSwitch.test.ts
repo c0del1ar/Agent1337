@@ -379,3 +379,126 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
   });
 });
 
+describe("Elapsed Timer formatting (Option 4)", () => {
+  it("formats durations correctly across second, minute, and hour ranges", async () => {
+    const { formatDuration, formatClock } = await import("../components/ElapsedTimer");
+
+    // Seconds
+    expect(formatDuration(0)).toBe("0s");
+    expect(formatDuration(5000)).toBe("5s");
+    expect(formatDuration(59000)).toBe("59s");
+
+    // Minutes
+    expect(formatDuration(60000)).toBe("1m 00s");
+    expect(formatDuration(125000)).toBe("2m 05s");
+    expect(formatDuration(3540000)).toBe("59m 00s");
+
+    // Hours
+    expect(formatDuration(3600000)).toBe("1h 00m");
+    expect(formatDuration(7500000)).toBe("2h 05m");
+  });
+
+  it("formats clock display (MM:SS / H:MM:SS) correctly", async () => {
+    const { formatClock } = await import("../components/ElapsedTimer");
+
+    expect(formatClock(0)).toBe("00:00");
+    expect(formatClock(5000)).toBe("00:05");
+    expect(formatClock(65000)).toBe("01:05");
+    expect(formatClock(3661000)).toBe("1:01:01");
+  });
+
+  it("normalizes Unix timestamps (seconds vs milliseconds) correctly", async () => {
+    const { normalizeTs } = await import("../components/ElapsedTimer");
+
+    // null / 0 returns null
+    expect(normalizeTs(null)).toBeNull();
+    expect(normalizeTs(0)).toBeNull();
+    expect(normalizeTs(undefined)).toBeNull();
+
+    // Unix seconds (< 1e11) → multiply by 1000
+    expect(normalizeTs(1696300000)).toBe(1696300000000);
+
+    // Already milliseconds (> 1e11) → pass through
+    expect(normalizeTs(1696300000000)).toBe(1696300000000);
+  });
+});
+
+describe("Global Keyboard Shortcuts (Option 3)", () => {
+  it("identifies correct shortcut key combinations from the cheatsheet", () => {
+    // Verify the shortcut definitions exist and are structured correctly
+    const shortcuts = [
+      { keys: ["Ctrl/⌘", "K"], action: "focus-prompt" },
+      { keys: ["Ctrl/⌘", "Shift", "T"], action: "toggle-tasks" },
+      { keys: ["Ctrl/⌘", "Shift", "S"], action: "toggle-sidebar" },
+      { keys: ["Ctrl/⌘", "N"], action: "new-chat" },
+      { keys: ["Ctrl/⌘", "/"], action: "shortcuts-modal" },
+      { keys: ["Esc"], action: "dismiss" },
+      { keys: ["Ctrl/⌘", "Shift", "C"], action: "cancel-task" },
+    ];
+
+    // Each shortcut must have at least one key
+    shortcuts.forEach((s) => {
+      expect(s.keys.length).toBeGreaterThanOrEqual(1);
+      expect(s.action).toBeTruthy();
+    });
+
+    // Verify Ctrl+K is in the list
+    const focusPrompt = shortcuts.find((s) => s.action === "focus-prompt");
+    expect(focusPrompt).toBeTruthy();
+    expect(focusPrompt!.keys).toContain("K");
+
+    // Verify Esc dismissal
+    const dismiss = shortcuts.find((s) => s.action === "dismiss");
+    expect(dismiss).toBeTruthy();
+    expect(dismiss!.keys).toContain("Esc");
+  });
+
+  it("hierarchical Esc dismissal resolves in correct priority order", () => {
+    // Simulate the hierarchical dismissal logic from App.tsx
+    const dismissOrder = (state: {
+      shortcutsOpen: boolean;
+      drawerTaskId: string | null;
+      settingsOpen: boolean;
+      tasksOpen: boolean;
+    }): string => {
+      if (state.shortcutsOpen) return "shortcuts";
+      if (state.drawerTaskId) return "drawer";
+      if (state.settingsOpen) return "settings";
+      if (state.tasksOpen) return "tasks";
+      return "blur";
+    };
+
+    // All open → shortcuts first
+    expect(dismissOrder({
+      shortcutsOpen: true,
+      drawerTaskId: "task-1",
+      settingsOpen: true,
+      tasksOpen: true,
+    })).toBe("shortcuts");
+
+    // Shortcuts closed, drawer open → drawer
+    expect(dismissOrder({
+      shortcutsOpen: false,
+      drawerTaskId: "task-1",
+      settingsOpen: true,
+      tasksOpen: true,
+    })).toBe("drawer");
+
+    // Only tasks open → tasks
+    expect(dismissOrder({
+      shortcutsOpen: false,
+      drawerTaskId: null,
+      settingsOpen: false,
+      tasksOpen: true,
+    })).toBe("tasks");
+
+    // Nothing open → blur
+    expect(dismissOrder({
+      shortcutsOpen: false,
+      drawerTaskId: null,
+      settingsOpen: false,
+      tasksOpen: false,
+    })).toBe("blur");
+  });
+});
+

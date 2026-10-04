@@ -6,6 +6,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
 import { TaskSidebar } from "./components/TaskSidebar";
 import { SettingsModal } from "./components/SettingsModal";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 import { DevPanel } from "./features/dev/DevPanel";
 import { useSettings } from "./features/settings/useSettings";
 import {
@@ -41,6 +42,7 @@ export default function App() {
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const tasks = useTaskStore((s) => s.tasks);
   const activeConvId = useChatStore((s) => s.activeConvId);
@@ -144,22 +146,85 @@ export default function App() {
     resetChat();
   }, [resetChat]);
 
-  // Ctrl+N: chat baru (PLAN 05 §6).
+  // Global Keyboard Shortcuts (PLAN 05 §6, Option 3)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+      const activeEl = document.activeElement;
+      const isInput =
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl?.getAttribute("contenteditable") === "true";
+
+      // Escape: Hierarchical dismissal
+      if (e.key === "Escape") {
+        if (shortcutsOpen) {
+          e.preventDefault();
+          setShortcutsOpen(false);
+          return;
+        }
+        if (drawerTaskId) {
+          e.preventDefault();
+          setDrawerTaskId(null);
+          return;
+        }
+        if (settingsOpen) {
+          e.preventDefault();
+          setSettingsOpen(false);
+          return;
+        }
+        if (tasksOpen) {
+          e.preventDefault();
+          setTasksOpen(false);
+          return;
+        }
+        if (isInput) {
+          (activeEl as HTMLElement)?.blur();
+          return;
+        }
+      }
+
+      const ctrlOrMeta = e.ctrlKey || e.metaKey;
+
+      // Ctrl/Cmd + K: Focus prompt composer
+      if (ctrlOrMeta && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const input =
+          document.getElementById("chat-composer-input") ??
+          document.querySelector<HTMLTextAreaElement>(".composer-input");
+        input?.focus();
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + T: Toggle task drawer & agent tree
+      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        setTasksOpen((prev) => !prev);
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + S: Toggle left navigation sidebar
+      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+        return;
+      }
+
+      // Ctrl/Cmd + N: New conversation
+      if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
         newChat();
+        return;
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [newChat]);
 
-  // Ctrl+Shift+C: cancel focused or active running task (PLAN/05 §6, PLAN/06 §8).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c") {
+      // Ctrl/Cmd + / or ? (when not typing): Toggle shortcuts cheatsheet
+      if ((ctrlOrMeta && e.key === "/") || (!isInput && e.key === "?")) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + C: Cancel focused/active running task
+      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
         const currentTasks = useTaskStore.getState().tasks;
         if (drawerTaskId && currentTasks[drawerTaskId]) {
@@ -177,9 +242,10 @@ export default function App() {
         }
       }
     };
+
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [drawerTaskId]);
+  }, [drawerTaskId, newChat, settingsOpen, shortcutsOpen, tasksOpen]);
 
   // Kirim ulang pesan user terakhir (setelah giliran gagal).
   const resendLast = useCallback(async (text: string) => {
@@ -232,6 +298,7 @@ export default function App() {
             settings.setTheme(settings.theme === "dark" ? "light" : "dark")
           }
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           canExport={!!useChatStore.getState().activeConvId}
           onExportReport={() => {
             const convId = useChatStore.getState().activeConvId;
@@ -297,7 +364,7 @@ export default function App() {
         onSetFontScale={settings.setFontScale}
         onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
       />
-
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

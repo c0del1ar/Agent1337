@@ -1,4 +1,13 @@
-import { FileTextIcon, HexagonIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SlidersIcon, SunIcon } from "./icons";
+import {
+  FileTextIcon,
+  HexagonIcon,
+  KeyboardIcon,
+  MoonIcon,
+  PanelLeftIcon,
+  PanelRightIcon,
+  SlidersIcon,
+  SunIcon,
+} from "./icons";
 import type { Theme, WorkspaceInfo } from "../lib/wails";
 
 export interface HeaderBarProps {
@@ -8,6 +17,7 @@ export interface HeaderBarProps {
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
+  onOpenShortcuts?: () => void;
   onExportReport: () => void;
   canExport: boolean;
   tasksOpen?: boolean;
@@ -28,6 +38,7 @@ export function HeaderBar({
   onToggleSidebar,
   onToggleTheme,
   onOpenSettings,
+  onOpenShortcuts,
   onExportReport,
   canExport,
   tasksOpen,
@@ -40,7 +51,7 @@ export function HeaderBar({
         <button
           className={`icon-btn ${sidebarCollapsed ? "" : "hide-sm"}`}
           onClick={onToggleSidebar}
-          title="Toggle sidebar"
+          title="Toggle sidebar (Ctrl+Shift+S)"
           aria-label="Toggle sidebar"
         >
           <PanelLeftIcon />
@@ -74,6 +85,16 @@ export function HeaderBar({
         >
           <FileTextIcon />
         </button>
+        {onOpenShortcuts && (
+          <button
+            className="icon-btn"
+            onClick={onOpenShortcuts}
+            title="Keyboard Shortcuts (Ctrl+/)"
+            aria-label="Keyboard Shortcuts"
+          >
+            <KeyboardIcon />
+          </button>
+        )}
         <button className="icon-btn" onClick={onOpenSettings} title="Settings">
           <SlidersIcon />
         </button>
@@ -81,7 +102,7 @@ export function HeaderBar({
           <button
             className={`icon-btn header-tasks-btn ${tasksOpen ? "is-active" : ""}`}
             onClick={onToggleTasks}
-            title={tasksOpen ? "Hide tasks sidebar" : "Show tasks sidebar"}
+            title={tasksOpen ? "Hide tasks sidebar (Ctrl+Shift+T)" : "Show tasks sidebar (Ctrl+Shift+T)"}
             aria-label="Toggle tasks sidebar"
           >
             <PanelRightIcon />

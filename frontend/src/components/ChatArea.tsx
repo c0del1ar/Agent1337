@@ -24,6 +24,7 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
 import { toolDisplayName } from "./TaskCard";
+import { ElapsedTimer } from "./ElapsedTimer";
 
 const QUICK_ACTIONS: { icon: typeof RadioIcon; title: string; sub: string; prompt: string }[] = [
   {
@@ -218,6 +219,15 @@ export function ZCodeToolRow({
           {argsText && <span className="zcode-tool-param mono">{argsText}</span>}
         </div>
         <div className="zcode-tool-actions" onClick={(e) => e.stopPropagation()}>
+          {isBackgroundTask && (
+            <ElapsedTimer
+              startedAt={task?.startedAt}
+              finishedAt={task?.finishedAt}
+              createdAt={task?.createdAt}
+              active={isRunning}
+              compact
+            />
+          )}
           <span
             className={`zcode-status-tag ${
               isError ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
@@ -276,6 +286,17 @@ export function ZCodeToolRow({
               <div className="zcode-metric-item">
                 <span className="zcode-metric-label">Status:</span>
                 <span className="mono zcode-metric-val">{task.status}</span>
+              </div>
+              <div className="zcode-metric-item">
+                <span className="zcode-metric-label">{isRunning ? "Elapsed:" : "Duration:"}</span>
+                <span className="mono zcode-metric-val">
+                  <ElapsedTimer
+                    startedAt={task.startedAt}
+                    finishedAt={task.finishedAt}
+                    createdAt={task.createdAt}
+                    active={isRunning}
+                  />
+                </span>
               </div>
               {typeof task.done === "number" && typeof task.total === "number" && task.total > 0 && (
                 <div className="zcode-metric-item">

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { PlugIcon, XIcon } from "./icons";
 import { taskApprove, taskCancel, taskDeny, type TaskDTO } from "../lib/wails";
 import { useTaskStore } from "../stores/taskStore";
+import { ElapsedTimer } from "./ElapsedTimer";
 
 export function statusPillClass(status: TaskDTO["status"]): string {
   switch (status) {
@@ -129,14 +130,22 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
           {toolDisplayName(task.tool)}
           {detectionBadge(task)}
         </span>
-        <span className={statusPillClass(task.status)}>
-          <span className="pill-dot" />
-          {statusLabel(task.status)}
-          {task.status === "completed_with_errors" && task.counters?.["errors"]
-            ? ` (${task.counters["errors"]} error${task.counters["errors"] > 1 ? "s" : ""})`
-            : ""}
-          {task.status === "failed" && task.failReason ? ` (${task.failReason})` : ""}
-        </span>
+        <div className="task-card-head-meta">
+          <ElapsedTimer
+            startedAt={task.startedAt}
+            finishedAt={task.finishedAt}
+            createdAt={task.createdAt}
+            active={active}
+          />
+          <span className={statusPillClass(task.status)}>
+            <span className="pill-dot" />
+            {statusLabel(task.status)}
+            {task.status === "completed_with_errors" && task.counters?.["errors"]
+              ? ` (${task.counters["errors"]} error${task.counters["errors"] > 1 ? "s" : ""})`
+              : ""}
+            {task.status === "failed" && task.failReason ? ` (${task.failReason})` : ""}
+          </span>
+        </div>
       </div>
 
       {task.tool === "shell_run" ? (

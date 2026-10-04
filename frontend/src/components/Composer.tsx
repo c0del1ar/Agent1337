@@ -138,8 +138,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         </button>
         <textarea
           ref={ref}
+          id="chat-composer-input"
           className="composer-input"
-          placeholder={streaming ? "Assistant is working…" : "Describe your task…"}
+          placeholder={streaming ? "Assistant is working…" : "Describe your task… (Ctrl+K)"}
           rows={1}
           value={value}
           disabled={disabled || streaming}

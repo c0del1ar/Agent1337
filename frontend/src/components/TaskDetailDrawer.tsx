@@ -11,6 +11,7 @@ import {
   XIcon,
 } from "./icons";
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
+import { ElapsedTimer } from "./ElapsedTimer";
 import {
   agentCancel,
   taskApprove,
@@ -114,6 +115,12 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
         <div className="drawer-head">
           <div className="drawer-title">
             <span className="drawer-name">{toolDisplayName(task.tool)}</span>
+            <ElapsedTimer
+              startedAt={task.startedAt}
+              finishedAt={task.finishedAt}
+              createdAt={task.createdAt}
+              active={active}
+            />
             <span className={statusPillClass(task.status)}>
               <span className="pill-dot" />
               {statusLabel(task.status)}
