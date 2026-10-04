@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -424,13 +426,39 @@ func (g *Gateway) TaskSummary(ctx context.Context, taskID string) (registry.Summ
 	if err != nil {
 		return registry.SummarySpec{}, nil, err
 	}
-	// Catatan: pernah ada `refs := ...ArtifactRef` di sini, tapi
-	// SummarySpec tidak punya field artifact sehingga hasilnya dibuang
-	// (staticcheck SA4010). Artifact dikembalikan sebagai []store.Artifact
-	// dan sudah dipakai pemanggil untuk report/UI.
-	return registry.SummarySpec{
-		Tool: row.Tool, Status: row.Status, Counters: counters,
-	}, arts, nil
+	// Summary lengkap dari summary.json yang finalize tulis di workdir —
+	// dulu sini hanya merekonstruksi dari counter DB, sehingga Samples
+	// (URL yang ditemukan web_fuzz, dsb.), Notes, dan Fields (tail
+	// stdout shell_run) HILANG dan tool result ke model tampak kosong.
+	// Tool/Status/Counters tetap otoritatif dari DB (fresh), konten
+	// naratif dari file.
+	spec := registry.SummarySpec{Tool: row.Tool, Status: row.Status, Counters: counters}
+	if file := readSummaryArtifact(row.Workdir, taskID); file != nil {
+		spec.Samples = file.Samples
+		spec.Notes = file.Notes
+		spec.Fields = file.Fields
+	}
+	return spec, arts, nil
+}
+
+// readSummaryArtifact membaca summary.json dari workdir final task
+// (finalizeDir me-rename <id>.tmp → <id>; baris DB bisa menyimpan
+// salah satunya). Nil bila file tidak ada — task legacy/parsial.
+func readSummaryArtifact(workdir, taskID string) *registry.SummarySpec {
+	dir := workdir
+	if strings.HasSuffix(dir, ".tmp") {
+		dir = filepath.Join(filepath.Dir(dir), taskID)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+	if err != nil {
+		return nil
+	}
+	raw = raw[:min(len(raw), 1024*1024)] // bound defensif
+	var spec registry.SummarySpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return nil
+	}
+	return &spec
 }
 
 func (g *Gateway) reject(toolName string, args map[string]any, reason string) {

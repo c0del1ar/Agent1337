@@ -380,6 +380,7 @@ export namespace registry {
 	    counters: Record<string, number>;
 	    samples?: string[];
 	    notes?: string[];
+	    fields?: Record<string, any>;
 	
 	    static createFrom(source: any = {}) {
 	        return new SummarySpec(source);
@@ -392,6 +393,7 @@ export namespace registry {
 	        this.counters = source["counters"];
 	        this.samples = source["samples"];
 	        this.notes = source["notes"];
+	        this.fields = source["fields"];
 	    }
 	}
 
