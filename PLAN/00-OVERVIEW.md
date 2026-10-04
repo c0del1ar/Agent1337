@@ -1,6 +1,6 @@
 # 00 — Product Overview
 
-> Draft v1.1 · 2026-10-01 · Updated 2026-10-02
+> Draft v1.1 · 2026-10-01 · Updated 2026-10-04
 
 ## 1. Product summary
 
@@ -144,8 +144,8 @@ MVP is complete when all of this holds:
 - [x] Crash recovery: interrupted tasks marked `failed (interrupted)`, artifacts kept.
 - [x] Automated E2E against a local test server.
 - [x] MITRE ATT&CK mapping + detection rating + HTML report (purple layer).
-- [ ] Shell execution + risk gate (`11`, M-1).
-- [ ] Multi-agent runtime (`11`, M-2/M-3).
+- [x] Shell execution + risk gate (`11`, M-1).
+- [x] Multi-agent runtime (`11`, M-2/M-3).
 
 ## 9. Glossary
 

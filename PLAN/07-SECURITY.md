@@ -1,6 +1,6 @@
 # 07 — Security, Privacy & Closed Source
 
-> Draft v1.1 · 2026-10-01 · Updated 2026-10-02
+> Draft v1.1 · 2026-10-01 · Updated 2026-10-04
 
 ## 1. Threat model (summary)
 
@@ -189,10 +189,13 @@ modules remain JS. Strategy:
       hostlist/URL shape validation tests + schema fuzzing.
 - [ ] Audit log: verify append-only + no PII/secrets.
 - [ ] Keyring: verify no key ever appears in DB/log/event.
-- [ ] WebView: strict CSP, no remote content in the UI.
-- [ ] Dependency scan (`govulncheck` + `npm audit`) in CI.
-- [ ] Shell risk gate: verify high-risk commands require confirmation and are
-      audited with the approver.
+- [x] WebView: strict CSP, no remote content in the UI — `csp_dev.go` /
+      `csp_production.go` (self-only assets, no remote connect).
+- [x] Dependency scan (`govulncheck` + `npm audit`) in CI — hard gates since
+      beta (§5.4 "fatal after beta" flip).
+- [x] Shell risk gate: verify high-risk commands require confirmation and are
+      audited with the approver — `pending_confirmation` covered by gateway
+      tests; `TaskApprove`/`TaskDeny` record approver, risk level and reason.
 
 ## 11. Decisions
 
