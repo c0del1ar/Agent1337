@@ -31,6 +31,7 @@ export type TaskStatus =
   | "queued"
   | "running"
   | "canceling"
+  | "paused"
   | "completed"
   | "completed_with_errors"
   | "failed"
@@ -462,6 +463,18 @@ export async function taskSetDetection(
 export async function taskCancel(taskId: string): Promise<void> {
   if (!hasBackend()) return;
   return callBinding<void>("TaskCancel", taskId);
+}
+
+/** taskPause menjeda task berjalan pada checkpoint emitter (PLAN/04 §7). */
+export async function taskPause(taskId: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("TaskPause", taskId);
+}
+
+/** taskResume melanjutkan task paused persis dari titik jeda. */
+export async function taskResume(taskId: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("TaskResume", taskId);
 }
 
 /**

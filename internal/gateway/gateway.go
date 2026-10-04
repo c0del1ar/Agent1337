@@ -403,7 +403,10 @@ func (g *Gateway) TaskSummary(ctx context.Context, taskID string) (registry.Summ
 			return registry.SummarySpec{}, nil, err
 		}
 		row = r
-		if taskmgr.Status(row.Status).Terminal() {
+		// Paused dilaporkan apa adanya (PLAN/04 §7): kalau ditunggu sampai
+		// terminal, satu task yang dijeda user membekukan giliran agent
+		// tanpa batas. Model melihat status "paused" + counter parsial.
+		if taskmgr.Status(row.Status).Terminal() || row.Status == string(taskmgr.StatusPaused) {
 			break
 		}
 		select {

@@ -32,7 +32,27 @@ func newTaskEmitter(m *Manager, t *Task) *taskEmitter {
 	return &taskEmitter{m: m, t: t, ctx: context.Background()}
 }
 
+// waitResume memblokir di checkpoint selama task paused (PLAN/04 §7).
+// Dipanggil DI LUAR semua lock em, jadi flush batchLoop tetap jalan dan
+// progres/log yang tersisa tetap terkirim. Manager stop juga membangunkan
+// goroutine; ctx tool (turunan m.ctx) yang akan memutus loop tool.
+func (e *taskEmitter) waitResume() {
+	for {
+		ch := e.t.resumeChan()
+		if ch == nil {
+			return
+		}
+		select {
+		case <-ch:
+			return // di-resume — lanjutkan
+		case <-e.m.ctx.Done():
+			return // app shutdown; tool melihat ctx cancel sendiri
+		}
+	}
+}
+
 func (e *taskEmitter) Log(level, msg string) {
+	e.waitResume()
 	seq := e.t.logSeq.Add(1)
 	row := store.LogRow{Seq: seq, TS: time.Now().Unix(), Level: level, Msg: truncate(msg, 2048)}
 	e.t.ring.Add(row)
@@ -46,6 +66,7 @@ func (e *taskEmitter) Log(level, msg string) {
 func (e *taskEmitter) logErr(msg string) { e.Log("error", msg) }
 
 func (e *taskEmitter) Counter(key string, delta int64) {
+	e.waitResume()
 	e.t.Counter(key, delta)
 	// counter event digabung dengan progress flush agar ≤5 event/s.
 	e.mu.Lock()
@@ -54,6 +75,7 @@ func (e *taskEmitter) Counter(key string, delta int64) {
 }
 
 func (e *taskEmitter) Progress(done, total int64) {
+	e.waitResume()
 	e.t.done.Store(done)
 	e.t.total.Store(total)
 	e.mu.Lock()
@@ -62,6 +84,7 @@ func (e *taskEmitter) Progress(done, total int64) {
 }
 
 func (e *taskEmitter) Row(r registry.Row) {
+	e.waitResume()
 	// Backpressure (PLAN/04 §9): lebih dari 50k baris in-flight → jeda
 	// sampai drain; task tetap jalan, progres tetap update.
 	for {

@@ -182,11 +182,12 @@ Per `10-ALLINONE-TOOLKIT.md`:
 
 Playbooks per domain (tool chains), re-run from drawer,
 STIX-style import/export, graph between findings, multi-workspace, updater,
-PDF/HTML report history, pause/resume, full IPv6.
+PDF/HTML report history, full IPv6.
 
 Shipped from this backlog: re-run from drawer (P3), command palette +
 provider:status heartbeat + iteration-cap "Continue" (2026-10-04), DB log
-pruning + orphaned-workdir sweep + 24h housekeeping (2026-10-04).
+pruning + orphaned-workdir sweep + 24h housekeeping (2026-10-04), task
+pause/resume (2026-10-04, supersedes M4 — see PLAN/04 §2/§7).
 
 ## 2. Completion criteria per phase
 

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { PlugIcon, XIcon } from "./icons";
-import { taskApprove, taskCancel, taskDeny, type TaskDTO } from "../lib/wails";
+import { PauseIcon, PlugIcon, PlayIcon, XIcon } from "./icons";
+import { taskApprove, taskCancel, taskDeny, taskPause, taskResume, type TaskDTO } from "../lib/wails";
 import { useTaskStore } from "../stores/taskStore";
 import { ElapsedTimer } from "./ElapsedTimer";
 
@@ -14,6 +14,8 @@ export function statusPillClass(status: TaskDTO["status"]): string {
     case "queued":
       return "pill pill--info";
     case "canceling":
+      return "pill pill--warn";
+    case "paused":
       return "pill pill--warn";
     case "completed":
       return "pill pill--ok";
@@ -37,6 +39,8 @@ export function statusLabel(status?: TaskDTO["status"] | string): string {
       return "Running";
     case "canceling":
       return "Canceling";
+    case "paused":
+      return "Paused";
     case "completed":
       return "Completed";
     case "completed_with_errors":
@@ -107,11 +111,17 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
   // pending_confirmation sengaja TIDAK `active`: task ini belum berjalan,
   // jadi menampilkan spinner "working…" akan berbohong tentang state.
   const awaiting = task.status === "pending_confirmation" && !task.gateDecision;
+  const paused = task.status === "paused";
   const pct = task.total && task.total > 0 ? Math.round(((task.done ?? 0) / task.total) * 100) : null;
   const counters = counterRow(task);
 
   const onCancel = () => {
     taskCancel(task.id).catch(() => undefined);
+  };
+
+  const onTogglePause = () => {
+    const call = paused ? taskResume : taskPause;
+    call(task.id).catch(() => undefined);
   };
 
   const onApprove = () => {
@@ -242,7 +252,13 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
         <button className="btn btn--ghost" onClick={() => onDetails(task.id)}>
           Details
         </button>
-        {active && (
+        {(task.status === "running" || paused) && (
+          <button className="btn btn--ghost" onClick={onTogglePause}>
+            {paused ? <PlayIcon size={12} /> : <PauseIcon size={12} />}
+            {paused ? "Resume" : "Pause"}
+          </button>
+        )}
+        {(active || paused) && (
           <button
             className="btn btn--danger"
             onClick={onCancel}

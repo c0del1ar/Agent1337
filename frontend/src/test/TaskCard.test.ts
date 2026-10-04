@@ -8,19 +8,21 @@ describe("TaskCard vocabulary & status mappings", () => {
     "queued",
     "running",
     "canceling",
+    "paused",
     "completed",
     "completed_with_errors",
     "failed",
     "canceled",
   ];
 
-  it("provides distinct human-readable labels for all 8 task statuses", () => {
+  it("provides distinct human-readable labels for all 9 task statuses", () => {
     const labels = allStatuses.map((s) => statusLabel(s));
-    expect(new Set(labels).size).toBe(8);
+    expect(new Set(labels).size).toBe(9);
     expect(statusLabel("pending_confirmation")).toBe("Needs approval");
     expect(statusLabel("queued")).toBe("Queued");
     expect(statusLabel("running")).toBe("Running");
     expect(statusLabel("canceling")).toBe("Canceling");
+    expect(statusLabel("paused")).toBe("Paused");
     expect(statusLabel("completed")).toBe("Completed");
     expect(statusLabel("completed_with_errors")).toBe("Done (errors)");
     expect(statusLabel("failed")).toBe("Failed");
@@ -32,6 +34,7 @@ describe("TaskCard vocabulary & status mappings", () => {
     expect(statusPillClass("running")).toBe("pill pill--info");
     expect(statusPillClass("queued")).toBe("pill pill--info");
     expect(statusPillClass("canceling")).toBe("pill pill--warn");
+    expect(statusPillClass("paused")).toBe("pill pill--warn");
     expect(statusPillClass("completed")).toBe("pill pill--ok");
     expect(statusPillClass("completed_with_errors")).toBe("pill pill--warn");
     expect(statusPillClass("failed")).toBe("pill pill--error");

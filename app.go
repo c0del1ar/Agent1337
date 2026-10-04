@@ -289,6 +289,17 @@ func (a *App) TaskCancel(taskID string) error {
 	return a.tasks.Cancel(taskID)
 }
 
+// TaskPause menjeda task yang sedang berjalan (PLAN/04 §7). Operasi UI
+// langsung latensi rendah — pola sama dengan TaskCancel, bukan tool LLM.
+func (a *App) TaskPause(taskID string) error {
+	return a.tasks.Pause(taskID)
+}
+
+// TaskResume melanjutkan task yang paused persis dari titik jeda.
+func (a *App) TaskResume(taskID string) error {
+	return a.tasks.Resume(taskID)
+}
+
 // ============ multi-agent (M-3) ============
 
 // AgentList mengembalikan seluruh baris agen satu percakapan (pohon

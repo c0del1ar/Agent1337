@@ -11,7 +11,9 @@ import (
 // Recover menandai task non-terminal dari proses sebelumnya sebagai
 // failed(interrupted) — proses baru berarti mereka pasti mati — dan
 // menyelesaikan folder .tmp agar artifact tidak hilang (PLAN/04 §7).
-// Tidak ada resume di MVP (M4); restart = task baru via chat.
+// Termasuk task paused: goroutine penjaganya tidak mewarisi proses baru.
+// Restart penuh a-là-M4 bukan tujuan; pause/resume hanya hidup dalam satu
+// sesi proses.
 func (m *Manager) Recover() []string {
 	ctx := context.Background()
 	tasks, err := m.db.ListNonTerminalTasks(ctx)

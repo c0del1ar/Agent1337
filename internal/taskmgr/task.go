@@ -16,6 +16,11 @@ const (
 	StatusQueued    Status = "queued"
 	StatusRunning   Status = "running"
 	StatusCanceling Status = "canceling"
+	// StatusPaused = task berjalan yang dijeda user pada checkpoint
+	// emitter berikutnya (PLAN/04 §7 — melampaui keputusan M4 "no
+	// resume"). Goroutine tool MASIH HIDUP dan memegang state-nya;
+	// Resume melanjutkan persis dari titik jeda tanpa mengulang kerja.
+	StatusPaused Status = "paused"
 	// StatusPendingConfirmation = task ber-gate yang menunggu keputusan
 	// user (PLAN/11 §2.2). TIDAK masuk queue dan TIDAK menjalankan
 	// tool sampai Approve() dipanggil.
@@ -60,6 +65,13 @@ type Task struct {
 	canceling atomic.Bool
 	cancelMu  sync.Mutex
 	cancelFn  contextCancelFunc
+
+	// Pause gate (PLAN/04 §7): emitter memblokir di checkpoint selama
+	// paused; resume menutup resumeCh dan tool berjalan lagi dari titik
+	// yang sama. pauseMu melindungi keduanya.
+	pauseMu  sync.Mutex
+	paused   bool
+	resumeCh chan struct{}
 
 	countersMu sync.Mutex
 	counters   map[string]*atomic.Int64
@@ -190,6 +202,44 @@ func (t *Task) Cancel() Status {
 		fn()
 	}
 	return prev
+}
+
+// pause mengaktifkan gate; false bila sudah paused. Urutan aman: gate
+// dulu, status "paused" sesudahnya — tool paling lambat berhenti di
+// checkpoint emitter berikutnya.
+func (t *Task) pause() bool {
+	t.pauseMu.Lock()
+	defer t.pauseMu.Unlock()
+	if t.paused {
+		return false
+	}
+	t.paused = true
+	t.resumeCh = make(chan struct{})
+	return true
+}
+
+// resume menutup gate; false bila tidak sedang paused.
+func (t *Task) resume() bool {
+	t.pauseMu.Lock()
+	defer t.pauseMu.Unlock()
+	if !t.paused {
+		return false
+	}
+	t.paused = false
+	close(t.resumeCh)
+	t.resumeCh = nil
+	return true
+}
+
+// resumeChan mengembalikan channel resume yang sedang aktif, atau nil
+// bila task tidak paused. Dipakai emitter sebelum tiap checkpoint.
+func (t *Task) resumeChan() <-chan struct{} {
+	t.pauseMu.Lock()
+	defer t.pauseMu.Unlock()
+	if !t.paused {
+		return nil
+	}
+	return t.resumeCh
 }
 
 // DTO membangun snapshot task untuk event & binding frontend.

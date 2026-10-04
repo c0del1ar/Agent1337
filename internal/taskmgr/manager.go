@@ -343,6 +343,15 @@ func (m *Manager) Cancel(id string) error {
 		m.finalizeDir(t)
 		m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), ""})
 		return nil
+	case prev == StatusPaused:
+		// Tool sedang tidur di gate — bangunkan supaya bisa melihat
+		// cancel; finalize di worker yang mengunci status canceled.
+		t.setStatus(StatusCanceling, "")
+		ctx := context.Background()
+		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceling), nil, nil, nil)
+		m.emit("task:status", statusPayload{t.ID, string(StatusCanceling), ""})
+		t.resume()
+		return nil
 	case prev == StatusRunning:
 		t.setStatus(StatusCanceling, "")
 		ctx := context.Background()
@@ -352,6 +361,59 @@ func (m *Manager) Cancel(id string) error {
 	default:
 		return fmt.Errorf("taskmgr: task %s status %s tidak bisa dibatalkan", id, prev)
 	}
+}
+
+// Pause menjeda task yang sedang berjalan: goroutine tool TIDAK dimatikan,
+// ia tidur di checkpoint emitter berikutnya (Log/Counter/Progress/Row)
+// sampai Resume (PLAN/04 §7; melampaui keputusan M4). Pekerjaan yang
+// sudah selesai (baris hasil, artifact parsial) tersimpan apa adanya.
+//
+// Catatan kapasitas: goroutine yang paused tetap memegang slot worker.
+// Pool berukuran ≥2, jadi satu task paused tidak pernah membekukan
+// antrean; bila SEMUA slot paused, task lain menunggu di queue —
+// keterbatasan yang disengaja agar state tool tidak perlu dibangun ulang.
+func (m *Manager) Pause(id string) error {
+	m.mu.Lock()
+	t, ok := m.tasks[id]
+	m.mu.Unlock()
+	if !ok {
+		return errTaskNotFound{id}
+	}
+	prev := t.GetStatus()
+	if prev != StatusRunning {
+		return fmt.Errorf("taskmgr: task %s status %s tidak bisa dijeda", id, prev)
+	}
+	if !t.pause() {
+		return fmt.Errorf("taskmgr: task %s sudah paused", id)
+	}
+	ctxB := context.Background()
+	t.setStatus(StatusPaused, "")
+	_ = m.db.UpdateTaskStatus(ctxB, id, string(StatusPaused), nil, nil, nil)
+	m.emit("task:status", statusPayload{t.ID, string(StatusPaused), ""})
+	return nil
+}
+
+// Resume melanjutkan task yang paused persis dari titik jeda.
+func (m *Manager) Resume(id string) error {
+	m.mu.Lock()
+	t, ok := m.tasks[id]
+	m.mu.Unlock()
+	if !ok {
+		return errTaskNotFound{id}
+	}
+	prev := t.GetStatus()
+	if prev != StatusPaused {
+		return fmt.Errorf("taskmgr: task %s status %s tidak bisa di-resume", id, prev)
+	}
+	if !t.resume() {
+		return fmt.Errorf("taskmgr: task %s tidak dalam keadaan paused", id)
+	}
+	ctxB := context.Background()
+	t.setStatus(StatusRunning, "")
+	// started_at tidak dioverwrite: ini kelanjutan, bukan mulai baru.
+	_ = m.db.UpdateTaskStatus(ctxB, id, string(StatusRunning), nil, nil, nil)
+	m.emit("task:status", statusPayload{t.ID, string(StatusRunning), ""})
+	return nil
 }
 
 func (m *Manager) workerLoop() {

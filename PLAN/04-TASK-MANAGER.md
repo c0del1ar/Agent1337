@@ -24,13 +24,17 @@ The task manager is the **sole owner of work execution**:
                     ┌────────────┐   cancel request
                     │  running   │───────────────┐
                     └─────┬──────┘                │
-              finished    │        │              ▼
-        ┌─────────┬───────┴────┬─────────┐  ┌────────────┐
-        ▼         ▼            ▼         ▼  └─────┬──────┘
-   ┌────────┐ ┌─────────┐ ┌─────────┐ ┌────────┐  │ flush
-   │completed│ │completed│ │ failed  │ │canceled│◄──┘
-   │        │ │ w/errors│ │         │ │        │
-   └────────┘ └─────────┘ └─────────┘ └────────┘
+           pause request  │        │              ▼
+              ┌───────────┤ finished            ┌────────────┐
+              ▼           │        │            │   flush    │
+        ┌──────────┐      │        │            └─────┬──────┘
+        │  paused  │      ▼        ▼                  │
+        │ goroutine │ ┌─────────┐ ┌────────┐ ┌────────┐
+        │ sleeps at │ │completed│ │ failed │ │canceled│◄┘
+        │ emitter   │ └─────────┘ └────────┘ └────────┘
+        │ checkpoint│
+        └─────┬────┘
+   resume → running · cancel → canceling
 ```
 
 ### Transition rules
@@ -38,12 +42,15 @@ The task manager is the **sole owner of work execution**:
 | Transition | Triggered by |
 |---|---|
 | `queued → running` | A worker slot becomes available |
+| `running → paused` | The user presses Pause — the tool goroutine sleeps at the next emitter checkpoint (Log/Counter/Progress/Row), holding its state and its worker slot |
+| `paused → running` | The user presses Resume — continues exactly at the pause point, no work is repeated |
+| `paused → canceling` | The user presses Cancel while paused — the gate is opened so the goroutine can wake and observe the cancel |
 | `running → completed` | `Run()` returns successfully (findings ≠ failure) |
 | `running → completed_with_errors` | Success + `errors > 0` |
 | `running → failed` | Fatal tool error (e.g. resolver down) |
 | `running → canceling` | The user presses Cancel |
 | `canceling → canceled` | The worker finishes cleanup within ≤ 2 s (or is forced) |
-| `running → failed(interrupted)` | App crash/restart; flagged by `recover.go` |
+| `running/paused → failed(interrupted)` | App crash/restart; flagged by `recover.go` — a paused goroutine does not survive a new process |
 
 **Important as product semantics:** a scan that finds vulnerabilities is still
 `completed`. `failed` means execution failure, not "found nothing". "Failed
@@ -152,8 +159,10 @@ On startup (`recover.go`):
    folders (leave the files, note it in the log).
 3. Emit an event so the UI shows a banner: "2 tasks interrupted, click for detail".
 
-**No resume in the MVP.** Restarting a task = create a new one via chat
-("rescan what I did earlier") — the agent reads the ledger for parameters.
+**No resume across process restarts.** Restarting a task = create a new one
+via chat ("rescan what I did earlier") — the agent reads the ledger for
+parameters. Within a session, pause/resume now exists (see the lifecycle
+above and the M4 decision note).
 
 ## 8. Cancel UX contract
 
@@ -191,6 +200,6 @@ risk gate runs in the gateway before the task is created.
 | M1 | `.tmp` folder + rename to final | Prevents "half-written results read as done" |
 | M2 | `canceling` as an explicit status | Honest UI; draining workers takes time |
 | M3 | 200 ms log batching + 10k ring buffer | A WebView can't handle an event flood |
-| M4 | No task resume | Complexity vs. value in the MVP; restart via chat is enough |
+| M4 | ~~No task resume~~ → superseded in-session (2026-10-04): cooperative pause/resume shipped (`running ⇄ paused` via emitter checkpoints; the goroutine sleeps holding its state, so resume repeats no work). Restart via chat remains the answer across process restarts — a paused goroutine cannot survive one | Complexity was contained by blocking at emitter checkpoints instead of snapshotting tool state |
 | M5 | Cancel button ≠ chat | Latency + reliability; the LLM is not on the critical path |
 | M6 | Findings ≠ failed | Security-tool semantics: findings are the product |
