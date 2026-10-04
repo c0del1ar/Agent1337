@@ -46,6 +46,12 @@ const (
 	EventToolApproved         Event = "tool.approved"
 	EventToolDenied           Event = "tool.denied"
 
+	// Penolakan karena deny list kebijakan user (PLAN/13 §5 #6). Terpisah
+	// dari tool.reject (argumen tidak valid) dan tool.denied (keputusan
+	// gate) supaya laporan bisa membedakan "model keliru memanggil" dari
+	// "user melarang tool ini sama sekali".
+	EventPolicyDeny Event = "policy.deny"
+
 	// Panggilan tool MCP (PLAN/12 §5). Event terpisah dari tool.invoke
 	// karena sumbernya pihak ketiga: audit harus bisa menunjukkan server
 	// MCP mana yang dipanggil, dengan outcome apa, dan combien lama.

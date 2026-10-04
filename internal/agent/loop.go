@@ -125,7 +125,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		result, err := client.StreamChat(ctx, llm.Request{
 			Model:    "", // client cfg
 			Messages: msgs,
-			Tools:    ToolDefinitions(turnTools()),
+			Tools:    ToolDefinitions(r.turnToolsFiltered(ctx)),
 		}, func(e llm.StreamEvent) error {
 			if e.Type == "delta" && e.Content != "" && spec.emit {
 				r.emit.Emit("chat:delta", deltaPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})

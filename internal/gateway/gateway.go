@@ -148,6 +148,18 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: fmt.Sprintf("tool %q tidak tersedia", toolName)}
 	}
 
+	// Deny list (PLAN/13 §5 #6): kebijakan user yang melarang tool
+	// tertentu. Ditempatkan SETELAH tool dikenali (jadi operasi multi-agent
+	// dan tool MCP ikut tertangup) dan SEBELUM mode — larangan user tidak
+	// boleh bisa dilewati mode apa pun, termasuk full access.
+	if reason := DenyReason(ctx, g.db, toolName); reason != "" {
+		g.record(audit.EventPolicyDeny, toolName, "", audit.Detail{
+			"args": auditArgs(toolName, args)["args"], "reason": reason,
+		}, audit.OutcomeRejected)
+		g.log.Warn("gateway: tool call denied by deny list", "tool", toolName)
+		return Result{Status: "rejected", Error: reason}
+	}
+
 	// Mode kebijakan otonomi (PLAN/13): dibaca per-pemanggilan supaya
 	// pergantian mode di tengah giliran langsung berlaku. Plan menolak
 	// tool eksekusi sebelum validasi — sinyal utama untuk model.

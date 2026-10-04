@@ -327,6 +327,49 @@ func (a *App) AgentModeSet(convID, mode string) (string, error) {
 	return string(parsed), nil
 }
 
+// ToolDenyGet mengembalikan pola deny list per-tool (PLAN/13 §5 #6)
+// apa adanya — satu pola per elemen, tanpa kompilasi.
+func (a *App) ToolDenyGet() ([]string, error) {
+	all, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw := gateway.UnquoteSettingValue(all[gateway.SettingToolDeny])
+	var out []string
+	for _, line := range strings.FieldsFunc(raw, func(r rune) bool { return r == '\n' || r == ',' || r == '\r' }) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return out, nil
+}
+
+// ToolDenySet menyimpan deny list per-tool. Setiap pola divalidasi
+// SEBELUM tersimpan — daftar berpola rusak jangan pernah menggantikan
+// daftar lama yang sah. Perubahan tercatat di audit lewat
+// SettingsSave (settings.change, kunci tools.deny).
+func (a *App) ToolDenySet(patterns []string) ([]string, error) {
+	clean := make([]string, 0, len(patterns))
+	for _, p := range patterns {
+		p = strings.TrimSpace(p)
+		if p == "" || strings.HasPrefix(p, "#") {
+			continue
+		}
+		clean = append(clean, p)
+	}
+	if _, err := gateway.ParseDenyPatterns(strings.Join(clean, "\n")); err != nil {
+		return nil, err
+	}
+	if _, err := a.SettingsSave(map[string]string{
+		gateway.SettingToolDeny: marshalSetting(strings.Join(clean, "\n")),
+	}); err != nil {
+		return nil, err
+	}
+	return clean, nil
+}
+
 // TaskPause menjeda task yang sedang berjalan (PLAN/04 §7). Operasi UI
 // langsung latensi rendah — pola sama dengan TaskCancel, bukan tool LLM.
 func (a *App) TaskPause(taskID string) error {

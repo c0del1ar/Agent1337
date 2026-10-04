@@ -99,7 +99,7 @@ ioc_extract, sigma_check, …). One-time sweep of 54 manifests, mechanical.
 | 3 | **Context compaction** | oldest messages silently truncated by char budget | summarize dropped history (one cheap LLM call) when budget would cut >30% — "compacted: summary of N earlier messages" | M |
 | 4 | **Vision input** | text-only; web_crawl can screenshot but the model never sees images | attach screenshot → vision message part (provider-dependent) | M |
 | 5 | **Slash commands / quick actions** | none | `/scan <cidr>`, `/report`, `/cancel` as composer sugar | S |
-| 6 | **Per-tool deny lists** | none (native-first only) | policy regex list audited like modes — fold into a later policy pass | S |
+| 6 | **Per-tool deny lists** | none (native-first only) | policy regex list, enforced in `Execute` + filtered from the model's manifest, audited as `policy.deny` — settings `tools.deny` | S |
 
 Settled on 2026-10-04: rows **1 (parallel tool calls)**, **2
 (message queueing)**, **3 (context compaction)** and **5 (slash
@@ -117,8 +117,14 @@ results never orphan) is summarized with one cheap LLM call and the
 summary is injected by `BuildContext` OUTSIDE the history budget —
 incremental via `covered_until` in the `compaction` table
 (migration 0006), so nothing is re-summarized and nothing is lost even
-when the transcript cap leaves a tail behind. Rows 4 and 6 are still
-open.
+when the transcript cap leaves a tail behind. Row **6 (per-tool deny
+lists)** shipped the same day: patterns (regex, one per line) live in
+setting `tools.deny`, are enforced in `Gateway.Execute` before the mode
+check (no mode, including full access, bypasses them — audit event
+`policy.deny`) and filtered out of the model's manifest by
+`Runtime.turnToolsFiltered` (`internal/agent/runtime.go`); the list is
+edited in Settings and validated before saving
+(`ToolDenySet` in `app.go`). Rows 4 is still open.
 
 Not missing (verified): iteration cap + Continue, Stop/cancel, task
 cards + live progress, multi-agent workers with per-agent cancel,

@@ -62,6 +62,8 @@ func ModeFor(ctx context.Context, db *store.DB, convID string) Mode {
 }
 
 // unquoteSettingValue: nilai settings selalu string JSON — parse sekali.
+// Diekspor karena binding settings yang menyimpan daftar (deny list)
+// butuh membaca nilai dengan aturan yang sama.
 func unquoteSettingValue(raw string) string {
 	var out string
 	if err := json.Unmarshal([]byte(raw), &out); err == nil {
@@ -69,6 +71,9 @@ func unquoteSettingValue(raw string) string {
 	}
 	return raw
 }
+
+// UnquoteSettingValue adalah bentuk exported dari unquoteSettingValue.
+func UnquoteSettingValue(raw string) string { return unquoteSettingValue(raw) }
 
 // Instruction teks mode untuk konteks model (BuildContext). Kosong untuk
 // standard — perilaku bawaan tidak perlu dijelaskan ulang.

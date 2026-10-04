@@ -5,6 +5,8 @@ import {
   providerBalance,
   providerGet,
   providerTest,
+  toolDenyGet,
+  toolDenySet,
   type ProviderAccount,
   type ProviderInfo,
 } from "../lib/wails";
@@ -46,6 +48,9 @@ export function SettingsModal({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [denyText, setDenyText] = useState("");
+  const [denyMsg, setDenyMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
+  const [savingDeny, setSavingDeny] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -53,6 +58,8 @@ export function SettingsModal({
       if (p) setInfo(p);
     });
     refreshBalance();
+    setDenyMsg(null);
+    toolDenyGet().then((patterns) => setDenyText(patterns.join("\n")));
   }, [open]);
 
   const refreshBalance = () => {
@@ -97,6 +104,29 @@ export function SettingsModal({
       );
     } finally {
       setTesting(false);
+    }
+  };
+
+  const saveDenyList = async () => {
+    setSavingDeny(true);
+    setDenyMsg(null);
+    try {
+      const patterns = denyText
+        .split(/[\n,]/)
+        .map((p) => p.trim())
+        .filter((p) => p && !p.startsWith("#"));
+      const saved = await toolDenySet(patterns);
+      setDenyText(saved.join("\n"));
+      setDenyMsg({
+        kind: "ok",
+        msg: saved.length
+          ? `Saved — ${saved.length} pattern${saved.length > 1 ? "s" : ""} active.`
+          : "Saved — deny list is empty.",
+      });
+    } catch (err) {
+      setDenyMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setSavingDeny(false);
     }
   };
 
@@ -232,6 +262,36 @@ export function SettingsModal({
               hanya keputusan Anda — agent tidak bisa mengubahnya, dan setiap
               pemakaiannya tercatat di audit log.
             </p>
+
+            <div className="section-label" style={{ marginTop: 16 }}>
+              Tool deny list
+            </div>
+            <p className="text-muted settings-note" style={{ marginTop: 4 }}>
+              One regex per line — tools whose name matches are never offered
+              to the agent and are rejected even if the model calls them
+              anyway (audited as <span className="mono">policy.deny</span>).
+              This applies in every mode, including Full Access. MCP tools
+              are named <span className="mono">mcp_&lt;server&gt;__&lt;tool&gt;</span>,
+              e.g. <span className="mono">mcp_untrusted__.*</span>. An empty
+              list denies nothing.
+            </p>
+            <textarea
+              className="input mono"
+              rows={3}
+              value={denyText}
+              onChange={(e) => setDenyText(e.target.value)}
+              placeholder={"http_.*\nmcp_untrusted__.*"}
+              aria-label="Tool deny list patterns"
+              spellCheck={false}
+            />
+            <div className="settings-actions" style={{ marginTop: 8 }}>
+              <button className="btn btn--ghost" onClick={saveDenyList} disabled={savingDeny}>
+                {savingDeny ? "Saving…" : "Save deny list"}
+              </button>
+              {denyMsg && (
+                <span className={denyMsg.kind === "ok" ? "text-ok" : "text-error"}>{denyMsg.msg}</span>
+              )}
+            </div>
 
             <div className="section-label" style={{ marginTop: 16 }}>
               Appearance &amp; Layout

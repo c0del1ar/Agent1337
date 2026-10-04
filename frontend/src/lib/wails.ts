@@ -468,6 +468,24 @@ export async function mcpServerTest(
   return callBinding<MCPServerTestView>("MCPServerTest", name);
 }
 
+/**
+ * Deny list per-tool (PLAN/13 §5 #6): pola regex nama tool yang dilarang,
+ * satu pola per elemen. Backend menolak pola yang tidak bisa dikompilasi —
+ * error di sini berarti daftar lama masih berlaku.
+ */
+export async function toolDenyGet(): Promise<string[]> {
+  if (!hasBackend()) return [];
+  try {
+    return asArray(await callBinding<string[]>("ToolDenyGet"));
+  } catch {
+    return [];
+  }
+}
+
+export async function toolDenySet(patterns: string[]): Promise<string[]> {
+  return callBinding<string[]>("ToolDenySet", patterns);
+}
+
 export async function getWorkspaceInfo(): Promise<WorkspaceInfo | null> {
   if (!hasBackend()) return null;
   try {

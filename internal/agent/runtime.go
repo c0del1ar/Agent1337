@@ -220,11 +220,27 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 	if err := r.compactIfNeeded(ctx, convID); err != nil {
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 	}
-	msgs, err := BuildContext(r.db, convID, text, attachments, turnTools())
+	msgs, err := BuildContext(r.db, convID, text, attachments, r.turnToolsFiltered(ctx))
 	if err != nil {
 		return err
 	}
 	return r.runTurn(ctx, convID, msgs, attachments)
+}
+
+// turnToolsFiltered adalah turnTools ditambah deny list kebijakan user
+// (PLAN/13 §5 #6): tool yang dilarang tidak ditawarkan ke model.
+// Pemeriksaan di gateway tetap ada — manifest dan choke point adalah dua
+// lapis yang independen, dan manifest bisa basi terhadap settings yang
+// berubah di tengah giliran. Gagal baca settings diperlakukan fail-open
+// (sama seperti gateway.DenyReason) dan dicatat.
+func (r *Runtime) turnToolsFiltered(ctx context.Context) []*registry.Tool {
+	tools := turnTools()
+	pats, err := gateway.DenyPatterns(ctx, r.db)
+	if err != nil {
+		r.log.Warn("agent: deny list tidak terbaca, semua tool ditawarkan", "err", err)
+		return tools
+	}
+	return gateway.FilterAllowed(pats, tools)
 }
 
 // persistUserMessage menulis pesan user ke riwayat dan menyentuh judul
@@ -270,7 +286,7 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 	if err := r.compactIfNeeded(ctx, convID); err != nil {
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 	}
-	msgs, err := BuildContext(r.db, convID, continueInstruction, nil, turnTools())
+	msgs, err := BuildContext(r.db, convID, continueInstruction, nil, r.turnToolsFiltered(ctx))
 	if err != nil {
 		return err
 	}
