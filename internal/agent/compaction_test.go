@@ -1,0 +1,318 @@
+package agent
+
+// Kompaksi konteks (PLAN/13 §5 #3): ambang 30%, ringkasan inkremental,
+// pemotongan pada batas baris tersimpan, dan injeksi ringkasan di
+// BuildContext. Semuanya diuji dengan summarizer palsu — tanpa jaringan.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"agent1337/internal/store"
+)
+
+// ulidish membuat ID pesan yang monoton leksikografis — mensimulasikan
+// ULID tanpa bergantung pada waktu.
+func ulidish(n int) string {
+	return fmt.Sprintf("m_%08d", n)
+}
+
+// bigHistory mengisi riwayat: n pasangan (user besar, assistant kecil).
+func bigHistory(t *testing.T, db *store.DB, convID string, n, size int) []store.Message {
+	t.Helper()
+	ctx := context.Background()
+	var out []store.Message
+	for i := 0; i < n; i++ {
+		u := store.Message{ID: ulidish(2*i + 1), ConversationID: convID, Role: "user",
+			Content: strings.Repeat("u", size) + fmt.Sprint(i)}
+		a := store.Message{ID: ulidish(2*i + 2), ConversationID: convID, Role: "assistant", Content: "ok"}
+		for _, m := range []store.Message{u, a} {
+			if err := db.InsertMessage(ctx, m); err != nil {
+				t.Fatalf("InsertMessage: %v", err)
+			}
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// TestHistoryTrimNeverOrphansToolResults: baris assistant yang membawa
+// tool call + result dibuang UTUH. Pemotongan lama memotong per pesan
+// proto dan bisa meninggalkan pesan tool tanpa pasangan.
+func TestHistoryTrimNeverOrphansToolResults(t *testing.T) {
+	rows := []store.Message{
+		{ID: ulidish(1), Role: "user", Content: "start"},
+		// Satu baris assistant: 1 panggilan + 1 hasil besar. Biayanya
+		// melebihi budget giliran berikutnya.
+		{ID: ulidish(2), Role: "assistant", Content: "calling",
+			ToolCalls:   []store.ToolCallRecord{{ID: "call_1", Name: "http_probe", Args: map[string]any{"targets": "x"}}},
+			ToolResults: []store.ToolResultRecord{{ID: "call_1", Status: "ok", TaskID: "t_1", Summary: []byte(`{"big":"` + strings.Repeat("r", 900) + `"}`)}},
+		},
+		{ID: ulidish(3), Role: "user", Content: "next one"},
+		{ID: ulidish(4), Role: "assistant", Content: "done"},
+	}
+	kept, dropped, total := historyTrim(rows, 30)
+	if total <= 900 {
+		t.Fatalf("total = %d, biaya hasil tool harus terhitung", total)
+	}
+	if len(kept) != 2 || kept[0].ID != ulidish(3) || kept[1].ID != ulidish(4) {
+		t.Fatalf("kept = %v, ingin dua baris terbaru utuh", ids(kept))
+	}
+	if dropped != total-keptCost(kept) {
+		t.Errorf("dropped = %d, tidak konsisten dengan total-kept", dropped)
+	}
+
+	// Baris terbaru tidak pernah dibuang walau ia sendiri melebihi budget.
+	kept2, _, _ := historyTrim(rows, 5)
+	if len(kept2) != 1 || kept2[0].ID != ulidish(4) {
+		t.Fatalf("kept dengan budget kecil = %v, ingin baris terbaru saja", ids(kept2))
+	}
+}
+
+func ids(rows []store.Message) []string {
+	out := make([]string, 0, len(rows))
+	for _, m := range rows {
+		out = append(out, m.ID)
+	}
+	return out
+}
+
+func keptCost(rows []store.Message) int {
+	c := 0
+	for _, m := range rows {
+		c += storeRowCost(m)
+	}
+	return c
+}
+
+// newCompactionRuntime: runtime dengan summarizer palsu yang merekam
+// transkrip dan mengembalikan teks tetap.
+func newCompactionRuntime(t *testing.T, reply string) (*Runtime, *store.DB, *[]string) {
+	t.Helper()
+	rt, db, _ := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
+	var seen []string
+	rt.summarize = func(_ context.Context, transcript string) (string, error) {
+		seen = append(seen, transcript)
+		return reply, nil
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+	return rt, db, &seen
+}
+
+// TestCompactIfNeededBelowThreshold: riwayat kecil tidak memicu apa pun.
+func TestCompactIfNeededBelowThreshold(t *testing.T) {
+	rt, db, seen := newCompactionRuntime(t, "SHOULD NOT BE USED")
+	ctx := context.Background()
+	conv, _ := db.CreateConversation(ctx, "small")
+	bigHistory(t, db, conv.ID, 2, 200)
+
+	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
+		t.Fatalf("compactIfNeeded: %v", err)
+	}
+	if len(*seen) != 0 {
+		t.Errorf("summarizer dipanggil %d kali untuk riwayat kecil", len(*seen))
+	}
+	if _, ok, _ := db.GetCompaction(ctx, conv.ID); ok {
+		t.Error("baris kompaksi tidak seharusnya ada")
+	}
+}
+
+// TestCompactTriggersAndInjects: riwayat yang terpotong >30% diringkas,
+// ringkasannya tersimpan, dan BuildContext menyuntikkannya.
+func TestCompactTriggersAndInjects(t *testing.T) {
+	rt, db, seen := newCompactionRuntime(t, "USER ASKED TO SCAN; found 3 hosts.")
+	ctx := context.Background()
+	conv, _ := db.CreateConversation(ctx, "big")
+	// 20 pasangan ≈80 ribu chars. Ambang 30% hanya kena bila total riwayat
+	// > budget/0.7 ≈68,5 ribu — 12 pasang hanya memotong ~8%.
+	rows := bigHistory(t, db, conv.ID, 20, 4000)
+
+	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
+		t.Fatalf("compactIfNeeded: %v", err)
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("summarizer dipanggil %d kali, ingin sekali", len(*seen))
+	}
+	comp, ok, err := db.GetCompaction(ctx, conv.ID)
+	if err != nil || !ok {
+		t.Fatalf("GetCompaction = %v/%v, ingin tersimpan", ok, err)
+	}
+	// Ringkasan HANYA mencakup bagian yang dibuang — bukan seluruh riwayat.
+	kept, _, _ := historyTrim(rows, HistoryBudgetChars)
+	droppedRows := rows[:len(rows)-len(kept)]
+	wantCovered := droppedRows[len(droppedRows)-1].ID
+	if comp.CoveredUntil != wantCovered {
+		t.Errorf("covered_until = %s, ingin %s (baris dibuang terakhir)", comp.CoveredUntil, wantCovered)
+	}
+	if comp.MessageCount != len(droppedRows) {
+		t.Errorf("message_count = %d, ingin %d", comp.MessageCount, len(droppedRows))
+	}
+	// Transkrip membawa bagian yang dibuang, bukan yang masih dalam budget.
+	transcript := (*seen)[0]
+	if !strings.Contains(transcript, "TRANSCRIPT") {
+		t.Error("prompt tidak memuat transkrip")
+	}
+	if !strings.Contains(transcript, droppedRows[0].Content) {
+		t.Error("transkrip tidak memuat pesan dibuang terlama")
+	}
+	newestUser := rows[len(rows)-2].Content
+	if strings.Contains(transcript, newestUser) {
+		t.Error("transkrip membawa pesan yang masih di dalam budget")
+	}
+
+	// BuildContext menyuntik ringkasan di depan riwayat tersisa.
+	msgs, err := BuildContext(db, conv.ID, "hello", nil, nil)
+	if err != nil {
+		t.Fatalf("BuildContext: %v", err)
+	}
+	var found bool
+	for _, m := range msgs {
+		if strings.Contains(m.Content, "COMPACTED HISTORY") && strings.Contains(m.Content, "found 3 hosts") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("ringkasan kompaksi tidak muncul di konteks")
+	}
+}
+
+// TestCompactIncremental: kompaksi kedua hanya merangkum pesan SETELAH
+// covered_until lama, prompt membawa ringkasan sebelumnya, dan pesan
+// dibuang yang terlewat karena batas transkrip dikejar di giliran
+// berikutnya sampai semuanya tercakup.
+func TestCompactIncremental(t *testing.T) {
+	rt, db, seen := newCompactionRuntime(t, "MERGED SUMMARY")
+	ctx := context.Background()
+	conv, _ := db.CreateConversation(ctx, "incr")
+	rows := bigHistory(t, db, conv.ID, 20, 4000)
+
+	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
+		t.Fatalf("kompaksi 1: %v", err)
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("summarizer dipanggil %d kali setelah kompaksi 1, ingin 1", len(*seen))
+	}
+	kept, _, _ := historyTrim(rows, HistoryBudgetChars)
+	prevCovered := rows[len(rows)-len(kept)-1].ID
+
+	// Tambah riwayat besar lagi; giliran berikutnya memotong lebih jauh,
+	// termasuk pasangan yang dulu masih di dalam budget.
+	rows = append(rows, bigHistoryAt(t, db, conv.ID, len(rows), 15, 4000)...)
+
+	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
+		t.Fatalf("kompaksi 2: %v", err)
+	}
+	if len(*seen) != 2 {
+		t.Fatalf("summarizer dipanggil %d kali setelah kompaksi 2, ingin 2", len(*seen))
+	}
+	second := (*seen)[1]
+	if !strings.Contains(second, "Previous summary") || !strings.Contains(second, "MERGED SUMMARY") {
+		t.Error("prompt kedua tidak membawa ringkasan sebelumnya")
+	}
+	// Pesan yang SUDAH tercakup kompaksi pertama tidak boleh masuk lagi;
+	// pesan baru yang jatuh keluar budget (pengisi "v") harus masuk.
+	if strings.Contains(second, strings.Repeat("u", 4000)+"0") {
+		t.Error("transkrip kedua mengulang pesan yang sudah tercakup")
+	}
+	if !strings.Contains(second, strings.Repeat("v", 4000)+"40") {
+		t.Error("transkrip kedua tidak memuat pesan baru yang dibuang")
+	}
+
+	// Batas transkrip bisa menyisakan pesan dibuang yang belum tercakup —
+	// kompaksi berikutnya mengejar, lalu berhenti memanggil penjumlah
+	// begitu tidak ada yang baru.
+	for i := 0; i < 6; i++ {
+		before := len(*seen)
+		if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
+			t.Fatalf("kompaksi pengejar #%d: %v", i+3, err)
+		}
+		if len(*seen) == before {
+			break
+		}
+	}
+	kept, _, _ = historyTrim(rows, HistoryBudgetChars)
+	droppedRows := rows[:len(rows)-len(kept)]
+	comp, _, _ := db.GetCompaction(ctx, conv.ID)
+	if comp.CoveredUntil != droppedRows[len(droppedRows)-1].ID {
+		t.Errorf("covered_until = %s, ingin maju sampai %s", comp.CoveredUntil, droppedRows[len(droppedRows)-1].ID)
+	}
+	if comp.MessageCount != len(droppedRows) {
+		t.Errorf("message_count kumulatif = %d, ingin %d", comp.MessageCount, len(droppedRows))
+	}
+	if comp.CoveredUntil == prevCovered {
+		t.Error("covered_until tidak maju setelah kompaksi kedua")
+	}
+}
+
+// bigHistoryAt sama dengan bigHistory tapi ID mulai dari indeks tertentu.
+func bigHistoryAt(t *testing.T, db *store.DB, convID string, start, n, size int) []store.Message {
+	t.Helper()
+	ctx := context.Background()
+	var out []store.Message
+	for i := 0; i < n; i++ {
+		u := store.Message{ID: ulidish(start + 2*i + 1), ConversationID: convID, Role: "user",
+			Content: strings.Repeat("v", size) + fmt.Sprint(start+i)}
+		a := store.Message{ID: ulidish(start + 2*i + 2), ConversationID: convID, Role: "assistant", Content: "ok"}
+		for _, m := range []store.Message{u, a} {
+			if err := db.InsertMessage(ctx, m); err != nil {
+				t.Fatalf("InsertMessage: %v", err)
+			}
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// TestCompactFailureTolerated: summarizer gagal → compactIfNeeded
+// melapor, tapi tidak ada yang rusak dan BuildContext tetap berjalan
+// dengan pemotongan biasa.
+func TestCompactFailureTolerated(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "")
+	rt.summarize = func(context.Context, string) (string, error) { return "", errors.New("provider down") }
+	ctx := context.Background()
+	conv, _ := db.CreateConversation(ctx, "fail")
+	bigHistory(t, db, conv.ID, 20, 4000)
+
+	if err := rt.compactIfNeeded(ctx, conv.ID); err == nil {
+		t.Fatal("kompaksi gagal harus terlihat oleh pemanggil")
+	}
+	if _, ok, _ := db.GetCompaction(ctx, conv.ID); ok {
+		t.Error("tidak boleh ada baris kompaksi tersimpan")
+	}
+	if _, err := BuildContext(db, conv.ID, "hello", nil, nil); err != nil {
+		t.Fatalf("BuildContext setelah kompaksi gagal: %v", err)
+	}
+}
+
+// TestBuildContextNoDuplicateCurrentUserMessage: pesan user giliran ini
+// sudah terekam saat BuildContext berjalan (sendLocked mem-persist dulu).
+// Ia harus muncul SEKALI di konteks — bukan dua kali.
+func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "")
+	ctx := context.Background()
+	conv, _ := db.CreateConversation(ctx, "dup")
+	text := "scan 10.0.0.0/24 please"
+	if _, err := rt.persistUserMessage(ctx, conv.ID, text, nil); err != nil {
+		t.Fatalf("persistUserMessage: %v", err)
+	}
+	msgs, err := BuildContext(db, conv.ID, text, nil, nil)
+	if err != nil {
+		t.Fatalf("BuildContext: %v", err)
+	}
+	count := 0
+	for _, m := range msgs {
+		if m.Role == "user" && m.Content == text {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("pesan user giliran ini muncul %d kali, ingin 1", count)
+	}
+	// Pesan giliran ini selalu paling akhir.
+	if msgs[len(msgs)-1].Content != text {
+		t.Errorf("pesan terakhir = %q, ingin teks giliran ini", msgs[len(msgs)-1].Content)
+	}
+}

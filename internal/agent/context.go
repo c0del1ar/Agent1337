@@ -201,24 +201,30 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 	if err != nil {
 		return nil, err
 	}
-	// Riwayat SEBELUM giliran ini (giliran ini disuntik di bawah).
-	proto := historyToProto(history)
-	budget := HistoryBudgetChars
-	// Ambil dari terbaru sampai budget habis.
-	var kept []llm.Message
-	for i := len(proto) - 1; i >= 0 && budget > 0; i-- {
-		m := proto[i]
-		cost := len(m.Content)
-		if cost > budget && i > 0 {
-			break // pesan lebih lama di-drop; ledger menjaga konteks
-		}
-		if cost > budget {
-			m.Content = truncateStr(m.Content, budget)
-		}
-		budget -= cost
-		kept = append([]llm.Message{m}, kept...)
+	// Riwayat SEBELUM giliran ini. Pesan user giliran ini SUDAH terekam
+	// sebelum BuildContext dipanggil (persistUserMessage di sendLocked),
+	// jadi baris terakhir yang isinya sama persis dengan userText adalah
+	// baris giliran ini — buang dari riwayat, nanti disuntikkan sekali
+	// di bawah lengkap dengan metadata attachment. Tanpa ini model
+	// menerima teks yang sama dua kali.
+	rows := compactableHistory(history)
+	if n := len(rows); n > 0 && rows[n-1].Role == "user" && rows[n-1].Content == userText {
+		rows = rows[:n-1]
 	}
-	msgs = append(msgs, kept...)
+	keptRows, _, _ := historyTrim(rows, HistoryBudgetChars)
+
+	// Ringkasan kompaksi (PLAN/13 §5 #3) hidup DI LUAR budget riwayat,
+	// sama seperti ledger: ia menggantikan pesan-pesan yang dibuang,
+	// bukan menambah beban di sampingnya.
+	if comp, ok, err := db.GetCompaction(context.Background(), convID); err == nil && ok && comp.Summary != "" {
+		msgs = append(msgs, llm.Message{
+			Role: llm.RoleUser,
+			Content: fmt.Sprintf(
+				"COMPACTED HISTORY (summary of %d earlier messages that fell out of the context budget; their full text is NOT available anymore):\n%s",
+				comp.MessageCount, comp.Summary),
+		})
+	}
+	msgs = append(msgs, historyToProto(keptRows)...)
 
 	// Pesan user giliran ini + metadata attachment (isi file tidak
 	// dikirim ke model — R5).

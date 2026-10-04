@@ -102,14 +102,23 @@ ioc_extract, sigma_check, …). One-time sweep of 54 manifests, mechanical.
 | 6 | **Per-tool deny lists** | none (native-first only) | policy regex list audited like modes — fold into a later policy pass | S |
 
 Settled on 2026-10-04: rows **1 (parallel tool calls)**, **2
-(message queueing)** and **5 (slash commands / quick actions)** are
-shipped. Parallel calls live in `runToolCalls` in
+(message queueing)**, **3 (context compaction)** and **5 (slash
+commands / quick actions)** are shipped. Parallel calls live in
+`runToolCalls` in
 `internal/agent/loop.go` — one assistant message carries every call of
 the step, they run in waves of `MaxParallelToolCalls` (4) and results
 are written back by index so tool messages keep the order the model
 sent them. The queue lives in `internal/agent/queue.go` (drained FIFO by
 whoever holds the turn lock); the commands in
-`frontend/src/lib/slashCommands.ts`. Rows 3, 4 and 6 are still open.
+`frontend/src/lib/slashCommands.ts`. Compaction lives in
+`internal/agent/compaction.go`: when the budget would drop more than
+30% of the history, the dropped prefix (store-row atomic, so tool
+results never orphan) is summarized with one cheap LLM call and the
+summary is injected by `BuildContext` OUTSIDE the history budget —
+incremental via `covered_until` in the `compaction` table
+(migration 0006), so nothing is re-summarized and nothing is lost even
+when the transcript cap leaves a tail behind. Rows 4 and 6 are still
+open.
 
 Not missing (verified): iteration cap + Continue, Stop/cancel, task
 cards + live progress, multi-agent workers with per-agent cancel,

@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-const latestMigrationVersion = 5
+const latestMigrationVersion = 6
 
 func openAtPath(t *testing.T, path string) *DB {
 	t.Helper()
@@ -38,7 +38,7 @@ func TestMigrationFreshOpenAppliesEverything(t *testing.T) {
 	}
 
 	// Tabel inti hasil migrasi harus benar-benar ada.
-	for _, table := range []string{"tasks", "messages", "agents", "task_logs", "artifacts", "task_results"} {
+	for _, table := range []string{"tasks", "messages", "agents", "task_logs", "artifacts", "task_results", "compaction"} {
 		var n int
 		err := db.QueryRow(
 			`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n)
@@ -126,7 +126,7 @@ func TestPendingMigrationsOrderingAndNames(t *testing.T) {
 	if len(all) != latestMigrationVersion {
 		t.Fatalf("jumlah migrasi = %d, ingin %d", len(all), latestMigrationVersion)
 	}
-	wantNames := []string{"init", "detection", "gate", "agents", "samples"}
+	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction"}
 	for i, m := range all {
 		if m.version != i+1 {
 			t.Errorf("migrasi[%d].version = %d, ingin %d (harus terurut naik)", i, m.version, i+1)
@@ -145,8 +145,8 @@ func TestPendingMigrationsFromMidpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].version != 4 || got[1].version != 5 {
-		t.Fatalf("pendingMigrations(3) = %+v, ingin versi 4 dan 5", got)
+	if len(got) != 3 || got[0].version != 4 || got[1].version != 5 || got[2].version != 6 {
+		t.Fatalf("pendingMigrations(3) = %+v, ingin versi 4, 5 dan 6", got)
 	}
 	none, err := pendingMigrations(latestMigrationVersion)
 	if err != nil {
@@ -166,10 +166,11 @@ func TestPendingMigrationsFromMidpoint(t *testing.T) {
 
 func TestParseVersion(t *testing.T) {
 	ok := map[string]int{
-		"0001_init.sql":    1,
-		"0005_samples.sql": 5,
-		"12_x.sql":         12,
-		"9_a.sql":          9,
+		"0001_init.sql":       1,
+		"0005_samples.sql":    5,
+		"0006_compaction.sql": 6,
+		"12_x.sql":            12,
+		"9_a.sql":             9,
 	}
 	for name, want := range ok {
 		got, err := parseVersion(name)

@@ -36,6 +36,11 @@ type Runtime struct {
 	emit   Emitter
 	turnMu sync.Mutex // satu giliran aktif global di MVP
 
+	// summarize menjalankan SATU panggilan LLM murah untuk kompaksi
+	// konteks (compaction.go). Diisi dari client() yang sama — model dan
+	// API key sama dengan giliran chat, hanya prompt-nya berbeda.
+	summarize compactionSummarizer
+
 	// Antrean giliran (queue.go): pesan user yang dikirim saat giliran
 	// lain masih berjalan. Satu antrean global, karena turnMu juga
 	// global — dua giliran dari dua percakapan tidak bisa jalan
@@ -74,7 +79,27 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Runtime{gw: gw, db: db, client: client, emit: emit, log: logger}
+	rt := &Runtime{gw: gw, db: db, client: client, emit: emit, log: logger}
+	// Kompaksi memakai provider yang sama dengan giliran chat: client()
+	// membaca settings terkini, jadi pergantian model/API key ikut berlaku
+	// untuk panggilan penjumlah juga.
+	rt.summarize = func(ctx context.Context, transcript string) (string, error) {
+		c, err := client(ctx)
+		if err != nil {
+			return "", err
+		}
+		res, err := c.StreamChat(ctx, llm.Request{
+			Messages: []llm.Message{
+				{Role: llm.RoleSystem, Content: compactionSystemPrompt},
+				{Role: llm.RoleUser, Content: transcript},
+			},
+		}, func(llm.StreamEvent) error { return nil })
+		if err != nil {
+			return "", err
+		}
+		return res.Content, nil
+	}
+	return rt
 }
 
 // SetEmitter memasang emitter event (dipanggil bridge saat Wails startup).
@@ -188,6 +213,13 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 			return err
 		}
 	}
+	// Kompaksi (PLAN/13 §5 #3) berjalan SEBELUM konteks dirakit supaya
+	// ringkasannya ikut di BuildContext yang sama. Kegagalannya tidak
+	// boleh menggagalkan giliran: pemotongan diam adalah fallback yang
+	// sudah terbukti, ringkasan adalah peningkatannya.
+	if err := r.compactIfNeeded(ctx, convID); err != nil {
+		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
+	}
 	msgs, err := BuildContext(r.db, convID, text, attachments, turnTools())
 	if err != nil {
 		return err
@@ -233,6 +265,11 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 	}
 	defer r.pump()
 
+	// Kompaksi juga relevan di Continue: giliran yang kena iteration cap
+	// adalah giliran yang paling banyak menulis riwayat.
+	if err := r.compactIfNeeded(ctx, convID); err != nil {
+		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
+	}
 	msgs, err := BuildContext(r.db, convID, continueInstruction, nil, turnTools())
 	if err != nil {
 		return err

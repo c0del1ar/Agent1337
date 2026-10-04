@@ -1,0 +1,269 @@
+package agent
+
+// Kompaksi konteks (PLAN/13 §5 #3). Riwayat yang jatuh di luar
+// HistoryBudgetChars tidak lagi hilang diam-diam: saat pemotongan
+// membuang lebih dari compactionThresholdPct dari seluruh riwayat,
+// bagian yang dibuang diringkas dengan SATU panggilan LLM murah, dan
+// ringkasannya disuntikkan BuildContext di depan riwayat yang tersisa.
+//
+// Kompaksi bersifat inkremental: ringkasan lama tidak pernah diringkas
+// ulang dari nol — hanya pesan yang belum tercakup (ID > covered_until)
+// yang masuk transkrip, digabung dengan ringkasan sebelumnya. covered
+// bergerak maju mengikuti ID pesan tersimpan; ULID monoton, jadi
+// perbandingan leksikografis cukup.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"agent1337/internal/store"
+)
+
+const (
+	// compactionThresholdPct: kompaksi baru berjalan hanya bila potongan
+	// yang AKAN dibuang melebihi persentase ini dari seluruh riwayat.
+	// Di bawah ambang, pemotongan biasa dianggap cukup — satu panggilan
+	// LLM per giliran justru pemborosan.
+	compactionThresholdPct = 30
+	// compactionSummaryMaxChars menahan ukuran ringkasan yang disimpan:
+	// ringkasan hidup DI LUAR budget riwayat (seperti ledger), jadi tanpa
+	// batas ia bisa tumbuh melewati penghematan yang dituju.
+	compactionSummaryMaxChars = 4_000
+	// compactionTranscriptMaxChars menahan transkrip yang dikirim ke
+	// penjumlah. transkrip diambil dari yang TERLAMA, dan covered_until
+	// hanya maju sampai pesan yang benar-benar masuk transkrip — sisanya
+	// dikompaksi ulang di giliran berikutnya (konvergen, tidak hilang).
+	compactionTranscriptMaxChars = 60_000
+)
+
+// storeRowCost memperkirakan biaya konteks satu baris pesan tersimpan.
+// Ini bukan tokenisasi: seluruh sistem memakai 4 char ≈ 1 token
+// (PLAN/02 §4.3), dan yang penting di sini adalah KONSISTENSI —
+// historyTrim dan BuildContext memakai fungsi yang sama, jadi potongan
+// yang dihitung kompaksi identik dengan potongan yang benar-benar
+// dibuang.
+//
+// Biaya tool call dihitung dari argumen JSON-nya, biaya tool result dari
+// payload ringkas yang benar-benar dikirim ke model (toolResultPayload) —
+// bukan dari teks mentah yang tersimpan.
+func storeRowCost(m store.Message) int {
+	c := len(m.Content)
+	for _, tc := range m.ToolCalls {
+		args, _ := json.Marshal(tc.Args)
+		c += len(tc.Name) + len(args)
+	}
+	for _, tr := range m.ToolResults {
+		c += len(toolResultPayload(tr))
+	}
+	return c
+}
+
+// compactableHistory menyaring baris yang tidak pernah masuk konteks
+// model. system_error difilter SEBELUM perhitungan budget supaya
+// akuntansi biaya identik dengan proto yang dibangun BuildContext —
+// historyToProto melewatkannya.
+func compactableHistory(history []store.Message) []store.Message {
+	out := history[:0:0]
+	for _, m := range history {
+		if m.Role == "user" || m.Role == "assistant" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// historyTrim memotong riwayat TERSIMPAN dari yang terbaru sampai budget
+// habis. Satuan pemotongan adalah BARIS TERSIMPAN, bukan pesan proto:
+// hasil tool tersimpan di baris yang sama dengan panggilannya, jadi
+// pemotongan per baris secara konstruksi tidak mungkin meninggalkan
+// pesan tool tanpa pasangan — bug yang mungkin terjadi di pemotongan
+// lama yang memotong per pesan proto.
+//
+// Baris TERBARU tidak pernah dibuang: kalau ia sendiri melebihi budget,
+// budget dilampaui oleh satu baris itu saja. Konteks terbaru adalah
+// yang paling bernilai, dan mengosongkan seluruh riwayat akan memicu
+// kompaksi ulang di setiap giliran tanpa memberi model apa pun.
+//
+// totalChars adalah biaya seluruh riwayat sebelum pemotongan; dipakai
+// kompaksi untuk ambang 30%.
+func historyTrim(history []store.Message, budget int) (kept []store.Message, droppedChars, totalChars int) {
+	for _, m := range history {
+		totalChars += storeRowCost(m)
+	}
+	if len(history) == 0 {
+		return nil, 0, 0
+	}
+	remaining := budget
+	i := len(history) - 1
+	for ; i >= 0; i-- {
+		cost := storeRowCost(history[i])
+		if cost > remaining && i < len(history)-1 {
+			break
+		}
+		remaining -= cost
+	}
+	kept = history[i+1:]
+	keptChars := 0
+	for _, m := range kept {
+		keptChars += storeRowCost(m)
+	}
+	return kept, totalChars - keptChars, totalChars
+}
+
+// uncoveredMessages mengembalikan pesan yang belum tercakup ringkasan:
+// ID-nya > coveredUntil. coveredUntil kosong berarti belum pernah
+// dikompaksi — semuanya belum tercakup.
+func uncoveredMessages(history []store.Message, coveredUntil string) []store.Message {
+	if coveredUntil == "" {
+		return history
+	}
+	for i, m := range history {
+		if m.ID > coveredUntil {
+			return history[i:]
+		}
+	}
+	return nil
+}
+
+// compactionTranscript merender pesan yang belum tercakup menjadi
+// transkrip teks untuk penjumlah, dibatasi compactionTranscriptMaxChars.
+// Mengembalikan transkrip, ID pesan tersimpan TERAKHIR yang masuk, dan
+// jumlah pesannya.
+func compactionTranscript(history []store.Message) (text, lastID string, count int) {
+	var b strings.Builder
+	included := 0
+	for _, m := range history {
+		var block string
+		switch m.Role {
+		case "user":
+			block = "[user] " + m.Content
+		case "assistant":
+			if len(m.ToolCalls) == 0 {
+				block = "[assistant] " + m.Content
+				break
+			}
+			var calls []string
+			for _, tc := range m.ToolCalls {
+				args, _ := json.Marshal(tc.Args)
+				calls = append(calls, tc.Name+"("+string(args)+")")
+			}
+			block = "[assistant] (" + strings.Join(calls, "; ") + ")"
+			if m.Content != "" {
+				block += " " + m.Content
+			}
+			for _, tr := range m.ToolResults {
+				block += "\n[tool result] " + toolResultPayload(tr)
+			}
+		default:
+			continue
+		}
+		if b.Len()+len(block) > compactionTranscriptMaxChars && b.Len() > 0 {
+			break
+		}
+		b.WriteString(block)
+		b.WriteString("\n\n")
+		included++
+		lastID = m.ID
+	}
+	return b.String(), lastID, included
+}
+
+// compactionSummarizer adalah seam test: satu panggilan LLM murah yang
+// mengubah transkrip menjadi ringkasan. Runtime mengisinya dari
+// ClientFunc; test menukarnya dengan fungsi palsu.
+type compactionSummarizer func(ctx context.Context, transcript string) (string, error)
+
+const compactionSystemPrompt = `You summarize the earlier history of a security-scanning agent's conversation, for the agent's own context (its budget had to drop these messages). Write a compact factual digest of at most 400 words: the user's goals, decisions made, tools invoked with their key parameters, task IDs worth chaining (as task:<id>), findings with their numbers, errors, and anything left unresolved. Bullet style, no padding, no advice to the agent. Never invent anything that is not in the transcript. If a previous summary is provided, extend it — do not repeat it verbatim.`
+
+// buildCompactionPrompt menyusun pesan user untuk panggilan penjumlah.
+// Ringkasan sebelumnya ikut supaya hasilnya kumulatif.
+func buildCompactionPrompt(prevSummary, transcript string) string {
+	var b strings.Builder
+	if prevSummary != "" {
+		b.WriteString("Previous summary (covers messages OLDER than the transcript below):\n")
+		b.WriteString(prevSummary)
+		b.WriteString("\n\n")
+	}
+	b.WriteString("TRANSCRIPT of messages not covered yet (oldest first):\n\n")
+	b.WriteString(transcript)
+	b.WriteString("\nReturn ONLY the updated summary text.")
+	return b.String()
+}
+
+// compactIfNeeded memeriksa ambang dan menjalankan kompaksi bila perlu.
+// Return error hanya untuk pemanggil yang mau mencatat — pemanggil di
+// runtime TIDAK menggagalkan giliran karena kompaksi gagal; giliran
+// tetap berjalan dengan pemotongan diam seperti dulu.
+func (r *Runtime) compactIfNeeded(ctx context.Context, convID string) error {
+	if r.summarize == nil {
+		return nil // tanpa provider LLM, tidak ada yang bisa dilakukan
+	}
+	history, err := r.db.ListMessages(ctx, convID)
+	if err != nil {
+		return err
+	}
+	rows := compactableHistory(history)
+	kept, dropped, total := historyTrim(rows, HistoryBudgetChars)
+	if total == 0 || dropped*100 <= compactionThresholdPct*total {
+		return nil
+	}
+
+	prev, hasPrev, err := r.db.GetCompaction(ctx, convID)
+	if err != nil {
+		return err
+	}
+	prevSummary := ""
+	prevCount := 0
+	if hasPrev {
+		prevSummary = prev.Summary
+		prevCount = prev.MessageCount
+	}
+
+	// Yang perlu diringkas HANYA bagian yang jatuh keluar budget dan
+	// belum tercakup ringkasan lama. Pesan yang masih di dalam budget
+	// tidak perlu — model tetap melihat teks aslinya.
+	droppedRows := rows[:len(rows)-len(kept)]
+	toSummarize := uncoveredMessages(droppedRows, prevCoveredUntil(hasPrev, prev))
+	if len(toSummarize) == 0 {
+		// Ambang kena tapi tidak ada pesan baru di luar cakupan (semua
+		// yang dibuang sudah diringkas giliran sebelumnya) — tidak ada
+		// kerja baru, jangan buang panggilan LLM.
+		return nil
+	}
+
+	transcript, lastID, included := compactionTranscript(toSummarize)
+	if lastID == "" {
+		return nil
+	}
+	summary, err := r.summarize(ctx, buildCompactionPrompt(prevSummary, transcript))
+	if err != nil {
+		return fmt.Errorf("agent: compaction summarizer: %w", err)
+	}
+	if summary == "" {
+		// Penjumlah kosong: simpan ringkasan lama apa adanya supaya
+		// cakupan tetap maju dan kompaksi tidak mencoba blok yang sama
+		// berulang-ulang.
+		summary = prevSummary
+	}
+	summary = truncateStr(summary, compactionSummaryMaxChars)
+	return r.db.SaveCompaction(ctx, store.CompactionRow{
+		ConversationID: convID,
+		Summary:        summary,
+		CoveredUntil:   lastID,
+		MessageCount:   prevCount + included,
+		UpdatedAt:      time.Now().Unix(),
+	})
+}
+
+// prevCoveredUntil mengekstrak penanda cakupan dari baris yang sudah
+// ada. Dipisah supaya compactIfNeeded tetap terbaca: cakupan baru
+// dimulai SETELAH cakupan lama.
+func prevCoveredUntil(hasPrev bool, prev store.CompactionRow) string {
+	if !hasPrev {
+		return ""
+	}
+	return prev.CoveredUntil
+}
