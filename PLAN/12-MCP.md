@@ -226,7 +226,7 @@ fake agent + gateway fixtures.
 |---|---|---|
 | 1 — SDK client, stdio, handshake, list/call, timeout, process-group kill | ✅ done | `internal/mcp/{config,manifest,server,manager,procattr_*}.go` |
 | 2 — dynamic registry + gateway path + `mcp.invoke` audit + `turnTools()` merge | ✅ done | `internal/gateway/gateway.go`, `internal/agent/loop.go`, `internal/audit/audit.go`, `mcp_binding.go` |
-| 3 — Settings UI + trust dialog + test-connection | 🟡 backend only | `MCPSettings` / `MCPSettingsSave` / `MCPServerTest` + typed wrappers in `frontend/src/lib/wails.ts`; panel UI not built |
+| 3 — Settings UI + trust dialog + test-connection | ✅ done | `frontend/src/components/MCPPanel.tsx` (mounted in SettingsModal): per-server name/command/args/env/enabled editing, Save → `MCPSettingsSave`, per-server Test → `MCPServerTest`, saved-config status inline; backend bindings `MCPSettings` / `MCPSettingsSave` / `MCPServerTest` + typed wrappers in `frontend/src/lib/wails.ts` |
 | 4 — risk overrides, `allowed_tools`, error taxonomy | 🟡 partial | config + manifest mapping landed with slice 1; model-facing error text still raw |
 | 5 — streamable-HTTP | ⬜ not started | — |
 | 6 — resources/prompts | ⬜ not started | — |

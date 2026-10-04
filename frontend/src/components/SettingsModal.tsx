@@ -12,6 +12,7 @@ import {
 } from "../lib/wails";
 import type { Theme } from "../lib/wails";
 import type { FontScale } from "../features/settings/useSettings";
+import { MCPPanel } from "./MCPPanel";
 
 export interface SettingsModalProps {
   open: boolean;
@@ -262,6 +263,11 @@ export function SettingsModal({
               hanya keputusan Anda — agent tidak bisa mengubahnya, dan setiap
               pemakaiannya tercatat di audit log.
             </p>
+
+            <div className="section-label" style={{ marginTop: 16 }}>
+              MCP servers
+            </div>
+            <MCPPanel />
 
             <div className="section-label" style={{ marginTop: 16 }}>
               Tool deny list
