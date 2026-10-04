@@ -198,9 +198,11 @@ attachments   n───n messages          (via messages.attachments JSON)
 audit         (standalone, append-only)
 ```
 
-Deleting a conversation → cascades messages + tasks + agents; **artifact
-files stay on disk** (orphans are left; a "purge old results" feature is
-post-MVP).
+Deleting a conversation → cascades messages; tasks keep their rows
+(`conversation_id` is SET NULL) and **artifact files stay on disk**. True
+orphans — task workdirs with no row at all (crash before the row was
+written, rebuilt DB) — are removed by the housekeeping sweep (§5), which
+never touches a folder whose task row still exists.
 
 ## 5. Retention & housekeeping
 
@@ -213,7 +215,9 @@ post-MVP).
 | `.tmp` folders | Removed on the next startup |
 | `app.db.bak` | Overwritten on each migration |
 
-Housekeeping runs while idle (app start + every 24 hours).
+Housekeeping runs while idle (app start + every 24 hours). Shipped
+(2026-10-04, `internal/housekeeping`): task_logs prune + Results orphan
+sweep (workdir without a task row), launched from `app.startup`.
 
 ## 5b. JSON shapes (internal contract)
 

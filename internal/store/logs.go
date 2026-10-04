@@ -76,3 +76,14 @@ func (d *DB) QueryLogsTail(ctx context.Context, taskID string, limit int) ([]Log
 	}
 	return out, rows.Err()
 }
+
+// PruneLogsOlderThan menghapus baris task_logs lebih tua dari cutoff
+// (unix detik). File task.log di workdir tidak disentuh — retensi file
+// selamanya, hanya mirror DB yang dipangkas (PLAN/06 §5, D5).
+func (d *DB) PruneLogsOlderThan(ctx context.Context, cutoffUnix int64) (int64, error) {
+	res, err := d.ExecContext(ctx, `DELETE FROM task_logs WHERE ts < ?`, cutoffUnix)
+	if err != nil {
+		return 0, fmt.Errorf("store: prune task_logs: %w", err)
+	}
+	return res.RowsAffected()
+}

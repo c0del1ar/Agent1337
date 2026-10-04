@@ -27,6 +27,7 @@ import (
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
+	"agent1337/internal/housekeeping"
 	"agent1337/internal/llm"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
@@ -102,6 +103,9 @@ func (a *App) startup(ctx context.Context) {
 	a.tasks.SetSink(sink)
 	a.agent.SetEmitter(sink)
 	a.logger.Info("app: startup", "workspace", a.workspace)
+	// Retensi & kebersihan workspace (PLAN/06 §5): prune task_logs > 7
+	// hari + sapu folder Results yatim, sekarang lalu tiap 24 jam.
+	housekeeping.Start(ctx, a.db, a.workspace, a.logger)
 	if len(a.recovered) > 0 {
 		wailsruntime.EventsEmit(ctx, "workspace:recovered", map[string]any{"taskIds": a.recovered})
 	}
