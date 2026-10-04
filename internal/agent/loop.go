@@ -5,6 +5,7 @@ import (
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"context"
+	"time"
 )
 
 // loopSpec mendeskrips satu giliran agent: pesan, provider, dan tempat
@@ -58,6 +59,12 @@ type loopOutcome struct {
 	toolResults []store.ToolResultRecord
 	// interrupted true kalau context dibatalkan (worker/turn dihentikan).
 	interrupted bool
+	// capped true kalau loop berhenti karena iteration cap tercapai
+	// padahal model masih meminta tool call (PLAN/02 §8: berhenti +
+	// tawarkan lanjut). Berbeda dari interrupted: ini bukan kegagalan,
+	// tapi batas desain — pemanggil melaporkannya sebagai
+	// iteration_cap, bukan complete/error.
+	capped bool
 	// err menyimpan kegagalan yang terjadi di tengah loop (mis. stream LLM
 	// putus). content pada saat itu tetap berisi apa pun yang SUDAH mengalir,
 	// supaya parsial tidak hilang; pemanggil memakai err untuk memberi tahu
@@ -87,6 +94,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		content     string
 		toolCalls   []store.ToolCallRecord
 		toolResults []store.ToolResultRecord
+		final       bool
 	)
 	msgs := spec.msgs
 
@@ -109,6 +117,10 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			msgs = append(msgs, spec.drain(i)...)
 		}
 
+		// provider:status (PLAN/01 §5): detak kesehatan LLM diukur dari
+		// panggilan nyata — bukan polling terpisah. Interrupt (Stop)
+		// tidak dilaporkan sebagai kegagalan provider.
+		start := time.Now()
 		result, err := client.StreamChat(ctx, llm.Request{
 			Model:    "", // client cfg
 			Messages: msgs,
@@ -124,6 +136,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 				out.interrupted = true
 				break
 			}
+			r.emitProviderStatus(false, time.Since(start), err.Error())
 			// Stream putus. Client mengembalikan hasil parsial dari percobaan
 			// TERAKHIR; isinya dipakai apa adanya, TIDAK digabung dengan delta
 			// di sini — delta sudah diputar ulang tiap retry, jadi
@@ -134,9 +147,11 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			out.err = err
 			break
 		}
+		r.emitProviderStatus(true, time.Since(start), "")
 		content = result.Content
 
 		if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
+			final = true
 			break // jawaban final
 		}
 
@@ -224,6 +239,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	out.content = content
 	out.toolCalls = toolCalls
 	out.toolResults = toolResults
+	out.capped = !final && out.err == nil && !out.interrupted
 	return out
 }
 

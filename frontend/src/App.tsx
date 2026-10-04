@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
+import { CommandPalette, type Command } from "./components/CommandPalette";
 import { HeaderBar } from "./components/HeaderBar";
 import { Sidebar } from "./components/Sidebar";
 import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
@@ -11,6 +12,7 @@ import { DevPanel } from "./features/dev/DevPanel";
 import { useSettings } from "./features/settings/useSettings";
 import {
   chatSend,
+  chatContinue,
   conversationCreate,
   conversationGet,
   conversationList,
@@ -22,6 +24,7 @@ import {
   type AgentUpdateEvent,
   type ChatDeltaEvent,
   type ChatDoneEvent,
+  type ProviderStatusEvent,
   type TaskCountersEvent,
   type TaskCreatedEvent,
   type TaskGateDecisionEvent,
@@ -43,6 +46,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const tasks = useTaskStore((s) => s.tasks);
   const activeConvId = useChatStore((s) => s.activeConvId);
@@ -76,6 +80,8 @@ export default function App() {
 
   const applyDelta = useChatStore((s) => s.applyDelta);
   const applyDone = useChatStore((s) => s.applyDone);
+  const applyProviderStatus = useChatStore((s) => s.applyProviderStatus);
+  const providerStatus = useChatStore((s) => s.providerStatus);
   const setConversations = useChatStore((s) => s.setConversations);
   const resetChat = useChatStore((s) => s.reset);
   const setOpenTaskHandler = useChatStore((s) => s.setOpenTaskHandler);
@@ -94,6 +100,7 @@ export default function App() {
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
       onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
       onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
+      onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
     ];
     taskList().then(hydrateTasks).catch(() => undefined);
@@ -104,7 +111,8 @@ export default function App() {
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
     applyGateDecision,
-    applyRecovered, applyDelta, applyDone, setConversations, hydrateTasks,
+    applyRecovered, applyDelta, applyDone, applyProviderStatus,
+    setConversations, hydrateTasks,
     applyAgentUpdate,
   ]);
 
@@ -157,6 +165,11 @@ export default function App() {
 
       // Escape: Hierarchical dismissal
       if (e.key === "Escape") {
+        if (paletteOpen) {
+          e.preventDefault();
+          setPaletteOpen(false);
+          return;
+        }
         if (shortcutsOpen) {
           e.preventDefault();
           setShortcutsOpen(false);
@@ -185,13 +198,10 @@ export default function App() {
 
       const ctrlOrMeta = e.ctrlKey || e.metaKey;
 
-      // Ctrl/Cmd + K: Focus prompt composer
+      // Ctrl/Cmd + K: Command palette (PLAN/05 §6)
       if (ctrlOrMeta && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        const input =
-          document.getElementById("chat-composer-input") ??
-          document.querySelector<HTMLTextAreaElement>(".composer-input");
-        input?.focus();
+        setPaletteOpen((prev) => !prev);
         return;
       }
 
@@ -245,7 +255,81 @@ export default function App() {
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [drawerTaskId, newChat, settingsOpen, shortcutsOpen, tasksOpen]);
+  }, [drawerTaskId, newChat, paletteOpen, settingsOpen, shortcutsOpen, tasksOpen]);
+
+  // Melanjutkan giliran yang berhenti karena iteration cap (PLAN/02 §8).
+  const continueCappedTurn = useCallback(() => {
+    const convId = useChatStore.getState().activeConvId;
+    if (!convId) return;
+    chatContinue(convId).catch((err) => {
+      useChatStore.getState().setSendError(String(err));
+    });
+  }, []);
+
+  // Fokus composer — bekas perilaku Ctrl+K, kini jadi perintah palette.
+  const focusComposer = useCallback(() => {
+    const input =
+      document.getElementById("chat-composer-input") ??
+      document.querySelector<HTMLTextAreaElement>(".composer-input");
+    input?.focus();
+  }, []);
+
+  // Perintah palette: aksi tetap + perpindahan percakapan terbaru.
+  const conversations = useChatStore((s) => s.conversations);
+  const openConversation = useChatStore((s) => s.openConversation);
+  const paletteCommands = useMemo<Command[]>(() => {
+    const cancelActiveTask = () => {
+      const currentTasks = useTaskStore.getState().tasks;
+      const active = Object.values(currentTasks).find(
+        (t) => t.status === "running" || t.status === "queued",
+      );
+      if (active) void taskCancel(active.id).catch(() => undefined);
+    };
+    const actions: Command[] = [
+      { id: "new-chat", label: "New chat", hint: "Ctrl+N", section: "Actions", run: newChat },
+      {
+        id: "toggle-tasks",
+        label: "Toggle tasks sidebar",
+        hint: "Ctrl+Shift+T",
+        section: "Actions",
+        run: () => setTasksOpen((v) => !v),
+      },
+      {
+        id: "toggle-sidebar",
+        label: "Toggle navigation sidebar",
+        hint: "Ctrl+Shift+S",
+        section: "Actions",
+        run: () => setSidebarCollapsed((v) => !v),
+      },
+      { id: "focus-composer", label: "Focus composer", hint: "Esc then type", section: "Actions", run: focusComposer },
+      { id: "open-settings", label: "Open settings", section: "Actions", run: () => setSettingsOpen(true) },
+      { id: "shortcuts", label: "Keyboard shortcuts", hint: "Ctrl+/", section: "Actions", run: () => setShortcutsOpen(true) },
+      {
+        id: "export-report",
+        label: "Export conversation report (HTML)",
+        section: "Actions",
+        run: () => {
+          const convId = useChatStore.getState().activeConvId;
+          if (!convId) return;
+          conversationExportReport(convId)
+            .then((path) => path && console.info("report:", path))
+            .catch((err) => console.error("export failed:", err));
+        },
+      },
+      { id: "cancel-task", label: "Cancel active task", hint: "Ctrl+Shift+C", section: "Actions", run: cancelActiveTask },
+    ];
+    const convCommands: Command[] = conversations
+      .slice()
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 15)
+      .map((c) => ({
+        id: `conv-${c.id}`,
+        label: c.title || c.id,
+        section: "Conversations" as const,
+        run: () => void openConversation(c.id),
+      }));
+    return [...actions, ...convCommands];
+  }, [conversations, focusComposer, newChat, openConversation]);
 
   // Kirim ulang pesan user terakhir (setelah giliran gagal).
   const resendLast = useCallback(async (text: string) => {
@@ -310,6 +394,7 @@ export default function App() {
           tasksOpen={tasksOpen}
           onToggleTasks={() => setTasksOpen((v) => !v)}
           runningTasksCount={runningTasksCount + activeAgentsCount}
+          providerStatus={providerStatus}
         />
         {recovered && recovered.length > 0 && (
           <div className="banner banner--warn" role="alert">
@@ -338,6 +423,7 @@ export default function App() {
         <ChatArea
           busy={false}
           onRetry={resendLast}
+          onContinue={continueCappedTurn}
         />
         <Composer disabled={false} onEnsureConversation={ensureConversation} />
       </div>
@@ -352,6 +438,11 @@ export default function App() {
       {drawerTaskId && (
         <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
       )}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={paletteCommands}
+      />
       <SettingsModal
         open={settingsOpen}
         theme={settings.theme}

@@ -587,14 +587,16 @@ function MessageView({ m }: { m: ChatMessageRow }) {
 export interface ChatAreaProps {
   busy: boolean;
   onRetry: (text: string) => void;
+  onContinue: () => void;
 }
 
-export function ChatArea({ busy, onRetry }: ChatAreaProps) {
+export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const loadingConv = useChatStore((s) => s.loadingConv);
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
   const sendError = useChatStore((s) => s.sendError);
+  const turnCapped = useChatStore((s) => s.turnCapped);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevConvIdRef = useRef<string | null>(activeConvId);
@@ -746,6 +748,15 @@ export function ChatArea({ busy, onRetry }: ChatAreaProps) {
                 }}
               >
                 Retry last message
+              </button>
+            </div>
+          )}
+          {turnCapped && !streaming && (
+            <div className="banner banner--info" role="status">
+              The agent hit the iteration cap and stopped mid-task. Its partial
+              work is kept in this conversation.
+              <button className="btn btn--ghost" onClick={onContinue}>
+                Continue
               </button>
             </div>
           )}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/oklog/ulid/v2"
 
@@ -96,6 +97,26 @@ type donePayload struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// providerStatusPayload event provider:status (PLAN/01 §5) — detak
+// kesehatan LLM: dikirim setiap panggilan StreamChat (sukses/gagal),
+// bukan polling. UI menampilkan titik status di header chat.
+type providerStatusPayload struct {
+	OK        bool   `json:"ok"`
+	LatencyMs int64  `json:"latencyMs"`
+	Error     string `json:"error,omitempty"`
+}
+
+// emitProviderStatus mengirim detak kesehatan provider. Event opsional:
+// tanpa emitter (unit test) diam saja.
+func (r *Runtime) emitProviderStatus(ok bool, latency time.Duration, errMsg string) {
+	if r.emit == nil {
+		return
+	}
+	r.emit.Emit("provider:status", providerStatusPayload{
+		OK: ok, LatencyMs: latency.Milliseconds(), Error: errMsg,
+	})
+}
+
 // agentPayload event agent:update — penuh baris agen, karena UI pohon
 // butuh status + parent + objective sekaligus dan frekuensinya rendah
 // (sekali per transisi status, bukan per token).
@@ -165,11 +186,41 @@ func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs [
 	if err != nil {
 		return err
 	}
+	return r.runTurn(ctx, convID, msgs, attachments)
+}
 
+// continueInstruction disuntikkan ke konteks saat melanjutkan giliran
+// pasca-iteration cap; tidak pernah dipersist sebagai pesan user —
+// user tidak mengetiknya.
+const continueInstruction = "You hit the iteration cap in the previous turn and stopped mid-task. " +
+	"Continue exactly where you left off; do not repeat steps whose results are already in the conversation."
+
+// Continue melanjutkan giliran yang berhenti karena iteration cap
+// (PLAN/02 §8: tombol "Continue") TANPA menambah pesan user baru:
+// konteks dibangun ulang dari riwayat percakapan, lalu loop berjalan
+// dengan anggaran iterasi penuh.
+func (r *Runtime) Continue(ctx context.Context, convID string) error {
+	if !r.turnMu.TryLock() {
+		return ErrTurnInProgress
+	}
+	defer r.turnMu.Unlock()
+
+	msgs, err := BuildContext(r.db, convID, continueInstruction, nil, turnTools())
+	if err != nil {
+		return err
+	}
+	return r.runTurn(ctx, convID, msgs, nil)
+}
+
+// runTurn mengeksekusi satu giliran dengan konteks yang sudah siap.
+// turnMu harus dipegang pemanggil (Send/Continue) supaya dua giliran
+// tidak bercampur di satu conversation.
+func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message, attachments []store.Attachment) error {
 	// Pre-flight provider: kegagalan di sini dilaporkan sebagai giliran
 	// gagal, bukan sebagai tool error di tengah loop.
 	client, err := r.client(ctx)
 	if err != nil {
+		r.emitProviderStatus(false, 0, err.Error())
 		r.failTurn(ctx, convID, "", err.Error())
 		return nil
 	}
@@ -244,6 +295,18 @@ func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs [
 	if out.interrupted {
 		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.toolCalls, out.toolResults)
 		r.failTurn(context.WithoutCancel(ctx), convID, msgID, "giliran dihentikan")
+		return nil
+	}
+
+	// 4b. Iteration cap tercapai padahal model masih meminta tool call:
+	// bukan error dan bukan jawaban final — laporkan iteration_cap agar
+	// UI menawarkan tombol "Continue" (PLAN/02 §8). Parsial (tool calls
+	// + hasil) tetap disimpan supaya giliran lanjutan punya riwayat.
+	if out.capped {
+		pctx := context.WithoutCancel(ctx)
+		r.persistPartial(pctx, convID, msgID, out.content, out.toolCalls, out.toolResults)
+		_ = r.db.TouchConversation(pctx, convID, "")
+		r.emit.Emit("chat:done", donePayload{ConvID: convID, MsgID: msgID, Reason: "iteration_cap"})
 		return nil
 	}
 

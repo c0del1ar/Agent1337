@@ -608,6 +608,25 @@ func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
 	return nil
 }
 
+// ChatContinue melanjutkan giliran yang berhenti karena iteration cap
+// (tombol "Continue" di UI) tanpa menambah pesan user baru. UI mengikuti
+// lewat event chat:delta / chat:tool / chat:done, sama seperti ChatSend.
+func (a *App) ChatContinue(convID string) error {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		if err := a.agent.Continue(ctx, convID); err != nil {
+			a.logger.Warn("app: chat continue failed", "err", err)
+			if a.ctx != nil && a.ctx.Value("events") != nil {
+				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
+					"convId": convID, "reason": "error", "error": err.Error(),
+				})
+			}
+		}
+	}()
+	return nil
+}
+
 // ============ attachments ============
 
 // AttachmentInfo payload AttachmentPick.

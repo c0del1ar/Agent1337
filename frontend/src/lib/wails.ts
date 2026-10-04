@@ -300,6 +300,15 @@ export interface ChatDoneEvent {
   error?: string;
 }
 
+/** Detak kesehatan LLM (PLAN/01 §5) — dikirim tiap panggilan StreamChat. */
+export interface ProviderStatusEvent {
+  ok: boolean;
+  latencyMs: number;
+  error?: string;
+  /** Waktu event diterima UI (client clock), untuk usia dot. */
+  at?: number;
+}
+
 // Nilai settings selalu string JSON — parse sekali di sini.
 export function parseSetting(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined;
@@ -553,6 +562,15 @@ export async function chatSend(
 ): Promise<void> {
   if (!hasBackend()) throw new Error("backend not running");
   return callBinding<void>("ChatSend", convId, text, attachmentIds);
+}
+
+/**
+ * chatContinue melanjutkan giliran yang berhenti karena iteration cap
+ * tanpa menambah pesan user (PLAN/02 §8).
+ */
+export async function chatContinue(convId: string): Promise<void> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<void>("ChatContinue", convId);
 }
 
 // ---- multi-agent bindings (M-3) ----

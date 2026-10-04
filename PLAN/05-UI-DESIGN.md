@@ -287,7 +287,8 @@ export audit log button), **About** (version, tool versions from the registry).
 - Contrast: primary text ≥ 7:1, secondary ≥ 4.5:1 (audited with axe).
 - Focus ring 2 px `--accent` with offset — never removed.
 - Status is always colour + icon + text (e.g. a `● Running` pill).
-- Shortcuts: `Ctrl+N` new chat · `Ctrl+K` command palette (post-MVP) ·
+- Shortcuts: `Ctrl+N` new chat · `Ctrl+K` command palette (shipped:
+  actions + recent conversations, `CommandPalette.tsx`) ·
   `Esc` close drawer · `Ctrl+Enter` send · `Ctrl+Shift+C` cancel focused task.
 - Logs and tables: keyboard navigation, `aria-live=polite` for task status.
 - Optional font size 90–110%.

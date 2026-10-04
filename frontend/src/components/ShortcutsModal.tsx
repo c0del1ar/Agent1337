@@ -19,7 +19,7 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
     title: "Prompt & Chat",
     items: [
-      { keys: ["Ctrl/⌘", "K"], desc: "Focus chat prompt composer" },
+      { keys: ["Ctrl/⌘", "K"], desc: "Command palette (actions & conversations)" },
       { keys: ["Ctrl/⌘", "N"], desc: "Start new conversation" },
       { keys: ["Enter"], desc: "Send message" },
       { keys: ["Shift", "Enter"], desc: "Insert new line in prompt" },

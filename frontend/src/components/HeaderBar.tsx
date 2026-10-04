@@ -8,7 +8,7 @@ import {
   SlidersIcon,
   SunIcon,
 } from "./icons";
-import type { Theme, WorkspaceInfo } from "../lib/wails";
+import type { ProviderStatusEvent, Theme, WorkspaceInfo } from "../lib/wails";
 
 export interface HeaderBarProps {
   theme: Theme;
@@ -23,6 +23,8 @@ export interface HeaderBarProps {
   tasksOpen?: boolean;
   onToggleTasks?: () => void;
   runningTasksCount?: number;
+  /** Detak kesehatan LLM terakhir (provider:status, PLAN/01 §5). */
+  providerStatus?: ProviderStatusEvent | null;
 }
 
 function formatBytes(n: number): string {
@@ -44,7 +46,13 @@ export function HeaderBar({
   tasksOpen,
   onToggleTasks,
   runningTasksCount = 0,
+  providerStatus,
 }: HeaderBarProps) {
+  const dotTitle = providerStatus
+    ? providerStatus.ok
+      ? `Provider OK · ${providerStatus.latencyMs} ms`
+      : `Provider error: ${providerStatus.error ?? "unknown"}`
+    : "Provider status unknown";
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -68,6 +76,18 @@ export function HeaderBar({
         )}
       </div>
       <div className="topbar-right">
+        <span
+          className={`provider-dot ${
+            providerStatus
+              ? providerStatus.ok
+                ? "provider-dot--ok"
+                : "provider-dot--error"
+              : ""
+          }`}
+          title={dotTitle}
+          role="img"
+          aria-label={dotTitle}
+        />
         <button
           className="icon-btn"
           onClick={onToggleTheme}

@@ -12,6 +12,7 @@ import {
   type ChatDoneEvent,
   type ChatMessageRow,
   type Conversation,
+  type ProviderStatusEvent,
 } from "../lib/wails";
 
 const PLACEHOLDER: ChatMessageRow = {
@@ -30,6 +31,10 @@ interface ChatState {
   streaming: boolean;
   streamingMsgId: string | null;
   sendError: string | null;
+  /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
+  turnCapped: boolean;
+  /** Detak kesehatan provider terakhir (provider:status, PLAN/01 §5). */
+  providerStatus: ProviderStatusEvent | null;
   attachments: AttachmentInfo[];
   composerText: string;
   onOpenTask: ((taskId: string) => void) | null;
@@ -41,6 +46,7 @@ interface ChatState {
   reset: () => void;
   applyDelta: (e: ChatDeltaEvent) => void;
   applyDone: (e: ChatDoneEvent) => Promise<void>;
+  applyProviderStatus: (e: ProviderStatusEvent) => void;
   setSendError: (msg: string | null) => void;
   addAttachment: (a: AttachmentInfo) => void;
   removeAttachment: (id: string) => void;
@@ -58,6 +64,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streaming: false,
   streamingMsgId: null,
   sendError: null,
+  turnCapped: false,
+  providerStatus: null,
   attachments: [],
   composerText: "",
   onOpenTask: null,
@@ -67,6 +75,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   // Bubble user muncul seketika saat dikirim; DB reload menyusul di done.
   applyLocalUser: (convId, text) =>
     set((state) => ({
+      turnCapped: false,
       messages: [
         ...state.messages,
         {
@@ -88,6 +97,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       sendError: null,
+      turnCapped: false,
       attachments: [],
     });
   },
@@ -105,6 +115,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       sendError: null,
+      turnCapped: false,
       attachments: [],
     });
 
@@ -144,6 +155,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       sendError: null,
+      turnCapped: false,
       attachments: [],
     });
   },
@@ -181,6 +193,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       sendError: e.reason === "error" ? e.error ?? "unknown error" : null,
+      // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
+      turnCapped: e.reason === "iteration_cap",
     }));
     // Muat ulang pesan dari DB agar tool call/result chips tampil.
     const detail = await conversationGet(e.convId);
@@ -191,6 +205,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   setSendError: (msg) => set({ sendError: msg }),
+
+  applyProviderStatus: (e) => set({ providerStatus: { ...e, at: Date.now() } }),
 
   addAttachment: (a) =>
     set((state) => ({ ...state, attachments: [...state.attachments, a] })),

@@ -184,7 +184,7 @@ names). Therefore:
 | Tool call `rejected` | The model receives the reason; the UX shows the rejection in the bubble |
 | Tool failure (network) | `ToolResult.Error` → the model relays it briefly |
 | Model hallucinates a field | Schema validation rejects it; one auto-feedback, then stop with a clear message |
-| Endless loop | Iteration cap (8) → stop + a "Continue" button |
+| Endless loop | Iteration cap (8) → stop + a "Continue" button (shipped: `iteration_cap` done-reason + `ChatContinue`/`Runtime.Continue` — no synthetic user message is persisted; the continuation instruction enters the LLM context only) |
 | Context exceeds the model window | Truncate history → the ledger stays intact |
 
 ## 9. Streaming UX (event contract)

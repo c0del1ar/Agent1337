@@ -178,9 +178,12 @@ Per `10-ALLINONE-TOOLKIT.md`:
 
 ### Post-MVP (backlog, non-committal)
 
-Playbooks per domain (tool chains), command palette, re-run from drawer,
+Playbooks per domain (tool chains), re-run from drawer,
 STIX-style import/export, graph between findings, multi-workspace, updater,
 PDF/HTML report history, pause/resume, full IPv6.
+
+Shipped from this backlog: re-run from drawer (P3), command palette +
+provider:status heartbeat + iteration-cap "Continue" (2026-10-04).
 
 ## 2. Completion criteria per phase
 
