@@ -24,6 +24,7 @@ as the differentiator. See `11-SHELL-AND-MULTIAGENT.md` and
 | 11 | `10-ALLINONE-TOOLKIT.md` | Four-domain toolkit direction + scope limits |
 | 12 | `11-SHELL-AND-MULTIAGENT.md` | Audited shell execution + multi-agent runtime |
 | 13 | `12-MCP.md` | MCP (Model Context Protocol) support — user-extensible tools |
+| 14 | `13-MODES.md` | Agent modes — permission & autonomy policy (Plan/Cautious/Standard/Full) |
 
 ## One-page summary
 
