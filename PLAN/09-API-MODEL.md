@@ -86,7 +86,7 @@ client would exchange the key once and store the token instead).
 Server side (the gateway itself: auth, metering, billing DB, developer
 panel) is NOT part of this repo and remains to be deployed. The client
 is ready and tested against gateway fixtures. **Build plan for the
-gateway lives at the repo root: `GATEWAY-PLAN.md`** — it is a thin
+gateway lives in the gateway repo (`../agent1337gateway/GATEWAY-PLAN.md`)** — it is a thin
 auth + metering + proxy in front of an upstream OpenAI-compatible API
 (9router or similar), and its §1 contract is taken verbatim from the
 shipped client code.

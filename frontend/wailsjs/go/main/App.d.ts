@@ -19,6 +19,8 @@ export function AttachmentPreview(arg1:string):Promise<Array<string>>;
 
 export function AuditExport():Promise<string>;
 
+export function ChatContinue(arg1:string):Promise<void>;
+
 export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
 export function ChatStop(arg1:string):Promise<void>;
@@ -35,9 +37,11 @@ export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
-export function ProviderGet():Promise<main.ProviderInfo>;
+export function ProviderActivate(arg1:string):Promise<main.ProviderInfo>;
 
-export function ProviderSave(arg1:string,arg2:string,arg3:string):Promise<main.ProviderInfo>;
+export function ProviderBalance():Promise<main.ProviderAccount>;
+
+export function ProviderGet():Promise<main.ProviderInfo>;
 
 export function ProviderTest():Promise<main.ProviderTestResult>;
 
@@ -63,7 +67,11 @@ export function TaskLogTail(arg1:string,arg2:number):Promise<Array<store.LogRow>
 
 export function TaskLogs(arg1:string,arg2:number,arg3:number):Promise<Array<store.LogRow>>;
 
+export function TaskPause(arg1:string):Promise<void>;
+
 export function TaskResultsPage(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number):Promise<main.ResultPage>;
+
+export function TaskResume(arg1:string):Promise<void>;
 
 export function TaskSetDetection(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 

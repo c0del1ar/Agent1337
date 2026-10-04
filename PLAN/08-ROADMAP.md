@@ -193,7 +193,7 @@ remaining PLAN/10 catalogue (2026-10-04: `snmp_walk`, `macho_analyze`,
 `dotnet_analyze`, `apk_extract`, `sigma_check`, `hash_lookup`,
 `obfuscate_config`, `anti_debug_scaffold`, `binary_sign`) plus the
 PLAN/09 client (developer API activation, credits display — gateway
-build plan at repo root `GATEWAY-PLAN.md`).
+build plan in the gateway repo, `../agent1337gateway/`).
 
 ## 2. Completion criteria per phase
 

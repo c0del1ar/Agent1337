@@ -30,6 +30,10 @@ export function AuditExport() {
   return window['go']['main']['App']['AuditExport']();
 }
 
+export function ChatContinue(arg1) {
+  return window['go']['main']['App']['ChatContinue'](arg1);
+}
+
 export function ChatSend(arg1, arg2, arg3) {
   return window['go']['main']['App']['ChatSend'](arg1, arg2, arg3);
 }
@@ -62,12 +66,16 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
-export function ProviderGet() {
-  return window['go']['main']['App']['ProviderGet']();
+export function ProviderActivate(arg1) {
+  return window['go']['main']['App']['ProviderActivate'](arg1);
 }
 
-export function ProviderSave(arg1, arg2, arg3) {
-  return window['go']['main']['App']['ProviderSave'](arg1, arg2, arg3);
+export function ProviderBalance() {
+  return window['go']['main']['App']['ProviderBalance']();
+}
+
+export function ProviderGet() {
+  return window['go']['main']['App']['ProviderGet']();
 }
 
 export function ProviderTest() {
@@ -118,8 +126,16 @@ export function TaskLogs(arg1, arg2, arg3) {
   return window['go']['main']['App']['TaskLogs'](arg1, arg2, arg3);
 }
 
+export function TaskPause(arg1) {
+  return window['go']['main']['App']['TaskPause'](arg1);
+}
+
 export function TaskResultsPage(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
   return window['go']['main']['App']['TaskResultsPage'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
+}
+
+export function TaskResume(arg1) {
+  return window['go']['main']['App']['TaskResume'](arg1);
 }
 
 export function TaskSetDetection(arg1, arg2, arg3, arg4) {
