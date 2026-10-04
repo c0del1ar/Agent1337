@@ -34,6 +34,7 @@ func DiscoverHosts() *registry.Tool {
 		RiskLevel:   registry.RiskMedium,
 		InputKind:   registry.InputNetwork,
 		MitreID:     "T1018",
+		ChainStates: []string{"live"},
 		MitreName:   "Remote System Discovery",
 		Description: "Find live hosts in a subnet or IP list via ping sweep (ICMP with TCP fallback).",
 		MaxTargets:  4096,

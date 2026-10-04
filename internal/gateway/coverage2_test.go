@@ -475,7 +475,7 @@ func TestTaskRefRejectsUnfinishedAndEmptyTasks(t *testing.T) {
 	// Task selesai tapi tanpa target live/open.
 	empty := seedTask(t, db, "completed_with_errors")
 	if _, err := g.expandTaskRefs(context.Background(), "task:"+empty); err == nil ||
-		!strings.Contains(err.Error(), "tidak punya target usable") {
+		!strings.Contains(err.Error(), "tidak punya target chainable") {
 		t.Errorf("task tanpa hasil usable: err = %v, ingin penolakan", err)
 	}
 }

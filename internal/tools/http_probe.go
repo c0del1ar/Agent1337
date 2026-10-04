@@ -31,6 +31,7 @@ func HTTPProbe() *registry.Tool {
 		RiskLevel:   registry.RiskMedium,
 		InputKind:   registry.InputNetwork,
 		MitreID:     "T1595.002",
+		ChainStates: []string{"responded"},
 		MitreName:   "Vulnerability Scanning: Service Fingerprint",
 		Description: "Probe HTTP(S) services: status, title, server, tech stack, and framework fingerprint (Laravel, WordPress, etc).",
 		MaxTargets:  2048,

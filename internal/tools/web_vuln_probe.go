@@ -82,6 +82,7 @@ func WebVulnProbe() *registry.Tool {
 		RiskLevel:   registry.RiskHigh,
 		InputKind:   registry.InputNetwork,
 		MitreID:     "T1190",
+		ChainStates: []string{"candidate*"},
 		MitreName:   "Exploit Public-Facing Application",
 		Description: "Signature-based vulnerability DETECTION on user-defined web targets: SQL error echo, reflected XSS canary, open redirect behavior, header injection, LFI path probes. Canary-based detection, never exploitation; hard request caps per target. Requires user approval.",
 		Params: []registry.Param{

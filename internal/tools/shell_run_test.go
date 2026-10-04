@@ -460,3 +460,50 @@ func TestResolveShell(t *testing.T) {
 		}
 	}
 }
+
+// TestShellRunSummaryTailTail: stdout/stderr TAIL masuk Summary.Fields
+// supaya model bisa membaca hasil perintah (dulu buta — hanya byte count).
+func TestShellRunSummaryCarriesOutputTail(t *testing.T) {
+	dir := t.TempDir()
+	params := map[string]any{
+		"command": "printf '%s\\n' head-line; head -c 9000 /dev/zero | tr '\\0' 'A'; echo TAIL-MARKER",
+	}
+	out, err := ShellRun().Run(context.Background(), registry.Input{
+		TaskID: "t_shell_tail", Workdir: dir, Params: params,
+	}, &collectEmitter{})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	fields := out.Summary.Fields
+	if fields == nil {
+		t.Fatal("Summary.Fields nil — tail tidak diekspos ke model")
+	}
+	stdoutTail, _ := fields["stdout_tail"].(string)
+	if len(stdoutTail) == 0 || len(stdoutTail) > 4200 {
+		t.Fatalf("stdout_tail len = %d, ingin 1..4200", len(stdoutTail))
+	}
+	if !strings.Contains(stdoutTail, "TAIL-MARKER") {
+		t.Error("tail tidak memuat baris terakhir output")
+	}
+	if fields["tail_truncated"] != true {
+		t.Error("tail_truncated harus true untuk output 9KB")
+	}
+}
+
+func TestShellRunSummaryTailEmptyOutput(t *testing.T) {
+	dir := t.TempDir()
+	out, err := ShellRun().Run(context.Background(), registry.Input{
+		TaskID:  "t_shell_silent",
+		Workdir: dir,
+		Params:  map[string]any{"command": "true"},
+	}, &collectEmitter{})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if out.Summary.Fields == nil {
+		t.Fatal("Fields nil")
+	}
+	if _, ok := out.Summary.Fields["stdout_tail"]; ok {
+		t.Errorf("stdout_tail = %v, ingin tidak ada untuk command diam", out.Summary.Fields["stdout_tail"])
+	}
+}

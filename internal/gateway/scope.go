@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"agent1337/internal/registry"
@@ -157,12 +158,17 @@ func (g *Gateway) finalizeURLs(ctx context.Context, raw string, max int) ([]stri
 		}
 		if strings.HasPrefix(entry, "task:") {
 			taskID := strings.TrimPrefix(entry, "task:")
-			hosts, err := g.taskUsableHosts(ctx, taskID)
+			// Consumer url: URL utuh dari tool penghasil dipertahankan
+			// (https, port, path) — dulu semua dipaksa http://host.
+			chain, detail, err := g.chainTargetsForConsumer(ctx, taskID, true)
 			if err != nil {
 				return nil, err
 			}
-			for _, h := range hosts {
-				if err := add("http://" + h); err != nil {
+			if len(chain) == 0 {
+				return nil, fmt.Errorf("url: task %s tidak punya target chainable (%s)", taskID, detail)
+			}
+			for _, cr := range chain {
+				if err := add(cr.Target); err != nil {
 					return nil, err
 				}
 			}
@@ -250,8 +256,21 @@ func (g *Gateway) expandTaskRefs(ctx context.Context, value string) (string, err
 	return out, nil
 }
 
-// taskUsableHosts mengambil target usable (live/open) dari task selesai.
-func (g *Gateway) taskUsableHosts(ctx context.Context, taskID string) ([]string, error) {
+// chainStatesFor menentukan state baris hasil mana yang boleh
+// dirujuk via task:<id> untuk tool penghasil `toolName` (GATEWAY-PLAN
+// chaining; dulu hardcoded live/open — web_fuzz "found" dsb. tidak
+// pernah bisa dirantai). Fallback legacy live/open.
+func chainStatesFor(toolName string) []string {
+	if t, ok := registry.Get(toolName); ok && len(t.ChainStates) > 0 {
+		return t.ChainStates
+	}
+	return []string{"live", "open"}
+}
+
+// chainTargets mengambil baris hasil chainable dari task selesai:
+// target + state, terurut deterministik. Filter state mengikuti
+// ChainStates tool penghasil; prefix "candidate" dicocokkan LIKE-style.
+func (g *Gateway) chainTargets(ctx context.Context, taskID string) ([]chainRow, error) {
 	row, err := g.db.GetTask(ctx, taskID)
 	if err != nil {
 		return nil, fmt.Errorf("hostlist: task %s tidak ditemukan", taskID)
@@ -262,20 +281,158 @@ func (g *Gateway) taskUsableHosts(ctx context.Context, taskID string) ([]string,
 	default:
 		return nil, fmt.Errorf("hostlist: task %s status %s — hanya task selesai yang bisa dirujuk", taskID, row.Status)
 	}
+	states := chainStatesFor(row.Tool)
+	// WHERE state IN (...) + prefix match untuk state berakhiran
+	// (mis. "candidate" menangkap "candidate_sqli").
+	conds := make([]string, 0, len(states))
+	args := []any{taskID}
+	for _, st := range states {
+		if strings.HasSuffix(st, "*") {
+			conds = append(conds, `state LIKE ?`)
+			args = append(args, strings.TrimSuffix(st, "*")+"%")
+		} else {
+			conds = append(conds, `state = ?`)
+			args = append(args, st)
+		}
+	}
+	args = append(args, chainTargetLimit)
 	rows, err := g.db.QueryContext(ctx, `
-		SELECT DISTINCT target FROM task_results
-		WHERE task_id = ? AND state IN ('live','open') ORDER BY target ASC`, taskID)
+		SELECT DISTINCT target, state FROM task_results
+		WHERE task_id = ? AND (`+strings.Join(conds, " OR ")+`)
+		ORDER BY target ASC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	hosts := make([]string, 0, 16)
+	out := make([]chainRow, 0, 16)
 	for rows.Next() {
-		var h string
-		if err := rows.Scan(&h); err != nil {
+		var cr chainRow
+		if err := rows.Scan(&cr.Target, &cr.State); err != nil {
 			return nil, err
+		}
+		out = append(out, cr)
+	}
+	return out, rows.Err()
+}
+
+// chainRow satu target hasil chaining.
+type chainRow struct {
+	Target string
+	State  string
+}
+
+// chainTargetLimit batas target hasil ekspansi task:<id> (satu task
+// tidak boleh menggembungkan hostlist tanpa batas).
+const chainTargetLimit = 4096
+
+// chainHostToURL mengubah target mentah → URL untuk consumer url:
+// target yang sudah URL diteruskan utuh (skema, port, path dipertahankan
+// — dulu semua dipaksa http://host dan path/port hilang), host polos
+// dibungkus http://.
+func chainHostToURL(target string) (string, bool) {
+	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+		return target, true
+	}
+	if target == "" || strings.ContainsAny(target, " \t") {
+		return "", false
+	}
+	return "http://" + target, true
+}
+
+// chainURLToHost mengekstrak host[:port] dari target untuk consumer
+// hostlist: URL dibongkar ke authority-nya, host polos diteruskan.
+func chainURLToHost(target string) (string, bool) {
+	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+		u, err := url.Parse(target)
+		if err != nil || u.Host == "" {
+			return "", false
+		}
+		return u.Host, true
+	}
+	if target == "" || strings.ContainsAny(target, " /?\t") {
+		return "", false
+	}
+	return target, true
+}
+
+// chainErrorDetail merangkum histogram state task untuk pesan error
+// yang bisa ditindaklanjuti model (deterministik: state terurut).
+func (g *Gateway) chainErrorDetail(ctx context.Context, taskID string) string {
+	rows, err := g.db.QueryContext(ctx,
+		`SELECT state, COUNT(*) FROM task_results WHERE task_id = ? GROUP BY state`, taskID)
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+	hist := map[string]int{}
+	for rows.Next() {
+		var st string
+		var n int
+		if err := rows.Scan(&st, &n); err != nil {
+			return ""
+		}
+		hist[st] = n
+	}
+	if len(hist) == 0 {
+		return "task tanpa baris hasil"
+	}
+	keys := make([]string, 0, len(hist))
+	for k := range hist {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = fmt.Sprintf("%s=%d", k, hist[k])
+	}
+	return "state tersedia: " + strings.Join(parts, ", ")
+}
+
+// taskUsableHosts mengambil target chainable dari task selesai untuk
+// consumer hostlist (host diekstrak dari target berbentuk URL).
+func (g *Gateway) taskUsableHosts(ctx context.Context, taskID string) ([]string, error) {
+	chain, detail, err := g.chainTargetsForConsumer(ctx, taskID, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(chain) == 0 {
+		return nil, fmt.Errorf("hostlist: task %s tidak punya target chainable (%s)", taskID, detail)
+	}
+	hosts := make([]string, 0, len(chain))
+	for _, cr := range chain {
+		h, ok := chainURLToHost(cr.Target)
+		if !ok {
+			continue
 		}
 		hosts = append(hosts, h)
 	}
-	return hosts, rows.Err()
+	if len(hosts) == 0 {
+		return nil, fmt.Errorf("hostlist: task %s tidak punya target chainable yang valid (%s)", taskID, detail)
+	}
+	return hosts, nil
+}
+
+// chainTargetsForConsumer mengembalikan target chainable + detail error
+// histogram; urlConsumer=true mempertahankan URL utuh (skema/port/path),
+// false mengekstrak host.
+func (g *Gateway) chainTargetsForConsumer(ctx context.Context, taskID string, urlConsumer bool) ([]chainRow, string, error) {
+	chain, err := g.chainTargets(ctx, taskID)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(chain) == 0 {
+		return nil, g.chainErrorDetail(ctx, taskID), nil
+	}
+	if urlConsumer {
+		urls := make([]chainRow, 0, len(chain))
+		for _, cr := range chain {
+			u, ok := chainHostToURL(cr.Target)
+			if !ok {
+				continue
+			}
+			urls = append(urls, chainRow{Target: u, State: cr.State})
+		}
+		return urls, "", nil
+	}
+	return chain, "", nil
 }

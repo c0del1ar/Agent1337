@@ -110,6 +110,10 @@ type SummarySpec struct {
 	Counters map[string]int64 `json:"counters"`
 	Samples  []string         `json:"samples,omitempty"`
 	Notes    []string         `json:"notes,omitempty"`
+	// Fields data tambahan tool-specific yang ikut ke konteks model
+	// (mis. shell_run stdout_tail). Bound-nya tanggung jawab tool
+	// penghasil — jangan taruh data tak berbatas di sini.
+	Fields map[string]any `json:"fields,omitempty"`
 }
 
 // Output adalah kembalian Run tool scanner.
@@ -161,6 +165,9 @@ type Tool struct {
 	Description string
 	Params      []Param
 	MaxTargets  int // cap ekspansi hostlist (0 = tidak ada targets)
+	// ChainStates: state baris hasil yang boleh dirujuk via "task:<id>"
+	// (GATEWAY chaining, PLAN/00 §3). Kosong = legacy live/open.
+	ChainStates []string
 	// Klasifikasi lintas-domain (M-A, PLAN/10 §3):
 	//   RiskLevel          — dasar kebijakan gate seragam; "high" berarti
 	//                        gateway memarkir task untuk persetujuan user

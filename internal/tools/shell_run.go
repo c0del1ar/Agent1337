@@ -325,15 +325,70 @@ func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 	}
 	notes = append(notes, "stdout lengkap ada di artifact stdout.txt")
 
+	// Tail output ke summary — dulu model buta terhadap hasil perintah
+	// (hanya byte count + "baca artifact", padahal artifact tidak bisa
+	// dibaca model). Tail terakhir 4KB per stream, truncation diakui.
+	const tailCap = 4 * 1024
+	stdoutTail, outCut := tailFileForSummary(stdoutPath, tailCap)
+	stderrTail, errCut := tailFileForSummary(stderrPath, tailCap)
+	summary := map[string]any{
+		"tool":      "shell_run",
+		"exit_code": exitCode,
+	}
+	if stdoutTail != "" {
+		summary["stdout_tail"] = stdoutTail
+	}
+	if stderrTail != "" {
+		summary["stderr_tail"] = stderrTail
+	}
+	if outCut || errCut {
+		summary["tail_truncated"] = true
+		notes = append(notes, "tail output dipotong pada 4KB per stream — selengkapnya di artifact")
+	}
+
 	refs := []registry.ArtifactRef{
 		{Name: "stdout.txt", Kind: "text", SizeBytes: outBytes},
 		{Name: "stderr.txt", Kind: "text", SizeBytes: errBytes},
 		{Name: "command.meta.json", Kind: "json"},
 	}
 	return registry.Output{
-		Summary:   registry.SummarySpec{Tool: "shell_run", Counters: counters, Samples: samples, Notes: notes},
+		Summary:   registry.SummarySpec{Tool: "shell_run", Counters: counters, Samples: samples, Notes: notes, Fields: summary},
 		Artifacts: refs,
 	}, nil
+}
+
+// tailFileForSummary membaca TAIL terakhir file (maks cap byte) tanpa
+// memuat seluruh file; dipakai untuk mengekspos stdout/stderr ke model.
+// Mengembalikan isi ("" bila kosong) + apakah terpotong.
+func tailFileForSummary(path string, cap int) (string, bool) {
+	st, err := os.Stat(path)
+	if err != nil || st.Size() == 0 {
+		return "", false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	offset := int64(0)
+	cut := st.Size() > int64(cap)
+	if cut {
+		offset = st.Size() - int64(cap)
+	}
+	buf := make([]byte, cap)
+	n, _ := f.ReadAt(buf, offset)
+	buf = buf[:n]
+	// Buang baris pertama yang mungkin terpotong di tengah.
+	if cut {
+		if i := bytes.IndexByte(buf, '\n'); i >= 0 && i < len(buf)-1 {
+			buf = buf[i+1:]
+		}
+	}
+	out := strings.TrimRight(string(buf), "\n")
+	if len(out) == 0 {
+		return "", cut
+	}
+	return out, cut
 }
 
 // newShellCommand merakit *exec.Cmd sesuai dialek shell. Cancel ditangani
