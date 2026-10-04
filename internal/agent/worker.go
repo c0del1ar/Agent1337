@@ -366,7 +366,7 @@ func (r *Runtime) runWorker(ctx context.Context, cancel context.CancelFunc, agen
 		// kegagalan yang paling mahal di sistem multi-agent.
 		r.finishWorker(context.WithoutCancel(ctx), agentID, parentID,
 			store.AgentStatusFailed, out.content,
-			"worker gagal di tengah jalan: "+out.err.Error())
+			"worker gagal di tengah jalan: "+friendlyTurnError(out.err))
 	case strings.TrimSpace(out.content) == "":
 		r.finishWorker(context.WithoutCancel(ctx), agentID, parentID,
 			store.AgentStatusFailed, "", "worker selesai tanpa jawaban")

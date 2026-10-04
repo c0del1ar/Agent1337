@@ -254,6 +254,20 @@ export interface ProviderTestResult {
   error?: string;
 }
 
+/** Saldo + usage dari GET /api/me — metering ada di sisi server (PLAN/09). */
+export interface ProviderUsage {
+  requests?: number;
+  creditsUsed?: number;
+  tokensIn?: number;
+  tokensOut?: number;
+}
+
+export interface ProviderAccount {
+  id?: string;
+  creditBalance?: number;
+  usage?: ProviderUsage;
+}
+
 // ---- multi-agent (M-3, sinkron dengan store.Agent) ----
 
 export type AgentRole = "orchestrator" | "worker";
@@ -633,13 +647,19 @@ export async function providerGet(): Promise<ProviderInfo | null> {
   return callBinding<ProviderInfo>("ProviderGet");
 }
 
-export async function providerSave(
-  baseUrl: string,
-  model: string,
-  apiKey: string,
-): Promise<ProviderInfo> {
+/**
+ * providerActivate mengaktifkan aplikasi dengan Developer API key:
+ * key divalidasi ke gateway, model dipilih gateway, key disimpan lokal.
+ */
+export async function providerActivate(key: string): Promise<ProviderInfo> {
   if (!hasBackend()) throw new Error("backend not running");
-  return callBinding<ProviderInfo>("ProviderSave", baseUrl, model, apiKey);
+  return callBinding<ProviderInfo>("ProviderActivate", key);
+}
+
+/** providerBalance mengambil saldo kredit + usage dari /api/me. */
+export async function providerBalance(): Promise<ProviderAccount | null> {
+  if (!hasBackend()) return null;
+  return callBinding<ProviderAccount | null>("ProviderBalance");
 }
 
 export async function providerTest(): Promise<ProviderTestResult> {

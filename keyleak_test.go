@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,9 +31,8 @@ import (
 // (AAAA…BBBB), jadi canary-nya adalah bagian tengah — substring yang
 // tidak muncul di mask.
 const (
-	leakKey       = "AAAA-leak-DO-NOT-LEAK-9876-BBBB"
-	leakCanary    = "leak-DO-NOT-LEAK-9876"
-	leakWorkspace = "http://127.0.0.1:9/v1"
+	leakKey    = "AAAA-leak-DO-NOT-LEAK-9876-BBBB"
+	leakCanary = "leak-DO-NOT-LEAK-9876"
 )
 
 func newLeakTestApp(t *testing.T) (*App, *bytes.Buffer, string) {
@@ -83,15 +84,30 @@ func assertNoLeak(t *testing.T, where, body string) {
 func TestAPIKeyNeverLeaksToAuditLogAppLogOrUI(t *testing.T) {
 	app, logBuf, workspace := newLeakTestApp(t)
 
-	if _, err := app.ProviderSave(leakWorkspace, "leak-model", leakKey); err != nil {
-		t.Fatalf("ProviderSave: %v", err)
+	// Gateway palsu: validasi aktivasi berhasil untuk key canary.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer "+leakKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"gateway-model-leak"}]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("AGENT1337_API_BASE_URL", srv.URL)
+
+	if _, err := app.ProviderActivate(leakKey); err != nil {
+		t.Fatalf("ProviderActivate: %v", err)
 	}
 	if _, err := app.SettingsSave(map[string]string{"ui.theme": `"dark"`}); err != nil {
 		t.Fatalf("SettingsSave: %v", err)
 	}
 	res := app.ProviderTest()
-	if res.Ok {
-		t.Fatal("ProviderTest terhadap port mati harusnya gagal")
+	if !res.Ok {
+		t.Fatalf("ProviderTest terhadap gateway palsu harusnya sukses: %s", res.Error)
 	}
 	info := app.ProviderGet()
 	if !info.HasKey || info.KeyMask == "" {

@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { auditExport, providerGet, providerSave, providerTest, type ProviderInfo } from "../lib/wails";
+import {
+  auditExport,
+  providerActivate,
+  providerBalance,
+  providerGet,
+  providerTest,
+  type ProviderAccount,
+  type ProviderInfo,
+} from "../lib/wails";
 import type { Theme } from "../lib/wails";
 import type { FontScale } from "../features/settings/useSettings";
 
@@ -14,6 +22,11 @@ export interface SettingsModalProps {
   onToggleNativeBypass: () => void;
 }
 
+function formatCredits(n: number): string {
+  if (Number.isInteger(n)) return n.toLocaleString();
+  return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
 export function SettingsModal({
   open,
   theme,
@@ -25,10 +38,10 @@ export function SettingsModal({
   onToggleNativeBypass,
 }: SettingsModalProps) {
   const [info, setInfo] = useState<ProviderInfo | null>(null);
-  const [baseUrl, setBaseUrl] = useState("");
-  const [model, setModel] = useState("");
+  const [account, setAccount] = useState<ProviderAccount | null>(null);
+  const [balanceMsg, setBalanceMsg] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [activating, setActivating] = useState(false);
   const [saved, setSaved] = useState<{ kind: "ok" | "warn" | "error"; msg: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
@@ -37,32 +50,38 @@ export function SettingsModal({
   useEffect(() => {
     if (!open) return;
     providerGet().then((p) => {
-      if (!p) return;
-      setInfo(p);
-      setBaseUrl(p.baseUrl);
-      setModel(p.model);
+      if (p) setInfo(p);
     });
+    refreshBalance();
   }, [open]);
+
+  const refreshBalance = () => {
+    setBalanceMsg(null);
+    providerBalance()
+      .then((a) => {
+        if (a) setAccount(a);
+      })
+      .catch((err) => {
+        setAccount(null);
+        setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
+      });
+  };
 
   if (!open) return null;
 
-  const save = async () => {
-    setSaving(true);
+  const activate = async () => {
+    setActivating(true);
     setSaved(null);
     try {
-      const next = await providerSave(baseUrl.trim(), model.trim(), apiKey.trim());
+      const next = await providerActivate(apiKey.trim());
       setInfo(next);
       setApiKey("");
-      setSaved({
-        kind: "ok",
-        msg: next.fromEnv
-          ? "Saved — note: key dari env AGENT1337_API_KEY masih diprioritaskan."
-          : "Saved.",
-      });
+      setSaved({ kind: "ok", msg: `Activated — model: ${next.model || "?"}` });
+      refreshBalance();
     } catch (err) {
-      setSaved({ kind: "error", msg: String(err) });
+      setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
     } finally {
-      setSaving(false);
+      setActivating(false);
     }
   };
 
@@ -81,6 +100,27 @@ export function SettingsModal({
     }
   };
 
+  const balanceLine = account
+    ? account.creditBalance !== undefined && account.creditBalance !== null
+      ? `${formatCredits(account.creditBalance)} credits`
+      : "balance not reported"
+    : null;
+  const usageLine =
+    account?.usage &&
+    (account.usage.requests ||
+      account.usage.creditsUsed !== undefined ||
+      account.usage.tokensIn ||
+      account.usage.tokensOut)
+      ? `Used: ${[
+          account.usage.requests ? `${account.usage.requests} requests` : null,
+          account.usage.creditsUsed !== undefined ? `${formatCredits(account.usage.creditsUsed)} credits` : null,
+          account.usage.tokensIn ? `${account.usage.tokensIn} tok in` : null,
+          account.usage.tokensOut ? `${account.usage.tokensOut} tok out` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}`
+      : null;
+
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <div className="settings-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Settings">
@@ -90,26 +130,17 @@ export function SettingsModal({
         </div>
         <div className="drawer-body">
           <div className="drawer-section">
-            <div className="section-label">Provider (OpenAI-compatible)</div>
-            <label className="field">
-              <span>Base URL</span>
-              <input
-                className="input mono"
-                placeholder="https://api.openai.com/v1"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-              />
-            </label>
+            <div className="section-label">Developer API</div>
+            <p className="text-muted settings-note" style={{ marginTop: 0 }}>
+              Endpoint and model are managed by the API — you only need your
+              key. Endpoint: <span className="mono">{info?.baseUrl || "…"}</span>
+              {info?.model ? (
+                <>
+                  {" "}· Model: <span className="mono">{info.model}</span>
+                </>
+              ) : null}
+            </p>
             <div className="field-row">
-              <label className="field">
-                <span>Model</span>
-                <input
-                  className="input mono"
-                  placeholder="gpt-4o-mini / llama3 …"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                />
-              </label>
               <label className="field">
                 <span>
                   API Key{" "}
@@ -123,34 +154,61 @@ export function SettingsModal({
                 <input
                   className="input mono"
                   type="password"
-                  placeholder={info?.hasKey ? "unchanged" : "sk-…"}
+                  placeholder={info?.hasKey ? "unchanged — paste to re-activate" : "paste your developer API key"}
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                 />
               </label>
+              <div className="settings-actions" style={{ alignItems: "flex-end", marginTop: 18 }}>
+                <button
+                  className="btn btn--primary"
+                  onClick={activate}
+                  disabled={activating || !apiKey.trim()}
+                >
+                  {activating ? "Activating…" : "Activate"}
+                </button>
+                <button className="btn btn--ghost" onClick={test} disabled={testing}>
+                  {testing ? "Testing…" : "Test connection"}
+                </button>
+              </div>
             </div>
-            <div className="settings-actions">
-              <button className="btn btn--primary" onClick={save} disabled={saving}>
-                {saving ? "Saving…" : "Save"}
-              </button>
-              <button className="btn btn--ghost" onClick={test} disabled={testing}>
-                {testing ? "Testing…" : "Test connection"}
-              </button>
-              {saved && (
-                <span className={saved.kind === "ok" ? "text-ok" : saved.kind === "warn" ? "text-warn" : "text-error"}>
-                  {saved.msg}
-                </span>
-              )}
-            </div>
+            {saved && (
+              <p className={saved.kind === "ok" ? "text-ok" : saved.kind === "warn" ? "text-warn" : "text-error"}>
+                {saved.msg}
+              </p>
+            )}
             {testResult && (
               <p className={testResult.startsWith("OK") ? "text-ok" : "text-error"}>
                 {testResult}
               </p>
             )}
+            <div className="settings-sublabel" style={{ marginTop: 12 }}>
+              Credits
+            </div>
+            <p className="settings-note">
+              {balanceLine ? (
+                <>
+                  Balance: <strong>{balanceLine}</strong>
+                  {usageLine ? <> — {usageLine}</> : null}{" "}
+                  <button className="btn btn--ghost" onClick={refreshBalance} style={{ marginLeft: 8 }}>
+                    Refresh
+                  </button>
+                </>
+              ) : (
+                <>
+                  {balanceMsg ??
+                    (info?.hasKey
+                      ? "Loading balance…"
+                      : "Not activated yet — paste your developer API key above.")}
+                </>
+              )}
+            </p>
             <p className="text-muted settings-note">
-              API key disimpan lokal di settings aplikasi (plaintext) dan
-              tidak pernah dikirim ke log atau frontend. Untuk tanpa
-              penyimpanan, set env AGENT1337_API_KEY (menimpa settings).
+              The key is stored locally in the app settings (plaintext, S11)
+              and sent as a Bearer token to the gateway only. It is never
+              logged, never placed in the audit trail, and never shown in
+              full. Metering happens server-side. For no local storage, set
+              env AGENT1337_API_KEY (overrides settings).
             </p>
 
             <div className="section-label" style={{ marginTop: 16 }}>

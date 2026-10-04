@@ -28,7 +28,7 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/housekeeping"
-	"agent1337/internal/llm"
+	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
 	"agent1337/internal/store"
@@ -445,7 +445,7 @@ func keysOf(m map[string]string) []string {
 // ============ provider (LLM) ============
 
 const (
-	settingProviderBaseURL = "provider.base_url"
+	settingProviderBaseURL = "provider.base_url" // legacy: tidak ditulis/dibaca lagi (PLAN/09)
 	settingProviderModel   = "provider.model"
 	settingProviderAPIKey  = "provider.api_key" // lokal, milik user (lihat S11)
 )
@@ -484,7 +484,9 @@ func maskKey(k string) string {
 	return k[:4] + "…" + k[len(k)-4:]
 }
 
-// ProviderGet mengembalikan konfigurasi provider aktif.
+// ProviderGet mengembalikan status provider aktif: endpoint tetap
+// Developer API (konstanta, PLAN/09), model yang dipilih gateway saat
+// aktivasi, dan mask key (key tidak pernah keluar utuh).
 func (a *App) ProviderGet() ProviderInfo {
 	settings, _ := a.db.AllSettings(a.ctx)
 	key, _ := a.providerKey()
@@ -494,7 +496,7 @@ func (a *App) ProviderGet() ProviderInfo {
 		fromEnv = true
 	}
 	return ProviderInfo{
-		BaseURL: unquoteSetting(settings[settingProviderBaseURL]),
+		BaseURL: providerapi.EffectiveBaseURL(),
 		Model:   unquoteSetting(settings[settingProviderModel]),
 		HasKey:  key != "",
 		KeyMask: maskKey(key),
@@ -502,37 +504,89 @@ func (a *App) ProviderGet() ProviderInfo {
 	}
 }
 
-// ProviderSave menyimpan endpoint + model + API key ke settings DB
-// (plaintext lokal, milik user — keputusan S11). Key kosong berarti
-// tidak mengubah key tersimpan.
-func (a *App) ProviderSave(baseURL, model, apiKey string) (ProviderInfo, error) {
-	patch := map[string]string{}
-	if baseURL != "" {
-		patch[settingProviderBaseURL] = marshalSetting(baseURL)
+// ProviderActivate mengaktifkan aplikasi dengan Developer API key
+// (PLAN/09 §3, produksi): key divalidasi ke GET /v1/models gateway,
+// model DIPILIH GATEWAY (entri pertama) dan disimpan, key disimpan
+// lokal (S11 — plaintext settings, milik user). User tidak pernah
+// mengisi base URL maupun model.
+func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return ProviderInfo{}, fmt.Errorf("api key kosong")
 	}
-	if model != "" {
-		patch[settingProviderModel] = marshalSetting(model)
+	models, err := providerapi.ListModels(a.ctx, key)
+	if err != nil {
+		return ProviderInfo{}, err // ErrAuth/ErrPayment/ErrRateLimited sudah ramah
 	}
-	if apiKey != "" {
-		patch[settingProviderAPIKey] = marshalSetting(apiKey)
+	model, err := providerapi.PickModel(models)
+	if err != nil {
+		return ProviderInfo{}, err
 	}
-	if len(patch) > 0 {
-		if _, err := a.SettingsSave(patch); err != nil {
-			return ProviderInfo{}, err
-		}
+	if _, err := a.SettingsSave(map[string]string{
+		settingProviderAPIKey: marshalSetting(key),
+		settingProviderModel:  marshalSetting(model),
+	}); err != nil {
+		return ProviderInfo{}, err
 	}
-	return a.ProviderGet(), nil
+	info := a.ProviderGet()
+	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
+		"keys":  []string{settingProviderAPIKey, settingProviderModel},
+		"model": model,
+	}, audit.OutcomeOk)
+	return info, nil
 }
 
-// ProviderTest menguji koneksi provider (GET /models).
+// ProviderAccount payload ProviderBalance — saldo + usage dari gateway.
+type ProviderAccount struct {
+	ID            string   `json:"id,omitempty"`
+	CreditBalance *float64 `json:"creditBalance,omitempty"`
+	Usage         *struct {
+		Requests    int64    `json:"requests,omitempty"`
+		CreditsUsed *float64 `json:"creditsUsed,omitempty"`
+		TokensIn    int64    `json:"tokensIn,omitempty"`
+		TokensOut   int64    `json:"tokensOut,omitempty"`
+	} `json:"usage,omitempty"`
+}
+
+// ProviderBalance mengambil saldo kredit + usage dari GET /api/me —
+// metering ada di sisi server; klien hanya menampilkan (PLAN/09 §1).
+func (a *App) ProviderBalance() (*ProviderAccount, error) {
+	key, _ := a.providerKey()
+	if key == "" {
+		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
+	}
+	acct, err := providerapi.GetAccount(a.ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	out := &ProviderAccount{ID: acct.ID, CreditBalance: acct.CreditBalance}
+	if acct.Usage != nil {
+		out.Usage = &struct {
+			Requests    int64    `json:"requests,omitempty"`
+			CreditsUsed *float64 `json:"creditsUsed,omitempty"`
+			TokensIn    int64    `json:"tokensIn,omitempty"`
+			TokensOut   int64    `json:"tokensOut,omitempty"`
+		}{
+			Requests:    acct.Usage.Requests,
+			CreditsUsed: acct.Usage.CreditsUsed,
+			TokensIn:    acct.Usage.TokensIn,
+			TokensOut:   acct.Usage.TokensOut,
+		}
+	}
+	return out, nil
+}
+
+// ProviderTest menguji koneksi ke Developer API (GET /models dengan key
+// tersimpan) — memvalidasi key + keterjangkauan gateway.
 func (a *App) ProviderTest() ProviderTestResult {
 	info := a.ProviderGet()
-	if info.BaseURL == "" {
-		return ProviderTestResult{Ok: false, Error: "base URL kosong"}
-	}
 	key, _ := a.providerKey()
-	client := llm.New(llm.Config{BaseURL: info.BaseURL, APIKey: key, Model: info.Model, Timeout: 15 * time.Second})
-	latency, err := client.Ping(a.ctx)
+	if key == "" {
+		return ProviderTestResult{Ok: false, Error: "belum ada API key — aktifkan dulu"}
+	}
+	started := time.Now()
+	_, err := providerapi.ListModels(a.ctx, key)
+	latency := time.Since(started)
 	outcome, errMsg := audit.OutcomeOk, ""
 	if err != nil {
 		outcome, errMsg = audit.OutcomeError, err.Error()

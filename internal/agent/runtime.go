@@ -12,6 +12,7 @@ import (
 
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
+	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 )
@@ -289,7 +290,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	//    berhenti.
 	if out.err != nil {
 		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.toolCalls, out.toolResults)
-		r.failTurn(context.WithoutCancel(ctx), convID, msgID, out.err.Error())
+		r.failTurn(context.WithoutCancel(ctx), convID, msgID, friendlyTurnError(out.err))
 		return nil
 	}
 	if out.interrupted {
@@ -370,21 +371,24 @@ func marshalJSON(v any) json.RawMessage {
 	return b
 }
 
-// ProviderFromSettings membangun ClientFunc yang membaca settings DB +
-// settings DB/env tiap dipanggil (ubah provider tanpa restart aplikasi).
+// ProviderFromSettings membangun ClientFunc produksi (PLAN/09): base URL
+// adalah KONSTANTA Developer API (tidak pernah dari user), model dibaca
+// dari settings (dipilih gateway saat aktivasi), key dari settings/env.
+// Bila app belum diaktifkan (model kosong dan tidak ada fallback), giliran
+// gagal dengan pesan yang mengarahkan ke Settings.
 func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallbackModel string) ClientFunc {
 	return func(ctx context.Context) (*llm.Client, error) {
 		settings, err := db.AllSettings(ctx)
 		if err != nil {
 			return nil, err
 		}
-		base := unquote(settings["provider.base_url"])
+		base := providerapi.EffectiveBaseURL()
 		model := unquote(settings["provider.model"])
 		if model == "" {
 			model = fallbackModel
 		}
-		if base == "" {
-			return nil, errors.New("provider belum dikonfigurasi — buka Settings dan isi Base URL + Model")
+		if model == "" {
+			return nil, errors.New("developer API belum diaktifkan — buka Settings dan masukkan API key")
 		}
 		var key string
 		if keyFunc != nil {
@@ -392,6 +396,25 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		}
 		return llm.New(llm.Config{BaseURL: base, APIKey: key, Model: model}), nil
 	}
+}
+
+// friendlyTurnError mengubah error gateway menjadi pesan yang bisa
+// dibaca user di bubble chat (PLAN/09 §5.4: 402/429 → pesan ramah).
+func friendlyTurnError(err error) string {
+	var auth *llm.ErrAuth
+	if errors.As(err, &auth) {
+		return "API key ditolak gateway (401/403) — periksa atau aktifkan ulang key di Settings."
+	}
+	var st *llm.ErrStatus
+	if errors.As(err, &st) {
+		switch st.Status {
+		case 402:
+			return "Kredit Developer API habis (402) — isi ulang di panel developer, lalu lanjutkan."
+		case 429:
+			return "Developer API sedang membatasi laju (429) — tunggu sebentar lalu coba lagi."
+		}
+	}
+	return err.Error()
 }
 
 func unquote(s string) string {

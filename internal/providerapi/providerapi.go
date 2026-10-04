@@ -1,0 +1,181 @@
+// Package providerapi — klien Developer API Agent1337 (PLAN/09,
+// model produksi). Endpoint dasar ADALAH KONSTANTA yang dibangun ke
+// dalam binari: user tidak pernah mengisi base URL maupun memilih
+// model — keduanya ditentukan developer API di sisi server. Yang
+// dimasukkan user hanya developer API key, dikirim sebagai
+// `Authorization: Bearer <key>` pada setiap request.
+//
+// Override env AGENT1337_API_BASE_URL hanya untuk dev/test lokal —
+// tidak pernah dipakai di build rilis tanpa disengaja (nilainya harus
+// diset eksplisit).
+package providerapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+// BaseURL adalah endpoint tetap Developer API (PLAN/09 §3: "constant,
+// built into the binary").
+const BaseURL = "https://9roooter.aryakun.id/v1"
+
+// TimeoutHTTP untuk panggilan models/me (bukan chat streaming).
+const TimeoutHTTP = 15 * time.Second
+
+// EffectiveBaseURL mengembalikan BaseURL konstanta, atau override env
+// AGENT1337_API_BASE_URL bila diset (jalur dev/test).
+func EffectiveBaseURL() string {
+	if v := os.Getenv("AGENT1337_API_BASE_URL"); v != "" {
+		return v
+	}
+	return BaseURL
+}
+
+// ErrAuth = key tidak valid / dicabut (401/403) — tidak di-retry.
+type ErrAuth struct{ Status int }
+
+func (e *ErrAuth) Error() string {
+	return fmt.Sprintf("api key tidak valid atau dicabut (HTTP %d)", e.Status)
+}
+
+// ErrPayment = kredit habis (402).
+type ErrPayment struct{ Body string }
+
+func (e *ErrPayment) Error() string { return "kredit habis — isi ulang di panel developer" }
+
+// ErrRateLimited = throttle (429).
+type ErrRateLimited struct{ Body string }
+
+func (e *ErrRateLimited) Error() string { return "terlalu banyak permintaan — coba lagi sebentar" }
+
+// ModelInfo satu entri /v1/models (subset OpenAI-compatible).
+type ModelInfo struct {
+	ID      string `json:"id"`
+	OwnedBy string `json:"owned_by,omitempty"`
+}
+
+// Account identitas + kredit dari GET /api/me (kontrak PLAN/09 §2b).
+type Account struct {
+	// ID akun/license yang terkait key (boleh kosong).
+	ID string `json:"id"`
+	// CreditBalance = sisa kredit (satuan sesuai metering server).
+	CreditBalance *float64 `json:"credit_balance"`
+	// Usage sejak awal periode — opsional, server yang menentukan.
+	Usage *UsageInfo `json:"usage,omitempty"`
+}
+
+// UsageInfo pemakaian kumulatif yang dilaporkan gateway.
+type UsageInfo struct {
+	Requests    int64    `json:"requests,omitempty"`
+	CreditsUsed *float64 `json:"credits_used,omitempty"`
+	TokensIn    int64    `json:"tokens_in,omitempty"`
+	TokensOut   int64    `json:"tokens_out,omitempty"`
+}
+
+type modelsResponse struct {
+	Data []ModelInfo `json:"data"`
+}
+
+func newRequest(ctx context.Context, method, url, key string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Accept", "application/json")
+	return req, nil
+}
+
+// interpretStatus memetakan kode HTTP gateway → error yang tepat.
+func interpretStatus(status int, body []byte) error {
+	switch status {
+	case 200:
+		return nil
+	case 401, 403:
+		return &ErrAuth{Status: status}
+	case 402:
+		return &ErrPayment{Body: truncate(string(body), 300)}
+	case 429:
+		return &ErrRateLimited{Body: truncate(string(body), 300)}
+	default:
+		return fmt.Errorf("gateway HTTP %d: %s", status, truncate(string(body), 300))
+	}
+}
+
+// ListModels memanggil GET /v1/models dengan key — sekaligus berfungsi
+// sebagai validasi aktivasi: 401 di sini berarti key salah/dicabut.
+func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
+	if key == "" {
+		return nil, errors.New("api key kosong")
+	}
+	ctx, cancel := context.WithTimeout(ctx, TimeoutHTTP)
+	defer cancel()
+	req, err := newRequest(ctx, http.MethodGet, EffectiveBaseURL()+"/models", key)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("gateway tidak terjangkau: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err := interpretStatus(resp.StatusCode, body); err != nil {
+		return nil, err
+	}
+	var parsed modelsResponse
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("jawaban /models tidak valid: %w", err)
+	}
+	return parsed.Data, nil
+}
+
+// GetAccount memanggil GET /api/me — saldo kredit + usage bila disediakan.
+func GetAccount(ctx context.Context, key string) (*Account, error) {
+	if key == "" {
+		return nil, errors.New("api key kosong")
+	}
+	ctx, cancel := context.WithTimeout(ctx, TimeoutHTTP)
+	defer cancel()
+	req, err := newRequest(ctx, http.MethodGet, strings.TrimSuffix(EffectiveBaseURL(), "/v1")+"/api/me", key)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("gateway tidak terjangkau: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err := interpretStatus(resp.StatusCode, body); err != nil {
+		return nil, err
+	}
+	var acct Account
+	if err := json.Unmarshal(body, &acct); err != nil {
+		return nil, fmt.Errorf("jawaban /api/me tidak valid: %w", err)
+	}
+	return &acct, nil
+}
+
+// PickModel memilih model dari daftar gateway. Developer API menentukan
+// model — klien mengambil entri pertama; bila gateway kosong, error.
+func PickModel(models []ModelInfo) (string, error) {
+	if len(models) == 0 {
+		return "", errors.New("gateway tidak menawarkan model apa pun")
+	}
+	return models[0].ID, nil
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max]
+}
