@@ -6,8 +6,11 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"agent1337/internal/gateway"
@@ -227,24 +230,58 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 	msgs = append(msgs, historyToProto(keptRows)...)
 
 	// Pesan user giliran ini + metadata attachment (isi file tidak
-	// dikirim ke model — R5).
+	// dikirim ke model — R5). Pengecualian satunya attachment gambar
+	// (PLAN/13 §5 #4): itu MEMANG isinya untuk dilihat model (vision),
+	// dikirim sebagai data URI pada part image_url.
 	content := userText
-	if len(attachments) > 0 {
-		var lines []string
-		for _, a := range attachments {
-			if a.Kind == "sample" {
-				// Sampel (M-A): tool berbasis file menerimanya lewat
-				// param bertipe file, diisi "att:<id>" — path-nya tidak
-				// pernah diberitahu ke model.
-				lines = append(lines, fmt.Sprintf("- attached SAMPLE file %q (id=%s, %d bytes) — pass \"att:%s\" as the file/sample parameter of file tools (file_identify, strings_extract, ...)", a.Filename, a.ID, a.SizeBytes, a.ID))
-				continue
+	var images []string
+	for _, a := range attachments {
+		switch {
+		case a.Kind == "image":
+			du, err := imageDataURL(a.Path)
+			if err != nil {
+				return nil, fmt.Errorf("context: lampiran gambar %s: %w", a.Filename, err)
 			}
-			lines = append(lines, fmt.Sprintf("- attached file %q (id=%s, %d entries)", a.Filename, a.ID, a.LineCount))
+			images = append(images, du)
+			content += fmt.Sprintf("\n\n- attached image %q (%d bytes) — shown to you as an image; analyze it as part of the request", a.Filename, a.SizeBytes)
+		case a.Kind == "sample":
+			// Sampel (M-A): tool berbasis file menerimanya lewat
+			// param bertipe file, diisi "att:<id>" — path-nya tidak
+			// pernah diberitahu ke model.
+			content += fmt.Sprintf("\n\n- attached SAMPLE file %q (id=%s, %d bytes) — pass \"att:%s\" as the file/sample parameter of file tools (file_identify, strings_extract, ...)", a.Filename, a.ID, a.SizeBytes, a.ID)
+		default:
+			content += fmt.Sprintf("\n\n- attached file %q (id=%s, %d entries)", a.Filename, a.ID, a.LineCount)
 		}
-		content += "\n\n" + strings.Join(lines, "\n")
 	}
-	msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: content})
+	msg := llm.Message{Role: llm.RoleUser, Content: content, Images: images}
+	msgs = append(msgs, msg)
 	return msgs, nil
+}
+
+// imageDataURL membaca file gambar menjadi data URI lengkap. MIME-nya
+// dari ekstensi — pilihan format vision yang didukung provider
+// OpenAI-compatible: png, jpeg, webp, gif.
+func imageDataURL(path string) (string, error) {
+	mime, ok := imageMIME[strings.ToLower(filepath.Ext(path))]
+	if !ok {
+		return "", fmt.Errorf("format tidak didukung (png/jpeg/webp/gif saja)")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) == 0 {
+		return "", fmt.Errorf("file kosong")
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(raw), nil
+}
+
+var imageMIME = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".webp": "image/webp",
+	".gif":  "image/gif",
 }
 
 // historyToProto mengubah pesan tersimpan → pesan protokol (assistant

@@ -257,8 +257,12 @@ export interface AttachmentInfo {
   path: string;
   sizeBytes: number;
   lineCount: number;
-  /** "targets" (daftar host/URL) atau "sample" (file untuk tool berbasis file, M-A). */
-  kind?: "targets" | "sample";
+  /**
+   * "targets" (daftar host/URL), "sample" (file untuk tool berbasis file,
+   * M-A), atau "image" (vision, PLAN/13 §5 #4 — dikirim ke model sebagai
+   * image part, bukan diberikan ke tool).
+   */
+  kind?: "targets" | "sample" | "image";
 }
 
 // ---- hex viewer (M-A, PLAN/10 §3 item 4) ----
@@ -756,7 +760,7 @@ export async function chatStop(convId: string): Promise<void> {
 }
 
 export async function attachmentPick(
-  kind: "targets" | "sample",
+  kind: "targets" | "sample" | "image",
 ): Promise<AttachmentInfo | null> {
   if (!hasBackend()) return null;
   return callBinding<AttachmentInfo | null>("AttachmentPick", kind);

@@ -810,19 +810,39 @@ type AttachmentInfo struct {
 	Kind      string `json:"kind,omitempty"` // targets | sample (M-A)
 }
 
+// maxImageAttachmentBytes membatasi ukuran lampiran gambar: gambar
+// di-encode base64 DAN dikirim utuh ke provider setiap giliran —
+// file 10 MB sudah berarti request ~13 MB sebelum ada teks apa pun.
+const maxImageAttachmentBytes = 10 << 20
+
+// imageMIMEByExt: ekstensi yang diterima untuk lampiran gambar (vision).
+// Pemeriksaan identik dengan agent.imageDataURL — file yang lolos dialog
+// pasti bisa di-encode jadi data URI.
+var imageMIMEByExt = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true,
+}
+
 // AttachmentPick membuka file dialog, menyalin file ke workspace
-// (immutable, reproducible — D3), dan merekamnya. kind: targets|sample.
+// (immutable, reproducible — D3), dan merekamnya. kind: targets|sample|image.
 func (a *App) AttachmentPick(kind string) (*AttachmentInfo, error) {
-	if kind != "targets" && kind != "sample" {
+	if kind != "targets" && kind != "sample" && kind != "image" {
 		kind = "targets"
 	}
 	var filters []wailsruntime.FileFilter
 	title := "Attach target file"
-	if kind == "targets" {
+	switch kind {
+	case "targets":
 		filters = []wailsruntime.FileFilter{
 			{DisplayName: "Target list (*.txt, *.csv, *.lst)", Pattern: "*.txt;*.csv;*.lst;*"},
 		}
-	} else {
+	case "image":
+		// Vision (PLAN/13 §5 #4): screenshot/foto yang dikirim ke model
+		// sebagai image part — bukan sekadar file untuk tool.
+		title = "Attach image (vision)"
+		filters = []wailsruntime.FileFilter{
+			{DisplayName: "Images (*.png, *.jpg, *.webp, *.gif)", Pattern: "*.png;*.jpg;*.jpeg;*.webp;*.gif"},
+		}
+	default:
 		// Sampel (M-A): biner/dokumen apa pun — EXE, ELF, log, dump.
 		title = "Attach sample file"
 		filters = []wailsruntime.FileFilter{
@@ -877,6 +897,15 @@ func (a *App) importAttachment(src, kind string) (*AttachmentInfo, error) {
 		}
 		if err := sc.Err(); err != nil {
 			return nil, err
+		}
+	}
+	if kind == "image" {
+		if size > maxImageAttachmentBytes {
+			return nil, fmt.Errorf("gambar terlalu besar (%d MB, maksimal %d MB) — request vision akan melampaui batas provider",
+				size>>20, maxImageAttachmentBytes>>20)
+		}
+		if !imageMIMEByExt[strings.ToLower(filepath.Ext(src))] {
+			return nil, fmt.Errorf("format gambar tidak didukung (png/jpeg/webp/gif)")
 		}
 	}
 

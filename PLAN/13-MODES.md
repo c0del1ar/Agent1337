@@ -102,8 +102,9 @@ ioc_extract, sigma_check, …). One-time sweep of 54 manifests, mechanical.
 | 6 | **Per-tool deny lists** | none (native-first only) | policy regex list, enforced in `Execute` + filtered from the model's manifest, audited as `policy.deny` — settings `tools.deny` | S |
 
 Settled on 2026-10-04: rows **1 (parallel tool calls)**, **2
-(message queueing)**, **3 (context compaction)** and **5 (slash
-commands / quick actions)** are shipped. Parallel calls live in
+(message queueing)**, **3 (context compaction)**, **4 (vision
+input)** and **5 (slash commands / quick actions)** are
+shipped. Parallel calls live in
 `runToolCalls` in
 `internal/agent/loop.go` — one assistant message carries every call of
 the step, they run in waves of `MaxParallelToolCalls` (4) and results
@@ -124,7 +125,14 @@ check (no mode, including full access, bypasses them — audit event
 `policy.deny`) and filtered out of the model's manifest by
 `Runtime.turnToolsFiltered` (`internal/agent/runtime.go`); the list is
 edited in Settings and validated before saving
-(`ToolDenySet` in `app.go`). Rows 4 is still open.
+(`ToolDenySet` in `app.go`). Vision input shipped too:
+attachments of kind `image` (Composer image button, ≤10 MB,
+png/jpeg/webp/gif) are base64-encoded into the CURRENT turn's user
+message as an OpenAI content-array part (`llm.Message.Images` +
+custom `MarshalJSON` in `internal/llm/types.go`, `BuildContext` in
+`internal/agent/context.go`). Images are turn-scoped: history replay
+sends text only, so a 5 MB screenshot cannot silently re-enter every
+later request — re-attach if the model needs to see it again.
 
 Not missing (verified): iteration cap + Continue, Stop/cancel, task
 cards + live progress, multi-agent workers with per-agent cancel,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BoxIcon, PaperclipIcon, SendIcon, XIcon } from "./icons";
+import { BoxIcon, ImageIcon, PaperclipIcon, SendIcon, XIcon } from "./icons";
 import {
   agentModeGet,
   agentModeSet,
@@ -53,6 +53,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const setQueue = useChatStore((s) => s.setQueue);
   const dropQueued = useChatStore((s) => s.dropQueued);
   const [preview, setPreview] = useState<{ id: string; lines: string[] } | null>(null);
+  // attachError: kegagalan attachment yang BUKAN user-cancel (mis. gambar
+  // oversize) — tanpa ini, error backend menghilang diam-diam di catch.
+  const [attachError, setAttachError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   // Mode otonomi (PLAN/13): per-conversation, default standard.
@@ -202,12 +205,14 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       .catch(() => undefined);
   };
 
-  const pick = async (kind: "targets" | "sample") => {
+  const pick = async (kind: "targets" | "sample" | "image") => {
     try {
       const a = await attachmentPick(kind);
       if (a) addAttachment(a);
-    } catch {
-      // user cancel / error dialog — abaikan
+    } catch (err) {
+      // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan.
+      const msg = String(err).replace(/^Error:\s*/, "");
+      if (msg) setAttachError(msg);
     }
   };
 
@@ -240,11 +245,13 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               title={a.path}
               onClick={() => void openPreview(a.id)}
             >
-              {a.kind === "sample" ? <BoxIcon size={12} /> : <PaperclipIcon size={12} />}
+              {a.kind === "sample" ? <BoxIcon size={12} /> : a.kind === "image" ? <ImageIcon size={12} /> : <PaperclipIcon size={12} />}
               <span className="mono">
                 {a.filename}
                 {a.kind === "sample"
                   ? " · sample · " + (a.sizeBytes / 1024).toFixed(1) + " KB"
+                  : a.kind === "image"
+                  ? " · image · " + (a.sizeBytes / 1024).toFixed(1) + " KB"
                   : " · " + a.lineCount.toLocaleString() + " entries"}
               </span>
               <button
@@ -256,6 +263,16 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               </button>
             </span>
           ))}
+        </div>
+      )}
+      {attachError && (
+        <div className="composer-attachments">
+          <span className="attach-chip text-error" role="alert">
+            {attachError}
+            <button className="attach-remove" onClick={() => setAttachError(null)} aria-label="Dismiss attachment error">
+              <XIcon size={11} />
+            </button>
+          </span>
         </div>
       )}
       {preview && (
@@ -331,6 +348,14 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           aria-label="Attach sample file"
         >
           <BoxIcon />
+        </button>
+        <button
+          className="icon-btn"
+          onClick={() => void pick("image")}
+          title="Attach image for the model to see (vision) — png/jpg/webp/gif, max 10 MB"
+          aria-label="Attach image (vision)"
+        >
+          <ImageIcon />
         </button>
         <div className="composer-input-wrap">
           {slashOpen && (

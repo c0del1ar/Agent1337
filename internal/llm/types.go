@@ -19,10 +19,44 @@ const (
 
 // Message adalah pesan protokol chat completion.
 type Message struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content,omitempty"`
+	Role    string `json:"role"`
+	Content string `json:"content,omitempty"`
+	// Images mengaktifkan konten multimodal (PLAN/13 §5 #4): tiap elemen
+	// adalah data URI lengkap (data:image/png;base64,…). MarshalJSON
+	// mengubah pesan jadi bentuk content-array OpenAI saat terisi; tanpa
+	// Images, wire format tidak berubah sama sekali.
+	Images     []string   `json:"-"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+}
+
+// MarshalJSON memilih bentuk wire format: string polos untuk pesan
+// teks, content-array [{type:text},{type:image_url}] untuk pesan dengan
+// gambar — bentuk yang sama dipakai provider OpenAI-compatible untuk
+// input vision.
+func (m Message) MarshalJSON() ([]byte, error) {
+	if len(m.Images) == 0 {
+		type alias Message // hindari rekursi Marshaler
+		return json.Marshal(alias(m))
+	}
+	parts := make([]map[string]any, 0, len(m.Images)+1)
+	if m.Content != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": m.Content})
+	}
+	for _, img := range m.Images {
+		parts = append(parts, map[string]any{
+			"type":      "image_url",
+			"image_url": map[string]string{"url": img},
+		})
+	}
+	return json.Marshal(struct {
+		Role       string           `json:"role"`
+		Content    []map[string]any `json:"content"`
+		ToolCalls  []ToolCall       `json:"tool_calls,omitempty"`
+		ToolCallID string           `json:"tool_call_id,omitempty"`
+	}{
+		Role: m.Role, Content: parts, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID,
+	})
 }
 
 // ToolCall adalah permintaan tool dari model.
