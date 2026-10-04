@@ -1,3 +1,26 @@
+export namespace agent {
+	
+	export class QueueInfo {
+	    id: string;
+	    convId: string;
+	    text: string;
+	    position: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new QueueInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.convId = source["convId"];
+	        this.text = source["text"];
+	        this.position = source["position"];
+	    }
+	}
+
+}
+
 export namespace gateway {
 	
 	export class Result {
@@ -162,6 +185,52 @@ export namespace main {
 		}
 	}
 	
+	export class MCPServerTestView {
+	    tools: string[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPServerTestView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tools = source["tools"];
+	        this.error = source["error"];
+	    }
+	}
+	export class MCPSettingsView {
+	    servers: mcp.ServerConfig[];
+	    status: mcp.ServerStatus[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPSettingsView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.servers = this.convertValues(source["servers"], mcp.ServerConfig);
+	        this.status = this.convertValues(source["status"], mcp.ServerStatus);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ProviderAccount {
 	    id?: string;
 	    creditBalance?: number;
@@ -323,6 +392,57 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
 	        this.dbSizeBytes = source["dbSizeBytes"];
+	    }
+	}
+
+}
+
+export namespace mcp {
+	
+	export class ServerConfig {
+	    name: string;
+	    command: string;
+	    args?: string[];
+	    env?: Record<string, string>;
+	    enabled: boolean;
+	    timeout_s?: number;
+	    risk?: Record<string, string>;
+	    allowed_tools?: string[];
+	    transport?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.command = source["command"];
+	        this.args = source["args"];
+	        this.env = source["env"];
+	        this.enabled = source["enabled"];
+	        this.timeout_s = source["timeout_s"];
+	        this.risk = source["risk"];
+	        this.allowed_tools = source["allowed_tools"];
+	        this.transport = source["transport"];
+	    }
+	}
+	export class ServerStatus {
+	    name: string;
+	    enabled: boolean;
+	    tool_count: number;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.enabled = source["enabled"];
+	        this.tool_count = source["tool_count"];
+	        this.error = source["error"];
 	    }
 	}
 

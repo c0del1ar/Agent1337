@@ -10,6 +10,14 @@ export function AgentList(arg1) {
   return window['go']['main']['App']['AgentList'](arg1);
 }
 
+export function AgentModeGet(arg1) {
+  return window['go']['main']['App']['AgentModeGet'](arg1);
+}
+
+export function AgentModeSet(arg1, arg2) {
+  return window['go']['main']['App']['AgentModeSet'](arg1, arg2);
+}
+
 export function ArtifactHex(arg1, arg2, arg3) {
   return window['go']['main']['App']['ArtifactHex'](arg1, arg2, arg3);
 }
@@ -32,6 +40,14 @@ export function AuditExport() {
 
 export function ChatContinue(arg1) {
   return window['go']['main']['App']['ChatContinue'](arg1);
+}
+
+export function ChatQueueList() {
+  return window['go']['main']['App']['ChatQueueList']();
+}
+
+export function ChatQueueRemove(arg1) {
+  return window['go']['main']['App']['ChatQueueRemove'](arg1);
 }
 
 export function ChatSend(arg1, arg2, arg3) {
@@ -64,6 +80,18 @@ export function ConversationList() {
 
 export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
+}
+
+export function MCPServerTest(arg1) {
+  return window['go']['main']['App']['MCPServerTest'](arg1);
+}
+
+export function MCPSettings() {
+  return window['go']['main']['App']['MCPSettings']();
+}
+
+export function MCPSettingsSave(arg1) {
+  return window['go']['main']['App']['MCPSettingsSave'](arg1);
 }
 
 export function ProviderActivate(arg1) {
@@ -140,6 +168,14 @@ export function TaskResume(arg1) {
 
 export function TaskSetDetection(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['TaskSetDetection'](arg1, arg2, arg3, arg4);
+}
+
+export function ToolDenyGet() {
+  return window['go']['main']['App']['ToolDenyGet']();
+}
+
+export function ToolDenySet(arg1) {
+  return window['go']['main']['App']['ToolDenySet'](arg1);
 }
 
 export function ToolList() {
