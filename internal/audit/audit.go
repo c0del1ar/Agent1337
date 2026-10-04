@@ -101,12 +101,15 @@ func Open(workspaceRoot string, db *store.DB, logger *slog.Logger) (*Recorder, e
 // tolak aksinya — gateway yang memakai ini di Phase 1+).
 func (r *Recorder) Record(event Event, tool, taskID string, detail Detail, outcome string) error {
 	ts := time.Now().UTC()
+	// Redaksi diterapkan di sini, bukan di pemanggil: kontrak "Detail
+	// tanpa rahasia" (PLAN/07 §10) jadi properti yang dipaksakan, bukan
+	// sekadar disiplin tiap call site.
 	line, err := json.Marshal(auditLine{
 		TS:      ts.Format(time.RFC3339Nano),
 		Event:   string(event),
 		Tool:    tool,
 		TaskID:  taskID,
-		Detail:  detail,
+		Detail:  redactDetail(detail),
 		Outcome: outcome,
 	})
 	if err != nil {

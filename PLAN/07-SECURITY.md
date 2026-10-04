@@ -183,12 +183,21 @@ modules remain JS. Strategy:
 
 ## 10. Security testing (before public release)
 
-- [ ] Fuzz tool-call arguments (schema validator) — random input, injection
-      payloads in every param.
+- [x] Fuzz tool-call arguments (schema validator) — random input, injection
+      payloads in every param: `FuzzValidateParams` (gateway) feeds hostile
+      variants (JSON scalars, nested objects, injection corpus) into every
+      `ParamType` and pins totality, result shape and determinism; joins the
+      five existing parser fuzzers in CI.
 - [x] ~~Scope bypass test suite~~ — scope removed (S9); replaced by
       hostlist/URL shape validation tests + schema fuzzing.
-- [ ] Audit log: verify append-only + no PII/secrets.
-- [ ] Keyring: verify no key ever appears in DB/log/event.
+- [x] Audit log: verify append-only + no PII/secrets — JSONL prefix and
+      DB-mirror immutability tests prove append-only; `Recorder.Record`
+      redacts sensitive-key detail values (nested included) before write,
+      so the "no secrets" contract is enforced, not merely documented.
+- [x] ~~Keyring~~ → API key (S11: local settings are the sanctioned store):
+      verify the key never appears in audit JSONL/DB, app logs or UI
+      payloads — `keyleak_test.go` with a canary key; `ProviderGet`
+      exposes only a 4+4-character mask.
 - [x] WebView: strict CSP, no remote content in the UI — `csp_dev.go` /
       `csp_production.go` (self-only assets, no remote connect).
 - [x] Dependency scan (`govulncheck` + `npm audit`) in CI — hard gates since
