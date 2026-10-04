@@ -216,15 +216,24 @@ func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 				if item.depth < maxDepth {
 					for _, link := range links {
 						norm := normalizeURL(link)
-						if norm == "" || seen[norm] {
+						if norm == "" {
 							continue
 						}
 						if sameHost && !allowedHosts[hostOf(norm)] {
 							continue
 						}
-						seen[norm] = true
+						// `seen` dipegang SEMUA worker gelombang ini —
+						// cek + set + append harus atomik di balik mutex
+						// yang sama. Pemisahan cek di luar lock pernah
+						// fatal (concurrent map read and write) dan
+						// menyisakan race kedua: dua worker bisa lolos
+						// cek sebelum ada yang menulis, lalu URL yang
+						// sama masuk nextWave dua kali.
 						mu.Lock()
-						nextWave = append(nextWave, crawlItem{url: norm, depth: item.depth + 1})
+						if !seen[norm] {
+							seen[norm] = true
+							nextWave = append(nextWave, crawlItem{url: norm, depth: item.depth + 1})
+						}
 						mu.Unlock()
 					}
 				}
