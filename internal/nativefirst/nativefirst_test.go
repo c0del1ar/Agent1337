@@ -22,6 +22,9 @@ func TestMatchTable(t *testing.T) {
 		{"dirbuster https://x list.txt", "web_fuzz"},
 		{"wfuzz -u https://x/FUZZ -w list.txt", "web_fuzz"},
 
+		{"snmpwalk -v2c -c public 10.0.0.1 1.3.6.1.2.1.2", "snmp_walk"},
+		{"snmpbulkwalk -v2c -c public 10.0.0.1", "snmp_walk"},
+
 		// Mode spesifik harus menang atas mode umum.
 		{"dig axfr example.com @8.8.8.8", "dns_axfr"},
 		{"host -l example.com 8.8.8.8", "dns_axfr"},

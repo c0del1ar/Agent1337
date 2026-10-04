@@ -139,6 +139,11 @@ var rules = []rule{
 		match:   always,
 	},
 	{
+		tool: "snmp_walk", why: "enumerasi SNMP/MIB (v2c GETNEXT)",
+		trigger: []string{"snmpwalk", "snmpbulkwalk", "snmp-check"},
+		match:   always,
+	},
+	{
 		tool: "discover_hosts", why: "penemuan host hidup",
 		trigger: []string{"hping"},
 		match:   always,

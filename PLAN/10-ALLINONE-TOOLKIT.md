@@ -55,6 +55,14 @@ rating) applies to every domain unchanged. Shell execution and sub-agents
 
 > Format: name · function · ATT&CK mapping (where relevant) · risk.
 > `[EXISTING]` = already implemented; otherwise a milestone proposal.
+>
+> Update 2026-10-04: the last nine catalogue tools (`snmp_walk`,
+> `macho_analyze`, `sample_meta`, `unpack_hint`, `decompile_hint`,
+> `dex_analyze`, `dotnet_analyze`, `sigma_check`, `hash_lookup`) are
+> registered and tested. Still open from §2.3: `obfuscate_config`,
+> `anti_debug_scaffold`, `binary_sign` (generator-style, follow the
+> `string_encode` pattern); `apk_extract` remains a future companion to
+> `dex_analyze`.
 
 ### 2.1 Pentest & Red Team
 
