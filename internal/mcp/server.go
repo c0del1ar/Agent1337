@@ -92,6 +92,52 @@ func (s *server) ensureLocked(ctx context.Context) error {
 	// Sesi sebelumnya rusak atau sudah mati: bersihkan dulu, jangan numpuk.
 	s.shutdownLocked(true)
 
+	if s.cfg.TransportKind() == TransportHTTP {
+		return s.ensureHTTPLocked(ctx)
+	}
+	return s.ensureStdioLocked(ctx)
+}
+
+// ensureHTTPLocked menyambungkan streamable-HTTP (slice 5). Tidak ada
+// subprocess: klien HTTP murni, tanpa stderr tail dan tanpa process
+// group — shutdown cukup menutup sesi (DELETE session, best-effort).
+//
+// DisableStandaloneSSE sengaja true: sesi standalone SSE menjaga koneksi
+// GET terbuka seumur hidup untuk pesan server-initiated (tools/list
+// changed dkk.) yang tidak kita konsumsi. Untuk pola panggil-on-demand
+// aplikasi desktop, itu hanya koneksi menggantung + reconnect churn.
+func (s *server) ensureHTTPLocked(ctx context.Context) error {
+	transport := &mcp.StreamableClientTransport{
+		Endpoint:             s.cfg.URL,
+		DisableStandaloneSSE: true,
+	}
+	sess, err := s.client().Connect(ctx, transport, nil)
+	if err != nil {
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
+			Detail: "connect gagal: " + err.Error()}
+	}
+	res, err := sess.ListTools(ctx, nil)
+	if err != nil {
+		_ = sess.Close()
+		s.dead = true
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
+			Detail: "tools/list gagal: " + err.Error()}
+	}
+	s.sess = sess
+	s.dead = false
+	s.tools = res.Tools
+	return nil
+}
+
+// client mengembalikan client MCP. Identitas sama dengan stdio.
+func (s *server) client() *mcp.Client {
+	return mcp.NewClient(clientIdentity, nil)
+}
+
+// ensureStdioLocked adalah jalur subprocess stdio (jalur v1). WAJIB
+// dipanggil dengan mu dipegang, SETELAH shutdownLocked membersihkan
+// sisa sesi lama.
+func (s *server) ensureStdioLocked(ctx context.Context) error {
 	cmd := exec.Command(s.cfg.Command, s.cfg.Args...)
 	cmd.Env = buildEnv(s.cfg.Env)
 	setProcessGroup(cmd)
@@ -118,11 +164,10 @@ func (s *server) ensureLocked(ctx context.Context) error {
 	}
 	s.cmd, s.tree, s.stderr = cmd, tree, stderr
 
-	client := mcp.NewClient(clientIdentity, nil)
 	// Transport dibangun dari pipe yang sudah kita jalankan sendiri, bukan
 	// mcp.CommandTransport: CommandTransport menjalankan prosesnya sendiri,
 	// sedangkan kita butuh process group dan stderr terpasang SEBELUM Start.
-	sess, err := client.Connect(ctx, &mcp.IOTransport{Reader: stdout, Writer: stdin}, nil)
+	sess, err := s.client().Connect(ctx, &mcp.IOTransport{Reader: stdout, Writer: stdin}, nil)
 	if err != nil {
 		s.shutdownLocked(true)
 		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,

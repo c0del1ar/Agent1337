@@ -45,6 +45,7 @@ function parseEnv(text: string): Record<string, string> {
 
 const emptyServer = (): MCPServer => ({
   name: "",
+  transport: "stdio",
   command: "",
   args: [],
   enabled: true,
@@ -139,10 +140,13 @@ export function MCPPanel() {
   return (
     <div>
       <p className="text-muted settings-note" style={{ marginTop: 4 }}>
-        MCP servers run as local subprocesses and expose extra tools to the
-        agent as <span className="mono">mcp_&lt;server&gt;__&lt;tool&gt;</span>.
-        Env values can carry tokens — they are sent to the server process
-        only, never to the AI provider and never into the audit log.
+        MCP servers expose extra tools to the agent as{" "}
+        <span className="mono">mcp_&lt;server&gt;__&lt;tool&gt;</span>.
+        <span className="mono"> stdio</span> servers run as local
+        subprocesses; <span className="mono">http</span> servers are remote
+        streamable-HTTP endpoints. Env values can carry tokens — they are
+        sent to the stdio server process only, never to the AI provider and
+        never into the audit log.
         <strong> Test probes the saved config</strong> — save first if you
         just edited a server.
       </p>
@@ -153,6 +157,7 @@ export function MCPPanel() {
 
       {draft.map((s, i) => {
         const st = statusFor(s.name);
+        const isHTTP = s.transport === "http";
         return (
           <div
             key={i}
@@ -177,41 +182,75 @@ export function MCPPanel() {
                 />
               </label>
               <label className="field">
-                <span>Command</span>
-                <input
+                <span>Transport</span>
+                <select
                   className="input mono"
-                  value={s.command}
-                  onChange={(e) => patch(i, { command: e.target.value })}
-                  placeholder="npx -y @modelcontextprotocol/server-everything"
-                />
-              </label>
-            </div>
-            <div className="field-row">
-              <label className="field">
-                <span>Arguments (one per line)</span>
-                <textarea
-                  className="input mono"
-                  rows={2}
-                  value={(s.args ?? []).join("\n")}
+                  value={s.transport ?? "stdio"}
                   onChange={(e) =>
                     patch(i, {
-                      args: e.target.value.split("\n").filter((x) => x.trim()),
+                      transport: e.target.value === "http" ? "http" : "stdio",
+                      // Bersihkan field transport lain supaya config yang
+                      // disimpan tidak membawa sisa dari transport lama.
+                      ...(e.target.value === "http"
+                        ? { command: "", args: [] }
+                        : { url: "" }),
                     })
                   }
-                  spellCheck={false}
-                />
-              </label>
-              <label className="field">
-                <span>Env (KEY=value per line)</span>
-                <textarea
-                  className="input mono"
-                  rows={2}
-                  value={envDraft(s.env)}
-                  onChange={(e) => patch(i, { env: parseEnv(e.target.value) })}
-                  spellCheck={false}
-                />
+                >
+                  <option value="stdio">stdio (local subprocess)</option>
+                  <option value="http">http (remote streamable)</option>
+                </select>
               </label>
             </div>
+            {isHTTP ? (
+              <label className="field">
+                <span>Endpoint URL (http/https, e.g. https://host/mcp)</span>
+                <input
+                  className="input mono"
+                  value={s.url ?? ""}
+                  onChange={(e) => patch(i, { url: e.target.value })}
+                  placeholder="https://example.com/mcp"
+                />
+              </label>
+            ) : (
+              <>
+                <label className="field">
+                  <span>Command</span>
+                  <input
+                    className="input mono"
+                    value={s.command}
+                    onChange={(e) => patch(i, { command: e.target.value })}
+                    placeholder="npx -y @modelcontextprotocol/server-everything"
+                  />
+                </label>
+                <div className="field-row">
+                  <label className="field">
+                    <span>Arguments (one per line)</span>
+                    <textarea
+                      className="input mono"
+                      rows={2}
+                      value={(s.args ?? []).join("\n")}
+                      onChange={(e) =>
+                        patch(i, {
+                          args: e.target.value.split("\n").filter((x) => x.trim()),
+                        })
+                      }
+                      spellCheck={false}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Env (KEY=value per line)</span>
+                    <textarea
+                      className="input mono"
+                      rows={2}
+                      value={envDraft(s.env)}
+                      onChange={(e) => patch(i, { env: parseEnv(e.target.value) })}
+                      spellCheck={false}
+                    />
+                  </label>
+                </div>
+              </>
+            )}
             <div className="settings-actions" style={{ alignItems: "center" }}>
               <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-xs)" }}>
                 <input

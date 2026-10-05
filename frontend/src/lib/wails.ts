@@ -164,14 +164,17 @@ export interface ToolParam {
  */
 export interface MCPServer {
   name: string;
+  /** "stdio" (default) atau "http" (streamable-HTTP, server remote). */
+  transport?: "stdio" | "http";
   command: string;
   args: string[];
   env?: Record<string, string>;
+  /** Endpoint streamable-HTTP — hanya untuk transport "http". */
+  url?: string;
   enabled: boolean;
   timeout_s?: number;
   risk?: Record<string, string>;
   allowed_tools?: string[];
-  transport?: string;
 }
 
 /**

@@ -81,7 +81,14 @@ func (m *Manager) Reload(ctx context.Context) error {
 // sameProcessConfig melapor apakah dua config menunjuk proses yang sama.
 // Perubahan command/args/env/transport butuh proses baru; perubahan
 // risk atau allowlist cukup tanpa menyentuh subprocess.
+// sameProcessConfig melapor apakah dua config menunjuk PROSES yang
+// sama. Config yang berubah hanya di allowlist/risk/timeout tidak
+// perlu mematikan sesi; perubahan command/args/env (stdio) atau URL
+// (http) berarti target lain — sesi lama harus ditutup.
 func sameProcessConfig(a, b ServerConfig) bool {
+	if a.TransportKind() == TransportHTTP {
+		return a.Transport == b.Transport && a.URL == b.URL
+	}
 	return a.Command == b.Command &&
 		slicesEqual(a.Args, b.Args) &&
 		mapsEqual(a.Env, b.Env) &&

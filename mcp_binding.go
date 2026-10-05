@@ -82,12 +82,22 @@ func (a *App) auditMCPSave(servers []mcp.ServerConfig, saveErr error) {
 	detail := audit.Detail{}
 	names := make([]string, 0, len(servers))
 	commands := make([]string, 0, len(servers))
+	urls := make([]string, 0, len(servers))
 	for _, s := range servers {
 		names = append(names, s.Name)
 		commands = append(commands, s.Command)
+		if s.TransportKind() == mcp.TransportHTTP {
+			urls = append(urls, s.URL)
+		}
 	}
 	detail["servers"] = names
 	detail["commands"] = commands
+	if len(urls) > 0 {
+		// Server remote (streamable-HTTP): endpoint-nya adalah informasi
+		// keamanan yang penting — kita memanggil host mana yang user
+		// daftarkan, dan itu harus bisa direkonstruksi.
+		detail["urls"] = urls
+	}
 	outcome := audit.OutcomeOk
 	if saveErr != nil {
 		outcome = audit.OutcomeError

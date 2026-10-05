@@ -2,16 +2,17 @@
 // server MCP miliknya sendiri, lalu tool dari server itu bisa dipanggil
 // model lewat gateway yang sama seperti tool native.
 //
-// Batasnya tegas (PLAN/12 §1): TOOLS ONLY, transport stdio. MCP server
-// adalah kode arbitrer milik user yang berjalan dengan hak akses user —
-// karena itu tidak ada jalan samping: setiap pemanggilan tetap melewati
-// validasi param, mode otonomi, confirmation gate, dan audit gateway.
+// Batasnya tegas (PLAN/12 §1): TOOLS ONLY. MCP server adalah kode
+// arbitrer milik user yang berjalan dengan hak akses user — karena itu
+// tidak ada jalan samping: setiap pemanggilan tetap melewati validasi
+// param, mode otonomi, confirmation gate, dan audit gateway.
 package mcp
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -35,20 +36,41 @@ const (
 	MaxTimeoutS = 600
 )
 
+// Transport yang didukung (PLAN/12 §6). Kolom kosong = stdio untuk
+// kompatibilitas config lama.
+const (
+	TransportStdio = "stdio"
+	// TransportHTTP: server remote via streamable-HTTP (slice 5).
+	// Tidak ada subprocess — klien HTTP saja, URL dari config.
+	TransportHTTP = "http"
+)
+
 // nameRe = snake_case, aturan yang sama dengan registry.ValidateName.
 var nameRe = regexp.MustCompile("^[a-z0-9_]+$")
 
 // ServerConfig adalah konfigurasi satu server MCP.
 type ServerConfig struct {
-	Name      string            `json:"name"`
-	Command   string            `json:"command"`
-	Args      []string          `json:"args,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	Enabled   bool              `json:"enabled"`
-	TimeoutS  int               `json:"timeout_s,omitempty"`
-	Risk      map[string]string `json:"risk,omitempty"`
-	Allowed   []string          `json:"allowed_tools,omitempty"`
-	Transport string            `json:"transport,omitempty"`
+	Name string `json:"name"`
+	// Transport: "stdio" (default; kolom kosong = stdio) atau "http".
+	Transport string `json:"transport,omitempty"`
+	// Command/Args/Env hanya untuk stdio.
+	Command string            `json:"command"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	// URL hanya untuk http (endpoint streamable-HTTP, http/https).
+	URL      string            `json:"url,omitempty"`
+	Enabled  bool              `json:"enabled"`
+	TimeoutS int               `json:"timeout_s,omitempty"`
+	Risk     map[string]string `json:"risk,omitempty"`
+	Allowed  []string          `json:"allowed_tools,omitempty"`
+}
+
+// TransportKind menormalkan kolom Transport: kosong = stdio.
+func (c ServerConfig) TransportKind() string {
+	if c.Transport == "" {
+		return TransportStdio
+	}
+	return c.Transport
 }
 
 // Timeout mengembalikan timeout per-call dalam detik.
@@ -94,7 +116,11 @@ func (c ServerConfig) AllowsTool(tool string) bool {
 }
 
 // Validate menolak config yang tidak bisa dijalankan atau tidak aman
-// (nama bentrok dengan tool native).
+// (nama bentrok dengan tool native). Aturan transport dipisah tegas:
+// stdio memakai command (+args/env), http memakai URL — mencampur
+// keduanya berarti config yang salah dipahami user, dan menelaninya
+// diam-diam akan menimbulkan server yang "tidak bisa connect tanpa
+// alasan jelas".
 func (c ServerConfig) Validate() error {
 	if !nameRe.MatchString(c.Name) {
 		return fmt.Errorf("nama server MCP harus snake_case: %q", c.Name)
@@ -102,11 +128,24 @@ func (c ServerConfig) Validate() error {
 	if native, ok := registry.Get(c.Name); ok {
 		return fmt.Errorf("nama %q bentrok dengan tool native %q", c.Name, native.Name)
 	}
-	if strings.TrimSpace(c.Command) == "" {
-		return fmt.Errorf("server MCP %q: command wajib diisi", c.Name)
-	}
-	if c.Transport != "" && c.Transport != "stdio" {
-		return fmt.Errorf("server MCP %q: transport %q belum didukung (v1: stdio)", c.Name, c.Transport)
+	switch c.TransportKind() {
+	case TransportHTTP:
+		if strings.TrimSpace(c.Command) != "" || len(c.Args) > 0 {
+			return fmt.Errorf("server MCP %q: transport http tidak memakai command/args — isi URL saja", c.Name)
+		}
+		u, err := url.Parse(c.URL)
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+			return fmt.Errorf("server MCP %q: url harus http(s) valid, dapat %q", c.Name, c.URL)
+		}
+	case TransportStdio:
+		if strings.TrimSpace(c.URL) != "" {
+			return fmt.Errorf("server MCP %q: transport stdio tidak memakai url", c.Name)
+		}
+		if strings.TrimSpace(c.Command) == "" {
+			return fmt.Errorf("server MCP %q: command wajib diisi", c.Name)
+		}
+	default:
+		return fmt.Errorf("server MCP %q: transport %q tidak dikenal (%s|%s)", c.Name, c.Transport, TransportStdio, TransportHTTP)
 	}
 	if c.TimeoutS < 0 || c.TimeoutS > MaxTimeoutS {
 		return fmt.Errorf("server MCP %q: timeout_s harus di 0..%d", c.Name, MaxTimeoutS)

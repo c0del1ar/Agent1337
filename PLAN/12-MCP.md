@@ -218,8 +218,11 @@ fake agent + gateway fixtures.
    (Recommend: blank list + docs link — the closed-source stance.)
 2. Should MCP tool availability be **per-conversation** or global?
    (Recommend: global + enabled flag; per-conversation is UI noise.)
-3. Streamable-HTTP in v1 or stdio-only? (Recommend: stdio-only until a
-   real remote server is needed.)
+3. Streamable-HTTP in v1 or stdio-only? DECIDED 2026-10-05: both.
+   stdio was v1; streamable-HTTP shipped as slice 5 (client-side only,
+   via the SDK's `StreamableClientTransport`, `DisableStandaloneSSE=true`
+   — we consume no server-initiated messages, so the standalone SSE
+   stream would just be a hanging connection).
 ## 11. Status
 
 | Slice | State | Shipped in |
@@ -228,7 +231,7 @@ fake agent + gateway fixtures.
 | 2 — dynamic registry + gateway path + `mcp.invoke` audit + `turnTools()` merge | ✅ done | `internal/gateway/gateway.go`, `internal/agent/loop.go`, `internal/audit/audit.go`, `mcp_binding.go` |
 | 3 — Settings UI + trust dialog + test-connection | ✅ done | `frontend/src/components/MCPPanel.tsx` (mounted in SettingsModal): per-server name/command/args/env/enabled editing, Save → `MCPSettingsSave`, per-server Test → `MCPServerTest`, saved-config status inline; backend bindings `MCPSettings` / `MCPSettingsSave` / `MCPServerTest` + typed wrappers in `frontend/src/lib/wails.ts` |
 | 4 — risk overrides, `allowed_tools`, error taxonomy | ✅ done | config + manifest mapping landed with slice 1; error taxonomy shipped 2026-10-04: `internal/mcp/errors.go` kinds (`server_down`, `server_disabled`, `timeout`, `tool_not_allowed`, `bad_tool_name`, `tool_failed`) with `Error()` (technical, audit) vs `ModelMessage()` (actionable, model); gateway maps via `gateway.MCPModelError` without importing `internal/mcp`; `mcp.invoke` audit rows carry the technical text in `detail.err` |
-| 5 — streamable-HTTP | ⬜ not started | — |
+| 5 — streamable-HTTP | ✅ done | `ServerConfig.URL` + `TransportKind()` (`internal/mcp/config.go`); `ensureHTTPLocked` uses the SDK `StreamableClientTransport` (`internal/mcp/server.go`); `sameProcessConfig` compares URL for http; Settings panel gains a transport selector + endpoint URL; tested end-to-end against `mcp.NewStreamableHTTPHandler` in-process (`internal/mcp/http_test.go`). Not in scope: OAuth/auth headers |
 | 6 — resources/prompts | ⬜ not started | — |
 
 ### Deviations from the plan text
