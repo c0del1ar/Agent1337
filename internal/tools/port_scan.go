@@ -201,7 +201,7 @@ func runPortScan(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 		if len(samples) >= 20 {
 			break
 		}
-		samples = append(samples, fmt.Sprintf("%s:%d %s", r.IP, r.Port, r.Service))
+		samples = append(samples, fmt.Sprintf("%s %s", net.JoinHostPort(r.IP, strconv.Itoa(r.Port)), r.Service))
 	}
 	ev.Log("info", fmt.Sprintf("port scan finished: %d open of %d probes", open.Load(), total))
 	return registry.Output{

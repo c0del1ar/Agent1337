@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -336,6 +337,11 @@ func chainHostToURL(target string) (string, bool) {
 	if target == "" || strings.ContainsAny(target, " \t") {
 		return "", false
 	}
+	// IPv6 literal butuh kurung di authority URL ("http://[::1]") —
+	// "http://::1" bukan URL yang sah.
+	if ip := net.ParseIP(target); ip != nil && ip.To4() == nil {
+		return "http://[" + target + "]", true
+	}
 	return "http://" + target, true
 }
 
@@ -347,7 +353,10 @@ func chainURLToHost(target string) (string, bool) {
 		if err != nil || u.Host == "" {
 			return "", false
 		}
-		return u.Host, true
+		// Hostname() tanpa kurung IPv6 dan tanpa port: consumer hostlist
+		// menyimpan host telanjang (port punya param sendiri), dan bentuk
+		// kurung "[::1]:8080" akan ditolak parser hostlist.
+		return u.Hostname(), true
 	}
 	if target == "" || strings.ContainsAny(target, " /?\t") {
 		return "", false

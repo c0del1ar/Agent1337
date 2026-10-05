@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,7 +150,7 @@ func runTLSInspect(ctx context.Context, in registry.Input, ev registry.Emitter) 
 		if len(samples) >= 20 || r.Error != "" {
 			continue
 		}
-		samples = append(samples, fmt.Sprintf("%s:%d cn=%s %ddays", r.Host, r.Port, r.SubjectCN, r.DaysLeft))
+		samples = append(samples, fmt.Sprintf("%s cn=%s %ddays", net.JoinHostPort(r.Host, strconv.Itoa(r.Port)), r.SubjectCN, r.DaysLeft))
 		if len(samples) >= 20 {
 			break
 		}

@@ -3,6 +3,8 @@ package tools
 import (
 	"testing"
 	"time"
+
+	"golang.org/x/net/icmp"
 )
 
 // TestIcmpCapableContract hanya menguji KONTRAK, bukan hasil: di container
@@ -27,15 +29,21 @@ func TestIcmpCapableContract(t *testing.T) {
 		t.Fatal("icmpCapable() menggantung lebih dari 10s — socket tidak ditutup")
 	}
 
-	// openICMP harus mengembalikan conn yang bisa ditutup, atau error —
-	// tidak boleh conn nil dengan err nil.
-	conn, err := openICMP()
-	if err == nil {
-		if conn == nil {
-			t.Fatal("openICMP() mengembalikan (nil, nil)")
-		}
-		if err := conn.Close(); err != nil {
-			t.Errorf("conn.Close(): %v", err)
+	// openICMP4/openICMP6 harus mengembalikan conn yang bisa ditutup,
+	// atau error — tidak boleh conn nil dengan err nil. (openICMP lama
+	// pecah jadi per keluarga saat ICMPv6 masuk.)
+	for name, open := range map[string]func() (*icmp.PacketConn, error){
+		"icmp4": openICMP4,
+		"icmp6": openICMP6,
+	} {
+		conn, err := open()
+		if err == nil {
+			if conn == nil {
+				t.Fatalf("%s() mengembalikan (nil, nil)", name)
+			}
+			if err := conn.Close(); err != nil {
+				t.Errorf("%s conn.Close(): %v", name, err)
+			}
 		}
 	}
 }

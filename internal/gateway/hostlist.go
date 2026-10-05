@@ -37,19 +37,52 @@ func ParseHostlist(value string, max int) ([]string, error) {
 				add(h)
 			}
 		default:
-			if net.ParseIP(entry) == nil && !validHostname(entry) {
-				return nil, fmt.Errorf("hostlist: entri tidak valid: %q", entry)
+			host, err := normalizeTarget(entry)
+			if err != nil {
+				return nil, fmt.Errorf("hostlist: %w", err)
 			}
 			if max > 0 && len(out) >= max {
 				return nil, fmt.Errorf("hostlist: melebihi batas %d host", max)
 			}
-			add(entry)
+			add(host)
 		}
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("hostlist: tidak ada target valid")
 	}
 	return out, nil
+}
+
+// normalizeTarget menormalkan satu entri hostlist ke bentuk kanonik:
+// IP literal → bentuk String() IP tersebut ( sehingga "::1" dan
+// "0:0:0:0:0:0:0:1" dedup jadi satu dan hasil stabil), bentuk kurung
+// IPv6 ("[::1]", "[::1]:8080") dibuka ke IP telanjang — hostlist
+// menyimpan HOST, port punya param sendiri — dan hostname divalidasi.
+func normalizeTarget(entry string) (string, error) {
+	// Bentuk kurung IPv6: [v6] atau [v6]:port.
+	if strings.HasPrefix(entry, "[") {
+		end := strings.Index(entry, "]")
+		if end < 0 {
+			return "", fmt.Errorf("entri tidak valid (kurung tanpa tutup): %q", entry)
+		}
+		inner := entry[1:end]
+		rest := entry[end+1:]
+		if rest != "" && !strings.HasPrefix(rest, ":") {
+			return "", fmt.Errorf("entri tidak valid: %q", entry)
+		}
+		ip := net.ParseIP(inner)
+		if ip == nil {
+			return "", fmt.Errorf("entri tidak valid: %q", entry)
+		}
+		return ip.String(), nil
+	}
+	if ip := net.ParseIP(entry); ip != nil {
+		return ip.String(), nil
+	}
+	if !validHostname(entry) {
+		return "", fmt.Errorf("entri tidak valid: %q", entry)
+	}
+	return entry, nil
 }
 
 // expandCIDR mengembalikan daftar IP usable dalam CIDR: /31-/32 dan

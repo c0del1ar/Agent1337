@@ -65,7 +65,11 @@ func runDiscoverHosts(ctx context.Context, in registry.Input, ev registry.Emitte
 
 	// Perilaku privilege (PLAN/03 S1): tanpa capability raw socket,
 	// ICMP degrade ke TCP ping — dicatat di task log, bukan silent.
-	if method == "icmp" && !icmpCapable() {
+	// Kapabilitas ICMP PER KELUARGA (PLAN/08 post-MVP full IPv6):
+	// host bisa punya icmp4 tanpa icmp6 — target v6 tetap di-ping ICMP
+	// kalau socket v6 ada, dan sebaliknya.
+	icmp4OK, icmp6OK := icmpCaps()
+	if method == "icmp" && !icmp4OK && !icmp6OK {
 		ev.Log("warn", "icmp unavailable without privileges; degraded to tcp ping")
 		method = "tcp"
 	}
@@ -73,6 +77,7 @@ func runDiscoverHosts(ctx context.Context, in registry.Input, ev registry.Emitte
 		ev.Log("warn", "udp ping not supported in this version; degraded to tcp ping")
 		method = "tcp"
 	}
+	useICMP := method == "icmp"
 
 	total := int64(len(targets))
 	ev.Progress(0, total)
@@ -94,10 +99,21 @@ func runDiscoverHosts(ctx context.Context, in registry.Input, ev registry.Emitte
 				ev.Progress(d, total)
 			}()
 
+			// Metode efektif per target: keluarga alamat menentukan
+			// socket ICMP mana yang dipakai; tanpa kapabilitas keluarga
+			// itu, target didegrade ke TCP ping satu per satu.
+			effective := method
+			if useICMP {
+				fam6 := isIPv6(ip)
+				if (fam6 && !icmp6OK) || (!fam6 && !icmp4OK) {
+					effective = "tcp"
+				}
+			}
+
 			start := time.Now()
 			var state string
 			var rtt int64
-			switch method {
+			switch effective {
 			case "icmp":
 				state, rtt = pingICMP(ctx, ip, timeout)
 			default:
@@ -118,7 +134,7 @@ func runDiscoverHosts(ctx context.Context, in registry.Input, ev registry.Emitte
 			}
 			ev.Counter(state, 1)
 
-			extra, _ := json.Marshal(map[string]any{"rtt_ms": rtt, "method": method})
+			extra, _ := json.Marshal(map[string]any{"rtt_ms": rtt, "method": effective})
 			ev.Row(registry.Row{
 				Target: ip, State: state,
 				Detail: fmt.Sprintf("%s rtt_ms=%d", method, rtt),
@@ -167,6 +183,12 @@ type hostResult struct {
 	State  string `json:"state"`
 	RTTMS  int64  `json:"rtt_ms"`
 	Method string `json:"method"`
+}
+
+// isIPv6 melapor apakah string alamat adalah IP keluarga v6.
+func isIPv6(s string) bool {
+	ip := net.ParseIP(s)
+	return ip != nil && ip.To4() == nil
 }
 
 func writeDiscoverArtifacts(workdir string, rows []hostResult) ([]registry.ArtifactRef, error) {

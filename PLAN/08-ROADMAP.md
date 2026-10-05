@@ -196,6 +196,25 @@ PLAN/09 client (developer API activation, credits display — gateway
 build plan in the gateway repo, `../agent1337gateway/`), and
 multi-workspace (2026-10-05, see below).
 
+**Full IPv6 (2026-10-05).** The target pipeline is IPv6-capable end
+to end. Discovery speaks ICMPv6 (dual-stack sockets in
+`internal/tools/icmp.go`; capability is checked per family, so an
+IPv6-capable host without ICMPv6 privileges degrades just the v6
+targets to TCP ping). Hostlist entries are canonicalized
+(`::1` ≡ `0:0:0:0:0:0:0:1` dedups; bracketed `[v6]`/`[v6]:port` forms
+are accepted and normalized to the bare IP) and CIDR expansion stays
+capped at /112. Chaining across the v4/v6 boundary works: URLs built
+from bare v6 hosts get bracketed (`http://[::1]`), and
+host-extraction from chained URLs drops brackets and port — the old
+`host:port` form was silently rejected by the hostlist parser anyway,
+so nothing that worked before stopped working. Port/service samples render
+via `net.JoinHostPort`. `ioc_extract` now also extracts IPv6 literals
+(full, `::`-compressed, and v4-mapped forms — the latter canonicalized
+to dotted-quad, with a ParseIP filter so hex garbage like timestamps
+never becomes an IOC). Loopback-v6 tests cover port_scan, http_probe,
+service_banner, TCP-ping discovery, hostlist forms, chain forms, and
+IOC extraction.
+
 **Playbooks (2026-10-05).** Saved tool chains, re-runnable per
 project without the model. Stored in the main settings DB
 (`playbooks.list`); a playbook = ordered steps of {fixed registry tool,

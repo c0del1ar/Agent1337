@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -126,7 +127,7 @@ func runServiceBanner(ctx context.Context, in registry.Input, ev registry.Emitte
 		if len(samples) >= 20 {
 			break
 		}
-		samples = append(samples, fmt.Sprintf("%s:%d %s %s", r.Host, r.Port, r.Service, r.Version))
+		samples = append(samples, fmt.Sprintf("%s %s %s", net.JoinHostPort(r.Host, strconv.Itoa(r.Port)), r.Service, r.Version))
 	}
 	ev.Log("info", fmt.Sprintf("banner grab finished: %d grabbed of %d probes", grabbed.Load(), total))
 	return registry.Output{

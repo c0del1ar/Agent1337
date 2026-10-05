@@ -92,8 +92,12 @@ func TestChainHostlistExtractsHostFromURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskUsableHosts: %v", err)
 	}
-	if len(hosts) != 1 || hosts[0] != "target.example:8443" {
-		t.Fatalf("hosts = %v, ingin host:port dari URL", hosts)
+	// Port DILEPAS: consumer hostlist memakai param port sendiri, dan
+	// bentuk host:port lama malah ditolak parser hostlist (':' tidak
+	// valid untuk hostname). IPv6 pun kehilangan kurungnya di sini —
+	// "[::1]" jadi "::1" yang bentuk kanoniknya.
+	if len(hosts) != 1 || hosts[0] != "target.example" {
+		t.Fatalf("hosts = %v, ingin host tanpa port dari URL", hosts)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,10 @@ var (
 	iocSHA1Re   = regexp.MustCompile(`(?i)\b[a-f0-9]{40}\b`)
 	iocMD5Re    = regexp.MustCompile(`(?i)\b[a-f0-9]{32}\b`)
 	iocPathRe   = regexp.MustCompile(`(?:[A-Za-z]:\\(?:[A-Za-z0-9 ._-]+\\)+[A-Za-z0-9 ._-]+)|(?:/[a-zA-Z0-9._-]+){2,}`)
+	// Kandidat IPv6: bentuk lengkap, kompresi "::", dan v4-mapped.
+	// Kandidat TIDAK dipakai mentah — divalidasi net.ParseIP di bawah,
+	// jadi deretan hex/jam seperti "12:34:56" tidak pernah jadi IOC.
+	iocIPv6Re = regexp.MustCompile(`(?i)((?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,7}:|(?:[0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,5}(?::[0-9A-Fa-f]{1,4}){1,2}|(?:[0-9A-Fa-f]{1,4}:){1,4}(?::[0-9A-Fa-f]{1,4}){1,3}|(?:[0-9A-Fa-f]{1,4}:){1,3}(?::[0-9A-Fa-f]{1,4}){1,4}|(?:[0-9A-Fa-f]{1,4}:){1,2}(?::[0-9A-Fa-f]{1,4}){1,5}|[0-9A-Fa-f]{1,4}:(?::[0-9A-Fa-f]{1,4}){1,6}|::[fF]{4}:(?:\d{1,3}\.){3}\d{1,3}|::1|::)`)
 )
 
 // IOCExtract membuat tool `ioc_extract`.
@@ -125,12 +130,41 @@ func runIOCExtract(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	iocs.SHA1 = dedupLower(sha1s, maxPerKind)
 	iocs.MD5 = dedupLower(md5s, maxPerKind)
 	countURL := collect(urlRe, &iocs.URLs, true)
+	// IPv6 SEBELUM IPv4: kandidat v6 yang sah ditandai, sisanya (jam,
+	// ratio) dibuang — ipRe v4 jalan di teks yang sudah dibersihkan.
+	countIPv6 := 0
+	{
+		var valid []string
+		masked6 := text
+		for _, cand := range iocIPv6Re.FindAllString(text, -1) {
+			ip := net.ParseIP(cand)
+			// v4-mapped (::ffff:a.b.c.d) kanoniknya dotted-quad — itu
+			// benar secara semantik, jadi To4() TIDAK disaring di sini.
+			if ip == nil || !strings.Contains(cand, ":") {
+				continue
+			}
+			valid = append(valid, ip.String()) // bentuk kanonik
+			masked6 = strings.Replace(masked6, cand, strings.Repeat("x", len(cand)), 1)
+		}
+		seen6 := map[string]bool{}
+		for _, ip := range valid {
+			if seen6[ip] {
+				continue
+			}
+			seen6[ip] = true
+			countIPv6++
+			if len(iocs.IPs) < maxPerKind {
+				iocs.IPs = append(iocs.IPs, ip)
+			}
+		}
+		text = masked6
+	}
 	countIP := collect(ipRe, &iocs.IPs, false)
 	countDom := collect(domainRe, &iocs.Domains, true)
 	countMail := collect(emailRe, &iocs.Emails, true)
 	countPath := collect(iocPathRe, &iocs.Paths, false)
 
-	total := len(iocs.SHA256) + len(iocs.SHA1) + len(iocs.MD5) + countURL + countIP + countDom + countMail + countPath
+	total := len(iocs.SHA256) + len(iocs.SHA1) + len(iocs.MD5) + countURL + countIPv6 + countIP + countDom + countMail + countPath
 	sort.Strings(iocs.Paths)
 
 	if b, err := json.MarshalIndent(map[string]any{
