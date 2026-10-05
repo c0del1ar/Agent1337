@@ -23,7 +23,8 @@ import {
   type Playbook,
   type WorkspaceEntry,
 } from "../lib/wails";
-import { DownloadIcon } from "./icons";
+import { DownloadIcon, SearchIcon } from "./icons";
+import type { Conversation } from "../lib/wails";
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -52,6 +53,8 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   /** Playbook terpilih per proyek. */
   const [runSelection, setRunSelection] = useState<Record<string, string>>({});
   const [running, setRunning] = useState<string | null>(null);
+  /** Filter judul percakapan (sidebar search). */
+  const [query, setQuery] = useState("");
 
   const setConversationsOuter = setConversations;
 
@@ -151,11 +154,23 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   // Percakapan umum = tanpa proyek ATAU proyeknya sudah tidak terdaftar
   // (folder dilepas) — tetap harus terlihat, tidak boleh hilang.
   const knownProjects = useMemo(() => new Set(projects.map((p) => p.id)), [projects]);
+  // Sidebar search: filter judul, case-insensitive. Judul kosong
+  // ("New chat") dicocokkan dengan label yang tampil, bukan string kosong.
+  const matches = (c: Conversation) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const title = (c.title || "new chat").toLowerCase();
+    return title.includes(q);
+  };
   const projectConvs = (wsId: string) =>
-    conversations.filter((c) => c.workspaceId === wsId);
+    conversations.filter((c) => c.workspaceId === wsId && matches(c));
   const generalConvs = conversations.filter(
-    (c) => !c.workspaceId || !knownProjects.has(c.workspaceId),
+    (c) =>
+      (!c.workspaceId || !knownProjects.has(c.workspaceId)) && matches(c),
   );
+  // Saat mencari: proyek tanpa hasil disembunyikan supaya daftar hasil
+  // rapat; proyek yang punya hasil dipaksa terbuka.
+  const searching = query.trim() !== "";
 
   const convList = (list: typeof conversations) =>
     list.length === 0 ? null : (
@@ -216,6 +231,20 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
 
         {!collapsed && (
           <nav className="sidebar-nav" aria-label="History">
+            <div className="sidebar-search">
+              <SearchIcon size={13} />
+              <input
+                className="input"
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setQuery("");
+                }}
+                placeholder="Search chats…"
+                aria-label="Search chats by title"
+              />
+            </div>
             {pendingGates.length > 0 && (
               <div className="sidebar-gate-inbox" role="region" aria-label="Pending approvals inbox">
                 <div className="section-label sidebar-section-title sidebar-gate-title">
@@ -261,7 +290,10 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
             ) : (
               projects.map((ws) => {
                 const convs = projectConvs(ws.id);
-                const open = !!expanded[ws.id];
+                // Saat mencari: proyek tanpa hasil disembunyikan, yang
+                // punya hasil dipaksa terbuka.
+                if (searching && convs.length === 0) return null;
+                const open = searching || !!expanded[ws.id];
                 return (
                   <div key={ws.id} className="sidebar-project">
                     <div className="conv-row">
@@ -368,7 +400,9 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
 
             <div className="section-label sidebar-section-title">Tasks</div>
             {generalConvs.length === 0 ? (
-              <p className="sidebar-empty">No conversations yet</p>
+              <p className="sidebar-empty">
+                {searching ? "No chats match the search" : "No conversations yet"}
+              </p>
             ) : (
               convList(generalConvs)
             )}
