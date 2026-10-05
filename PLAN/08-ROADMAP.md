@@ -193,7 +193,27 @@ remaining PLAN/10 catalogue (2026-10-04: `snmp_walk`, `macho_analyze`,
 `dotnet_analyze`, `apk_extract`, `sigma_check`, `hash_lookup`,
 `obfuscate_config`, `anti_debug_scaffold`, `binary_sign`) plus the
 PLAN/09 client (developer API activation, credits display — gateway
-build plan in the gateway repo, `../agent1337gateway/`).
+build plan in the gateway repo, `../agent1337gateway/`), and
+multi-workspace (2026-10-05, see below).
+
+**Multi-workspace (2026-10-05).** One app, one DB — projects are data
+roots, not app instances, so nothing restarts and no startup picker
+exists. The registry lives in the main settings DB
+(`workspaces.list`); a project = {id, name, path} whose folder gets the
+standard layout (Results/Attachments/audit/logs). Conversations carry
+`workspace_id` (migration 0007; empty = general "Tasks"). A
+conversation bound to a project writes its task workdirs and imported
+attachments under that project folder (`taskmgr.SetWorkspaceResolver`,
+wired to `workspaceForConversation` in app.go; attachments resolve the
+active conversation's project). The left sidebar now shows **Projects**
+(add via folder picker, expandable with per-project New chat, remove
+detaches WITHOUT deleting the folder) above **Tasks** (general +
+conversations whose project was detached). Deliberately NOT isolated
+per project: the DB rows and the central audit trail — evidence files
+and reports are separated, the audit log stays in one place and is
+append-only. Nested projects (inside the main workspace or inside
+another project) are rejected; add/remove are audited as
+`workspace.add`/`workspace.remove`.
 
 ## 2. Completion criteria per phase
 

@@ -167,7 +167,7 @@ func TestAttachmentKindRoundTrip(t *testing.T) {
 	db := openTestDB(t)
 	defer db.Close()
 	ctx := context.Background()
-	if _, err := db.CreateConversation(ctx, "k"); err != nil {
+	if _, err := db.CreateConversation(ctx, "k", ""); err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
 

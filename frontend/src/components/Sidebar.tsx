@@ -1,9 +1,21 @@
-import { useMemo, type ReactNode } from "react";
-import { PlusIcon } from "./icons";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  PlusIcon,
+  XIcon,
+} from "./icons";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
-import { conversationGet, conversationDelete } from "../lib/wails";
+import {
+  conversationDelete,
+  workspaceAdd,
+  workspaceList,
+  workspaceRemove,
+  type WorkspaceEntry,
+} from "../lib/wails";
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -17,7 +29,18 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   const activeConvId = useChatStore((s) => s.activeConvId);
   const setConversations = useChatStore((s) => s.setConversations);
   const reset = useChatStore((s) => s.reset);
+  const setPendingWorkspace = useChatStore((s) => s.setPendingWorkspace);
   const tasks = useTaskStore((s) => s.tasks);
+
+  // Proyek (multi-workspace, PLAN/08 post-MVP): daftar folder tempat
+  // bukti file percakapan terikat proyek ditulis.
+  const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [addingProject, setAddingProject] = useState(false);
+
+  useEffect(() => {
+    workspaceList().then(setProjects);
+  }, []);
 
   // PLAN/06 §5: Pending approvals are an inbox, not a chat bubble.
   // Every pending_confirmation task surfaces regardless of which conversation is active.
@@ -34,6 +57,83 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
     setConversations(conversations.filter((c) => c.id !== id));
     if (activeConvId === id) reset();
   };
+
+  const newChatIn = (wsId: string | null) => {
+    setPendingWorkspace(wsId);
+    onNewChat();
+  };
+
+  const addProject = async () => {
+    setAddingProject(true);
+    try {
+      const entry = await workspaceAdd();
+      if (entry) {
+        setProjects(await workspaceList());
+        // Proyek baru langsung terbuka supaya percakapan pertamanya
+        // terlihat jelas milik proyek itu.
+        setExpanded((e) => ({ ...e, [entry.id]: true }));
+      }
+    } catch (err) {
+      alert(String(err).replace(/^Error:\s*/, ""));
+    } finally {
+      setAddingProject(false);
+    }
+  };
+
+  const removeProject = async (ws: WorkspaceEntry, ev: React.MouseEvent) => {
+    ev.stopPropagation();
+    if (
+      !confirm(
+        `Remove project "${ws.name}" from the list?\n\nIts folder and all files inside are NOT deleted. Conversations of this project stay — new task results will go to the main workspace.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await workspaceRemove(ws.id);
+      setProjects(await workspaceList());
+    } catch (err) {
+      alert(String(err).replace(/^Error:\s*/, ""));
+    }
+  };
+
+  // Percakapan umum = tanpa proyek ATAU proyeknya sudah tidak terdaftar
+  // (folder dilepas) — tetap harus terlihat, tidak boleh hilang.
+  const knownProjects = useMemo(() => new Set(projects.map((p) => p.id)), [projects]);
+  const projectConvs = (wsId: string) =>
+    conversations.filter((c) => c.workspaceId === wsId);
+  const generalConvs = conversations.filter(
+    (c) => !c.workspaceId || !knownProjects.has(c.workspaceId),
+  );
+
+  const convList = (list: typeof conversations) =>
+    list.length === 0 ? null : (
+      <ul className="task-list">
+        {list.map((c) => (
+          <li key={c.id} className={c.id === activeConvId ? "conv-active" : ""}>
+            <div className="conv-row">
+              <button
+                type="button"
+                className="task-list-item conv-btn"
+                onClick={() => void openConversation(c.id)}
+                title={c.title || "New chat"}
+              >
+                <span className="task-list-name">{c.title || "New chat"}</span>
+              </button>
+              <button
+                type="button"
+                className="conv-delete"
+                aria-label="Delete conversation"
+                title="Delete conversation"
+                onClick={(e) => void deleteConv(c.id, e)}
+              >
+                ×
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
 
   return (
     <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`}>
@@ -89,35 +189,79 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
                 </ul>
               </div>
             )}
-            <div className="section-label sidebar-section-title">Recent</div>
-            {conversations.length === 0 ? (
-              <p className="sidebar-empty">No conversations yet</p>
+
+            <div className="section-label sidebar-section-title sidebar-section-row">
+              <span>Projects</span>
+              <button
+                type="button"
+                className="conv-delete"
+                onClick={() => void addProject()}
+                disabled={addingProject}
+                title="Add project — pick a folder; its task results and attachments are stored there"
+                aria-label="Add project"
+              >
+                +
+              </button>
+            </div>
+            {projects.length === 0 ? (
+              <p className="sidebar-empty">
+                No projects yet — group scans per client/engagement
+              </p>
             ) : (
-              <ul className="task-list">
-                {conversations.map((c) => (
-                  <li key={c.id} className={c.id === activeConvId ? "conv-active" : ""}>
+              projects.map((ws) => {
+                const convs = projectConvs(ws.id);
+                const open = !!expanded[ws.id];
+                return (
+                  <div key={ws.id} className="sidebar-project">
                     <div className="conv-row">
                       <button
                         type="button"
-                        className="task-list-item conv-btn"
-                        onClick={() => void openConversation(c.id)}
-                        title={c.title || "New chat"}
+                        className="task-list-item conv-btn project-btn"
+                        onClick={() => setExpanded((e) => ({ ...e, [ws.id]: !open }))}
+                        title={ws.path}
+                        aria-expanded={open}
                       >
-                        <span className="task-list-name">{c.title || "New chat"}</span>
+                        {open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+                        <FolderIcon size={12} />
+                        <span className="task-list-name">{ws.name}</span>
+                        {convs.length > 0 && <span className="pill">{convs.length}</span>}
                       </button>
                       <button
                         type="button"
                         className="conv-delete"
-                        aria-label="Delete conversation"
-                        title="Delete conversation"
-                        onClick={(e) => void deleteConv(c.id, e)}
+                        aria-label="Remove project from list"
+                        title="Remove project from list (folder is not deleted)"
+                        onClick={(e) => void removeProject(ws, e)}
                       >
-                        ×
+                        <XIcon size={11} />
                       </button>
                     </div>
-                  </li>
-                ))}
-              </ul>
+                    {open && (
+                      <>
+                        {convList(convs) ?? (
+                          <p className="sidebar-empty">No chats in this project yet</p>
+                        )}
+                        <button
+                          type="button"
+                          className="project-new-chat"
+                          onClick={() => newChatIn(ws.id)}
+                          title="New chat in this project"
+                        >
+                          <PlusIcon size={11} />
+                          <span>New chat</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })
+            )}
+
+            <div className="section-label sidebar-section-title">Tasks</div>
+            {generalConvs.length === 0 ? (
+              <p className="sidebar-empty">No conversations yet</p>
+            ) : (
+              convList(generalConvs)
             )}
           </nav>
         )}

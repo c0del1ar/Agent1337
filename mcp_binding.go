@@ -136,7 +136,7 @@ func (a *App) MCPResourceRead(server, uri string) (*AttachmentInfo, error) {
 	if err := os.WriteFile(p, data, 0o644); err != nil {
 		return nil, err
 	}
-	info, err := a.importAttachment(p, "resource")
+	info, err := a.importAttachment(p, "resource", a.workspace)
 	a.auditMCPResourceRead(server, uri, len(data), err)
 	return info, err
 }

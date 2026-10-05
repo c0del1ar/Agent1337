@@ -28,6 +28,10 @@ type Manager struct {
 	db        *store.DB
 	workspace string
 	logger    *slog.Logger
+	// workspaceFor me-resolve folder root workspace untuk percakapan
+	// terikat proyek (multi-workspace, PLAN/08 post-MVP). Nil = semua
+	// task menulis di workspace utama (perilaku lama).
+	workspaceFor func(convID string) (string, bool)
 
 	mu      sync.Mutex
 	tasks   map[string]*Task
@@ -88,6 +92,13 @@ func New(db *store.DB, workspace string, logger *slog.Logger) *Manager {
 
 // SetSink memasang sink event (dipanggil bridge saat Wails startup).
 func (m *Manager) SetSink(s EventSink) { m.sink.Set(s) }
+
+// SetWorkspaceResolver memasang resolver conversation → folder root
+// workspace proyek (multi-workspace). Aman dipasang sebelum Start;
+// dipanggil sekali dari startup app.
+func (m *Manager) SetWorkspaceResolver(fn func(convID string) (string, bool)) {
+	m.workspaceFor = fn
+}
 
 // Start menjalankan worker pool + aggregator batching 200ms. Manager
 // membuat cancel turunannya sendiri supaya Stop() selalu bisa
@@ -166,11 +177,24 @@ func (m *Manager) Submit(tool *registry.Tool, params map[string]any, convID stri
 // SubmitPending (parkir menunggu persetujuan). gate non-nil ditulis ke
 // kolom gate_* pada baris INSERT yang sama, supaya tidak ada celah
 // "task terlihat di UI tapi gate-nya kosong di DB".
+// create membuat task + folder kerja + baris DB tanpa mengantrekan,
+// lalu mendaftarkannya di memori. Dipakai Submit (langsung jalan) dan
+// SubmitPending (parkir menunggu persetujuan). gate non-nil ditulis ke
 func (m *Manager) create(tool *registry.Tool, params map[string]any, convID string, gate *registry.GateVerdict) (*Task, error) {
 	id := "t_" + ulid.Make().String()
 	now := time.Now().Unix()
 	date := time.Now().Format("2006-01-02")
-	workdir := filepath.Join(m.workspace, "Results", date, id+".tmp")
+	// Multi-workspace (PLAN/08 post-MVP): task milik percakapan yang
+	// terikat proyek menulis Results di folder proyeknya — bukti file
+	// per klien terpisah total. Tanpa resolver (atau percakapan umum),
+	// root workspace utama yang dipakai seperti dulu.
+	root := m.workspace
+	if m.workspaceFor != nil && convID != "" {
+		if ws, ok := m.workspaceFor(convID); ok && ws != "" {
+			root = ws
+		}
+	}
+	workdir := filepath.Join(root, "Results", date, id+".tmp")
 	if err := os.MkdirAll(workdir, 0o755); err != nil {
 		return nil, fmt.Errorf("taskmgr: create workdir: %w", err)
 	}

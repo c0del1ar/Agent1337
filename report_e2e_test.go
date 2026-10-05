@@ -64,7 +64,7 @@ func TestTaskExportReport(t *testing.T) {
 func TestConversationExportReport(t *testing.T) {
 	app, db, _, _ := newE2EApp(t)
 
-	conv, err := app.ConversationCreate()
+	conv, err := app.ConversationCreate("")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -184,7 +184,7 @@ func TestEmptyListsMarshalAsEmptyArrays(t *testing.T) {
 	})
 	app.startup(context.Background())
 
-	conv, err := app.ConversationCreate()
+	conv, err := app.ConversationCreate("")
 	if err != nil {
 		t.Fatalf("ConversationCreate: %v", err)
 	}

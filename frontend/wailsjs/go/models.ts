@@ -231,11 +231,28 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class ProviderUsage {
+	    requests?: number;
+	    creditsUsed?: number;
+	    tokensIn?: number;
+	    tokensOut?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderUsage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requests = source["requests"];
+	        this.creditsUsed = source["creditsUsed"];
+	        this.tokensIn = source["tokensIn"];
+	        this.tokensOut = source["tokensOut"];
+	    }
+	}
 	export class ProviderAccount {
 	    id?: string;
 	    creditBalance?: number;
-	    // Go type: struct { Requests int64 "json:\"requests,omitempty\""; CreditsUsed *float64 "json:\"creditsUsed,omitempty\""; TokensIn int64 "json:\"tokensIn,omitempty\""; TokensOut int64 "json:\"tokensOut,omitempty\"" }
-	    usage?: any;
+	    usage?: ProviderUsage;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProviderAccount(source);
@@ -245,7 +262,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.creditBalance = source["creditBalance"];
-	        this.usage = this.convertValues(source["usage"], Object);
+	        this.usage = this.convertValues(source["usage"], ProviderUsage);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -302,6 +319,7 @@ export namespace main {
 	        this.error = source["error"];
 	    }
 	}
+	
 	export class ResultPage {
 	    rows: store.ResultRow[];
 	    total: number;
@@ -399,16 +417,96 @@ export namespace main {
 
 export namespace mcp {
 	
+	export class MCPPromptArg {
+	    name: string;
+	    description?: string;
+	    required?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPPromptArg(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.required = source["required"];
+	    }
+	}
+	export class MCPPrompt {
+	    server: string;
+	    name: string;
+	    title?: string;
+	    description?: string;
+	    arguments?: MCPPromptArg[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPPrompt(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.server = source["server"];
+	        this.name = source["name"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.arguments = this.convertValues(source["arguments"], MCPPromptArg);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class MCPResource {
+	    server: string;
+	    uri: string;
+	    name: string;
+	    title?: string;
+	    description?: string;
+	    mime_type?: string;
+	    size?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPResource(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.server = source["server"];
+	        this.uri = source["uri"];
+	        this.name = source["name"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.mime_type = source["mime_type"];
+	        this.size = source["size"];
+	    }
+	}
 	export class ServerConfig {
 	    name: string;
+	    transport?: string;
 	    command: string;
 	    args?: string[];
 	    env?: Record<string, string>;
+	    url?: string;
 	    enabled: boolean;
 	    timeout_s?: number;
 	    risk?: Record<string, string>;
 	    allowed_tools?: string[];
-	    transport?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ServerConfig(source);
@@ -417,14 +515,15 @@ export namespace mcp {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
+	        this.transport = source["transport"];
 	        this.command = source["command"];
 	        this.args = source["args"];
 	        this.env = source["env"];
+	        this.url = source["url"];
 	        this.enabled = source["enabled"];
 	        this.timeout_s = source["timeout_s"];
 	        this.risk = source["risk"];
 	        this.allowed_tools = source["allowed_tools"];
-	        this.transport = source["transport"];
 	    }
 	}
 	export class ServerStatus {

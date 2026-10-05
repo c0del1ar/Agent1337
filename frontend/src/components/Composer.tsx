@@ -207,7 +207,10 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
 
   const pick = async (kind: "targets" | "sample" | "image") => {
     try {
-      const a = await attachmentPick(kind);
+      // convID aktif → file disimpan di folder proyek percakapan
+      // (multi-workspace); kosong = workspace utama.
+      const convId = useChatStore.getState().activeConvId ?? "";
+      const a = await attachmentPick(kind, convId);
       if (a) addAttachment(a);
     } catch (err) {
       // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan.

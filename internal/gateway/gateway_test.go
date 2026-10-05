@@ -427,7 +427,7 @@ func TestMediumShellStillRunsButIsMarked(t *testing.T) {
 // conversation, jadi convID fiktif akan ditolak store.
 func newTestConv(t *testing.T, g *Gateway) string {
 	t.Helper()
-	conv, err := g.db.CreateConversation(context.Background(), "")
+	conv, err := g.db.CreateConversation(context.Background(), "", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}

@@ -543,7 +543,7 @@ func TestUtilityReceivesAttachmentsAndDBSize(t *testing.T) {
 func TestConversationResultsCarryArtifactsAndCounters(t *testing.T) {
 	registerCov2Tools()
 	g, db := newBareGateway(t)
-	conv, err := g.db.CreateConversation(context.Background(), "cr")
+	conv, err := g.db.CreateConversation(context.Background(), "cr", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}

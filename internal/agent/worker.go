@@ -192,7 +192,7 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 	// Worker punya conversation sendiri untuk histori LLM-nya, TAPI task
 	// yang ia jalankan menunjuk conversation INDUK (lihat loopSpec
 	// taskConvID) supaya hasilnya tetap masuk report milik user.
-	workConv, err := r.db.CreateConversation(ctx, "worker: "+truncateFor(objective, 60))
+	workConv, err := r.db.CreateConversation(ctx, "worker: "+truncateFor(objective, 60), "")
 	if err != nil {
 		return nil, nil, fmt.Errorf("gagal membuat context worker: %w", err)
 	}

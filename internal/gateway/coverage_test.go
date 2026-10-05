@@ -338,7 +338,7 @@ func TestConversationResultsAndUtility(t *testing.T) {
 	g := newTestGateway(t)
 	g.SetContext(ContextProvider{WorkspacePath: t.TempDir()})
 
-	conv, err := g.db.CreateConversation(context.Background(), "cr")
+	conv, err := g.db.CreateConversation(context.Background(), "cr", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}

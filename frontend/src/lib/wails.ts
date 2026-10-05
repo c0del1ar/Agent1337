@@ -250,6 +250,15 @@ export interface Conversation {
   title: string;
   createdAt: number;
   updatedAt: number;
+  /** Proyek yang percakapan ini ikuti; kosong = percakapan umum. */
+  workspaceId?: string;
+}
+
+/** Satu proyek (workspace) terdaftar — folder data Results/Attachments. */
+export interface WorkspaceEntry {
+  id: string;
+  name: string;
+  path: string;
 }
 
 export interface ToolCallRecord {
@@ -723,9 +732,11 @@ export async function workspaceOpen(path: string): Promise<void> {
 
 // ---- conversations & chat bindings ----
 
-export async function conversationCreate(): Promise<Conversation> {
+export async function conversationCreate(
+  workspaceId = "",
+): Promise<Conversation> {
   if (!hasBackend()) throw new Error("backend not running");
-  return callBinding<Conversation>("ConversationCreate");
+  return callBinding<Conversation>("ConversationCreate", workspaceId);
 }
 
 export async function conversationList(): Promise<Conversation[]> {
@@ -829,9 +840,32 @@ export async function chatStop(convId: string): Promise<void> {
 
 export async function attachmentPick(
   kind: "targets" | "sample" | "image",
+  convId = "",
 ): Promise<AttachmentInfo | null> {
   if (!hasBackend()) return null;
-  return callBinding<AttachmentInfo | null>("AttachmentPick", kind);
+  return callBinding<AttachmentInfo | null>("AttachmentPick", kind, convId);
+}
+
+/**
+ * Proyek multi-workspace: daftar folder tempat bukti file (Results,
+ * Attachments) percakapan terikat proyek ditulis. Add membuka dialog
+ * pilih folder; Remove melepas dari registri TANPA menghapus folder.
+ */
+export async function workspaceList(): Promise<WorkspaceEntry[]> {
+  if (!hasBackend()) return [];
+  try {
+    return asArray(await callBinding<WorkspaceEntry[]>("WorkspaceList"));
+  } catch {
+    return [];
+  }
+}
+
+export async function workspaceAdd(): Promise<WorkspaceEntry | null> {
+  return callBinding<WorkspaceEntry | null>("WorkspaceAdd");
+}
+
+export async function workspaceRemove(id: string): Promise<void> {
+  return callBinding<void>("WorkspaceRemove", id);
 }
 
 /** artifactHex membaca jendela file artifact sebagai hexdump (read-only). */

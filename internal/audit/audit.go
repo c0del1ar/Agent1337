@@ -65,6 +65,11 @@ const (
 	// template prompt apa yang dipakai, harus bisa direkonstruksi.
 	EventMCPResourceRead Event = "mcp.resource_read"
 	EventMCPPromptGet    Event = "mcp.prompt_get"
+
+	// Proyek multi-workspace (PLAN/08 post-MVP): pendaftaran/pelepasan
+	// folder proyek mengubah TEMPAT bukti file ditulis — wajib berjejak.
+	EventWorkspaceAdd    Event = "workspace.add"
+	EventWorkspaceRemove Event = "workspace.remove"
 	// Native-first redirect (PLAN/11 §2b). Diekspos saat perintah shell
 	// ditolak karena sudah punya padanan tool native; Outcome "bypassed"
 	// kalau user menjalankan override dari Settings. Dua kejadian ini

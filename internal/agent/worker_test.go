@@ -246,7 +246,7 @@ func unfinishedAgents(db *store.DB) []store.Agent {
 
 func newTestConv(t *testing.T, db *store.DB) string {
 	t.Helper()
-	c, err := db.CreateConversation(context.Background(), "test")
+	c, err := db.CreateConversation(context.Background(), "test", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}

@@ -173,7 +173,7 @@ func TestSendFullFlow(t *testing.T) {
 
 	rt, db, emit := newTestRuntime(t, port)
 
-	conv, err := db.CreateConversation(context.Background(), "")
+	conv, err := db.CreateConversation(context.Background(), "", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestSendRejectsConcurrentTurn(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 
 	rt, db, _ := newTestRuntime(t, port)
-	conv, _ := db.CreateConversation(context.Background(), "")
+	conv, _ := db.CreateConversation(context.Background(), "", "")
 
 	// Giliran pertama berjalan (mock slow via busy loop is overkill —
 	// pakai TryLock langsung).
@@ -259,7 +259,7 @@ func TestBuildContextBudget(t *testing.T) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	defer db.Close()
-	conv, _ := db.CreateConversation(context.Background(), "")
+	conv, _ := db.CreateConversation(context.Background(), "", "")
 	// Isi riwayat besar: 40 pesan × 4.000 chars ≈ 160.000 chars.
 	for i := 0; i < 40; i++ {
 		_ = db.InsertMessage(context.Background(), store.Message{
@@ -352,7 +352,7 @@ func TestHighRiskShellDoesNotBlockAgentTurn(t *testing.T) {
 	srv := mockGateLLM(t)
 	rt, db, _ := newTestRuntimeWithLLM(t, srv.URL)
 
-	conv, err := db.CreateConversation(context.Background(), "")
+	conv, err := db.CreateConversation(context.Background(), "", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}

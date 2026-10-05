@@ -72,7 +72,7 @@ func TestIterationCapReportedAndContinueFinishes(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	conv, err := db.CreateConversation(ctx, "cap test")
+	conv, err := db.CreateConversation(ctx, "cap test", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestContinueWithoutHistory(t *testing.T) {
 	rt, db, emit := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL) // langsung final
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	conv, err := db.CreateConversation(ctx, "fresh")
+	conv, err := db.CreateConversation(ctx, "fresh", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestContinueWithoutHistory(t *testing.T) {
 func TestBuildContextInjectsModeInstruction(t *testing.T) {
 	_, db, _ := newModeGateway(t)
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "mode test")
+	conv, _ := db.CreateConversation(ctx, "mode test", "")
 	if err := db.SetSetting(ctx, "agent.mode."+conv.ID, `"plan"`); err != nil {
 		t.Fatalf("set mode: %v", err)
 	}

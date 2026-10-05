@@ -106,6 +106,9 @@ func (a *App) startup(ctx context.Context) {
 	sink := wailsSink{ctx: ctx}
 	a.tasks.SetSink(sink)
 	a.agent.SetEmitter(sink)
+	// Multi-workspace (PLAN/08 post-MVP): task percakapan terikat proyek
+	// menulis Results di folder proyeknya.
+	a.tasks.SetWorkspaceResolver(a.workspaceForConversation)
 	a.logger.Info("app: startup", "workspace", a.workspace)
 	// Retensi & kebersihan workspace (PLAN/06 §5): prune task_logs > 7
 	// hari + sapu folder Results yatim, sekarang lalu tiap 24 jam.
@@ -705,8 +708,26 @@ func unquoteSetting(s string) string {
 // ============ conversations & chat ============
 
 // ConversationCreate membuat percakapan baru.
-func (a *App) ConversationCreate() (store.Conversation, error) {
-	return a.db.CreateConversation(a.ctx, "")
+// ConversationCreate membuat percakapan baru. workspaceID mengikatnya
+// ke proyek (Results/Attachments per proyek); kosong = percakapan umum.
+func (a *App) ConversationCreate(workspaceID string) (store.Conversation, error) {
+	if workspaceID != "" {
+		list, err := a.loadWorkspaces()
+		if err != nil {
+			return store.Conversation{}, err
+		}
+		known := false
+		for _, w := range list {
+			if w.ID == workspaceID {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return store.Conversation{}, fmt.Errorf("proyek %q tidak ditemukan", workspaceID)
+		}
+	}
+	return a.db.CreateConversation(a.ctx, "", workspaceID)
 }
 
 // ConversationList mengembalikan percakapan terbaru.
@@ -826,7 +847,9 @@ var imageMIMEByExt = map[string]bool{
 
 // AttachmentPick membuka file dialog, menyalin file ke workspace
 // (immutable, reproducible — D3), dan merekamnya. kind: targets|sample|image.
-func (a *App) AttachmentPick(kind string) (*AttachmentInfo, error) {
+// convID mengarahkan penyimpanan ke folder proyek percakapan tersebut
+// (multi-workspace); kosong = workspace utama.
+func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 	if kind != "targets" && kind != "sample" && kind != "image" {
 		kind = "targets"
 	}
@@ -861,17 +884,23 @@ func (a *App) AttachmentPick(kind string) (*AttachmentInfo, error) {
 	if path == "" {
 		return nil, nil // user cancel
 	}
-	return a.importAttachment(path, kind)
+	root := a.workspace
+	if ws, ok := a.workspaceForConversation(convID); ok {
+		root = ws
+	}
+	return a.importAttachment(path, kind, root)
 }
 
-// importAttachment menyalin file ke workspace + hitung metadata.
+// importAttachment menyalin file ke folder Attachments root workspace
+// yang diberikan (workspace utama, atau folder proyek percakapan —
+// multi-workspace) + hitung metadata.
 //
 // SHA-256 dihitung atas byte mentah (io.Copy), BUKAN lewat scanner:
 // scanner memotong per baris dan menambah '\n' artifisial — hash-nya bukan
 // hash file. Untuk daftar target dulu tidak ada yang memverifikasi, tapi
 // sampel (file_identify) mengklaim hash di laporan — harus sama persis
 // dengan `sha256sum` user.
-func (a *App) importAttachment(src, kind string) (*AttachmentInfo, error) {
+func (a *App) importAttachment(src, kind, root string) (*AttachmentInfo, error) {
 	f, err := os.Open(src)
 	if err != nil {
 		return nil, err
@@ -912,7 +941,7 @@ func (a *App) importAttachment(src, kind string) (*AttachmentInfo, error) {
 	}
 
 	id := "a_" + ulid.Make().String()
-	dir := filepath.Join(a.workspace, "Attachments", time.Now().Format("2006-01"), id)
+	dir := filepath.Join(root, "Attachments", time.Now().Format("2006-01"), id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}

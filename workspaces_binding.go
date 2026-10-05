@@ -1,0 +1,221 @@
+package main
+
+// Proyek multi-workspace (PLAN/08 post-MVP). Satu aplikasi, satu DB —
+// tapi folder data (Results/Attachments per task) bisa lebih dari satu:
+// percakapan yang terikat proyek menulis bukti file-nya di folder
+// proyek, percakapan umum ("Tasks") tetap di workspace utama.
+//
+// Yang TIDAK diisolasi per proyek: DB (percakapan/task = baris dengan
+// workspace_id) dan audit log (tetap sentral di workspace utama —
+// jejaknya tidak pernah dibawa lari oleh folder proyek). Isolasi file
+// bukti + report per klien tetap total.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/oklog/ulid/v2"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"agent1337/internal/audit"
+)
+
+// settingWorkspaceList menyimpan registri proyek sebagai JSON array.
+// Settings DB utama adalah satu-satunya tempat yang selalu terbuka,
+// apa pun proyek yang aktif.
+const settingWorkspaceList = "workspaces.list"
+
+// WorkspaceEntry satu proyek yang terdaftar.
+type WorkspaceEntry struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// WorkspaceList mengembalikan daftar proyek terdaftar, urut nama.
+func (a *App) WorkspaceList() ([]WorkspaceEntry, error) {
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// loadWorkspaces membaca registri dari settings. Config rusak = daftar
+// kosong (proyek hilang ≠ aplikasi rusak; user tinggal daftarkan lagi).
+func (a *App) loadWorkspaces() ([]WorkspaceEntry, error) {
+	raw, ok, err := a.db.GetSetting(a.ctx, settingWorkspaceList)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || strings.TrimSpace(raw) == "" {
+		return []WorkspaceEntry{}, nil
+	}
+	var out []WorkspaceEntry
+	if err := json.Unmarshal([]byte(gatewayUnquote(raw)), &out); err != nil {
+		return []WorkspaceEntry{}, nil
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// gatewayUnquote membuka pembungkus JSON string yang dipaksakan
+// SettingsSave (nilai settings selalu JSON).
+func gatewayUnquote(raw string) string {
+	var s string
+	if err := json.Unmarshal([]byte(raw), &s); err == nil {
+		return s
+	}
+	return raw
+}
+
+// saveWorkspaces menulis registri kembali.
+func (a *App) saveWorkspaces(list []WorkspaceEntry) error {
+	b, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	return a.db.SetSetting(a.ctx, settingWorkspaceList, marshalSetting(string(b)))
+}
+
+// WorkspaceAdd membuka dialog pilih folder, mendaftarkannya sebagai
+// proyek, dan menyiapkan layout foldernya. Folder di dalam workspace
+// utama atau proyek lain ditolak — proyek bersarang membuat sweep
+// housekeeping dan report menghitung bukti dua kali.
+func (a *App) WorkspaceAdd() (*WorkspaceEntry, error) {
+	path, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title: "Pilih folder proyek (Results & Attachments untuk klien/engagement ini)",
+	})
+	if err != nil {
+		return nil, err
+	}
+	if path == "" {
+		return nil, nil // user cancel
+	}
+	entry, err := a.workspaceAddPath(path)
+	if err != nil {
+		return nil, err
+	}
+	return entry, nil
+}
+
+// workspaceAddPath adalah inti WorkspaceAdd tanpa dialog — jalur yang
+// bisa dites. Nama proyek = nama folder.
+func (a *App) workspaceAddPath(path string) (*WorkspaceEntry, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	wsAbs, _ := filepath.Abs(a.workspace)
+	if abs == wsAbs {
+		return nil, fmt.Errorf("workspace utama tidak bisa didaftarkan sebagai proyek")
+	}
+	if within(abs, wsAbs) || within(wsAbs, abs) {
+		return nil, fmt.Errorf("proyek tidak boleh bersarang dengan workspace utama: %s", abs)
+	}
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range list {
+		wAbs, _ := filepath.Abs(w.Path)
+		if wAbs == abs {
+			return nil, fmt.Errorf("folder ini sudah terdaftar sebagai proyek %q", w.Name)
+		}
+		if within(abs, wAbs) || within(wAbs, abs) {
+			return nil, fmt.Errorf("proyek tidak boleh bersarang dengan proyek %q (%s)", w.Name, w.Path)
+		}
+	}
+	if err := ensureWorkspaceLayoutApp(abs); err != nil {
+		return nil, err
+	}
+	entry := WorkspaceEntry{ID: "ws_" + ulid.Make().String(), Name: filepath.Base(abs), Path: abs}
+	list = append(list, entry)
+	if err := a.saveWorkspaces(list); err != nil {
+		return nil, err
+	}
+	a.audit.Record(audit.EventWorkspaceAdd, "", "", audit.Detail{
+		"name": entry.Name, "path": entry.Path,
+	}, audit.OutcomeOk)
+	return &entry, nil
+}
+
+// within melapor apakah child berada di dalam (atau sama dengan) dir.
+func within(child, dir string) bool {
+	rel, err := filepath.Rel(dir, child)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (!strings.HasPrefix(rel, "..") && rel != "")
+}
+
+// WorkspaceRemove melepas proyek dari registri. Foldernya dan seluruh
+// isinya TIDAK disentuh — percakapan yang masih menunjuk proyek ini
+// kembali menulis di workspace utama (resolver tidak menemukan ID).
+func (a *App) WorkspaceRemove(id string) error {
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return err
+	}
+	out := list[:0]
+	var removed *WorkspaceEntry
+	for _, w := range list {
+		if w.ID == id {
+			w := w
+			removed = &w
+			continue
+		}
+		out = append(out, w)
+	}
+	if removed == nil {
+		return fmt.Errorf("proyek %q tidak ditemukan", id)
+	}
+	if err := a.saveWorkspaces(out); err != nil {
+		return err
+	}
+	a.audit.Record(audit.EventWorkspaceRemove, "", "", audit.Detail{
+		"name": removed.Name, "path": removed.Path,
+	}, audit.OutcomeOk)
+	return nil
+}
+
+// ensureWorkspaceLayoutApp menyiapkan struktur folder proyek — sama
+// dengan layout workspace utama (main.go ensureWorkspaceLayout).
+func ensureWorkspaceLayoutApp(root string) error {
+	for _, dir := range []string{"", "audit", "Attachments", "Results", "logs"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			return fmt.Errorf("workspace: create %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+// workspaceForConversation me-resolve folder root proyek untuk satu
+// percakapan. ok=false = percakapan umum / proyek tidak dikenal →
+// pemanggil memakai workspace utama.
+func (a *App) workspaceForConversation(convID string) (string, bool) {
+	if convID == "" {
+		return "", false
+	}
+	conv, err := a.db.GetConversation(a.ctx, convID)
+	if err != nil || conv.WorkspaceID == "" {
+		return "", false
+	}
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return "", false
+	}
+	for _, w := range list {
+		if w.ID == conv.WorkspaceID {
+			if _, err := os.Stat(w.Path); err == nil {
+				return w.Path, true
+			}
+			return "", false
+		}
+	}
+	return "", false
+}

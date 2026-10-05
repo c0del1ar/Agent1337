@@ -47,6 +47,14 @@ export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
+export function MCPPromptGet(arg1:string,arg2:string,arg3:Record<string, string>):Promise<string>;
+
+export function MCPPrompts():Promise<Array<mcp.MCPPrompt>>;
+
+export function MCPResourceRead(arg1:string,arg2:string):Promise<main.AttachmentInfo>;
+
+export function MCPResources():Promise<Array<mcp.MCPResource>>;
+
 export function MCPServerTest(arg1:string):Promise<main.MCPServerTestView>;
 
 export function MCPSettings():Promise<main.MCPSettingsView>;

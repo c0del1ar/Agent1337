@@ -191,6 +191,49 @@
   padding-top: var(--space-2);
 }
 
+/* Proyek multi-workspace (PLAN/08 post-MVP). */
+.sidebar-section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sidebar-project {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 2px;
+}
+
+.project-btn .task-list-name {
+  flex: 1;
+  text-align: left;
+}
+
+.project-btn svg {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.project-new-chat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 4px 18px;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.project-new-chat:hover {
+  background: var(--surface-hover, rgba(128, 128, 128, 0.08));
+  color: var(--text-primary);
+}
+
 /* ============ task right sidebar ============ */
 
 .task-sidebar {

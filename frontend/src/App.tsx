@@ -353,7 +353,11 @@ export default function App() {
     const active = useChatStore.getState().activeConvId;
     if (active) return active;
     try {
-      const conv = await conversationCreate();
+      // Multi-workspace: percakapan baru ikuti proyek yang dipilih di
+      // sidebar (tombol New chat di bawah project); kosong = umum.
+      const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
+      const conv = await conversationCreate(wsId);
+      useChatStore.getState().setPendingWorkspace(null);
       const list = await conversationList();
       setConversations(list);
       const detail = await conversationGet(conv.id);

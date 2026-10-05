@@ -192,7 +192,7 @@ func TestParallelToolCallsShareOneIteration(t *testing.T) {
 	srv, rec := mockParLLM(t, n)
 	rt, db, emit := newTestRuntimeWithLLM(t, srv.URL)
 
-	conv, err := db.CreateConversation(context.Background(), "")
+	conv, err := db.CreateConversation(context.Background(), "", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestParallelCallsRespectWaveBound(t *testing.T) {
 	srv, rec := mockParLLM(t, n)
 	rt, db, _ := newTestRuntimeWithLLM(t, srv.URL)
 
-	conv, err := db.CreateConversation(context.Background(), "")
+	conv, err := db.CreateConversation(context.Background(), "", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}

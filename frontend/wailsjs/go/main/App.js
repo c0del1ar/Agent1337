@@ -82,6 +82,22 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
+export function MCPPromptGet(arg1, arg2, arg3) {
+  return window['go']['main']['App']['MCPPromptGet'](arg1, arg2, arg3);
+}
+
+export function MCPPrompts() {
+  return window['go']['main']['App']['MCPPrompts']();
+}
+
+export function MCPResourceRead(arg1, arg2) {
+  return window['go']['main']['App']['MCPResourceRead'](arg1, arg2);
+}
+
+export function MCPResources() {
+  return window['go']['main']['App']['MCPResources']();
+}
+
 export function MCPServerTest(arg1) {
   return window['go']['main']['App']['MCPServerTest'](arg1);
 }

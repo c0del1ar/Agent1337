@@ -54,6 +54,14 @@ interface ChatState {
   addAttachment: (a: AttachmentInfo) => void;
   removeAttachment: (id: string) => void;
   setComposerText: (text: string) => void;
+  /**
+   * Proyek yang percakapan BARU berikutnya ikuti (multi-workspace):
+   * di-set tombol "New chat" di bawah sebuah project, dikonsumsi
+   * ensureConversation saat percakapan benar-benar dibuat, dan dibuang
+   * saat user membuka percakapan lain.
+   */
+  pendingWorkspaceId: string | null;
+  setPendingWorkspace: (wsId: string | null) => void;
   setQueue: (list: QueuedMessage[]) => void;
   applyQueueEvent: (e: QueuedMessage) => void;
   dropQueued: (id: string) => void;
@@ -74,6 +82,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   providerStatus: null,
   attachments: [],
   composerText: "",
+  pendingWorkspaceId: null,
   queue: [],
   onOpenTask: null,
 
@@ -124,6 +133,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       sendError: null,
       turnCapped: false,
       attachments: [],
+      // Percakapan lain dibuka → rencana "chat baru di proyek X" batal.
+      pendingWorkspaceId: null,
     });
 
     try {
@@ -225,6 +236,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })),
 
   setComposerText: (text) => set({ composerText: text }),
+
+  setPendingWorkspace: (wsId) => set({ pendingWorkspaceId: wsId }),
 
   setQueue: (list) =>
     set({ queue: [...list].sort((a, b) => a.position - b.position) }),

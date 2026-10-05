@@ -19,7 +19,7 @@ func openAgentDB(t *testing.T) *DB {
 
 func seedConv(t *testing.T, db *DB) string {
 	t.Helper()
-	c, err := db.CreateConversation(context.Background(), "t")
+	c, err := db.CreateConversation(context.Background(), "t", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}

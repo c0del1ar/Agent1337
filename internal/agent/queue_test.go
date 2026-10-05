@@ -57,7 +57,7 @@ func mockQueueLLM(t *testing.T) (*httptest.Server, *recorder) {
 // boleh hilang — dulu ini ErrTurnInProgress yang membuangnya.
 func TestSendQueuesWhileTurnBusy(t *testing.T) {
 	rt, db, _ := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
-	conv, _ := db.CreateConversation(context.Background(), "")
+	conv, _ := db.CreateConversation(context.Background(), "", "")
 
 	rt.turnMu.Lock() // giliran lain sedang berjalan
 	err := rt.Send(context.Background(), conv.ID, "queued while busy", nil)
@@ -77,7 +77,7 @@ func TestSendQueuesWhileTurnBusy(t *testing.T) {
 func TestQueuedMessagePersistedImmediately(t *testing.T) {
 	rt, db, _ := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "")
+	conv, _ := db.CreateConversation(ctx, "", "")
 
 	rt.turnMu.Lock()
 	if err := rt.Send(ctx, conv.ID, "typed but not yet run", nil); err != nil {
@@ -101,7 +101,7 @@ func TestQueueDrainsInOrder(t *testing.T) {
 	rt, db, _ := newTestRuntimeWithLLM(t, srv.URL)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	conv, _ := db.CreateConversation(ctx, "")
+	conv, _ := db.CreateConversation(ctx, "", "")
 
 	rt.turnMu.Lock()
 	for _, text := range []string{"first", "second", "third"} {
@@ -149,7 +149,7 @@ func TestQueueDrainsInOrder(t *testing.T) {
 func TestQueueRemoveDeletesMessage(t *testing.T) {
 	rt, db, _ := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "")
+	conv, _ := db.CreateConversation(ctx, "", "")
 
 	rt.turnMu.Lock()
 	if err := rt.Send(ctx, conv.ID, "cancel me", nil); err != nil {
@@ -181,8 +181,8 @@ func TestQueueRemoveDeletesMessage(t *testing.T) {
 func TestQueueDropConversation(t *testing.T) {
 	rt, db, _ := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
 	ctx := context.Background()
-	keep, _ := db.CreateConversation(ctx, "keep")
-	drop, _ := db.CreateConversation(ctx, "drop")
+	keep, _ := db.CreateConversation(ctx, "keep", "")
+	drop, _ := db.CreateConversation(ctx, "drop", "")
 
 	rt.turnMu.Lock()
 	_ = rt.Send(ctx, keep.ID, "keep me", nil)
@@ -208,7 +208,7 @@ func TestQueueDropConversation(t *testing.T) {
 func TestQueueEventsEmitted(t *testing.T) {
 	rt, db, emit := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "")
+	conv, _ := db.CreateConversation(ctx, "", "")
 
 	rt.turnMu.Lock()
 	if err := rt.Send(ctx, conv.ID, "watch me", nil); err != nil {
@@ -238,7 +238,7 @@ func TestQueueEventsEmitted(t *testing.T) {
 func TestQueuedTurnUsesOwnContext(t *testing.T) {
 	srv, rec := mockQueueLLM(t)
 	rt, db, _ := newTestRuntimeWithLLM(t, srv.URL)
-	conv, _ := db.CreateConversation(context.Background(), "")
+	conv, _ := db.CreateConversation(context.Background(), "", "")
 
 	// Konteks pemanggil yang dibatalkan segera setelah Send kembali.
 	ctx, cancel := context.WithCancel(context.Background())

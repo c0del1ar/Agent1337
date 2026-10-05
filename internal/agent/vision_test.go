@@ -35,7 +35,7 @@ func writeTestImage(t *testing.T, name string) store.Attachment {
 func TestBuildContextImageAttachmentBecomesImagePart(t *testing.T) {
 	_, db, _ := newCompactionRuntime(t, "")
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "vision")
+	conv, _ := db.CreateConversation(ctx, "vision", "")
 	att := writeTestImage(t, "shot.png")
 
 	msgs, err := BuildContext(db, conv.ID, "what is this?", []store.Attachment{att}, nil)
@@ -61,7 +61,7 @@ func TestBuildContextImageAttachmentBecomesImagePart(t *testing.T) {
 func TestBuildContextImageErrorsOnUnsupportedFormat(t *testing.T) {
 	_, db, _ := newCompactionRuntime(t, "")
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "vision-bad")
+	conv, _ := db.CreateConversation(ctx, "vision-bad", "")
 	att := writeTestImage(t, "shot.bmp") // ekstensi tidak didukung
 
 	if _, err := BuildContext(db, conv.ID, "x", []store.Attachment{att}, nil); err == nil {
@@ -72,7 +72,7 @@ func TestBuildContextImageErrorsOnUnsupportedFormat(t *testing.T) {
 func TestBuildContextHistoryDoesNotResendImages(t *testing.T) {
 	_, db, _ := newCompactionRuntime(t, "")
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "vision-replay")
+	conv, _ := db.CreateConversation(ctx, "vision-replay", "")
 	att := writeTestImage(t, "shot.png")
 
 	// Giliran 1: gambar terkirim. Persist seperti sendLocked.

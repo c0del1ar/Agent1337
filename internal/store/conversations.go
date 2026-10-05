@@ -15,16 +15,19 @@ type Conversation struct {
 	Title     string `json:"title"`
 	CreatedAt int64  `json:"createdAt"`
 	UpdatedAt int64  `json:"updatedAt"`
+	// WorkspaceID: proyek yang percakapan ini ikuti (PLAN/08 post-MVP
+	// multi-workspace). Kosong = percakapan umum ("Tasks") tanpa proyek.
+	WorkspaceID string `json:"workspaceId"`
 }
 
 // CreateConversation membuat percakapan baru (title kosong → diisi dari
-// pesan pertama).
-func (d *DB) CreateConversation(ctx context.Context, title string) (Conversation, error) {
+// pesan pertama). workspaceID kosong = percakapan umum.
+func (d *DB) CreateConversation(ctx context.Context, title, workspaceID string) (Conversation, error) {
 	now := time.Now().Unix()
-	c := Conversation{ID: "c_" + ulid.Make().String(), Title: title, CreatedAt: now, UpdatedAt: now}
+	c := Conversation{ID: "c_" + ulid.Make().String(), Title: title, CreatedAt: now, UpdatedAt: now, WorkspaceID: workspaceID}
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)`,
-		c.ID, c.Title, c.CreatedAt, c.UpdatedAt)
+		INSERT INTO conversations (id, title, created_at, updated_at, workspace_id) VALUES (?, ?, ?, ?, ?)`,
+		c.ID, c.Title, c.CreatedAt, c.UpdatedAt, c.WorkspaceID)
 	if err != nil {
 		return Conversation{}, fmt.Errorf("store: create conversation: %w", err)
 	}
@@ -46,7 +49,7 @@ func (d *DB) TouchConversation(ctx context.Context, id, title string) error {
 // ListConversations terurut terbaru dulu.
 func (d *DB) ListConversations(ctx context.Context, limit int) ([]Conversation, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT id, title, created_at, updated_at FROM conversations
+		SELECT id, title, created_at, updated_at, workspace_id FROM conversations
 		ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list conversations: %w", err)
@@ -55,7 +58,7 @@ func (d *DB) ListConversations(ctx context.Context, limit int) ([]Conversation, 
 	out := make([]Conversation, 0, limit)
 	for rows.Next() {
 		var c Conversation
-		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -139,8 +142,8 @@ func (d *DB) GetAttachments(ctx context.Context, ids []string) ([]Attachment, er
 func (d *DB) GetConversation(ctx context.Context, id string) (Conversation, error) {
 	var c Conversation
 	err := d.QueryRowContext(ctx, `
-		SELECT id, title, created_at, updated_at FROM conversations WHERE id = ?`, id).
-		Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt)
+		SELECT id, title, created_at, updated_at, workspace_id FROM conversations WHERE id = ?`, id).
+		Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID)
 	if err == sql.ErrNoRows {
 		return Conversation{}, fmt.Errorf("store: conversation %s not found", id)
 	}

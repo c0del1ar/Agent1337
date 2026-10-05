@@ -106,7 +106,7 @@ func newCompactionRuntime(t *testing.T, reply string) (*Runtime, *store.DB, *[]s
 func TestCompactIfNeededBelowThreshold(t *testing.T) {
 	rt, db, seen := newCompactionRuntime(t, "SHOULD NOT BE USED")
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "small")
+	conv, _ := db.CreateConversation(ctx, "small", "")
 	bigHistory(t, db, conv.ID, 2, 200)
 
 	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
@@ -125,7 +125,7 @@ func TestCompactIfNeededBelowThreshold(t *testing.T) {
 func TestCompactTriggersAndInjects(t *testing.T) {
 	rt, db, seen := newCompactionRuntime(t, "USER ASKED TO SCAN; found 3 hosts.")
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "big")
+	conv, _ := db.CreateConversation(ctx, "big", "")
 	// 20 pasangan ≈80 ribu chars. Ambang 30% hanya kena bila total riwayat
 	// > budget/0.7 ≈68,5 ribu — 12 pasang hanya memotong ~8%.
 	rows := bigHistory(t, db, conv.ID, 20, 4000)
@@ -186,7 +186,7 @@ func TestCompactTriggersAndInjects(t *testing.T) {
 func TestCompactIncremental(t *testing.T) {
 	rt, db, seen := newCompactionRuntime(t, "MERGED SUMMARY")
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "incr")
+	conv, _ := db.CreateConversation(ctx, "incr", "")
 	rows := bigHistory(t, db, conv.ID, 20, 4000)
 
 	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
@@ -273,7 +273,7 @@ func TestCompactFailureTolerated(t *testing.T) {
 	rt, db, _ := newCompactionRuntime(t, "")
 	rt.summarize = func(context.Context, string) (string, error) { return "", errors.New("provider down") }
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "fail")
+	conv, _ := db.CreateConversation(ctx, "fail", "")
 	bigHistory(t, db, conv.ID, 20, 4000)
 
 	if err := rt.compactIfNeeded(ctx, conv.ID); err == nil {
@@ -293,7 +293,7 @@ func TestCompactFailureTolerated(t *testing.T) {
 func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
 	rt, db, _ := newCompactionRuntime(t, "")
 	ctx := context.Background()
-	conv, _ := db.CreateConversation(ctx, "dup")
+	conv, _ := db.CreateConversation(ctx, "dup", "")
 	text := "scan 10.0.0.0/24 please"
 	if _, err := rt.persistUserMessage(ctx, conv.ID, text, nil); err != nil {
 		t.Fatalf("persistUserMessage: %v", err)

@@ -162,7 +162,7 @@ func TestListTasksFiltersAndTerminalSplit(t *testing.T) {
 	db := openRTDB(t)
 	ctx := context.Background()
 	convA := seedConv(t, db)
-	convB, err := db.CreateConversation(ctx, "other")
+	convB, err := db.CreateConversation(ctx, "other", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
@@ -514,7 +514,7 @@ func TestConversationListTouchAndGet(t *testing.T) {
 	db := openRTDB(t)
 	ctx := context.Background()
 
-	first, err := db.CreateConversation(ctx, "percakapan pertama")
+	first, err := db.CreateConversation(ctx, "percakapan pertama", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
@@ -523,7 +523,7 @@ func TestConversationListTouchAndGet(t *testing.T) {
 	}
 
 	// Percakapan tanpa judul: touch MENGISI judul yang masih kosong.
-	untitled, err := db.CreateConversation(ctx, "")
+	untitled, err := db.CreateConversation(ctx, "", "")
 	if err != nil {
 		t.Fatalf("CreateConversation kosong: %v", err)
 	}
@@ -554,7 +554,7 @@ func TestConversationListTouchAndGet(t *testing.T) {
 		t.Fatalf("TouchConversation tanpa title: %v", err)
 	}
 
-	if _, err := db.CreateConversation(ctx, "kedua"); err != nil {
+	if _, err := db.CreateConversation(ctx, "kedua", ""); err != nil {
 		t.Fatalf("CreateConversation kedua: %v", err)
 	}
 	list, err := db.ListConversations(ctx, 100)
