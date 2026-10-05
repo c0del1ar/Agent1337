@@ -10,6 +10,7 @@ needed for the NEXT milestone.
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module map, dependency rules, event contract, data flow end to end |
 | [TOOLS.md](TOOLS.md) | **Start here to add a tool**: manifest anatomy, chaining, output design, and why each rule exists |
+| [UI.md](UI.md) | The compositor-style UI: tile canvas, visual language, keyboard map, implementation phases |
 | [SECURITY.md](SECURITY.md) | The security invariants every change must preserve |
 | [NEXT-MILESTONE.md](NEXT-MILESTONE.md) | The remaining backlog, sized and ranked, with design sketches |
 
