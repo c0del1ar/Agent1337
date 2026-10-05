@@ -1,0 +1,46 @@
+# DESIGN — how Agent1337 works, and what to build next
+
+The original build plans lived in `PLAN/` and were removed after every
+phase shipped (they remain in git history — the ~220 `PLAN/NN §x`
+references in code comments point there). This folder carries what is
+still alive: the durable design of the system as it IS, and the design
+needed for the NEXT milestone.
+
+| File | What it is |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Module map, dependency rules, event contract, data flow end to end |
+| [TOOLS.md](TOOLS.md) | **Start here to add a tool**: manifest anatomy, chaining, output design, and why each rule exists |
+| [SECURITY.md](SECURITY.md) | The security invariants every change must preserve |
+| [NEXT-MILESTONE.md](NEXT-MILESTONE.md) | The remaining backlog, sized and ranked, with design sketches |
+
+## The system in one page
+
+A Wails v2 desktop app (Go backend + React frontend) where an LLM agent
+drives a local security-scanning toolkit:
+
+```
+React (stores + components)
+   │  Wails bindings + events
+   ▼
+app.go (bridge) ──► agent.Runtime (turn loop, BuildContext, compaction)
+   │                     │ gateway.Execute  ← THE choke point
+   │                     ▼
+   │                gateway ──► taskmgr ──► tool.Run (registry)
+   │                     │           │           │
+   │                     ▼           ▼           ▼
+   │                 audit       store       Workdir/Results
+   │                     └──────► SQLite ◄── artifacts
+   ▼
+MCP servers (stdio / streamable-HTTP) also enter through gateway.Execute
+```
+
+Non-negotiable shape (details in the files above):
+
+- **"LLM proposes, Go disposes."** The model never runs anything
+  directly; every tool call passes `gateway.Execute` — validation,
+  targets, modes, deny list, gates, audit.
+- **Raw tool output never reaches the model.** Only capped
+  `SummarySpec`s and the task ledger do.
+- **The audit log is append-only and central.** Every security-relevant
+  act — tool calls, gates, mode changes, MCP, workspaces, playbooks —
+  is recorded there.

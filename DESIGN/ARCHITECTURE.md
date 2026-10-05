@@ -1,0 +1,103 @@
+# ARCHITECTURE — modules, dependency rules, contracts
+
+## Module map
+
+```
+main.go            startup: workspace layout, DB, logging, wiring
+app.go             Wails bindings (UI-facing API surface), event sink
+                   + per-domain binding files: mcp_binding.go,
+                   workspaces_binding.go, playbooks_binding.go,
+                   csp_production.go
+internal/agent     turn loop: BuildContext (system prompt + ledger +
+                   compaction), parallel tool calls, queueing,
+                   multi-agent workers (orchestrator/worker via mailbox)
+internal/gateway   THE choke point: validation, target expansion,
+                   modes, deny list, gates, native-first, audit
+internal/taskmgr   task lifecycle: submit/approve/deny/pause/cancel,
+                   worker pool, emitter batching, recovery, playbooks runs
+internal/registry  tool manifests + contracts (Input/Output/Emitter)
+internal/tools     ~60 tools, one file each
+internal/llm       OpenAI-compatible streaming client (SSE, retries,
+                   vision content arrays)
+internal/mcp       MCP client: stdio + streamable-HTTP, tools/
+                   resources/prompts, error taxonomy
+internal/store     SQLite DAOs + migrations (embedded SQL files)
+internal/audit     append-only JSONL + DB mirror
+internal/report    HTML renderers (task / conversation / project)
+internal/housekeeping  log pruning, orphaned-workdir sweep
+frontend/          React 19: stores (chat/task/agent), components,
+                   lib/wails.ts (typed bindings + onEvent)
+```
+
+## Dependency rules (do not break these)
+
+- **agent → gateway → taskmgr/registry/tools.** The agent must never
+  bypass the gateway.
+- **gateway never imports agent or mcp.** Cross-package capabilities
+  are declared as interfaces *in gateway* and implemented by the
+  provider: `gateway.AgentOp` (agent runtime), `gateway.MCPProvider`
+  (mcp.Manager), `gateway.MCPModelError` (typed MCP errors). Same
+  pattern every time: consumer declares the interface, owner
+  implements it, wiring happens in main.go.
+- **tools never import store/taskmgr/gateway.** They see the world
+  through `registry.Input`/`Emitter`; gateway injects context via
+  `Input.Extra`.
+- **frontend talks only through `lib/wails.ts`.** No component calls
+  `window.go` directly. Events flow through `onEvent<T>(name, cb)`.
+
+## Run loop (one turn)
+
+```
+Send → queue (turn lock) → compactIfNeeded → BuildContext → preflight LLM
+  → runAgentLoop (≤ MaxIterations):
+      StreamChat(messages, tools=r.turnToolsFiltered(ctx))
+      → model returns tool_calls (≤4 parallel)
+      → gateway.Execute per call (validation → deny → mode → gate)
+      → scanner: taskmgr.Submit → wait summary (pending → parked)
+      → utility/MCP: inline result
+      → results appended as tool messages → next iteration
+  → final answer persisted; iteration cap → "Continue" flow
+```
+
+Context assembly (`BuildContext`): system prompt (from registry
+manifests) + mode instruction + task ledger (≤50 tasks with counters)
++ compacted-history summary (outside the budget) + budgeted history
+(store-row atomic trim) + current user message (with image parts for
+vision, attachment notes for files).
+
+## Events contract
+
+`<domain>:<action>` strings from backend to frontend:
+`chat:delta|done`, `task:created|status|progress|counters|log|gate_decision`,
+`agent:update`, `provider:status`, `workspace:recovered`,
+`playbook:step`, `mcp:*` (none currently — MCP surfaces through task
+events). Emitted via `wailsSink`; consumed via `onEvent` in the
+frontend. Counter/progress events are coalesced to ≤5/s by the
+taskmgr's batch loop.
+
+## Data model (SQLite, migrations embedded in `internal/store/migrations`)
+
+Core tables: `conversations` (+`workspace_id`), `messages` (incl. tool
+call/result records and attachments), `tasks` (params snapshot,
+gate fields, workdir), `task_results` (rows), `task_logs` (ring +
+pruned), `artifacts`, `counters`, `agents`/`agent_messages` (multi-
+agent mailbox), `audit`, `settings` (all key-value: modes, MCP config,
+workspace registry, playbooks, provider key), `compaction`
+(covered_until per conversation), `samples`.
+
+Workspaces: ONE main DB; projects are data roots —
+`conversations.workspace_id` routes task Workdirs and attachments to
+`<project>/Results|Attachments` (see `workspaces_binding.go`).
+Evidence is isolated per project; DB rows and audit are central.
+
+## Frontend shape
+
+- `useChatStore` — conversations, messages, streaming, composer,
+  attachments, pending project selection, queue chips.
+- `useTaskStore` — task map (hydrated from `task:created` +
+  `taskList()`), drawer state.
+- `useAgentStore` — multi-agent tree.
+- Layout: left Sidebar (New chat, Projects, Tasks, search, approvals
+  inbox), center ChatArea+Composer, right TaskSidebar, modals
+  (Settings with MCP/Playbooks/deny list, command palette,
+  shortcuts).

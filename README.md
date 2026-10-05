@@ -2,9 +2,13 @@
 
 Aplikasi desktop red teaming jaringan internal berbasis chat: LLM memilih tool
 dan mengumpulkan parameter, eksekusi dilakukan tool Go deterministik yang
-ter-bundling. Rencana lengkap ada di [PLAN/](PLAN/README.md).
+ter-bundling. Desain sistem yang hidup — arsitektur, panduan menambah
+tool, invarian keamanan — ada di [DESIGN/](DESIGN/README.md).
 
-**Status:** Phase 0 (fondasi) — shell UI, SQLite, design system, build pipeline.
+**Status:** seluruh fase build plan sudah terimplementasi (fondasi →
+toolkit 4 domain, shell + multi-agent, mode otonomi, MCP, playbooks,
+multi-workspace, IPv6 penuh); backlog lanjutan ada di
+[DESIGN/NEXT-MILESTONE.md](DESIGN/NEXT-MILESTONE.md).
 
 ## Prasyarat
 

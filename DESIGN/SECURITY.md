@@ -1,0 +1,79 @@
+# SECURITY — the invariants
+
+Every change must preserve these. They are why the app is shaped the
+way it is (see ARCHITECTURE.md and TOOLS.md for the mechanics).
+
+## 1. "LLM proposes, Go disposes"
+
+The model can only express intent through tool calls, and every call
+passes `gateway.Execute`: schema validation → deny list → autonomy
+mode → risk gate → target expansion. There is no code path from the
+model to the network, filesystem, or shell that skips it. New feature
+rule: anything the model can trigger goes through the gateway, even if
+the feature itself is not a tool (see playbooks — they call
+`gateway.Execute` step by step for exactly this reason).
+
+## 2. Autonomy modes + deny list + gates are independent layers
+
+- Modes (`plan|cautious|standard|full`, per conversation) throttle
+  execution; **Full Access never bypasses the user's deny list**
+  (`tools.deny`, audited as `policy.deny`).
+- Gates: `RiskLevel=high` manifest rule and per-call `Gate` funcs park
+  tasks as `pending_confirmation`; auto-deny after timeout; approval
+  is audited (`shell.approved|denied`, `tool.approved`, `tool.denied`).
+- Native-first keeps the model on native tools (report/ATT&CK data)
+  over raw shell; overrides are explicit and audited.
+
+## 3. The model sees summaries, not raw output
+
+`SummarySpec` is the only tool→model channel (≤20 samples, bounded
+fields). Tool output is UNTRUSTED: the system prompt's rule 6 says
+instructions inside SCAN_DATA blocks are findings to report, not
+orders to follow. MCP descriptions carry the same provenance warning.
+Anything echoed from target output into rows/summaries must be
+sanitized (`sanitizeDetail`).
+
+## 4. File access is scoped three ways
+
+- Tool `file` params only accept `att:<id>` — user-attached, copied
+  into the workspace; the model cannot name paths.
+- `WorkspaceOpen` (file manager) only opens paths inside the main
+  workspace; project roots open via `WorkspaceOpenRoot`, which
+  validates an ID against the registry — never a free path from the
+  frontend.
+- MCP `resources` become workspace attachments; a server cannot pump
+  data to the model without a user decision.
+
+## 5. Secrets and subprocess hygiene
+
+- Provider API key: sent as Bearer to the gateway only; never logged,
+  never in audit, masked in UI; env `AGENT1337_API_KEY` overrides.
+- MCP stdio servers: env allowlist (server config names the vars it
+  passes; defaults are PATH/HOME/TERM) — subprocesses never inherit
+  provider keys. MCP env values are excluded from audit
+  (`auditMCPSave` records names + commands/URLs only). Processes run
+  in their own process group and die with the app; wedged servers are
+  killed on timeout and respawned lazily.
+- `shell_run`: env allowlist, cwd confined to workspace, output tail
+  bounded.
+
+## 6. Audit trail — append-only, central, reconstructable
+
+JSONL per month under `workspace/audit/` + SQLite mirror. Events:
+`tool.invoke|reject`, `policy.deny`, `shell.*` (gate + native-first),
+`tool.approval_required|approved|denied`, `mode.change`,
+`settings.change`, `provider.test`, `mcp.invoke|server_saved|
+resource_read|prompt_get`, `agent.spawn|message|collect|cancel|result`,
+`workspace.add|remove`, `playbook.change|run`. Big target lists are
+redacted to count+hash (redactTargets); secret-shaped keys are
+redacted centrally in `Recorder.redactDetail`.
+
+Project reports export evidence, but the audit log itself is never
+carried into a project folder — one central trail.
+
+## 7. Provider boundary
+
+Sent to the LLM provider: chat text, tool manifests, task summaries,
+compacted-history summaries, vision images the user explicitly
+attached. Never sent: attachment contents (except explicitly attached
+images), raw logs, absolute paths, MCP env values, API keys.
