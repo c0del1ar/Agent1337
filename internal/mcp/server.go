@@ -100,20 +100,21 @@ func (s *server) ensureLocked(ctx context.Context) error {
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return fmt.Errorf("mcp %s: %w", s.cfg.Name, err)
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: err.Error()}
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return fmt.Errorf("mcp %s: %w", s.cfg.Name, err)
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: err.Error()}
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("mcp %s: gagal menjalankan %q: %w", s.cfg.Name, s.cfg.Command, err)
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
+			Detail: fmt.Sprintf("gagal menjalankan %q: %v", s.cfg.Command, err)}
 	}
 	tree, err := newProcessTree(cmd)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		return fmt.Errorf("mcp %s: %w", s.cfg.Name, err)
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: err.Error()}
 	}
 	s.cmd, s.tree, s.stderr = cmd, tree, stderr
 
@@ -124,13 +125,15 @@ func (s *server) ensureLocked(ctx context.Context) error {
 	sess, err := client.Connect(ctx, &mcp.IOTransport{Reader: stdout, Writer: stdin}, nil)
 	if err != nil {
 		s.shutdownLocked(true)
-		return fmt.Errorf("mcp %s: handshake gagal: %w%s", s.cfg.Name, err, stderr.tail())
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
+			Detail: "handshake gagal: " + err.Error() + stderr.tail()}
 	}
 	res, err := sess.ListTools(ctx, nil)
 	if err != nil {
 		_ = sess.Close()
 		s.shutdownLocked(true)
-		return fmt.Errorf("mcp %s: tools/list gagal: %w%s", s.cfg.Name, err, stderr.tail())
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
+			Detail: "tools/list gagal: " + err.Error() + stderr.tail()}
 	}
 
 	s.sess = sess
@@ -144,7 +147,8 @@ func (s *server) call(ctx context.Context, tool string, args map[string]any) (*r
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sess == nil || s.dead {
-		return nil, fmt.Errorf("server MCP %q tidak hidup", s.cfg.Name)
+		return nil, &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
+			Detail: "sesi tidak hidup saat call"}
 	}
 
 	// Batas keras per-call: JSON-RPC stdio berurutan, jadi satu server
@@ -159,10 +163,14 @@ func (s *server) call(ctx context.Context, tool string, args map[string]any) (*r
 		if callCtx.Err() != nil {
 			s.dead = true
 			s.shutdownLocked(true)
-			return nil, fmt.Errorf("server MCP %q timeout setelah %ds — server akan di-restart pada panggilan berikutnya",
-				s.cfg.Name, s.cfg.Timeout())
+			return nil, &MCPError{Kind: ErrTimeout, Server: s.cfg.Name, Tool: tool,
+				Detail: fmt.Sprintf("call timeout setelah %ds", s.cfg.Timeout())}
 		}
-		return nil, fmt.Errorf("server MCP %q: %w", s.cfg.Name, err)
+		// Server MENJAWAB dengan JSON-RPC error — pesannya biasanya
+		// actionable untuk model (argumen salah, tool tak dikenal),
+		// jadi Detail ikut ke ModelMessage via ErrCallFailed.
+		return nil, &MCPError{Kind: ErrCallFailed, Server: s.cfg.Name, Tool: tool,
+			Detail: err.Error()}
 	}
 
 	return summarise(res, time.Since(start)), nil
@@ -262,7 +270,10 @@ func summarise(res *mcp.CallToolResult, dur time.Duration) *registry.SummarySpec
 	}
 	if res.IsError {
 		spec.Status = "error"
-		spec.Notes = append(spec.Notes, "MCP server melaporkan error pada tool call ini")
+		// IsError = server MENJAWAB tapi tool-nya gagal — bukan error
+		// transport. Pesan server-nya ada di Samples di bawah; model
+		// harus membacanya dan memperbaiki argumen atau melapor.
+		spec.Notes = append(spec.Notes, "The MCP tool itself reported failure (is_error). Its message is in the samples — fix the arguments or report it to the user.")
 	}
 	if res.StructuredContent != nil {
 		if b, err := json.Marshal(res.StructuredContent); err == nil {

@@ -204,17 +204,18 @@ func (m *Manager) Invoke(ctx context.Context, toolName string, args map[string]a
 func (m *Manager) Call(ctx context.Context, toolName string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
 	serverName, tool, ok := SplitToolName(toolName)
 	if !ok {
-		return nil, nil, fmt.Errorf("nama tool MCP tidak valid: %q", toolName)
+		return nil, nil, &MCPError{Kind: ErrBadName, Tool: toolName,
+			Detail: fmt.Sprintf("nama tool MCP tidak valid: %q", toolName)}
 	}
 
 	m.mu.Lock()
 	sc, found := m.cfg.Get(serverName)
 	m.mu.Unlock()
 	if !found || !sc.Enabled {
-		return nil, nil, fmt.Errorf("server MCP %q tidak aktif", serverName)
+		return nil, nil, &MCPError{Kind: ErrServerDisabled, Server: serverName}
 	}
 	if !sc.AllowsTool(tool) {
-		return nil, nil, fmt.Errorf("tool %q tidak diizinkan di server %q", tool, serverName)
+		return nil, nil, &MCPError{Kind: ErrNotAllowed, Server: serverName, Tool: tool}
 	}
 
 	s, err := m.serverFor(sc)

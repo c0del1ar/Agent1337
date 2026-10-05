@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -66,6 +67,16 @@ type MCPProvider interface {
 	Invoke(ctx context.Context, toolName string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error)
 	// Tools mengembalikan manifest tool MCP yang aktif saat ini.
 	Tools() []*registry.Tool
+}
+
+// MCPModelError adalah error tool MCP yang tahu cara menjelaskan dirinya
+// ke model (PLAN/12 slice 4). err.Error() adalah teks teknis untuk
+// log/audit; ModelMessage() adalah teks bersih + actionable untuk konteks
+// model — stderr subprocess dan stack JSON-RPC tidak membantu model
+// memutuskan langkah berikutnya, kategori kegagalan + saran aksi membantu.
+type MCPModelError interface {
+	error
+	ModelMessage() string
 }
 
 // Gateway memvalidasi lalu mengeksekusi tool call.
@@ -719,10 +730,19 @@ func (g *Gateway) executeMCP(ctx context.Context, toolName string, clean map[str
 	start := time.Now()
 	summary, arts, err := g.mcp.Invoke(ctx, toolName, clean)
 	server, tool, _ := splitMCPTool(toolName)
-	g.record(audit.EventMCPInvoke, toolName, "",
-		mcpAuditDetail(server, tool, clean, time.Since(start)),
-		outcomeFor(err))
+	detail := mcpAuditDetail(server, tool, clean, time.Since(start))
 	if err != nil {
+		// Audit mendapat teks teknis; model mendapat ModelMessage bila
+		// error-nya mengetahui taksonomi (PLAN/12 slice 4).
+		detail["err"] = err.Error()
+	}
+	g.record(audit.EventMCPInvoke, toolName, "", detail, outcomeFor(err))
+	if err != nil {
+		var mm MCPModelError
+		if errors.As(err, &mm) {
+			g.log.Warn("gateway: mcp call failed", "tool", toolName, "err", err)
+			return Result{Status: "error", Error: mm.ModelMessage()}
+		}
 		g.log.Warn("gateway: mcp call failed", "tool", toolName, "err", err)
 		return Result{Status: "error", Error: err.Error()}
 	}

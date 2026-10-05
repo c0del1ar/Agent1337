@@ -276,3 +276,38 @@ func auditDetailFor(t *testing.T, g *Gateway, event audit.Event) []auditRow {
 	}
 	return out
 }
+
+// errTyped adalah error provider yang mengimplementasikan gateway
+// MCPModelError (seperti mcp.MCPError di produksi): teks teknis untuk
+// audit, ModelMessage untuk model.
+type errTyped struct{}
+
+func (errTyped) Error() string { return "TEKNIS: handshake gagal: connection reset" }
+func (errTyped) ModelMessage() string {
+	return "MCP server \"acme\" is not running — check Settings."
+}
+
+// Error provider terkategori tiba ke model sebagai ModelMessage, dan
+// teks teknisnya hanya masuk audit.
+func TestMCPErrorSurfacesModelMessage(t *testing.T) {
+	g := newTestGateway(t)
+	g.SetMCPProvider(&fakeMCP{
+		tools: []*registry.Tool{mcpTool("mcp_acme__echo", registry.RiskLow, echoParams())},
+		err:   errTyped{},
+	})
+
+	res := g.Execute(context.Background(), "mcp_acme__echo", map[string]any{"text": "x"}, "", nil)
+	if res.Status != "error" {
+		t.Fatalf("status = %s, ingin error", res.Status)
+	}
+	if res.Error != "MCP server \"acme\" is not running — check Settings." {
+		t.Errorf("Error = %q, ingin ModelMessage", res.Error)
+	}
+	rows := auditDetailFor(t, g, audit.EventMCPInvoke)
+	if len(rows) != 1 {
+		t.Fatalf("audit mcp.invoke = %d baris, ingin 1", len(rows))
+	}
+	if e, _ := rows[0].detail["err"].(string); !strings.Contains(e, "TEKNIS") {
+		t.Errorf("audit err = %v, ingin teks teknis", rows[0].detail["err"])
+	}
+}
