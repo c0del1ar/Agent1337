@@ -35,6 +35,8 @@ func newWorkspaceTestApp(t *testing.T) *App {
 	tasks := taskmgr.New(db, workspace, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	// Worker pool hidup supaya task dari PlaybookRun benar-benar jalan.
+	tasks.Start(ctx)
 	gw := gateway.New(db, aud, tasks, nil)
 	app := NewApp(Deps{
 		DB:        db,
@@ -47,6 +49,7 @@ func newWorkspaceTestApp(t *testing.T) *App {
 			nil, nil),
 	})
 	app.startup(ctx)
+	t.Cleanup(tasks.Stop)
 	return app
 }
 

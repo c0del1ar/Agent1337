@@ -28,6 +28,7 @@ import {
   type QueuedMessage,
   type TaskCountersEvent,
   type TaskCreatedEvent,
+  type PlaybookStepEvent,
   type TaskGateDecisionEvent,
   type TaskLogEvent,
   type TaskProgressEvent,
@@ -105,6 +106,15 @@ export default function App() {
       onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
+      onEvent<PlaybookStepEvent>("playbook:step", (e) => {
+        // Progres normal terlihat lewat task sidebar; yang perlu
+        // diperlihatkan eksplisit hanya kegagalan/jeda run.
+        if (e.status === "failed" || e.status === "paused") {
+          const step = e.step > 0 ? ` (step ${e.step}/${e.total})` : "";
+          const why = e.error ? `: ${e.error}` : "";
+          alert(`Playbook "${e.name}" ${e.status}${step}${why}`);
+        }
+      }),
     ];
     taskList().then(hydrateTasks).catch(() => undefined);
     conversationList()

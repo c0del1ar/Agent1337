@@ -70,6 +70,12 @@ const (
 	// folder proyek mengubah TEMPAT bukti file ditulis — wajib berjejak.
 	EventWorkspaceAdd    Event = "workspace.add"
 	EventWorkspaceRemove Event = "workspace.remove"
+
+	// Playbook (PLAN/08 post-MVP): perubahan definisi dan eksekusi run.
+	// Langkah-langkahnya sendiri teraudit sebagai tool.invoke biasa di
+	// gateway — playbook tidak punya jalur samping.
+	EventPlaybookChange Event = "playbook.change"
+	EventPlaybookRun    Event = "playbook.run"
 	// Native-first redirect (PLAN/11 §2b). Diekspos saat perintah shell
 	// ditolak karena sudah punya padanan tool native; Outcome "bypassed"
 	// kalau user menjalankan override dari Settings. Dua kejadian ini

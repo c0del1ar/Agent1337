@@ -264,6 +264,18 @@
   opacity: 0.7;
 }
 
+.project-run-row {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0 4px 18px;
+  align-items: center;
+}
+
+.project-run-row select {
+  flex: 1;
+  min-width: 0;
+}
+
 .project-new-chat {
   display: flex;
   align-items: center;

@@ -118,8 +118,10 @@ func (d *DB) ListNonTerminalTasks(ctx context.Context) ([]Task, error) {
 
 // ListTasksByConversation mengembalikan task milik percakapan terbaru
 // dulu (dipakai task ledger agent, dibatasi 50 — PLAN/02 §4.2).
+// Tiebreaker id: dua task bisa dibuat di detik yang sama, dan ULID
+// monoton leksikografis — tanpa ini urutannya tidak stabil.
 func (d *DB) ListTasksByConversation(ctx context.Context, conversationID string, limit int) ([]Task, error) {
-	rows, err := d.QueryContext(ctx, taskSelect()+` WHERE conversation_id = ? ORDER BY created_at DESC LIMIT ?`, conversationID, limit)
+	rows, err := d.QueryContext(ctx, taskSelect()+` WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`, conversationID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list conversation tasks: %w", err)
 	}

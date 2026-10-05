@@ -10,12 +10,17 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
 import {
+  conversationCreate,
   conversationDelete,
+  conversationList,
+  playbookList,
+  playbookRun,
   projectExportReport,
   workspaceAdd,
   workspaceList,
   workspaceOpenRoot,
   workspaceRemove,
+  type Playbook,
   type WorkspaceEntry,
 } from "../lib/wails";
 import { DownloadIcon } from "./icons";
@@ -42,9 +47,17 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   const [addingProject, setAddingProject] = useState(false);
   /** Proyek yang reportnya sedang dirender. */
   const [exporting, setExporting] = useState<string | null>(null);
+  /** Daftar playbook untuk kontrol Run per proyek. */
+  const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
+  /** Playbook terpilih per proyek. */
+  const [runSelection, setRunSelection] = useState<Record<string, string>>({});
+  const [running, setRunning] = useState<string | null>(null);
+
+  const setConversationsOuter = setConversations;
 
   useEffect(() => {
     workspaceList().then(setProjects);
+    playbookList().then(setPlaybooks);
   }, []);
 
   // PLAN/06 §5: Pending approvals are an inbox, not a chat bubble.
@@ -66,6 +79,25 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   const newChatIn = (wsId: string | null) => {
     setPendingWorkspace(wsId);
     onNewChat();
+  };
+
+  /** Jalankan playbook: buat percakapan baru di proyek ini, lalu run. */
+  const runPlaybook = async (ws: WorkspaceEntry) => {
+    const pbId = runSelection[ws.id];
+    if (!pbId) return;
+    setRunning(ws.id);
+    try {
+      const conv = await conversationCreate(ws.id);
+      const list = await conversationList();
+      setConversationsOuter(list);
+      await openConversation(conv.id);
+      await playbookRun(pbId, conv.id);
+      // Progres mengalir lewat event playbook:step + task sidebar.
+    } catch (err) {
+      alert(String(err).replace(/^Error:\s*/, ""));
+    } finally {
+      setRunning(null);
+    }
   };
 
   const addProject = async () => {
@@ -298,6 +330,35 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
                           <PlusIcon size={11} />
                           <span>New chat</span>
                         </button>
+                        {playbooks.length > 0 && (
+                          <div className="project-run-row">
+                            <select
+                              className="input mono"
+                              style={{ fontSize: "var(--text-xs)" }}
+                              value={runSelection[ws.id] ?? ""}
+                              onChange={(e) =>
+                                setRunSelection((r) => ({ ...r, [ws.id]: e.target.value }))
+                              }
+                              aria-label={`Run playbook in ${ws.name}`}
+                            >
+                              <option value="">Run playbook…</option>
+                              {playbooks.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="btn btn--ghost"
+                              style={{ fontSize: "var(--text-xs)" }}
+                              disabled={!runSelection[ws.id] || running !== null}
+                              onClick={() => void runPlaybook(ws)}
+                            >
+                              {running === ws.id ? "Running…" : "Run"}
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

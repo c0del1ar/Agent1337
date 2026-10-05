@@ -196,6 +196,24 @@ PLAN/09 client (developer API activation, credits display — gateway
 build plan in the gateway repo, `../agent1337gateway/`), and
 multi-workspace (2026-10-05, see below).
 
+**Playbooks (2026-10-05).** Saved tool chains, re-runnable per
+project without the model. Stored in the main settings DB
+(`playbooks.list`); a playbook = ordered steps of {fixed registry tool,
+params}. String params may hold `{{N}}` slots, substituted by the
+runner with `task:<id>` of step N, so chaining rides the existing
+gateway target expansion. Execution goes through `gateway.Execute`
+step by step — validation, modes, deny lists, approval gates and
+`tool.invoke` audit all apply; the runner waits for each task to reach
+terminal state (an approval-pending step simply waits on the existing
+approvals inbox; a paused task stops the run there). Definitions are
+edited in Settings → Playbooks (per-step tool picker + JSON params);
+runs start from the sidebar project row ("Run playbook" — creates a
+chat bound to the project), progress flows via `playbook:step`
+events, and definitions/runs are audited as
+`playbook.change`/`playbook.run`. Agent-op and MCP tools are out of v1
+scope. `ListTasksByConversation` gained an `id DESC` tiebreaker —
+same-second tasks used to order unstably.
+
 **Multi-workspace (2026-10-05).** One app, one DB — projects are data
 roots, not app instances, so nothing restarts and no startup picker
 exists. The registry lives in the main settings DB

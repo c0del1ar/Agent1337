@@ -13,6 +13,7 @@ import {
 import type { Theme } from "../lib/wails";
 import type { FontScale } from "../features/settings/useSettings";
 import { MCPPanel } from "./MCPPanel";
+import { PlaybooksPanel } from "./PlaybooksPanel";
 
 export interface SettingsModalProps {
   open: boolean;
@@ -268,6 +269,11 @@ export function SettingsModal({
               MCP servers
             </div>
             <MCPPanel onDismiss={onClose} />
+
+            <div className="section-label" style={{ marginTop: 16 }}>
+              Playbooks
+            </div>
+            <PlaybooksPanel />
 
             <div className="section-label" style={{ marginTop: 16 }}>
               Tool deny list

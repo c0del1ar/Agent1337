@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -53,6 +54,9 @@ type App struct {
 	agent     *agent.Runtime
 	recovered []string
 	mcp       *mcp.Manager
+	// playbookWG menunggu goroutine run playbook (run produksi async
+	// di bawah a.ctx; test menunggu lewat ini).
+	playbookWG sync.WaitGroup
 }
 
 // Deps menyimpan layanan yang disiapkan main.go sebelum Wails berjalan,

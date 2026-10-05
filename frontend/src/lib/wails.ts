@@ -882,6 +882,66 @@ export async function projectExportReport(id: string): Promise<string> {
   return callBinding<string>("ProjectExportReport", id);
 }
 
+/**
+ * Playbook (PLAN/08 post-MVP): rantai tool tersimpan, dijalankan ulang
+ * per proyek lewat gateway yang sama (validasi, gate, audit tetap
+ * berlaku). Slot {{N}} di param string diganti "task:<id>" langkah ke-N.
+ * Run berjalan async; progres lewat event playbook:step.
+ */
+export interface PlaybookStep {
+  tool: string;
+  params?: Record<string, unknown>;
+}
+
+export interface Playbook {
+  id: string;
+  name: string;
+  description?: string;
+  steps: PlaybookStep[];
+  createdAt: number;
+}
+
+export interface PlaybookRunView {
+  playbookId: string;
+  convId: string;
+  steps: number;
+}
+
+export interface PlaybookStepEvent {
+  playbookId: string;
+  name: string;
+  convId: string;
+  step: number;
+  total: number;
+  status: "running" | "done" | "failed" | "waiting" | "paused";
+  taskId?: string;
+  error?: string;
+}
+
+export async function playbookList(): Promise<Playbook[]> {
+  if (!hasBackend()) return [];
+  try {
+    return asArray(await callBinding<Playbook[]>("PlaybookList"));
+  } catch {
+    return [];
+  }
+}
+
+export async function playbookSave(pb: Playbook): Promise<Playbook> {
+  return callBinding<Playbook>("PlaybookSave", pb);
+}
+
+export async function playbookDelete(id: string): Promise<void> {
+  return callBinding<void>("PlaybookDelete", id);
+}
+
+export async function playbookRun(
+  id: string,
+  convId: string,
+): Promise<PlaybookRunView> {
+  return callBinding<PlaybookRunView>("PlaybookRun", id, convId);
+}
+
 /** artifactHex membaca jendela file artifact sebagai hexdump (read-only). */
 export async function artifactHex(
   path: string,
