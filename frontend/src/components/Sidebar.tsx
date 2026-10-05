@@ -13,6 +13,7 @@ import {
   conversationDelete,
   workspaceAdd,
   workspaceList,
+  workspaceOpenRoot,
   workspaceRemove,
   type WorkspaceEntry,
 } from "../lib/wails";
@@ -194,7 +195,7 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
               <span>Projects</span>
               <button
                 type="button"
-                className="conv-delete"
+                className="section-add-btn"
                 onClick={() => void addProject()}
                 disabled={addingProject}
                 title="Add project — pick a folder; its task results and attachments are stored there"
@@ -226,15 +227,31 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
                         <span className="task-list-name">{ws.name}</span>
                         {convs.length > 0 && <span className="pill">{convs.length}</span>}
                       </button>
-                      <button
-                        type="button"
-                        className="conv-delete"
-                        aria-label="Remove project from list"
-                        title="Remove project from list (folder is not deleted)"
-                        onClick={(e) => void removeProject(ws, e)}
-                      >
-                        <XIcon size={11} />
-                      </button>
+                      <span className="project-actions">
+                        <button
+                          type="button"
+                          className="project-action-btn"
+                          aria-label="Open project folder"
+                          title={`Open folder: ${ws.path}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void workspaceOpenRoot(ws.id).catch((err) =>
+                              alert(String(err).replace(/^Error:\s*/, "")),
+                            );
+                          }}
+                        >
+                          <FolderIcon size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="project-action-btn"
+                          aria-label="Remove project from list"
+                          title="Remove project from list (folder is not deleted)"
+                          onClick={(e) => void removeProject(ws, e)}
+                        >
+                          <XIcon size={11} />
+                        </button>
+                      </span>
                     </div>
                     {open && (
                       <>

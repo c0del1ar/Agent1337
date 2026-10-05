@@ -198,6 +198,56 @@
   justify-content: space-between;
 }
 
+/* Tombol "+" di header section — selalu terlihat (bukan conv-delete
+   yang opacity:0 sampai hover). */
+.section-add-btn {
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: var(--text-base);
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.section-add-btn:hover {
+  background: var(--surface-hover, rgba(128, 128, 128, 0.08));
+  color: var(--text-primary);
+}
+
+.project-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* Aksi per proyek (open folder / remove) — selalu terlihat. */
+.project-action-btn {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 3px 5px;
+  border-radius: 3px;
+}
+
+.project-action-btn:hover {
+  background: var(--surface-hover, rgba(128, 128, 128, 0.08));
+  color: var(--text-primary);
+}
+
+.project-action-btn:last-child:hover {
+  color: var(--error);
+}
+
+.project-btn {
+  padding-right: 4px;
+}
+
 .sidebar-project {
   display: flex;
   flex-direction: column;

@@ -492,8 +492,10 @@ type WorkspaceInfo struct {
 }
 
 // WorkspaceOpen membuka path hasil artifact di file manager OS. Hanya
-// path di dalam workspace yang diizinkan (path dari backend, bukan teks
-// model — PLAN/07 §1).
+// path di dalam workspace utama yang boleh — file manager menerima
+// argumen apa pun, jadi gerbangnya di sini. Untuk folder ROOT proyek
+// (di luar workspace utama) pakai WorkspaceOpenRoot, yang memvalidasi
+// lewat registri proyek, bukan lewat path bebas.
 func (a *App) WorkspaceOpen(path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -506,6 +508,30 @@ func (a *App) WorkspaceOpen(path string) error {
 	if _, err := os.Stat(abs); err != nil {
 		return fmt.Errorf("path tidak ada: %s", abs)
 	}
+	return openInFileManager(abs)
+}
+
+// WorkspaceOpenRoot membuka folder root proyek di file manager. ID-nya
+// divalidasi terhadap registri — path tidak pernah diterima bebas dari
+// frontend.
+func (a *App) WorkspaceOpenRoot(id string) error {
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return err
+	}
+	for _, w := range list {
+		if w.ID == id {
+			if _, err := os.Stat(w.Path); err != nil {
+				return fmt.Errorf("folder proyek tidak ada: %s", w.Path)
+			}
+			return openInFileManager(w.Path)
+		}
+	}
+	return fmt.Errorf("proyek %q tidak ditemukan", id)
+}
+
+// openInFileManager membuka folder di file manager OS.
+func openInFileManager(abs string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":

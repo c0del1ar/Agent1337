@@ -868,6 +868,11 @@ export async function workspaceRemove(id: string): Promise<void> {
   return callBinding<void>("WorkspaceRemove", id);
 }
 
+/** Buka folder root proyek di file manager OS (ID divalidasi backend). */
+export async function workspaceOpenRoot(id: string): Promise<void> {
+  return callBinding<void>("WorkspaceOpenRoot", id);
+}
+
 /** artifactHex membaca jendela file artifact sebagai hexdump (read-only). */
 export async function artifactHex(
   path: string,
