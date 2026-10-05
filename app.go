@@ -617,16 +617,23 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 	return info, nil
 }
 
+// ProviderUsage adalah pemakaian yang ditampilkan di Settings. Tipe
+// bernama, bukan struct anonim: generator binding Wails tidak bisa
+// memetakan struct anonim ("Not found: struct { Requests int64 ...}")
+// dan frontend butuh tipe TS-nya. Tag camelCase — providerapi.UsageInfo
+// memakai snake_case milik API-nya, binding UI memakai camelCase.
+type ProviderUsage struct {
+	Requests    int64    `json:"requests,omitempty"`
+	CreditsUsed *float64 `json:"creditsUsed,omitempty"`
+	TokensIn    int64    `json:"tokensIn,omitempty"`
+	TokensOut   int64    `json:"tokensOut,omitempty"`
+}
+
 // ProviderAccount payload ProviderBalance — saldo + usage dari gateway.
 type ProviderAccount struct {
-	ID            string   `json:"id,omitempty"`
-	CreditBalance *float64 `json:"creditBalance,omitempty"`
-	Usage         *struct {
-		Requests    int64    `json:"requests,omitempty"`
-		CreditsUsed *float64 `json:"creditsUsed,omitempty"`
-		TokensIn    int64    `json:"tokensIn,omitempty"`
-		TokensOut   int64    `json:"tokensOut,omitempty"`
-	} `json:"usage,omitempty"`
+	ID            string         `json:"id,omitempty"`
+	CreditBalance *float64       `json:"creditBalance,omitempty"`
+	Usage         *ProviderUsage `json:"usage,omitempty"`
 }
 
 // ProviderBalance mengambil saldo kredit + usage dari GET /api/me —
@@ -642,12 +649,7 @@ func (a *App) ProviderBalance() (*ProviderAccount, error) {
 	}
 	out := &ProviderAccount{ID: acct.ID, CreditBalance: acct.CreditBalance}
 	if acct.Usage != nil {
-		out.Usage = &struct {
-			Requests    int64    `json:"requests,omitempty"`
-			CreditsUsed *float64 `json:"creditsUsed,omitempty"`
-			TokensIn    int64    `json:"tokensIn,omitempty"`
-			TokensOut   int64    `json:"tokensOut,omitempty"`
-		}{
+		out.Usage = &ProviderUsage{
 			Requests:    acct.Usage.Requests,
 			CreditsUsed: acct.Usage.CreditsUsed,
 			TokensIn:    acct.Usage.TokensIn,
