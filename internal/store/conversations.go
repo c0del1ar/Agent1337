@@ -66,6 +66,28 @@ func (d *DB) ListConversations(ctx context.Context, limit int) ([]Conversation, 
 	return out, rows.Err()
 }
 
+// ListConversationsByWorkspace mengembalikan percakapan satu proyek
+// (multi-workspace), terbaru dulu.
+func (d *DB) ListConversationsByWorkspace(ctx context.Context, workspaceID string, limit int) ([]Conversation, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT id, title, created_at, updated_at, workspace_id FROM conversations
+		WHERE workspace_id = ?
+		ORDER BY updated_at DESC LIMIT ?`, workspaceID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list conversations by workspace: %w", err)
+	}
+	defer rows.Close()
+	out := make([]Conversation, 0, limit)
+	for rows.Next() {
+		var c Conversation
+		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // DeleteConversation menghapus percakapan (cascade pesan; task
 // conversation_id diset NULL; artifact file tetap — PLAN/06 §4).
 func (d *DB) DeleteConversation(ctx context.Context, id string) error {

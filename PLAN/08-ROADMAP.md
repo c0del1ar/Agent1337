@@ -213,7 +213,15 @@ per project: the DB rows and the central audit trail — evidence files
 and reports are separated, the audit log stays in one place and is
 append-only. Nested projects (inside the main workspace or inside
 another project) are rejected; add/remove are audited as
-`workspace.add`/`workspace.remove`.
+`workspace.add`/`workspace.remove`. Each project row also has an
+**Export report** action: `ProjectExportReport` aggregates every task
+of every chat in the project into one self-contained HTML
+deliverable — project-level ATT&CK coverage matrix, hardening
+checklist, and shell trace, then task sections grouped per chat —
+saved to `<project>/Reports/<name>-<timestamp>.html` (evidence lives
+with the project) and opened in the browser. The renderer is
+`report.RenderProject` (`internal/report/report.go`), reusing the
+per-task machinery of the conversation report.
 
 ## 2. Completion criteria per phase
 

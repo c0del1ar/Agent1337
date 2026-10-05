@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"agent1337/internal/agent"
@@ -167,5 +168,71 @@ func TestWorkspaceForConversationRouting(t *testing.T) {
 	// ConversationCreate menolak workspaceID yang tidak dikenal.
 	if _, err := app.ConversationCreate("ws_tidak_ada"); err == nil {
 		t.Error("ConversationCreate menerima proyek fiktif")
+	}
+}
+
+func TestProjectExportReport(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	ctx := context.Background()
+
+	entry, err := app.workspaceAddPath(filepath.Join(t.TempDir(), "clientA"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	convA, err := app.db.CreateConversation(ctx, "External scan", entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	convB, err := app.db.CreateConversation(ctx, "", entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Percakapan umum TIDAK boleh masuk laporan proyek.
+	if _, err := app.db.CreateConversation(ctx, "general", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	convID := convA.ID
+	taskA := store.Task{ID: "t_proj_1", ConversationID: &convID, Tool: "discover_hosts",
+		ToolVersion: "1.0.0", Status: "completed", CreatedAt: 1000,
+		Workdir: filepath.Join(entry.Path, "Results", "t_proj_1")}
+	if err := app.db.CreateTask(ctx, taskA); err != nil {
+		t.Fatal(err)
+	}
+	convID2 := convB.ID
+	taskB := store.Task{ID: "t_proj_2", ConversationID: &convID2, Tool: "port_scan",
+		ToolVersion: "1.0.0", Status: "completed", CreatedAt: 2000,
+		Workdir: filepath.Join(entry.Path, "Results", "t_proj_2")}
+	if err := app.db.CreateTask(ctx, taskB); err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := app.ProjectExportReport(entry.ID)
+	if err != nil {
+		t.Fatalf("ProjectExportReport: %v", err)
+	}
+	if !strings.HasPrefix(path, filepath.Join(entry.Path, "Reports")) || !strings.HasSuffix(path, ".html") {
+		t.Fatalf("path = %s, ingin di <proyek>/Reports/*.html", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+	for _, want := range []string{
+		"Project: clientA", "2 chats", "2 tasks",
+		"External scan", "Untitled chat", "Discover Hosts", "Port Scan",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("laporan proyek tidak memuat %q", want)
+		}
+	}
+	if strings.Contains(doc, ">general<") {
+		t.Error("percakapan umum bocor ke laporan proyek")
+	}
+
+	// Proyek fiktif ditolak.
+	if _, err := app.ProjectExportReport("ws_tidak_ada"); err == nil {
+		t.Error("proyek fiktif diterima")
 	}
 }

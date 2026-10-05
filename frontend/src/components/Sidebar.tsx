@@ -11,12 +11,14 @@ import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
 import {
   conversationDelete,
+  projectExportReport,
   workspaceAdd,
   workspaceList,
   workspaceOpenRoot,
   workspaceRemove,
   type WorkspaceEntry,
 } from "../lib/wails";
+import { DownloadIcon } from "./icons";
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -38,6 +40,8 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [addingProject, setAddingProject] = useState(false);
+  /** Proyek yang reportnya sedang dirender. */
+  const [exporting, setExporting] = useState<string | null>(null);
 
   useEffect(() => {
     workspaceList().then(setProjects);
@@ -95,6 +99,20 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
       setProjects(await workspaceList());
     } catch (err) {
       alert(String(err).replace(/^Error:\s*/, ""));
+    }
+  };
+
+  const exportReport = async (ws: WorkspaceEntry, ev: React.MouseEvent) => {
+    ev.stopPropagation();
+    setExporting(ws.id);
+    try {
+      const path = await projectExportReport(ws.id);
+      // Backend sudah membuka report di browser; path dicatat di title.
+      console.info("project report exported:", path);
+    } catch (err) {
+      alert(String(err).replace(/^Error:\s*/, ""));
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -228,6 +246,19 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
                         {convs.length > 0 && <span className="pill">{convs.length}</span>}
                       </button>
                       <span className="project-actions">
+                        <button
+                          type="button"
+                          className="project-action-btn"
+                          aria-label="Export project report"
+                          title="Export report — aggregate HTML of every chat in this project, saved to <project>/Reports/ and opened in your browser"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void exportReport(ws, e);
+                          }}
+                          disabled={exporting === ws.id}
+                        >
+                          {exporting === ws.id ? "…" : <DownloadIcon size={12} />}
+                        </button>
                         <button
                           type="button"
                           className="project-action-btn"

@@ -873,6 +873,15 @@ export async function workspaceOpenRoot(id: string): Promise<void> {
   return callBinding<void>("WorkspaceOpenRoot", id);
 }
 
+/**
+ * Ekspor laporan HTML seluruh proyek (agregat semua percakapan).
+ * Hasilnya disimpan di <folder proyek>/Reports/ dan langsung dibuka
+ * di browser oleh backend. Mengembalikan path file.
+ */
+export async function projectExportReport(id: string): Promise<string> {
+  return callBinding<string>("ProjectExportReport", id);
+}
+
 /** artifactHex membaca jendela file artifact sebagai hexdump (read-only). */
 export async function artifactHex(
   path: string,

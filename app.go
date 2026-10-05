@@ -1092,10 +1092,6 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tasks, err := a.db.ListTasksByConversation(a.ctx, convID, 200)
-	if err != nil {
-		return "", err
-	}
 	dst := filepath.Join(os.TempDir(), "agent1337-report-"+convID+".html")
 	if a.ctx != nil && a.ctx.Value("events") != nil {
 		asked, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
@@ -1112,30 +1108,124 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 		dst = asked
 	}
 
-	reports := make([]report.TaskReport, 0, len(tasks))
-	for _, t := range tasks {
-		counters, _ := a.db.GetCounters(a.ctx, t.ID)
-		rows, _, err := a.db.QueryResultsFiltered(a.ctx, t.ID, store.ResultQuery{Limit: 100000})
-		if err != nil {
-			return "", err
-		}
-		arts, err := a.db.ListArtifacts(a.ctx, t.ID)
-		if err != nil {
-			return "", err
-		}
-		tr := report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts}
-		if tool, ok := registry.Get(t.Tool); ok {
-			tr.MitreID = tool.MitreID
-			tr.MitreName = tool.MitreName
-			tr.Category = tool.Category
-		}
-		reports = append(reports, tr)
+	reports, err := a.taskReportsForConversations([]string{convID})
+	if err != nil {
+		return "", err
 	}
 	if err := report.RenderConversation(dst, conv, reports); err != nil {
 		return "", err
 	}
 	a.logger.Info("app: conversation report exported", "conv", convID, "path", dst)
 	return dst, nil
+}
+
+// taskReportsForConversations mengumpulkan paket data laporan (task +
+// counters + rows + artifacts + mapping ATT&CK dari manifest) untuk
+// sejumlah percakapan, terurut percakapan lama → baru. Dipakai report
+// percakapan dan report proyek.
+func (a *App) taskReportsForConversations(convIDs []string) ([]report.TaskReport, error) {
+	var out []report.TaskReport
+	for _, convID := range convIDs {
+		tasks, err := a.db.ListTasksByConversation(a.ctx, convID, 200)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range tasks {
+			counters, _ := a.db.GetCounters(a.ctx, t.ID)
+			rows, _, err := a.db.QueryResultsFiltered(a.ctx, t.ID, store.ResultQuery{Limit: 100000})
+			if err != nil {
+				return nil, err
+			}
+			arts, err := a.db.ListArtifacts(a.ctx, t.ID)
+			if err != nil {
+				return nil, err
+			}
+			tr := report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts}
+			if tool, ok := registry.Get(t.Tool); ok {
+				tr.MitreID = tool.MitreID
+				tr.MitreName = tool.MitreName
+				tr.Category = tool.Category
+			}
+			out = append(out, tr)
+		}
+	}
+	return out, nil
+}
+
+// ProjectExportReport merender laporan HTML seluruh proyek (PLAN/08
+// post-MVP): agregat task dari SEMUA percakapan proyek, disimpan di
+// <folder proyek>/Reports/ — deliverable tinggal bersama data proyek.
+// Hasilnya langsung dibuka di aplikasi default (browser).
+func (a *App) ProjectExportReport(projectID string) (string, error) {
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return "", err
+	}
+	var entry *WorkspaceEntry
+	for i, w := range list {
+		if w.ID == projectID {
+			entry = &list[i]
+			break
+		}
+	}
+	if entry == nil {
+		return "", fmt.Errorf("proyek %q tidak ditemukan", projectID)
+	}
+
+	convs, err := a.db.ListConversationsByWorkspace(a.ctx, projectID, 200)
+	if err != nil {
+		return "", err
+	}
+	ids := make([]string, 0, len(convs))
+	for _, c := range convs {
+		ids = append(ids, c.ID)
+	}
+	reports, err := a.taskReportsForConversations(ids)
+	if err != nil {
+		return "", err
+	}
+
+	groups := make([]report.ConvGroup, 0, len(convs))
+	for _, c := range convs {
+		var g report.ConvGroup
+		g.Conv = c
+		for _, tr := range reports {
+			if tr.Task.ConversationID != nil && *tr.Task.ConversationID == c.ID {
+				g.Tasks = append(g.Tasks, tr)
+			}
+		}
+		groups = append(groups, g)
+	}
+
+	name := sanitizeReportName(entry.Name)
+	dst := filepath.Join(entry.Path, "Reports",
+		fmt.Sprintf("%s-%s.html", name, time.Now().Format("20060102-150405")))
+	if err := report.RenderProject(dst, entry.Name, groups); err != nil {
+		return "", err
+	}
+	a.logger.Info("app: project report exported", "project", entry.Name, "path", dst)
+	// Mode GUI: report langsung tampil di aplikasi default (browser).
+	// Mode test/dev (ctx tanpa "events") tidak membuka apa pun.
+	if a.ctx != nil && a.ctx.Value("events") != nil {
+		_ = openInFileManager(dst)
+	}
+	return dst, nil
+}
+
+// sanitizeReportName membuat nama proyek aman sebagai nama file.
+func sanitizeReportName(name string) string {
+	out := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		default:
+			return '-'
+		}
+	}, name)
+	if out == "" {
+		return "project"
+	}
+	return out
 }
 
 // ============ preview ============

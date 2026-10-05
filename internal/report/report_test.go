@@ -351,3 +351,52 @@ func TestHardeningSectionRendering(t *testing.T) {
 		t.Error("task non-hardening mendapat section hardening")
 	}
 }
+
+func TestRenderProject(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "project-report.html")
+	convA := store.Conversation{ID: "c_a", Title: "External scan", CreatedAt: 1000, UpdatedAt: 2000}
+	convB := store.Conversation{ID: "c_b", Title: "", CreatedAt: 3000, UpdatedAt: 4000}
+	groups := []ConvGroup{
+		{Conv: convA, Tasks: []TaskReport{
+			{Task: store.Task{ID: "t_1", Tool: "discover_hosts", Status: "completed", ConversationID: &convA.ID},
+				Counters: map[string]int64{"live": 3}},
+		}},
+		{Conv: convB, Tasks: []TaskReport{
+			{Task: store.Task{ID: "t_2", Tool: "port_scan", Status: "completed", ConversationID: &convB.ID}},
+		}},
+	}
+	if err := RenderProject(dst, "clientA", groups); err != nil {
+		t.Fatalf("RenderProject: %v", err)
+	}
+	raw, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlDoc := string(raw)
+	for _, want := range []string{
+		"Project: clientA", "2 chats", "2 tasks",
+		"External scan", "Untitled chat (1970-01-01)",
+		"t_1", "t_2", "Discover Hosts", "Port Scan",
+		"MITRE ATT&CK",
+	} {
+		if !strings.Contains(htmlDoc, want) {
+			t.Errorf("laporan tidak memuat %q", want)
+		}
+	}
+	// Task ID = anchor unik per task, dua-duanya harus ada.
+	if !strings.Contains(htmlDoc, `id="t_1"`) || !strings.Contains(htmlDoc, `id="t_2"`) {
+		t.Error("anchor task hilang")
+	}
+}
+
+func TestRenderProjectEmpty(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "empty.html")
+	conv := store.Conversation{ID: "c_x", Title: "fresh", CreatedAt: 1, UpdatedAt: 1}
+	if err := RenderProject(dst, "new-project", []ConvGroup{{Conv: conv}}); err != nil {
+		t.Fatalf("RenderProject: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	if !strings.Contains(string(raw), "No tasks in this project yet") {
+		t.Error("laporan kosong harus menyebut belum ada task")
+	}
+}
