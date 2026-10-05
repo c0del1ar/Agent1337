@@ -267,7 +267,7 @@ export function SettingsModal({
             <div className="section-label" style={{ marginTop: 16 }}>
               MCP servers
             </div>
-            <MCPPanel />
+            <MCPPanel onDismiss={onClose} />
 
             <div className="section-label" style={{ marginTop: 16 }}>
               Tool deny list

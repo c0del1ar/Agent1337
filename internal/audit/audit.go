@@ -60,6 +60,11 @@ const (
 	EventMCPInvoke Event = "mcp.invoke"
 	// Perubahan daftar server MCP yang disimpan user (Settings).
 	EventMCPServerSaved Event = "mcp.server_saved"
+	// Resources & prompts MCP (PLAN/12 slice 6). User-initiated, tapi
+	// tetap terekam: apa yang dibaca dari server pihak ketiga, dan
+	// template prompt apa yang dipakai, harus bisa direkonstruksi.
+	EventMCPResourceRead Event = "mcp.resource_read"
+	EventMCPPromptGet    Event = "mcp.prompt_get"
 	// Native-first redirect (PLAN/11 §2b). Diekspos saat perintah shell
 	// ditolak karena sudah punya padanan tool native; Outcome "bypassed"
 	// kalau user menjalankan override dari Settings. Dua kejadian ini

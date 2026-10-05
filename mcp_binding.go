@@ -2,6 +2,11 @@ package main
 
 import (
 	"fmt"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
 
 	"agent1337/internal/audit"
 	"agent1337/internal/mcp"
@@ -73,6 +78,124 @@ func (a *App) MCPServerTest(name string) (MCPServerTestView, error) {
 type MCPServerTestView struct {
 	Tools []string `json:"tools"`
 	Error string   `json:"error,omitempty"`
+}
+
+// MCPResources mengembalikan resource dari semua server yang sesinya
+// hidup (cache; tidak men-spawn server).
+func (a *App) MCPResources() ([]mcp.MCPResource, error) {
+	if a.mcp == nil {
+		return nil, fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	return a.mcp.Resources(), nil
+}
+
+// MCPPrompts mengembalikan prompt template dari semua server yang
+// sesinya hidup (cache; tidak men-spawn server).
+func (a *App) MCPPrompts() ([]mcp.MCPPrompt, error) {
+	if a.mcp == nil {
+		return nil, fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	return a.mcp.Prompts(), nil
+}
+
+// maxResourceAttachmentBytes membatasi resource yang dijadikan
+// attachment: resource dibaca utuh ke memori sebelum ditulis ke disk.
+const maxResourceAttachmentBytes = 64 << 20
+
+// MCPResourceRead membaca satu resource dan menyimpan isinya sebagai
+// attachment workspace (kind "resource") — jalur konteks yang SAMA
+// dengan attachment biasa: chip di composer, "att:<id>" untuk file
+// tool, isi tidak pernah dikirim ke model tanpa keputusan user.
+func (a *App) MCPResourceRead(server, uri string) (*AttachmentInfo, error) {
+	if a.mcp == nil {
+		return nil, fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	data, _, err := a.mcp.ReadResource(a.ctx, server, uri)
+	if err != nil {
+		a.auditMCPResourceRead(server, uri, 0, err)
+		return nil, err
+	}
+	if len(data) == 0 {
+		a.auditMCPResourceRead(server, uri, 0, fmt.Errorf("resource kosong"))
+		return nil, fmt.Errorf("resource %q kosong", uri)
+	}
+	if int64(len(data)) > maxResourceAttachmentBytes {
+		a.auditMCPResourceRead(server, uri, len(data), fmt.Errorf("resource terlalu besar"))
+		return nil, fmt.Errorf("resource %q terlalu besar (%d MB, maksimal %d MB)",
+			uri, len(data)>>20, maxResourceAttachmentBytes>>20)
+	}
+
+	// Nama file: server + base URI yang sudah disanitasi — attachment
+	// dari server berbeda tidak saling menimpa.
+	dir, err := os.MkdirTemp("", "mcpres-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	p := filepath.Join(dir, resourceFilename(server, uri))
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		return nil, err
+	}
+	info, err := a.importAttachment(p, "resource")
+	a.auditMCPResourceRead(server, uri, len(data), err)
+	return info, err
+}
+
+// resourceFilename membuat nama file yang aman dari server + URI.
+func resourceFilename(server, uri string) string {
+	u, err := url.Parse(uri)
+	base := "resource"
+	if err == nil && u.Path != "" && strings.TrimPrefix(u.Path, "/") != "" {
+		base = path.Base(u.Path)
+	} else {
+		base = strings.TrimPrefix(uri, "urn:")
+		if base == "" || base == "." {
+			base = "resource"
+		}
+	}
+	base = strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+			return r
+		default:
+			return '_'
+		}
+	}, base)
+	return server + "_" + base
+}
+
+// auditMCPResourceRead merekam pembacaan resource: server mana, uri
+// apa, seberapa besar, dengan outcome apa.
+func (a *App) auditMCPResourceRead(server, uri string, size int, readErr error) {
+	detail := audit.Detail{"server": server, "uri": uri, "bytes": size}
+	outcome := audit.OutcomeOk
+	if readErr != nil {
+		outcome = audit.OutcomeError
+		detail["err"] = readErr.Error()
+	}
+	if err := a.audit.Record(audit.EventMCPResourceRead, "", "", detail, outcome); err != nil {
+		a.logger.Error("app: audit mcp resource read", "err", err)
+	}
+}
+
+// MCPPromptGet merender satu prompt template menjadi teks. Template
+// adalah data milik user yang diketik ke composer — TIDAK pernah
+// dikirim langsung ke provider dari binding ini.
+func (a *App) MCPPromptGet(server, name string, args map[string]string) (string, error) {
+	if a.mcp == nil {
+		return "", fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	text, err := a.mcp.GetPrompt(a.ctx, server, name, args)
+	outcome := audit.OutcomeOk
+	detail := audit.Detail{"server": server, "prompt": name, "chars": len(text)}
+	if err != nil {
+		outcome = audit.OutcomeError
+		detail["err"] = err.Error()
+	}
+	if err := a.audit.Record(audit.EventMCPPromptGet, "", "", detail, outcome); err != nil {
+		a.logger.Error("app: audit mcp prompt get", "err", err)
+	}
+	return text, err
 }
 
 // auditMCPSave merekam server yang berubah. Env SENGAJA tidak ikut: isinya

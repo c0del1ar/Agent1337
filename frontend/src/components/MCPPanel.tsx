@@ -1,8 +1,13 @@
 /**
- * MCPPanel — bagian Settings untuk server MCP (PLAN/12 slice 3).
+ * MCPPanel — bagian Settings untuk server MCP (PLAN/12 slice 3 + 6).
  * Satu layar menampilkan config yang bisa diedit DAN status hasil probe
  * terakhir: user harus melihat "server ini gagal connect" di detik yang
  * sama saat dia melihat command-nya.
+ *
+ * Slice 6: per server, resources yang bisa dilampirkan ke chat lewat
+ * pipeline attachment biasa, dan prompt templates yang bisa dirender
+ * menjadi teks di composer. Daftar berasal dari cache sesi yang hidup —
+ * server yang mati tidak di-spawn hanya untuk menampilkan daftar.
  *
  * Test selalu mem-probe config yang SUDAH TERSIMPAN (backend menyimpan
  * sesi tidak lebih lama dari handshake) — panel menegaskan itu di UI
@@ -11,12 +16,19 @@
 
 import { useEffect, useState } from "react";
 import {
+  mcpPromptGet,
+  mcpPrompts,
+  mcpResourceRead,
+  mcpResources,
   mcpServerTest,
   mcpSettings,
   mcpSettingsSave,
+  type MCPPrompt,
   type MCPServer,
+  type MCPResource,
   type MCPSettingsView,
 } from "../lib/wails";
+import { useChatStore } from "../stores/chatStore";
 
 interface Notice {
   kind: "ok" | "warn" | "error";
@@ -51,14 +63,28 @@ const emptyServer = (): MCPServer => ({
   enabled: true,
 });
 
-export function MCPPanel() {
+export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
   const [view, setView] = useState<MCPSettingsView | null>(null);
   const [draft, setDraft] = useState<MCPServer[]>([]);
+  const [resources, setResources] = useState<MCPResource[]>([]);
+  const [prompts, setPrompts] = useState<MCPPrompt[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
   const [testOut, setTestOut] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
+  /** Nilai argumen per prompt, kunci "<server>/<name>". */
+  const [promptArgs, setPromptArgs] = useState<Record<string, Record<string, string>>>({});
+  /** Prompt yang sedang dirender / resource yang sedang dibaca. */
+  const [working, setWorking] = useState<string | null>(null);
+
+  const addAttachment = useChatStore((s) => s.addAttachment);
+  const setComposerText = useChatStore((s) => s.setComposerText);
+
+  const loadExtras = () => {
+    mcpResources().then(setResources);
+    mcpPrompts().then(setPrompts);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -70,6 +96,7 @@ export function MCPPanel() {
       }
       setLoaded(true);
     });
+    loadExtras();
     return () => {
       cancelled = true;
     };
@@ -100,6 +127,7 @@ export function MCPPanel() {
         setView(next);
         setDraft(next.servers.map((s) => ({ ...s })));
         setTestOut({});
+        loadExtras();
         const failed = next.status.filter((s) => s.enabled && s.error);
         setNotice({
           kind: failed.length ? "warn" : "ok",
@@ -137,6 +165,45 @@ export function MCPPanel() {
     }
   };
 
+  const attachResource = async (r: MCPResource) => {
+    const key = r.server + r.uri;
+    setWorking(key);
+    setNotice(null);
+    try {
+      const info = await mcpResourceRead(r.server, r.uri);
+      if (info) {
+        addAttachment(info);
+        setNotice({ kind: "ok", msg: `Attached "${info.filename}" — it will be sent with your next message.` });
+      }
+    } catch (err) {
+      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  const insertPrompt = async (p: MCPPrompt) => {
+    const key = p.server + "/" + p.name;
+    setWorking(key);
+    setNotice(null);
+    try {
+      const args = promptArgs[key] ?? {};
+      const text = await mcpPromptGet(p.server, p.name, args);
+      setComposerText(text);
+      setNotice({ kind: "ok", msg: `Prompt "${p.name}" inserted into the composer.` });
+      onDismiss?.();
+    } catch (err) {
+      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  const extrasFor = (serverName: string) => ({
+    resources: resources.filter((r) => r.server === serverName),
+    prompts: prompts.filter((p) => p.server === serverName),
+  });
+
   return (
     <div>
       <p className="text-muted settings-note" style={{ marginTop: 4 }}>
@@ -158,6 +225,7 @@ export function MCPPanel() {
       {draft.map((s, i) => {
         const st = statusFor(s.name);
         const isHTTP = s.transport === "http";
+        const extras = extrasFor(s.name);
         return (
           <div
             key={i}
@@ -285,6 +353,73 @@ export function MCPPanel() {
               <span className={testOut[s.name].startsWith("OK") ? "text-ok" : "text-error"} style={{ fontSize: "var(--text-xs)" }}>
                 {testOut[s.name]}
               </span>
+            )}
+
+            {extras.resources.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="settings-sublabel">
+                  Resources ({extras.resources.length})
+                </span>
+                {extras.resources.map((r) => (
+                  <div key={r.uri} className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
+                    <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }} title={r.uri}>
+                      {r.title || r.name} · {r.mime_type || "unknown"}
+                    </span>
+                    <button
+                      className="btn btn--ghost"
+                      style={{ fontSize: "var(--text-xs)" }}
+                      onClick={() => attachResource(r)}
+                      disabled={working !== null}
+                    >
+                      {working === r.server + r.uri ? "Reading…" : "Attach"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {extras.prompts.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="settings-sublabel">
+                  Prompts ({extras.prompts.length})
+                </span>
+                {extras.prompts.map((p) => {
+                  const key = p.server + "/" + p.name;
+                  return (
+                    <div key={key} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
+                        <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }} title={p.description || ""}>
+                          {p.title || p.name}
+                          {p.description ? ` — ${p.description}` : ""}
+                        </span>
+                        <button
+                          className="btn btn--ghost"
+                          style={{ fontSize: "var(--text-xs)" }}
+                          onClick={() => insertPrompt(p)}
+                          disabled={working !== null}
+                        >
+                          {working === key ? "Rendering…" : "Insert"}
+                        </button>
+                      </div>
+                      {(p.arguments ?? []).filter((a) => a.required).map((a) => (
+                        <input
+                          key={a.name}
+                          className="input mono"
+                          style={{ fontSize: "var(--text-xs)" }}
+                          placeholder={`${a.name}${a.description ? " — " + a.description : ""}`}
+                          value={promptArgs[key]?.[a.name] ?? ""}
+                          onChange={(e) =>
+                            setPromptArgs((prev) => ({
+                              ...prev,
+                              [key]: { ...(prev[key] ?? {}), [a.name]: e.target.value },
+                            }))
+                          }
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         );

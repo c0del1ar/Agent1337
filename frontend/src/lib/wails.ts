@@ -199,6 +199,32 @@ export interface MCPServerTestView {
   error?: string;
 }
 
+/** Satu resource yang diekspos server MCP (PLAN/12 slice 6). */
+export interface MCPResource {
+  server: string;
+  uri: string;
+  name: string;
+  title?: string;
+  description?: string;
+  mime_type?: string;
+  size?: number;
+}
+
+/** Satu prompt template milik server MCP. */
+export interface MCPPrompt {
+  server: string;
+  name: string;
+  title?: string;
+  description?: string;
+  arguments?: MCPPromptArg[];
+}
+
+export interface MCPPromptArg {
+  name: string;
+  description?: string;
+  required?: boolean;
+}
+
 export interface ToolInfo {
   name: string;
   version: string;
@@ -491,6 +517,45 @@ export async function toolDenyGet(): Promise<string[]> {
 
 export async function toolDenySet(patterns: string[]): Promise<string[]> {
   return callBinding<string[]>("ToolDenySet", patterns);
+}
+
+/**
+ * Resource & prompt MCP (PLAN/12 slice 6). Daftar berasal dari cache
+ * sesi yang hidup — tidak men-spawn server. ResourceRead menyimpan isi
+ * sebagai attachment workspace (jalur konteks biasa) dan mengembalikan
+ * AttachmentInfo-nya; PromptGet merender template menjadi teks.
+ */
+export async function mcpResources(): Promise<MCPResource[]> {
+  if (!hasBackend()) return [];
+  try {
+    return asArray(await callBinding<MCPResource[]>("MCPResources"));
+  } catch {
+    return [];
+  }
+}
+
+export async function mcpPrompts(): Promise<MCPPrompt[]> {
+  if (!hasBackend()) return [];
+  try {
+    return asArray(await callBinding<MCPPrompt[]>("MCPPrompts"));
+  } catch {
+    return [];
+  }
+}
+
+export async function mcpResourceRead(
+  server: string,
+  uri: string,
+): Promise<AttachmentInfo | null> {
+  return callBinding<AttachmentInfo | null>("MCPResourceRead", server, uri);
+}
+
+export async function mcpPromptGet(
+  server: string,
+  name: string,
+  args: Record<string, string>,
+): Promise<string> {
+  return callBinding<string>("MCPPromptGet", server, name, args);
 }
 
 export async function getWorkspaceInfo(): Promise<WorkspaceInfo | null> {

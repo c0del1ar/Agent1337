@@ -36,13 +36,15 @@ const shutdownGrace = 2 * time.Second
 type server struct {
 	cfg ServerConfig
 
-	mu     sync.Mutex // satu panggilan in-flight per server (lihat §6)
-	sess   *mcp.ClientSession
-	tools  []*mcp.Tool
-	cmd    *exec.Cmd
-	tree   *processTree
-	stderr *stderrTail
-	dead   bool
+	mu        sync.Mutex // satu panggilan in-flight per server (lihat §6)
+	sess      *mcp.ClientSession
+	tools     []*mcp.Tool
+	resources []MCPResource // cache daftar resources (slice 6)
+	prompts   []MCPPrompt   // cache daftar prompts (slice 6)
+	cmd       *exec.Cmd
+	tree      *processTree
+	stderr    *stderrTail
+	dead      bool
 }
 
 // manifest menerjemahkan tool server menjadi manifest registry.
@@ -126,6 +128,7 @@ func (s *server) ensureHTTPLocked(ctx context.Context) error {
 	s.sess = sess
 	s.dead = false
 	s.tools = res.Tools
+	s.refreshExtrasLocked(ctx)
 	return nil
 }
 
@@ -184,6 +187,7 @@ func (s *server) ensureStdioLocked(ctx context.Context) error {
 	s.sess = sess
 	s.dead = false
 	s.tools = res.Tools
+	s.refreshExtrasLocked(ctx)
 	return nil
 }
 
@@ -236,6 +240,7 @@ func (s *server) shutdownLocked(force bool) {
 	}
 	cmd, tree := s.cmd, s.tree
 	s.cmd, s.tree, s.tools, s.stderr = nil, nil, nil, nil
+	s.resources, s.prompts = nil, nil
 	if cmd == nil {
 		return
 	}
