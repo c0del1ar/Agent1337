@@ -1,43 +1,93 @@
 # Agent1337
 
-Aplikasi desktop red teaming jaringan internal berbasis chat: LLM memilih tool
-dan mengumpulkan parameter, eksekusi dilakukan tool Go deterministik yang
-ter-bundling. Desain sistem yang hidup — arsitektur, panduan menambah
-tool, invarian keamanan — ada di [DESIGN/](DESIGN/README.md).
+A chat-driven internal-network red-teaming desktop app: an LLM agent picks
+tools and collects parameters, while execution is done by deterministic Go
+tools bundled with the app. **"LLM proposes, Go disposes"** — every tool call
+passes a single Go choke point that validates parameters, enforces policy
+(autonomy modes, per-tool deny lists, approval gates), and audits everything.
 
-**Status:** seluruh fase build plan sudah terimplementasi (fondasi →
-toolkit 4 domain, shell + multi-agent, mode otonomi, MCP, playbooks,
-multi-workspace, IPv6 penuh); backlog lanjutan ada di
+Feature surface:
+
+- **Agent runtime** — streaming chat, parallel tool calls, task chaining
+  (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
+  workers with per-agent cancel, context compaction.
+- **Toolkit** — ~60 deterministic tools across discovery, service, web,
+  shell, binary/RE, hardening, and threat-analysis domains, with MITRE
+  ATT&CK mapping and full IPv6 support.
+- **Autonomy modes** — plan / cautious / standard / full per conversation,
+  plus a global per-tool deny list that even Full Access cannot bypass.
+- **MCP** — bring your own MCP servers over stdio or remote
+  streamable-HTTP: their tools join the manifest (validated, gated,
+  audited), resources attach through the normal attachment pipeline, and
+  prompts render into the composer.
+- **Playbooks** — saved tool chains re-runnable per project, executed
+  through the same gateway as model calls.
+- **Projects (multi-workspace)** — group chats per client/engagement; task
+  results and attachments land in the project's folder, with per-project
+  HTML engagement reports.
+- **Purple reporting** — per-task / per-chat / per-project HTML reports
+  with ATT&CK coverage matrix, hardening checklists, and shell traces.
+
+**Status:** every phase of the original build plan is implemented. The
+living design — architecture, tool-authoring guide, security invariants —
+lives in [DESIGN/](DESIGN/README.md); the remaining backlog is in
 [DESIGN/NEXT-MILESTONE.md](DESIGN/NEXT-MILESTONE.md).
 
-## Prasyarat
+## Prerequisites
 
-- Go 1.25+, Node 22+
-- [Wails v2 CLI](https://wails.io/docs/gettingstarted/installation): `go install github.com/wailsapp/wails/v2/cmd/wails@latest`
-- Linux: `libgtk-3-dev` + `libwebkit2gtk-4.1-dev` (tag `webkit2_41` sudah di `wails.json`)
+- Go 1.26+
+- Node 22+ (frontend build/test)
+- [Wails v2 CLI](https://wails.io/docs/gettingstarted/installation):
+  `go install github.com/wailsapp/wails/v2/cmd/wails@latest`
+- Linux: `libgtk-3-dev` + `libwebkit2gtk-4.1-dev` (the `webkit2_41` build
+  tag is already set in `wails.json`)
 
 ## Development
 
 ```bash
-wails dev            # hot reload; UI juga bisa dibuka di browser dev server
-go test -race ./...  # unit test backend
+wails dev            # hot reload; the UI is also reachable on the dev server URL
+go test -race ./...  # backend unit tests (use -count=1 to skip caching)
+cd frontend && npx vitest run   # frontend tests
 ```
 
-Workspace lokal (DB, artifact, audit) default `~/Agent1337` — override dengan
-env `AGENT1337_WORKSPACE`. Debug log: `AGENT1337_DEBUG=1`.
+Environment:
+
+| Variable | Meaning |
+|---|---|
+| `AGENT1337_WORKSPACE` | Data root (DB, results, attachments, audit). Default `~/Agent1337`. |
+| `AGENT1337_DEBUG=1` | Verbose debug logging to stderr + `logs/app.log`. |
+| `AGENT1337_API_KEY` | Provider API key, overriding the one stored in Settings (never persisted). |
+| `AGENT1337_MCP_SMOKE=1` | Opt-in: run the MCP smoke test against the real `@modelcontextprotocol/server-everything` (downloads an npm package). |
+
+## First run
+
+1. `wails dev` (or launch a built binary). The data root
+   `~/Agent1337` is created automatically with the standard layout
+   (`Results/`, `Attachments/`, `audit/`, `logs/`).
+2. Open **Settings → Developer API** and paste your provider API key, then
+   **Test connection**. The key is stored locally and used as a Bearer
+   token; it is never logged or audited.
+3. Chat. The agent proposes tool calls; anything risky parks as
+   **pending approval** in the sidebar inbox. Modes are switchable from the
+   composer pill.
+4. Optional: **Settings → MCP servers** to register MCP servers,
+   **Settings → Playbooks** to define reusable tool chains, and the
+   **Projects** section in the sidebar to group chats per client (each
+   project keeps its results in its own folder and can export an HTML
+   report).
 
 ## Build
 
-**Dev/normal build** (tanpa obfuscasi):
+**Development / plain build:**
 
 ```bash
 wails build
 ```
 
-**Release build** — obfuscasi [garble](https://github.com/burrowers/garble)
-(`-literals -tiny`) dengan seed acak per build yang **tercatat** di
-`build/bin/agent1337.seed`; seed sama + source sama = binary byte-identik
-(reproducible). Pasang garble dulu: `go install mvdan.cc/garble@latest`.
+**Release build** — obfuscated with [garble](https://github.com/burrowers/garble)
+(`-literals -tiny`) using a random per-build seed that is **recorded** in
+`build/bin/agent1337.seed`; same seed + same source = byte-identical binary
+(reproducible). Install garble first: `go install mvdan.cc/garble@latest`.
 
 ```bash
 # Linux/macOS
@@ -46,24 +96,31 @@ bash build/release.sh
 # Windows
 pwsh build/release.ps1
 
-# Reproduksi binary rilis tertentu
-GARBLE_SEED=<isi file .seed> bash build/release.sh
+# Reproduce a specific release binary
+GARBLE_SEED=<contents of the .seed file> bash build/release.sh
 ```
 
-Trade-off `-tiny`: stack trace panic tanpa line info — karena itu seed rilis
-disimpan, untuk debugging crash bisa rebuild persis dengan seed yang sama.
+The `-tiny` trade-off: panic stack traces lose line info — which is exactly
+why the release seed is stored; rebuild with the same seed to debug a crash.
 
-CI (`.github/workflows/ci.yml`): push/PR menjalankan vet/gofmt/test/frontend
-di 3 OS; push tag `v*` menambahkan release build garble per OS sebagai
-artifact (signing menyusul Phase 4 — lihat PLAN/07 §6).
+**CI** (`.github/workflows/ci.yml`): pushes and PRs run vet/gofmt/tests and
+the frontend suite across 3 OSes; pushing a `v*` tag adds a garble release
+build per OS as an artifact.
 
-## Struktur
+## Project structure
 
 ```
-internal/store    SQLite (modernc.org/sqlite, pure Go) + migrasi + backup
-internal/audit    Audit trail append-only (JSONL bulanan + tabel SQLite)
-internal/secrets  Interface keychain OS + stub Phase 0
-internal/logging  slog → stderr + logs/app.log
-app.go            Bridge Wails (SettingsGet/Save, WorkspaceInfo)
-frontend/         React + TS; design tokens di src/design, shell di src/app
+app.go + *_binding.go   Wails bridge (the UI-facing API surface, per domain)
+internal/agent          Turn loop, context assembly, compaction, multi-agent
+internal/gateway        THE choke point: validation, modes, deny list, gates
+internal/taskmgr        Task lifecycle, worker pool, emitter batching
+internal/registry       Tool manifests + execution contracts
+internal/tools          The tools themselves (one file per tool)
+internal/llm            OpenAI-compatible streaming client (incl. vision)
+internal/mcp            MCP client: stdio + streamable-HTTP, taxonomy
+internal/store          SQLite (modernc.org/sqlite, pure Go) + migrations
+internal/audit          Append-only audit trail (monthly JSONL + DB mirror)
+internal/report         HTML report renderers (task/chat/project)
+frontend/               React 19 + TS: stores, components, lib/wails.ts
+DESIGN/                 Living design docs — start at DESIGN/README.md
 ```
