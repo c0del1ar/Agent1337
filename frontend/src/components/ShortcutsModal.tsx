@@ -17,9 +17,21 @@ interface ShortcutCategory {
 
 const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
+    title: "Compositor & Tiles (Hyprland-first)",
+    items: [
+      { keys: ["Ctrl/⌘", "P"], desc: "Command palette as launcher (primary navigation)" },
+      { keys: ["Ctrl/⌘", "1..3"], desc: "Workspaces (1: Chat Solo, 2: Split, 3: Tasks Solo)" },
+      { keys: ["Ctrl/⌘", ";"], desc: "Move focus between tiles (Chat ↔ Tasks)" },
+      { keys: ["Ctrl/⌘", "W"], desc: "Solo / restore focused tile over canvas" },
+      { keys: ["Ctrl/⌘", "G"], desc: "Security approvals inbox (press 'a' approve, 'd' deny)" },
+      { keys: ["Ctrl/⌘", "I"], desc: "Focus composer prompt from any tile" },
+      { keys: ["Hold Ctrl"], desc: "Which-key hint bar showing quick continuations" },
+    ],
+  },
+  {
     title: "Prompt & Chat",
     items: [
-      { keys: ["Ctrl/⌘", "K"], desc: "Command palette (actions & conversations)" },
+      { keys: ["Ctrl/⌘", "K"], desc: "Command palette (alternative)" },
       { keys: ["Ctrl/⌘", "N"], desc: "Start new conversation" },
       { keys: ["Enter"], desc: "Send message" },
       { keys: ["Shift", "Enter"], desc: "Insert new line in prompt" },
@@ -28,8 +40,9 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
     title: "Sidebars & Windows",
     items: [
+      { keys: ["Ctrl/⌘", "B"], desc: "Toggle left navigation sidebar (expand / collapse)" },
       { keys: ["Ctrl/⌘", "Shift", "T"], desc: "Toggle right task sidebar & agent tree" },
-      { keys: ["Ctrl/⌘", "Shift", "S"], desc: "Toggle left navigation sidebar" },
+      { keys: ["Ctrl/⌘", "Shift", "S"], desc: "Toggle left navigation sidebar (alternative)" },
       { keys: ["Esc"], desc: "Close drawer, modal, or blur input" },
     ],
   },

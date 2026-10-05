@@ -1,15 +1,39 @@
-import { useMemo } from "react";
-import { XIcon } from "./icons";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CompassIcon, GlobeIcon, PlugIcon, RadioIcon, XIcon } from "./icons";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { AgentTree } from "./AgentTree";
-import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
+import { statusLabel, statusPillClass, toolDisplayName, trafficDotClass, TaskTrafficLights } from "./TaskCard";
 import { taskCancel, type TaskDTO } from "../lib/wails";
 
 export interface TaskSidebarProps {
-  onClose: () => void;
+  onClose?: () => void;
   onOpenTask: (id: string) => void;
+  embedded?: boolean;
 }
+
+const QUICK_SCANS = [
+  {
+    icon: RadioIcon,
+    title: "Discover Hosts",
+    prompt: "Discover live hosts in the 127.0.0.1/32 subnet using TCP ping",
+  },
+  {
+    icon: PlugIcon,
+    title: "Port Scan",
+    prompt: "Check open TCP ports on my targets",
+  },
+  {
+    icon: GlobeIcon,
+    title: "Workspace Scope",
+    prompt: "Show me the workspace info and the active scan scope",
+  },
+  {
+    icon: CompassIcon,
+    title: "Subdomain Enum",
+    prompt: "Enumerate subdomains for a domain",
+  },
+];
 
 function taskProgressText(t: TaskDTO): string {
   const running = t.status === "running" || t.status === "queued";
@@ -30,10 +54,13 @@ function taskProgressText(t: TaskDTO): string {
   return "";
 }
 
-export function TaskSidebar({ onClose, onOpenTask }: TaskSidebarProps) {
+export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSidebarProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const taskOrder = useTaskStore((s) => s.order);
   const tasks = useTaskStore((s) => s.tasks);
+
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const listRef = useRef<HTMLUListElement>(null);
 
   // Strictly display only tasks belonging to the current conversation
   const chatTasks = useMemo(() => {
@@ -47,66 +74,130 @@ export function TaskSidebar({ onClose, onOpenTask }: TaskSidebarProps) {
     return chatTasks.filter((t) => t.status === "running" || t.status === "queued").length;
   }, [chatTasks]);
 
-  return (
-    <aside className="task-sidebar" aria-label="Conversation tasks activity">
-      <div className="task-sidebar-head">
-        <div className="task-sidebar-title-row">
-          <div className="task-sidebar-title">
-            <span>Tasks</span>
-            {runningCount > 0 && (
-              <span className="pill pill--info task-running-pill mono">
-                {runningCount} running
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            className="icon-btn task-sidebar-close"
-            onClick={onClose}
-            title="Close tasks panel"
-            aria-label="Close tasks panel"
-          >
-            <XIcon size={16} />
-          </button>
+  // Keep selection clamped within bounds
+  useEffect(() => {
+    if (chatTasks.length === 0) {
+      setSelectedIndex(0);
+    } else if (selectedIndex >= chatTasks.length) {
+      setSelectedIndex(chatTasks.length - 1);
+    }
+  }, [chatTasks.length, selectedIndex]);
+
+  // Keep active item in view
+  useEffect(() => {
+    if (selectedIndex >= 0 && selectedIndex < chatTasks.length) {
+      const el = listRef.current?.children[selectedIndex] as HTMLElement | undefined;
+      if (typeof el?.scrollIntoView === "function") {
+        el.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }, [selectedIndex, chatTasks.length]);
+
+  const handleListKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (chatTasks.length === 0) return;
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSelectedIndex((i) => Math.min(i + 1, chatTasks.length - 1));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSelectedIndex((i) => Math.max(i - 1, 0));
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        setSelectedIndex(0);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        setSelectedIndex(chatTasks.length - 1);
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        const sel = chatTasks[selectedIndex];
+        if (sel) onOpenTask(sel.id);
+      } else if (e.key.toLowerCase() === "c") {
+        const sel = chatTasks[selectedIndex];
+        if (sel && (sel.status === "running" || sel.status === "queued")) {
+          e.preventDefault();
+          taskCancel(sel.id).catch(() => undefined);
+        }
+      }
+    },
+    [chatTasks, onOpenTask, selectedIndex]
+  );
+
+  const body = (
+    <div className="task-sidebar-body" style={embedded ? { height: "100%", padding: "var(--space-3)" } : undefined}>
+      <AgentTree />
+
+      {chatTasks.length === 0 ? (
+        <div className="task-sidebar-empty">
+          <p className="task-sidebar-empty-title">
+            {activeConvId ? "No tasks in this chat" : "No active conversation"}
+          </p>
+          <p className="task-sidebar-empty-sub">
+            {activeConvId
+              ? "Background tasks and security tool runs in this conversation will be listed here."
+              : "Select or start a conversation to view its tasks."}
+          </p>
+          {activeConvId && (
+            <div className="task-sidebar-quick-actions">
+              <span className="task-sidebar-quick-title">Quick Scans</span>
+              <div className="task-sidebar-quick-grid">
+                {QUICK_SCANS.map((q) => {
+                  const Icon = q.icon;
+                  return (
+                    <button
+                      key={q.title}
+                      type="button"
+                      className="task-sidebar-quick-btn"
+                      onClick={() => {
+                        useChatStore.getState().setComposerText(q.prompt);
+                        const input =
+                          document.getElementById("chat-composer-input") ??
+                          document.querySelector<HTMLTextAreaElement>(".composer-input");
+                        input?.focus();
+                      }}
+                      title={`Insert "${q.title}" prompt`}
+                    >
+                      <Icon size={13} className="accent-icon" />
+                      <span>{q.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
-      </div>
-
-      <div className="task-sidebar-body">
-        <AgentTree />
-
-        {chatTasks.length === 0 ? (
-          <div className="task-sidebar-empty">
-            <p className="task-sidebar-empty-title">
-              {activeConvId ? "No tasks in this chat" : "No active conversation"}
-            </p>
-            <p className="task-sidebar-empty-sub">
-              {activeConvId
-                ? "Background tasks and tool runs executed in this conversation will be listed here."
-                : "Select or start a conversation to view its tasks."}
-            </p>
-          </div>
-        ) : (
-          <ul className="task-sidebar-list">
-            {chatTasks.map((t) => {
+      ) : (
+        <>
+          <ul
+            id="tasks-tile-list"
+            className="task-sidebar-list"
+            ref={listRef}
+            tabIndex={0}
+            onKeyDown={handleListKeyDown}
+            role="listbox"
+            aria-label="Tasks list"
+          >
+            {chatTasks.map((t, idx) => {
               const progress = taskProgressText(t);
               const isRunning = t.status === "running" || t.status === "queued";
+              const isSelected = idx === selectedIndex;
 
               return (
                 <li key={t.id} className="task-sidebar-item">
                   <div
-                    className="task-sidebar-card"
-                    onClick={() => onOpenTask(t.id)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onOpenTask(t.id);
-                      }
+                    className={`task-sidebar-card mini-window-card ${isSelected ? "is-keyboard-cursor" : ""}`}
+                    onClick={() => {
+                      setSelectedIndex(idx);
+                      onOpenTask(t.id);
                     }}
+                    onMouseEnter={() => setSelectedIndex(idx)}
+                    role="option"
+                    aria-selected={isSelected}
+                    tabIndex={isSelected ? 0 : -1}
                   >
-                    <div className="task-sidebar-card-top">
-                      <span className={`dot-status dot-status--${t.status}`} />
+                    <div className="task-sidebar-card-top" style={{ alignItems: "center" }}>
+                      <TaskTrafficLights status={t.status} />
                       <span className="task-sidebar-tool-name">{toolDisplayName(t.tool)}</span>
                       <span className={statusPillClass(t.status)}>
                         {statusLabel(t.status)}
@@ -129,7 +220,7 @@ export function TaskSidebar({ onClose, onOpenTask }: TaskSidebarProps) {
                             e.stopPropagation();
                             taskCancel(t.id).catch(() => undefined);
                           }}
-                          title="Cancel this task"
+                          title="Cancel this task (or press 'c')"
                         >
                           Cancel
                         </button>
@@ -140,8 +231,46 @@ export function TaskSidebar({ onClose, onOpenTask }: TaskSidebarProps) {
               );
             })}
           </ul>
-        )}
+          <div className="task-sidebar-keys-hint" aria-hidden="true">
+            <span><kbd className="mono">↑</kbd><kbd className="mono">↓</kbd> navigate</span>
+            <span><kbd className="mono">Enter</kbd> details</span>
+            <span><kbd className="mono">c</kbd> cancel</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+
+  if (embedded) {
+    return body;
+  }
+
+  return (
+    <aside className="task-sidebar" aria-label="Conversation tasks activity">
+      <div className="task-sidebar-head">
+        <div className="task-sidebar-title-row">
+          <div className="task-sidebar-title">
+            <span>Tasks</span>
+            {runningCount > 0 && (
+              <span className="pill pill--info task-running-pill mono">
+                {runningCount} running
+              </span>
+            )}
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              className="icon-btn task-sidebar-close"
+              onClick={onClose}
+              title="Close tasks panel"
+              aria-label="Close tasks panel"
+            >
+              <XIcon size={16} />
+            </button>
+          )}
+        </div>
       </div>
+      {body}
     </aside>
   );
 }

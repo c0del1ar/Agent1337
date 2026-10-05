@@ -93,6 +93,7 @@ export namespace main {
 	    title: string;
 	    createdAt: number;
 	    updatedAt: number;
+	    workspaceId: string;
 	    messages: store.Message[];
 	
 	    static createFrom(source: any = {}) {
@@ -105,6 +106,7 @@ export namespace main {
 	        this.title = source["title"];
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
+	        this.workspaceId = source["workspaceId"];
 	        this.messages = this.convertValues(source["messages"], store.Message);
 	    }
 	
@@ -231,6 +233,75 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class PlaybookStep {
+	    tool: string;
+	    params?: Record<string, any>;
+	
+	    static createFrom(source: any = {}) {
+	        return new PlaybookStep(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tool = source["tool"];
+	        this.params = source["params"];
+	    }
+	}
+	export class Playbook {
+	    id: string;
+	    name: string;
+	    description?: string;
+	    steps: PlaybookStep[];
+	    createdAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Playbook(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.steps = this.convertValues(source["steps"], PlaybookStep);
+	        this.createdAt = source["createdAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PlaybookRunView {
+	    playbookId: string;
+	    convId: string;
+	    steps: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PlaybookRunView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.playbookId = source["playbookId"];
+	        this.convId = source["convId"];
+	        this.steps = source["steps"];
+	    }
+	}
+	
 	export class ProviderUsage {
 	    requests?: number;
 	    creditsUsed?: number;
@@ -397,6 +468,22 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class WorkspaceEntry {
+	    id: string;
+	    name: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.path = source["path"];
+	    }
 	}
 	export class WorkspaceInfo {
 	    path: string;
@@ -681,6 +768,7 @@ export namespace store {
 	    title: string;
 	    createdAt: number;
 	    updatedAt: number;
+	    workspaceId: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Conversation(source);
@@ -692,6 +780,7 @@ export namespace store {
 	        this.title = source["title"];
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
+	        this.workspaceId = source["workspaceId"];
 	    }
 	}
 	export class LogRow {

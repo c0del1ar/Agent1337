@@ -1,15 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Group, Panel, Separator } from "react-resizable-panels";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
 import { CommandPalette, type Command } from "./components/CommandPalette";
-import { HeaderBar } from "./components/HeaderBar";
+import { NavigationRail } from "./components/NavigationRail";
+import { StatusBar } from "./components/StatusBar";
+import { WhichKeyBar } from "./components/WhichKeyBar";
+import { ApprovalInboxModal } from "./components/ApprovalInboxModal";
+import { Tile } from "./components/Tile";
 import { Sidebar } from "./components/Sidebar";
 import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
 import { TaskSidebar } from "./components/TaskSidebar";
-import { SettingsModal } from "./components/SettingsModal";
+import { SettingsPage } from "./components/SettingsPage";
 import { ShortcutsModal } from "./components/ShortcutsModal";
+import { ContextMenu } from "./components/ContextMenu";
+import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { DevPanel } from "./features/dev/DevPanel";
 import { useSettings } from "./features/settings/useSettings";
+import {
+  Agent1337Logo,
+  FileTextIcon,
+  HexagonIcon,
+  PanelRightIcon,
+  XIcon,
+} from "./components/icons";
 import {
   chatSend,
   chatContinue,
@@ -19,8 +33,12 @@ import {
   conversationExportReport,
   getWorkspaceInfo,
   onEvent,
+  taskApprove,
   taskCancel,
+  taskDeny,
   taskList,
+  workspaceList,
+  type WorkspaceEntry,
   type AgentUpdateEvent,
   type ChatDeltaEvent,
   type ChatDoneEvent,
@@ -42,16 +60,115 @@ import { useTaskStore } from "./stores/taskStore";
 
 export default function App() {
   const settings = useSettings();
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
+  const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [tasksOpen, setTasksOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [approvalsOpen, setApprovalsOpen] = useState(false);
+  const [whichKeyVisible, setWhichKeyVisible] = useState(false);
+
+  // Compositor & Tile state (DESIGN/UI.md §1 & §3)
+  const [activeWorkspace, setActiveWorkspace] = useState<1 | 2 | 3>(2);
+  const [focusedTile, setFocusedTile] = useState<"chat" | "tasks">("chat");
+  const [soloTile, setSoloTile] = useState<"chat" | "tasks" | null>(null);
+  const [tasksOpen, setTasksOpen] = useState(true);
+
+  // Sidebar state (overlay / pinned, resizable width)
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try {
+      const stored = localStorage.getItem("agent1337_sidebar_open");
+      if (stored !== null) return stored === "true";
+      return true;
+    } catch {
+      return true;
+    }
+  });
+  const [sidebarPinned, setSidebarPinned] = useState(() => {
+    try {
+      const stored = localStorage.getItem("agent1337_sidebar_pinned");
+      if (stored !== null) return stored === "true";
+      return true;
+    } catch {
+      return true;
+    }
+  });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const stored = localStorage.getItem("agent1337_sidebar_width");
+      if (stored) {
+        const val = Number(stored);
+        if (!isNaN(val) && val >= 200 && val <= 600) return val;
+      }
+    } catch {}
+    return 280;
+  });
+
+  // Viewport breakpoint detection for responsive compositor canvas (< 860px)
+  const [isNarrow, setIsNarrow] = useState<boolean>(() => {
+    try {
+      return typeof window !== "undefined" && window.matchMedia
+        ? window.matchMedia("(max-width: 860px)").matches
+        : false;
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia("(max-width: 860px)");
+    setIsNarrow(mql.matches);
+    const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+
+  const [sidebarClosing, setSidebarClosing] = useState(false);
+
+  const toggleSidebar = useCallback(() => {
+    if (sidebarOpen) {
+      setSidebarClosing(true);
+      setTimeout(() => {
+        setSidebarOpen(false);
+        setSidebarClosing(false);
+        try {
+          localStorage.setItem("agent1337_sidebar_open", "false");
+        } catch {}
+      }, 180);
+    } else {
+      setSidebarClosing(false);
+      setSidebarOpen(true);
+      try {
+        localStorage.setItem("agent1337_sidebar_open", "true");
+      } catch {}
+    }
+  }, [sidebarOpen]);
+
+  const handleResizeSidebarWidth = useCallback((w: number) => {
+    const clamped = Math.max(220, Math.min(560, w));
+    setSidebarWidth(clamped);
+    try {
+      localStorage.setItem("agent1337_sidebar_width", String(clamped));
+    } catch {}
+  }, []);
+
+  const toggleSidebarPin = useCallback(() => {
+    setSidebarPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("agent1337_sidebar_pinned", String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
 
   const tasks = useTaskStore((s) => s.tasks);
   const activeConvId = useChatStore((s) => s.activeConvId);
+  const conversations = useChatStore((s) => s.conversations);
+  const setPendingWorkspace = useChatStore((s) => s.setPendingWorkspace);
+
   const runningTasksCount = useMemo(
     () =>
       activeConvId
@@ -71,6 +188,28 @@ export default function App() {
     [agents],
   );
 
+  // Security gate pending confirmation tasks
+  const pendingGates = useMemo(
+    () => Object.values(tasks).filter((t) => t.status === "pending_confirmation" && !t.gateDecision),
+    [tasks],
+  );
+
+  const handleApprove = useCallback((id: string) => {
+    taskApprove(id).catch(() => undefined);
+  }, []);
+
+  const handleDeny = useCallback((id: string) => {
+    taskDeny(id, "denied_by_user").catch(() => undefined);
+  }, []);
+
+  const handleApproveAll = useCallback(() => {
+    pendingGates.forEach((t) => taskApprove(t.id).catch(() => undefined));
+  }, [pendingGates]);
+
+  const handleDenyAll = useCallback(() => {
+    pendingGates.forEach((t) => taskDeny(t.id, "denied_by_user").catch(() => undefined));
+  }, [pendingGates]);
+
   const applyCreated = useTaskStore((s) => s.applyCreated);
   const applyStatus = useTaskStore((s) => s.applyStatus);
   const applyProgress = useTaskStore((s) => s.applyProgress);
@@ -87,6 +226,7 @@ export default function App() {
   const providerStatus = useChatStore((s) => s.providerStatus);
   const setConversations = useChatStore((s) => s.setConversations);
   const resetChat = useChatStore((s) => s.reset);
+  const openConversation = useChatStore((s) => s.openConversation);
   const setOpenTaskHandler = useChatStore((s) => s.setOpenTaskHandler);
   const applyAgentUpdate = useAgentStore((s) => s.applyUpdate);
   const clearAgents = useAgentStore((s) => s.clear);
@@ -107,8 +247,6 @@ export default function App() {
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
       onEvent<PlaybookStepEvent>("playbook:step", (e) => {
-        // Progres normal terlihat lewat task sidebar; yang perlu
-        // diperlihatkan eksplisit hanya kegagalan/jeda run.
         if (e.status === "failed" || e.status === "paused") {
           const step = e.step > 0 ? ` (step ${e.step}/${e.total})` : "";
           const why = e.error ? `: ${e.error}` : "";
@@ -129,8 +267,7 @@ export default function App() {
     applyAgentUpdate,
   ]);
 
-  // Pohon agen mengikuti conversation aktif: hydrate saat berpindah,
-  // kosongkan saat chat baru.
+  // Pohon agen mengikuti conversation aktif
   useEffect(() => {
     const unsub = useChatStore.subscribe((state, prev) => {
       if (state.activeConvId === prev.activeConvId) return;
@@ -143,7 +280,6 @@ export default function App() {
     return unsub;
   }, [clearAgents]);
 
-  // Hydrate pertama saat aplikasi buka conversation tersimpan.
   useEffect(() => {
     if (activeConvId) void useAgentStore.getState().hydrate(activeConvId);
   }, [activeConvId]);
@@ -161,26 +297,127 @@ export default function App() {
 
   useEffect(() => {
     getWorkspaceInfo().then(setWorkspace);
+    workspaceList().then(setProjects).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (paletteOpen) {
+      workspaceList().then(setProjects).catch(() => undefined);
+    }
+  }, [paletteOpen]);
+
+  // Focus composer helper
+  const focusComposer = useCallback(() => {
+    setFocusedTile("chat");
+    const input =
+      document.getElementById("chat-composer-input") ??
+      document.querySelector<HTMLTextAreaElement>(".composer-input");
+    input?.focus();
+  }, []);
+
+  // Switch tile focus helper with DOM focus shifting (DESIGN/UI.md §3)
+  const switchTileFocus = useCallback((target?: "chat" | "tasks") => {
+    setFocusedTile((prev) => {
+      const next = target ?? (prev === "chat" ? "tasks" : "chat");
+      requestAnimationFrame(() => {
+        if (next === "chat") {
+          const input =
+            document.getElementById("chat-composer-input") ??
+            document.querySelector<HTMLTextAreaElement>(".composer-input");
+          input?.focus();
+        } else {
+          const taskList =
+            document.getElementById("tasks-tile-list") ??
+            document.querySelector<HTMLElement>(".task-sidebar-list");
+          taskList?.focus();
+        }
+      });
+      return next;
+    });
   }, []);
 
   const newChat = useCallback(() => {
     resetChat();
-  }, [resetChat]);
+    switchTileFocus("chat");
+  }, [resetChat, switchTileFocus]);
 
-  // Global Keyboard Shortcuts (PLAN 05 §6, Option 3)
+  // Canvas crossfade on workspace switch or tile solo (DESIGN/UI.md §2)
+  const [canvasSwitching, setCanvasSwitching] = useState(false);
+
+  const triggerCanvasSwitch = useCallback(() => {
+    setCanvasSwitching(true);
+    setTimeout(() => setCanvasSwitching(false), 160);
+  }, []);
+
+  // Workspaces selection (DESIGN/UI.md §3)
+  const selectWorkspace = useCallback((ws: 1 | 2 | 3) => {
+    triggerCanvasSwitch();
+    setActiveWorkspace(ws);
+    if (ws === 1) {
+      setSoloTile("chat");
+      setTasksOpen(false);
+      switchTileFocus("chat");
+    } else if (ws === 2) {
+      setSoloTile(null);
+      setTasksOpen(true);
+    } else if (ws === 3) {
+      setSoloTile("tasks");
+      setTasksOpen(true);
+      switchTileFocus("tasks");
+    }
+  }, [switchTileFocus, triggerCanvasSwitch]);
+
+  const cycleWorkspace = useCallback(() => {
+    setActiveWorkspace((current) => {
+      const next = (current === 1 ? 2 : current === 2 ? 3 : 1) as 1 | 2 | 3;
+      selectWorkspace(next);
+      return next;
+    });
+  }, [selectWorkspace]);
+
+  const toggleSolo = useCallback((tile: "chat" | "tasks") => {
+    triggerCanvasSwitch();
+    setSoloTile((prev) => {
+      if (prev === tile) return null;
+      switchTileFocus(tile);
+      return tile;
+    });
+  }, [switchTileFocus, triggerCanvasSwitch]);
+
+  const toggleTasks = useCallback(() => {
+    setTasksOpen((prev) => {
+      const next = !prev;
+      if (next && soloTile === "chat") {
+        setSoloTile(null);
+      }
+      return next;
+    });
+  }, [soloTile]);
+
+  // Global Keyboard Shortcuts (DESIGN/UI.md §3)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
       const isInput =
         activeEl instanceof HTMLInputElement ||
         activeEl instanceof HTMLTextAreaElement ||
         activeEl?.getAttribute("contenteditable") === "true";
 
+      // Which-key hints bar on Ctrl held
+      if ((e.key === "Control" || e.key === "Meta") && !isInput) {
+        setWhichKeyVisible(true);
+      }
+
       // Escape: Hierarchical dismissal
       if (e.key === "Escape") {
         if (paletteOpen) {
           e.preventDefault();
           setPaletteOpen(false);
+          return;
+        }
+        if (approvalsOpen) {
+          e.preventDefault();
+          setApprovalsOpen(false);
           return;
         }
         if (shortcutsOpen) {
@@ -198,9 +435,19 @@ export default function App() {
           setSettingsOpen(false);
           return;
         }
-        if (tasksOpen) {
+        if (sidebarOpen && !sidebarPinned) {
+          e.preventDefault();
+          setSidebarOpen(false);
+          return;
+        }
+        if (tasksOpen && activeWorkspace !== 2) {
           e.preventDefault();
           setTasksOpen(false);
+          return;
+        }
+        if (soloTile) {
+          e.preventDefault();
+          setSoloTile(null);
           return;
         }
         if (isInput) {
@@ -211,24 +458,46 @@ export default function App() {
 
       const ctrlOrMeta = e.ctrlKey || e.metaKey;
 
-      // Ctrl/Cmd + K: Command palette (PLAN/05 §6)
-      if (ctrlOrMeta && e.key.toLowerCase() === "k") {
+      // Ctrl/Cmd + P or K: Command palette (DESIGN/UI.md §3)
+      if (ctrlOrMeta && (e.key.toLowerCase() === "p" || e.key.toLowerCase() === "k")) {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
         return;
       }
 
-      // Ctrl/Cmd + Shift + T: Toggle task drawer & agent tree
-      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "t") {
+      // Ctrl/Cmd + 1..3: Workspaces (DESIGN/UI.md §3)
+      if (ctrlOrMeta && !e.shiftKey && (e.key === "1" || e.key === "2" || e.key === "3")) {
         e.preventDefault();
-        setTasksOpen((prev) => !prev);
+        const ws = Number(e.key) as 1 | 2 | 3;
+        selectWorkspace(ws);
         return;
       }
 
-      // Ctrl/Cmd + Shift + S: Toggle left navigation sidebar
-      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "s") {
+      // Ctrl/Cmd + ; or ': Move focus between tiles (DESIGN/UI.md §3)
+      if (ctrlOrMeta && (e.key === ";" || e.key === "'")) {
         e.preventDefault();
-        setSidebarCollapsed((prev) => !prev);
+        switchTileFocus();
+        return;
+      }
+
+      // Ctrl/Cmd + W: Solo / un-solo focused tile (DESIGN/UI.md §3)
+      if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        setSoloTile((prev) => (prev ? null : focusedTile));
+        return;
+      }
+
+      // Ctrl/Cmd + G: Approvals inbox (DESIGN/UI.md §3)
+      if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        setApprovalsOpen((prev) => !prev);
+        return;
+      }
+
+      // Ctrl/Cmd + I: Jump to composer from any tile (DESIGN/UI.md §3)
+      if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        focusComposer();
         return;
       }
 
@@ -236,6 +505,23 @@ export default function App() {
       if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
         newChat();
+        return;
+      }
+
+      // Ctrl/Cmd + Shift + T: Toggle task tile
+      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        toggleTasks();
+        return;
+      }
+
+      // Ctrl/Cmd + B or Ctrl/Cmd + Shift + S: Toggle navigation sidebar
+      if (
+        (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "b") ||
+        (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "s")
+      ) {
+        e.preventDefault();
+        toggleSidebar();
         return;
       }
 
@@ -266,11 +552,45 @@ export default function App() {
       }
     };
 
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawerTaskId, newChat, paletteOpen, settingsOpen, shortcutsOpen, tasksOpen]);
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Control" || e.key === "Meta") {
+        setWhichKeyVisible(false);
+      }
+    };
 
-  // Melanjutkan giliran yang berhenti karena iteration cap (PLAN/02 §8).
+    const onBlur = () => {
+      setWhichKeyVisible(false);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [
+    activeWorkspace,
+    approvalsOpen,
+    drawerTaskId,
+    focusComposer,
+    focusedTile,
+    newChat,
+    paletteOpen,
+    selectWorkspace,
+    settingsOpen,
+    shortcutsOpen,
+    sidebarOpen,
+    sidebarPinned,
+    soloTile,
+    switchTileFocus,
+    tasksOpen,
+    toggleSidebar,
+    toggleTasks,
+  ]);
+
+  // Melanjutkan giliran yang berhenti karena iteration cap
   const continueCappedTurn = useCallback(() => {
     const convId = useChatStore.getState().activeConvId;
     if (!convId) return;
@@ -279,17 +599,7 @@ export default function App() {
     });
   }, []);
 
-  // Fokus composer — bekas perilaku Ctrl+K, kini jadi perintah palette.
-  const focusComposer = useCallback(() => {
-    const input =
-      document.getElementById("chat-composer-input") ??
-      document.querySelector<HTMLTextAreaElement>(".composer-input");
-    input?.focus();
-  }, []);
-
-  // Perintah palette: aksi tetap + perpindahan percakapan terbaru.
-  const conversations = useChatStore((s) => s.conversations);
-  const openConversation = useChatStore((s) => s.openConversation);
+  // Perintah palette
   const paletteCommands = useMemo<Command[]>(() => {
     const cancelActiveTask = () => {
       const currentTasks = useTaskStore.getState().tasks;
@@ -298,25 +608,20 @@ export default function App() {
       );
       if (active) void taskCancel(active.id).catch(() => undefined);
     };
+
     const actions: Command[] = [
       { id: "new-chat", label: "New chat", hint: "Ctrl+N", section: "Actions", run: newChat },
-      {
-        id: "toggle-tasks",
-        label: "Toggle tasks sidebar",
-        hint: "Ctrl+Shift+T",
-        section: "Actions",
-        run: () => setTasksOpen((v) => !v),
-      },
-      {
-        id: "toggle-sidebar",
-        label: "Toggle navigation sidebar",
-        hint: "Ctrl+Shift+S",
-        section: "Actions",
-        run: () => setSidebarCollapsed((v) => !v),
-      },
-      { id: "focus-composer", label: "Focus composer", hint: "Esc then type", section: "Actions", run: focusComposer },
+      { id: "focus-composer", label: "Focus composer prompt", hint: "Ctrl+I", section: "Actions", run: focusComposer },
+      { id: "ws-1", label: "Workspace 1: Chat Solo", hint: "Ctrl+1", section: "Actions", run: () => selectWorkspace(1) },
+      { id: "ws-2", label: "Workspace 2: Split View", hint: "Ctrl+2", section: "Actions", run: () => selectWorkspace(2) },
+      { id: "ws-3", label: "Workspace 3: Tasks Solo", hint: "Ctrl+3", section: "Actions", run: () => selectWorkspace(3) },
+      { id: "toggle-tile-focus", label: "Move focus between tiles", hint: "Ctrl+;", section: "Actions", run: () => switchTileFocus() },
+      { id: "solo-tile", label: "Solo / restore focused tile", hint: "Ctrl+W", section: "Actions", run: () => toggleSolo(focusedTile) },
+      { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G", section: "Actions", run: () => setApprovalsOpen(true) },
+      { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T", section: "Actions", run: toggleTasks },
+      { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: toggleSidebar },
       { id: "open-settings", label: "Open settings", section: "Actions", run: () => setSettingsOpen(true) },
-      { id: "shortcuts", label: "Keyboard shortcuts", hint: "Ctrl+/", section: "Actions", run: () => setShortcutsOpen(true) },
+      { id: "shortcuts", label: "Keyboard shortcuts & cheatsheet", hint: "Ctrl+/", section: "Actions", run: () => setShortcutsOpen(true) },
       {
         id: "export-report",
         label: "Export conversation report (HTML)",
@@ -331,20 +636,77 @@ export default function App() {
       },
       { id: "cancel-task", label: "Cancel active task", hint: "Ctrl+Shift+C", section: "Actions", run: cancelActiveTask },
     ];
+
     const convCommands: Command[] = conversations
       .slice()
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 15)
+      .slice(0, 20)
       .map((c) => ({
         id: `conv-${c.id}`,
-        label: c.title || c.id,
+        label: c.title || "Untitled chat",
+        sublabel: c.id,
         section: "Conversations" as const,
-        run: () => void openConversation(c.id),
+        run: () => {
+          switchTileFocus("chat");
+          void openConversation(c.id);
+        },
       }));
-    return [...actions, ...convCommands];
-  }, [conversations, focusComposer, newChat, openConversation]);
 
-  // Kirim ulang pesan user terakhir (setelah giliran gagal).
+    const projectCommands: Command[] = projects.map((ws) => ({
+      id: `project-${ws.id}`,
+      label: ws.name,
+      sublabel: ws.path,
+      hint: "Open project",
+      section: "Projects" as const,
+      run: () => {
+        setPendingWorkspace(ws.id);
+        newChat();
+      },
+    }));
+
+    const taskCommands: Command[] = Object.values(tasks)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, 30)
+      .map((t) => {
+        let sub = "";
+        if (typeof t.params?.["command"] === "string") sub = t.params["command"];
+        else if (Array.isArray(t.params?.["targets"]))
+          sub = `${t.params["targets"].length} targets: ${t.params["targets"].slice(0, 3).join(", ")}`;
+        else if (typeof t.params?.["targets"] === "string") sub = t.params["targets"];
+        else if (typeof t.params?.["domain"] === "string") sub = t.params["domain"];
+        else sub = t.id;
+
+        return {
+          id: `task-${t.id}`,
+          label: toolDisplayName(t.tool),
+          sublabel: sub,
+          badge: statusLabel(t.status),
+          badgeClass: statusPillClass(t.status),
+          section: "Tasks" as const,
+          run: () => {
+            setDrawerTaskId(t.id);
+          },
+        };
+      });
+
+    return [...actions, ...convCommands, ...projectCommands, ...taskCommands];
+  }, [
+    conversations,
+    focusComposer,
+    focusedTile,
+    newChat,
+    openConversation,
+    projects,
+    selectWorkspace,
+    setPendingWorkspace,
+    switchTileFocus,
+    tasks,
+    toggleSidebar,
+    toggleSolo,
+    toggleTasks,
+  ]);
+
+  // Kirim ulang pesan user terakhir
   const resendLast = useCallback(async (text: string) => {
     const convId = await ensureConversationRef.current?.();
     if (!convId) return;
@@ -355,7 +717,6 @@ export default function App() {
     }
   }, []);
 
-  // Pastikan ada percakapan aktif sebelum kirim; kembalikan ID-nya.
   const ensureConversationRef = useRef<(() => Promise<string | null>) | null>(null);
   const chatSendRef = useRef<((convId: string, text: string, ids: string[]) => Promise<void>) | null>(null);
 
@@ -363,8 +724,6 @@ export default function App() {
     const active = useChatStore.getState().activeConvId;
     if (active) return active;
     try {
-      // Multi-workspace: percakapan baru ikuti proyek yang dipilih di
-      // sidebar (tombol New chat di bawah project); kosong = umum.
       const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
       const conv = await conversationCreate(wsId);
       useChatStore.getState().setPendingWorkspace(null);
@@ -381,86 +740,274 @@ export default function App() {
   const recovered = useTaskStore((s) => s.recovered);
   const dismissRecovered = useTaskStore((s) => s.dismissRecovered);
 
+  const activeConv = useMemo(() => {
+    if (!activeConvId) return null;
+    return conversations.find((c) => c.id === activeConvId) ?? null;
+  }, [conversations, activeConvId]);
+
+  const activeConvTitle = activeConv?.title || (activeConvId ? "Chat" : "Agent1337");
+
+  const isChatSolo = soloTile === "chat" || activeWorkspace === 1 || (!tasksOpen && activeWorkspace !== 3);
+  const isTasksSolo = soloTile === "tasks" || activeWorkspace === 3;
+
+  const chatTileActions = (
+    <>
+      <button
+        type="button"
+        className="tile-action-btn"
+        onClick={() => {
+          if (!activeConvId) return;
+          conversationExportReport(activeConvId)
+            .then((path) => path && console.info("report:", path))
+            .catch((err) => console.error("export failed:", err));
+        }}
+        disabled={!activeConvId}
+        title="Export conversation report (HTML)"
+        aria-label="Export conversation report"
+      >
+        <FileTextIcon size={14} />
+      </button>
+      <button
+        type="button"
+        className={`tile-action-btn ${tasksOpen ? "is-active" : ""}`}
+        onClick={toggleTasks}
+        title={tasksOpen ? "Hide tasks (Ctrl+Shift+T)" : "Show tasks (Ctrl+Shift+T)"}
+        aria-label="Toggle tasks"
+      >
+        <PanelRightIcon size={14} />
+      </button>
+    </>
+  );
+
+  const chatTileContent = (
+    <>
+      {recovered && recovered.length > 0 && (
+        <div className="banner banner--warn" role="alert" style={{ margin: "var(--space-2)" }}>
+          {recovered.length} task(s) interrupted by a previous crash — artifacts are kept.{" "}
+          <button className="btn btn--ghost" onClick={dismissRecovered}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {activeAgentsCount > 0 && !tasksOpen && (
+        <div className="agent-compact-banner">
+          <span className="agent-compact-dot" />
+          <span className="agent-compact-text">
+            {activeAgentsCount} agent{activeAgentsCount > 1 ? "s" : ""} active
+          </span>
+          <button
+            type="button"
+            className="agent-compact-btn"
+            onClick={() => {
+              setTasksOpen(true);
+              switchTileFocus("tasks");
+            }}
+          >
+            View tree ↗
+          </button>
+        </div>
+      )}
+      <ChatArea busy={false} onRetry={resendLast} onContinue={continueCappedTurn} />
+      <Composer disabled={false} onEnsureConversation={ensureConversation} />
+    </>
+  );
+
+  const tasksTileActions = (
+    <button
+      type="button"
+      className="tile-action-btn"
+      onClick={() => {
+        setTasksOpen(false);
+        if (activeWorkspace === 3) selectWorkspace(1);
+      }}
+      title="Close tasks tile"
+      aria-label="Close tasks tile"
+    >
+      <XIcon size={13} />
+    </button>
+  );
+
+  const renderTiles = () => {
+    if (isTasksSolo) {
+      return (
+        <Tile
+          id="tasks"
+          title="Tasks & Agents"
+          badge={
+            runningTasksCount + activeAgentsCount > 0 ? (
+              <span className="pill pill--info mono" style={{ fontSize: 10 }}>
+                {runningTasksCount + activeAgentsCount} running
+              </span>
+            ) : undefined
+          }
+          focused={focusedTile === "tasks"}
+          onFocus={() => switchTileFocus("tasks")}
+          soloed={soloTile === "tasks"}
+          onToggleSolo={() => toggleSolo("tasks")}
+          actions={tasksTileActions}
+        >
+          <TaskSidebar embedded onOpenTask={setDrawerTaskId} />
+        </Tile>
+      );
+    }
+
+    if (isChatSolo) {
+      return (
+        <Tile
+          id="chat"
+          title={activeConvTitle}
+          icon={<Agent1337Logo size={16} className="logo-mark" />}
+          focused={focusedTile === "chat"}
+          onFocus={() => switchTileFocus("chat")}
+          soloed={soloTile === "chat"}
+          onToggleSolo={() => toggleSolo("chat")}
+          actions={chatTileActions}
+        >
+          {chatTileContent}
+        </Tile>
+      );
+    }
+
+    // Split layout (Workspace 2 default) with react-resizable-panels
+    const splitOrientation = isNarrow ? "vertical" : "horizontal";
+
+    return (
+      <Group
+        key={splitOrientation}
+        orientation={splitOrientation}
+        className={`compositor-split-group ${
+          isNarrow ? "compositor-split-group--vertical" : "compositor-split-group--horizontal"
+        }`}
+        defaultLayout={isNarrow ? { chat: 60, tasks: 40 } : { chat: 65, tasks: 35 }}
+      >
+        <Panel id="chat" minSize={isNarrow ? "30%" : "30%"} defaultSize={isNarrow ? "60%" : "65%"}>
+          <Tile
+            id="chat"
+            title={activeConvTitle}
+            icon={<Agent1337Logo size={16} className="logo-mark" />}
+            focused={focusedTile === "chat"}
+            onFocus={() => switchTileFocus("chat")}
+            soloed={false}
+            onToggleSolo={() => toggleSolo("chat")}
+            actions={chatTileActions}
+          >
+            {chatTileContent}
+          </Tile>
+        </Panel>
+        <Separator className={`compositor-gutter ${isNarrow ? "compositor-gutter--vertical" : ""}`}>
+          <div className="compositor-gutter-handle" />
+        </Separator>
+        <Panel id="tasks" minSize={isNarrow ? "25%" : "25%"} defaultSize={isNarrow ? "40%" : "35%"}>
+          <Tile
+            id="tasks"
+            title="Tasks & Agents"
+            badge={
+              runningTasksCount + activeAgentsCount > 0 ? (
+                <span className="pill pill--info mono" style={{ fontSize: 10 }}>
+                  {runningTasksCount + activeAgentsCount} running
+                </span>
+              ) : undefined
+            }
+            focused={focusedTile === "tasks"}
+            onFocus={() => switchTileFocus("tasks")}
+            soloed={false}
+            onToggleSolo={() => toggleSolo("tasks")}
+            actions={tasksTileActions}
+          >
+            <TaskSidebar embedded onOpenTask={setDrawerTaskId} />
+          </Tile>
+        </Panel>
+      </Group>
+    );
+  };
+
   return (
-    <div className="app-shell">
-      <Sidebar
-        collapsed={sidebarCollapsed}
-        onNewChat={newChat}
-        onOpenTask={setDrawerTaskId}
-        devPanel={<DevPanel onSubmitted={(taskId) => taskId && setDrawerTaskId(taskId)} />}
-      />
-      <div className="main-col">
-        <HeaderBar
+    <div className="compositor-root" data-theme={settings.theme}>
+      <div className="compositor-body">
+        <NavigationRail
+          onNewChat={newChat}
+          drawerOpen={sidebarOpen}
+          onToggleDrawer={() => setSidebarOpen((v) => !v)}
+          tasksOpen={tasksOpen && !isChatSolo}
+          onToggleTasks={toggleTasks}
+          pendingApprovalsCount={pendingGates.length}
+          onOpenApprovals={() => setApprovalsOpen(true)}
+          runningTasksCount={runningTasksCount + activeAgentsCount}
+          activeWorkspace={activeWorkspace}
+          onSelectWorkspace={selectWorkspace}
           theme={settings.theme}
-          workspace={workspace}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
           onToggleTheme={() =>
             settings.setTheme(settings.theme === "dark" ? "light" : "dark")
           }
-          onOpenSettings={() => setSettingsOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
-          canExport={!!useChatStore.getState().activeConvId}
-          onExportReport={() => {
-            const convId = useChatStore.getState().activeConvId;
-            if (!convId) return;
-            conversationExportReport(convId)
-              .then((path) => path && console.info("report:", path))
-              .catch((err) => console.error("export failed:", err));
-          }}
-          tasksOpen={tasksOpen}
-          onToggleTasks={() => setTasksOpen((v) => !v)}
-          runningTasksCount={runningTasksCount + activeAgentsCount}
-          providerStatus={providerStatus}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
-        {recovered && recovered.length > 0 && (
-          <div className="banner banner--warn" role="alert">
-            {recovered.length} task(s) interrupted by a previous crash — artifacts are
-            kept.{" "}
-            <button className="btn btn--ghost" onClick={dismissRecovered}>
-              Dismiss
-            </button>
-          </div>
-        )}
-        {activeAgentsCount > 0 && !tasksOpen && (
-          <div className="agent-compact-banner">
-            <span className="agent-compact-dot" />
-            <span className="agent-compact-text">
-              {activeAgentsCount} agent{activeAgentsCount > 1 ? "s" : ""} active
-            </span>
-            <button
-              type="button"
-              className="agent-compact-btn"
-              onClick={() => setTasksOpen(true)}
-            >
-              View tree ↗
-            </button>
-          </div>
-        )}
-        <ChatArea
-          busy={false}
-          onRetry={resendLast}
-          onContinue={continueCappedTurn}
+
+        <Sidebar
+          open={sidebarOpen}
+          isClosing={sidebarClosing}
+          pinned={sidebarPinned}
+          width={sidebarWidth}
+          onResizeWidth={handleResizeSidebarWidth}
+          onTogglePin={toggleSidebarPin}
+          onClose={toggleSidebar}
+          onNewChat={newChat}
+          onOpenTask={setDrawerTaskId}
+          devPanel={<DevPanel onSubmitted={(taskId) => taskId && setDrawerTaskId(taskId)} />}
         />
-        <Composer disabled={false} onEnsureConversation={ensureConversation} />
+
+        <main className={`compositor-canvas ${canvasSwitching ? "compositor-canvas--switching" : ""}`}>
+          {renderTiles()}
+        </main>
       </div>
 
-      {tasksOpen && (
-        <TaskSidebar
-          onClose={() => setTasksOpen(false)}
-          onOpenTask={setDrawerTaskId}
-        />
-      )}
+      <StatusBar
+        activeWorkspace={activeWorkspace}
+        onCycleWorkspace={cycleWorkspace}
+        workspacePath={workspace?.path ?? null}
+        workspaceDbSize={workspace?.dbSizeBytes}
+        focusedTile={focusedTile}
+        soloTile={soloTile}
+        providerStatus={providerStatus}
+        pendingApprovalsCount={pendingGates.length}
+        onOpenApprovals={() => setApprovalsOpen(true)}
+        runningTasksCount={runningTasksCount + activeAgentsCount}
+        onToggleTasks={toggleTasks}
+        onOpenPalette={() => setPaletteOpen(true)}
+      />
+
+      <WhichKeyBar visible={whichKeyVisible} />
+
+      <ApprovalInboxModal
+        open={approvalsOpen}
+        onClose={() => setApprovalsOpen(false)}
+        pendingTasks={pendingGates}
+        onApprove={handleApprove}
+        onDeny={handleDeny}
+        onApproveAll={handleApproveAll}
+        onDenyAll={handleDenyAll}
+        onOpenDetails={(id) => {
+          setApprovalsOpen(false);
+          setDrawerTaskId(id);
+        }}
+      />
 
       {drawerTaskId && (
         <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
       )}
+
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         commands={paletteCommands}
       />
-      <SettingsModal
+
+      <ContextMenu
+        onOpenTask={setDrawerTaskId}
+        onOpenPalette={() => setPaletteOpen(true)}
+      />
+
+      <SettingsPage
         open={settingsOpen}
         theme={settings.theme}
         fontScale={settings.fontScale}
@@ -472,6 +1019,7 @@ export default function App() {
         onSetFontScale={settings.setFontScale}
         onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
       />
+
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );

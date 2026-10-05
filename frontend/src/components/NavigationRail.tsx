@@ -1,0 +1,182 @@
+import {
+  Agent1337Logo,
+  FileTextIcon,
+  FolderIcon,
+  HexagonIcon,
+  KeyboardIcon,
+  MoonIcon,
+  PanelLeftIcon,
+  PanelRightIcon,
+  PlusIcon,
+  SlidersIcon,
+  SunIcon,
+} from "./icons";
+
+export interface NavigationRailProps {
+  onNewChat: () => void;
+  drawerOpen: boolean;
+  onToggleDrawer: () => void;
+  tasksOpen: boolean;
+  onToggleTasks: () => void;
+  pendingApprovalsCount: number;
+  onOpenApprovals: () => void;
+  runningTasksCount: number;
+  activeWorkspace: 1 | 2 | 3;
+  onSelectWorkspace: (ws: 1 | 2 | 3) => void;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
+  onOpenShortcuts: () => void;
+  onOpenSettings: () => void;
+}
+
+export function NavigationRail({
+  onNewChat,
+  drawerOpen,
+  onToggleDrawer,
+  tasksOpen,
+  onToggleTasks,
+  pendingApprovalsCount,
+  onOpenApprovals,
+  runningTasksCount,
+  activeWorkspace,
+  onSelectWorkspace,
+  theme,
+  onToggleTheme,
+  onOpenShortcuts,
+  onOpenSettings,
+}: NavigationRailProps) {
+  return (
+    <nav className="compositor-rail" aria-label="Compositor navigation rail">
+      <div className="rail-top">
+        <div className="rail-logo" title="Agent1337 Compositor">
+          <Agent1337Logo size={26} />
+        </div>
+
+        <button
+          type="button"
+          className={`rail-btn ${drawerOpen ? "is-active" : ""}`}
+          onClick={onToggleDrawer}
+          title={drawerOpen ? "Collapse sidebar (Ctrl+B)" : "Expand sidebar (Ctrl+B)"}
+          aria-label="Toggle projects drawer"
+          aria-expanded={drawerOpen}
+        >
+          <PanelLeftIcon size={18} />
+        </button>
+
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={onNewChat}
+          title="New chat (Ctrl+N)"
+          aria-label="New chat"
+        >
+          <PlusIcon size={18} />
+        </button>
+
+        <button
+          type="button"
+          className={`rail-btn ${drawerOpen ? "is-active" : ""}`}
+          onClick={onToggleDrawer}
+          title="Projects & Chats (Ctrl+B / Ctrl+Shift+S)"
+          aria-label="Open projects and chats"
+          aria-expanded={drawerOpen}
+        >
+          <FolderIcon size={17} />
+        </button>
+
+        <button
+          type="button"
+          className={`rail-btn ${tasksOpen ? "is-active" : ""}`}
+          onClick={onToggleTasks}
+          title="Tasks & Agents (Ctrl+Shift+T)"
+          aria-label="Toggle tasks tile"
+          aria-expanded={tasksOpen}
+        >
+          <PanelRightIcon size={17} />
+          {runningTasksCount > 0 && <span className="rail-badge-dot" />}
+        </button>
+
+        {pendingApprovalsCount > 0 && (
+          <button
+            type="button"
+            className="rail-btn"
+            onClick={onOpenApprovals}
+            title={`${pendingApprovalsCount} pending approval(s) (Ctrl+G)`}
+            aria-label={`${pendingApprovalsCount} pending approvals`}
+          >
+            <span style={{ color: "var(--warn)", fontSize: 16 }}>⚠</span>
+            <span className="rail-badge-warn">{pendingApprovalsCount}</span>
+          </button>
+        )}
+
+        <div className="rail-divider" />
+
+        {/* Workspaces 1..3 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+          <button
+            type="button"
+            className={`rail-btn ${activeWorkspace === 1 ? "is-active" : ""}`}
+            onClick={() => onSelectWorkspace(1)}
+            title="Workspace 1: Chat Solo (Ctrl+1)"
+            aria-label="Workspace 1: Chat Solo"
+            style={{ fontSize: 11, fontWeight: 700 }}
+          >
+            1
+          </button>
+          <button
+            type="button"
+            className={`rail-btn ${activeWorkspace === 2 ? "is-active" : ""}`}
+            onClick={() => onSelectWorkspace(2)}
+            title="Workspace 2: Split View (Ctrl+2)"
+            aria-label="Workspace 2: Split View"
+            style={{ fontSize: 11, fontWeight: 700 }}
+          >
+            2
+          </button>
+          <button
+            type="button"
+            className={`rail-btn ${activeWorkspace === 3 ? "is-active" : ""}`}
+            onClick={() => onSelectWorkspace(3)}
+            title="Workspace 3: Tasks Solo (Ctrl+3)"
+            aria-label="Workspace 3: Tasks Solo"
+            style={{ fontSize: 11, fontWeight: 700 }}
+          >
+            3
+          </button>
+        </div>
+      </div>
+
+      <div className="rail-bottom">
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={onToggleTheme}
+          title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          aria-label="Toggle theme"
+        >
+          {theme === "dark" ? <SunIcon size={17} /> : <MoonIcon size={17} />}
+        </button>
+
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={onOpenShortcuts}
+          title="Keyboard shortcuts & cheatsheet (Ctrl+/ or ?)"
+          aria-label="Keyboard shortcuts"
+        >
+          <KeyboardIcon size={17} />
+        </button>
+
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={onOpenSettings}
+          title="Settings"
+          aria-label="Settings"
+        >
+          <SlidersIcon size={17} />
+        </button>
+      </div>
+    </nav>
+  );
+}

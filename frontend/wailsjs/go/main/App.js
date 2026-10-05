@@ -26,8 +26,8 @@ export function ArtifactPreview(arg1) {
   return window['go']['main']['App']['ArtifactPreview'](arg1);
 }
 
-export function AttachmentPick(arg1) {
-  return window['go']['main']['App']['AttachmentPick'](arg1);
+export function AttachmentPick(arg1, arg2) {
+  return window['go']['main']['App']['AttachmentPick'](arg1, arg2);
 }
 
 export function AttachmentPreview(arg1) {
@@ -58,8 +58,8 @@ export function ChatStop(arg1) {
   return window['go']['main']['App']['ChatStop'](arg1);
 }
 
-export function ConversationCreate() {
-  return window['go']['main']['App']['ConversationCreate']();
+export function ConversationCreate(arg1) {
+  return window['go']['main']['App']['ConversationCreate'](arg1);
 }
 
 export function ConversationDelete(arg1) {
@@ -108,6 +108,26 @@ export function MCPSettings() {
 
 export function MCPSettingsSave(arg1) {
   return window['go']['main']['App']['MCPSettingsSave'](arg1);
+}
+
+export function PlaybookDelete(arg1) {
+  return window['go']['main']['App']['PlaybookDelete'](arg1);
+}
+
+export function PlaybookList() {
+  return window['go']['main']['App']['PlaybookList']();
+}
+
+export function PlaybookRun(arg1, arg2) {
+  return window['go']['main']['App']['PlaybookRun'](arg1, arg2);
+}
+
+export function PlaybookSave(arg1) {
+  return window['go']['main']['App']['PlaybookSave'](arg1);
+}
+
+export function ProjectExportReport(arg1) {
+  return window['go']['main']['App']['ProjectExportReport'](arg1);
 }
 
 export function ProviderActivate(arg1) {
@@ -198,10 +218,26 @@ export function ToolList() {
   return window['go']['main']['App']['ToolList']();
 }
 
+export function WorkspaceAdd() {
+  return window['go']['main']['App']['WorkspaceAdd']();
+}
+
 export function WorkspaceInfo() {
   return window['go']['main']['App']['WorkspaceInfo']();
 }
 
+export function WorkspaceList() {
+  return window['go']['main']['App']['WorkspaceList']();
+}
+
 export function WorkspaceOpen(arg1) {
   return window['go']['main']['App']['WorkspaceOpen'](arg1);
+}
+
+export function WorkspaceOpenRoot(arg1) {
+  return window['go']['main']['App']['WorkspaceOpenRoot'](arg1);
+}
+
+export function WorkspaceRemove(arg1) {
+  return window['go']['main']['App']['WorkspaceRemove'](arg1);
 }

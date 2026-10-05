@@ -19,7 +19,7 @@ export function ArtifactHex(arg1:string,arg2:number,arg3:number):Promise<main.He
 
 export function ArtifactPreview(arg1:string):Promise<string>;
 
-export function AttachmentPick(arg1:string):Promise<main.AttachmentInfo>;
+export function AttachmentPick(arg1:string,arg2:string):Promise<main.AttachmentInfo>;
 
 export function AttachmentPreview(arg1:string):Promise<Array<string>>;
 
@@ -35,7 +35,7 @@ export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<voi
 
 export function ChatStop(arg1:string):Promise<void>;
 
-export function ConversationCreate():Promise<store.Conversation>;
+export function ConversationCreate(arg1:string):Promise<store.Conversation>;
 
 export function ConversationDelete(arg1:string):Promise<void>;
 
@@ -60,6 +60,16 @@ export function MCPServerTest(arg1:string):Promise<main.MCPServerTestView>;
 export function MCPSettings():Promise<main.MCPSettingsView>;
 
 export function MCPSettingsSave(arg1:Array<mcp.ServerConfig>):Promise<main.MCPSettingsView>;
+
+export function PlaybookDelete(arg1:string):Promise<void>;
+
+export function PlaybookList():Promise<Array<main.Playbook>>;
+
+export function PlaybookRun(arg1:string,arg2:string):Promise<main.PlaybookRunView>;
+
+export function PlaybookSave(arg1:main.Playbook):Promise<main.Playbook>;
+
+export function ProjectExportReport(arg1:string):Promise<string>;
 
 export function ProviderActivate(arg1:string):Promise<main.ProviderInfo>;
 
@@ -105,6 +115,14 @@ export function ToolDenySet(arg1:Array<string>):Promise<Array<string>>;
 
 export function ToolList():Promise<Array<main.ToolInfo>>;
 
+export function WorkspaceAdd():Promise<main.WorkspaceEntry>;
+
 export function WorkspaceInfo():Promise<main.WorkspaceInfo>;
 
+export function WorkspaceList():Promise<Array<main.WorkspaceEntry>>;
+
 export function WorkspaceOpen(arg1:string):Promise<void>;
+
+export function WorkspaceOpenRoot(arg1:string):Promise<void>;
+
+export function WorkspaceRemove(arg1:string):Promise<void>;

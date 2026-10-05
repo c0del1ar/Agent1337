@@ -29,10 +29,11 @@ function Icon({ size = 16, className, children }: IconProps & { children: ReactN
   );
 }
 
+import { Agent1337Logo } from "./Agent1337Logo";
+export { Agent1337Logo };
+
 export const HexagonIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-  </Icon>
+  <Agent1337Logo size={p.size ?? 16} className={p.className} />
 );
 
 export const PlusIcon = (p: IconProps) => (
@@ -254,4 +255,27 @@ export const ClockIcon = (p: IconProps) => (
     <polyline points="12 6 12 12 16 14" />
   </Icon>
 );
+
+export const ArrowLeftIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m12 19-7-7 7-7M19 12H5" />
+  </Icon>
+);
+
+export const PinIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <line x1="12" y1="17" x2="12" y2="22" />
+    <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a1 1 0 0 0 0-2H8a1 1 0 0 0 0 2h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
+  </Icon>
+);
+
+export const PinOffIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <line x1="2" y1="2" x2="22" y2="22" />
+    <line x1="12" y1="17" x2="12" y2="22" />
+    <path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V17h12" />
+    <path d="M15 9.34V6h1a1 1 0 0 0 0-2H8" />
+  </Icon>
+);
+
 

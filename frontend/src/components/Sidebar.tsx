@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
+  PanelLeftIcon,
+  PinIcon,
+  PinOffIcon,
   PlusIcon,
   XIcon,
 } from "./icons";
@@ -27,13 +30,32 @@ import { DownloadIcon, SearchIcon } from "./icons";
 import type { Conversation } from "../lib/wails";
 
 export interface SidebarProps {
-  collapsed: boolean;
+  collapsed?: boolean;
+  open?: boolean;
+  isClosing?: boolean;
+  pinned?: boolean;
+  width?: number;
+  onResizeWidth?: (w: number) => void;
+  onTogglePin?: () => void;
+  onClose?: () => void;
   onNewChat: () => void;
   onOpenTask: (id: string) => void;
   devPanel?: ReactNode;
 }
 
-export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarProps) {
+export function Sidebar({
+  collapsed,
+  open,
+  isClosing = false,
+  pinned = false,
+  width,
+  onResizeWidth,
+  onTogglePin,
+  onClose,
+  onNewChat,
+  onOpenTask,
+  devPanel,
+}: SidebarProps) {
   const conversations = useChatStore((s) => s.conversations);
   const activeConvId = useChatStore((s) => s.activeConvId);
   const setConversations = useChatStore((s) => s.setConversations);
@@ -55,6 +77,33 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   const [running, setRunning] = useState<string | null>(null);
   /** Filter judul percakapan (sidebar search). */
   const [query, setQuery] = useState("");
+  const [isResizing, setIsResizing] = useState(false);
+
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      if (!onResizeWidth) return;
+      e.preventDefault();
+      setIsResizing(true);
+      const startX = e.clientX;
+      const startW = width ?? 280;
+
+      const onMouseMove = (moveEv: MouseEvent) => {
+        const delta = moveEv.clientX - startX;
+        const newW = Math.max(220, Math.min(560, startW + delta));
+        onResizeWidth(newW);
+      };
+
+      const onMouseUp = () => {
+        setIsResizing(false);
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
+
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+    },
+    [onResizeWidth, width],
+  );
 
   const setConversationsOuter = setConversations;
 
@@ -172,6 +221,43 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
   // rapat; proyek yang punya hasil dipaksa terbuka.
   const searching = query.trim() !== "";
 
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      setQuery("");
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const firstConvBtn = document.querySelector<HTMLButtonElement>(".sidebar-nav .conv-btn");
+      firstConvBtn?.focus();
+    }
+  };
+
+  const handleConvKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const allBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".sidebar-nav .conv-btn"));
+    const currentIndex = allBtns.indexOf(e.currentTarget);
+    if (currentIndex === -1) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const nextBtn = allBtns[currentIndex + 1];
+      nextBtn?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (currentIndex === 0) {
+        const searchInput = document.querySelector<HTMLInputElement>(".sidebar-search input");
+        searchInput?.focus();
+      } else {
+        const prevBtn = allBtns[currentIndex - 1];
+        prevBtn?.focus();
+      }
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      allBtns[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      allBtns[allBtns.length - 1]?.focus();
+    }
+  };
+
   const convList = (list: typeof conversations) =>
     list.length === 0 ? null : (
       <ul className="task-list">
@@ -182,6 +268,7 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
                 type="button"
                 className="task-list-item conv-btn"
                 onClick={() => void openConversation(c.id)}
+                onKeyDown={handleConvKeyDown}
                 title={c.title || "New chat"}
               >
                 <span className="task-list-name">{c.title || "New chat"}</span>
@@ -201,10 +288,72 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
       </ul>
     );
 
-  return (
-    <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`}>
-      <div className="sidebar-head">
-        <span className="section-label">{collapsed ? "" : "Workspace"}</span>
+  const handleClose = useCallback(() => {
+    onClose?.();
+  }, [onClose]);
+
+  if (open !== undefined && !open && !isClosing) {
+    return null;
+  }
+
+  const isDrawerMode = open !== undefined;
+  const isOverlay = isDrawerMode && !pinned;
+  const isCollapsed = isDrawerMode ? false : !!collapsed;
+
+  const content = (
+    <aside
+      className={`sidebar ${
+        isDrawerMode
+          ? pinned
+            ? "sidebar-drawer-pinned"
+            : "sidebar-drawer-overlay"
+          : collapsed
+          ? "sidebar--collapsed"
+          : ""
+      } ${isClosing ? "is-closing" : ""} ${isResizing ? "is-resizing" : ""}`}
+      style={{
+        width: width ? `${width}px` : undefined,
+      }}
+    >
+      <div className="sidebar-head" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+          <FolderIcon size={14} />
+          <span className="sidebar-head-title" style={{ fontWeight: 600, fontSize: "var(--text-xs)", color: "var(--text-secondary)" }}>
+            {isCollapsed ? "" : "Projects & Chats"}
+          </span>
+        </div>
+        {!isCollapsed && isDrawerMode && (
+          <div className="drawer-header-actions" style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            {onTogglePin && (
+              <button
+                type="button"
+                className={`tile-action-btn ${pinned ? "is-active" : ""}`}
+                style={{ width: 24, height: 24, padding: 0 }}
+                onClick={onTogglePin}
+                title={
+                  pinned
+                    ? "Pinned (Docked alongside workspace) — Click to unpin and float as overlay drawer"
+                    : "Unpinned (Overlay drawer) — Click to pin and dock alongside workspace"
+                }
+                aria-label={pinned ? "Unpin sidebar" : "Pin sidebar"}
+              >
+                {pinned ? <PinIcon size={13} /> : <PinOffIcon size={13} />}
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                className="tile-action-btn"
+                style={{ width: 24, height: 24, padding: 0 }}
+                onClick={handleClose}
+                title="Collapse sidebar (Ctrl+B)"
+                aria-label="Collapse sidebar"
+              >
+                <PanelLeftIcon size={14} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="sidebar-body">
@@ -215,10 +364,10 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
           aria-label="New chat"
         >
           <PlusIcon />
-          {!collapsed && <span>New chat</span>}
+          {!isCollapsed && <span>New chat</span>}
         </button>
 
-        {collapsed && pendingGates.length > 0 && (
+        {isCollapsed && pendingGates.length > 0 && (
           <button
             className="sidebar-collapsed-badge"
             title={`${pendingGates.length} pending gate approval(s)`}
@@ -229,7 +378,7 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
           </button>
         )}
 
-        {!collapsed && (
+        {!isCollapsed && (
           <nav className="sidebar-nav" aria-label="History">
             <div className="sidebar-search">
               <SearchIcon size={13} />
@@ -238,9 +387,7 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setQuery("");
-                }}
+                onKeyDown={handleSearchKeyDown}
                 placeholder="Search chats…"
                 aria-label="Search chats by title"
               />
@@ -409,8 +556,32 @@ export function Sidebar({ collapsed, onNewChat, onOpenTask, devPanel }: SidebarP
           </nav>
         )}
 
-        {!collapsed && devPanel}
+        {!isCollapsed && devPanel}
       </div>
+
+      {!isCollapsed && onResizeWidth && (
+        <div
+          className={`sidebar-resize-handle ${isResizing ? "is-resizing" : ""}`}
+          onMouseDown={handleMouseDown}
+          title="Drag to resize sidebar width"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar width"
+        >
+          <div className="sidebar-resize-handle-bar" />
+        </div>
+      )}
     </aside>
   );
+
+  if (isOverlay) {
+    return (
+      <>
+        <div className={`sidebar-backdrop ${isClosing ? "is-closing" : ""}`} onClick={handleClose} />
+        {content}
+      </>
+    );
+  }
+
+  return content;
 }

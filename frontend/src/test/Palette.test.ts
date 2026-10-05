@@ -28,6 +28,57 @@ describe("Command palette filter", () => {
   it("returns nothing when nothing matches", () => {
     expect(filterCommands(cmds, "zzzz")).toHaveLength(0);
   });
+
+  it("supports fuzzy acronym matching (DESIGN/UI.md §3)", () => {
+    const launcherCmds: Command[] = [
+      { id: "1", label: "Workspace 2: Split View", section: "Actions", run: () => undefined },
+      { id: "2", label: "Security gate approvals inbox", section: "Actions", run: () => undefined },
+      { id: "3", label: "Discover Live Hosts", section: "Tasks", run: () => undefined },
+    ];
+    // "ws2" matches "Workspace 2: Split View"
+    const ws2 = filterCommands(launcherCmds, "ws2");
+    expect(ws2[0]?.id).toBe("1");
+
+    // "dlh" matches "Discover Live Hosts"
+    const dlh = filterCommands(launcherCmds, "dlh");
+    expect(dlh[0]?.id).toBe("3");
+  });
+
+  it("matches sublabel such as file paths or task command targets", () => {
+    const launcherCmds: Command[] = [
+      { id: "p1", label: "Project Alpha", sublabel: "/home/user/client-audit", section: "Projects", run: () => undefined },
+      { id: "t1", label: "Port Scan", sublabel: "192.168.1.100 -p 80,443", section: "Tasks", run: () => undefined },
+    ];
+    const gotPath = filterCommands(launcherCmds, "client-audit");
+    expect(gotPath).toHaveLength(1);
+    expect(gotPath[0]?.id).toBe("p1");
+
+    const gotIp = filterCommands(launcherCmds, "192.168");
+    expect(gotIp).toHaveLength(1);
+    expect(gotIp[0]?.id).toBe("t1");
+  });
+
+  it("filters by category tabs (Actions, Chats, Projects, Tasks)", () => {
+    const launcherCmds: Command[] = [
+      { id: "a1", label: "New chat", section: "Actions", run: () => undefined },
+      { id: "c1", label: "Report Discussion", section: "Conversations", run: () => undefined },
+      { id: "p1", label: "Engagement Corp", section: "Projects", run: () => undefined },
+      { id: "t1", label: "Subdomain Enum", section: "Tasks", run: () => undefined },
+    ];
+
+    expect(filterCommands(launcherCmds, "", "all")).toHaveLength(4);
+    expect(filterCommands(launcherCmds, "", "actions")).toHaveLength(1);
+    expect(filterCommands(launcherCmds, "", "actions")[0]?.id).toBe("a1");
+
+    expect(filterCommands(launcherCmds, "", "chats")).toHaveLength(1);
+    expect(filterCommands(launcherCmds, "", "chats")[0]?.id).toBe("c1");
+
+    expect(filterCommands(launcherCmds, "", "projects")).toHaveLength(1);
+    expect(filterCommands(launcherCmds, "", "projects")[0]?.id).toBe("p1");
+
+    expect(filterCommands(launcherCmds, "", "tasks")).toHaveLength(1);
+    expect(filterCommands(launcherCmds, "", "tasks")[0]?.id).toBe("t1");
+  });
 });
 
 describe("chatStore: iteration-cap notice + provider heartbeat", () => {

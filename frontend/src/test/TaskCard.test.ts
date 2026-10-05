@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { statusLabel, statusPillClass, toolDisplayName } from "../components/TaskCard";
+import { statusLabel, statusPillClass, toolDisplayName, trafficDotClass } from "../components/TaskCard";
 import type { TaskDTO } from "../lib/wails";
 
 describe("TaskCard vocabulary & status mappings", () => {
@@ -39,6 +39,18 @@ describe("TaskCard vocabulary & status mappings", () => {
     expect(statusPillClass("completed_with_errors")).toBe("pill pill--warn");
     expect(statusPillClass("failed")).toBe("pill pill--error");
     expect(statusPillClass("canceled")).toBe("pill pill--muted");
+  });
+
+  it("maps status to legacy trafficDotClass correctly", () => {
+    expect(trafficDotClass("completed")).toBe("traffic-dot--ok");
+    expect(trafficDotClass("running")).toBe("traffic-dot--info");
+    expect(trafficDotClass("queued")).toBe("traffic-dot--info");
+    expect(trafficDotClass("pending_confirmation")).toBe("traffic-dot--warn");
+    expect(trafficDotClass("paused")).toBe("traffic-dot--warn");
+    expect(trafficDotClass("canceling")).toBe("traffic-dot--warn");
+    expect(trafficDotClass("completed_with_errors")).toBe("traffic-dot--warn");
+    expect(trafficDotClass("failed")).toBe("traffic-dot--err");
+    expect(trafficDotClass("canceled")).toBe("");
   });
 
   it("formats snake_case tool names into Title Case display names", () => {

@@ -1,0 +1,614 @@
+import { useEffect, useState } from "react";
+import {
+  auditExport,
+  providerActivate,
+  providerBalance,
+  providerGet,
+  providerTest,
+  toolDenyGet,
+  toolDenySet,
+  type ProviderAccount,
+  type ProviderInfo,
+  type Theme,
+} from "../lib/wails";
+import type { FontScale } from "../features/settings/useSettings";
+import { MCPPanel } from "./MCPPanel";
+import { PlaybooksPanel } from "./PlaybooksPanel";
+import {
+  ArrowLeftIcon,
+  BoxIcon,
+  ListIcon,
+  MoonIcon,
+  PlugIcon,
+  ShieldIcon,
+  SlidersIcon,
+  SunIcon,
+  TerminalIcon,
+} from "./icons";
+
+export interface SettingsPageProps {
+  open: boolean;
+  theme: Theme;
+  fontScale: FontScale;
+  nativeBypass: boolean;
+  onClose: () => void;
+  onToggleTheme: () => void;
+  onSetFontScale: (scale: FontScale) => void;
+  onToggleNativeBypass: () => void;
+}
+
+type SettingsTab = "all" | "api" | "shell" | "mcp" | "playbooks" | "appearance" | "privacy";
+
+function formatCredits(n: number): string {
+  if (Number.isInteger(n)) return n.toLocaleString();
+  return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+export function SettingsPage({
+  open,
+  theme,
+  fontScale,
+  nativeBypass,
+  onClose,
+  onToggleTheme,
+  onSetFontScale,
+  onToggleNativeBypass,
+}: SettingsPageProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>("all");
+  const [info, setInfo] = useState<ProviderInfo | null>(null);
+  const [account, setAccount] = useState<ProviderAccount | null>(null);
+  const [balanceMsg, setBalanceMsg] = useState<string | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [activating, setActivating] = useState(false);
+  const [saved, setSaved] = useState<{ kind: "ok" | "warn" | "error"; msg: string } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [denyText, setDenyText] = useState("");
+  const [denyMsg, setDenyMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
+  const [savingDeny, setSavingDeny] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    providerGet().then((p) => {
+      if (p) setInfo(p);
+    });
+    refreshBalance();
+    setDenyMsg(null);
+    toolDenyGet().then((patterns) => setDenyText(patterns.join("\n")));
+  }, [open]);
+
+  // Support pressing Escape to go back to workspace
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
+  const refreshBalance = () => {
+    setBalanceMsg(null);
+    providerBalance()
+      .then((a) => {
+        if (a) setAccount(a);
+      })
+      .catch((err) => {
+        setAccount(null);
+        setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
+      });
+  };
+
+  if (!open) return null;
+
+  const activate = async () => {
+    setActivating(true);
+    setSaved(null);
+    try {
+      const next = await providerActivate(apiKey.trim());
+      setInfo(next);
+      setApiKey("");
+      setSaved({ kind: "ok", msg: `Activated — model: ${next.model || "?"}` });
+      refreshBalance();
+    } catch (err) {
+      setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setActivating(false);
+    }
+  };
+
+  const test = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await providerTest();
+      setTestResult(
+        res.ok
+          ? `OK — ${res.latencyMs} ms`
+          : `Failed: ${res.error ?? "unknown"}`,
+      );
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const saveDenyList = async () => {
+    setSavingDeny(true);
+    setDenyMsg(null);
+    try {
+      const patterns = denyText
+        .split(/[\n,]/)
+        .map((p) => p.trim())
+        .filter((p) => p && !p.startsWith("#"));
+      const saved = await toolDenySet(patterns);
+      setDenyText(saved.join("\n"));
+      setDenyMsg({
+        kind: "ok",
+        msg: saved.length
+          ? `Saved — ${saved.length} pattern${saved.length > 1 ? "s" : ""} active.`
+          : "Saved — deny list is empty.",
+      });
+    } catch (err) {
+      setDenyMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setSavingDeny(false);
+    }
+  };
+
+  const balanceLine = account
+    ? account.creditBalance !== undefined && account.creditBalance !== null
+      ? `${formatCredits(account.creditBalance)} credits`
+      : "balance not reported"
+    : null;
+
+  const usageLine =
+    account?.usage &&
+    (account.usage.requests ||
+      account.usage.creditsUsed !== undefined ||
+      account.usage.tokensIn ||
+      account.usage.tokensOut)
+      ? `Used: ${[
+          account.usage.requests ? `${account.usage.requests} requests` : null,
+          account.usage.creditsUsed !== undefined ? `${formatCredits(account.usage.creditsUsed)} credits` : null,
+          account.usage.tokensIn ? `${account.usage.tokensIn} tok in` : null,
+          account.usage.tokensOut ? `${account.usage.tokensOut} tok out` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}`
+      : null;
+
+  const showAll = activeTab === "all";
+
+  return (
+    <div className="settings-page" role="dialog" aria-label="Settings Page">
+      {/* Top Header Bar */}
+      <header className="settings-page-header">
+        <div className="settings-page-header-left">
+          <button
+            type="button"
+            className="settings-back-btn"
+            onClick={onClose}
+            title="Back to workspace (Esc)"
+            aria-label="Back to workspace"
+          >
+            <ArrowLeftIcon size={16} />
+            <span>Back to Workspace</span>
+            <kbd className="settings-back-kbd mono">Esc</kbd>
+          </button>
+          <div className="settings-page-title-group">
+            <SlidersIcon size={16} />
+            <span className="settings-page-title">Settings &amp; Configuration</span>
+          </div>
+        </div>
+
+        <div className="settings-page-header-right">
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={onToggleTheme}
+            title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+          >
+            {theme === "dark" ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+            <span style={{ marginLeft: 6 }}>{theme === "dark" ? "Light theme" : "Dark theme"}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Settings Body */}
+      <div className="settings-page-body">
+        {/* Navigation Sidebar */}
+        <nav className="settings-nav-sidebar" aria-label="Settings navigation">
+          <div className="settings-nav-section-title">Categories</div>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "all" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("all")}
+          >
+            <SlidersIcon size={14} />
+            <span>All Settings</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "api" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("api")}
+          >
+            <PlugIcon size={14} />
+            <span>API &amp; Provider</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "shell" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("shell")}
+          >
+            <TerminalIcon size={14} />
+            <span>Shell &amp; Security</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "mcp" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("mcp")}
+          >
+            <BoxIcon size={14} />
+            <span>MCP Servers</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "playbooks" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("playbooks")}
+          >
+            <ListIcon size={14} />
+            <span>Playbooks</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "appearance" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("appearance")}
+          >
+            {theme === "dark" ? <MoonIcon size={14} /> : <SunIcon size={14} />}
+            <span>Appearance &amp; UI</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "privacy" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("privacy")}
+          >
+            <ShieldIcon size={14} />
+            <span>Privacy &amp; Audit</span>
+          </button>
+        </nav>
+
+        {/* Scrollable Content Container */}
+        <main className="settings-content-pane">
+          <div className="settings-content-container">
+            {/* API & Provider Card */}
+            {(showAll || activeTab === "api") && (
+              <section className="settings-card" id="settings-api">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <PlugIcon size={16} />
+                    <span>Developer API &amp; LLM Provider</span>
+                  </div>
+                  {info?.hasKey && (
+                    <span className="pill pill--ok mono" style={{ fontSize: 11 }}>
+                      Active
+                    </span>
+                  )}
+                </div>
+                <p className="settings-card-desc">
+                  Endpoint and model are managed by the gateway API — you only need your key.
+                  Endpoint: <span className="mono">{info?.baseUrl || "…"}</span>
+                  {info?.model ? (
+                    <>
+                      {" "}· Model: <span className="mono">{info.model}</span>
+                    </>
+                  ) : null}
+                </p>
+
+                <div className="field-row">
+                  <label className="field" style={{ flex: 1 }}>
+                    <span>
+                      API Key{" "}
+                      {info?.hasKey && (
+                        <span className="text-muted mono">
+                          ({info.keyMask}
+                          {info.fromEnv ? " · env" : ""})
+                        </span>
+                      )}
+                    </span>
+                    <input
+                      className="input mono"
+                      type="password"
+                      placeholder={
+                        info?.hasKey
+                          ? "unchanged — paste to re-activate"
+                          : "paste your developer API key"
+                      }
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                    />
+                  </label>
+                  <div className="settings-actions" style={{ alignItems: "flex-end", marginTop: 18 }}>
+                    <button
+                      type="button"
+                      className="btn btn--primary"
+                      onClick={activate}
+                      disabled={activating || !apiKey.trim()}
+                    >
+                      {activating ? "Activating…" : "Activate"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      onClick={test}
+                      disabled={testing}
+                    >
+                      {testing ? "Testing…" : "Test connection"}
+                    </button>
+                  </div>
+                </div>
+
+                {saved && (
+                  <p
+                    className={
+                      saved.kind === "ok"
+                        ? "text-ok"
+                        : saved.kind === "warn"
+                        ? "text-warn"
+                        : "text-error"
+                    }
+                    style={{ marginTop: 8 }}
+                  >
+                    {saved.msg}
+                  </p>
+                )}
+                {testResult && (
+                  <p
+                    className={testResult.startsWith("OK") ? "text-ok" : "text-error"}
+                    style={{ marginTop: 8 }}
+                  >
+                    {testResult}
+                  </p>
+                )}
+
+                <div className="settings-sublabel" style={{ marginTop: 18 }}>
+                  Credits &amp; Usage
+                </div>
+                <p className="settings-note">
+                  {balanceLine ? (
+                    <>
+                      Balance: <strong>{balanceLine}</strong>
+                      {usageLine ? <> — {usageLine}</> : null}{" "}
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        onClick={refreshBalance}
+                        style={{ marginLeft: 8 }}
+                      >
+                        Refresh
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {balanceMsg ??
+                        (info?.hasKey
+                          ? "Loading balance…"
+                          : "Not activated yet — paste your developer API key above.")}
+                    </>
+                  )}
+                </p>
+                <p className="text-muted settings-note" style={{ marginTop: 8 }}>
+                  The key is stored locally in the app settings (plaintext, S11) and sent as a Bearer
+                  token to the gateway only. It is never logged, never placed in the audit trail, and
+                  never shown in full. Metering happens server-side. For no local storage, set env{" "}
+                  <span className="mono">AGENT1337_API_KEY</span> (overrides settings).
+                </p>
+              </section>
+            )}
+
+            {/* Shell & Security Card */}
+            {(showAll || activeTab === "shell") && (
+              <section className="settings-card" id="settings-shell">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <TerminalIcon size={16} />
+                    <span>Shell Execution &amp; Native-First Guard</span>
+                  </div>
+                </div>
+                <p className="settings-card-desc">
+                  Native-first inspects shell commands and redirects commands with specialized
+                  native tools (e.g. <span className="mono">nmap</span> →{" "}
+                  <span className="mono">port_scan</span>) into native structured tools so their
+                  evidence is captured in reports and ATT&amp;CK matrices.
+                </p>
+
+                <div className="settings-actions">
+                  <button
+                    type="button"
+                    className={`btn ${nativeBypass ? "btn--warn" : "btn--primary"}`}
+                    onClick={onToggleNativeBypass}
+                    aria-pressed={nativeBypass}
+                  >
+                    Native-first: {nativeBypass ? "Off (shell_run unrestricted)" : "On (Enforced)"}
+                  </button>
+                </div>
+                <p className="text-muted settings-note" style={{ marginTop: 8 }}>
+                  Pipeline and compound shell commands are always allowed. Disabling native-first is
+                  logged in the audit trail.
+                </p>
+
+                <div className="settings-sublabel" style={{ marginTop: 20 }}>
+                  Tool Deny List
+                </div>
+                <p className="text-muted settings-note" style={{ marginTop: 4 }}>
+                  One regex pattern per line. Tools matching these patterns are never offered to the
+                  agent and are rejected even if called directly (audited as{" "}
+                  <span className="mono">policy.deny</span>). MCP tools are formatted as{" "}
+                  <span className="mono">mcp_&lt;server&gt;__&lt;tool&gt;</span>.
+                </p>
+                <textarea
+                  className="input mono"
+                  rows={4}
+                  value={denyText}
+                  onChange={(e) => setDenyText(e.target.value)}
+                  placeholder={"http_.*\nmcp_untrusted__.*"}
+                  aria-label="Tool deny list patterns"
+                  spellCheck={false}
+                  style={{ width: "100%", marginTop: 8 }}
+                />
+                <div className="settings-actions" style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={saveDenyList}
+                    disabled={savingDeny}
+                  >
+                    {savingDeny ? "Saving…" : "Save deny list"}
+                  </button>
+                  {denyMsg && (
+                    <span className={denyMsg.kind === "ok" ? "text-ok" : "text-error"}>
+                      {denyMsg.msg}
+                    </span>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* MCP Servers Card */}
+            {(showAll || activeTab === "mcp") && (
+              <section className="settings-card" id="settings-mcp">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <BoxIcon size={16} />
+                    <span>Model Context Protocol (MCP) Servers</span>
+                  </div>
+                </div>
+                <p className="settings-card-desc">
+                  Configure external MCP servers to equip Agent1337 with external tools and
+                  resources.
+                </p>
+                <MCPPanel onDismiss={onClose} />
+              </section>
+            )}
+
+            {/* Playbooks Card */}
+            {(showAll || activeTab === "playbooks") && (
+              <section className="settings-card" id="settings-playbooks">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <ListIcon size={16} />
+                    <span>Playbooks</span>
+                  </div>
+                </div>
+                <p className="settings-card-desc">
+                  Pre-scripted multi-turn agent execution workflows.
+                </p>
+                <PlaybooksPanel />
+              </section>
+            )}
+
+            {/* Appearance & UI Card */}
+            {(showAll || activeTab === "appearance") && (
+              <section className="settings-card" id="settings-appearance">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <SunIcon size={16} />
+                    <span>Appearance &amp; Layout</span>
+                  </div>
+                </div>
+
+                <div className="settings-sublabel">Theme</div>
+                <div className="settings-actions" style={{ marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className={`btn ${theme === "dark" ? "btn--primary" : "btn--ghost"}`}
+                    onClick={() => theme !== "dark" && onToggleTheme()}
+                  >
+                    Dark Theme
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${theme === "light" ? "btn--primary" : "btn--ghost"}`}
+                    onClick={() => theme !== "light" && onToggleTheme()}
+                  >
+                    Light Theme
+                  </button>
+                </div>
+
+                <div className="settings-sublabel" style={{ marginTop: 20 }}>
+                  UI Font Size Scale
+                </div>
+                <div
+                  className="font-scale-group"
+                  role="radiogroup"
+                  aria-label="UI Font Size Scale"
+                  style={{ marginTop: 8 }}
+                >
+                  {(["compact", "normal", "comfortable", "large"] as const).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className={`btn ${fontScale === s ? "btn--primary" : "btn--ghost"}`}
+                      onClick={() => onSetFontScale(s)}
+                      aria-checked={fontScale === s}
+                      role="radio"
+                    >
+                      {s === "compact"
+                        ? "Compact (90%)"
+                        : s === "normal"
+                        ? "Standard (100%)"
+                        : s === "comfortable"
+                        ? "Comfortable (110%)"
+                        : "Large (120%)"}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Privacy & Audit Card */}
+            {(showAll || activeTab === "privacy") && (
+              <section className="settings-card" id="settings-privacy">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <ShieldIcon size={16} />
+                    <span>Privacy, Local Storage &amp; Audit Trail</span>
+                  </div>
+                </div>
+                <p className="text-muted settings-note" style={{ lineHeight: 1.6 }}>
+                  Tools execute locally on your machine. Sent to the AI provider: user chat text,
+                  tool manifests, and task execution summaries (status counters + ≤20 sanitized
+                  output samples). Never sent: file attachments, raw terminal logs, absolute local
+                  paths, or API credentials.
+                </p>
+                <p className="text-muted settings-note" style={{ marginTop: 8 }}>
+                  Full local audit log is persisted in <span className="mono">workspace/audit/</span>.
+                </p>
+                <div className="settings-actions" style={{ marginTop: 14 }}>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={async () => {
+                      setExportMsg(null);
+                      try {
+                        const path = await auditExport();
+                        if (path) setExportMsg(`Exported to ${path}`);
+                      } catch (err) {
+                        setExportMsg(String(err));
+                      }
+                    }}
+                  >
+                    Export audit log (JSONL)
+                  </button>
+                  {exportMsg && <span className="text-ok settings-note">{exportMsg}</span>}
+                </div>
+              </section>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

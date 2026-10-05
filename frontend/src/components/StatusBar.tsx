@@ -1,0 +1,144 @@
+import type { ProviderStatusEvent } from "../lib/wails";
+
+export interface StatusBarProps {
+  activeWorkspace: 1 | 2 | 3;
+  onCycleWorkspace: () => void;
+  workspacePath: string | null;
+  workspaceDbSize?: number;
+  focusedTile: "chat" | "tasks";
+  soloTile: "chat" | "tasks" | null;
+  providerStatus?: ProviderStatusEvent | null;
+  pendingApprovalsCount: number;
+  onOpenApprovals: () => void;
+  runningTasksCount: number;
+  onToggleTasks: () => void;
+  onOpenPalette: () => void;
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function StatusBar({
+  activeWorkspace,
+  onCycleWorkspace,
+  workspacePath,
+  workspaceDbSize = 0,
+  focusedTile,
+  soloTile,
+  providerStatus,
+  pendingApprovalsCount,
+  onOpenApprovals,
+  runningTasksCount,
+  onToggleTasks,
+  onOpenPalette,
+}: StatusBarProps) {
+  const wsLabel =
+    activeWorkspace === 1
+      ? "WS 1: CHAT"
+      : activeWorkspace === 2
+      ? "WS 2: SPLIT"
+      : "WS 3: TASKS";
+
+  const dotClass = providerStatus
+    ? providerStatus.ok
+      ? "provider-dot--ok"
+      : "provider-dot--error"
+    : "";
+
+  const providerTooltip = providerStatus
+    ? providerStatus.ok
+      ? `Provider OK · ${providerStatus.latencyMs}ms`
+      : `Provider error: ${providerStatus.error ?? "unknown"}`
+    : "Provider status unknown";
+
+  return (
+    <footer className="compositor-statusbar" role="status" aria-label="System status bar">
+      <div className="statusbar-left">
+        <button
+          type="button"
+          className="statusbar-mode-pill mono"
+          onClick={onCycleWorkspace}
+          title="Switch workspace (Ctrl+1..3)"
+          aria-label={`Current mode: ${wsLabel}. Click to cycle.`}
+        >
+          <span>❖</span>
+          <span>{wsLabel}</span>
+        </button>
+
+        {workspacePath && (
+          <span className="statusbar-project-chip mono" title={workspacePath}>
+            <span>📁</span>
+            <span className="statusbar-project-name">{workspacePath}</span>
+            {workspaceDbSize > 0 && (
+              <span className="statusbar-project-size" style={{ opacity: 0.6 }}>· {formatBytes(workspaceDbSize)}</span>
+            )}
+          </span>
+        )}
+      </div>
+
+      <div className="statusbar-center">
+        <span className="statusbar-tile-indicator mono">
+          <span>TILE:</span>
+          <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>
+            {focusedTile.toUpperCase()}
+          </span>
+          {soloTile && (
+            <span className="statusbar-solo-tag">SOLO [Ctrl+W]</span>
+          )}
+        </span>
+      </div>
+
+      <div className="statusbar-right">
+        {pendingApprovalsCount > 0 && (
+          <button
+            type="button"
+            className="statusbar-widget statusbar-widget--warn mono"
+            onClick={onOpenApprovals}
+            title={`${pendingApprovalsCount} pending gate approval(s) (Ctrl+G)`}
+            aria-label={`${pendingApprovalsCount} pending approvals`}
+          >
+            <span>⚠</span>
+            <span>{pendingApprovalsCount} APPROVAL{pendingApprovalsCount > 1 ? "S" : ""}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="statusbar-widget statusbar-widget--tasks mono"
+          onClick={onToggleTasks}
+          title={`${runningTasksCount} active task(s)`}
+          aria-label={`${runningTasksCount} active tasks`}
+        >
+          <span style={{ color: runningTasksCount > 0 ? "var(--accent)" : "var(--text-muted)" }}>
+            {runningTasksCount > 0 ? "⟳" : "✓"}
+          </span>
+          <span>{runningTasksCount} RUNNING</span>
+        </button>
+
+        <div
+          className="statusbar-widget statusbar-widget--provider mono"
+          title={providerTooltip}
+          aria-label={providerTooltip}
+        >
+          <span className={`provider-dot ${dotClass}`} style={{ display: "inline-block" }} />
+          <span>
+            {providerStatus?.ok ? `${providerStatus.latencyMs ?? 0}ms` : "OFFLINE"}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className="statusbar-widget statusbar-widget--palette mono"
+          onClick={onOpenPalette}
+          title="Command Palette (Ctrl+P / Ctrl+K)"
+          aria-label="Command Palette"
+        >
+          <kbd style={{ opacity: 0.7 }}>Ctrl+P</kbd>
+        </button>
+      </div>
+    </footer>
+  );
+}

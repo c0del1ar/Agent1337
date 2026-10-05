@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './design/tokens.css'
 import './design/base.css'
 import './app/shell.css'
+import './app/compositor.css'
 import App from './App'
 
 /** ErrorBoundary: render error harus terlihat, bukan layar kosong. */

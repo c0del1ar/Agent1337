@@ -705,9 +705,12 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   return (
     <div className="chat-area-wrapper">
       <div
+        id="chat-messages-scroll"
         className="chat-scroll"
         role="log"
         aria-live="polite"
+        tabIndex={0}
+        aria-label="Chat messages history"
         ref={scrollRef}
         onScroll={handleScroll}
         key={activeConvId || "active"}

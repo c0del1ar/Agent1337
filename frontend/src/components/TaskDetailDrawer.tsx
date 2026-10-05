@@ -65,22 +65,32 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
     };
   }, [taskId]);
 
+  const [closing, setClosing] = useState(false);
+
+  const handleClose = useCallback(() => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(() => {
+      onClose();
+    }, 180);
+  }, [closing, onClose]);
+
   // Escape menutup drawer (PLAN/05 §6).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") handleClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [handleClose]);
 
   if (!task) {
     return (
-      <div className="drawer-overlay" onClick={onClose}>
-        <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="Task detail">
+      <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
+        <aside className={`drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label="Task detail">
           <div className="drawer-head">
             <span className="section-label">Loading…</span>
-            <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <button className="icon-btn" onClick={handleClose} aria-label="Close">
               <XIcon />
             </button>
           </div>
@@ -110,8 +120,8 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   }, [convAgents.length]);
 
   return (
-    <div className="drawer-overlay" onClick={onClose}>
-      <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label={`Task detail ${task.tool}`}>
+    <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
+      <aside className={`drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label={`Task detail ${task.tool}`}>
         <div className="drawer-head">
           <div className="drawer-title">
             <span className="drawer-name">{toolDisplayName(task.tool)}</span>
@@ -160,7 +170,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                 {task.status === "canceling" ? "Canceling…" : "Cancel"}
               </button>
             )}
-            <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <button className="icon-btn" onClick={handleClose} aria-label="Close">
               <XIcon />
             </button>
           </div>
@@ -448,6 +458,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
   const [levelFilter, setLevelFilter] = useState<string>("");
   const [search, setSearch] = useState<string>("");
   const [windowLimit, setWindowLimit] = useState<number>(300);
+  const [wrapLines, setWrapLines] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -477,6 +488,23 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
     return () => clearInterval(t);
   }, [taskId, active]);
 
+  // Handle user manual scroll: pause auto-follow when scrolling up, resume near bottom
+  const handleScroll = useCallback(() => {
+    const el = parentRef.current;
+    if (!el) return;
+    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 40;
+    if (isNearBottom) {
+      if (!follow) {
+        setFollow(true);
+        setUnreadCount(0);
+      }
+    } else {
+      if (follow) {
+        setFollow(false);
+      }
+    }
+  }, [follow]);
+
   // Track unread lines when auto-follow is paused (PLAN/05 §4.2)
   useEffect(() => {
     if (!follow && liveLogs.length > prevLenRef.current) {
@@ -485,18 +513,13 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
     prevLenRef.current = liveLogs.length;
   }, [liveLogs.length, follow]);
 
-  // Auto-follow: scroll ke bawah saat log baru masuk.
-  useEffect(() => {
-    if (follow && parentRef.current) {
-      parentRef.current.scrollTop = parentRef.current.scrollHeight;
-      setUnreadCount(0);
-    }
-  }, [liveLogs.length, follow]);
-
+  // Fast-path memoization: zero allocation when no filter applied
   const filteredLogs = useMemo(() => {
+    if (!levelFilter && !search.trim()) return liveLogs;
+    const q = search.trim().toLowerCase();
     return liveLogs.filter((l) => {
       if (levelFilter && l.level !== levelFilter) return false;
-      if (search && !l.msg.toLowerCase().includes(search.toLowerCase())) return false;
+      if (q && !l.msg.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [liveLogs, levelFilter, search]);
@@ -508,6 +531,19 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
     }
     return filteredLogs;
   }, [filteredLogs, windowLimit]);
+
+  // Auto-follow: throttled to rAF to avoid layout thrashing under rapid streaming
+  useEffect(() => {
+    if (!follow || displayedLogs.length === 0) return;
+    const rafId = requestAnimationFrame(() => {
+      const el = parentRef.current;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+      setUnreadCount(0);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [displayedLogs.length, follow]);
 
   const virtualizer = useVirtualizer({
     count: displayedLogs.length,
@@ -548,15 +584,17 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
   const jumpToBottom = () => {
     setFollow(true);
     setUnreadCount(0);
-    if (parentRef.current) {
-      parentRef.current.scrollTop = parentRef.current.scrollHeight;
-    }
+    requestAnimationFrame(() => {
+      if (parentRef.current) {
+        parentRef.current.scrollTop = parentRef.current.scrollHeight;
+      }
+    });
   };
 
   return (
     <div className="drawer-section drawer-section--log">
       <div className="results-toolbar" style={{ flexWrap: "wrap", gap: 8 }}>
-        <label className="check">
+        <label className="check" title="Automatically scroll down as new log events stream in">
           <input
             type="checkbox"
             checked={follow}
@@ -566,6 +604,14 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
             }}
           />
           Auto-follow
+        </label>
+        <label className="check" title="Wrap long log messages onto multiple lines">
+          <input
+            type="checkbox"
+            checked={wrapLines}
+            onChange={(e) => setWrapLines(e.target.checked)}
+          />
+          Wrap
         </label>
         <select
           className="select"
@@ -590,14 +636,40 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
           <option value={1000}>Latest 1,000</option>
           <option value={0}>All buffered</option>
         </select>
-        <input
-          className="input mono"
-          placeholder="filter logs…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ maxWidth: 120 }}
-          aria-label="Filter log text"
-        />
+        <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+          <input
+            className="input mono"
+            placeholder="filter logs…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSearch("");
+            }}
+            style={{ maxWidth: 140, paddingRight: search ? 22 : undefined }}
+            aria-label="Filter log text"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              style={{
+                position: "absolute",
+                right: 4,
+                background: "transparent",
+                border: "none",
+                color: "var(--text-muted)",
+                cursor: "pointer",
+                padding: "2px 4px",
+                fontSize: 12,
+                lineHeight: 1,
+              }}
+              title="Clear search"
+              aria-label="Clear log search"
+            >
+              ×
+            </button>
+          )}
+        </div>
         <div className="spacer" />
         <button
           className="btn btn--ghost"
@@ -646,7 +718,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
             ↓ {unreadCount} new line{unreadCount === 1 ? "" : "s"}
           </button>
         )}
-        <div className="log-view" ref={parentRef}>
+        <div className="log-view" ref={parentRef} onScroll={handleScroll} tabIndex={0} aria-label="Task live execution log stream">
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((vRow) => {
               const l = displayedLogs[vRow.index];
@@ -654,7 +726,9 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
               return (
                 <div
                   key={l.seq}
-                  className={`log-line mono task-log--${l.level} log-line--virtual`}
+                  ref={wrapLines ? virtualizer.measureElement : undefined}
+                  data-index={vRow.index}
+                  className={`log-line mono task-log--${l.level} log-line--virtual ${wrapLines ? "is-wrapped" : ""}`}
                   style={{
                     position: "absolute",
                     top: 0,

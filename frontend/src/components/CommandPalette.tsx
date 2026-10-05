@@ -1,28 +1,176 @@
 /**
- * CommandPalette — Ctrl/Cmd+K (PLAN/05 §6, backlog PLAN/08): satu
- * permukaan untuk aksi aplikasi dan perpindahan percakapan. Tanpa
- * dependensi eksternal: input + daftar terfilter + navigasi keyboard.
+ * CommandPalette — Ctrl/Cmd+P / Ctrl/Cmd+K (DESIGN/UI.md §3).
+ * Launcher: chats, tasks, actions, projects — fuzzy-scored. Primary navigation.
  */
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  FileTextIcon,
+  FolderIcon,
+  HexagonIcon,
+  PlugIcon,
+  SearchIcon,
+  XIcon,
+} from "./icons";
+
+export type CommandSection = "Actions" | "Conversations" | "Projects" | "Tasks";
+export type CategoryFilterId = "all" | "actions" | "chats" | "projects" | "tasks";
 
 export interface Command {
   id: string;
   label: string;
-  /** Pintasan keyboard bila ada (ditampilkan di kanan). */
+  sublabel?: string;
+  badge?: string;
+  badgeClass?: string;
   hint?: string;
-  section: "Actions" | "Conversations";
+  icon?: ReactNode;
+  section: CommandSection;
+  keywords?: string[];
   run: () => void;
 }
 
-/** Filter murni — dipisah agar bisa diuji tanpa render. */
-export function filterCommands(commands: Command[], query: string): Command[] {
+export interface CategoryTab {
+  id: CategoryFilterId;
+  label: string;
+  section?: CommandSection;
+}
+
+export const CATEGORIES: CategoryTab[] = [
+  { id: "all", label: "All" },
+  { id: "actions", label: "Actions", section: "Actions" },
+  { id: "chats", label: "Chats", section: "Conversations" },
+  { id: "projects", label: "Projects", section: "Projects" },
+  { id: "tasks", label: "Tasks", section: "Tasks" },
+];
+
+/**
+ * Fuzzy score a target string against a query.
+ * Returns score > 0 if match, or 0 if no match.
+ */
+export function fuzzyMatchScore(target: string, query: string): number {
+  if (!target || !query) return 0;
+  const t = target.toLowerCase();
+  const q = query.toLowerCase();
+
+  // 1. Exact match
+  if (t === q) return 1000;
+
+  // 2. Starts with query
+  if (t.startsWith(q)) return 600 + (100 / (t.length || 1));
+
+  // 3. Substring match
+  const idx = t.indexOf(q);
+  if (idx !== -1) {
+    const isWordBoundary = idx === 0 || /[\s_\-:/.]/.test(t[idx - 1]);
+    return (isWordBoundary ? 400 : 250) - idx * 2;
+  }
+
+  // 4. Subsequence / Acronym matching (e.g. "ws2" -> "Workspace 2: Split View")
+  let qIdx = 0;
+  let score = 0;
+  let prevMatchIdx = -2;
+
+  for (let i = 0; i < t.length && qIdx < q.length; i++) {
+    if (t[i] === q[qIdx]) {
+      score += 15;
+      if (i === prevMatchIdx + 1) {
+        score += 25; // consecutive match bonus
+      }
+      if (i === 0 || /[\s_\-:/.]/.test(t[i - 1])) {
+        score += 35; // word boundary bonus
+      }
+      prevMatchIdx = i;
+      qIdx++;
+    }
+  }
+
+  if (qIdx === q.length) {
+    return score;
+  }
+
+  return 0;
+}
+
+/**
+ * Filter and fuzzy-rank commands by query and category filter.
+ */
+export function filterCommands(
+  commands: Command[],
+  query: string,
+  categoryFilter: CategoryFilterId = "all"
+): Command[] {
+  let list = commands;
+  if (categoryFilter !== "all") {
+    const matchedCategory = CATEGORIES.find((c) => c.id === categoryFilter);
+    if (matchedCategory?.section) {
+      list = list.filter((c) => c.section === matchedCategory.section);
+    }
+  }
+
   const q = query.trim().toLowerCase();
-  if (!q) return commands;
-  return commands.filter(
-    (c) =>
-      c.label.toLowerCase().includes(q) || c.section.toLowerCase().includes(q),
-  );
+  if (!q) return list;
+
+  const scored: { cmd: Command; score: number }[] = [];
+
+  for (const cmd of list) {
+    let maxScore = 0;
+
+    // Match label
+    const labelScore = fuzzyMatchScore(cmd.label, q);
+    if (labelScore > maxScore) maxScore = labelScore;
+
+    // Match section name (supports "actions", "tasks", etc.)
+    const sectionScore = fuzzyMatchScore(cmd.section, q);
+    if (sectionScore > 0) {
+      maxScore = Math.max(maxScore, sectionScore * 0.7);
+    }
+
+    // Match sublabel
+    if (cmd.sublabel) {
+      const subScore = fuzzyMatchScore(cmd.sublabel, q);
+      if (subScore > 0) {
+        maxScore = Math.max(maxScore, subScore * 0.85);
+      }
+    }
+
+    // Match badge text (e.g. "running", "failed")
+    if (cmd.badge) {
+      const badgeScore = fuzzyMatchScore(cmd.badge, q);
+      if (badgeScore > 0) {
+        maxScore = Math.max(maxScore, badgeScore * 0.8);
+      }
+    }
+
+    // Match keywords
+    if (cmd.keywords) {
+      for (const kw of cmd.keywords) {
+        const kwScore = fuzzyMatchScore(kw, q);
+        if (kwScore > 0) {
+          maxScore = Math.max(maxScore, kwScore * 0.9);
+        }
+      }
+    }
+
+    if (maxScore > 0) {
+      scored.push({ cmd, score: maxScore });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((s) => s.cmd);
+}
+
+function getSectionIcon(section: CommandSection) {
+  switch (section) {
+    case "Actions":
+      return <HexagonIcon size={14} className="palette-icon palette-icon--action" />;
+    case "Conversations":
+      return <FileTextIcon size={14} className="palette-icon palette-icon--chat" />;
+    case "Projects":
+      return <FolderIcon size={14} className="palette-icon palette-icon--project" />;
+    case "Tasks":
+      return <PlugIcon size={14} className="palette-icon palette-icon--task" />;
+  }
 }
 
 interface CommandPaletteProps {
@@ -33,26 +181,47 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onClose, commands }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterId>("all");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
-  const filtered = useMemo(() => filterCommands(commands, query), [commands, query]);
+  const filtered = useMemo(
+    () => filterCommands(commands, query, categoryFilter),
+    [commands, query, categoryFilter]
+  );
 
-  // Reset tiap kali dibuka/diketik; fokuskan input.
+  // Compute counts per category tab for the current query
+  const counts = useMemo(() => {
+    const res: Record<CategoryFilterId, number> = {
+      all: 0,
+      actions: 0,
+      chats: 0,
+      projects: 0,
+      tasks: 0,
+    };
+    for (const cat of CATEGORIES) {
+      res[cat.id] = filterCommands(commands, query, cat.id).length;
+    }
+    return res;
+  }, [commands, query]);
+
+  // Reset when opened
   useEffect(() => {
     if (open) {
       setQuery("");
+      setCategoryFilter("all");
       setIndex(0);
-      // Setelah mount transisi: input wajib fokus untuk mengetik.
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
 
-  // Jaga item terpilih tetap terlihat.
+  // Keep active item in view
   useEffect(() => {
     const el = listRef.current?.children[index] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: "nearest" });
+    if (typeof el?.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "nearest" });
+    }
   }, [index]);
 
   if (!open) return null;
@@ -64,6 +233,14 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
     cmd.run();
   };
 
+  const cycleCategory = (direction: 1 | -1) => {
+    const ids: CategoryFilterId[] = ["all", "actions", "chats", "projects", "tasks"];
+    const curIdx = ids.indexOf(categoryFilter);
+    const nextIdx = (curIdx + direction + ids.length) % ids.length;
+    setCategoryFilter(ids[nextIdx]);
+    setIndex(0);
+  };
+
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -71,45 +248,107 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setIndex((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      cycleCategory(e.shiftKey ? -1 : 1);
     } else if (e.key === "Enter") {
       e.preventDefault();
       runAt(index);
     }
-    // Escape ditangani hierarki global di App (palette paling atas).
   };
 
   let lastSection = "";
+
   return (
     <div className="palette-overlay" onMouseDown={onClose}>
       <div
         className="palette"
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label="Command launcher"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <input
-          ref={inputRef}
-          className="palette-input"
-          placeholder="Type a command or search…"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setIndex(0);
-          }}
-          onKeyDown={onKey}
-          aria-label="Search commands"
-        />
-        <ul className="palette-list" ref={listRef}>
-          {filtered.length === 0 && <li className="palette-empty">No matching commands</li>}
+        <div className="palette-header">
+          <div className="palette-input-wrap">
+            <SearchIcon size={16} className="palette-search-icon" />
+            <input
+              ref={inputRef}
+              className="palette-input"
+              placeholder="Search actions, chats, projects, tasks… (Tab to filter)"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setIndex(0);
+              }}
+              onKeyDown={onKey}
+              aria-label="Search launcher"
+            />
+            {query && (
+              <button
+                type="button"
+                className="palette-clear-btn"
+                onClick={() => {
+                  setQuery("");
+                  setIndex(0);
+                  inputRef.current?.focus();
+                }}
+                aria-label="Clear query"
+              >
+                <XIcon size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="palette-tabs" role="tablist" aria-label="Category filters">
+            {CATEGORIES.map((cat) => {
+              const count = counts[cat.id];
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={categoryFilter === cat.id}
+                  className={`palette-tab ${categoryFilter === cat.id ? "is-active" : ""}`}
+                  onClick={() => {
+                    setCategoryFilter(cat.id);
+                    setIndex(0);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <span>{cat.label}</span>
+                  {count > 0 && <span className="palette-tab-count mono">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <ul className="palette-list" ref={listRef} role="listbox">
+          {filtered.length === 0 && (
+            <li className="palette-empty" role="status">
+              <span>No matching results for &ldquo;{query}&rdquo;</span>
+              {categoryFilter !== "all" && (
+                <button
+                  type="button"
+                  className="palette-reset-filter"
+                  onClick={() => setCategoryFilter("all")}
+                >
+                  Show in All categories
+                </button>
+              )}
+            </li>
+          )}
           {filtered.map((c, i) => {
-            const header =
-              c.section !== lastSection ? (
-                <li key={`sec-${c.section}`} className="palette-section" aria-hidden="true">
-                  {c.section}
-                </li>
-              ) : null;
-            lastSection = c.section;
+            const showHeader = categoryFilter === "all" && c.section !== lastSection;
+            const header = showHeader ? (
+              <li key={`sec-${c.section}`} className="palette-section" aria-hidden="true">
+                {c.section}
+              </li>
+            ) : null;
+            if (showHeader) {
+              lastSection = c.section;
+            }
+
             return (
               <FragmentRow key={c.id} header={header}>
                 <button
@@ -119,13 +358,35 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
                   role="option"
                   aria-selected={i === index}
                 >
-                  <span className="palette-label">{c.label}</span>
-                  {c.hint && <kbd className="palette-hint">{c.hint}</kbd>}
+                  <span className="palette-item-icon" aria-hidden="true">
+                    {c.icon || getSectionIcon(c.section)}
+                  </span>
+                  <div className="palette-item-content">
+                    <div className="palette-item-main">
+                      <span className="palette-label">{c.label}</span>
+                      {c.badge && (
+                        <span className={`pill ${c.badgeClass || "pill--muted"} mono palette-badge`}>
+                          {c.badge}
+                        </span>
+                      )}
+                    </div>
+                    {c.sublabel && (
+                      <span className="palette-sublabel mono">{c.sublabel}</span>
+                    )}
+                  </div>
+                  {c.hint && <kbd className="palette-hint mono">{c.hint}</kbd>}
                 </button>
               </FragmentRow>
             );
           })}
         </ul>
+
+        <div className="palette-footer" aria-hidden="true">
+          <span><kbd className="mono">↑</kbd><kbd className="mono">↓</kbd> navigate</span>
+          <span><kbd className="mono">Enter</kbd> open</span>
+          <span><kbd className="mono">Tab</kbd> cycle filters</span>
+          <span><kbd className="mono">Esc</kbd> close</span>
+        </div>
       </div>
     </div>
   );

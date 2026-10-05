@@ -647,7 +647,7 @@
   letter-spacing: 0.08em;
   background: var(--ok-bg);
   color: var(--accent);
-  border: 1px solid rgba(84, 184, 173, 0.2);
+  border: 1px solid rgba(139, 92, 246, 0.2);
 }
 
 .empty-title {
@@ -706,7 +706,7 @@
   width: 40px;
   height: 40px;
   border-radius: var(--radius-sm);
-  background: rgba(84, 184, 173, 0.12);
+  background: rgba(139, 92, 246, 0.12);
   color: var(--accent);
   flex-shrink: 0;
 }
@@ -835,8 +835,8 @@
 }
 
 .zcode-tool--running {
-  border-color: rgba(84, 184, 173, 0.3);
-  background: rgba(84, 184, 173, 0.04);
+  border-color: rgba(139, 92, 246, 0.3);
+  background: rgba(139, 92, 246, 0.04);
 }
 
 .zcode-tool--error {
@@ -921,9 +921,9 @@
 }
 
 .zcode-badge--task {
-  background: rgba(84, 184, 173, 0.16);
+  background: rgba(139, 92, 246, 0.16);
   color: var(--accent);
-  border: 1px solid rgba(84, 184, 173, 0.35);
+  border: 1px solid rgba(139, 92, 246, 0.35);
 }
 
 .zcode-badge--tool {
@@ -996,7 +996,7 @@
   font-weight: 500;
   color: var(--accent);
   background: transparent;
-  border: 1px solid rgba(84, 184, 173, 0.3);
+  border: 1px solid rgba(139, 92, 246, 0.3);
   transition: all var(--dur-fast) var(--ease);
   cursor: pointer;
 }
@@ -1170,7 +1170,7 @@
 }
 
 .zcode-log--info .zcode-term-level {
-  background: rgba(84, 184, 173, 0.2);
+  background: rgba(139, 92, 246, 0.2);
   color: var(--accent);
 }
 
@@ -1310,6 +1310,8 @@
 /* ============ composer ============ */
 
 .composer-bar {
+  position: relative;
+  z-index: 25;
   flex-shrink: 0;
   padding: var(--space-3) var(--space-5) var(--space-4);
   display: flex;
@@ -1326,29 +1328,39 @@
   max-width: var(--composer-max-w);
   padding: 10px 12px 10px 16px;
   border-radius: var(--radius-xl);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), 0 4px 16px rgba(0, 0, 0, 0.2);
+  border-color: rgba(139, 92, 246, 0.4);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
 }
 
 .composer-input {
   flex: 1;
   resize: none;
-  border: none;
-  outline: none;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
   background: transparent;
   color: var(--text-primary);
   font-size: var(--text-base);
   line-height: 1.5;
+  height: 28px;
   min-height: 28px;
   max-height: 220px;
   padding: 4px 0;
+  overflow-y: auto;
+}
+
+.composer-input:focus,
+.composer-input:focus-visible {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .composer-input::placeholder {
@@ -1465,8 +1477,8 @@
   align-items: center;
   gap: var(--space-2);
   padding: 6px var(--space-4);
-  background: rgba(84, 184, 173, 0.08);
-  border-bottom: 1px solid rgba(84, 184, 173, 0.2);
+  background: rgba(139, 92, 246, 0.08);
+  border-bottom: 1px solid rgba(139, 92, 246, 0.2);
   font-size: var(--text-xs);
   color: var(--text-secondary);
   animation: agent-banner-fade var(--dur-fast) var(--ease);
@@ -1817,7 +1829,7 @@
 
 .task-card--active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px rgba(84, 184, 173, 0.12);
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px rgba(139, 92, 246, 0.12);
 }
 
 .task-card-head {
@@ -2039,6 +2051,12 @@
   display: flex;
   justify-content: flex-end;
   z-index: 50;
+  animation: fade-in var(--dur-drawer) var(--ease);
+}
+
+.drawer-overlay.is-closing {
+  animation: fade-out 180ms var(--ease) forwards !important;
+  pointer-events: none !important;
 }
 
 .drawer {
@@ -2050,11 +2068,22 @@
   flex-direction: column;
   animation: drawer-in var(--dur-drawer) var(--ease);
   box-shadow: var(--shadow-overlay);
+  will-change: transform, opacity;
+}
+
+.drawer-overlay.is-closing .drawer,
+.drawer.is-closing {
+  animation: drawer-out 180ms var(--ease) forwards !important;
 }
 
 @keyframes drawer-in {
-  from { transform: translateX(24px); opacity: 0; }
-  to { transform: none; opacity: 1; }
+  from { transform: translateX(100%); opacity: 0.4; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes drawer-out {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(100%); opacity: 0; }
 }
 
 .drawer-head {
@@ -2465,9 +2494,16 @@ button.tool-result-chip:hover {
   background: var(--bg-raised);
   color: var(--text-secondary);
   font-size: var(--text-xs);
-  padding: 4px 10px;
+  font-weight: 500;
+  padding: 5px 10px;
   cursor: pointer;
   white-space: nowrap;
+  transition: all var(--dur-fast) var(--ease);
+}
+.mode-pill:hover {
+  background: var(--bg-surface);
+  border-color: var(--accent);
+  color: var(--text-primary);
 }
 .mode-pill--plan { background: #2a3350; color: #9db4ff; border-color: #3a466b; }
 .mode-pill--cautious { background: #3d3413; color: #e5c15a; border-color: #5a4d1e; }
@@ -2482,9 +2518,10 @@ button.tool-result-chip:hover {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
-  padding: 4px;
-  z-index: 900;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  padding: 6px;
+  z-index: 999;
+  animation: fade-in var(--dur-fast) var(--ease);
 }
 .mode-item {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
@@ -2943,7 +2980,7 @@ input.input {
 }
 
 .chat-code-block:hover {
-  border-color: rgba(84, 184, 173, 0.4);
+  border-color: rgba(139, 92, 246, 0.4);
 }
 
 .chat-code-header {
@@ -2991,7 +3028,7 @@ input.input {
 }
 
 .chat-code-copy-btn.is-copied {
-  background: rgba(84, 184, 173, 0.15);
+  background: rgba(139, 92, 246, 0.15);
   border-color: var(--ok, #4ade80);
   color: var(--ok, #4ade80);
 }
@@ -3299,8 +3336,8 @@ input.input {
 }
 
 .task-timer--running {
-  background: rgba(84, 184, 173, 0.12);
-  border: 1px solid rgba(84, 184, 173, 0.35);
+  background: rgba(139, 92, 246, 0.12);
+  border: 1px solid rgba(139, 92, 246, 0.35);
   color: var(--accent);
 }
 

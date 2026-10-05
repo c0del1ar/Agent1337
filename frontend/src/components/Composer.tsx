@@ -62,6 +62,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const [mode, setMode] = useState<AgentMode>("standard");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
+  const modeSelectRef = useRef<HTMLDivElement>(null);
 
   // Slash command (PLAN/13 §5 #5): menu hanya terbuka selagi yang diketik
   // masih satu token nama, jadi Enter selalu berarti "selesai nama" di
@@ -73,6 +74,29 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   useEffect(() => {
     setSlashIndex(0);
   }, [value]);
+
+  // Click outside and Escape handler for mode select menu
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (modeSelectRef.current && !modeSelectRef.current.contains(e.target as Node)) {
+        setModeMenuOpen(false);
+        setConfirmFull(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setModeMenuOpen(false);
+        setConfirmFull(false);
+      }
+    };
+    window.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [modeMenuOpen]);
 
   // Antrean global per runtime, tapi UI hanya menampilkan antrean
   // percakapan yang sedang dibuka. Setelah reload event chat:queue sudah
@@ -90,18 +114,18 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
 
   useEffect(() => {
     if (!activeConvId) {
-      setMode("standard");
       return;
     }
     agentModeGet(activeConvId).then(setMode).catch(() => undefined);
   }, [activeConvId]);
 
   const applyMode = (next: AgentMode) => {
-    if (!activeConvId) return;
     setModeMenuOpen(false);
     setConfirmFull(false);
     setMode(next);
-    agentModeSet(activeConvId, next).then(setMode).catch(() => undefined);
+    if (activeConvId) {
+      agentModeSet(activeConvId, next).then(setMode).catch(() => undefined);
+    }
   };
 
   const chooseMode = (m: AgentMode) => {
@@ -125,12 +149,17 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     }
   };
 
-  // Autosize: tinggi mengikuti konten, maksimum 8 baris.
+  // Autosize: when empty or first rendered, stay strictly compact (28px base height).
+  // Only expand when content exceeds a single line, up to maximum 200px.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (!value || value.length === 0) {
+      el.style.height = "28px";
+      return;
+    }
     el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 200) + "px";
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 28), 200)}px`;
   }, [value]);
 
   const takeSlash = (cmd: SlashCommand) => {
@@ -179,6 +208,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     if (!convId) {
       setSendError("Gagal membuat percakapan");
       return;
+    }
+    if (mode) {
+      await agentModeSet(convId, mode).catch(() => undefined);
     }
     const ids = attachments.map((a) => a.id);
     try {
@@ -296,11 +328,12 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         </div>
       )}
       <div className="composer">
-        <div className="mode-select">
+        <div className="mode-select" ref={modeSelectRef}>
           <button
+            type="button"
             className={"mode-pill mode-pill--" + mode}
             onClick={() => setModeMenuOpen((v) => !v)}
-            title={"Mode: " + MODE_LABELS[mode] + " — " + MODE_HINTS[mode]}
+            title={"Approval mode: " + MODE_LABELS[mode] + " — " + MODE_HINTS[mode]}
             aria-label={"Agent mode: " + MODE_LABELS[mode]}
             aria-expanded={modeMenuOpen}
           >
@@ -311,6 +344,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               {(Object.keys(MODE_LABELS) as AgentMode[]).map((m) => (
                 <button
                   key={m}
+                  type="button"
                   className={"mode-item " + (m === mode ? "is-active" : "")}
                   role="menuitem"
                   onClick={() => chooseMode(m)}
@@ -324,10 +358,18 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                   Agent dapat menjalankan apa pun — termasuk perintah destruktif — tanpa bertanya. Audit
                   tetap merekam. Lanjut?
                   <div>
-                    <button className="btn btn--danger" onClick={() => applyMode("full")}>
+                    <button
+                      type="button"
+                      className="btn btn--danger"
+                      onClick={() => applyMode("full")}
+                    >
                       Confirm Full Access
                     </button>
-                    <button className="btn btn--ghost" onClick={() => setConfirmFull(false)}>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      onClick={() => setConfirmFull(false)}
+                    >
                       Cancel
                     </button>
                   </div>

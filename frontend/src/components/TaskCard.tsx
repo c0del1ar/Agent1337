@@ -54,6 +54,59 @@ export function statusLabel(status?: TaskDTO["status"] | string): string {
   }
 }
 
+export function trafficDotClass(status?: TaskDTO["status"] | string): string {
+  switch (status) {
+    case "completed":
+      return "traffic-dot--ok";
+    case "running":
+    case "queued":
+      return "traffic-dot--info";
+    case "pending_confirmation":
+    case "canceling":
+    case "paused":
+    case "completed_with_errors":
+      return "traffic-dot--warn";
+    case "failed":
+      return "traffic-dot--err";
+    default:
+      return "";
+  }
+}
+
+export function TaskTrafficLights({ status }: { status?: TaskDTO["status"] | string }) {
+  const isErr = status === "failed" || status === "canceled";
+  const isWarn =
+    status === "pending_confirmation" ||
+    status === "canceling" ||
+    status === "paused" ||
+    status === "completed_with_errors";
+  const isOk = status === "completed";
+  const isRun = status === "running" || status === "queued";
+
+  return (
+    <div className={`traffic-lights traffic-lights--${status || "idle"}`} aria-hidden="true">
+      <span
+        className={`traffic-dot traffic-dot--red ${isErr ? "is-active traffic-dot--err" : ""}`}
+        title={isErr ? `Status: ${status}` : "Cancel/Error"}
+      />
+      <span
+        className={`traffic-dot traffic-dot--amber ${isWarn ? "is-active traffic-dot--warn" : ""}`}
+        title={isWarn ? `Status: ${status}` : "Pause/Warning"}
+      />
+      <span
+        className={`traffic-dot traffic-dot--green ${
+          isRun
+            ? "is-active is-pulsing traffic-dot--info"
+            : isOk
+            ? "is-active traffic-dot--ok"
+            : ""
+        }`}
+        title={isRun ? "Running" : isOk ? "Completed" : "Active"}
+      />
+    </div>
+  );
+}
+
 export interface TaskCardProps {
   task: TaskDTO;
   activity: { seq: number; level: string; msg: string }[];
@@ -133,13 +186,16 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
   };
 
   return (
-    <div className={`task-card ${active ? "task-card--active" : ""}`} data-testid={`task-${task.id}`}>
-      <div className="task-card-head">
-        <span className="task-card-title">
-          <PlugIcon size={14} />
-          {toolDisplayName(task.tool)}
-          {detectionBadge(task)}
-        </span>
+    <div className={`task-card mini-window-card ${active ? "task-card--active is-active-card" : ""}`} data-testid={`task-${task.id}`}>
+      <div className="task-card-head mini-window-titlebar">
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <TaskTrafficLights status={task.status} />
+          <span className="task-card-title">
+            <PlugIcon size={14} />
+            {toolDisplayName(task.tool)}
+            {detectionBadge(task)}
+          </span>
+        </div>
         <div className="task-card-head-meta">
           <ElapsedTimer
             startedAt={task.startedAt}
