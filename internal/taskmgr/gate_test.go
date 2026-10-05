@@ -335,22 +335,31 @@ func TestApprovalTimeoutFiresAutoDeny(t *testing.T) {
 		t.Fatalf("SubmitPending: %v", err)
 	}
 
+	// autoDeny menulis GateDecision DULU, status canceled SESUDAHNYA
+	// (finishDenied). Menunggu decision lalu langsung membaca status
+	// berarti balapan di sela dua penulisan itu — sumber flake. Tunggu
+	// status terminal (langkah terakhir), barulah decision dijamin
+	// sudah tertulis.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		row, err := db.GetTask(context.Background(), task.ID)
-		if err != nil {
-			t.Fatalf("GetTask: %v", err)
-		}
-		if row.GateDecision == "denied" {
+		if task.GetStatus() == StatusCanceled {
 			break
 		}
 		if time.Now().After(deadline) {
+			row, err := db.GetTask(context.Background(), task.ID)
+			if err != nil {
+				t.Fatalf("GetTask: %v", err)
+			}
 			t.Fatalf("timer tidak menembak dalam 5s; status=%q decision=%q", row.Status, row.GateDecision)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if got := task.GetStatus(); got != StatusCanceled {
-		t.Errorf("status = %q, ingin %q setelah timeout", got, StatusCanceled)
+	row, err := db.GetTask(context.Background(), task.ID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if row.GateDecision != "denied" {
+		t.Errorf("decision = %q, ingin denied (approval_timeout)", row.GateDecision)
 	}
 }
 

@@ -103,7 +103,15 @@ func (m *Manager) Start(ctx context.Context) {
 }
 
 // Stop mematikan worker pool (shutdown aplikasi). Idempotent: aman
+// Stop mematikan worker pool (shutdown aplikasi). Idempotent: aman
 // dipanggil lebih dari sekali.
+//
+// Kontrak shutdown: setelah Stop kembali, SEMUA task di memori berstatus
+// terminal. Task yang sedang berjalan dibatalkan lewat cancelFn-nya
+// (worker sendiri yang menutup statusnya sebelum wg lepas); task yang
+// MASIH DI ANTREAN saat consumer mati tidak punya siapa pun — sweep di
+// akhir menutupnya sebagai canceled_by_shutdown, supaya DB tidak
+// menyimpan baris "queued" yatim yang hanya bisa dibersihkan recovery.
 func (m *Manager) Stop() {
 	m.stopOnce.Do(func() {
 		close(m.batchStop)
@@ -119,6 +127,25 @@ func (m *Manager) Stop() {
 		}
 		m.mu.Unlock()
 		m.wg.Wait()
+		// Sweep: semua worker sudah keluar, tidak ada yang mengubah
+		// status lagi — apa pun yang masih non-terminal sekarang pasti
+		// tidak pernah sampai ke worker.
+		ctxB := context.Background()
+		now := time.Now().Unix()
+		fail := "canceled_by_shutdown"
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for _, t := range m.tasks {
+			if t.GetStatus().Terminal() {
+				continue
+			}
+			if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusCanceled), &fail, nil, &now); err != nil {
+				m.logger.Error("taskmgr: cancel shutdown task", "err", err)
+			}
+			t.setStatus(StatusCanceled, fail)
+			m.finalizeDir(t)
+			m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), fail})
+		}
 	})
 }
 
