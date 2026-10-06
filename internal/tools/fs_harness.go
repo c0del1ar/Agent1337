@@ -396,21 +396,9 @@ func runEditFile(_ context.Context, in registry.Input, ev registry.Emitter) (reg
 	}
 
 	name := filepath.Base(path)
-	count := strings.Count(string(content), oldStr)
-	switch {
-	case count == 0:
-		return registry.Output{}, fmt.Errorf("old_string tidak ditemukan di %s — baca file dengan read_file dulu dan salin teksnya persis", name)
-	case count > 1 && !replaceAll:
-		return registry.Output{}, fmt.Errorf("old_string muncul %d kali di %s — perpanjang old_string agar unik, atau pakai replace_all=true", count, name)
-	}
-
-	var updated string
-	n := 1
-	if replaceAll {
-		updated = strings.ReplaceAll(string(content), oldStr, newStr)
-		n = count
-	} else {
-		updated = strings.Replace(string(content), oldStr, newStr, 1)
+	updated, n, err := applyEdit(string(content), oldStr, newStr, replaceAll, name)
+	if err != nil {
+		return registry.Output{}, err
 	}
 	if err := os.WriteFile(path, []byte(updated), mode); err != nil {
 		return registry.Output{}, fmt.Errorf("tulis file: %w", err)
@@ -432,4 +420,80 @@ func runEditFile(_ context.Context, in registry.Input, ev registry.Emitter) (reg
 		Samples:  []string{fmt.Sprintf("%s: %d replacement, %d bytes", name, n, len(updated))},
 		Notes:    []string{string(payload)},
 	}}, nil
+}
+
+// applyEdit menerapkan semantik edit_file pada isi teks: old_string harus
+// unik (kecuali replaceAll), new_string boleh kosong (penghapusan).
+// Dipakai tool SAAT eksekusi dan gateway SAAT membangun preview diff
+// persetujuan — satu sumber kebenaran, preview tidak bisa menyesatkan.
+func applyEdit(content, oldStr, newStr string, replaceAll bool, name string) (string, int, error) {
+	count := strings.Count(content, oldStr)
+	switch {
+	case count == 0:
+		return "", 0, fmt.Errorf("old_string tidak ditemukan di %s — baca file dengan read_file dulu dan salin teksnya persis", name)
+	case count > 1 && !replaceAll:
+		return "", 0, fmt.Errorf("old_string muncul %d kali di %s — perpanjang old_string agar unik, atau pakai replace_all=true", count, name)
+	}
+	if replaceAll {
+		return strings.ReplaceAll(content, oldStr, newStr), count, nil
+	}
+	return strings.Replace(content, oldStr, newStr, 1), 1, nil
+}
+
+// ApprovalDiff membuat preview diff untuk tool file-harness yang
+// diparkir di gerbang persetujuan — user melihat APA yang akan berubah
+// sebelum menyetujui. "" bila preview tidak tersedia (bukan tool file
+// harness, file tidak terbaca, atau tidak ada perubahan). Best-effort:
+// kegagalan baca tidak boleh menghalangi persetujuan itu sendiri.
+func ApprovalDiff(toolName string, clean map[string]any) string {
+	switch toolName {
+	case "edit_file":
+		path, _ := clean["file"].(string)
+		oldStr, _ := clean["old_string"].(string)
+		newStr, _ := clean["new_string"].(string)
+		replaceAll := boolParam(clean, "replace_all", false)
+		if path == "" || oldStr == "" {
+			return ""
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return ""
+		}
+		content, err := io.ReadAll(io.LimitReader(f, editFileMaxBytes))
+		f.Close()
+		if err != nil {
+			return ""
+		}
+		updated, _, err := applyEdit(string(content), oldStr, newStr, replaceAll, filepath.Base(path))
+		if err != nil {
+			return ""
+		}
+		return DiffPreview(filepath.Base(path), string(content), updated)
+
+	case "write_file":
+		content, _ := clean["content"].(string)
+		fileRef, _ := clean["file"].(string)
+		rootRef, _ := clean["root"].(string)
+		relPath, _ := clean["rel_path"].(string)
+		var target string
+		switch {
+		case fileRef != "":
+			target = fileRef // sudah di-resolve gateway
+		case rootRef != "" && relPath != "":
+			cleanRel := filepath.Clean(relPath)
+			if filepath.IsAbs(cleanRel) || cleanRel == ".." ||
+				strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+				return ""
+			}
+			target = filepath.Join(rootRef, cleanRel)
+		default:
+			return ""
+		}
+		var old string
+		if b, err := os.ReadFile(target); err == nil {
+			old = string(b)
+		}
+		return DiffPreview(filepath.Base(target), old, content)
+	}
+	return ""
 }

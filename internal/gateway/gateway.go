@@ -26,6 +26,7 @@ import (
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
+	"agent1337/internal/tools"
 )
 
 // Result adalah jawaban gateway ke pemanggil (agent loop / dev mode).
@@ -245,6 +246,12 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		}
 	}
 	if gated && (mode == ModeCautious || verdict.NeedsApproval()) {
+		// Preview diff untuk tool file-harness (edit_file/write_file):
+		// user melihat APA yang berubah sebelum menyetujui. Best-effort —
+		// tanpa diff, kartu tetap menampilkan params seperti biasa.
+		if d := tools.ApprovalDiff(tool.Name, clean); d != "" {
+			clean["diff"] = d
+		}
 		t, err := g.tasks.SubmitPending(tool, clean, convID, verdict)
 		if err != nil {
 			g.log.Error("gateway: submit pending task", "err", err)
