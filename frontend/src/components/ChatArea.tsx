@@ -670,10 +670,39 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
   );
 }
 
+/**
+ * LiveThoughtBody — teks thought yang sedang mengalir (chat:thought).
+ * Terpisah dari MessageView supaya auto-scroll pin-to-bottom berdiri
+ * sendiri dan tidak memicu render ulang seluruh daftar pesan.
+ */
+function LiveThoughtBody({ text }: { text: string }) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el || !pinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [text]);
+
+  const onScroll = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  }, []);
+
+  return (
+    <div className="zcode-thoughts-body mono zcode-thoughts-body--live" ref={bodyRef} onScroll={onScroll}>
+      {text}
+    </div>
+  );
+}
+
 function MessageView({ m }: { m: ChatMessageRow }) {
   const openTask = useChatStore((s) => s.onOpenTask);
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [toolsCollapsed, setToolsCollapsed] = useState(false);
+  const [thoughtsOpen, setThoughtsOpen] = useState(false);
 
   const handleCopyMessage = useCallback((e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -797,6 +826,24 @@ function MessageView({ m }: { m: ChatMessageRow }) {
         </div>
       </div>
 
+      {m.reasoning && (
+        <div className="zcode-thoughts">
+          <button
+            type="button"
+            className="zcode-thoughts-head"
+            onClick={() => setThoughtsOpen((v) => !v)}
+            aria-expanded={thoughtsOpen}
+          >
+            {thoughtsOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+            <span className="zcode-thoughts-label">Thought process</span>
+            <span className="zcode-thoughts-meta mono">{m.reasoning.length} chars</span>
+          </button>
+          {thoughtsOpen && (
+            <div className="zcode-thoughts-body mono">{m.reasoning}</div>
+          )}
+        </div>
+      )}
+
       {toolPairs.length > 0 && (
         <div className={`zcode-tools-container ${toolPairs.length > 1 ? "zcode-tools-pipeline" : ""}`}>
           {toolPairs.length > 1 && (
@@ -884,6 +931,7 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
   const turnTools = useChatStore((s) => s.turnTools);
+  const turnThoughts = useChatStore((s) => s.turnThoughts);
   const sendError = useChatStore((s) => s.sendError);
   const turnCapped = useChatStore((s) => s.turnCapped);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1025,17 +1073,24 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
                 </span>
               </div>
               <div className="zcode-thinking">
-                <span className="zcode-thinking-spin" />
-                <span className="zcode-thinking-label">
-                  {turnTools.length > 0
-                    ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
-                    : "Thinking & Reasoning"}
-                </span>
-                <span className="zcode-thinking-dots" aria-label="Working">
-                  <span className="dot" />
-                  <span className="dot" />
-                  <span className="dot" />
-                </span>
+                {turnThoughts && (
+                  <LiveThoughtBody text={turnThoughts} />
+                )}
+                <div className="zcode-thinking-row">
+                  <span className="zcode-thinking-spin" />
+                  <span className="zcode-thinking-label">
+                    {turnTools.length > 0
+                      ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
+                      : turnThoughts
+                      ? "Thinking"
+                      : "Thinking & Reasoning"}
+                  </span>
+                  <span className="zcode-thinking-dots" aria-label="Working">
+                    <span className="dot" />
+                    <span className="dot" />
+                    <span className="dot" />
+                  </span>
+                </div>
               </div>
             </div>
           )}

@@ -28,14 +28,17 @@ type ToolResultRecord struct {
 
 // Message adalah satu pesan percakapan.
 type Message struct {
-	ID             string             `json:"id"`
-	ConversationID string             `json:"conversationId"`
-	Role           string             `json:"role"` // user|assistant|system_error
-	Content        string             `json:"content"`
-	ToolCalls      []ToolCallRecord   `json:"toolCalls,omitempty"`
-	ToolResults    []ToolResultRecord `json:"toolResults,omitempty"`
-	Attachments    []string           `json:"attachments,omitempty"`
-	CreatedAt      int64              `json:"createdAt"`
+	ID             string `json:"id"`
+	ConversationID string `json:"conversationId"`
+	Role           string `json:"role"` // user|assistant|system_error
+	Content        string `json:"content"`
+	// Reasoning: thinking model (reasoning_content) untuk baris assistant —
+	// tampil di UI sebagai blok "Thoughts", bukan bagian dari jawaban.
+	Reasoning   string             `json:"reasoning,omitempty"`
+	ToolCalls   []ToolCallRecord   `json:"toolCalls,omitempty"`
+	ToolResults []ToolResultRecord `json:"toolResults,omitempty"`
+	Attachments []string           `json:"attachments,omitempty"`
+	CreatedAt   int64              `json:"createdAt"`
 }
 
 // InsertMessage menyimpan pesan.
@@ -63,9 +66,9 @@ func (d *DB) InsertMessage(ctx context.Context, m Message) error {
 		m.CreatedAt = time.Now().Unix()
 	}
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO messages (id, conversation_id, role, content, tool_calls, tool_results, attachments, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.ConversationID, m.Role, m.Content, tc, tr, att, m.CreatedAt)
+		INSERT INTO messages (id, conversation_id, role, content, reasoning, tool_calls, tool_results, attachments, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.ConversationID, m.Role, m.Content, m.Reasoning, tc, tr, att, m.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("store: insert message: %w", err)
 	}
@@ -76,6 +79,7 @@ func (d *DB) InsertMessage(ctx context.Context, m Message) error {
 func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message, error) {
 	rows, err := d.QueryContext(ctx, `
 		SELECT id, conversation_id, role, content,
+		       COALESCE(reasoning, ''),
 		       COALESCE(tool_calls, '[]'),
 		       COALESCE(tool_results, '[]'),
 		       COALESCE(attachments, '[]'),
@@ -89,7 +93,7 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 	for rows.Next() {
 		var m Message
 		var tc, tr, att string
-		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &tc, &tr, &att, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Reasoning, &tc, &tr, &att, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		if tc != "" && tc != "null" {

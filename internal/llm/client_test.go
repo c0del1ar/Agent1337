@@ -255,3 +255,59 @@ func TestStreamChatEmitsDeltasBeforeTruncation(t *testing.T) {
 		t.Errorf("delta tidak sampai ke pemanggil: %q", seen.String())
 	}
 }
+
+func reasoningChunk(field, content string) string {
+	b, _ := json.Marshal(map[string]any{
+		"choices": []map[string]any{{"delta": map[string]any{field: content}}},
+	})
+	return string(b)
+}
+
+// Reasoning model (GLM z.ai, DeepSeek, OpenRouter): fragmen thinking harus
+// terkumpul di StreamResult.Reasoning DAN diteruskan sebagai event
+// "reasoning" — bukan tercampur ke content jawaban.
+func TestStreamChatCapturesReasoningBothStyles(t *testing.T) {
+	// Gaya reasoning_content (DeepSeek / GLM z.ai).
+	srv, _ := sseServer(t, func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w,
+			reasoningChunk("reasoning_content", "pikir "),
+			reasoningChunk("reasoning_content", "keras"),
+			chunk("jawaban"),
+		)
+	})
+	c := New(Config{BaseURL: srv.URL, Model: "test", APIKey: "k", Timeout: 5 * time.Second})
+	var thoughts strings.Builder
+	res, err := c.StreamChat(context.Background(), Request{Messages: []Message{{Role: RoleUser, Content: "hi"}}},
+		func(e StreamEvent) error {
+			if e.Type == "reasoning" {
+				thoughts.WriteString(e.Content)
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatalf("StreamChat: %v", err)
+	}
+	if res.Reasoning != "pikir keras" {
+		t.Errorf("reasoning terakumulasi = %q, mau %q", res.Reasoning, "pikir keras")
+	}
+	if thoughts.String() != "pikir keras" {
+		t.Errorf("event reasoning = %q, mau %q", thoughts.String(), "pikir keras")
+	}
+	if res.Content != "jawaban" {
+		t.Errorf("content tercemar reasoning: %q", res.Content)
+	}
+
+	// Gaya reasoning (OpenRouter).
+	srv2, _ := sseServer(t, func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w, reasoningChunk("reasoning", "pikir B"), chunk("jawaban B"))
+	})
+	c2 := New(Config{BaseURL: srv2.URL, Model: "test", APIKey: "k", Timeout: 5 * time.Second})
+	res2, err := c2.StreamChat(context.Background(), Request{Messages: []Message{{Role: RoleUser, Content: "hi"}}},
+		func(e StreamEvent) error { return nil })
+	if err != nil {
+		t.Fatalf("StreamChat (reasoning style): %v", err)
+	}
+	if res2.Reasoning != "pikir B" {
+		t.Errorf("reasoning (openrouter style) = %q", res2.Reasoning)
+	}
+}

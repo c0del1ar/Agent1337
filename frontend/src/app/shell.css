@@ -1537,9 +1537,11 @@
 
 /* ZCode Thinking Indicator */
 .zcode-thinking {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  max-width: min(680px, 100%);
   padding: 6px 14px;
   border-radius: 20px;
   background: rgba(139, 92, 246, 0.08);
@@ -1548,6 +1550,13 @@
   font-size: var(--text-xs);
   color: var(--text-primary);
   transition: all var(--dur-fast) var(--ease);
+}
+
+/* Baris spinner+label+dots: tata letak pill aslinya. */
+.zcode-thinking-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
 }
 
 .zcode-thinking-spin {
@@ -1586,6 +1595,73 @@
 
 .zcode-thinking-dots .dot:nth-child(3) {
   animation-delay: 0.3s;
+}
+
+/* Thought process — thinking model (reasoning_content), live & persisted.
+   Body dipakai dua konteks: streaming di dalam pill .zcode-thinking, dan
+   blok collapsible .zcode-thoughts di bawah header pesan final. */
+.zcode-thoughts-body {
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+.zcode-thoughts-body--live {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 6px;
+  animation: fade-in var(--dur-fast) var(--ease-compositor);
+}
+
+.zcode-thoughts {
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid rgba(139, 92, 246, 0.5);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  overflow: hidden;
+  max-width: min(680px, 100%);
+}
+
+.zcode-thoughts-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all var(--dur-fast) var(--ease-compositor);
+}
+
+.zcode-thoughts-head:hover {
+  color: var(--accent);
+  background: rgba(139, 92, 246, 0.08);
+}
+
+.zcode-thoughts-label {
+  flex: 1;
+}
+
+.zcode-thoughts-meta {
+  opacity: 0.55;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.zcode-thoughts .zcode-thoughts-body {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .zcode-loading-convo {

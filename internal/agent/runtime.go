@@ -114,6 +114,14 @@ type deltaPayload struct {
 	Delta  string `json:"delta"`
 }
 
+// thoughtPayload membawa fragmen thinking model (reasoning_content) —
+// ditampilkan terpisah dari konten jawaban, bukan dicampur ke chat:delta.
+type thoughtPayload struct {
+	ConvID string `json:"convId"`
+	MsgID  string `json:"msgId"`
+	Delta  string `json:"delta"`
+}
+
 type toolPayload struct {
 	ConvID string         `json:"convId"`
 	MsgID  string         `json:"msgId"`
@@ -369,12 +377,12 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	//    sudah cancel membuang riwayat parsial persis saat user meminta
 	//    berhenti.
 	if out.err != nil {
-		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.toolCalls, out.toolResults)
+		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
 		r.failTurn(context.WithoutCancel(ctx), convID, msgID, friendlyTurnError(out.err))
 		return nil
 	}
 	if out.interrupted {
-		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.toolCalls, out.toolResults)
+		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
 		r.failTurn(context.WithoutCancel(ctx), convID, msgID, "giliran dihentikan")
 		return nil
 	}
@@ -385,7 +393,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	// + hasil) tetap disimpan supaya giliran lanjutan punya riwayat.
 	if out.capped {
 		pctx := context.WithoutCancel(ctx)
-		r.persistPartial(pctx, convID, msgID, out.content, out.toolCalls, out.toolResults)
+		r.persistPartial(pctx, convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
 		_ = r.db.TouchConversation(pctx, convID, "")
 		r.emit.Emit("chat:done", donePayload{ConvID: convID, MsgID: msgID, Reason: "iteration_cap"})
 		return nil
@@ -398,6 +406,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 		ConversationID: convID,
 		Role:           "assistant",
 		Content:        out.content,
+		Reasoning:      out.reasoning,
 		ToolCalls:      out.toolCalls,
 		ToolResults:    out.toolResults,
 	}
@@ -411,13 +420,13 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 
 // persistPartial menyimpan konten yang sudah mengalir sebelum error,
 // agar riwayat tetap utuh untuk giliran berikutnya.
-func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, content string, calls []store.ToolCallRecord, results []store.ToolResultRecord) {
+func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, content, reasoning string, calls []store.ToolCallRecord, results []store.ToolResultRecord) {
 	if content == "" && len(calls) == 0 {
 		return
 	}
 	msg := store.Message{
 		ID: msgID, ConversationID: convID, Role: "assistant",
-		Content: content, ToolCalls: calls, ToolResults: results,
+		Content: content, Reasoning: reasoning, ToolCalls: calls, ToolResults: results,
 	}
 	if err := r.db.InsertMessage(ctx, msg); err != nil {
 		r.log.Error("agent: persist partial", "err", err)

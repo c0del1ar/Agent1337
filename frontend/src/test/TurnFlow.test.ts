@@ -90,4 +90,33 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
     expect(s.turnTools).toHaveLength(0);
     expect(s.messages).toHaveLength(1);
   });
+
+  it("applyThought accumulates the live thought buffer; done clears it (history reads the reasoning column)", async () => {
+    vi.spyOn(wails, "conversationGet").mockResolvedValue({
+      id: "conv-1",
+      title: "T",
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [
+        {
+          id: "m-1",
+          conversationId: "conv-1",
+          role: "assistant",
+          content: "jawaban",
+          reasoning: "pikir keras",
+          createdAt: 5,
+        },
+      ],
+    });
+
+    useChatStore.getState().applyThought({ convId: "conv-1", msgId: "m-1", delta: "pikir " });
+    useChatStore.getState().applyThought({ convId: "conv-1", msgId: "m-1", delta: "keras" });
+    useChatStore.getState().applyThought({ convId: "conv-2", msgId: "m-9", delta: "bukan giliran ini" });
+    expect(useChatStore.getState().turnThoughts).toBe("pikir keras");
+
+    await useChatStore.getState().applyDone({ convId: "conv-1", reason: "complete" });
+    expect(useChatStore.getState().turnThoughts).toBe("");
+    // Riwayat membaca kolom reasoning baris pesan, bukan buffer live.
+    expect(useChatStore.getState().messages[0]?.reasoning).toBe("pikir keras");
+  });
 });

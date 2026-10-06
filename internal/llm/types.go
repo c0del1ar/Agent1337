@@ -107,8 +107,8 @@ type Request struct {
 
 // StreamEvent adalah kejadian streaming yang diterima pemanggil.
 type StreamEvent struct {
-	Type         string // "delta" | "finish" | "done"
-	Content      string // fragmen teks (Type=delta)
+	Type         string // "delta" | "reasoning" | "finish" | "done"
+	Content      string // fragmen teks (Type=delta|reasoning)
 	FinishReason string // "tool_calls" | "stop" | "" (Type=finish)
 }
 
@@ -143,6 +143,7 @@ func (e *ErrStatus) Error() string {
 // function.arguments di chunk berikutnya, di-index.
 type assistantAccumulator struct {
 	content   string
+	reasoning string
 	toolCalls map[int]*ToolCall
 	finish    string
 }
@@ -153,6 +154,7 @@ func newAccumulator() *assistantAccumulator {
 
 func (a *assistantAccumulator) addDelta(delta streamDelta) {
 	a.content += delta.Content
+	a.reasoning += delta.reasoningText()
 	for _, tc := range delta.ToolCalls {
 		cur, ok := a.toolCalls[tc.Index]
 		if !ok {
@@ -185,8 +187,12 @@ func (a *assistantAccumulator) orderedToolCalls() []ToolCall {
 
 // streamDelta bentuk SSE chunk provider (subset yang dipakai).
 type streamDelta struct {
-	Content   string `json:"content"`
-	ToolCalls []struct {
+	Content string `json:"content"`
+	// Dua gaya penamaan thinking di provider OpenAI-compatible:
+	// reasoning_content (DeepSeek/GLM z.ai), reasoning (OpenRouter).
+	ReasoningContent string `json:"reasoning_content"`
+	Reasoning        string `json:"reasoning"`
+	ToolCalls        []struct {
 		Index    int    `json:"index"`
 		ID       string `json:"id"`
 		Type     string `json:"type"`
@@ -195,4 +201,13 @@ type streamDelta struct {
 			Arguments string `json:"arguments"`
 		} `json:"function"`
 	} `json:"tool_calls,omitempty"`
+}
+
+// reasoningText mengembalikan fragmen thinking dari delta ini, apapun gaya
+// penamaan providernya.
+func (d streamDelta) reasoningText() string {
+	if d.ReasoningContent != "" {
+		return d.ReasoningContent
+	}
+	return d.Reasoning
 }

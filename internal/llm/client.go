@@ -41,7 +41,10 @@ const maxRetries = 2
 
 // StreamResult adalah pesan assistant final hasil akumulasi stream.
 type StreamResult struct {
-	Content      string
+	Content string
+	// Reasoning menampung thinking model (delta reasoning_content/reasoning
+	// ala DeepSeek/GLM/OpenRouter) — kosong untuk model non-thinking.
+	Reasoning    string
 	ToolCalls    []ToolCall
 	FinishReason string
 }
@@ -166,6 +169,11 @@ func readSSE(r io.Reader, onEvent func(StreamEvent) error) (*StreamResult, error
 		}
 		choice := chunk.Choices[0]
 		acc.addDelta(choice.Delta)
+		if r := choice.Delta.reasoningText(); r != "" {
+			if err := onEvent(StreamEvent{Type: "reasoning", Content: r}); err != nil {
+				return nil, err
+			}
+		}
 		if choice.Delta.Content != "" {
 			if err := onEvent(StreamEvent{Type: "delta", Content: choice.Delta.Content}); err != nil {
 				return nil, err
@@ -180,18 +188,19 @@ func readSSE(r io.Reader, onEvent func(StreamEvent) error) (*StreamResult, error
 	}
 	if err := sc.Err(); err != nil {
 		// Kembalikan PARSIAL bersama error-nya.
-		//
 		// Stream yang putus di tengah tetap berisi teks yang sudah terkirim
 		// ke user; membuangnya berarti isi itu hilang dari riwayat. Pemanggil
 		// butuh keduanya: teks untuk disimpan, error untuk dilaporkan.
 		return &StreamResult{
 			Content:      acc.content,
+			Reasoning:    acc.reasoning,
 			ToolCalls:    acc.orderedToolCalls(),
 			FinishReason: acc.finish,
 		}, fmt.Errorf("llm: stream read: %w", err)
 	}
 	return &StreamResult{
 		Content:      acc.content,
+		Reasoning:    acc.reasoning,
 		ToolCalls:    acc.orderedToolCalls(),
 		FinishReason: acc.finish,
 	}, nil

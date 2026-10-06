@@ -279,6 +279,8 @@ export interface ChatMessageRow {
   conversationId: string;
   role: "user" | "assistant" | "system_error";
   content: string;
+  /** Thinking model (reasoning_content) — tampil sebagai blok "Thoughts". */
+  reasoning?: string;
   toolCalls?: ToolCallRecord[];
   toolResults?: ToolResultRecord[];
   attachments?: string[];
@@ -378,6 +380,13 @@ export interface AgentUpdateEvent {
 // ---- chat events ----
 
 export interface ChatDeltaEvent {
+  convId: string;
+  msgId: string;
+  delta: string;
+}
+
+/** Fragmen thinking model (reasoning_content/reasoning) selama giliran. */
+export interface ChatThoughtEvent {
   convId: string;
   msgId: string;
   delta: string;

@@ -55,7 +55,10 @@ type loopSpec struct {
 }
 
 type loopOutcome struct {
-	content     string
+	content string
+	// reasoning menampung thinking model lintas iterasi (dipisah \n\n
+	// antar iterasi) — dipersist bersama baris assistant.
+	reasoning   string
 	toolCalls   []store.ToolCallRecord
 	toolResults []store.ToolResultRecord
 	// interrupted true kalau context dibatalkan (worker/turn dihentikan).
@@ -92,10 +95,11 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	}
 
 	var (
-		content     string
-		toolCalls   []store.ToolCallRecord
-		toolResults []store.ToolResultRecord
-		final       bool
+		content       string
+		turnReasoning string
+		toolCalls     []store.ToolCallRecord
+		toolResults   []store.ToolResultRecord
+		final         bool
 	)
 	msgs := spec.msgs
 
@@ -127,8 +131,14 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			Messages: msgs,
 			Tools:    ToolDefinitions(r.turnToolsFiltered(ctx)),
 		}, func(e llm.StreamEvent) error {
-			if e.Type == "delta" && e.Content != "" && spec.emit {
+			switch {
+			case e.Type == "delta" && e.Content != "" && spec.emit:
 				r.emit.Emit("chat:delta", deltaPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})
+			case e.Type == "reasoning" && e.Content != "" && spec.emit:
+				// Thinking model: fragmen reasoning dikirim sebagai event
+				// terpisah supaya UI bisa menampilkannya sebagai "thoughts",
+				// bukan mencampurnya ke jawaban.
+				r.emit.Emit("chat:thought", thoughtPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})
 			}
 			return nil
 		})
@@ -144,12 +154,14 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			// menjumlahkannya di pemanggil akan menduplikasi teks.
 			if result != nil {
 				content = result.Content
+				turnReasoning = joinTurnThought(turnReasoning, result.Reasoning)
 			}
 			out.err = err
 			break
 		}
 		r.emitProviderStatus(true, time.Since(start), "")
 		content = result.Content
+		turnReasoning = joinTurnThought(turnReasoning, result.Reasoning)
 
 		if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
 			final = true
@@ -195,10 +207,26 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	}
 
 	out.content = content
+	out.reasoning = turnReasoning
 	out.toolCalls = toolCalls
 	out.toolResults = toolResults
 	out.capped = !final && out.err == nil && !out.interrupted
 	return out
+}
+
+// joinTurnThought menggabungkan thinking lintas iterasi/percobaan: tiap
+// iterasi adalah fase pikir terpisah, jadi dipisah baris kosong — bukan
+// direplace seperti content (content iterasi tool-call memang bukan
+// jawaban final).
+func joinTurnThought(acc, next string) string {
+	switch {
+	case acc == "":
+		return next
+	case next == "":
+		return acc
+	default:
+		return acc + "\n\n" + next
+	}
 }
 
 // runToolCalls menjalankan seluruh tool call satu iterasi dengan

@@ -11,6 +11,7 @@ import {
   type ChatDeltaEvent,
   type ChatDoneEvent,
   type ChatMessageRow,
+  type ChatThoughtEvent,
   type ChatToolEvent,
   type Conversation,
   type ProviderStatusEvent,
@@ -38,6 +39,12 @@ interface ChatState {
    * spinner kosong. Dibersihkan saat delta teks mengalir lagi / giliran tamat.
    */
   turnTools: { tool: string; taskId?: string }[];
+  /**
+   * Thinking model: akumulasi fragmen thought (chat:thought) giliran
+   * berjalan — tampil live di blok thinking. Setelah done, teks thought
+   * dibaca dari kolom reasoning baris pesan (DB), bukan dari buffer ini.
+   */
+  turnThoughts: string;
   sendError: string | null;
   /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
   turnCapped: boolean;
@@ -55,6 +62,7 @@ interface ChatState {
   openConversation: (id: string) => Promise<void>;
   reset: () => void;
   applyDelta: (e: ChatDeltaEvent) => void;
+  applyThought: (e: ChatThoughtEvent) => void;
   applyDone: (e: ChatDoneEvent) => Promise<void>;
   applyToolEvent: (e: ChatToolEvent) => void;
   /** Optimis: tandai giliran mulai SEKETIKA saat submit, sebelum delta pertama. */
@@ -90,6 +98,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streaming: false,
   streamingMsgId: null,
   turnTools: [],
+  turnThoughts: "",
   sendError: null,
   turnCapped: false,
   providerStatus: null,
@@ -126,6 +135,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
+      turnThoughts: "",
       sendError: null,
       turnCapped: false,
       attachments: [],
@@ -145,6 +155,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
+      turnThoughts: "",
       sendError: null,
       turnCapped: false,
       attachments: [],
@@ -188,6 +199,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
+      turnThoughts: "",
       sendError: null,
       turnCapped: false,
       attachments: [],
@@ -224,7 +236,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyDone: async (e) => {
     if (e.convId !== get().activeConvId) {
-      set({ streaming: false, streamingMsgId: null, turnTools: [] });
+      set({ streaming: false, streamingMsgId: null, turnTools: [], turnThoughts: "" });
       return;
     }
     set((state) => ({
@@ -232,6 +244,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
+      // Thought final kini tersimpan di kolom reasoning baris pesan (reload
+      // di bawah) — buffer live tidak dipakai lagi.
+      turnThoughts: "",
       sendError: e.reason === "error" ? e.error ?? "unknown error" : null,
       // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
       turnCapped: e.reason === "iteration_cap",
@@ -243,6 +258,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set({ messages: Array.isArray(detail.messages) ? detail.messages : [] });
     }
   },
+
+  applyThought: (e) =>
+    set((state) => {
+      if (e.convId !== state.activeConvId) return state;
+      return { ...state, turnThoughts: state.turnThoughts + e.delta };
+    }),
 
   applyToolEvent: (e) =>
     set((state) => {
