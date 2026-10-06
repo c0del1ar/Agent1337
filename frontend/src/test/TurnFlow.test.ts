@@ -1,0 +1,93 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { useChatStore } from "../stores/chatStore";
+import * as wails from "../lib/wails";
+
+/**
+ * Turn flow (chat send → first delta → tool phases → done):
+ * beginTurn/cancelPendingTurn membuat indikator "thinking" tampil seketika
+ * saat submit (bukan menunggu delta pertama provider), dan turnTools
+ * menampilkan aktivitas tool nyata dari event chat:tool.
+ */
+
+const setActiveConv = () =>
+  useChatStore.getState().setActive({
+    id: "conv-1",
+    title: "T",
+    createdAt: 1,
+    updatedAt: 1,
+    messages: [],
+  });
+
+describe("turn flow — optimistic start, tool trail, cleanup", () => {
+  beforeEach(() => {
+    useChatStore.getState().reset();
+    vi.restoreAllMocks();
+    setActiveConv();
+  });
+
+  it("beginTurn shows the working state instantly; cancelPendingTurn rolls it back when no delta arrived", () => {
+    useChatStore.getState().beginTurn("conv-1");
+    expect(useChatStore.getState().streaming).toBe(true);
+
+    useChatStore.getState().cancelPendingTurn();
+    expect(useChatStore.getState().streaming).toBe(false);
+  });
+
+  it("cancelPendingTurn leaves the turn alone once a delta has arrived", () => {
+    useChatStore.getState().beginTurn("conv-1");
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: "hello" });
+    useChatStore.getState().cancelPendingTurn();
+    expect(useChatStore.getState().streaming).toBe(true);
+    expect(useChatStore.getState().streamingMsgId).toBe("m-1");
+  });
+
+  it("beginTurn ignores turns for inactive conversations", () => {
+    useChatStore.getState().beginTurn("conv-other");
+    expect(useChatStore.getState().streaming).toBe(false);
+  });
+
+  it("applyToolEvent builds a capped trail, dedupes repeats, ignores other conversations", () => {
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan" });
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan" });
+    useChatStore.getState().applyToolEvent({ convId: "conv-2", msgId: "m", tool: "subdomain_enum" });
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "dir_bruteforce", taskId: "t1" });
+    let tools = useChatStore.getState().turnTools;
+    expect(tools).toHaveLength(2);
+    expect(tools[0].tool).toBe("port_scan");
+    expect(tools[1].tool).toBe("dir_bruteforce");
+    expect(tools[1].taskId).toBe("t1");
+
+    for (let i = 0; i < 20; i++) {
+      useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: `tool_${i}` });
+    }
+    tools = useChatStore.getState().turnTools;
+    expect(tools).toHaveLength(8);
+    expect(tools[tools.length - 1].tool).toBe("tool_19");
+  });
+
+  it("text deltas clear the tool trail; done clears streaming and trail", async () => {
+    vi.spyOn(wails, "conversationGet").mockResolvedValue({
+      id: "conv-1",
+      title: "T",
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [
+        { id: "m-1", conversationId: "conv-1", role: "assistant", content: "done text", createdAt: 5 },
+      ],
+    });
+
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan" });
+    expect(useChatStore.getState().turnTools).toHaveLength(1);
+
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: "final" });
+    expect(useChatStore.getState().turnTools).toHaveLength(0);
+    expect(useChatStore.getState().messages).toHaveLength(1);
+
+    await useChatStore.getState().applyDone({ convId: "conv-1", reason: "complete" });
+    const s = useChatStore.getState();
+    expect(s.streaming).toBe(false);
+    expect(s.streamingMsgId).toBe(null);
+    expect(s.turnTools).toHaveLength(0);
+    expect(s.messages).toHaveLength(1);
+  });
+});

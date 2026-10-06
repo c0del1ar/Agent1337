@@ -883,6 +883,7 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const loadingConv = useChatStore((s) => s.loadingConv);
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
+  const turnTools = useChatStore((s) => s.turnTools);
   const sendError = useChatStore((s) => s.sendError);
   const turnCapped = useChatStore((s) => s.turnCapped);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1025,7 +1026,11 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
               </div>
               <div className="zcode-thinking">
                 <span className="zcode-thinking-spin" />
-                <span className="zcode-thinking-label">Thinking & Reasoning</span>
+                <span className="zcode-thinking-label">
+                  {turnTools.length > 0
+                    ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
+                    : "Thinking & Reasoning"}
+                </span>
                 <span className="zcode-thinking-dots" aria-label="Working">
                   <span className="dot" />
                   <span className="dot" />

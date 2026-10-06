@@ -11,6 +11,7 @@ import {
   type ChatDeltaEvent,
   type ChatDoneEvent,
   type ChatMessageRow,
+  type ChatToolEvent,
   type Conversation,
   type ProviderStatusEvent,
   type QueuedMessage,
@@ -31,6 +32,12 @@ interface ChatState {
   messages: ChatMessageRow[];
   streaming: boolean;
   streamingMsgId: string | null;
+  /**
+   * Tool call yang diumumkan backend (chat:tool) selama giliran berjalan,
+   * terbaru di ekor — UI menampilkan aktivitas nyata di fase tool, bukan
+   * spinner kosong. Dibersihkan saat delta teks mengalir lagi / giliran tamat.
+   */
+  turnTools: { tool: string; taskId?: string }[];
   sendError: string | null;
   /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
   turnCapped: boolean;
@@ -49,6 +56,11 @@ interface ChatState {
   reset: () => void;
   applyDelta: (e: ChatDeltaEvent) => void;
   applyDone: (e: ChatDoneEvent) => Promise<void>;
+  applyToolEvent: (e: ChatToolEvent) => void;
+  /** Optimis: tandai giliran mulai SEKETIKA saat submit, sebelum delta pertama. */
+  beginTurn: (convId: string) => void;
+  /** Rollback beginTurn kalau chatSend gagal sebelum satu delta pun tiba. */
+  cancelPendingTurn: () => void;
   applyProviderStatus: (e: ProviderStatusEvent) => void;
   setSendError: (msg: string | null) => void;
   addAttachment: (a: AttachmentInfo) => void;
@@ -77,6 +89,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   messages: [],
   streaming: false,
   streamingMsgId: null,
+  turnTools: [],
   sendError: null,
   turnCapped: false,
   providerStatus: null,
@@ -112,6 +125,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       loadingConv: false,
       streaming: false,
       streamingMsgId: null,
+      turnTools: [],
       sendError: null,
       turnCapped: false,
       attachments: [],
@@ -130,6 +144,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       loadingConv: true,
       streaming: false,
       streamingMsgId: null,
+      turnTools: [],
       sendError: null,
       turnCapped: false,
       attachments: [],
@@ -172,6 +187,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       messages: [],
       streaming: false,
       streamingMsgId: null,
+      turnTools: [],
       sendError: null,
       turnCapped: false,
       attachments: [],
@@ -181,10 +197,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
   applyDelta: (e) =>
     set((state) => {
       if (e.convId !== state.activeConvId) return state;
+      // Teks mengalir lagi setelah fase tool — bersihkan jejak tool sekali
+      // (delta berikutnya melihat array sudah kosong, tanpa churn state).
+      const toolsCleared = state.turnTools.length > 0 ? { turnTools: [] } : null;
       if (!state.streaming || state.streamingMsgId !== e.msgId) {
         // Placeholder assistant muncul pada delta pertama.
         return {
           ...state,
+          ...toolsCleared,
           streaming: true,
           streamingMsgId: e.msgId,
           messages: [
@@ -195,6 +215,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       return {
         ...state,
+        ...toolsCleared,
         messages: state.messages.map((m) =>
           m.id === e.msgId ? { ...m, content: m.content + e.delta } : m,
         ),
@@ -203,13 +224,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyDone: async (e) => {
     if (e.convId !== get().activeConvId) {
-      set({ streaming: false, streamingMsgId: null });
+      set({ streaming: false, streamingMsgId: null, turnTools: [] });
       return;
     }
     set((state) => ({
       ...state,
       streaming: false,
       streamingMsgId: null,
+      turnTools: [],
       sendError: e.reason === "error" ? e.error ?? "unknown error" : null,
       // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
       turnCapped: e.reason === "iteration_cap",
@@ -221,6 +243,29 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set({ messages: Array.isArray(detail.messages) ? detail.messages : [] });
     }
   },
+
+  applyToolEvent: (e) =>
+    set((state) => {
+      if (e.convId !== state.activeConvId) return state;
+      const last = state.turnTools[state.turnTools.length - 1];
+      if (last && last.tool === e.tool && last.taskId === e.taskId) return state;
+      const next = [...state.turnTools, { tool: e.tool, taskId: e.taskId }];
+      // Jejak pendek saja: ini indikator aktivitas, bukan log.
+      return { ...state, turnTools: next.slice(-8) };
+    }),
+
+  beginTurn: (convId) =>
+    set((state) => {
+      if (state.activeConvId !== convId) return state;
+      return { streaming: true, sendError: null };
+    }),
+
+  cancelPendingTurn: () =>
+    set((state) => {
+      // Delta sudah tiba berarti giliran benar-benar berjalan — biarkan.
+      if (state.streamingMsgId !== null) return state;
+      return { streaming: false };
+    }),
 
   setSendError: (msg) => set({ sendError: msg }),
 

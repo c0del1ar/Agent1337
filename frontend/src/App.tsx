@@ -30,7 +30,6 @@ import {
   chatSend,
   chatContinue,
   conversationCreate,
-  conversationGet,
   conversationList,
   conversationExportReport,
   getWorkspaceInfo,
@@ -44,6 +43,7 @@ import {
   type AgentUpdateEvent,
   type ChatDeltaEvent,
   type ChatDoneEvent,
+  type ChatToolEvent,
   type ProviderStatusEvent,
   type QueuedMessage,
   type TaskCountersEvent,
@@ -231,6 +231,7 @@ export default function App() {
 
   const applyDelta = useChatStore((s) => s.applyDelta);
   const applyDone = useChatStore((s) => s.applyDone);
+  const applyToolEvent = useChatStore((s) => s.applyToolEvent);
   const applyProviderStatus = useChatStore((s) => s.applyProviderStatus);
   const applyQueueEvent = useChatStore((s) => s.applyQueueEvent);
   const providerStatus = useChatStore((s) => s.providerStatus);
@@ -253,6 +254,7 @@ export default function App() {
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
       onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
       onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
+      onEvent<ChatToolEvent>("chat:tool", applyToolEvent),
       onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
@@ -268,7 +270,7 @@ export default function App() {
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
     applyGateDecision,
-    applyRecovered, applyDelta, applyDone, applyProviderStatus,
+    applyRecovered, applyDelta, applyDone, applyToolEvent, applyProviderStatus,
     setConversations, hydrateTasks,
     applyAgentUpdate,
   ]);
@@ -742,10 +744,19 @@ export default function App() {
       const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
       const conv = await conversationCreate(wsId);
       useChatStore.getState().setPendingWorkspace(null);
-      const list = await conversationList();
-      setConversations(list);
-      const detail = await conversationGet(conv.id);
-      if (detail) useChatStore.getState().setActive(detail);
+      // Percakapan baru pasti kosong: aktifkan secara lokal SEKETIKA agar
+      // bubble user tidak menunggu dua round-trip DB lagi (list + detail).
+      useChatStore.getState().setActive({
+        id: conv.id,
+        title: conv.title,
+        createdAt: conv.createdAt,
+        updatedAt: conv.updatedAt,
+        workspaceId: conv.workspaceId,
+        messages: [],
+      });
+      conversationList()
+        .then(setConversations)
+        .catch(() => undefined);
       return conv.id;
     } catch {
       return null;

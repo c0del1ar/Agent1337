@@ -213,16 +213,20 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       await agentModeSet(convId, mode).catch(() => undefined);
     }
     const ids = attachments.map((a) => a.id);
+    // Optimis seketika: bubble user + indikator giliran tampil tanpa
+    // menunggu round-trip chatSend atau delta pertama provider.
+    useChatStore.getState().applyLocalUser(convId, text);
+    useChatStore.getState().beginTurn(convId);
+    setValue("");
     try {
       // Saat giliran lain berjalan backend mengantre, bukan menolak —
       // jadi bubble di sini akan cocok dengan riwayat setelah giliran
       // berjalan.
-      useChatStore.getState().applyLocalUser(convId, text);
       await chatSend(convId, text, ids);
-      setValue("");
       // Attachment dikonsumsi giliran ini.
       attachments.forEach((a) => removeAttachment(a.id));
     } catch (err) {
+      useChatStore.getState().cancelPendingTurn();
       setSendError(String(err));
     }
   };

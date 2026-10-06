@@ -825,6 +825,24 @@
   -webkit-user-select: text !important;
 }
 
+/* Streaming entrance (DESIGN/UI.md §2 motion inventory: 150ms fade +
+   translateY 4px). Plays once per message mount — delta updates reconcile
+   in place, so a streaming reply animates a single time, not per token. */
+.zcode-msg--assistant {
+  animation: msg-enter 150ms var(--ease-compositor);
+}
+
+@keyframes msg-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .zcode-msg--user {
   align-items: flex-end;
 }
