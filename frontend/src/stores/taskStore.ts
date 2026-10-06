@@ -84,11 +84,31 @@ export const useTaskStore = create<TaskState>((set) => ({
   applyGateDecision: (e) =>
     set((state) => {
       const cur = state.tasks[e.taskId];
-      if (!cur) return state;
+      if (!cur) {
+        const placeholder: TaskDTO = {
+          id: e.taskId,
+          tool: "",
+          toolVersion: "",
+          status: e.decision === "approved" ? "queued" : "canceled",
+          workdir: "",
+          createdAt: Math.floor(Date.now() / 1000),
+          counters: {},
+          params: {},
+          gateDecision: e.decision,
+          failReason: e.decision === "denied" ? e.reason ?? "denied_by_user" : undefined,
+        };
+        return touchTask(state, placeholder);
+      }
       return touchTask(state, {
         ...cur,
         gateDecision: e.decision,
-        failReason: e.decision === "denied" ? e.reason ?? "denied" : cur.failReason,
+        status:
+          e.decision === "approved" && cur.status === "pending_confirmation"
+            ? "queued"
+            : e.decision === "denied" && cur.status === "pending_confirmation"
+            ? "canceled"
+            : cur.status,
+        failReason: e.decision === "denied" ? e.reason ?? "denied_by_user" : cur.failReason,
       });
     }),
 

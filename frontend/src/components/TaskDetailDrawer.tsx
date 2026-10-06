@@ -196,11 +196,13 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
             <OverviewTab
               task={task}
               onApprove={() => {
+                useTaskStore.getState().applyGateDecision({ taskId: task.id, decision: "approved" });
                 taskApprove(task.id)
                   .then(() => taskGet(task.id).then((t) => t && setDbTask(t)))
                   .catch(() => undefined);
               }}
               onDeny={() => {
+                useTaskStore.getState().applyGateDecision({ taskId: task.id, decision: "denied", reason: "denied_by_user" });
                 taskDeny(task.id, "denied_by_user")
                   .then(() => taskGet(task.id).then((t) => t && setDbTask(t)))
                   .catch(() => undefined);

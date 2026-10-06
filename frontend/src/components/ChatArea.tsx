@@ -16,6 +16,7 @@ import {
 import {
   taskApprove,
   taskDeny,
+  taskGet,
   type ChatMessageRow,
   type ToolCallRecord,
   type ToolResultRecord,
@@ -25,58 +26,151 @@ import { useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
 import { toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
+import { Agent1337Logo } from "./Agent1337Logo";
+import { ChatErrorCard } from "./ChatErrorCard";
 
-const QUICK_ACTIONS: { icon: typeof RadioIcon; title: string; sub: string; prompt: string }[] = [
+interface QuickPreset {
+  label: string;
+  prompt: string;
+}
+
+interface QuickAction {
+  icon: typeof RadioIcon;
+  tag: string;
+  title: string;
+  sub: string;
+  prompt: string;
+  presets: QuickPreset[];
+}
+
+const QUICK_ACTIONS: QuickAction[] = [
   {
     icon: RadioIcon,
-    title: "Discover Hosts",
-    sub: "Find active hosts in local subnet via TCP ping",
+    tag: "L3 Network",
+    title: "Host Discovery",
+    sub: "Discover live hosts via TCP ping / ARP probe",
     prompt: "Discover live hosts in the 127.0.0.1/32 subnet using TCP ping",
-  },
-  {
-    icon: GlobeIcon,
-    title: "Workspace Scope",
-    sub: "Inspect allowed targets, boundaries & workspace data",
-    prompt: "Show me the workspace info and the active scan scope",
+    presets: [
+      { label: "127.0.0.1/32", prompt: "Discover live hosts in 127.0.0.1/32 using TCP ping" },
+      { label: "192.168.1.0/24", prompt: "Discover live hosts in the 192.168.1.0/24 subnet" },
+      { label: "Active Subnet", prompt: "Discover live hosts across my currently active subnet" },
+    ],
   },
   {
     icon: PlugIcon,
+    tag: "L4 Services",
     title: "Port Scan",
     sub: "Scan TCP ports and fingerprint active services",
     prompt: "Check open TCP ports on my targets",
+    presets: [
+      { label: "Top 20 Ports", prompt: "Perform a fast port scan of the top 20 ports on my targets" },
+      { label: "Web: 80,443,8080", prompt: "Scan ports 80, 443, 8080, 8443 on my targets" },
+      { label: "Full Range", prompt: "Run a full TCP port scan (1-65535) with service detection" },
+    ],
   },
   {
     icon: CompassIcon,
+    tag: "L7 DNS",
     title: "Subdomain Enumeration",
     sub: "Enumerate DNS records and discover web targets",
     prompt: "Enumerate subdomains for a domain",
+    presets: [
+      { label: "Active Domain", prompt: "Enumerate all subdomains and DNS records for my target domain" },
+      { label: "Brute Force", prompt: "Run DNS brute-forcing with the standard wordlist" },
+      { label: "Reverse Lookup", prompt: "Perform reverse DNS lookups on discovered IP addresses" },
+    ],
+  },
+  {
+    icon: GlobeIcon,
+    tag: "Scope & Policy",
+    title: "Workspace Scope",
+    sub: "Inspect allowed targets, boundaries & workspace data",
+    prompt: "Show me the workspace info and the active scan scope",
+    presets: [
+      { label: "View Policy", prompt: "Show active scan scope and boundary restrictions" },
+      { label: "Audit Log", prompt: "Summarize recent tool executions and audit trail" },
+      { label: "System Health", prompt: "Display local workspace status and active MCP servers" },
+    ],
   },
 ];
 
 function EmptyState() {
   const setComposerText = useChatStore((s) => s.setComposerText);
+
+  const applyPrompt = (text: string) => {
+    setComposerText(text);
+    const input =
+      document.getElementById("chat-composer-input") ??
+      document.querySelector<HTMLTextAreaElement>(".composer-input");
+    input?.focus();
+  };
+
   return (
     <div className="empty-state">
-      <span className="empty-badge">Security Workspace</span>
-      <h1 className="empty-title">What would you like to check?</h1>
+      <div className="empty-logo-box">
+        <Agent1337Logo size={34} />
+      </div>
+      <span className="empty-badge">AGENT1337 Autonomous SecOps</span>
+      <h1 className="empty-title">What would you like to assess?</h1>
       <p className="empty-subtitle">
-        Select a common security assessment workflow below or type your objective in the composer.
+        Choose an offensive reconnaissance workflow below or describe your security objective in the composer.
       </p>
-      <div className="quick-grid" role="group" aria-label="Quick actions">
+
+      <div className="quick-grid" role="group" aria-label="Quick reconnaissance workflows">
         {QUICK_ACTIONS.map((a) => (
-          <button key={a.title} className="quick-tile" onClick={() => setComposerText(a.prompt)}>
-            <div className="quick-icon-box">
-              <a.icon size={20} />
+          <div
+            key={a.title}
+            className="quick-tile"
+            onClick={() => applyPrompt(a.prompt)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                applyPrompt(a.prompt);
+              }
+            }}
+          >
+            <div className="quick-tile-header">
+              <div className="quick-icon-box">
+                <a.icon size={18} />
+              </div>
+              <span className="quick-tag">{a.tag}</span>
             </div>
+
             <div className="quick-tile-body">
               <div className="quick-title">{a.title}</div>
               <div className="quick-sub">{a.sub}</div>
             </div>
-          </button>
+
+            <div className="quick-presets" aria-label={`${a.title} parameter presets`}>
+              {a.presets.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  className="quick-preset-chip"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    applyPrompt(p.prompt);
+                  }}
+                  title={`Use preset: ${p.label}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
+
+      <div className="empty-hints" aria-hidden="true">
+        <span><kbd className="mono">/</kbd> Command Palette</span>
+        <span><kbd className="mono">@</kbd> Mention Files/Tools</span>
+        <span><kbd className="mono">Tab</kbd> Jump to Composer</span>
+      </div>
+
       <p className="empty-note">
-        Tools execute locally. Chat instructions and task summaries are sent to your configured provider.
+        Tools execute locally under strict scope containment. Chat instructions and task summaries are routed through your configured LLM gateway.
       </p>
     </div>
   );
@@ -104,10 +198,16 @@ export function ZCodeToolRow({
   call,
   result,
   onOpenTask,
+  isPipeline,
+  stepIndex,
+  isLastStep,
 }: {
   call: ToolCallRecord;
   result?: ToolResultRecord;
   onOpenTask?: ((id: string) => void) | null;
+  isPipeline?: boolean;
+  stepIndex?: number;
+  isLastStep?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [copiedInfo, setCopiedInfo] = useState(false);
@@ -117,6 +217,17 @@ export function ZCodeToolRow({
   const liveLogs = useTaskStore((s) => (taskId ? s.liveLogs[taskId] : undefined));
   const activity = useTaskStore((s) => (taskId ? s.activity[taskId] : undefined));
 
+  // If taskId exists but task is not in store, fetch it
+  useEffect(() => {
+    if (taskId && !task) {
+      taskGet(taskId)
+        .then((t) => {
+          if (t) useTaskStore.getState().applyCreated(t);
+        })
+        .catch(() => undefined);
+    }
+  }, [taskId, task]);
+
   const logs = useMemo(() => {
     if (liveLogs && liveLogs.length > 0) {
       return liveLogs.slice(-5);
@@ -124,17 +235,64 @@ export function ZCodeToolRow({
     return activity ?? [];
   }, [liveLogs, activity]);
 
-  const isError = result?.status === "error" || result?.status === "failed" || task?.status === "failed";
-  const isDone = result?.status === "completed" || result?.status === "ok" || task?.status === "completed";
+  const isError =
+    result?.status === "error" ||
+    result?.status === "failed" ||
+    result?.status === "rejected" ||
+    task?.status === "failed" ||
+    task?.status === "canceled" ||
+    task?.gateDecision === "denied";
+
+  const isDone =
+    !isError &&
+    (result?.status === "completed" ||
+      result?.status === "ok" ||
+      task?.status === "completed" ||
+      task?.status === "completed_with_errors");
+
+  // An active gate is ONLY pending when neither approved nor denied and not already terminated/running
+  const isGate =
+    !isDone &&
+    !isError &&
+    (result?.status === "pending_confirmation" || task?.status === "pending_confirmation") &&
+    task?.gateDecision !== "approved" &&
+    task?.gateDecision !== "denied" &&
+    task?.status !== "running" &&
+    task?.status !== "queued";
+
   const isRunning =
-    !result ||
-    result.status === "running" ||
-    result.status === "queued" ||
-    task?.status === "running" ||
-    task?.status === "queued";
-  const isGate = result?.status === "pending_confirmation" || task?.status === "pending_confirmation";
+    !isDone &&
+    !isError &&
+    !isGate &&
+    (result?.status === "running" ||
+      result?.status === "queued" ||
+      task?.status === "running" ||
+      task?.status === "queued" ||
+      task?.gateDecision === "approved" ||
+      !result);
+
   const argsText = formatShortArgs(call.args);
   const isBackgroundTask = Boolean(taskId);
+
+  const handleAllow = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (!taskId) return;
+      useTaskStore.getState().applyGateDecision({ taskId, decision: "approved" });
+      taskApprove(taskId).catch(() => undefined);
+    },
+    [taskId]
+  );
+
+  const handleDeny = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (!taskId) return;
+      useTaskStore.getState().applyGateDecision({ taskId, decision: "denied", reason: "denied_by_user" });
+      taskDeny(taskId, "denied_by_user").catch(() => undefined);
+    },
+    [taskId]
+  );
 
   const handleCopyInfo = useCallback(
     (e: React.MouseEvent) => {
@@ -162,9 +320,19 @@ export function ZCodeToolRow({
     <div
       className={`zcode-tool ${
         isError ? "zcode-tool--error" : isDone ? "zcode-tool--done" : "zcode-tool--running"
-      } ${expanded ? "is-expanded" : ""}`}
+      } ${expanded ? "is-expanded" : ""} ${isPipeline ? "zcode-tool--pipeline" : ""}`}
       data-testid="zcode-tool-row"
     >
+      {isPipeline && typeof stepIndex === "number" && (
+        <span
+          className={`zcode-pipeline-step-badge mono ${
+            isError ? "badge--error" : isDone ? "badge--done" : "badge--running"
+          }`}
+          title={`Step ${stepIndex}: ${toolDisplayName(call.name)}`}
+        >
+          {stepIndex}
+        </span>
+      )}
       <div
         className="zcode-tool-header"
         onClick={() => setExpanded((prev) => !prev)}
@@ -233,21 +401,35 @@ export function ZCodeToolRow({
               isError ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
             }`}
           >
-            {isGate ? "Needs approval" : result ? result.status : "running…"}
+            {isGate
+              ? "Needs approval"
+              : task?.gateDecision === "denied" || task?.status === "canceled"
+              ? "Denied by user"
+              : isError
+              ? task?.failReason || result?.error || "failed"
+              : isDone
+              ? task?.status === "completed_with_errors"
+                ? "done (errors)"
+                : "completed"
+              : task?.gateDecision === "approved" && (task?.status === "queued" || !task?.status)
+              ? "Approved · Queued"
+              : task?.status === "running" || (!result && isRunning)
+              ? "running…"
+              : task?.status || (result?.status && result.status !== "pending_confirmation" ? result.status : "running…")}
           </span>
           {isGate && taskId && (
             <div className="zcode-gate-btns">
               <button
                 type="button"
                 className="btn btn--primary zcode-btn-sm"
-                onClick={() => taskApprove(taskId).catch(() => undefined)}
+                onClick={handleAllow}
               >
                 Allow
               </button>
               <button
                 type="button"
                 className="btn btn--danger zcode-btn-sm"
-                onClick={() => taskDeny(taskId, "denied_by_user").catch(() => undefined)}
+                onClick={handleDeny}
               >
                 Deny
               </button>
@@ -275,10 +457,11 @@ export function ZCodeToolRow({
           aria-label={`${call.name} details`}
         >
           {(isError || result?.error || task?.failReason) && (
-            <div className="zcode-foldout-error mono">
-              <span className="zcode-foldout-error-icon">✕</span>
-              <span>{result?.error || task?.failReason || "Tool execution failed"}</span>
-            </div>
+            <ChatErrorCard
+              title={call.name ? `${toolDisplayName(call.name)} Execution Failed` : "Tool Execution Failed"}
+              message={result?.error || task?.failReason || "Tool execution failed"}
+              className="zcode-tool-error-card zcode-foldout-error"
+            />
           )}
 
           {task && (
@@ -489,6 +672,17 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
 
 function MessageView({ m }: { m: ChatMessageRow }) {
   const openTask = useChatStore((s) => s.onOpenTask);
+  const [copiedMsg, setCopiedMsg] = useState(false);
+  const [toolsCollapsed, setToolsCollapsed] = useState(false);
+
+  const handleCopyMessage = useCallback((e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!m.content) return;
+    navigator.clipboard?.writeText(m.content).then(() => {
+      setCopiedMsg(true);
+      setTimeout(() => setCopiedMsg(false), 2000);
+    });
+  }, [m.content]);
 
   const toolPairs = useMemo(() => {
     const calls = Array.isArray(m.toolCalls) ? m.toolCalls : [];
@@ -516,8 +710,12 @@ function MessageView({ m }: { m: ChatMessageRow }) {
 
   if (m.role === "system_error") {
     return (
-      <div className="zcode-msg zcode-msg--error">
-        <div className="banner banner--error">{m.content}</div>
+      <div
+        className="zcode-msg zcode-msg--error"
+        data-message-content={m.content}
+        data-message-role="error"
+      >
+        <ChatErrorCard message={m.content} />
       </div>
     );
   }
@@ -526,30 +724,120 @@ function MessageView({ m }: { m: ChatMessageRow }) {
 
   if (isUser) {
     return (
-      <div className="zcode-msg zcode-msg--user">
+      <div
+        className="zcode-msg zcode-msg--user"
+        data-message-content={m.content}
+        data-message-role="user"
+      >
         <div className="zcode-user-bubble">
           <div className="zcode-user-text">{m.content}</div>
-          {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
+          <div className="zcode-msg-footer">
+            {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
+            {m.content && (
+              <button
+                type="button"
+                className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
+                onClick={handleCopyMessage}
+                title="Copy message"
+                aria-label="Copy user message"
+              >
+                {copiedMsg ? (
+                  <>
+                    <CheckIcon size={12} className="text-ok" />
+                    <span>Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <CopyIcon size={12} />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="zcode-msg zcode-msg--assistant">
+    <div
+      className="zcode-msg zcode-msg--assistant"
+      data-message-content={m.content}
+      data-message-role="assistant"
+    >
       <div className="zcode-assistant-head">
         <span className="zcode-assistant-badge">
           <HexagonIcon size={14} className="logo-mark" />
           Agent1337
         </span>
-        {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
+        <div className="zcode-assistant-actions">
+          {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
+          {m.content && (
+            <button
+              type="button"
+              className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
+              onClick={handleCopyMessage}
+              title="Copy response (Markdown)"
+              aria-label="Copy assistant response"
+            >
+              {copiedMsg ? (
+                <>
+                  <CheckIcon size={12} className="text-ok" />
+                  <span>Copied response!</span>
+                </>
+              ) : (
+                <>
+                  <CopyIcon size={12} />
+                  <span>Copy response</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
       {toolPairs.length > 0 && (
-        <div className="zcode-tools-container">
-          {toolPairs.map(({ call, result }, idx) => (
-            <ZCodeToolRow key={call.id || `call-${idx}`} call={call} result={result} onOpenTask={openTask} />
-          ))}
+        <div className={`zcode-tools-container ${toolPairs.length > 1 ? "zcode-tools-pipeline" : ""}`}>
+          {toolPairs.length > 1 && (
+            <div className="zcode-pipeline-header">
+              <div className="zcode-pipeline-summary">
+                <span className="zcode-pipeline-dot" />
+                <span className="zcode-pipeline-text mono">
+                  {toolPairs.every((p) => p.result && (p.result.status === "completed" || p.result.status === "ok"))
+                    ? `Pipeline completed • ${toolPairs.length} tools executed`
+                    : toolPairs.some((p) => !p.result || p.result.status === "running")
+                    ? `Pipeline executing • ${toolPairs.length} tools`
+                    : `Execution pipeline • ${toolPairs.length} tools`}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="zcode-pipeline-toggle"
+                onClick={() => setToolsCollapsed((prev) => !prev)}
+                aria-label={toolsCollapsed ? "Show tool steps" : "Hide tool steps"}
+              >
+                <span>{toolsCollapsed ? "Show steps" : "Hide steps"}</span>
+                {toolsCollapsed ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+              </button>
+            </div>
+          )}
+
+          {!toolsCollapsed && (
+            <div className={toolPairs.length > 1 ? "zcode-pipeline-track" : ""}>
+              {toolPairs.map(({ call, result }, idx) => (
+                <ZCodeToolRow
+                  key={call.id || `call-${idx}`}
+                  call={call}
+                  result={result}
+                  onOpenTask={openTask}
+                  isPipeline={toolPairs.length > 1}
+                  stepIndex={idx + 1}
+                  isLastStep={idx === toolPairs.length - 1}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -731,7 +1019,8 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
                 </span>
               </div>
               <div className="zcode-thinking">
-                <span className="zcode-thinking-label">Thinking</span>
+                <span className="zcode-thinking-spin" />
+                <span className="zcode-thinking-label">Thinking & Reasoning</span>
                 <span className="zcode-thinking-dots" aria-label="Working">
                   <span className="dot" />
                   <span className="dot" />
@@ -741,17 +1030,16 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
             </div>
           )}
           {sendError && (
-            <div className="banner banner--error">
-              {sendError}
-              <button
-                className="btn btn--ghost"
-                onClick={() => {
+            <div className="chat-send-error-wrap">
+              <ChatErrorCard
+                title="Message Delivery Failed"
+                message={sendError}
+                onRetry={() => {
                   const lastUser = [...messages].reverse().find((m) => m.role === "user");
                   if (lastUser) onRetry(lastUser.content);
                 }}
-              >
-                Retry last message
-              </button>
+                retryLabel="Retry message"
+              />
             </div>
           )}
           {turnCapped && !streaming && (

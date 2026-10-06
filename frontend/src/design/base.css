@@ -26,6 +26,25 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* High-contrast vibrant violet text selection across messages, code blocks, and dialogs */
+*::selection,
+::selection {
+  background: #7c3aed !important;
+  color: #ffffff !important;
+}
+
+*::-moz-selection,
+::-moz-selection {
+  background: #7c3aed !important;
+  color: #ffffff !important;
+}
+
+*::-webkit-selection,
+::-webkit-selection {
+  background: #7c3aed !important;
+  color: #ffffff !important;
+}
+
 /* Angka, path, IP, port, log: selalu monospace dan tidak di-wrap agresif */
 .mono {
   font-family: var(--font-mono);

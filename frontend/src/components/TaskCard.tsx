@@ -178,10 +178,12 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
   };
 
   const onApprove = () => {
+    useTaskStore.getState().applyGateDecision({ taskId: task.id, decision: "approved" });
     taskApprove(task.id).catch(() => undefined);
   };
 
   const onDeny = () => {
+    useTaskStore.getState().applyGateDecision({ taskId: task.id, decision: "denied", reason: "denied_by_user" });
     taskDeny(task.id, "denied_by_user").catch(() => undefined);
   };
 

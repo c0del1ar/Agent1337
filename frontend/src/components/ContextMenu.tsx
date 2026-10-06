@@ -10,13 +10,16 @@ export interface ContextMenuProps {
 interface ContextMenuState {
   x: number;
   y: number;
-  type: "input" | "selection" | "task";
+  type: "input" | "selection" | "task" | "message";
   targetInput?: HTMLInputElement | HTMLTextAreaElement;
   selectedText?: string;
   hasSelectionInInput?: boolean;
   taskId?: string;
   taskTool?: string;
   isTaskActive?: boolean;
+  messageText?: string;
+  isUserMessage?: boolean;
+  codeText?: string;
 }
 
 export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
@@ -31,7 +34,7 @@ export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
-      // Check if target is an editable input or textarea
+      // 1. Check if target is an editable input or textarea
       if (
         (target instanceof HTMLInputElement &&
           !target.readOnly &&
@@ -54,19 +57,10 @@ export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
         return;
       }
 
-      // Check if there is text selected anywhere
+      // Check current text selection anywhere in document
       const selected = window.getSelection()?.toString().trim();
-      if (selected && selected.length > 0) {
-        setMenu({
-          x: Math.min(e.clientX, window.innerWidth - 180),
-          y: Math.min(e.clientY, window.innerHeight - 160),
-          type: "selection",
-          selectedText: selected,
-        });
-        return;
-      }
 
-      // Check if right-clicking on a task card
+      // 2. Check if right-clicking on a task card
       const taskCard = target.closest<HTMLElement>("[data-testid^='task-'], .task-sidebar-card");
       if (taskCard) {
         const testId = taskCard.getAttribute("data-testid") || "";
@@ -93,6 +87,44 @@ export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
           });
           return;
         }
+      }
+
+      // 3. Check if right-clicking on a chat message or code block
+      const msgEl = target.closest<HTMLElement>(".zcode-msg, [data-message-content]");
+      const codeBlock = target.closest<HTMLElement>(".chat-code-block");
+
+      if (msgEl || codeBlock) {
+        const messageText =
+          msgEl?.getAttribute("data-message-content") ||
+          msgEl?.querySelector(".zcode-user-text, .zcode-msg-body")?.textContent ||
+          "";
+        const role = msgEl?.getAttribute("data-message-role");
+        const isUser = role === "user" || Boolean(msgEl?.classList.contains("zcode-msg--user"));
+        const codeText = codeBlock?.querySelector("code")?.textContent || "";
+
+        if (messageText.trim() || codeText.trim() || (selected && selected.length > 0)) {
+          setMenu({
+            x: Math.min(e.clientX, window.innerWidth - 200),
+            y: Math.min(e.clientY, window.innerHeight - 200),
+            type: "message",
+            messageText: messageText.trim() ? messageText : undefined,
+            isUserMessage: isUser,
+            selectedText: selected && selected.length > 0 ? selected : undefined,
+            codeText: codeText.trim() ? codeText : undefined,
+          });
+          return;
+        }
+      }
+
+      // 4. Check if there is text selected anywhere else (dialogs, drawers, panels)
+      if (selected && selected.length > 0) {
+        setMenu({
+          x: Math.min(e.clientX, window.innerWidth - 180),
+          y: Math.min(e.clientY, window.innerHeight - 160),
+          type: "selection",
+          selectedText: selected,
+        });
+        return;
       }
 
       // On general empty canvas / background: suppress browser menu, dismiss any open context menu
@@ -204,6 +236,20 @@ export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
   const handleSearchPalette = () => {
     if (menu.selectedText && onOpenPalette) {
       onOpenPalette(menu.selectedText);
+    }
+    setMenu(null);
+  };
+
+  const handleCopyMessage = () => {
+    if (menu.messageText) {
+      navigator.clipboard.writeText(menu.messageText).catch(() => undefined);
+    }
+    setMenu(null);
+  };
+
+  const handleCopyCode = () => {
+    if (menu.codeText) {
+      navigator.clipboard.writeText(menu.codeText).catch(() => undefined);
     }
     setMenu(null);
   };
@@ -336,6 +382,68 @@ export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
                   <span>Cancel Task</span>
                 </div>
                 <kbd className="context-menu-kbd mono">c</kbd>
+              </button>
+            </>
+          )}
+        </>
+      )}
+
+      {menu.type === "message" && (
+        <>
+          {menu.selectedText && (
+            <button
+              type="button"
+              className="context-menu-item"
+              onClick={handleCopy}
+              role="menuitem"
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <CopyIcon size={12} />
+                <span>Copy Selection</span>
+              </div>
+              <kbd className="context-menu-kbd mono">Ctrl+C</kbd>
+            </button>
+          )}
+          {menu.codeText && (
+            <button
+              type="button"
+              className="context-menu-item"
+              onClick={handleCopyCode}
+              role="menuitem"
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <CopyIcon size={12} />
+                <span>Copy Code Block</span>
+              </div>
+            </button>
+          )}
+          {menu.messageText && (
+            <button
+              type="button"
+              className="context-menu-item"
+              onClick={handleCopyMessage}
+              role="menuitem"
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <CopyIcon size={12} />
+                <span>{menu.isUserMessage ? "Copy Message" : "Copy Response"}</span>
+              </div>
+            </button>
+          )}
+          {menu.selectedText && onOpenPalette && (
+            <>
+              <div className="context-menu-divider" />
+              <button
+                type="button"
+                className="context-menu-item"
+                onClick={handleSearchPalette}
+                role="menuitem"
+              >
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <SearchIcon size={12} />
+                  <span>Search in Palette</span>
+                </div>
+                <kbd className="context-menu-kbd mono">Ctrl+P</kbd>
               </button>
             </>
           )}

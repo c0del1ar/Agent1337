@@ -16,6 +16,8 @@ import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ContextMenu } from "./components/ContextMenu";
 import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { DevPanel } from "./features/dev/DevPanel";
+import { PlaybookStepper } from "./components/PlaybookStepper";
+import { usePlaybookStore } from "./stores/playbookStore";
 import { useSettings } from "./features/settings/useSettings";
 import {
   Agent1337Logo,
@@ -195,19 +197,27 @@ export default function App() {
   );
 
   const handleApprove = useCallback((id: string) => {
+    useTaskStore.getState().applyGateDecision({ taskId: id, decision: "approved" });
     taskApprove(id).catch(() => undefined);
   }, []);
 
   const handleDeny = useCallback((id: string) => {
+    useTaskStore.getState().applyGateDecision({ taskId: id, decision: "denied", reason: "denied_by_user" });
     taskDeny(id, "denied_by_user").catch(() => undefined);
   }, []);
 
   const handleApproveAll = useCallback(() => {
-    pendingGates.forEach((t) => taskApprove(t.id).catch(() => undefined));
+    pendingGates.forEach((t) => {
+      useTaskStore.getState().applyGateDecision({ taskId: t.id, decision: "approved" });
+      taskApprove(t.id).catch(() => undefined);
+    });
   }, [pendingGates]);
 
   const handleDenyAll = useCallback(() => {
-    pendingGates.forEach((t) => taskDeny(t.id, "denied_by_user").catch(() => undefined));
+    pendingGates.forEach((t) => {
+      useTaskStore.getState().applyGateDecision({ taskId: t.id, decision: "denied", reason: "denied_by_user" });
+      taskDeny(t.id, "denied_by_user").catch(() => undefined);
+    });
   }, [pendingGates]);
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
@@ -247,11 +257,7 @@ export default function App() {
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
       onEvent<PlaybookStepEvent>("playbook:step", (e) => {
-        if (e.status === "failed" || e.status === "paused") {
-          const step = e.step > 0 ? ` (step ${e.step}/${e.total})` : "";
-          const why = e.error ? `: ${e.error}` : "";
-          alert(`Playbook "${e.name}" ${e.status}${step}${why}`);
-        }
+        usePlaybookStore.getState().applyStepEvent(e);
       }),
     ];
     taskList().then(hydrateTasks).catch(() => undefined);
@@ -316,29 +322,35 @@ export default function App() {
   }, []);
 
   // Switch tile focus helper with DOM focus shifting (DESIGN/UI.md §3)
-  const switchTileFocus = useCallback((target?: "chat" | "tasks") => {
+  const switchTileFocus = useCallback((target?: "chat" | "tasks", focusElement = false) => {
     setFocusedTile((prev) => {
       const next = target ?? (prev === "chat" ? "tasks" : "chat");
-      requestAnimationFrame(() => {
-        if (next === "chat") {
-          const input =
-            document.getElementById("chat-composer-input") ??
-            document.querySelector<HTMLTextAreaElement>(".composer-input");
-          input?.focus();
-        } else {
-          const taskList =
-            document.getElementById("tasks-tile-list") ??
-            document.querySelector<HTMLElement>(".task-sidebar-list");
-          taskList?.focus();
-        }
-      });
+      if (focusElement) {
+        requestAnimationFrame(() => {
+          // Never steal focus or clear selection if user highlighted text
+          const selection = window.getSelection()?.toString() || "";
+          if (selection.trim().length > 0) return;
+
+          if (next === "chat") {
+            const input =
+              document.getElementById("chat-composer-input") ??
+              document.querySelector<HTMLTextAreaElement>(".composer-input");
+            input?.focus();
+          } else {
+            const taskList =
+              document.getElementById("tasks-tile-list") ??
+              document.querySelector<HTMLElement>(".task-sidebar-list");
+            taskList?.focus();
+          }
+        });
+      }
       return next;
     });
   }, []);
 
   const newChat = useCallback(() => {
     resetChat();
-    switchTileFocus("chat");
+    switchTileFocus("chat", true);
   }, [resetChat, switchTileFocus]);
 
   // Canvas crossfade on workspace switch or tile solo (DESIGN/UI.md §2)
@@ -476,7 +488,7 @@ export default function App() {
       // Ctrl/Cmd + ; or ': Move focus between tiles (DESIGN/UI.md §3)
       if (ctrlOrMeta && (e.key === ";" || e.key === "'")) {
         e.preventDefault();
-        switchTileFocus();
+        switchTileFocus(undefined, true);
         return;
       }
 
@@ -615,7 +627,7 @@ export default function App() {
       { id: "ws-1", label: "Workspace 1: Chat Solo", hint: "Ctrl+1", section: "Actions", run: () => selectWorkspace(1) },
       { id: "ws-2", label: "Workspace 2: Split View", hint: "Ctrl+2", section: "Actions", run: () => selectWorkspace(2) },
       { id: "ws-3", label: "Workspace 3: Tasks Solo", hint: "Ctrl+3", section: "Actions", run: () => selectWorkspace(3) },
-      { id: "toggle-tile-focus", label: "Move focus between tiles", hint: "Ctrl+;", section: "Actions", run: () => switchTileFocus() },
+      { id: "toggle-tile-focus", label: "Move focus between tiles", hint: "Ctrl+;", section: "Actions", run: () => switchTileFocus(undefined, true) },
       { id: "solo-tile", label: "Solo / restore focused tile", hint: "Ctrl+W", section: "Actions", run: () => toggleSolo(focusedTile) },
       { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G", section: "Actions", run: () => setApprovalsOpen(true) },
       { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T", section: "Actions", run: toggleTasks },
@@ -789,6 +801,7 @@ export default function App() {
           </button>
         </div>
       )}
+      <PlaybookStepper onOpenTask={setDrawerTaskId} />
       {activeAgentsCount > 0 && !tasksOpen && (
         <div className="agent-compact-banner">
           <span className="agent-compact-dot" />
@@ -841,7 +854,7 @@ export default function App() {
             ) : undefined
           }
           focused={focusedTile === "tasks"}
-          onFocus={() => switchTileFocus("tasks")}
+          onFocus={() => switchTileFocus("tasks", false)}
           soloed={soloTile === "tasks"}
           onToggleSolo={() => toggleSolo("tasks")}
           actions={tasksTileActions}
@@ -858,7 +871,7 @@ export default function App() {
           title={activeConvTitle}
           icon={<Agent1337Logo size={16} className="logo-mark" />}
           focused={focusedTile === "chat"}
-          onFocus={() => switchTileFocus("chat")}
+          onFocus={() => switchTileFocus("chat", false)}
           soloed={soloTile === "chat"}
           onToggleSolo={() => toggleSolo("chat")}
           actions={chatTileActions}
@@ -886,7 +899,7 @@ export default function App() {
             title={activeConvTitle}
             icon={<Agent1337Logo size={16} className="logo-mark" />}
             focused={focusedTile === "chat"}
-            onFocus={() => switchTileFocus("chat")}
+            onFocus={() => switchTileFocus("chat", false)}
             soloed={false}
             onToggleSolo={() => toggleSolo("chat")}
             actions={chatTileActions}
@@ -909,7 +922,7 @@ export default function App() {
               ) : undefined
             }
             focused={focusedTile === "tasks"}
-            onFocus={() => switchTileFocus("tasks")}
+            onFocus={() => switchTileFocus("tasks", false)}
             soloed={false}
             onToggleSolo={() => toggleSolo("tasks")}
             actions={tasksTileActions}

@@ -29,10 +29,24 @@ export function Tile({
   className = "",
   showHeader = true,
 }: TileProps) {
+  const handleTileClick = (e: React.MouseEvent) => {
+    // If the user has highlighted / selected text, never steal focus
+    const selection = window.getSelection()?.toString() || "";
+    if (selection.trim().length > 0) {
+      return;
+    }
+
+    // Only invoke onFocus if not already focused or clicking the header
+    const isHeaderClick = Boolean((e.target as HTMLElement)?.closest(".compositor-tile-header"));
+    if (!focused || isHeaderClick) {
+      onFocus();
+    }
+  };
+
   return (
     <section
       className={`compositor-tile ${focused ? "compositor-tile--focused" : "compositor-tile--inactive"} ${className}`}
-      onClick={onFocus}
+      onClick={handleTileClick}
       aria-label={`${title} tile`}
       data-tile-id={id}
     >

@@ -62,6 +62,12 @@ function stepDetail(t: TaskDTO): string {
     }
     return "Done (with errors)";
   }
+  if (t.gateDecision === "denied") {
+    return "denied by user";
+  }
+  if (t.gateDecision === "approved" && t.status === "pending_confirmation") {
+    return "approved · starting…";
+  }
   if (t.status === "failed" && t.failReason) return t.failReason;
   if (t.status === "pending_confirmation") {
     return t.gateReason || "needs approval";
@@ -71,7 +77,13 @@ function stepDetail(t: TaskDTO): string {
 
 /** Ikon + nada per status. Warna tidak pernah sendirian: selalu ikon
  *  DAN teks (PLAN/05 §6, keputusan U7). */
-function stepVisual(status?: TaskDTO["status"]): { icon: string; tone: Step["tone"]; done: boolean } {
+function stepVisual(status?: TaskDTO["status"], gateDecision?: string): { icon: string; tone: Step["tone"]; done: boolean } {
+  if (gateDecision === "denied") {
+    return { icon: "⊘", tone: "error", done: true };
+  }
+  if (gateDecision === "approved" && status === "pending_confirmation") {
+    return { icon: "⟳", tone: "info", done: false };
+  }
   switch (status) {
     case "completed":
       return { icon: "✓", tone: "ok", done: true };
@@ -107,7 +119,7 @@ export function deriveSteps(tasks: TaskDTO[]): Step[] {
   const visible = ordered.slice(-STEPS_MAX);
   const hidden = ordered.length - visible.length;
   const steps: Step[] = visible.map((t) => {
-    const v = stepVisual(t.status);
+    const v = stepVisual(t.status, t.gateDecision);
     return {
       id: t.id,
       tool: t.tool || "",

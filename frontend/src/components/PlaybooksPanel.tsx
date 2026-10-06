@@ -14,12 +14,14 @@ import { useEffect, useState } from "react";
 import {
   playbookDelete,
   playbookList,
+  playbookRun,
   playbookSave,
   toolList,
   type Playbook,
   type PlaybookStep,
   type ToolInfo,
 } from "../lib/wails";
+import { useChatStore } from "../stores/chatStore";
 
 interface Notice {
   kind: "ok" | "error";
@@ -29,6 +31,7 @@ interface Notice {
 const emptyStep = (): PlaybookStep => ({ tool: "", params: {} });
 
 export function PlaybooksPanel() {
+  const activeConvId = useChatStore((s) => s.activeConvId);
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [editing, setEditing] = useState<Playbook | null>(null);
@@ -36,6 +39,7 @@ export function PlaybooksPanel() {
   const [stepParams, setStepParams] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  const [runningId, setRunningId] = useState<string | null>(null);
 
   useEffect(() => {
     playbookList().then(setPlaybooks);
@@ -44,6 +48,26 @@ export function PlaybooksPanel() {
 
   const reload = () => {
     playbookList().then(setPlaybooks);
+  };
+
+  const runInCurrentChat = async (pb: Playbook) => {
+    if (!activeConvId) {
+      setNotice({
+        kind: "error",
+        msg: "No active conversation. Please open or create a chat from the workspace first.",
+      });
+      return;
+    }
+    setRunningId(pb.id);
+    setNotice(null);
+    try {
+      await playbookRun(pb.id, activeConvId);
+      setNotice({ kind: "ok", msg: `Launched playbook "${pb.name}" in active chat!` });
+    } catch (err) {
+      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setRunningId(null);
+    }
   };
 
   const startNew = () => {
@@ -111,43 +135,82 @@ export function PlaybooksPanel() {
 
   return (
     <div>
-      <p className="text-muted settings-note" style={{ marginTop: 4 }}>
-        Playbooks are saved tool chains you can re-run in any project
-        (sidebar → project → Run playbook). Steps execute through the same
-        gateway as agent tool calls — validation, modes, approval gates and
-        audit all apply. Use{" "}
-        <span className="mono">{"{{N}}"}</span> in a string parameter to
-        chain from step N&apos;s results (e.g.{" "}
-        <span className="mono">{"task:{{1}}"}</span> as targets). Only
-        fixed registry tools are available in v1.
+      <p className="text-muted settings-note" style={{ marginTop: 4, lineHeight: 1.5 }}>
+        Playbooks are saved tool chains you can re-run in any project or directly in active chats.
+        Steps execute through the same security gateway as agent tool calls — validation, modes, approval gates and audit all apply.
+        Use <span className="mono">{"{{N}}"}</span> in a string parameter to chain from step N&apos;s results (e.g. <span className="mono">{"task:{{1}}"}</span> as targets).
       </p>
 
+      {notice && (
+        <div
+          className={`banner ${notice.kind === "ok" ? "banner--ok" : "banner--error"}`}
+          style={{ margin: "var(--space-2) 0" }}
+        >
+          {notice.msg}
+        </div>
+      )}
+
       {!editing && (
-        <div className="settings-actions" style={{ marginBottom: 8 }}>
+        <div className="settings-actions" style={{ marginBottom: 12, marginTop: 8 }}>
           <button className="btn btn--ghost" onClick={startNew} disabled={tools.length === 0}>
             + New playbook
           </button>
         </div>
       )}
 
-      {!editing &&
-        playbooks.map((pb) => (
-          <div key={pb.id} className="settings-actions" style={{ alignItems: "center", gap: 8, marginBottom: 4 }}>
-            <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }} title={pb.description || ""}>
-              {pb.name} · {pb.steps.length} step{pb.steps.length === 1 ? "" : "s"} ·{" "}
-              {pb.steps.map((s) => s.tool).join(" → ")}
-            </span>
-            <button className="btn btn--ghost" style={{ fontSize: "var(--text-xs)" }} onClick={() => startEdit(pb)}>
-              Edit
-            </button>
-            <button className="btn btn--ghost" style={{ fontSize: "var(--text-xs)" }} onClick={() => void del(pb)}>
-              Delete
-            </button>
-          </div>
-        ))}
+      {!editing && (
+        <div className="pb-cards-list">
+          {playbooks.map((pb) => (
+            <div key={pb.id} className="pb-card">
+              <div className="pb-card-top">
+                <div className="pb-card-title-group">
+                  <span className="pb-card-title">{pb.name}</span>
+                  <span className="pb-card-badge mono">{pb.steps.length} step{pb.steps.length === 1 ? "" : "s"}</span>
+                </div>
+                <div className="pb-card-actions">
+                  <button
+                    type="button"
+                    className="btn btn--primary zcode-btn-sm"
+                    onClick={() => runInCurrentChat(pb)}
+                    disabled={runningId === pb.id || !activeConvId}
+                    title={activeConvId ? "Run playbook in current chat conversation" : "Select or start a chat first"}
+                  >
+                    {runningId === pb.id ? "Launching…" : "Run in chat"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost zcode-btn-sm"
+                    onClick={() => startEdit(pb)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost zcode-btn-sm"
+                    onClick={() => void del(pb)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+
+              {pb.description && <div className="pb-card-desc">{pb.description}</div>}
+
+              <div className="pb-flow-row" aria-label="Tool execution sequence">
+                {pb.steps.map((s, idx) => (
+                  <span key={idx} className="pb-flow-step">
+                    <span className="pb-tool-chip mono">{s.tool || "unspecified"}</span>
+                    {idx < pb.steps.length - 1 && <span className="pb-flow-arrow" aria-hidden="true">➔</span>}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {!editing && playbooks.length === 0 && (
-        <p className="text-muted settings-note">No playbooks yet.</p>
+        <p className="text-muted settings-note">No playbooks configured yet. Click &quot;+ New playbook&quot; above to create one.</p>
       )}
 
       {editing && (

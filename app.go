@@ -212,7 +212,11 @@ func (a *App) TaskList() ([]taskmgr.DTO, error) {
 	}
 	out := make([]taskmgr.DTO, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, a.taskDTO(row))
+		if t, ok := a.tasks.Get(row.ID); ok {
+			out = append(out, t.SnapshotDTO())
+		} else {
+			out = append(out, a.taskDTO(row))
+		}
 	}
 	return out, nil
 }
@@ -240,6 +244,10 @@ func (a *App) taskDTO(row store.Task) taskmgr.DTO {
 		CreatedAt: row.CreatedAt, Counters: counters,
 		Detection: row.Detection, DetectionNote: row.DetectionNote,
 		DetectionRule: row.DetectionRule,
+		GateLevel:     row.GateLevel,
+		GateReason:    row.GateReason,
+		GateSubject:   row.GateSubject,
+		GateDecision:  row.GateDecision,
 	}
 	if row.ConversationID != nil {
 		dto.ConvID = *row.ConversationID

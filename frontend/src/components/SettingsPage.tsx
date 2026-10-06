@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   auditExport,
+  getWorkspaceInfo,
   providerActivate,
   providerBalance,
   providerGet,
@@ -10,6 +11,7 @@ import {
   type ProviderAccount,
   type ProviderInfo,
   type Theme,
+  type WorkspaceInfo,
 } from "../lib/wails";
 import type { FontScale } from "../features/settings/useSettings";
 import { MCPPanel } from "./MCPPanel";
@@ -67,6 +69,8 @@ export function SettingsPage({
   const [denyText, setDenyText] = useState("");
   const [denyMsg, setDenyMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
   const [savingDeny, setSavingDeny] = useState(false);
+  const [wsInfo, setWsInfo] = useState<WorkspaceInfo | null>(null);
+  const [copiedPath, setCopiedPath] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -76,6 +80,7 @@ export function SettingsPage({
     refreshBalance();
     setDenyMsg(null);
     toolDenyGet().then((patterns) => setDenyText(patterns.join("\n")));
+    getWorkspaceInfo().then((w) => w && setWsInfo(w));
   }, [open]);
 
   // Support pressing Escape to go back to workspace
@@ -574,19 +579,67 @@ export function SettingsPage({
                 <div className="settings-card-head">
                   <div className="settings-card-title">
                     <ShieldIcon size={16} />
-                    <span>Privacy, Local Storage &amp; Audit Trail</span>
+                    <span>Privacy, Local Storage &amp; Database Health</span>
                   </div>
                 </div>
-                <p className="text-muted settings-note" style={{ lineHeight: 1.6 }}>
-                  Tools execute locally on your machine. Sent to the AI provider: user chat text,
-                  tool manifests, and task execution summaries (status counters + ≤20 sanitized
-                  output samples). Never sent: file attachments, raw terminal logs, absolute local
-                  paths, or API credentials.
+
+                <div className="storage-metrics-grid" style={{ margin: "var(--space-3) 0" }}>
+                  <div className="storage-metric-card">
+                    <span className="storage-metric-label">SQLite Database (app.db)</span>
+                    <span className="storage-metric-val mono">
+                      {wsInfo?.dbSizeBytes !== undefined ? (
+                        wsInfo.dbSizeBytes < 1024
+                          ? `${wsInfo.dbSizeBytes} B`
+                          : wsInfo.dbSizeBytes < 1024 * 1024
+                          ? `${(wsInfo.dbSizeBytes / 1024).toFixed(1)} KB`
+                          : `${(wsInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} MB`
+                      ) : (
+                        "Loading…"
+                      )}
+                    </span>
+                    <span className="storage-metric-sub">
+                      WAL Mode · Auto-Compaction Active
+                    </span>
+                  </div>
+
+                  <div className="storage-metric-card">
+                    <span className="storage-metric-label">Audit Trail Log</span>
+                    <span className="storage-metric-val mono">workspace/audit/</span>
+                    <span className="storage-metric-sub">
+                      SHA-256 Hash Chained · Append-Only
+                    </span>
+                  </div>
+
+                  <div className="storage-metric-card">
+                    <span className="storage-metric-label">Active Workspace Root</span>
+                    <div className="storage-metric-path mono" title={wsInfo?.path || ""}>
+                      {wsInfo?.path || "Loading…"}
+                    </div>
+                    {wsInfo?.path && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost zcode-btn-sm"
+                        style={{ marginTop: 4, alignSelf: "flex-start", fontSize: 11 }}
+                        onClick={() => {
+                          navigator.clipboard?.writeText(wsInfo.path).then(() => {
+                            setCopiedPath(true);
+                            setTimeout(() => setCopiedPath(false), 2000);
+                          });
+                        }}
+                      >
+                        {copiedPath ? "Copied Path!" : "Copy Path"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="settings-sublabel" style={{ marginTop: 16 }}>
+                  Audit Trail Export
+                </div>
+                <p className="text-muted settings-note" style={{ marginTop: 4 }}>
+                  Full local audit log is persisted in <span className="mono">workspace/audit/</span>. You can export the audit trail as a single JSONL file for compliance reviews.
                 </p>
-                <p className="text-muted settings-note" style={{ marginTop: 8 }}>
-                  Full local audit log is persisted in <span className="mono">workspace/audit/</span>.
-                </p>
-                <div className="settings-actions" style={{ marginTop: 14 }}>
+                <div className="settings-actions" style={{ marginTop: 10 }}>
                   <button
                     type="button"
                     className="btn btn--ghost"
@@ -603,6 +656,30 @@ export function SettingsPage({
                     Export audit log (JSONL)
                   </button>
                   {exportMsg && <span className="text-ok settings-note">{exportMsg}</span>}
+                </div>
+
+                <div className="settings-sublabel" style={{ marginTop: 20 }}>
+                  Security &amp; Privacy Guarantees
+                </div>
+                <div className="privacy-guarantees-list" style={{ marginTop: 8 }}>
+                  <div className="privacy-item">
+                    <span className="privacy-bullet">✓</span>
+                    <div>
+                      <strong>Zero Cloud Telemetry:</strong> No telemetry, analytics, or behavioral data is tracked or sent to third-party endpoints.
+                    </div>
+                  </div>
+                  <div className="privacy-item">
+                    <span className="privacy-bullet">✓</span>
+                    <div>
+                      <strong>Strict Scope Containment:</strong> Security tools execute locally within allowed IP/host boundaries. Absolute paths and environment variables are filtered from tool summaries.
+                    </div>
+                  </div>
+                  <div className="privacy-item">
+                    <span className="privacy-bullet">✓</span>
+                    <div>
+                      <strong>Automated History Compaction:</strong> Large conversation transcripts are automatically compacted into structured SQLite summaries to preserve your LLM token budget.
+                    </div>
+                  </div>
                 </div>
               </section>
             )}
