@@ -328,3 +328,108 @@ func runWriteFile(_ context.Context, in registry.Input, ev registry.Emitter) (re
 		Notes:    []string{string(payload)},
 	}}, nil
 }
+
+// editFileMaxBytes membatasi ukuran file yang bisa diedit: edit membaca
+// seluruh isi ke memori untuk pencarian string.
+const editFileMaxBytes = 8 << 20
+
+// EditFile mengembalikan tool harness `edit_file` — penggantian string
+// presisi (search/replace) pada file milik user. RiskHigh: selalu lewat
+// gerbang persetujuan, seperti write_file.
+func EditFile() *registry.Tool {
+	return &registry.Tool{
+		Name:      "edit_file",
+		Version:   "1.0.0",
+		Category:  "utility",
+		Kind:      registry.KindUtility,
+		RiskLevel: registry.RiskHigh,
+		InputKind: registry.InputFile,
+		Description: "Edit a user-attached text file by exact string replacement: old_string is replaced with new_string (first occurrence, or all with replace_all=true). " +
+			"Reference the file by name like read_file (\"chal/src/main.c\"). Requires user approval. For creating whole files use write_file.",
+		Params: []registry.Param{
+			{Name: "file", Type: registry.ParamFile, Required: true,
+				Description: "Attached file reference: filename, \"folder/rel-path\", or \"att:<attachment_id>\""},
+			{Name: "old_string", Type: registry.ParamString, Required: true,
+				Description: "Exact text to replace — must be unique in the file unless replace_all=true"},
+			{Name: "new_string", Type: registry.ParamString, Required: true,
+				Description: "Replacement text (may be empty to delete)"},
+			{Name: "replace_all", Type: registry.ParamBool, Required: false,
+				Default: false, Description: "Replace every occurrence instead of just the first"},
+		},
+		Run: runEditFile,
+	}
+}
+
+func runEditFile(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	path, _ := in.Params["file"].(string)
+	if path == "" {
+		return registry.Output{}, fmt.Errorf("file kosong — isi param file dengan nama file yang dilampirkan user")
+	}
+	oldStr, _ := in.Params["old_string"].(string)
+	newStr, _ := in.Params["new_string"].(string)
+	replaceAll := boolParam(in.Params, "replace_all", false)
+	if oldStr == "" {
+		return registry.Output{}, fmt.Errorf("old_string kosong — isi teks yang mau diganti persis seperti di file")
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return registry.Output{}, fmt.Errorf("buka file: %w", err)
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return registry.Output{}, fmt.Errorf("stat file: %w", err)
+	}
+	if st.Size() > editFileMaxBytes {
+		f.Close()
+		return registry.Output{}, fmt.Errorf("file %d MB melebihi batas edit %d MB", st.Size()>>20, editFileMaxBytes>>20)
+	}
+	mode := st.Mode().Perm()
+	content, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		return registry.Output{}, fmt.Errorf("baca file: %w", err)
+	}
+	if !utf8.Valid(content) || strings.ContainsRune(string(content), 0) {
+		return registry.Output{}, fmt.Errorf("%s adalah file biner — edit_file hanya untuk teks; pakai write_file untuk menulis ulang", filepath.Base(path))
+	}
+
+	name := filepath.Base(path)
+	count := strings.Count(string(content), oldStr)
+	switch {
+	case count == 0:
+		return registry.Output{}, fmt.Errorf("old_string tidak ditemukan di %s — baca file dengan read_file dulu dan salin teksnya persis", name)
+	case count > 1 && !replaceAll:
+		return registry.Output{}, fmt.Errorf("old_string muncul %d kali di %s — perpanjang old_string agar unik, atau pakai replace_all=true", count, name)
+	}
+
+	var updated string
+	n := 1
+	if replaceAll {
+		updated = strings.ReplaceAll(string(content), oldStr, newStr)
+		n = count
+	} else {
+		updated = strings.Replace(string(content), oldStr, newStr, 1)
+	}
+	if err := os.WriteFile(path, []byte(updated), mode); err != nil {
+		return registry.Output{}, fmt.Errorf("tulis file: %w", err)
+	}
+
+	sum := sha256.Sum256([]byte(updated))
+	ev.Log("info", fmt.Sprintf("edit_file: %s (%d replacement)", name, n))
+	ev.Row(registry.Row{Target: name, State: fmt.Sprintf("%d replacement", n)})
+	payload, _ := json.Marshal(map[string]any{
+		"file":         name,
+		"path":         path,
+		"replacements": n,
+		"bytes":        len(updated),
+		"sha256":       hex.EncodeToString(sum[:]),
+	})
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool: "edit_file", Status: "ok",
+		Counters: map[string]int64{"replacements": int64(n)},
+		Samples:  []string{fmt.Sprintf("%s: %d replacement, %d bytes", name, n, len(updated))},
+		Notes:    []string{string(payload)},
+	}}, nil
+}

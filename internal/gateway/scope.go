@@ -73,6 +73,9 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 			// "att:<id>" → path absolut. Hanya file yang dilampirkan
 			// USER pada giliran ini yang sah — model tidak pernah punya
 			// jalur memilih file sembarang.
+			if strings.TrimSpace(raw) == "" {
+				continue // param opsional yang tidak diisi
+			}
 			path, err := g.resolveSampleRef(raw, attachments)
 			if err != nil {
 				return err

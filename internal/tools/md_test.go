@@ -240,14 +240,22 @@ func TestPackPayloadRejectsEmpty(t *testing.T) {
 // obfuscate_go
 // ---------------------------------------------------------------------------
 
-func TestObfuscateGoRejectsOutsideWorkspace(t *testing.T) {
-	// source_dir di luar workspace (task workdir = workspace lokal test).
+func TestObfuscateGoAcceptsAttachedFolderOutsideWorkdir(t *testing.T) {
+	// source_dir kini referensi attachment live-reference: folder milik
+	// user boleh di mana pun (gateway yang menutup path sembarang).
+	// Validasi source_dir lolos → error berikutnya adalah garble absen.
+	dir := t.TempDir()
+	src := filepath.Join(dir, "proj")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir) // PATH tanpa garble/go
 	_, err := ObfuscateGo().Run(testCtx(), registry.Input{
-		Params:  map[string]any{"source_dir": "/etc"},
-		Workdir: t.TempDir(),
+		Params:  map[string]any{"source_dir": src},
+		Workdir: t.TempDir(), // workdir sengaja berbeda dari folder user
 	}, nopEmitter{})
-	if err == nil || !strings.Contains(err.Error(), "di dalam workspace") {
-		t.Errorf("err = %v, ingin penolakan path luar workspace", err)
+	if err == nil || !strings.Contains(err.Error(), "garble tidak ditemukan") {
+		t.Errorf("err = %v, ingin lolos validasi lalu error garble absen", err)
 	}
 }
 

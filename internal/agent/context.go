@@ -245,8 +245,8 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 		switch {
 		case a.Kind == "folder":
 			content += fmt.Sprintf(
-				"\n\n- attached FOLDER %q — your file tools (list_files, read_file, write_file) work inside it: pass %q as their root/file parameter. Files inside are referenced as %q joined with \"/\", e.g. file=%q for read_file. write_file needs user approval.",
-				a.Filename, a.Filename, a.Filename, a.Filename+"/<relative path>")
+				"\n\n- attached FOLDER %q — your file tools work inside it: list_files/read_file explore it (file=%q joined with \"/\"), write_file creates files (needs approval), edit_file patches existing text files (needs approval), and shell_run accepts %q as cwd to run commands there.",
+				a.Filename, a.Filename+"/<relative path>", a.Filename)
 		case a.Kind == "image":
 			du, err := imageDataURL(a.Path)
 			if err != nil {

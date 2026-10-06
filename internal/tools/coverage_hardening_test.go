@@ -448,7 +448,7 @@ func TestRunObfuscateGoRejectsBadInput(t *testing.T) {
 		want   string
 	}{
 		{"source_dir kosong", map[string]any{"source_dir": "  "}, "source_dir kosong"},
-		{"keluar workspace", map[string]any{"source_dir": "/etc"}, "di dalam workspace"},
+		{"source_dir tidak ada", map[string]any{"source_dir": filepath.Join(workdir, "missing")}, "tidak bisa dibaca"},
 		{"seed tak valid", map[string]any{"source_dir": workdir, "seed": "zzz"}, "tidak valid"},
 	}
 	for _, tc := range cases {

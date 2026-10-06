@@ -55,7 +55,7 @@ func TestShellRunDefinition(t *testing.T) {
 	// memvalidasi dari manifest bukan dari kode tool.
 	want := map[string]registry.ParamType{
 		"command": registry.ParamString, "shell": registry.ParamEnum,
-		"cwd": registry.ParamString, "timeout_ms": registry.ParamInt,
+		"cwd": registry.ParamFile, "timeout_ms": registry.ParamInt,
 	}
 	for _, p := range tool.Params {
 		if wt, ok := want[p.Name]; ok {
@@ -208,8 +208,8 @@ func TestShellRunRejectsBadInput(t *testing.T) {
 		{"timeout terlalu kecil", map[string]any{"command": "true", "timeout_ms": int64(10)}},
 		{"timeout terlalu besar", map[string]any{"command": "true", "timeout_ms": int64(9_999_999)}},
 		{"shell tak dikenal", map[string]any{"command": "true", "shell": "fish"}},
-		{"cwd diluar workspace", map[string]any{"command": "true", "cwd": "/etc"}},
-		{"cwd path traversal", map[string]any{"command": "true", "cwd": dir + "/../../escape"}},
+		{"cwd tidak ada", map[string]any{"command": "true", "cwd": filepath.Join(dir, "missing-dir")}},
+		{"cwd bukan folder", map[string]any{"command": "true", "cwd": "file-bukan-dir"}},
 		{"env tanpa '='", map[string]any{"command": "true", "env": "JUST_A_KEY"}},
 	}
 	for _, tt := range tests {
@@ -218,6 +218,16 @@ func TestShellRunRejectsBadInput(t *testing.T) {
 				t.Error("harus error, tapi sukses")
 			}
 		})
+	}
+	// "cwd bukan folder" butuh file yang ADA: path relatif dibaca relatif
+	// terhadap proses, jadi buat file nyata di workdir lalu tunjuk.
+	realFile := filepath.Join(dir, "plain.txt")
+	if err := os.WriteFile(realFile, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shellRunIn(t, dir, map[string]any{"command": "true", "cwd": realFile}); err == nil ||
+		!strings.Contains(err.Error(), "bukan folder") {
+		t.Errorf("cwd file: err = %v, ingin penolakan bukan-folder", err)
 	}
 }
 
@@ -397,28 +407,25 @@ func buildShellEnvOK(t *testing.T) []string {
 	return env
 }
 
-func TestConfineToWorkspace(t *testing.T) {
-	root := t.TempDir()
-	ok, err := confineToWorkspace(root, root)
-	if err != nil || ok != root {
-		t.Errorf("root sendiri harus lolos: %q %v", ok, err)
+// cwd kini menerima folder attachment (live-reference) DI LUAR workdir
+// task: gateway yang menutup jalur path sembarang (hanya nama yang
+// terdaftar yang resolve), jadi tool menerima path mana pun yang sah.
+func TestShellRunCwdOutsideWorkdir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("perintah uji memakai POSIX shell")
 	}
-	if _, err := confineToWorkspace(filepath.Join(root, "a", "b"), root); err != nil {
-		t.Errorf("subdirektori harus lolos: %v", err)
+	dir := t.TempDir()
+	attached := t.TempDir() // folder "user" di luar workdir task
+	out, err := shellRunIn(t, dir, map[string]any{"command": "pwd", "cwd": attached})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
 	}
-	for _, bad := range []string{
-		filepath.Dir(root), "/", filepath.Join(root, ".."),
-		filepath.Join(root, "..", "sibling"),
-	} {
-		if _, err := confineToWorkspace(bad, root); err == nil {
-			t.Errorf("cwd %q di luar workspace harus ditolak", bad)
-		}
+	so, _ := os.ReadFile(filepath.Join(dir, "stdout.txt"))
+	if !strings.Contains(string(so), filepath.Base(attached)) {
+		t.Errorf("pwd tidak berjalan di folder attachment: %q (out=%v)", so, out.Summary.Counters)
 	}
-	// Prefix string harus dicek per komponen path, bukan substring:
-	// "/tmp/task-evil" bukan anak dari "/tmp/task".
-	parent := filepath.Join(root, "..")
-	if _, err := confineToWorkspace(filepath.Join(parent, "evil", "x"), root); err == nil {
-		t.Error("path dengan prefix mirip harus ditolak")
+	if meta := readMeta(t, dir); meta.Cwd != attached {
+		t.Errorf("meta.cwd = %q, ingin %q", meta.Cwd, attached)
 	}
 }
 

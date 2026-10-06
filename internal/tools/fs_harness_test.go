@@ -160,3 +160,70 @@ func TestWriteFileModesAndGuards(t *testing.T) {
 		t.Error("tanpa target diterima")
 	}
 }
+
+func TestEditFileReplaceModesAndGuards(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "chal.go")
+	if err := os.WriteFile(target, []byte("package main\n\nfunc a() {}\nfunc a() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Occurrence ganda tanpa replace_all ditolak.
+	if _, err := EditFile().Run(context.Background(), registry.Input{Params: map[string]any{
+		"file": target, "old_string": "func a() {}", "new_string": "func b() {}",
+	}}, nopEmitter{}); err == nil || !strings.Contains(err.Error(), "2 kali") {
+		t.Errorf("occurrence ganda: err = %v, ingin penolakan", err)
+	}
+
+	// Ganti occurrence pertama — old_string dibuat unik dengan konteks.
+	if _, err := EditFile().Run(context.Background(), registry.Input{Params: map[string]any{
+		"file": target, "old_string": "package main\n\nfunc a() {}", "new_string": "package main\n\nfunc b() {}",
+	}}, nopEmitter{}); err != nil {
+		t.Fatalf("edit first: %v", err)
+	}
+	b, _ := os.ReadFile(target)
+	if !strings.HasPrefix(string(b), "package main\n\nfunc b() {}\nfunc a() {}\n") {
+		t.Errorf("hasil first-replace = %q", b)
+	}
+
+	// replace_all.
+	if _, err := EditFile().Run(context.Background(), registry.Input{Params: map[string]any{
+		"file": target, "old_string": "func a() {}", "new_string": "func c() {}", "replace_all": true,
+	}}, nopEmitter{}); err != nil {
+		t.Fatalf("edit all: %v", err)
+	}
+	b, _ = os.ReadFile(target)
+	if strings.Contains(string(b), "func a()") {
+		t.Errorf("replace_all menyisakan lama: %q", b)
+	}
+
+	// new_string kosong = penghapusan — sah.
+	before := string(b)
+	if _, err := EditFile().Run(context.Background(), registry.Input{Params: map[string]any{
+		"file": target, "old_string": "func c() {}\n", "new_string": "",
+	}}, nopEmitter{}); err != nil {
+		t.Fatalf("edit delete: %v", err)
+	}
+	b, _ = os.ReadFile(target)
+	if strings.Contains(string(b), "func c()") || len(b) >= len(before) {
+		t.Errorf("penghapusan gagal: %q", b)
+	}
+
+	// old_string tidak ditemukan → error jujur.
+	if _, err := EditFile().Run(context.Background(), registry.Input{Params: map[string]any{
+		"file": target, "old_string": "NOPE", "new_string": "x",
+	}}, nopEmitter{}); err == nil || !strings.Contains(err.Error(), "tidak ditemukan") {
+		t.Errorf("old_string absen: err = %v", err)
+	}
+
+	// Biner ditolak.
+	bin := filepath.Join(dir, "blob.bin")
+	if err := os.WriteFile(bin, []byte{'M', 'Z', 0, 1}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EditFile().Run(context.Background(), registry.Input{Params: map[string]any{
+		"file": bin, "old_string": "x", "new_string": "y",
+	}}, nopEmitter{}); err == nil || !strings.Contains(err.Error(), "biner") {
+		t.Errorf("file biner: err = %v, ingin penolakan", err)
+	}
+}

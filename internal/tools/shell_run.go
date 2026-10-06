@@ -56,8 +56,8 @@ func ShellRun() *registry.Tool {
 				Enum:        []string{"system", "sh", "bash", "zsh", "powershell", "cmd"},
 				Default:     "system",
 				Description: "Interpreter to use; 'system' resolves the platform default (/bin/sh, or ComSpec on Windows)"},
-			{Name: "cwd", Type: registry.ParamString, Default: "",
-				Description: "Working directory; must stay inside the task workspace. Defaults to the task workspace"},
+			{Name: "cwd", Type: registry.ParamFile, Default: "",
+				Description: "Working directory as an attached folder/file reference (filename, \"folder/rel-path\", or \"att:<id>\") — run the command inside the user's attached folder. Empty = task workspace. Arbitrary paths are rejected: the gateway only resolves registered attachments"},
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(shellTimeoutDef), Min: i64(shellTimeoutMin), Max: i64(shellTimeoutMax),
 				Description: "Kill the whole process tree after this many milliseconds"},
 			{Name: "env", Type: registry.ParamString, Default: "",
@@ -159,14 +159,16 @@ func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 		return registry.Output{}, err
 	}
 
-	// cwd: default workdir, dan wajib tetap di dalam workspace.
+	// cwd: default workdir; non-kosong = path attachment yang SUDAH
+	// di-resolve gateway dari himpunan tertutup (nama file/folder yang
+	// dilampirkan user) — path literal tidak pernah sampai ke sini.
 	cwd := strings.TrimSpace(strParam(in.Params, "cwd", ""))
 	if cwd == "" {
 		cwd = in.Workdir
-	}
-	cwd, err = confineToWorkspace(cwd, in.Workdir)
-	if err != nil {
-		return registry.Output{}, err
+	} else if st, err := os.Stat(cwd); err != nil {
+		return registry.Output{}, fmt.Errorf("cwd tidak bisa dibaca: %w", err)
+	} else if !st.IsDir() {
+		return registry.Output{}, fmt.Errorf("cwd %s bukan folder", filepath.Base(cwd))
 	}
 
 	// Environment bersih (PLAN/11 §2.3): shell tidak mewarisi kredensial
@@ -496,27 +498,6 @@ func resolveShell(name string) (string, error) {
 	default:
 		return "", fmt.Errorf("shell %q tidak dikenal", name)
 	}
-}
-
-// confineToWorkspace memastikan cwd berada di dalam workdir task. Tanpa
-// ini parameter `cwd` menjadi jalan keluar dari sandbox artifact.
-func confineToWorkspace(cwd, workdir string) (string, error) {
-	abs, err := filepath.Abs(cwd)
-	if err != nil {
-		return "", fmt.Errorf("cwd tidak valid: %w", err)
-	}
-	root, err := filepath.Abs(workdir)
-	if err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(root, abs)
-	if err != nil {
-		return "", fmt.Errorf("cwd di luar workspace: %s", abs)
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("cwd di luar workspace: %s", abs)
-	}
-	return abs, nil
 }
 
 // envAllowlist = variabel yang boleh diwarisi ke shell. Sengaja sedikit:

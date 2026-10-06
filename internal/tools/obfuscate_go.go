@@ -50,10 +50,10 @@ func ObfuscateGo() *registry.Tool {
 		InputKind:   registry.InputFile,
 		MitreID:     "T1027.002",
 		MitreName:   "Obfuscated Files or Information: Software Packing",
-		Description: "LAB tool for YOUR OWN Go projects: build the module with garble (obfuscation + reproducible seed) and record the original/obfuscated hashes. garble must already be installed in PATH (never downloaded). Requires user approval. The source dir must be inside the workspace.",
+		Description: "LAB tool for YOUR OWN Go projects: build the module with garble (obfuscation + reproducible seed) and record the original/obfuscated hashes. garble must already be installed in PATH (never downloaded). Requires user approval. Pass an attached Go module folder by filename.",
 		Params: []registry.Param{
-			{Name: "source_dir", Type: registry.ParamString, Required: true,
-				Description: "Go module directory INSIDE the workspace (e.g. /abs/path under the workspace)"},
+			{Name: "source_dir", Type: registry.ParamFile, Required: true,
+				Description: "Attached Go module folder reference by filename (e.g. \"myproject\")"},
 			{Name: "seed", Type: registry.ParamString, Default: "random",
 				Description: "garble -seed value (default: random; fix a seed for reproducible builds)"},
 		},
@@ -65,12 +65,13 @@ func runObfuscateGo(ctx context.Context, in registry.Input, ev registry.Emitter)
 	sourceDir := strings.TrimSpace(strParam(in.Params, "source_dir", ""))
 	seed := strings.TrimSpace(strParam(in.Params, "seed", "random"))
 	if sourceDir == "" {
-		return registry.Output{}, fmt.Errorf("source_dir kosong")
+		return registry.Output{}, fmt.Errorf("source_dir kosong — lampirkan folder modul Go lalu sebut namanya")
 	}
-	// source_dir wajib tetap di dalam workspace (sandbox artifact).
-	sourceDir, err := confineToWorkspace(sourceDir, in.Workdir)
-	if err != nil {
-		return registry.Output{}, fmt.Errorf("source_dir harus di dalam workspace: %w", err)
+	// Path sudah di-resolve gateway dari himpunan tertutup attachment.
+	if st, err := os.Stat(sourceDir); err != nil {
+		return registry.Output{}, fmt.Errorf("source_dir tidak bisa dibaca: %w", err)
+	} else if !st.IsDir() {
+		return registry.Output{}, fmt.Errorf("source_dir %s bukan folder", filepath.Base(sourceDir))
 	}
 	if seed != "random" && !validGarbleSeed(seed) {
 		return registry.Output{}, fmt.Errorf("seed %q tidak valid (pakai 'random' atau hex 8/16/32 digit)", seed)
