@@ -1701,7 +1701,9 @@
 
 .log-line--virtual {
   contain: content;
-  will-change: transform;
+  /* No will-change here: promoting every virtualized line to its own
+     compositor layer explodes layer count on long logs (WebKitGTK).
+     contain already bounds each line's paint work. */
   animation: none !important;
   transition: none !important;
 }
