@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -158,6 +159,44 @@ func (d *DB) GetAttachments(ctx context.Context, ids []string) ([]Attachment, er
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// GetConversationAttachmentIDs mengumpulkan SEMUA id attachment yang
+// dirujuk pesan-pesan percakapan ini (urut kronologis, unik). Ini himpunan
+// live-reference per PERCAKAPAN, bukan per giliran: file yang dilampirkan
+// user di giliran sebelumnya tetap bisa dirujuk model sepanjang sesi —
+// tetap himpunan tertutup milik user (tidak ada path sembarang).
+func (d *DB) GetConversationAttachmentIDs(ctx context.Context, conversationID string) ([]string, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT attachments FROM messages
+		WHERE conversation_id = ? AND attachments IS NOT NULL AND attachments != '[]'
+		ORDER BY created_at ASC, id ASC`, conversationID)
+	if err != nil {
+		return nil, fmt.Errorf("store: attachment ids percakapan: %w", err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if raw == "" || raw == "null" {
+			continue
+		}
+		var ids []string
+		if err := json.Unmarshal([]byte(raw), &ids); err != nil {
+			continue // baris rusak dilewati, jangan gagalkan seluruh giliran
+		}
+		for _, id := range ids {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out, rows.Err()
 }
 
 // GetConversation by ID.

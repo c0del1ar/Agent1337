@@ -386,6 +386,38 @@ func (a *App) ToolDenySet(patterns []string) ([]string, error) {
 	return clean, nil
 }
 
+// PathDenyGet mengembalikan prefix path yang dilarang (kebijakan
+// paths.deny) apa adanya — satu pola per elemen.
+func (a *App) PathDenyGet() ([]string, error) {
+	all, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw := gateway.UnquoteSettingValue(all[gateway.SettingPathDeny])
+	var out []string
+	for _, line := range strings.FieldsFunc(raw, func(r rune) bool { return r == '\n' || r == ',' || r == '\r' }) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return out, nil
+}
+
+// PathDenySet menyimpan deny list path untuk tool file. Pola dinormalisasi
+// (~/ekspansi, Clean) sebelum tersimpan; perubahan tercatat di audit
+// lewat SettingsSave (settings.change, kunci paths.deny).
+func (a *App) PathDenySet(patterns []string) ([]string, error) {
+	clean := gateway.ParsePathDenyPatterns(strings.Join(patterns, "\n"))
+	if _, err := a.SettingsSave(map[string]string{
+		gateway.SettingPathDeny: marshalSetting(strings.Join(clean, "\n")),
+	}); err != nil {
+		return nil, err
+	}
+	return clean, nil
+}
+
 // TaskPause menjeda task yang sedang berjalan (PLAN/04 §7). Operasi UI
 // langsung latensi rendah — pola sama dengan TaskCancel, bukan tool LLM.
 func (a *App) TaskPause(taskID string) error {

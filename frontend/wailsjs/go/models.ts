@@ -862,6 +862,7 @@ export namespace store {
 	    conversationId: string;
 	    role: string;
 	    content: string;
+	    reasoning?: string;
 	    toolCalls?: ToolCallRecord[];
 	    toolResults?: ToolResultRecord[];
 	    attachments?: string[];
@@ -877,6 +878,7 @@ export namespace store {
 	        this.conversationId = source["conversationId"];
 	        this.role = source["role"];
 	        this.content = source["content"];
+	        this.reasoning = source["reasoning"];
 	        this.toolCalls = this.convertValues(source["toolCalls"], ToolCallRecord);
 	        this.toolResults = this.convertValues(source["toolResults"], ToolResultRecord);
 	        this.attachments = source["attachments"];

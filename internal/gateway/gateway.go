@@ -452,7 +452,12 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	extra := map[string]any{
 		"workspace_path": g.context.WorkspacePath,
 		"db_size_bytes":  int64(0),
-		"results":        []registry.ConversationResults{},
+		// Path deny list: tool traversal (grep_files, list_files) melewati
+		// entri di bawah prefix ini — root yang diizinkan tidak boleh
+		// menjadi jalan pintas ke subtree yang dilarang.
+		"deny_prefixes": ParsePathDenyPatterns(
+			unquoteSettingValueOrEmpty(context.Background(), g.db, SettingPathDeny)),
+		"results": []registry.ConversationResults{},
 	}
 	if g.context.DBSizeBytes != nil {
 		extra["db_size_bytes"] = g.context.DBSizeBytes()

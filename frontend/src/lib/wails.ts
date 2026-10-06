@@ -539,6 +539,21 @@ export async function toolDenySet(patterns: string[]): Promise<string[]> {
   return callBinding<string[]>("ToolDenySet", patterns);
 }
 
+/** Deny list path (paths.deny): prefix path yang tidak boleh disentuh
+ *  tool file (read/write/edit/grep/cwd) — di atas semua mode otonomi. */
+export async function pathDenyGet(): Promise<string[]> {
+  if (!hasBackend()) return [];
+  try {
+    return asArray(await callBinding<string[]>("PathDenyGet"));
+  } catch {
+    return [];
+  }
+}
+
+export async function pathDenySet(patterns: string[]): Promise<string[]> {
+  return callBinding<string[]>("PathDenySet", patterns);
+}
+
 /**
  * Resource & prompt MCP (PLAN/12 slice 6). Daftar berasal dari cache
  * sesi yang hidup — tidak men-spawn server. ResourceRead menyimpan isi

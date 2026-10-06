@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"agent1337/internal/registry"
@@ -19,11 +20,19 @@ import (
 	"agent1337/internal/tools"
 )
 
+// fsHarnessRegOnce menjaga helper tetap idempoten. Registry tool bersifat
+// fixed dan Register memancarkan panic pada nama duplikat, jadi helper yang
+// dipakai lebih dari satu test harus cukup dieksekusi sekali — pola yang sama
+// dengan registerDiscoverHosts/chainRegOnce/cov2Once.
+var fsHarnessRegOnce sync.Once
+
 func registerFSHarnessTools() {
-	registry.Register(tools.ListFiles())
-	registry.Register(tools.ReadFile())
-	registry.Register(tools.WriteFile())
-	registry.Register(tools.EditFile())
+	fsHarnessRegOnce.Do(func() {
+		registry.Register(tools.ListFiles())
+		registry.Register(tools.ReadFile())
+		registry.Register(tools.WriteFile())
+		registry.Register(tools.EditFile())
+	})
 }
 
 func TestFileToolGateFollowsMode(t *testing.T) {

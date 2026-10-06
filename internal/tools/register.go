@@ -25,6 +25,7 @@ func RegisterAll() {
 	registry.Register(ReadFile())
 	registry.Register(WriteFile())
 	registry.Register(EditFile())
+	registry.Register(GrepFiles())
 	// Domain binary (M-A vertical + M-B, PLAN/10 §2.2) — read-only, sampel
 	// dari attachment user (att:<id>), tidak pernah dieksekusi.
 	registry.Register(FileIdentify())

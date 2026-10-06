@@ -76,7 +76,7 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 			if strings.TrimSpace(raw) == "" {
 				continue // param opsional yang tidak diisi
 			}
-			path, err := g.resolveSampleRef(raw, attachments)
+			path, err := g.resolveSampleRef(ctx, raw, attachments)
 			if err != nil {
 				return err
 			}
@@ -98,7 +98,7 @@ const sampleMaxBytes = 256 << 20 // 256 MB
 // live-reference menunjuk file ASLI milik user di mana pun ia berada —
 // batas keamanan bukan lagi workspace, melainkan registry himpunan
 // tertutup: hanya path yang terdaftar yang bisa di-resolve.
-func (g *Gateway) resolveSampleRef(raw string, attachments []store.Attachment) (string, error) {
+func (g *Gateway) resolveSampleRef(ctx context.Context, raw string, attachments []store.Attachment) (string, error) {
 	att, err := findAttachmentRef(raw, attachments)
 	if err != nil {
 		return "", err
@@ -109,6 +109,12 @@ func (g *Gateway) resolveSampleRef(raw string, attachments []store.Attachment) (
 	}
 	if st.Size() > sampleMaxBytes {
 		return "", fmt.Errorf("sample: %s lebih besar dari batas %d MB", att.Filename, sampleMaxBytes>>20)
+	}
+	// Path deny list (kebijakan user, SettingPathDeny): dicek di choke
+	// point resolusi — SEBELUM mode/gate, sehingga tidak bisa dilewati
+	// mode otonomi apa pun, termasuk full access.
+	if reason := DeniedPath(ctx, g.db, att.Path); reason != "" {
+		return "", fmt.Errorf("%s", reason)
 	}
 	return att.Path, nil
 }

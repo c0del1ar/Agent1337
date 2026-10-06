@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -38,6 +39,230 @@ const fsReadMaxBytes = 256 << 10
 
 // fsWriteMaxBytes membatasi content write_file.
 const fsWriteMaxBytes = 8 << 20
+
+// grepMaxFiles membatasi jumlah file yang dipindai list_files... grep_files
+// per giliran: folder raksasa (node_modules) tidak boleh menghabiskan
+// giliran hanya untuk dipindai.
+const grepMaxFiles = 5000
+
+// grepMaxFileBytes: file lebih besar dari ini dilewati (bukan target grep).
+const grepMaxFileBytes = 8 << 20
+
+// grepSnippetChars membatasi panjang baris hasil.
+const grepSnippetChars = 200
+
+// isTextBytes: deteksi biner kasar dari head file — NUL byte atau UTF-8
+// tidak valid berarti biner (dipakai read_file & grep_files).
+func isTextBytes(b []byte) bool {
+	if !utf8.Valid(b) {
+		return false
+	}
+	for _, c := range b {
+		if c == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// deniedPrefixes membaca kebijakan path yang di-inject gateway
+// (Extra["deny_prefixes"], SettingPathDeny) — root yang diizinkan tidak
+// boleh menjadi jalan pintas ke subtree yang dilarang saat traversal.
+func deniedPrefixes(in registry.Input) []string {
+	if in.Extra == nil {
+		return nil
+	}
+	raw, _ := in.Extra["deny_prefixes"].([]string)
+	return raw
+}
+
+// underDeniedPrefix: abs sama dengan prefix atau di bawahnya (batas
+// komponen path, bukan substring).
+func underDeniedPrefix(abs string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if abs == p || strings.HasPrefix(abs, p+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// GrepFiles mengembalikan tool harness `grep_files`.
+func GrepFiles() *registry.Tool {
+	defResults := int64(50)
+	maxResults := int64(200)
+	return &registry.Tool{
+		Name:      "grep_files",
+		Version:   "1.0.0",
+		Category:  "utility",
+		Kind:      registry.KindUtility,
+		RiskLevel: registry.RiskInfo,
+		InputKind: registry.InputFile,
+		Description: "Search file contents under an attached folder (or a single attached file) with a regular expression (RE2). " +
+			"Returns path:line snippets. Binary files are skipped. Reference root by filename, e.g. root=\"chal\".",
+		Params: []registry.Param{
+			{Name: "root", Type: registry.ParamFile, Required: true,
+				Description: "Attached folder or file reference by filename, e.g. \"chal\""},
+			{Name: "pattern", Type: registry.ParamString, Required: true,
+				Description: "Regular expression (RE2), e.g. \"flag\\{[^}]*\\}\""},
+			{Name: "glob", Type: registry.ParamString, Required: false,
+				Description: "Optional glob to filter files by relative path or name, e.g. \"*.txt\""},
+			{Name: "ignore_case", Type: registry.ParamBool, Required: false,
+				Default: false, Description: "Case-insensitive matching"},
+			{Name: "max_results", Type: registry.ParamInt, Required: false,
+				Default: &defResults, Min: &defResults, Max: &maxResults,
+				Description: "Maximum matched lines returned (default 50, max 200)"},
+		},
+		Run: runGrepFiles,
+	}
+}
+
+func runGrepFiles(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	root, _ := in.Params["root"].(string)
+	pattern, _ := in.Params["pattern"].(string)
+	glob, _ := in.Params["glob"].(string)
+	ignoreCase := boolParam(in.Params, "ignore_case", false)
+	maxResults := intParam(in.Params, "max_results", 50)
+	if root == "" {
+		return registry.Output{}, fmt.Errorf("root kosong — isi param root dengan nama folder/file yang dilampirkan user")
+	}
+	if strings.TrimSpace(pattern) == "" {
+		return registry.Output{}, fmt.Errorf("pattern kosong")
+	}
+	if ignoreCase {
+		pattern = "(?i)" + pattern
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return registry.Output{}, fmt.Errorf("pattern tidak sah: %w", err)
+	}
+	if maxResults < 1 {
+		maxResults = 50
+	}
+	if maxResults > 200 {
+		maxResults = 200
+	}
+
+	st, err := os.Stat(root)
+	if err != nil {
+		return registry.Output{}, fmt.Errorf("root tidak bisa dibaca: %w", err)
+	}
+
+	var (
+		matches    int64
+		scanned    int64
+		binSkipped int64
+		withMatch  int64
+		truncated  bool
+	)
+	prefixes := deniedPrefixes(in)
+	searchFile := func(path, rel string) {
+		if truncated || matches >= maxResults || scanned >= grepMaxFiles {
+			return
+		}
+		if abs, err := filepath.Abs(path); err == nil && underDeniedPrefix(abs, prefixes) {
+			return // subtree terlarang (SettingPathDeny)
+		}
+		scanned++
+		f, err := os.Open(path)
+		if err != nil {
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(f, grepMaxFileBytes))
+		f.Close()
+		if err != nil {
+			return
+		}
+		// Deteksi biner dari head data (satu pembacaan — jangan buang
+		// offset file dengan dua kali baca).
+		headLen := 8 * 1024
+		if len(data) < headLen {
+			headLen = len(data)
+		}
+		if headLen > 0 && !isTextBytes(data[:headLen]) {
+			binSkipped++
+			return
+		}
+		found := false
+		for i, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+			if matches >= maxResults {
+				truncated = true
+				return
+			}
+			if re.MatchString(line) {
+				if !found {
+					withMatch++
+					found = true
+				}
+				matches++
+				snippet := line
+				if len(snippet) > grepSnippetChars {
+					snippet = snippet[:grepSnippetChars] + "…"
+				}
+				ev.Row(registry.Row{Target: fmt.Sprintf("%s:%d", rel, i+1), State: snippet})
+			}
+		}
+	}
+
+	if !st.IsDir() {
+		searchFile(root, filepath.Base(root))
+	} else {
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil // file tak terbaca dilewati, pencarian lanjut
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if scanned >= grepMaxFiles {
+				truncated = true
+				return filepath.SkipAll
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return nil
+			}
+			if abs, err := filepath.Abs(p); err == nil && underDeniedPrefix(abs, prefixes) {
+				return nil // subtree terlarang (SettingPathDeny)
+			}
+			if glob != "" {
+				mRel, errRel := filepath.Match(glob, rel)
+				mBase, errBase := filepath.Match(glob, d.Name())
+				if (errRel != nil || !mRel) && (errBase != nil || !mBase) {
+					return nil
+				}
+			}
+			if info, err := d.Info(); err == nil && info.Size() > grepMaxFileBytes {
+				scanned++
+				binSkipped++ // terlalu besar — diperlakukan sama dengan biner
+				return nil
+			}
+			searchFile(p, rel)
+			return nil
+		})
+	}
+
+	notes := []string{fmt.Sprintf("pattern: %s", pattern)}
+	if binSkipped > 0 {
+		notes = append(notes, fmt.Sprintf("%d file dilewati (biner/terlalu besar)", binSkipped))
+	}
+	if truncated {
+		notes = append(notes, fmt.Sprintf("dihentikan pada %d hasil — persempit pattern/glob atau naikkan max_results", maxResults))
+	}
+	if matches == 0 {
+		notes = append(notes, "tidak ada yang cocok — coba pattern lebih longgar atau tanpa glob")
+	}
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool: "grep_files", Status: "ok",
+		Counters: map[string]int64{
+			"matches":          matches,
+			"files_scanned":    scanned,
+			"files_with_match": withMatch,
+			"files_skipped":    binSkipped,
+		},
+		Notes: notes,
+	}}, nil
+}
 
 // ListFiles mengembalikan tool harness `list_files`.
 func ListFiles() *registry.Tool {
@@ -90,6 +315,7 @@ func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 	}
 	var entries []entry
 	truncated := false
+	prefixes := deniedPrefixes(in)
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -99,6 +325,12 @@ func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 			return err
 		}
 		if rel == "." {
+			return nil
+		}
+		if abs, err := filepath.Abs(p); err == nil && underDeniedPrefix(abs, prefixes) {
+			if d.IsDir() {
+				return filepath.SkipDir // subtree terlarang (SettingPathDeny)
+			}
 			return nil
 		}
 		if len(entries) >= fsListFilesCap {

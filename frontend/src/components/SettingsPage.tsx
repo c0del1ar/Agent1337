@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import {
   auditExport,
   getWorkspaceInfo,
+  pathDenyGet,
+  pathDenySet,
   providerActivate,
   providerBalance,
   providerGet,
@@ -69,6 +71,9 @@ export function SettingsPage({
   const [denyText, setDenyText] = useState("");
   const [denyMsg, setDenyMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
   const [savingDeny, setSavingDeny] = useState(false);
+  const [pathDenyText, setPathDenyText] = useState("");
+  const [pathDenyMsg, setPathDenyMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
+  const [savingPathDeny, setSavingPathDeny] = useState(false);
   const [wsInfo, setWsInfo] = useState<WorkspaceInfo | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
 
@@ -80,6 +85,7 @@ export function SettingsPage({
     refreshBalance();
     setDenyMsg(null);
     toolDenyGet().then((patterns) => setDenyText(patterns.join("\n")));
+    pathDenyGet().then((patterns) => setPathDenyText(patterns.join("\n")));
     getWorkspaceInfo().then((w) => w && setWsInfo(w));
   }, [open]);
 
@@ -160,6 +166,29 @@ export function SettingsPage({
       setDenyMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
     } finally {
       setSavingDeny(false);
+    }
+  };
+
+  const savePathDenyList = async () => {
+    setSavingPathDeny(true);
+    setPathDenyMsg(null);
+    try {
+      const patterns = pathDenyText
+        .split(/[\n,]/)
+        .map((p) => p.trim())
+        .filter((p) => p && !p.startsWith("#"));
+      const saved = await pathDenySet(patterns);
+      setPathDenyText(saved.join("\n"));
+      setPathDenyMsg({
+        kind: "ok",
+        msg: saved.length
+          ? `Saved — ${saved.length} protected path${saved.length > 1 ? "s" : ""} active.`
+          : "Saved — protected paths list is empty.",
+      });
+    } catch (err) {
+      setPathDenyMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setSavingPathDeny(false);
     }
   };
 
@@ -475,6 +504,42 @@ export function SettingsPage({
                   {denyMsg && (
                     <span className={denyMsg.kind === "ok" ? "text-ok" : "text-error"}>
                       {denyMsg.msg}
+                    </span>
+                  )}
+                </div>
+
+                <div className="settings-sublabel" style={{ marginTop: 20 }}>
+                  Protected Paths (file-tool deny list)
+                </div>
+                <p className="text-muted settings-note" style={{ marginTop: 4 }}>
+                  One path prefix per line (<span className="mono">~</span> = home). File tools — read,
+                  write, edit, grep, and shell working-directory — can never resolve a path under
+                  these prefixes, in every autonomy mode including Full Access (audited as{" "}
+                  <span className="mono">rejected</span>). Note: a shell command's own text is not
+                  constrained by this list.
+                </p>
+                <textarea
+                  className="input mono"
+                  rows={4}
+                  value={pathDenyText}
+                  onChange={(e) => setPathDenyText(e.target.value)}
+                  placeholder={"~/.ssh\n~/.gnupg\n~/.aws"}
+                  aria-label="Protected path prefixes"
+                  spellCheck={false}
+                  style={{ width: "100%", marginTop: 8 }}
+                />
+                <div className="settings-actions" style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={savePathDenyList}
+                    disabled={savingPathDeny}
+                  >
+                    {savingPathDeny ? "Saving…" : "Save protected paths"}
+                  </button>
+                  {pathDenyMsg && (
+                    <span className={pathDenyMsg.kind === "ok" ? "text-ok" : "text-error"}>
+                      {pathDenyMsg.msg}
                     </span>
                   )}
                 </div>

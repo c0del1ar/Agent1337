@@ -206,13 +206,51 @@ func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs [
 	return r.enqueue(ctx, convID, text, attachmentIDs)
 }
 
+// widenConversationAttachments membangun himpunan live-reference giliran:
+// attachment giliran INI lebih dulu, lalu semua attachment yang pernah
+// dirujuk percakapan (riwayat persist) — file yang dilampirkan di giliran
+// sebelumnya tetap bisa dirujuk sepanjang sesi. Himpunan tetap tertutup
+// milik user; kegagalan perluasan bukan fatal (fallback ke set giliran).
+func (r *Runtime) widenConversationAttachments(ctx context.Context, convID string, attachmentIDs []string) ([]store.Attachment, error) {
+	attachments, err := r.db.GetAttachments(ctx, attachmentIDs)
+	if err != nil {
+		return nil, err
+	}
+	if convID == "" {
+		return attachments, nil
+	}
+	convIDs, err := r.db.GetConversationAttachmentIDs(ctx, convID)
+	if err != nil || len(convIDs) == 0 {
+		return attachments, nil
+	}
+	seen := make(map[string]bool, len(attachmentIDs)+len(convIDs))
+	merged := make([]string, 0, len(attachmentIDs)+len(convIDs))
+	for _, id := range attachmentIDs {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			merged = append(merged, id)
+		}
+	}
+	for _, id := range convIDs {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			merged = append(merged, id)
+		}
+	}
+	wider, err := r.db.GetAttachments(ctx, merged)
+	if err != nil {
+		return attachments, nil // fallback: giliran ini saja
+	}
+	return wider, nil
+}
+
 // sendLocked menyimpan pesan user lalu menjalankan satu giliran.
 // turnMu harus dipegang pemanggil. alreadyPersisted=true untuk giliran
 // dari antrean: pesannya sudah ditulis ke riwayat saat diantre.
 func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmentIDs []string, alreadyPersisted bool) error {
 	// 1. Konteks. Daftarnya memuat operasi multi-agent supaya model tahu
 	// bahwa mendelegate itu mungkin dilakukan.
-	attachments, err := r.db.GetAttachments(ctx, attachmentIDs)
+	attachments, err := r.widenConversationAttachments(ctx, convID, attachmentIDs)
 	if err != nil {
 		return err
 	}

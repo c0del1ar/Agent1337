@@ -5,6 +5,7 @@ package gateway
 // himpunan tertutup — hanya lampiran giliran ini.
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,7 @@ func TestResolveSampleRefByFilename(t *testing.T) {
 	att := store.Attachment{ID: "a_flag", Filename: "flag.png", Path: bin, CreatedAt: 10}
 
 	// Nama file persis → path absolut file yang sama.
-	got, err := g.resolveSampleRef("flag.png", []store.Attachment{att})
+	got, err := g.resolveSampleRef(context.Background(), "flag.png", []store.Attachment{att})
 	if err != nil {
 		t.Fatalf("resolve by filename: %v", err)
 	}
@@ -34,19 +35,19 @@ func TestResolveSampleRefByFilename(t *testing.T) {
 	}
 
 	// att:<id> tetap sah (alias).
-	got, err = g.resolveSampleRef("att:a_flag", []store.Attachment{att})
+	got, err = g.resolveSampleRef(context.Background(), "att:a_flag", []store.Attachment{att})
 	if err != nil || got != want {
 		t.Errorf("resolve att: = %q, %v", got, err)
 	}
 
 	// Nama lain → ditolak dengan pesan yang menyebut nama yang dicari.
-	if _, err := g.resolveSampleRef("nope.bin", []store.Attachment{att}); err == nil ||
+	if _, err := g.resolveSampleRef(context.Background(), "nope.bin", []store.Attachment{att}); err == nil ||
 		!strings.Contains(err.Error(), "nope.bin") {
 		t.Errorf("nama asing: err = %v, ingin penolakan bernama", err)
 	}
 
 	// Path sembarang tetap ditolak (himpunan tertutup).
-	if _, err := g.resolveSampleRef("../secrets.txt", []store.Attachment{att}); err == nil {
+	if _, err := g.resolveSampleRef(context.Background(), "../secrets.txt", []store.Attachment{att}); err == nil {
 		t.Error("path traversal diterima")
 	}
 }
@@ -66,7 +67,7 @@ func TestResolveSampleRefFilenameCollisionTakesLatest(t *testing.T) {
 		{ID: "a_old", Filename: "same.bin", Path: oldPath, CreatedAt: 5},
 		{ID: "a_new", Filename: "same.bin", Path: newPath, CreatedAt: 9},
 	}
-	got, err := g.resolveSampleRef("same.bin", atts)
+	got, err := g.resolveSampleRef(context.Background(), "same.bin", atts)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -91,7 +92,7 @@ func TestResolveSampleRefFolderRelative(t *testing.T) {
 	folder := store.Attachment{ID: "a_chal", Filename: "chal", Path: filepath.Join(dir, "chal"), Kind: "folder", CreatedAt: 1}
 
 	// "folder/rel-path" → file di dalam folder terdaftar.
-	got, err := g.resolveSampleRef("chal/src/main.c", []store.Attachment{folder})
+	got, err := g.resolveSampleRef(context.Background(), "chal/src/main.c", []store.Attachment{folder})
 	if err != nil {
 		t.Fatalf("folder-relative: %v", err)
 	}
@@ -100,13 +101,13 @@ func TestResolveSampleRefFolderRelative(t *testing.T) {
 	}
 
 	// Traversal keluar folder ditolak.
-	if _, err := g.resolveSampleRef("chal/../../etc/passwd", []store.Attachment{folder}); err == nil ||
+	if _, err := g.resolveSampleRef(context.Background(), "chal/../../etc/passwd", []store.Attachment{folder}); err == nil ||
 		!strings.Contains(err.Error(), "keluar dari folder") {
 		t.Errorf("traversal: err = %v, ingin penolakan", err)
 	}
 
 	// Nama folder yang tidak terdaftar ditolak.
-	if _, err := g.resolveSampleRef("other/x.txt", []store.Attachment{folder}); err == nil ||
+	if _, err := g.resolveSampleRef(context.Background(), "other/x.txt", []store.Attachment{folder}); err == nil ||
 		!strings.Contains(err.Error(), "tidak ada lampiran") {
 		t.Errorf("folder asing: err = %v, ingin penolakan", err)
 	}

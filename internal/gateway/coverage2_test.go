@@ -375,7 +375,7 @@ func TestResolveSampleRefRejectsUnreadableOversizeAndOutside(t *testing.T) {
 
 	// (1) File hilang.
 	gone := store.Attachment{ID: "a_gone", Filename: "gone.bin", Path: filepath.Join(ws, "gone.bin")}
-	if _, err := g.resolveSampleRef("att:a_gone", []store.Attachment{gone}); err == nil ||
+	if _, err := g.resolveSampleRef(context.Background(), "att:a_gone", []store.Attachment{gone}); err == nil ||
 		!strings.Contains(err.Error(), "tidak bisa dibaca") {
 		t.Errorf("sampel hilang: err = %v, ingin penolakan baca", err)
 	}
@@ -388,7 +388,7 @@ func TestResolveSampleRefRejectsUnreadableOversizeAndOutside(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	att := store.Attachment{ID: "a_out", Filename: "outside.bin", Path: outside}
-	got, err := g.resolveSampleRef("att:a_out", []store.Attachment{att})
+	got, err := g.resolveSampleRef(context.Background(), "att:a_out", []store.Attachment{att})
 	if err != nil || got != outside {
 		t.Errorf("sampel luar workspace: got %q, %v; ingin path asli diterima", got, err)
 	}
@@ -407,7 +407,7 @@ func TestResolveSampleRefRejectsUnreadableOversizeAndOutside(t *testing.T) {
 	}
 	f.Close()
 	bigAtt := store.Attachment{ID: "a_big", Filename: "big.bin", Path: big}
-	if _, err := g.resolveSampleRef("att:a_big", []store.Attachment{bigAtt}); err == nil ||
+	if _, err := g.resolveSampleRef(context.Background(), "att:a_big", []store.Attachment{bigAtt}); err == nil ||
 		!strings.Contains(err.Error(), "lebih besar dari batas") {
 		t.Errorf("sampel 256MB+: err = %v, ingin penolakan ukuran", err)
 	}
