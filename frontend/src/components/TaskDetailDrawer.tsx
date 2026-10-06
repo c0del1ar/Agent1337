@@ -87,7 +87,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   if (!task) {
     return (
       <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
-        <aside className={`drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label="Task detail">
+        <aside className={`drawer task-drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label="Task detail">
           <div className="drawer-head">
             <span className="section-label">Loading…</span>
             <button className="icon-btn" onClick={handleClose} aria-label="Close">
@@ -121,7 +121,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
 
   return (
     <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
-      <aside className={`drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label={`Task detail ${task.tool}`}>
+      <aside className={`drawer task-drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label={`Task detail ${task.tool}`}>
         <div className="drawer-head">
           <div className="drawer-title">
             <span className="drawer-name">{toolDisplayName(task.tool)}</span>

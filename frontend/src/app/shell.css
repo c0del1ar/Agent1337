@@ -2611,11 +2611,12 @@
   display: flex;
   justify-content: flex-end;
   z-index: 50;
-  animation: fade-in var(--dur-drawer) var(--ease);
+  animation: fade-in var(--dur-overlay) var(--ease-compositor);
 }
 
 .drawer-overlay.is-closing {
-  animation: fade-out 180ms var(--ease) forwards !important;
+  /* 180ms pinned to the JS unmount timer in TaskDetailDrawer.handleClose */
+  animation: fade-out 180ms var(--ease-compositor) forwards !important;
   pointer-events: none !important;
 }
 
@@ -2626,14 +2627,14 @@
   border-left: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  animation: drawer-in var(--dur-drawer) var(--ease);
+  animation: drawer-in var(--dur-overlay) var(--ease-compositor);
   box-shadow: var(--shadow-overlay);
   will-change: transform, opacity;
 }
 
 .drawer-overlay.is-closing .drawer,
 .drawer.is-closing {
-  animation: drawer-out 180ms var(--ease) forwards !important;
+  animation: drawer-out 180ms var(--ease-compositor) forwards !important;
 }
 
 @keyframes drawer-in {

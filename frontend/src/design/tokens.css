@@ -47,7 +47,6 @@
   /* motion */
   --dur-fast: 120ms;   /* hover/press */
   --dur-panel: 200ms;  /* panel/tab */
-  --dur-drawer: 300ms; /* drawer */
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* dimensi shell */
@@ -156,7 +155,6 @@
   :root {
     --dur-fast: 0ms;
     --dur-panel: 0ms;
-    --dur-drawer: 0ms;
     --dur-tile: 0ms;
     --dur-overlay: 0ms;
     --dur-workspace: 0ms;

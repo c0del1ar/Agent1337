@@ -1341,8 +1341,7 @@
 
 .palette,
 .settings-modal,
-.shortcuts-modal,
-.task-drawer {
+.shortcuts-modal {
   border-radius: var(--tile-radius) !important;
   background: var(--overlay-glass-bg) !important;
   backdrop-filter: blur(14px) !important;
@@ -1350,6 +1349,21 @@
   border: 1px solid var(--overlay-glass-border) !important;
   box-shadow: var(--shadow-overlay), 0 0 20px rgba(0, 0, 0, 0.4) !important;
   animation: modal-enter var(--dur-tile) var(--ease-compositor);
+}
+
+/* Task drawer: glass like the modals, but slides in from the edge per the
+   §2 motion inventory (drawer ≠ modal fade+scale). Inset by --tile-gap so
+   the 12px radius reads as a floating compositor window, not an edge clip. */
+.task-drawer {
+  border-radius: var(--tile-radius) !important;
+  background: var(--overlay-glass-bg) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border: 1px solid var(--overlay-glass-border) !important;
+  box-shadow: var(--shadow-overlay), 0 0 20px rgba(0, 0, 0, 0.4) !important;
+  margin: var(--tile-gap);
+  width: min(600px, calc(100vw - 2 * var(--tile-gap))) !important;
+  height: calc(100% - 2 * var(--tile-gap)) !important;
 }
 
 /* ============ Launcher / Command Palette Upgrades ============ */
