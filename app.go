@@ -938,19 +938,36 @@ func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 			return nil, err
 		}
 	}
-	root := a.workspace
-	if ws, ok := a.workspaceForConversation(convID); ok {
-		root = ws
+	return a.registerAttachment(path, kind)
+}
+
+// AttachmentPickFolder membuka dialog folder dan mendaftarkannya sebagai
+// attachment kind "folder" — root kerja agentic (CTF challenge, proyek
+// kode): file di bawahnya dibaca/diedit tool harness lewat referensi
+// "folder/rel-path", tanpa menyalin apa pun.
+func (a *App) AttachmentPickFolder(convID string) (*AttachmentInfo, error) {
+	path, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title: "Attach working folder",
+	})
+	if err != nil {
+		return nil, err
 	}
-	return a.importAttachment(path, kind, root)
+	if path == "" {
+		return nil, nil // user cancel
+	}
+	_ = convID // folder didaftarkan apa adanya; convID disimpan untuk simetri binding
+	return a.registerAttachment(path, "folder")
 }
 
 // classifyAttachment menentukan kind lampiran dari file yang user pilih —
-// inti tombol attach global: gambar → vision, teks → daftar target,
-// sisanya → sampel biner. Keputusan ini hanya memilih CARA lampiran
-// disajikan ke model (image part / konteks teks / referensi tool file);
-// semua kind tetap bisa dirujuk file tool lewat nama filenya.
+// inti tombol attach global: folder → folder, gambar → vision, teks →
+// daftar target, sisanya → sampel biner. Keputusan ini hanya memilih CARA
+// lampiran disajikan ke model (image part / konteks teks / referensi tool
+// file); semua kind tetap bisa dirujuk file tool lewat nama filenya.
 func classifyAttachment(path string) (string, error) {
+	if st, err := os.Stat(path); err == nil && st.IsDir() {
+		return "folder", nil
+	}
 	if imageMIMEByExt[strings.ToLower(filepath.Ext(path))] {
 		return "image", nil
 	}
@@ -985,89 +1002,90 @@ func looksLikeText(b []byte) bool {
 	return true
 }
 
-// importAttachment menyalin file ke folder Attachments root workspace
-// yang diberikan (workspace utama, atau folder proyek percakapan —
-// multi-workspace) + hitung metadata.
+// importAttachment MENDAFTARKAN file/folder sebagai attachment TANPA
+// menyalin (alur kerja agentic — file tetap di path aslinya dan dibaca
+// langsung dari sana): hitung metadata + SHA-256 snapshot saat attach
+// (drift antara snapshot dan isi live terdeteksi lewat sample_meta),
+// lalu rekam ke DB. Folder (kind "folder") tidak di-hash.
 //
-// SHA-256 dihitung atas byte mentah (io.Copy), BUKAN lewat scanner:
-// scanner memotong per baris dan menambah '\n' artifisial — hash-nya bukan
-// hash file. Untuk daftar target dulu tidak ada yang memverifikasi, tapi
-// sampel (file_identify) mengklaim hash di laporan — harus sama persis
-// dengan `sha256sum` user.
-func (a *App) importAttachment(src, kind, root string) (*AttachmentInfo, error) {
-	f, err := os.Open(src)
+// Batas keamanan model TIDAK berubah dari hilangnya salinan: model hanya
+// bisa menyebut attachment lewat nama/att:<id> (himpunan tertutup yang
+// di-resolve gateway) — path asli tidak pernah masuk konteks model.
+func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
+	abs, err := filepath.Abs(src)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-
-	h := sha256.New()
-	size, err := io.Copy(h, f)
+	src = abs
+	st, err := os.Stat(src)
 	if err != nil {
 		return nil, err
 	}
 
+	var size int64
 	var lines int64
-	if kind == "targets" {
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
+	shaHex := ""
+	switch {
+	case st.IsDir():
+		if kind != "folder" {
+			return nil, fmt.Errorf("%s adalah folder — lampirkan sebagai folder", filepath.Base(src))
+		}
+		size = 0
+	case kind == "folder":
+		return nil, fmt.Errorf("%s adalah file — lampirkan sebagai file", filepath.Base(src))
+	default:
+		f, err := os.Open(src)
+		if err != nil {
 			return nil, err
 		}
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
-		for sc.Scan() {
-			line := bytes.TrimSpace(sc.Bytes())
-			if len(line) > 0 && line[0] != '#' {
-				lines++
+		h := sha256.New()
+		size, err = io.Copy(h, f)
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		shaHex = hex.EncodeToString(h.Sum(nil))
+
+		if kind == "targets" {
+			f, err := os.Open(src)
+			if err != nil {
+				return nil, err
 			}
+			sc := bufio.NewScanner(f)
+			sc.Buffer(make([]byte, 64*1024), 1024*1024)
+			for sc.Scan() {
+				line := bytes.TrimSpace(sc.Bytes())
+				if len(line) > 0 && line[0] != '#' {
+					lines++
+				}
+			}
+			if err := sc.Err(); err != nil {
+				f.Close()
+				return nil, err
+			}
+			f.Close()
 		}
-		if err := sc.Err(); err != nil {
-			return nil, err
-		}
-	}
-	if kind == "image" {
-		if size > maxImageAttachmentBytes {
-			return nil, fmt.Errorf("gambar terlalu besar (%d MB, maksimal %d MB) — request vision akan melampaui batas provider",
-				size>>20, maxImageAttachmentBytes>>20)
-		}
-		if !imageMIMEByExt[strings.ToLower(filepath.Ext(src))] {
-			return nil, fmt.Errorf("format gambar tidak didukung (png/jpeg/webp/gif)")
+		if kind == "image" {
+			if size > maxImageAttachmentBytes {
+				return nil, fmt.Errorf("gambar terlalu besar (%d MB, maksimal %d MB) — request vision akan melampaui batas provider",
+					size>>20, maxImageAttachmentBytes>>20)
+			}
+			if !imageMIMEByExt[strings.ToLower(filepath.Ext(src))] {
+				return nil, fmt.Errorf("format gambar tidak didukung (png/jpeg/webp/gif)")
+			}
 		}
 	}
 
 	id := "a_" + ulid.Make().String()
-	dir := filepath.Join(root, "Attachments", time.Now().Format("2006-01"), id)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	dst := filepath.Join(dir, filepath.Base(src))
-	if err := copyFile(src, dst); err != nil {
-		return nil, err
-	}
-
 	att := store.Attachment{
-		ID: id, Filename: filepath.Base(src), Path: dst,
-		SHA256: hex.EncodeToString(h.Sum(nil)), SizeBytes: size,
+		ID: id, Filename: filepath.Base(src), Path: src,
+		SHA256: shaHex, SizeBytes: size,
 		LineCount: lines, Kind: kind, CreatedAt: time.Now().Unix(),
 	}
 	if err := a.db.InsertAttachment(a.ctx, att); err != nil {
 		return nil, err
 	}
 	return &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount, Kind: att.Kind}, nil
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	_, err = io.Copy(out, in)
-	return err
 }
 
 // ============ audit export ============

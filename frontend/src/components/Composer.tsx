@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BoxIcon, ImageIcon, PaperclipIcon, SendIcon, XIcon } from "./icons";
+import { BoxIcon, FolderIcon, ImageIcon, PaperclipIcon, SendIcon, XIcon } from "./icons";
 import {
   agentModeGet,
   agentModeSet,
   attachmentPick,
+  attachmentPickFolder,
   attachmentPreview,
   chatQueueList,
   chatQueueRemove,
@@ -241,13 +242,15 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       .catch(() => undefined);
   };
 
-  const pick = async (kind: "auto") => {
+  const pick = async (kind: "auto" | "folder") => {
     try {
-      // convID aktif → file disimpan di folder proyek percakapan
-      // (multi-workspace); kosong = workspace utama. Jenis lampiran
-      // (image/targets/sample) dideteksi backend dari isi file.
+      // convID aktif disimpan untuk simetri binding; lampiran live-reference
+      // menunjuk file/folder di path aslinya (tidak ada salinan).
       const convId = useChatStore.getState().activeConvId ?? "";
-      const a = await attachmentPick(kind, convId);
+      const a =
+        kind === "folder"
+          ? await attachmentPickFolder(convId)
+          : await attachmentPick(kind, convId);
       if (a) addAttachment(a);
     } catch (err) {
       // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan.
@@ -285,13 +288,15 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               title={a.path}
               onClick={() => void openPreview(a.id)}
             >
-              {a.kind === "sample" ? <BoxIcon size={12} /> : a.kind === "image" ? <ImageIcon size={12} /> : <PaperclipIcon size={12} />}
+              {a.kind === "sample" ? <BoxIcon size={12} /> : a.kind === "image" ? <ImageIcon size={12} /> : a.kind === "folder" ? <FolderIcon size={12} /> : <PaperclipIcon size={12} />}
               <span className="mono">
                 {a.filename}
                 {a.kind === "sample"
                   ? " · sample · " + (a.sizeBytes / 1024).toFixed(1) + " KB"
                   : a.kind === "image"
                   ? " · image · " + (a.sizeBytes / 1024).toFixed(1) + " KB"
+                  : a.kind === "folder"
+                  ? " · folder"
                   : " · " + a.lineCount.toLocaleString() + " entries"}
               </span>
               <button
@@ -386,10 +391,18 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         <button
           className="icon-btn"
           onClick={() => void pick("auto")}
-          title="Attach file — image, target list, or sample (auto-detected); the agent sees it by its filename"
+          title="Attach file — image, target list, or sample (auto-detected); the agent reads it in place, by its filename"
           aria-label="Attach file"
         >
           <PaperclipIcon />
+        </button>
+        <button
+          className="icon-btn"
+          onClick={() => void pick("folder")}
+          title="Attach working folder — the agent can list, read, and (with your approval) edit files inside it for this task"
+          aria-label="Attach working folder"
+        >
+          <FolderIcon />
         </button>
         <div className="composer-input-wrap">
           {slashOpen && (

@@ -380,23 +380,18 @@ func TestResolveSampleRefRejectsUnreadableOversizeAndOutside(t *testing.T) {
 		t.Errorf("sampel hilang: err = %v, ingin penolakan baca", err)
 	}
 
-	// (2) Di luar workspace. Workspace dikecilkan ke satu subfolder supaya
-	// file "milik user" yang ada jelas berada di luarnya.
-	sub := filepath.Join(ws, "inner")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	g.SetContext(ContextProvider{WorkspacePath: sub})
-	outside := filepath.Join(ws, "outside.bin")
+	// (2) Di luar workspace — sekarang SAH: attachment live-reference
+	// menunjuk file asli milik user di mana pun ia berada; batas keamanan
+	// adalah registry himpunan tertutup, bukan lokasi file.
+	outside := filepath.Join(t.TempDir(), "outside.bin")
 	if err := os.WriteFile(outside, []byte("MZ"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	att := store.Attachment{ID: "a_out", Filename: "outside.bin", Path: outside}
-	if _, err := g.resolveSampleRef("att:a_out", []store.Attachment{att}); err == nil ||
-		!strings.Contains(err.Error(), "di luar workspace") {
-		t.Errorf("sampel luar workspace: err = %v, ingin penolakan path", err)
+	got, err := g.resolveSampleRef("att:a_out", []store.Attachment{att})
+	if err != nil || got != outside {
+		t.Errorf("sampel luar workspace: got %q, %v; ingin path asli diterima", got, err)
 	}
-	g.SetContext(ContextProvider{WorkspacePath: ws})
 
 	// (3) Melebihi batas 256 MB. File SPARSE: Truncate hanya mengubah
 	// panjang yang dilaporkan stat(), tidak menulis 256 MB ke disk — jadi

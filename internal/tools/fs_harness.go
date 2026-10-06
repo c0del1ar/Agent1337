@@ -1,0 +1,330 @@
+package tools
+
+// fs_harness — file harness tools untuk alur kerja agentic di atas file
+// milik user (CTF challenge, proyek kode): list_files, read_file,
+// write_file. File dibaca langsung dari path aslinya (attachment
+// live-reference — tidak ada salinan).
+//
+// Batas keamanan: SEMUA path datang dari referensi attachment yang
+// di-resolve gateway (nama file persis / "folder/rel-path" / att:<id>) —
+// himpunan tertutup atas lampiran giliran ini, tidak ada path sembarang.
+// write_file ber-RiskLevel high → SELALU melewati gerbang persetujuan;
+// read-only tools ber-RiskInfo.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"agent1337/internal/registry"
+)
+
+// fsListFilesCap membatasi entri yang dilaporkan list_files: folder
+// challenge bisa berisi node_modules — tanpa cap, konteks model meledak.
+const fsListFilesCap = 500
+
+// fsReadDefaultBytes / fsReadMaxBytes: batas baca per panggilan.
+const fsReadDefaultBytes = 64 << 10
+const fsReadMaxBytes = 256 << 10
+
+// fsWriteMaxBytes membatasi content write_file.
+const fsWriteMaxBytes = 8 << 20
+
+// ListFiles mengembalikan tool harness `list_files`.
+func ListFiles() *registry.Tool {
+	return &registry.Tool{
+		Name:      "list_files",
+		Version:   "1.0.0",
+		Category:  "utility",
+		Kind:      registry.KindUtility,
+		RiskLevel: registry.RiskInfo,
+		InputKind: registry.InputFile,
+		Description: "List files under an attached folder (or the folder containing an attached file), recursively, up to 500 entries. " +
+			"Pass the attachment filename as root, e.g. root=\"chal\" for an attached folder \"chal\"; optional glob filters by relative path (e.g. \"*.txt\").",
+		Params: []registry.Param{
+			{Name: "root", Type: registry.ParamFile, Required: true,
+				Description: "Attached folder (or file) reference by filename, e.g. \"chal\""},
+			{Name: "glob", Type: registry.ParamString, Required: false,
+				Description: "Optional glob matched against the relative path, e.g. \"src/*.c\""},
+		},
+		Run: runListFiles,
+	}
+}
+
+func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	root, _ := in.Params["root"].(string)
+	if root == "" {
+		return registry.Output{}, fmt.Errorf("root kosong — isi param root dengan nama folder yang dilampirkan user")
+	}
+	st, err := os.Stat(root)
+	if err != nil {
+		return registry.Output{}, fmt.Errorf("root tidak bisa dibaca: %w", err)
+	}
+	if !st.IsDir() {
+		// File attachment: listing satu entri tetap berguna (konfirmasi ada).
+		base := filepath.Base(root)
+		ev.Row(registry.Row{Target: base, State: fmt.Sprintf("%d bytes", st.Size())})
+		return registry.Output{Summary: registry.SummarySpec{
+			Tool: "list_files", Status: "ok",
+			Counters: map[string]int64{"files": 1},
+			Samples:  []string{fmt.Sprintf("%s (%d bytes)", base, st.Size())},
+			Notes:    []string{fmt.Sprintf("root %q is a file, not a folder — single entry listed", base)},
+		}}, nil
+	}
+
+	pattern, _ := in.Params["glob"].(string)
+
+	type entry struct {
+		rel  string
+		size int64
+		dir  bool
+	}
+	var entries []entry
+	truncated := false
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		if len(entries) >= fsListFilesCap {
+			truncated = true
+			return filepath.SkipAll
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if pattern != "" {
+			matchRel, errRel := filepath.Match(pattern, rel)
+			matchBase, errBase := filepath.Match(pattern, d.Name())
+			if (errRel != nil || !matchRel) && (errBase != nil || !matchBase) {
+				if d.IsDir() {
+					return nil // jangan descend — biar glob tetap murah
+				}
+				return nil
+			}
+		}
+		entries = append(entries, entry{rel: rel, size: info.Size(), dir: d.IsDir()})
+		return nil
+	})
+	if err != nil {
+		return registry.Output{}, fmt.Errorf("list %s: %w", filepath.Base(root), err)
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].rel < entries[j].rel })
+
+	for _, e := range entries {
+		state := fmt.Sprintf("%d bytes", e.size)
+		if e.dir {
+			state = "dir"
+		}
+		ev.Row(registry.Row{Target: e.rel, State: state})
+	}
+
+	files := int64(0)
+	for _, e := range entries {
+		if !e.dir {
+			files++
+		}
+	}
+	notes := []string{fmt.Sprintf("root: %s", filepath.Base(root))}
+	if truncated {
+		notes = append(notes, fmt.Sprintf("truncated at %d entries — narrow with glob", fsListFilesCap))
+	}
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool: "list_files", Status: "ok",
+		Counters: map[string]int64{"files": files, "dirs": int64(len(entries)) - files},
+		Samples:  []string{fmt.Sprintf("%d entries under %s", len(entries), filepath.Base(root))},
+		Notes:    notes,
+	}}, nil
+}
+
+// ReadFile mengembalikan tool harness `read_file`.
+func ReadFile() *registry.Tool {
+	maxBytes := int64(fsReadDefaultBytes)
+	maxCap := int64(fsReadMaxBytes)
+	return &registry.Tool{
+		Name:      "read_file",
+		Version:   "1.0.0",
+		Category:  "utility",
+		Kind:      registry.KindUtility,
+		RiskLevel: registry.RiskInfo,
+		InputKind: registry.InputFile,
+		Description: "Read a user-attached file (or a file inside an attached folder) and return its text content, up to max_bytes. " +
+			"Reference by filename: file=\"chal/src/main.c\" for a file inside the attached folder \"chal\". " +
+			"Binary files are not returned as text — use file_identify / strings_extract instead.",
+		Params: []registry.Param{
+			{Name: "file", Type: registry.ParamFile, Required: true,
+				Description: "Attached file reference: filename, \"folder/rel-path\", or \"att:<attachment_id>\""},
+			{Name: "max_bytes", Type: registry.ParamInt, Required: false,
+				Default: &maxBytes, Min: &maxBytes, Max: &maxCap,
+				Description: "Maximum bytes returned (default 64KB, max 256KB)"},
+		},
+		Run: runReadFile,
+	}
+}
+
+func runReadFile(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	path, _ := in.Params["file"].(string)
+	if path == "" {
+		return registry.Output{}, fmt.Errorf("file kosong — isi param file dengan nama file yang dilampirkan user")
+	}
+	limit := int64(fsReadDefaultBytes)
+	if v, ok := in.Params["max_bytes"].(int64); ok && v > 0 {
+		limit = v
+	}
+	if limit > fsReadMaxBytes {
+		limit = fsReadMaxBytes
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return registry.Output{}, fmt.Errorf("buka file: %w", err)
+	}
+	defer f.Close()
+
+	head := make([]byte, limit+1)
+	n, err := io.ReadFull(f, head)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return registry.Output{}, fmt.Errorf("baca file: %w", err)
+	}
+	head = head[:n]
+	truncated := int64(n) > limit
+	if truncated {
+		head = head[:limit]
+	}
+
+	name := filepath.Base(path)
+	if !utf8.Valid(head) || strings.ContainsRune(string(head), 0) {
+		return registry.Output{Summary: registry.SummarySpec{
+			Tool: "read_file", Status: "ok",
+			Notes: []string{fmt.Sprintf("%s is binary (%d bytes) — text not returned; use file_identify, strings_extract, or sample_meta", name, n)},
+		}}, nil
+	}
+
+	payload, _ := json.Marshal(map[string]any{
+		"file":      name,
+		"size":      n,
+		"truncated": truncated,
+		"content":   string(head),
+	})
+	ev.Log("info", fmt.Sprintf("read_file: %s (%d bytes)", name, n))
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool: "read_file", Status: "ok",
+		Notes: []string{string(payload)},
+	}}, nil
+}
+
+// WriteFile mengembalikan tool harness `write_file` — SATU-SATUNYA tool
+// yang mengubah file user, jadi ber-RiskLevel high: gateway memarkirnya
+// untuk persetujuan user SEBELUM eksekusi (juga di mode standard).
+func WriteFile() *registry.Tool {
+	return &registry.Tool{
+		Name:      "write_file",
+		Version:   "1.0.0",
+		Category:  "utility",
+		Kind:      registry.KindUtility,
+		RiskLevel: registry.RiskHigh,
+		InputKind: registry.InputFile,
+		Description: "Create or overwrite a file. Either pass file=<registered file> to overwrite it, or root=<attached folder> + rel_path=<path under it> to create one. " +
+			"Requires user approval before it runs. Content is written verbatim (UTF-8, max 8MB).",
+		Params: []registry.Param{
+			{Name: "file", Type: registry.ParamFile, Required: false,
+				Description: "Registered file to overwrite: filename, \"folder/rel-path\", or \"att:<attachment_id>\""},
+			{Name: "root", Type: registry.ParamFile, Required: false,
+				Description: "Attached folder to create the file under"},
+			{Name: "rel_path", Type: registry.ParamString, Required: false,
+				Description: "Path relative to root, e.g. \"src/exploit.py\" (no \"..\", no absolute paths)"},
+			{Name: "content", Type: registry.ParamString, Required: true,
+				Description: "Full file content to write"},
+		},
+		Run: runWriteFile,
+	}
+}
+
+func runWriteFile(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	content, _ := in.Params["content"].(string)
+	if int64(len(content)) > fsWriteMaxBytes {
+		return registry.Output{}, fmt.Errorf("content %d MB melebihi batas %d MB", len(content)>>20, fsWriteMaxBytes>>20)
+	}
+
+	fileRef, _ := in.Params["file"].(string)
+	rootRef, _ := in.Params["root"].(string)
+	relPath, _ := in.Params["rel_path"].(string)
+
+	var target string
+	switch {
+	case fileRef != "":
+		if rootRef != "" || relPath != "" {
+			return registry.Output{}, fmt.Errorf("pakai file ATAU root+rel_path, bukan keduanya")
+		}
+		target = fileRef // sudah di-resolve gateway ke path terdaftar
+	case rootRef != "":
+		if relPath == "" {
+			return registry.Output{}, fmt.Errorf("root dipakai tanpa rel_path")
+		}
+		root := rootRef // resolved gateway; wajib folder terdaftar
+		st, err := os.Stat(root)
+		if err != nil {
+			return registry.Output{}, fmt.Errorf("root tidak bisa dibaca: %w", err)
+		}
+		if !st.IsDir() {
+			return registry.Output{}, fmt.Errorf("root %s bukan folder", filepath.Base(root))
+		}
+		cleanRel := filepath.Clean(relPath)
+		if filepath.IsAbs(cleanRel) || cleanRel == "." || cleanRel == ".." ||
+			strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+			return registry.Output{}, fmt.Errorf("rel_path %q harus di dalam root (tanpa \"..\", tanpa path absolut)", relPath)
+		}
+		target = filepath.Join(root, cleanRel)
+	default:
+		return registry.Output{}, fmt.Errorf("isi param file (overwrite) atau root+rel_path (buat baru)")
+	}
+
+	// Re-verify target tetap di bawah root ketika menulis via folder —
+	// bela dua lapis terhadap symlink/kenaikan direktori.
+	if rootRef != "" {
+		if rel, err := filepath.Rel(rootRef, target); err != nil || rel == ".." ||
+			strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return registry.Output{}, fmt.Errorf("target keluar dari root")
+		}
+	}
+	if dir := filepath.Dir(target); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return registry.Output{}, fmt.Errorf("siapkan folder: %w", err)
+		}
+	}
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		return registry.Output{}, fmt.Errorf("tulis file: %w", err)
+	}
+
+	sum := sha256.Sum256([]byte(content))
+	ev.Log("info", fmt.Sprintf("write_file: %s (%d bytes)", filepath.Base(target), len(content)))
+	ev.Row(registry.Row{Target: filepath.Base(target), State: fmt.Sprintf("%d bytes written", len(content))})
+	payload, _ := json.Marshal(map[string]any{
+		"file":   filepath.Base(target),
+		"path":   target,
+		"bytes":  len(content),
+		"sha256": hex.EncodeToString(sum[:]),
+	})
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool: "write_file", Status: "ok",
+		Counters: map[string]int64{"bytes_written": int64(len(content))},
+		Samples:  []string{fmt.Sprintf("%s: %d bytes written", filepath.Base(target), len(content))},
+		Notes:    []string{string(payload)},
+	}}, nil
+}

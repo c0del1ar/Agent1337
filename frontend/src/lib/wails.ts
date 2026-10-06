@@ -294,15 +294,17 @@ export interface ConversationDetail extends Conversation {
 export interface AttachmentInfo {
   id: string;
   filename: string;
+  /** Path asli file/folder (live-reference — tidak disalin ke workspace). */
   path: string;
   sizeBytes: number;
   lineCount: number;
   /**
    * "targets" (daftar host/URL), "sample" (file untuk tool berbasis file,
-   * M-A), atau "image" (vision, PLAN/13 §5 #4 — dikirim ke model sebagai
-   * image part, bukan diberikan ke tool).
+   * M-A), "image" (vision, PLAN/13 §5 #4 — image part ke model DAN bisa
+   * dipakai file tool), atau "folder" (root kerja harness: list_files /
+   * read_file / write_file bekerja di bawahnya).
    */
-  kind?: "targets" | "sample" | "image";
+  kind?: "targets" | "sample" | "image" | "folder";
 }
 
 // ---- hex viewer (M-A, PLAN/10 §3 item 4) ----
@@ -855,6 +857,15 @@ export async function attachmentPick(
 ): Promise<AttachmentInfo | null> {
   if (!hasBackend()) return null;
   return callBinding<AttachmentInfo | null>("AttachmentPick", kind, convId);
+}
+
+/** Lampirkan folder kerja (CTF challenge / proyek) — file harness
+ *  (list_files/read_file/write_file) bekerja di dalamnya, tanpa salinan. */
+export async function attachmentPickFolder(
+  convId = "",
+): Promise<AttachmentInfo | null> {
+  if (!hasBackend()) return null;
+  return callBinding<AttachmentInfo | null>("AttachmentPickFolder", convId);
 }
 
 /**

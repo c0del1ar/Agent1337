@@ -19,6 +19,11 @@ func RegisterAll() {
 	registry.Register(ReadInput())
 	registry.Register(ListResults())
 	registry.Register(WorkspaceInfo())
+	// File harness (agentic workflow di atas file milik user): list/read
+	// read-only (RiskInfo); write_file RiskHigh → selalu lewat gate.
+	registry.Register(ListFiles())
+	registry.Register(ReadFile())
+	registry.Register(WriteFile())
 	// Domain binary (M-A vertical + M-B, PLAN/10 §2.2) — read-only, sampel
 	// dari attachment user (att:<id>), tidak pernah dieksekusi.
 	registry.Register(FileIdentify())

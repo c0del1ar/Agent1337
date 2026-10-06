@@ -126,17 +126,19 @@ func (a *App) MCPResourceRead(server, uri string) (*AttachmentInfo, error) {
 	}
 
 	// Nama file: server + base URI yang sudah disanitasi — attachment
-	// dari server berbeda tidak saling menimpa.
-	dir, err := os.MkdirTemp("", "mcpres-")
-	if err != nil {
+	// dari server berbeda tidak saling menimpa. Resource MCP memang
+	// data unduhan (bukan file milik user di path aslinya), jadi satu
+	// kasus di mana persistensi ke workspace tetap dibutuhkan: lampiran
+	// live-reference menunjuk file yang harus tetap ada.
+	dir := filepath.Join(a.workspace, "Attachments", "mcp", server)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
 	p := filepath.Join(dir, resourceFilename(server, uri))
 	if err := os.WriteFile(p, data, 0o644); err != nil {
 		return nil, err
 	}
-	info, err := a.importAttachment(p, "resource", a.workspace)
+	info, err := a.registerAttachment(p, "resource")
 	a.auditMCPResourceRead(server, uri, len(data), err)
 	return info, err
 }

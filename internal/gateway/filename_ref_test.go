@@ -76,6 +76,42 @@ func TestResolveSampleRefFilenameCollisionTakesLatest(t *testing.T) {
 	}
 }
 
+func TestResolveSampleRefFolderRelative(t *testing.T) {
+	g, _ := newBareGateway(t)
+	dir := t.TempDir()
+
+	sub := filepath.Join(dir, "chal", "src")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	main := filepath.Join(sub, "main.c")
+	if err := os.WriteFile(main, []byte("int main(){}"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	folder := store.Attachment{ID: "a_chal", Filename: "chal", Path: filepath.Join(dir, "chal"), Kind: "folder", CreatedAt: 1}
+
+	// "folder/rel-path" → file di dalam folder terdaftar.
+	got, err := g.resolveSampleRef("chal/src/main.c", []store.Attachment{folder})
+	if err != nil {
+		t.Fatalf("folder-relative: %v", err)
+	}
+	if got != main {
+		t.Errorf("resolve = %q, mau %q", got, main)
+	}
+
+	// Traversal keluar folder ditolak.
+	if _, err := g.resolveSampleRef("chal/../../etc/passwd", []store.Attachment{folder}); err == nil ||
+		!strings.Contains(err.Error(), "keluar dari folder") {
+		t.Errorf("traversal: err = %v, ingin penolakan", err)
+	}
+
+	// Nama folder yang tidak terdaftar ditolak.
+	if _, err := g.resolveSampleRef("other/x.txt", []store.Attachment{folder}); err == nil ||
+		!strings.Contains(err.Error(), "tidak ada lampiran") {
+		t.Errorf("folder asing: err = %v, ingin penolakan", err)
+	}
+}
+
 func TestExpandAttRefsByFilename(t *testing.T) {
 	g, _ := newBareGateway(t)
 	ws := g.context.WorkspacePath

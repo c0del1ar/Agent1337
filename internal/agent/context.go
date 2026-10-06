@@ -243,6 +243,10 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 	var images []string
 	for _, a := range attachments {
 		switch {
+		case a.Kind == "folder":
+			content += fmt.Sprintf(
+				"\n\n- attached FOLDER %q — your file tools (list_files, read_file, write_file) work inside it: pass %q as their root/file parameter. Files inside are referenced as %q joined with \"/\", e.g. file=%q for read_file. write_file needs user approval.",
+				a.Filename, a.Filename, a.Filename, a.Filename+"/<relative path>")
 		case a.Kind == "image":
 			du, err := imageDataURL(a.Path)
 			if err != nil {
@@ -257,7 +261,7 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 			// bertipe file — nama file atau att:<id>; path asli tidak
 			// pernah diberitahu ke model.
 			content += fmt.Sprintf(
-				"\n\n- attached file %q (%d bytes) — binary/data sample: pass %q as the file/sample parameter of file tools (file_identify, strings_extract, ...) or \"att:%s\".",
+				"\n\n- attached file %q (%d bytes) — binary/data sample read directly from its location: pass %q as the file/sample parameter of file tools (file_identify, strings_extract, read_file, ...) or \"att:%s\".",
 				a.Filename, a.SizeBytes, a.Filename, a.ID)
 		default:
 			content += fmt.Sprintf(

@@ -89,9 +89,12 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 const sampleMaxBytes = 256 << 20 // 256 MB
 
 // resolveSampleRef menvalidasi referensi sampel: nama file lampiran yang
-// PERSIS atau att:<id> penuh (bukan tertanam di teks lain), attachment-nya
-// harus dilampirkan pada giliran ini, file-nya ada, dan path-nya tetap di
-// dalam workspace.
+// PERSIS (atau "folder/rel-path" di bawah attachment folder, atau att:<id>
+// penuh — bukan tertanam di teks lain), attachment-nya harus dilampirkan
+// pada giliran ini, file-nya ada, dan ukurannya dalam batas. Lampiran
+// live-reference menunjuk file ASLI milik user di mana pun ia berada —
+// batas keamanan bukan lagi workspace, melainkan registry himpunan
+// tertutup: hanya path yang terdaftar yang bisa di-resolve.
 func (g *Gateway) resolveSampleRef(raw string, attachments []store.Attachment) (string, error) {
 	att, err := findAttachmentRef(raw, attachments)
 	if err != nil {
@@ -104,54 +107,72 @@ func (g *Gateway) resolveSampleRef(raw string, attachments []store.Attachment) (
 	if st.Size() > sampleMaxBytes {
 		return "", fmt.Errorf("sample: %s lebih besar dari batas %d MB", att.Filename, sampleMaxBytes>>20)
 	}
-	absAtt, err := filepath.Abs(att.Path)
-	if err != nil {
-		return "", err
-	}
-	absWS, err := filepath.Abs(g.context.WorkspacePath)
-	if err != nil {
-		return "", err
-	}
-	if rel, err := filepath.Rel(absWS, absAtt); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("sample: path attachment di luar workspace")
-	}
-	return absAtt, nil
+	return att.Path, nil
 }
 
 // findAttachmentRef menemukan attachment untuk referensi dari model:
-// bentuk "att:<id>" ATAU nama file yang persis (filename-first — model
-// menyebut file dengan namanya, seperti user menyebutnya, bukan ID opak).
+//   - nama file yang persis (filename-first — model menyebut file dengan
+//     namanya, seperti user menyebutnya, bukan ID opak),
+//   - "folder/rel/path" di bawah attachment kind folder (harness: file
+//     di dalam folder kerja yang user lampirkan),
+//   - "att:<id>" penuh (alias lama).
+//
 // Himpunan tertutup: hanya lampiran yang user lampirkan pada giliran ini;
 // tidak ada pencarian path sembarang. Tabrakan nama → yang terbaru.
-func findAttachmentRef(raw string, attachments []store.Attachment) (*store.Attachment, error) {
+func findAttachmentRef(raw string, attachments []store.Attachment) (store.Attachment, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return nil, fmt.Errorf("sample: referensi file kosong")
+		return store.Attachment{}, fmt.Errorf("sample: referensi file kosong")
 	}
 	if strings.HasPrefix(trimmed, "att:") {
 		if !attRefPattern.MatchString(trimmed) || trimmed != attRefPattern.FindString(trimmed) {
-			return nil, fmt.Errorf("sample: %q harus nama file lampiran atau att:<id>", raw)
+			return store.Attachment{}, fmt.Errorf("sample: %q harus nama file lampiran atau att:<id>", raw)
 		}
 		id := strings.TrimPrefix(trimmed, "att:")
 		for i := range attachments {
 			if attachments[i].ID == id {
-				return &attachments[i], nil
+				return attachments[i], nil
 			}
 		}
-		return nil, fmt.Errorf("sample: attachment %s tidak dilampirkan pada giliran ini", id)
+		return store.Attachment{}, fmt.Errorf("sample: attachment %s tidak dilampirkan pada giliran ini", id)
 	}
-	var best *store.Attachment
+
+	var best store.Attachment
+	found := false
 	for i := range attachments {
 		if attachments[i].Filename == trimmed {
-			if best == nil || attachments[i].CreatedAt > best.CreatedAt {
-				best = &attachments[i]
+			if !found || attachments[i].CreatedAt > best.CreatedAt {
+				best = attachments[i]
+				found = true
 			}
 		}
 	}
-	if best == nil {
-		return nil, fmt.Errorf("sample: tidak ada lampiran bernama %q pada giliran ini — pakai nama file yang dilampirkan user", trimmed)
+	if found {
+		return best, nil
 	}
-	return best, nil
+
+	// Referensi "folder/rel/path": segmen pertama = nama attachment folder,
+	// sisanya path relatif DI BAWAH folder itu (traversal ditolak).
+	if i := strings.Index(trimmed, "/"); i > 0 {
+		folderName, rel := trimmed[:i], trimmed[i+1:]
+		for j := range attachments {
+			f := attachments[j]
+			if f.Filename != folderName || f.Kind != "folder" {
+				continue
+			}
+			cleanRel := filepath.Clean(rel)
+			if cleanRel == "." || cleanRel == ".." || filepath.IsAbs(cleanRel) ||
+				cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+				return store.Attachment{}, fmt.Errorf("sample: %q keluar dari folder %q", rel, folderName)
+			}
+			return store.Attachment{
+				ID: f.ID, Filename: cleanRel, Path: filepath.Join(f.Path, cleanRel),
+				Kind: "file", CreatedAt: f.CreatedAt,
+			}, nil
+		}
+	}
+
+	return store.Attachment{}, fmt.Errorf("sample: tidak ada lampiran bernama %q pada giliran ini — pakai nama file yang dilampirkan user", trimmed)
 }
 
 // finalizeURLs memvalidasi daftar URL (dipisah koma/baris baru), mendukung
