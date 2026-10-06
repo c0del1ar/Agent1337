@@ -270,7 +270,7 @@ func TestValidateParamsRejectsWrongScalarTypes(t *testing.T) {
 	}{
 		{"targets", "harus string hostlist"},
 		{"urls", "harus string URL"},
-		{"sample", "harus referensi file att:<id>"},
+		{"sample", "harus nama file lampiran atau att:<id>"},
 	} {
 		_, err := ValidateParams(reg, map[string]any{tc.field: 42})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

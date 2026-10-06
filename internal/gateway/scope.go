@@ -44,15 +44,14 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 		}
 		switch p.Type {
 		case registry.ParamHostlist:
-			expanded := raw
-			if refs := attRefPattern.FindAllString(expanded, -1); len(refs) > 0 {
-				var err error
-				expanded, err = g.expandAttRefs(expanded, attachments)
-				if err != nil {
-					return err
-				}
+			// Ekspansi final (nama file lampiran / att:<id>, task:<id>
+			// chaining) dilakukan gateway di finalizeTargets — di sini
+			// cukup validasi bentuknya.
+			expanded, err := g.expandAttRefs(raw, attachments)
+			if err != nil {
+				return err
 			}
-			expanded, err := g.expandTaskRefs(ctx, expanded)
+			expanded, err = g.expandTaskRefs(ctx, expanded)
 			if err != nil {
 				return err
 			}
@@ -70,9 +69,10 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 			clean[p.Name] = urls
 
 		case registry.ParamFile:
-			// Sampel file (M-A, PLAN/10 §3): "att:<id>" → path absolut.
-			// Hanya file yang dilampirkan USER pada giliran ini yang sah —
-			// model tidak pernah punya jalur memilih file sembarang.
+			// Sampel file (M-A, PLAN/10 §3): nama file lampiran atau
+			// "att:<id>" → path absolut. Hanya file yang dilampirkan
+			// USER pada giliran ini yang sah — model tidak pernah punya
+			// jalur memilih file sembarang.
 			path, err := g.resolveSampleRef(raw, attachments)
 			if err != nil {
 				return err
@@ -88,40 +88,70 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 // tidak membuat task menghabiskan RAM/disk tanpa batas.
 const sampleMaxBytes = 256 << 20 // 256 MB
 
-// resolveSampleRef menvalidasi referensi sampel: HARUS att:<id> penuh
-// (bukan tertanam di teks lain), attachment-nya harus dilampirkan pada
-// giliran ini, file-nya ada, dan path-nya tetap di dalam workspace.
+// resolveSampleRef menvalidasi referensi sampel: nama file lampiran yang
+// PERSIS atau att:<id> penuh (bukan tertanam di teks lain), attachment-nya
+// harus dilampirkan pada giliran ini, file-nya ada, dan path-nya tetap di
+// dalam workspace.
 func (g *Gateway) resolveSampleRef(raw string, attachments []store.Attachment) (string, error) {
-	if !attRefPattern.MatchString(raw) || raw != attRefPattern.FindString(raw) {
-		return "", fmt.Errorf("sample: %q harus referensi att:<id> dari file yang dilampirkan user", raw)
+	att, err := findAttachmentRef(raw, attachments)
+	if err != nil {
+		return "", err
 	}
-	id := strings.TrimPrefix(raw, "att:")
+	st, err := os.Stat(att.Path)
+	if err != nil {
+		return "", fmt.Errorf("sample: file %s tidak bisa dibaca: %w", att.Filename, err)
+	}
+	if st.Size() > sampleMaxBytes {
+		return "", fmt.Errorf("sample: %s lebih besar dari batas %d MB", att.Filename, sampleMaxBytes>>20)
+	}
+	absAtt, err := filepath.Abs(att.Path)
+	if err != nil {
+		return "", err
+	}
+	absWS, err := filepath.Abs(g.context.WorkspacePath)
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(absWS, absAtt); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("sample: path attachment di luar workspace")
+	}
+	return absAtt, nil
+}
+
+// findAttachmentRef menemukan attachment untuk referensi dari model:
+// bentuk "att:<id>" ATAU nama file yang persis (filename-first — model
+// menyebut file dengan namanya, seperti user menyebutnya, bukan ID opak).
+// Himpunan tertutup: hanya lampiran yang user lampirkan pada giliran ini;
+// tidak ada pencarian path sembarang. Tabrakan nama → yang terbaru.
+func findAttachmentRef(raw string, attachments []store.Attachment) (*store.Attachment, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, fmt.Errorf("sample: referensi file kosong")
+	}
+	if strings.HasPrefix(trimmed, "att:") {
+		if !attRefPattern.MatchString(trimmed) || trimmed != attRefPattern.FindString(trimmed) {
+			return nil, fmt.Errorf("sample: %q harus nama file lampiran atau att:<id>", raw)
+		}
+		id := strings.TrimPrefix(trimmed, "att:")
+		for i := range attachments {
+			if attachments[i].ID == id {
+				return &attachments[i], nil
+			}
+		}
+		return nil, fmt.Errorf("sample: attachment %s tidak dilampirkan pada giliran ini", id)
+	}
+	var best *store.Attachment
 	for i := range attachments {
-		if attachments[i].ID != id {
-			continue
+		if attachments[i].Filename == trimmed {
+			if best == nil || attachments[i].CreatedAt > best.CreatedAt {
+				best = &attachments[i]
+			}
 		}
-		att := attachments[i]
-		st, err := os.Stat(att.Path)
-		if err != nil {
-			return "", fmt.Errorf("sample: file %s tidak bisa dibaca: %w", att.Filename, err)
-		}
-		if st.Size() > sampleMaxBytes {
-			return "", fmt.Errorf("sample: %s lebih besar dari batas %d MB", att.Filename, sampleMaxBytes>>20)
-		}
-		absAtt, err := filepath.Abs(att.Path)
-		if err != nil {
-			return "", err
-		}
-		absWS, err := filepath.Abs(g.context.WorkspacePath)
-		if err != nil {
-			return "", err
-		}
-		if rel, err := filepath.Rel(absWS, absAtt); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", fmt.Errorf("sample: path attachment di luar workspace")
-		}
-		return absAtt, nil
 	}
-	return "", fmt.Errorf("sample: attachment %s tidak dilampirkan pada giliran ini", id)
+	if best == nil {
+		return nil, fmt.Errorf("sample: tidak ada lampiran bernama %q pada giliran ini — pakai nama file yang dilampirkan user", trimmed)
+	}
+	return best, nil
 }
 
 // finalizeURLs memvalidasi daftar URL (dipisah koma/baris baru), mendukung
@@ -188,11 +218,12 @@ func (g *Gateway) finalizeURLs(ctx context.Context, raw string, max int) ([]stri
 	return out, nil
 }
 
-// expandAttRefs mengganti tiap att:<id> dengan isi file target user
-// (satu entri per baris, '#' = komentar) — digabung koma.
+// expandAttRefs mengganti tiap referensi file (nama yang persis ATAU
+// att:<id>) dengan isi file target user (satu entri per baris, '#' =
+// komentar) — digabung koma. Nilai tanpa referensi kembali apa adanya.
 func (g *Gateway) expandAttRefs(value string, attachments []store.Attachment) (string, error) {
-	out := value
-	for _, ref := range attRefPattern.FindAllString(value, -1) {
+	out := normalizeFilenameRefs(value, attachments)
+	for _, ref := range attRefPattern.FindAllString(out, -1) {
 		id := strings.TrimPrefix(ref, "att:")
 		var att *store.Attachment
 		for i := range attachments {
@@ -214,6 +245,49 @@ func (g *Gateway) expandAttRefs(value string, attachments []store.Attachment) (s
 		out = strings.ReplaceAll(out, ref, strings.Join(hosts, ","))
 	}
 	return out, nil
+}
+
+// normalizeFilenameRefs mengubah token yang persis nama sebuah lampiran
+// menjadi bentuk att:<id> supaya ekspansi att: berikutnya menanganinya.
+// Token = runtanjan antara spasi/tab/koma/baris baru; penggantian selalu
+// whole-token, jadi hostname seperti "flag.png.evil.com" tidak tersentuh.
+// Nama file dengan pemisah di dalamnya (mis. mengandung koma) tidak bisa
+// dicocokkan di hostlist — jalur att:<id> dan ParamFile tetap berfungsi.
+func normalizeFilenameRefs(value string, attachments []store.Attachment) string {
+	latest := map[string]store.Attachment{}
+	for i := range attachments {
+		if cur, ok := latest[attachments[i].Filename]; !ok || attachments[i].CreatedAt > cur.CreatedAt {
+			latest[attachments[i].Filename] = attachments[i]
+		}
+	}
+	if len(latest) == 0 {
+		return value
+	}
+	isDelim := func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == '\n' || r == '\r' }
+	var b strings.Builder
+	tokStart := -1
+	flush := func(end int) {
+		if tokStart < 0 {
+			return
+		}
+		tok := value[tokStart:end]
+		if att, ok := latest[tok]; ok {
+			b.WriteString("att:" + att.ID)
+		} else {
+			b.WriteString(tok)
+		}
+		tokStart = -1
+	}
+	for i, r := range value {
+		if isDelim(r) {
+			flush(i)
+			b.WriteRune(r)
+		} else if tokStart < 0 {
+			tokStart = i
+		}
+	}
+	flush(len(value))
+	return b.String()
 }
 
 // readAttachmentLines membaca baris entri target (skip kosong/komentar).

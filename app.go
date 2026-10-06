@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/oklog/ulid/v2"
 
@@ -884,16 +885,25 @@ var imageMIMEByExt = map[string]bool{
 }
 
 // AttachmentPick membuka file dialog, menyalin file ke workspace
-// (immutable, reproducible — D3), dan merekamnya. kind: targets|sample|image.
-// convID mengarahkan penyimpanan ke folder proyek percakapan tersebut
-// (multi-workspace); kosong = workspace utama.
+// (immutable, reproducible — D3), dan merekamnya. kind: "auto" (deteksi
+// dari isi file — tombol attach global) atau targets|sample|image secara
+// eksplisit. convID mengarahkan penyimpanan ke folder proyek percakapan
+// tersebut (multi-workspace); kosong = workspace utama.
 func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
-	if kind != "targets" && kind != "sample" && kind != "image" {
+	auto := kind == "auto"
+	if kind != "targets" && kind != "sample" && kind != "image" && !auto {
 		kind = "targets"
 	}
 	var filters []wailsruntime.FileFilter
 	title := "Attach target file"
 	switch kind {
+	case "auto":
+		// Tombol attach global: user melampirkan apa pun, jenisnya
+		// dideteksi dari file setelah dipilih.
+		title = "Attach file"
+		filters = []wailsruntime.FileFilter{
+			{DisplayName: "All files", Pattern: "*"},
+		}
 	case "targets":
 		filters = []wailsruntime.FileFilter{
 			{DisplayName: "Target list (*.txt, *.csv, *.lst)", Pattern: "*.txt;*.csv;*.lst;*"},
@@ -922,11 +932,57 @@ func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 	if path == "" {
 		return nil, nil // user cancel
 	}
+	if auto {
+		kind, err = classifyAttachment(path)
+		if err != nil {
+			return nil, err
+		}
+	}
 	root := a.workspace
 	if ws, ok := a.workspaceForConversation(convID); ok {
 		root = ws
 	}
 	return a.importAttachment(path, kind, root)
+}
+
+// classifyAttachment menentukan kind lampiran dari file yang user pilih —
+// inti tombol attach global: gambar → vision, teks → daftar target,
+// sisanya → sampel biner. Keputusan ini hanya memilih CARA lampiran
+// disajikan ke model (image part / konteks teks / referensi tool file);
+// semua kind tetap bisa dirujuk file tool lewat nama filenya.
+func classifyAttachment(path string) (string, error) {
+	if imageMIMEByExt[strings.ToLower(filepath.Ext(path))] {
+		return "image", nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	head := make([]byte, 64*1024)
+	n, err := io.ReadFull(f, head)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return "", err
+	}
+	if looksLikeText(head[:n]) {
+		return "targets", nil
+	}
+	return "sample", nil
+}
+
+// looksLikeText: valid UTF-8 tanpa NUL byte — cukup untuk membedakan
+// daftar target / dump teks dari biner (UTF-16, EXE, arsip semua punya
+// NUL atau tidak valid UTF-8).
+func looksLikeText(b []byte) bool {
+	if !utf8.Valid(b) {
+		return false
+	}
+	for _, c := range b {
+		if c == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // importAttachment menyalin file ke folder Attachments root workspace

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -219,5 +220,46 @@ func TestEmptyListsMarshalAsEmptyArrays(t *testing.T) {
 	toolsList := app.ToolList()
 	if len(toolsList) == 0 {
 		t.Fatal("ToolList kosong")
+	}
+}
+
+// Tombol attach global: jenis lampiran dideteksi dari isi file —
+// gambar (per ekstensi) → vision, teks → target list, biner → sample.
+func TestClassifyAttachment(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return p
+	}
+
+	// Gambar: keputusan dari ekstensi (isi tak relevan bagi klasifikasi).
+	// PNG byte signature dipakai supaya file juga sah untuk import vision.
+	png := write("shot.png", "\x89PNG\r\n\x1a\nrest")
+	if k, err := classifyAttachment(png); err != nil || k != "image" {
+		t.Errorf("png → %q, %v; mau image", k, err)
+	}
+
+	// Teks: daftar target / dump teks ASCII/UTF-8.
+	txt := write("targets.txt", "10.0.0.1\n10.0.0.2\nexample.com\n")
+	if k, err := classifyAttachment(txt); err != nil || k != "targets" {
+		t.Errorf("text → %q, %v; mau targets", k, err)
+	}
+	utf8File := write("notes.md", "# Judul\n\ncafé ☕ — catatan pengguna\n")
+	if k, err := classifyAttachment(utf8File); err != nil || k != "targets" {
+		t.Errorf("utf8 → %q, %v; mau targets", k, err)
+	}
+
+	// Biner: NUL byte / invalid UTF-8 → sample.
+	bin := write("malware.bin", "MZ\x00\x00\x03\x00\x00\x00\xff\xff")
+	if k, err := classifyAttachment(bin); err != nil || k != "sample" {
+		t.Errorf("binary → %q, %v; mau sample", k, err)
+	}
+
+	// File yang tidak bisa dibaca → error, bukan klasifikasi diam-diam.
+	if _, err := classifyAttachment(filepath.Join(dir, "missing.bin")); err == nil {
+		t.Error("file hilang: ingin error")
 	}
 }

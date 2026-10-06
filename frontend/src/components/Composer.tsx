@@ -241,10 +241,11 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       .catch(() => undefined);
   };
 
-  const pick = async (kind: "targets" | "sample" | "image") => {
+  const pick = async (kind: "auto") => {
     try {
       // convID aktif → file disimpan di folder proyek percakapan
-      // (multi-workspace); kosong = workspace utama.
+      // (multi-workspace); kosong = workspace utama. Jenis lampiran
+      // (image/targets/sample) dideteksi backend dari isi file.
       const convId = useChatStore.getState().activeConvId ?? "";
       const a = await attachmentPick(kind, convId);
       if (a) addAttachment(a);
@@ -384,27 +385,11 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         </div>
         <button
           className="icon-btn"
-          onClick={() => void pick("targets")}
-          title="Attach target list"
-          aria-label="Attach target list"
+          onClick={() => void pick("auto")}
+          title="Attach file — image, target list, or sample (auto-detected); the agent sees it by its filename"
+          aria-label="Attach file"
         >
           <PaperclipIcon />
-        </button>
-        <button
-          className="icon-btn"
-          onClick={() => void pick("sample")}
-          title="Attach sample file (for file tools: file_identify, strings_extract, ...)"
-          aria-label="Attach sample file"
-        >
-          <BoxIcon />
-        </button>
-        <button
-          className="icon-btn"
-          onClick={() => void pick("image")}
-          title="Attach image for the model to see (vision) — png/jpg/webp/gif, max 10 MB"
-          aria-label="Attach image (vision)"
-        >
-          <ImageIcon />
         </button>
         <div className="composer-input-wrap">
           {slashOpen && (

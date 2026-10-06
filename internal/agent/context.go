@@ -59,9 +59,10 @@ Behavior:
    or rerun the producer. shell_run results include the last 4KB of
    stdout/stderr in the tool result — read them and react, do not
    re-run a command just to "see" its output. Never copy hundreds of
-   IPs by hand. Attached target files can be referenced as
-   "att:<attachment_id>" — use the IDs from the user's message; the
-   gateway reads the file contents.
+   IPs by hand. Attached files are referenced by their exact FILENAME
+   (e.g. "targets.txt") or as "att:<attachment_id>" — the gateway resolves
+   the name to the user's uploaded copy and reads its contents; real
+   filesystem paths never appear and are never needed.
 8. BATCHING: you may request several tool calls in ONE step. They run in
    parallel (up to 4 at a time) and the results come back together, so
    three independent subnet scans cost one step instead of three. Batch
@@ -233,6 +234,11 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 	// dikirim ke model — R5). Pengecualian satunya attachment gambar
 	// (PLAN/13 §5 #4): itu MEMANG isinya untuk dilihat model (vision),
 	// dikirim sebagai data URI pada part image_url.
+	//
+	// Filename-first: semua lampiran diperkenalkan dengan NAMA FILE-nya
+	// (persis seperti user menyebutnya) sebagai handle utama — model
+	// memakai nama itu di parameter tool, gateway yang menerjemahkan ke
+	// path asli. att:<id> tetap sah sebagai alias.
 	content := userText
 	var images []string
 	for _, a := range attachments {
@@ -243,14 +249,20 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 				return nil, fmt.Errorf("context: lampiran gambar %s: %w", a.Filename, err)
 			}
 			images = append(images, du)
-			content += fmt.Sprintf("\n\n- attached image %q (%d bytes) — shown to you as an image; analyze it as part of the request", a.Filename, a.SizeBytes)
+			content += fmt.Sprintf(
+				"\n\n- attached image %q (%d bytes) — shown to you as an image; analyze it as part of the user's request. Its raw bytes are also available to file tools: pass %q as their file parameter.",
+				a.Filename, a.SizeBytes, a.Filename)
 		case a.Kind == "sample":
-			// Sampel (M-A): tool berbasis file menerimanya lewat
-			// param bertipe file, diisi "att:<id>" — path-nya tidak
+			// Sampel (M-A): tool berbasis file menerimanya lewat param
+			// bertipe file — nama file atau att:<id>; path asli tidak
 			// pernah diberitahu ke model.
-			content += fmt.Sprintf("\n\n- attached SAMPLE file %q (id=%s, %d bytes) — pass \"att:%s\" as the file/sample parameter of file tools (file_identify, strings_extract, ...)", a.Filename, a.ID, a.SizeBytes, a.ID)
+			content += fmt.Sprintf(
+				"\n\n- attached file %q (%d bytes) — binary/data sample: pass %q as the file/sample parameter of file tools (file_identify, strings_extract, ...) or \"att:%s\".",
+				a.Filename, a.SizeBytes, a.Filename, a.ID)
 		default:
-			content += fmt.Sprintf("\n\n- attached file %q (id=%s, %d entries)", a.Filename, a.ID, a.LineCount)
+			content += fmt.Sprintf(
+				"\n\n- attached target list %q (%d entries) — pass %q in targets/hostlist parameters; the gateway reads its contents. Reference it by its filename, e.g. targets=%q.",
+				a.Filename, a.LineCount, a.Filename, a.Filename)
 		}
 	}
 	msg := llm.Message{Role: llm.RoleUser, Content: content, Images: images}

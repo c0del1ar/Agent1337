@@ -139,10 +139,11 @@ func TestSampleParamResolution(t *testing.T) {
 		t.Fatalf("status = %s (%s), ingin pending_confirmation (param valid, gate high)", res.Status, res.Error)
 	}
 
-	// Path literal dari model HARUS ditolak.
+	// Path literal dari model HARUS ditolak — nama file hanya cocok kalau
+	// persis sama dengan nama lampiran giliran ini, bukan path sembarang.
 	res = g.Execute(context.Background(), "ma_high_probe",
 		map[string]any{"sample": "/etc/shadow"}, "", []store.Attachment{att})
-	if res.Status != "rejected" || !strings.Contains(res.Error, "att:") {
+	if res.Status != "rejected" || !strings.Contains(res.Error, "tidak ada lampiran bernama") {
 		t.Errorf("path literal diterima: status=%s err=%s — model tidak boleh memilih file sendiri", res.Status, res.Error)
 	}
 

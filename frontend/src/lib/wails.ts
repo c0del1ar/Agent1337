@@ -848,7 +848,9 @@ export async function chatStop(convId: string): Promise<void> {
 }
 
 export async function attachmentPick(
-  kind: "targets" | "sample" | "image",
+  // "auto": satu tombol attach global — backend mendeteksi jenis dari
+  // isi file (image → vision, teks → targets, biner → sample).
+  kind: "auto" | "targets" | "sample" | "image",
   convId = "",
 ): Promise<AttachmentInfo | null> {
   if (!hasBackend()) return null;

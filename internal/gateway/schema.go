@@ -111,12 +111,12 @@ func ValidateParams(tool *registry.Tool, args map[string]any) (map[string]any, e
 			clean[p.Name] = strings.TrimSpace(s)
 
 		case registry.ParamFile:
-			// Sampel file (M-A): hanya bentuk "att:<id>" yang sah di sini;
+			// Sampel file (M-A): nama file lampiran atau "att:<id>" —
 			// resolusi ke path + pemeriksaan file dilakukan finalizeTargets.
 			// Model tidak pernah bisa mengisi path langsung.
 			s, ok := raw.(string)
 			if !ok {
-				return nil, fmt.Errorf("parameter %q harus referensi file att:<id>", p.Name)
+				return nil, fmt.Errorf("parameter %q harus nama file lampiran atau att:<id>", p.Name)
 			}
 			clean[p.Name] = strings.TrimSpace(s)
 
