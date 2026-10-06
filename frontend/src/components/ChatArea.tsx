@@ -942,7 +942,12 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    // behavior:"smooth" in scrollTo options ignores CSS scroll-behavior, so
+    // reduced motion must be checked here (DESIGN/UI.md §2).
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduceMotion ? "auto" : "smooth" });
     isPinnedRef.current = true;
     setIsPinned(true);
     setHasNewMessages(false);

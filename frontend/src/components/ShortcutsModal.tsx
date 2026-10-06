@@ -43,7 +43,7 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
       { keys: ["Ctrl/⌘", "B"], desc: "Toggle left navigation sidebar (expand / collapse)" },
       { keys: ["Ctrl/⌘", "Shift", "T"], desc: "Toggle right task sidebar & agent tree" },
       { keys: ["Ctrl/⌘", "Shift", "S"], desc: "Toggle left navigation sidebar (alternative)" },
-      { keys: ["Esc"], desc: "Close drawer, modal, or blur input" },
+      { keys: ["Esc"], desc: "Close drawer/modal, blur input, or step back from a soloed workspace" },
     ],
   },
   {

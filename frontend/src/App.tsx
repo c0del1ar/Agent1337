@@ -452,18 +452,22 @@ export default function App() {
           setSidebarOpen(false);
           return;
         }
-        if (tasksOpen && activeWorkspace !== 2) {
+        // Dismiss typing focus before touching the canvas arrangement, so
+        // Escape in the composer never jumps workspaces.
+        if (isInput) {
+          (activeEl as HTMLElement)?.blur();
+          return;
+        }
+        // Canvas unwind: fixed solo workspaces (1/3) step back to the split,
+        // transient solos collapse — Escape must never land as a no-op.
+        if (activeWorkspace === 1 || activeWorkspace === 3) {
           e.preventDefault();
-          setTasksOpen(false);
+          selectWorkspace(2);
           return;
         }
         if (soloTile) {
           e.preventDefault();
           setSoloTile(null);
-          return;
-        }
-        if (isInput) {
-          (activeEl as HTMLElement)?.blur();
           return;
         }
       }
@@ -597,7 +601,6 @@ export default function App() {
     sidebarPinned,
     soloTile,
     switchTileFocus,
-    tasksOpen,
     toggleSidebar,
     toggleTasks,
   ]);
