@@ -78,15 +78,13 @@ func (m *Manager) Reload(ctx context.Context) error {
 	return m.Refresh(ctx)
 }
 
-// sameProcessConfig melapor apakah dua config menunjuk proses yang sama.
-// Perubahan command/args/env/transport butuh proses baru; perubahan
-// risk atau allowlist cukup tanpa menyentuh subprocess.
 // sameProcessConfig melapor apakah dua config menunjuk PROSES yang
 // sama. Config yang berubah hanya di allowlist/risk/timeout tidak
 // perlu mematikan sesi; perubahan command/args/env (stdio) atau URL
-// (http) berarti target lain — sesi lama harus ditutup.
+// dan transport (http/sse) berarti target lain — sesi lama harus
+// ditutup.
 func sameProcessConfig(a, b ServerConfig) bool {
-	if a.TransportKind() == TransportHTTP {
+	if a.TransportKind() == TransportHTTP || a.TransportKind() == TransportSSE {
 		return a.Transport == b.Transport && a.URL == b.URL
 	}
 	return a.Command == b.Command &&
@@ -239,11 +237,16 @@ func (m *Manager) Call(ctx context.Context, toolName string, args map[string]any
 	return spec, nil, nil
 }
 
-// Servers mengembalikan ringkasan config untuk UI.
+// Servers mengembalikan ringkasan config untuk UI. Slice hasilnya TIDAK
+// pernah nil meski config kosong: Go men-serialize slice nil sebagai
+// JSON null, dan frontend yang membaca .map(...) di atasnya akan
+// crash — bug panel Settings yang kosong total (bukan pesan "tidak ada
+// server") saat user belum mendaftarkan server apa pun.
 func (m *Manager) Servers() []ServerConfig {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := append([]ServerConfig(nil), m.cfg.Servers...)
+	out := make([]ServerConfig, len(m.cfg.Servers))
+	copy(out, m.cfg.Servers)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }

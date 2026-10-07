@@ -591,6 +591,7 @@ export namespace mcp {
 	    env?: Record<string, string>;
 	    url?: string;
 	    enabled: boolean;
+	    preset?: string;
 	    timeout_s?: number;
 	    risk?: Record<string, string>;
 	    allowed_tools?: string[];
@@ -608,11 +609,55 @@ export namespace mcp {
 	        this.env = source["env"];
 	        this.url = source["url"];
 	        this.enabled = source["enabled"];
+	        this.preset = source["preset"];
 	        this.timeout_s = source["timeout_s"];
 	        this.risk = source["risk"];
 	        this.allowed_tools = source["allowed_tools"];
 	    }
 	}
+	export class Preset {
+	    id: string;
+	    title: string;
+	    description: string;
+	    category: string;
+	    requires: string;
+	    docs?: string;
+	    server: ServerConfig;
+	
+	    static createFrom(source: any = {}) {
+	        return new Preset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.category = source["category"];
+	        this.requires = source["requires"];
+	        this.docs = source["docs"];
+	        this.server = this.convertValues(source["server"], ServerConfig);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class ServerStatus {
 	    name: string;
 	    enabled: boolean;

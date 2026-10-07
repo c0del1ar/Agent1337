@@ -97,6 +97,9 @@ func (s *server) ensureLocked(ctx context.Context) error {
 	if s.cfg.TransportKind() == TransportHTTP {
 		return s.ensureHTTPLocked(ctx)
 	}
+	if s.cfg.TransportKind() == TransportSSE {
+		return s.ensureSSELocked(ctx)
+	}
 	return s.ensureStdioLocked(ctx)
 }
 
@@ -113,6 +116,24 @@ func (s *server) ensureHTTPLocked(ctx context.Context) error {
 		Endpoint:             s.cfg.URL,
 		DisableStandaloneSSE: true,
 	}
+	return s.connectWebLocked(ctx, transport)
+}
+
+// ensureSSELocked menyambungkan transport SSE legacy (2024-11-05) untuk
+// server yang belum pindah ke streamable-HTTP — server MCP resmi Burp
+// Suite masih berbicara protokol ini. Berbeda dari streamable, sesi SSE
+// MEMANG menjaga satu koneksi GET terbuka: itulah satu-satunya jalur
+// pesan server→klien pada transport ini. Target khas preset sse adalah
+// localhost (Burp di mesin yang sama), dan sesi ditutup saat reload
+// config, jadi masa hidup koneksi terikat ke config, bukan menggantung
+// seumur app.
+func (s *server) ensureSSELocked(ctx context.Context) error {
+	return s.connectWebLocked(ctx, &mcp.SSEClientTransport{Endpoint: s.cfg.URL})
+}
+
+// connectWebLocked adalah badan bersama http/sse: handshake, tools/list,
+// lalu simpan sesi. WAJIB dipanggil dengan mu dipegang.
+func (s *server) connectWebLocked(ctx context.Context, transport mcp.Transport) error {
 	sess, err := s.client().Connect(ctx, transport, nil)
 	if err != nil {
 		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,

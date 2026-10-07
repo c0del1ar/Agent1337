@@ -43,6 +43,12 @@ const (
 	// TransportHTTP: server remote via streamable-HTTP (slice 5).
 	// Tidak ada subprocess — klien HTTP saja, URL dari config.
 	TransportHTTP = "http"
+	// TransportSSE: transport SSE legacy (spec 2024-11-05). Sebagian
+	// server populer belum pindah ke streamable-HTTP — server MCP resmi
+	// Burp Suite adalah contoh utamanya — dan mereka tidak akan bisa
+	// dihubungi lewat TransportHTTP. Sama seperti http: klien murni,
+	// URL dari config.
+	TransportSSE = "sse"
 )
 
 // nameRe = snake_case, aturan yang sama dengan registry.ValidateName.
@@ -51,15 +57,21 @@ var nameRe = regexp.MustCompile("^[a-z0-9_]+$")
 // ServerConfig adalah konfigurasi satu server MCP.
 type ServerConfig struct {
 	Name string `json:"name"`
-	// Transport: "stdio" (default; kolom kosong = stdio) atau "http".
+	// Transport: "stdio" (default; kolom kosong = stdio), "http"
+	// (streamable-HTTP), atau "sse" (legacy 2024-11-05).
 	Transport string `json:"transport,omitempty"`
 	// Command/Args/Env hanya untuk stdio.
 	Command string            `json:"command"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
-	// URL hanya untuk http (endpoint streamable-HTTP, http/https).
-	URL      string            `json:"url,omitempty"`
-	Enabled  bool              `json:"enabled"`
+	// URL hanya untuk http/sse (endpoint server, http/https).
+	URL     string `json:"url,omitempty"`
+	Enabled bool   `json:"enabled"`
+	// Preset menandai server berasal dari katalog bawaan (lihat
+	// presets.go; kosong = config manual user). Dipakai UI untuk
+	// menampilkan status kartu katalog dan mencegah instalasi ganda;
+	// tidak berpengaruh pada eksekusi.
+	Preset   string            `json:"preset,omitempty"`
 	TimeoutS int               `json:"timeout_s,omitempty"`
 	Risk     map[string]string `json:"risk,omitempty"`
 	Allowed  []string          `json:"allowed_tools,omitempty"`
@@ -117,7 +129,7 @@ func (c ServerConfig) AllowsTool(tool string) bool {
 
 // Validate menolak config yang tidak bisa dijalankan atau tidak aman
 // (nama bentrok dengan tool native). Aturan transport dipisah tegas:
-// stdio memakai command (+args/env), http memakai URL — mencampur
+// stdio memakai command (+args/env), http/sse memakai URL — mencampur
 // keduanya berarti config yang salah dipahami user, dan menelaninya
 // diam-diam akan menimbulkan server yang "tidak bisa connect tanpa
 // alasan jelas".
@@ -129,9 +141,9 @@ func (c ServerConfig) Validate() error {
 		return fmt.Errorf("nama %q bentrok dengan tool native %q", c.Name, native.Name)
 	}
 	switch c.TransportKind() {
-	case TransportHTTP:
+	case TransportHTTP, TransportSSE:
 		if strings.TrimSpace(c.Command) != "" || len(c.Args) > 0 {
-			return fmt.Errorf("server MCP %q: transport http tidak memakai command/args — isi URL saja", c.Name)
+			return fmt.Errorf("server MCP %q: transport %s tidak memakai command/args — isi URL saja", c.Name, c.TransportKind())
 		}
 		u, err := url.Parse(c.URL)
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
@@ -145,7 +157,7 @@ func (c ServerConfig) Validate() error {
 			return fmt.Errorf("server MCP %q: command wajib diisi", c.Name)
 		}
 	default:
-		return fmt.Errorf("server MCP %q: transport %q tidak dikenal (%s|%s)", c.Name, c.Transport, TransportStdio, TransportHTTP)
+		return fmt.Errorf("server MCP %q: transport %q tidak dikenal (%s|%s|%s)", c.Name, c.Transport, TransportStdio, TransportHTTP, TransportSSE)
 	}
 	if c.TimeoutS < 0 || c.TimeoutS > MaxTimeoutS {
 		return fmt.Errorf("server MCP %q: timeout_s harus di 0..%d", c.Name, MaxTimeoutS)

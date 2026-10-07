@@ -447,7 +447,7 @@ func TestConfigValidate(t *testing.T) {
 		{"bukan snake_case", ServerConfig{Name: "Acme", Command: "x"}, "snake_case"},
 		{"bentrok tool native", ServerConfig{Name: "mcp_probe_native", Command: "x"}, "bentrok"},
 		{"command kosong", ServerConfig{Name: "acme"}, "command wajib diisi"},
-		{"transport asing", ServerConfig{Name: "acme", Command: "x", Transport: "sse"}, "tidak dikenal"},
+		{"transport asing", ServerConfig{Name: "acme", Command: "x", Transport: "grpc"}, "tidak dikenal"},
 		{"timeout negatif", ServerConfig{Name: "acme", Command: "x", TimeoutS: -1}, "timeout_s"},
 		{"timeout kelewat", ServerConfig{Name: "acme", Command: "x", TimeoutS: MaxTimeoutS + 1}, "timeout_s"},
 		{"risk asing", ServerConfig{Name: "acme", Command: "x", Risk: map[string]string{"mcp_acme__t": "yolo"}}, "tidak dikenal"},

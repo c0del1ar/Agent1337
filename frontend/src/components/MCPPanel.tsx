@@ -16,6 +16,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  mcpPresets,
   mcpPromptGet,
   mcpPrompts,
   mcpResourceRead,
@@ -23,6 +24,7 @@ import {
   mcpServerTest,
   mcpSettings,
   mcpSettingsSave,
+  type MCPPreset,
   type MCPPrompt,
   type MCPServer,
   type MCPResource,
@@ -66,6 +68,11 @@ const emptyServer = (): MCPServer => ({
 export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
   const [view, setView] = useState<MCPSettingsView | null>(null);
   const [draft, setDraft] = useState<MCPServer[]>([]);
+  const [presets, setPresets] = useState<MCPPreset[]>([]);
+  // Binding katalog tidak ada = binary app lebih tua dari UI-nya.
+  // Harus terlihat: section preset yang hilang diam-diam terlihat
+  // seperti "fitur tidak ada", bukan "app perlu di-restart".
+  const [presetErr, setPresetErr] = useState(false);
   const [resources, setResources] = useState<MCPResource[]>([]);
   const [prompts, setPrompts] = useState<MCPPrompt[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -88,14 +95,28 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
 
   useEffect(() => {
     let cancelled = false;
-    mcpSettings().then((v) => {
-      if (cancelled) return;
-      if (v) {
-        setView(v);
-        setDraft(v.servers.map((s) => ({ ...s })));
-      }
-      setLoaded(true);
-    });
+    mcpSettings()
+      .then((v) => {
+        if (cancelled) return;
+        if (v) {
+          setView(v);
+          setDraft((v.servers ?? []).map((s) => ({ ...s })));
+        }
+        setLoaded(true);
+      })
+      .catch(() => {
+        // Binding gagal/reject: panel harus tetap mencapai loaded agar
+        // menampilkan fallback, bukan macet render null selamanya
+        // (Settings MCP tampak "tidak ada apa-apa").
+        if (!cancelled) setLoaded(true);
+      });
+    mcpPresets()
+      .then((p) => {
+        if (!cancelled) setPresets(p);
+      })
+      .catch(() => {
+        if (!cancelled) setPresetErr(true);
+      });
     loadExtras();
     return () => {
       cancelled = true;
@@ -165,6 +186,61 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     }
   };
 
+  /**
+   * Pasang preset: template disimpan disabled dulu (server aktif tapi
+   * mati tetap menawarkan tool ke model — tool itu akan gagal di
+   * tengah giliran), lalu diaktifkan hanya kalau probe pertama lolos.
+   * Jalannya lewat mcpSettingsSave seperti edit manual supaya draf
+   * yang belum disimpan tidak tertimpa dan audit mencatat lewat
+   * jalur yang sama.
+   */
+  const installPreset = async (p: MCPPreset) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const tmpl: MCPServer = {
+        ...p.server,
+        args: [...(p.server.args ?? [])],
+        enabled: false,
+        preset: p.id,
+      };
+      const saved = await mcpSettingsSave([...draft, tmpl]);
+      if (!saved) return;
+      setView(saved);
+      setDraft(saved.servers.map((s) => ({ ...s })));
+      setTestOut({});
+      loadExtras();
+      const st = saved.status.find((s) => s.name === tmpl.name);
+      if (st?.error) {
+        setNotice({
+          kind: "warn",
+          msg: `${p.title} installed but unreachable: ${st.error} Install the prerequisite, then press Test — the agent gets nothing from it until it connects.`,
+        });
+        return;
+      }
+      const enabled = await mcpSettingsSave(
+        saved.servers.map((s) =>
+          s.name === tmpl.name ? { ...s, enabled: true } : s,
+        ),
+      );
+      if (enabled) {
+        setView(enabled);
+        setDraft(enabled.servers.map((s) => ({ ...s })));
+      }
+      setNotice({
+        kind: "ok",
+        msg: `${p.title} installed and enabled — its tools are offered to the agent as mcp_${tmpl.name}__<tool>.`,
+      });
+    } catch (err) {
+      setNotice({
+        kind: "error",
+        msg: String(err).replace(/^Error:\s*/, ""),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const attachResource = async (r: MCPResource) => {
     const key = r.server + r.uri;
     setWorking(key);
@@ -210,13 +286,76 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
         MCP servers expose extra tools to the agent as{" "}
         <span className="mono">mcp_&lt;server&gt;__&lt;tool&gt;</span>.
         <span className="mono"> stdio</span> servers run as local
-        subprocesses; <span className="mono">http</span> servers are remote
-        streamable-HTTP endpoints. Env values can carry tokens — they are
-        sent to the stdio server process only, never to the AI provider and
-        never into the audit log.
+        subprocesses; <span className="mono">http</span>/<span className="mono">sse</span>{" "}
+        servers are remote endpoints (streamable-HTTP, or legacy SSE —
+        e.g. Burp's official extension). Env values can carry tokens —
+        they are sent to the stdio server process only, never to the AI
+        provider and never into the audit log.
         <strong> Test probes the saved config</strong> — save first if you
         just edited a server.
       </p>
+
+      {presetErr && presets.length === 0 && (
+        <p className="text-warn settings-note">
+          Preset catalog unavailable — the running app build predates it.
+          Restart the app (wails dev / wails build) to load the bundled
+          presets (Burp Suite, Semgrep, Playwright).
+        </p>
+      )}
+
+      {presets.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+          <span className="settings-sublabel">Presets</span>
+          {presets.map((p) => {
+            const installed = draft.some((s) => s.name === p.server.name);
+            return (
+              <div
+                key={p.id}
+                style={{
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: 6,
+                  padding: "8px 10px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
+                  <span className="mono" style={{ fontSize: "var(--text-xs)" }}>
+                    {p.category}
+                  </span>
+                  <strong style={{ flex: 1 }}>{p.title}</strong>
+                  {installed ? (
+                    <span className="text-ok" style={{ fontSize: "var(--text-xs)" }}>
+                      installed
+                    </span>
+                  ) : (
+                    <button
+                      className="btn btn--ghost"
+                      onClick={() => installPreset(p)}
+                      disabled={busy || testing !== null}
+                    >
+                      Install
+                    </button>
+                  )}
+                </div>
+                <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+                  {p.description}
+                </span>
+                <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+                  Requires: {p.requires}
+                  {p.docs && (
+                    <>
+                      {" "}
+                      — <a href={p.docs} target="_blank" rel="noreferrer">docs</a>
+                    </>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {draft.length === 0 && (
         <p className="text-muted settings-note">No MCP servers configured.</p>
@@ -224,7 +363,8 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
 
       {draft.map((s, i) => {
         const st = statusFor(s.name);
-        const isHTTP = s.transport === "http";
+        // http dan sse sama-sama klien URL murni; stdio jalur subprocess.
+        const isRemote = s.transport === "http" || s.transport === "sse";
         const extras = extrasFor(s.name);
         return (
           <div
@@ -254,23 +394,23 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                 <select
                   className="input mono"
                   value={s.transport ?? "stdio"}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const t = e.target.value;
                     patch(i, {
-                      transport: e.target.value === "http" ? "http" : "stdio",
+                      transport: t === "http" || t === "sse" ? t : "stdio",
                       // Bersihkan field transport lain supaya config yang
                       // disimpan tidak membawa sisa dari transport lama.
-                      ...(e.target.value === "http"
-                        ? { command: "", args: [] }
-                        : { url: "" }),
-                    })
-                  }
+                      ...(t === "stdio" ? { url: "" } : { command: "", args: [] }),
+                    });
+                  }}
                 >
                   <option value="stdio">stdio (local subprocess)</option>
                   <option value="http">http (remote streamable)</option>
+                  <option value="sse">sse (legacy, e.g. Burp)</option>
                 </select>
               </label>
             </div>
-            {isHTTP ? (
+            {isRemote ? (
               <label className="field">
                 <span>Endpoint URL (http/https, e.g. https://host/mcp)</span>
                 <input

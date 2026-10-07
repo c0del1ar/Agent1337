@@ -164,14 +164,16 @@ export interface ToolParam {
  */
 export interface MCPServer {
   name: string;
-  /** "stdio" (default) atau "http" (streamable-HTTP, server remote). */
-  transport?: "stdio" | "http";
+  /** "stdio" (default), "http" (streamable-HTTP), atau "sse" (legacy 2024-11-05, mis. Burp). */
+  transport?: "stdio" | "http" | "sse";
   command: string;
   args: string[];
   env?: Record<string, string>;
-  /** Endpoint streamable-HTTP — hanya untuk transport "http". */
+  /** Endpoint server — hanya untuk transport "http"/"sse". */
   url?: string;
   enabled: boolean;
+  /** ID preset katalog bawaan (kosong = config manual user). */
+  preset?: string;
   timeout_s?: number;
   risk?: Record<string, string>;
   allowed_tools?: string[];
@@ -197,6 +199,22 @@ export interface MCPSettingsView {
 export interface MCPServerTestView {
   tools: string[];
   error?: string;
+}
+
+/**
+ * Satu preset katalog bawaan (cerminan internal/mcp.Preset). `server`
+ * adalah template MCPServer siap pasang — dipasang lewat
+ * mcpSettingsSave seperti edit manual, bukan binding khusus.
+ */
+export interface MCPPreset {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  /** Prasyarat yang tidak bisa dipasang tombol install (app harus jalan, CLI di PATH, dst). */
+  requires: string;
+  docs?: string;
+  server: MCPServer;
 }
 
 /** Satu resource yang diekspos server MCP (PLAN/12 slice 6). */
@@ -490,11 +508,20 @@ export async function saveSettings(patch: SettingsMap): Promise<SettingsMap> {
  * Daftar server MCP + statusnya. Satu panggilan: UI tidak boleh
  * menyusun ulang status dari cache frontend sendiri, karena probe
  * terjadi di backend saat config disimpan atau saat startup.
+ *
+ * servers/status dinormalkan dengan asArray: slice Go yang kosong
+ * tiba sebagai JSON null, dan satu .map() di atas null membunuh
+ * seluruh panel Settings MCP (bug panel kosong sebelum ada server).
  */
 export async function mcpSettings(): Promise<MCPSettingsView | null> {
   if (!hasBackend()) return null;
   try {
-    return await callBinding<MCPSettingsView>("MCPSettings");
+    const view = await callBinding<MCPSettingsView>("MCPSettings");
+    if (!view) return null;
+    return {
+      servers: asArray(view.servers),
+      status: asArray(view.status),
+    };
   } catch {
     return null;
   }
@@ -510,7 +537,10 @@ export async function mcpSettingsSave(
   servers: MCPServer[],
 ): Promise<MCPSettingsView | null> {
   if (!hasBackend()) return null;
-  return callBinding<MCPSettingsView>("MCPSettingsSave", servers);
+  const view = await callBinding<MCPSettingsView>("MCPSettingsSave", servers);
+  if (!view) return null;
+  // Normalisasi sama seperti mcpSettings — lihat catatan di sana.
+  return { servers: asArray(view.servers), status: asArray(view.status) };
 }
 
 /** Uji satu server: handshake + tools/list, lalu sesi ditutup lagi. */
@@ -519,6 +549,20 @@ export async function mcpServerTest(
 ): Promise<MCPServerTestView | null> {
   if (!hasBackend()) return null;
   return callBinding<MCPServerTestView>("MCPServerTest", name);
+}
+
+/**
+ * Katalog preset MCP bawaan (Burp Suite, Semgrep, Playwright, ...).
+ * Stateless — tidak menyentuh config. Pemasangan: tambahkan
+ * `preset.server` ke draf server lalu simpan lewat mcpSettingsSave.
+ *
+ * Error TIDAK ditelan di sini (beda dari wrapper read-only lain):
+ * kalau binding tidak ada — binary app lebih tua dari UI — panel harus
+ * bilang itu ke user, bukan menyembunyikan seluruh section diam-diam.
+ */
+export async function mcpPresets(): Promise<MCPPreset[]> {
+  if (!hasBackend()) return [];
+  return callBinding<MCPPreset[]>("MCPPresets");
 }
 
 /**

@@ -19,8 +19,10 @@ internal/registry  tool manifests + contracts (Input/Output/Emitter)
 internal/tools     ~60 tools, one file each
 internal/llm       OpenAI-compatible streaming client (SSE, retries,
                    vision content arrays)
-internal/mcp       MCP client: stdio + streamable-HTTP, tools/
-                   resources/prompts, error taxonomy
+internal/mcp       MCP client: stdio + streamable-HTTP + legacy SSE,
+                   tools/resources/prompts, error taxonomy, preset
+                   catalog (burp_suite/semgrep/playwright, dikompilasi
+                   ke binary supaya risk overrides bisa direview)
 internal/store     SQLite DAOs + migrations (embedded SQL files)
 internal/audit     append-only JSONL + DB mirror
 internal/report    HTML renderers (task / conversation / project)

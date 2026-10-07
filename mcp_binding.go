@@ -52,6 +52,20 @@ func (a *App) MCPSettingsSave(servers []mcp.ServerConfig) (MCPSettingsView, erro
 	return MCPSettingsView{Servers: a.mcp.Servers(), Status: a.mcp.Status()}, nil
 }
 
+// MCPPresets mengembalikan katalog server MCP populer (Burp Suite,
+// Semgrep, Playwright, ...) untuk dipasang satu klik di Settings.
+// Stateless: katalog dikompilasi ke dalam binary, tidak menyentuh
+// config maupun proses. Instalasi TIDAK lewat binding khusus — frontend
+// menambahkan template preset ke draf lalu memakai MCPSettingsSave
+// seperti edit manual, supaya draf yang belum disimpan tidak tertimpa
+// dan audit tetap mencatat lewat jalur yang sama.
+func (a *App) MCPPresets() ([]mcp.Preset, error) {
+	if a.mcp == nil {
+		return nil, fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	return mcp.Catalog(), nil
+}
+
 // MCPServerTest mem-probe satu server: jalankan handshake, ambil tools/list,
 // lalu TUTUP sesinya. Hasilnya hanya untuk ditampilkan di Settings — sesi
 // yang dibuat di sini tidak disimpan, jadi user bisa mengetes tanpa

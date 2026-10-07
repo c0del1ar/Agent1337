@@ -30,6 +30,10 @@ export function AttachmentPick(arg1, arg2) {
   return window['go']['main']['App']['AttachmentPick'](arg1, arg2);
 }
 
+export function AttachmentPickFolder(arg1) {
+  return window['go']['main']['App']['AttachmentPickFolder'](arg1);
+}
+
 export function AttachmentPreview(arg1) {
   return window['go']['main']['App']['AttachmentPreview'](arg1);
 }
@@ -82,6 +86,10 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
+export function MCPPresets() {
+  return window['go']['main']['App']['MCPPresets']();
+}
+
 export function MCPPromptGet(arg1, arg2, arg3) {
   return window['go']['main']['App']['MCPPromptGet'](arg1, arg2, arg3);
 }
@@ -108,6 +116,14 @@ export function MCPSettings() {
 
 export function MCPSettingsSave(arg1) {
   return window['go']['main']['App']['MCPSettingsSave'](arg1);
+}
+
+export function PathDenyGet() {
+  return window['go']['main']['App']['PathDenyGet']();
+}
+
+export function PathDenySet(arg1) {
+  return window['go']['main']['App']['PathDenySet'](arg1);
 }
 
 export function PlaybookDelete(arg1) {

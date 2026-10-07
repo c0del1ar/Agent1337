@@ -21,6 +21,8 @@ export function ArtifactPreview(arg1:string):Promise<string>;
 
 export function AttachmentPick(arg1:string,arg2:string):Promise<main.AttachmentInfo>;
 
+export function AttachmentPickFolder(arg1:string):Promise<main.AttachmentInfo>;
+
 export function AttachmentPreview(arg1:string):Promise<Array<string>>;
 
 export function AuditExport():Promise<string>;
@@ -47,6 +49,8 @@ export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
+export function MCPPresets():Promise<Array<mcp.Preset>>;
+
 export function MCPPromptGet(arg1:string,arg2:string,arg3:Record<string, string>):Promise<string>;
 
 export function MCPPrompts():Promise<Array<mcp.MCPPrompt>>;
@@ -60,6 +64,10 @@ export function MCPServerTest(arg1:string):Promise<main.MCPServerTestView>;
 export function MCPSettings():Promise<main.MCPSettingsView>;
 
 export function MCPSettingsSave(arg1:Array<mcp.ServerConfig>):Promise<main.MCPSettingsView>;
+
+export function PathDenyGet():Promise<Array<string>>;
+
+export function PathDenySet(arg1:Array<string>):Promise<Array<string>>;
 
 export function PlaybookDelete(arg1:string):Promise<void>;
 
