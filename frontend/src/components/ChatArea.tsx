@@ -1092,7 +1092,7 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
                 ) : (
                   <ZCodeToolRow
                     key={`live-tool-${i}`}
-                    call={{ id: `live-${i}`, name: seg.tool }}
+                    call={{ id: `live-${i}`, name: seg.tool, args: seg.args }}
                     result={{
                       id: `live-${i}`,
                       status: seg.status ?? "running",

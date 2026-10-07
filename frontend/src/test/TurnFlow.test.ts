@@ -103,12 +103,34 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
     expect(s.messages).toHaveLength(1);
   });
 
-  it("applyToolEvent updates the same tool segment when the status arrives", () => {
-    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", taskId: "t1" });
+  it("applyToolEvent updates the announce row in place when the status arrives", () => {
+    // Pengumuman TANPA taskId (loop mengirimnya sebelum eksekusi)...
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", args: { targets: "10.0.0.5" } });
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "http_probe", args: { targets: "10.0.0.5" } });
+    // ...lalu penyelesaian BER-taskId harus menutup baris pengumumannya
+    // sendiri — bukan menambah baris "TASK COMPLETED" kedua.
     useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", taskId: "t1", status: "completed" });
-    const segs = useChatStore.getState().turnSegments;
-    expect(segs).toHaveLength(1);
-    expect(segs[0]).toEqual({ kind: "tool", tool: "port_scan", taskId: "t1", status: "completed" });
+    let segs = useChatStore.getState().turnSegments;
+    expect(segs).toHaveLength(2);
+    expect(segs[0]).toEqual({
+      kind: "tool", tool: "port_scan", taskId: "t1", status: "completed", args: { targets: "10.0.0.5" },
+    });
+    expect(segs[1]).toEqual({
+      kind: "tool", tool: "http_probe", taskId: undefined, status: undefined, args: { targets: "10.0.0.5" },
+    });
+
+    // Utility tanpa taskId pun menutup barisnya (status "ok").
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "http_probe", status: "ok" });
+    segs = useChatStore.getState().turnSegments;
+    expect(segs).toHaveLength(2);
+    expect(segs[1]).toMatchObject({ tool: "http_probe", status: "ok" });
+
+    // Panggilan KEDUA tool yang sama di iterasi berikutnya membuka
+    // baris baru (baris pertama sudah tertutup status).
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", args: { targets: "10.0.0.7" } });
+    segs = useChatStore.getState().turnSegments;
+    expect(segs).toHaveLength(3);
+    expect(segs[2]).toMatchObject({ tool: "port_scan", status: undefined });
   });
 
   it("applyThought accumulates the live thought buffer; done clears it (history reads the reasoning column)", async () => {

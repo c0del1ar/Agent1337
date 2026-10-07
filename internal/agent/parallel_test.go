@@ -224,8 +224,10 @@ func TestParallelToolCallsShareOneIteration(t *testing.T) {
 		}
 	}
 
-	if emit.count("chat:tool") != n {
-		t.Errorf("chat:tool events = %d, want %d", emit.count("chat:tool"), n)
+	// 2n event: n pengumuman (sebelum eksekusi) + n penutup ber-status —
+	// penutup yang menutup baris "Running…" di timeline live.
+	if emit.count("chat:tool") != 2*n {
+		t.Errorf("chat:tool events = %d, want %d (announce + completion per call)", emit.count("chat:tool"), 2*n)
 	}
 
 	msgs, err := db.ListMessages(context.Background(), conv.ID)

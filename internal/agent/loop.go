@@ -321,6 +321,12 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 			"state": "pending_confirmation",
 			"note":  note,
 		})
+		if spec.emit {
+			// Baris timeline ikut tahu task-nya: setelah approve, status
+			// running/completed mengalir lewat taskStore tanpa event baru.
+			r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+				Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: "pending_confirmation"})
+		}
 	case res.TaskID != "":
 		// Tunggu task terminal → summary (UI melihat progres
 		// langsung dari task manager, tidak lewat LLM).
@@ -329,7 +335,7 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 			tr.Summary = marshalJSON(summary)
 			tr.Artifacts = arts
 			if spec.emit {
-				r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, TaskID: res.TaskID, Status: summary.Status})
+				r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: summary.Status})
 			}
 		} else {
 			tr.Error = "menunggu task: " + waitErr.Error()
@@ -337,6 +343,12 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 	case res.Summary != nil:
 		tr.Summary = marshalJSON(res.Summary)
 		tr.Artifacts = artifactsFromRefs(res.Artifacts)
+		if spec.emit {
+			// Utility sinkron juga wajib menutup baris timeline-nya —
+			// tanpa event ini baris "Running…" tidak pernah selesai.
+			r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+				Tool: call.Function.Name, Args: args, Status: res.Summary.Status})
+		}
 	}
 	return tr
 }

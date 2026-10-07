@@ -27,7 +27,13 @@ import {
  */
 export type TurnSegment =
   | { kind: "text"; text: string }
-  | { kind: "tool"; tool: string; taskId?: string; status?: string };
+  | {
+      kind: "tool";
+      tool: string;
+      taskId?: string;
+      status?: string;
+      args?: Record<string, unknown>;
+    };
 
 interface ChatState {
   conversations: Conversation[];
@@ -295,18 +301,46 @@ export const useChatStore = create<ChatState>((set, get) => ({
   applyToolEvent: (e) =>
     set((state) => {
       if (e.convId !== state.activeConvId) return state;
-      // Timeline: pengumuman tool membuka segmen; event lanjutan (tool
-      // selesai menunggu, status ikut) MEMPERBARUI segmen yang sama —
-      // kronologi terjaga, tidak ada baris duplikat.
+      // Timeline live: event pengumuman (tanpa status) membuka baris;
+      // event penyelesaian (ber-status) MEMPERBARUI baris yang sama —
+      // dicocokkan lewat taskId, atau baris terakhir tool yang sama
+      // yang masih terbuka (pengumuman tidak membawa taskId, jadi
+      // pencocokan taskId saja membuat setiap tool muncul dua kali:
+      // "RUNNING" di posisi annons + "COMPLETED" di posisi selesai).
       const segs = [...state.turnSegments];
-      const idx = segs.findIndex(
-        (s) => s.kind === "tool" && s.tool === e.tool && (s.taskId ?? "") === (e.taskId ?? ""),
-      );
-      const seg = { kind: "tool" as const, tool: e.tool, taskId: e.taskId, status: e.status };
-      if (idx >= 0) {
-        segs[idx] = seg;
+      if (e.status) {
+        let idx = -1;
+        for (let i = segs.length - 1; i >= 0; i--) {
+          const s = segs[i];
+          if (s.kind !== "tool" || s.tool !== e.tool) continue;
+          if ((s.taskId && s.taskId === e.taskId) || (!s.taskId && !s.status)) {
+            idx = i;
+            break;
+          }
+        }
+        const seg = {
+          kind: "tool" as const,
+          tool: e.tool,
+          taskId: e.taskId,
+          status: e.status,
+          args: e.args,
+        };
+        if (idx >= 0) {
+          const prev = segs[idx];
+          if (prev.kind === "tool" && !seg.args && prev.args) seg.args = prev.args;
+          segs[idx] = seg;
+        } else {
+          segs.push(seg);
+        }
       } else {
-        segs.push(seg);
+        // Pengumuman persis satu per call dari loop — selalu baris baru.
+        segs.push({
+          kind: "tool",
+          tool: e.tool,
+          taskId: e.taskId,
+          status: e.status,
+          args: e.args,
+        });
       }
       // Trail aktivitas ("Running X…"): hanya PENGUMUMAN yang menambah
       // baris; event ber-status memperbarui timeline saja.
