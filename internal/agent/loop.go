@@ -7,6 +7,7 @@ import (
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -84,6 +85,33 @@ type loopOutcome struct {
 	err error
 }
 
+// streamOuterRetries meliputi retry internal client (3 attempt cepat):
+// provider yang down 10-60 detik tidak boleh mematikan giliran yang
+// sedang bekerja. Total kesabaran loop ≈ inner 3× + backoff luar.
+const streamOuterRetries = 3
+
+// streamOuterBackoff jeda antar percobaan luar. Var (bukan const)
+// supaya test bisa memendekkannya alih-alih menunggu puluhan detik.
+var streamOuterBackoff = []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second}
+
+// transientLLMErr melaporkan apakah error layak dicoba ulang di lapisan
+// loop: semuanya KECUALI auth, 4xx non-429, dan pembatalan ctx. 5xx,
+// connection refused/reset, TLS, dan timeout dianggap sesaat.
+func transientLLMErr(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var auth *llm.ErrAuth
+	if errors.As(err, &auth) {
+		return false
+	}
+	var st *llm.ErrStatus
+	if errors.As(err, &st) {
+		return st.Status == 429
+	}
+	return true
+}
+
 // runAgentLoop menjalankan loop tool-calling sampai model menjawab final atau
 // kena iteration cap.
 func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
@@ -134,22 +162,50 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		// panggilan nyata — bukan polling terpisah. Interrupt (Stop)
 		// tidak dilaporkan sebagai kegagalan provider.
 		start := time.Now()
-		result, err := client.StreamChat(ctx, llm.Request{
-			Model:    "", // client cfg
-			Messages: msgs,
-			Tools:    ToolDefinitions(r.turnToolsFiltered(ctx)),
-		}, func(e llm.StreamEvent) error {
-			switch {
-			case e.Type == "delta" && e.Content != "" && spec.emit:
-				r.emit.Emit("chat:delta", deltaPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})
-			case e.Type == "reasoning" && e.Content != "" && spec.emit:
-				// Thinking model: fragmen reasoning dikirim sebagai event
-				// terpisah supaya UI bisa menampilkannya sebagai "thoughts",
-				// bukan mencampurnya ke jawaban.
-				r.emit.Emit("chat:thought", thoughtPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})
+		var (
+			result *llm.StreamResult
+			err    error
+		)
+		// Lapisan retry luar: provider yang tumbang sesaat tidak boleh
+		// mematikan giliran di tengah pekerjaan. Tiap attempt baru
+		// meregenerasi jawaban dari awal — chat:reset diberitahu ke UI
+		// supaya teks in-flight attempt putus tidak menggandakan.
+		for outer := 0; ; outer++ {
+			result, err = client.StreamChatWithRetry(ctx, llm.Request{
+				Model:    "", // client cfg
+				Messages: msgs,
+				Tools:    ToolDefinitions(r.turnToolsFiltered(ctx)),
+			}, func(e llm.StreamEvent) error {
+				switch {
+				case e.Type == "delta" && e.Content != "" && spec.emit:
+					r.emit.Emit("chat:delta", deltaPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})
+				case e.Type == "reasoning" && e.Content != "" && spec.emit:
+					// Thinking model: fragmen reasoning dikirim sebagai event
+					// terpisah supaya UI bisa menampilkannya sebagai "thoughts",
+					// bukan mencampurnya ke jawaban.
+					r.emit.Emit("chat:thought", thoughtPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})
+				}
+				return nil
+			}, func(int, error) {
+				if spec.emit {
+					r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
+				}
+			})
+			if err == nil || !transientLLMErr(err) || ctx.Err() != nil || outer >= streamOuterRetries {
+				break
 			}
-			return nil
-		})
+			if spec.emit {
+				r.emit.Emit("chat:retry", retryPayload{
+					ConvID: spec.convID, MsgID: spec.msgID,
+					Attempt: outer + 1, Max: streamOuterRetries, Error: err.Error(),
+				})
+			}
+			r.log.Warn("agent: stream terputus, mencoba ulang", "conv", spec.convID, "attempt", outer+1, "err", err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(streamOuterBackoff[outer]):
+			}
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				out.interrupted = true

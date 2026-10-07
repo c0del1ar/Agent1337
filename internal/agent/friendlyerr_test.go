@@ -19,7 +19,9 @@ func TestFriendlyTurnError(t *testing.T) {
 		{&llm.ErrStatus{Status: 402, Body: "insufficient credits"}, "Kredit"},
 		{&llm.ErrStatus{Status: 429, Body: "slow down"}, "membatasi laju"},
 		{&llm.ErrAuth{Status: 401, Body: "bad key"}, "Settings"},
-		{errors.New("stream putus"), "stream putus"}, // error lain lewat apa adanya
+		// Error non-auth/non-4xx tergolong sementara setelah lapisan
+		// retry luar — pesannya ramah dan menawarkan jalan lanjut.
+		{errors.New("llm: gagal setelah retry: connection reset"), "terputus"},
 	}
 	for _, c := range cases {
 		got := friendlyTurnError(c.err)

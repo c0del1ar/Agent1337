@@ -144,6 +144,25 @@ type donePayload struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// resetPayload → event chat:reset: attempt baru meregenerasi jawaban
+// dari awal setelah stream putus — UI membuang teks in-flight agar
+// tidak menggandakan.
+type resetPayload struct {
+	ConvID string `json:"convId"`
+	MsgID  string `json:"msgId,omitempty"`
+}
+
+// retryPayload → event chat:retry: koneksi ke provider terputus dan
+// loop menunggu backoff sebelum mencoba ulang. UI menampilkan status
+// "reconnecting" alih-alih diam atau langsung error.
+type retryPayload struct {
+	ConvID  string `json:"convId"`
+	MsgID   string `json:"msgId,omitempty"`
+	Attempt int    `json:"attempt"`
+	Max     int    `json:"max"`
+	Error   string `json:"error,omitempty"`
+}
+
 // providerStatusPayload event provider:status (PLAN/01 §5) — detak
 // kesehatan LLM: dikirim setiap panggilan StreamChat (sukses/gagal),
 // bukan polling. UI menampilkan titik status di header chat.
@@ -679,6 +698,14 @@ func friendlyTurnError(err error) string {
 		case 429:
 			return "Developer API sedang membatasi laju (429) — tunggu sebentar lalu coba lagi."
 		}
+	}
+	// Sisa error setelah seluruh lapisan retry: hampir selalu koneksi
+	// ke provider yang tumbang lebih lama dari kesabaran loop. Pesannya
+	// menenangkan sekaligus menawarkan jalan keluar — pekerjaan parsial
+	// sudah dipersist dan tombol Continue melanjutkan dari titik itu.
+	if transientLLMErr(err) {
+		return "Koneksi ke provider AI terputus lebih lama dari yang bisa ditunggu. " +
+			"Pekerjaan sampai titik ini tersimpan — lanjutkan giliran dari titik terakhir."
 	}
 	return err.Error()
 }

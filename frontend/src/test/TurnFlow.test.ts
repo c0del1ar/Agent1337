@@ -161,4 +161,35 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
     // Riwayat membaca kolom reasoning baris pesan, bukan buffer live.
     expect(useChatStore.getState().messages[0]?.reasoning).toBe("pikir keras");
   });
+
+  it("chat:reset drops the in-flight text; chat:retry shows reconnecting and a delta clears it", () => {
+    useChatStore.getState().beginTurn("conv-1");
+    // Generasi pertama mengalir sebagian lalu putus.
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: "partial text that died" });
+    expect(useChatStore.getState().turnSegments).toHaveLength(1);
+
+    useChatStore.getState().applyReset({ convId: "conv-1", msgId: "m-1" });
+    // Segmen teks in-flight dibuang; tool row (bila ada) dipertahankan.
+    expect(useChatStore.getState().turnSegments).toHaveLength(0);
+
+    // Loop menunggu backoff: status reconnecting, bukan error.
+    useChatStore.getState().applyRetry({ convId: "conv-1", msgId: "m-1", attempt: 1, max: 3, error: "connection reset" });
+    expect(useChatStore.getState().turnRetrying).toEqual({ attempt: 1, max: 3, error: "connection reset" });
+
+    // Delta dari attempt baru membersihkan status dan mulai segmen segar.
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: "fresh generation" });
+    const s = useChatStore.getState();
+    expect(s.turnRetrying).toBeNull();
+    expect(s.turnSegments).toEqual([{ kind: "text", text: "fresh generation" }]);
+
+    // Tool row setelah teks: reset hanya membuang teks EKOR (generasi
+    // in-flight) — teks di depan tool row adalah leadText-nya, tetap.
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", taskId: "t1", status: "completed" });
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: "in-flight again" });
+    useChatStore.getState().applyReset({ convId: "conv-1", msgId: "m-1" });
+    expect(useChatStore.getState().turnSegments).toEqual([
+      { kind: "text", text: "fresh generation" },
+      { kind: "tool", tool: "port_scan", taskId: "t1", status: "completed" },
+    ]);
+  });
 });

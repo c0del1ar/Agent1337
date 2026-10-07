@@ -39,6 +39,20 @@ func New(cfg Config) *Client {
 
 const maxRetries = 2
 
+// InnerRetryBackoff menentukan jeda antar attempt retry internal. Var,
+// bukan const func: test lintas package memendekkannya agar suite tidak
+// menunggu backoff detik-nyata (default tetap eksponensial + jitter).
+var InnerRetryBackoff = func(attempt int) time.Duration {
+	return time.Duration(1<<attempt)*time.Second + time.Duration(rand.Int63n(int64(500*time.Millisecond)))
+}
+
+// RetryNotify dipanggil sebelum tiap percobaan ulang. Pemanggil (agent
+// loop) memakainya untuk memberi tahu UI bahwa teks in-flight dari
+// attempt yang putus harus dibuang: attempt baru menghasilkan ulang
+// jawaban dari awal, jadi delta lama yang dibiarkan akan menggandakan
+// teks di layar.
+type RetryNotify func(attempt int, err error)
+
 // StreamResult adalah pesan assistant final hasil akumulasi stream.
 type StreamResult struct {
 	Content string
@@ -54,12 +68,22 @@ type StreamResult struct {
 // dikembalikan. Error transport/5xx di-retry eksponensial ×2 dengan jitter
 // (PLAN/02 §8); 401/403 tidak di-retry.
 func (c *Client) StreamChat(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
+	return c.StreamChatWithRetry(ctx, req, onEvent, nil)
+}
+
+// StreamChatWithRetry adalah StreamChat dengan notifikasi retry — dipakai
+// jalur yang merender stream ke UI (agent loop) supaya teks in-flight
+// bisa di-reset antar attempt.
+func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent func(StreamEvent) error, onRetry RetryNotify) (*StreamResult, error) {
 	req.Stream = true
 	var lastErr error
 	// partial menahan isi dari percobaan terakhir yang sudah streaming
 	// sebelum putus, supaya tidak hilang saat retry.
 	var partial *StreamResult
 	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if attempt > 0 && onRetry != nil {
+			onRetry(attempt, lastErr)
+		}
 		res, err := c.streamOnce(ctx, req, onEvent)
 		if err == nil {
 			return res, nil
@@ -76,8 +100,7 @@ func (c *Client) StreamChat(ctx context.Context, req Request, onEvent func(Strea
 			return nil, ctx.Err()
 		}
 		if attempt < maxRetries {
-			backoff := time.Duration(1<<attempt) * time.Second
-			backoff += time.Duration(rand.Int63n(int64(500 * time.Millisecond)))
+			backoff := InnerRetryBackoff(attempt)
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()

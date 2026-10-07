@@ -11,6 +11,8 @@ import {
   type ChatDeltaEvent,
   type ChatDoneEvent,
   type ChatMessageRow,
+  type ChatResetEvent,
+  type ChatRetryEvent,
   type ChatThoughtEvent,
   type ChatToolEvent,
   type Conversation,
@@ -55,6 +57,14 @@ interface ChatState {
    */
   turnSegments: TurnSegment[];
   /**
+   * Koneksi provider terputus dan loop sedang menunggu backoff
+   * (chat:retry). Ditampilkan sebagai status "reconnecting", bukan
+   * error — delta berikutnya otomatis membersihkannya.
+   */
+  turnRetrying: { attempt: number; max: number; error?: string } | null;
+  /** Giliran terakhir gagal mid-work (error) — tawarkan Continue. */
+  turnFailed: boolean;
+  /**
    * Thinking model: akumulasi fragmen thought (chat:thought) giliran
    * berjalan — tampil live di blok thinking. Setelah done, teks thought
    * dibaca dari kolom reasoning baris pesan (DB), bukan dari buffer ini.
@@ -86,6 +96,10 @@ interface ChatState {
   applyThought: (e: ChatThoughtEvent) => void;
   applyDone: (e: ChatDoneEvent) => Promise<void>;
   applyToolEvent: (e: ChatToolEvent) => void;
+  /** Stream putus mid-generation: buang teks in-flight, attempt baru mulai bersih. */
+  applyReset: (e: ChatResetEvent) => void;
+  /** Koneksi putus — loop menunggu backoff; tampilkan "reconnecting". */
+  applyRetry: (e: ChatRetryEvent) => void;
   /** Optimis: tandai giliran mulai SEKETIKA saat submit, sebelum delta pertama. */
   beginTurn: (convId: string) => void;
   /** Rollback beginTurn kalau chatSend gagal sebelum satu delta pun tiba. */
@@ -120,6 +134,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streamingMsgId: null,
   turnTools: [],
   turnSegments: [],
+  turnRetrying: null,
+  turnFailed: false,
   turnThoughts: "",
   sendError: null,
   turnCapped: false,
@@ -160,6 +176,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingMsgId: null,
       turnTools: [],
       turnSegments: [],
+      turnRetrying: null,
+      turnFailed: false,
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
@@ -182,6 +200,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingMsgId: null,
       turnTools: [],
       turnSegments: [],
+      turnRetrying: null,
+      turnFailed: false,
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
@@ -228,6 +248,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingMsgId: null,
       turnTools: [],
       turnSegments: [],
+      turnRetrying: null,
+      turnFailed: false,
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
@@ -259,13 +281,35 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ...toolsCleared,
         streaming: true,
         streamingMsgId: e.msgId,
+        turnRetrying: null,
         turnSegments: segs,
+      };
+    }),
+
+  applyReset: (e) =>
+    set((state) => {
+      if (e.convId !== state.activeConvId) return state;
+      // Attempt baru meregenerasi dari awal: buang SEMUA segmen teks
+      // di ekor timeline (generasi in-flight) — tool row dipertahankan.
+      const segs = [...state.turnSegments];
+      let cut = segs.length;
+      while (cut > 0 && segs[cut - 1].kind === "text") cut--;
+      if (cut === segs.length) return state;
+      return { ...state, turnSegments: segs.slice(0, cut) };
+    }),
+
+  applyRetry: (e) =>
+    set((state) => {
+      if (e.convId !== state.activeConvId) return state;
+      return {
+        ...state,
+        turnRetrying: { attempt: e.attempt, max: e.max, error: e.error },
       };
     }),
 
   applyDone: async (e) => {
     if (e.convId !== get().activeConvId) {
-      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], turnThoughts: "" });
+      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], turnRetrying: null, turnFailed: false, turnThoughts: "" });
       return;
     }
     set((state) => ({
@@ -274,6 +318,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingMsgId: null,
       turnTools: [],
       turnSegments: [],
+      turnRetrying: null,
       // Thought final kini tersimpan di kolom reasoning baris pesan (reload
       // di bawah) — buffer live tidak dipakai lagi.
       turnThoughts: "",
@@ -283,6 +328,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // waiting_approval = giliran berakhir menunggu keputusan gate;
       // lanjutannya otomatis dari backend setelah user memutuskan.
       turnAwaitingGate: e.reason === "waiting_approval",
+      // error = giliran gagal mid-work (koneksi/provider) — partial
+      // work tersimpan; banner menawarkan Continue dari titik terakhir.
+      turnFailed: e.reason === "error",
     }));
     // Muat ulang pesan dari DB agar tool call/result chips tampil.
     const detail = await conversationGet(e.convId);
@@ -358,7 +406,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((state) => {
       if (state.activeConvId !== convId) return state;
       // Giliran baru = timeline baru, apa pun sisa giliran sebelumnya.
-      return { streaming: true, sendError: null, turnSegments: [] };
+      return { streaming: true, sendError: null, turnSegments: [], turnRetrying: null, turnFailed: false };
     }),
 
   cancelPendingTurn: () =>

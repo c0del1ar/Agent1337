@@ -1396,6 +1396,16 @@ func TestCollectOnRunningWorkerIsNotAnError(t *testing.T) {
 // ada di riwayat. Mengginya dengan string error membuat user kehilangan isi
 // yang sudah dibacanya, dan giliran berikutnya tidak punya konteks apa pun.
 func TestPartialContentSurvivesStreamFailure(t *testing.T) {
+	// Truncated stream di-retry dua lapisan — backoff luarnya
+	// dipendekkan (lihat TestWorkerPartialResultStillReported).
+	origBackoff := streamOuterBackoff
+	streamOuterBackoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
+	origInner := llm.InnerRetryBackoff
+	llm.InnerRetryBackoff = func(int) time.Duration { return time.Millisecond }
+	t.Cleanup(func() {
+		streamOuterBackoff = origBackoff
+		llm.InnerRetryBackoff = origInner
+	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req llm.Request
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -1448,6 +1458,16 @@ func TestPartialContentSurvivesStreamFailure(t *testing.T) {
 // Uji yang sama untuk worker: laporan parsial harus sampai ke mailbox induk
 // beserta catatan kegagalannya, bukan kosong.
 func TestWorkerPartialResultStillReported(t *testing.T) {
+	// Stream yang di-hijack di-retry tiga lapisan — backoff luarnya
+	// dipendekkan supaya test tidak menunggu puluhan detik.
+	origBackoff := streamOuterBackoff
+	streamOuterBackoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
+	origInner := llm.InnerRetryBackoff
+	llm.InnerRetryBackoff = func(int) time.Duration { return time.Millisecond }
+	t.Cleanup(func() {
+		streamOuterBackoff = origBackoff
+		llm.InnerRetryBackoff = origInner
+	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req llm.Request
 		_ = json.NewDecoder(r.Body).Decode(&req)

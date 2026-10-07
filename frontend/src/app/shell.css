@@ -970,6 +970,9 @@
 
 .zcode-msg-body {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
   font-size: var(--text-base);
   line-height: 1.65;
   color: var(--text-primary);
@@ -1126,6 +1129,8 @@
 .zcode-tool {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -1167,6 +1172,7 @@
   cursor: pointer;
   user-select: none;
   width: 100%;
+  min-width: 0;
   transition: background var(--dur-fast) var(--ease);
 }
 
@@ -1255,6 +1261,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+  flex-shrink: 1;
   background: var(--bg-inset);
   padding: 1px 6px;
   border-radius: 4px;

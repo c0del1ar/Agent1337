@@ -479,3 +479,66 @@ func TestLeadTextPersistedPerIteration(t *testing.T) {
 		t.Fatalf("Content = %q, ingin jawaban final saja", assistant.Content)
 	}
 }
+
+// Lapisan retry luar: provider yang menjawab 5xx lebih lama dari
+// retry internal client tidak boleh mematikan giliran di tengah
+// pekerjaan. Loop mencoba ulang dengan backoff sendiri, memberi tahu
+// UI lewat chat:retry, dan attempt baru membersihkan teks in-flight
+// lewat chat:reset.
+func TestStreamOuterRetryRecoversFromProviderOutage(t *testing.T) {
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		// 3 request pertama = seluruh retry internal client untuk
+		// outer attempt pertama; request ke-4 = outer retry yang sukses.
+		if attempts <= 3 {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprintln(w, "boom")
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		f := w.(http.Flusher)
+		streamFinal(w, f, "recovered answer")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		f.Flush()
+	}))
+	t.Cleanup(srv.Close)
+
+	origBackoff := streamOuterBackoff
+	streamOuterBackoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
+	t.Cleanup(func() { streamOuterBackoff = origBackoff })
+
+	rt, _, db, emit := newGateResumeRuntime(t, srv.URL)
+	conv, err := db.CreateConversation(context.Background(), "", "")
+	if err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+	if err := rt.Send(context.Background(), conv.ID, "talk to the provider", nil); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if done := waitForDone(t, emit, 1, "giliran tidak selesai"); done.Reason != "complete" {
+		t.Fatalf("done reason = %q, ingin complete (outage harus pulih)", done.Reason)
+	}
+	if attempts != 4 {
+		t.Fatalf("HTTP attempts = %d, ingin 4 (3x inner + 1x outer)", attempts)
+	}
+	if emit.count("chat:retry") != 1 {
+		t.Fatalf("chat:retry = %d, ingin 1", emit.count("chat:retry"))
+	}
+	if emit.count("chat:reset") < 2 {
+		t.Fatalf("chat:reset = %d, ingin >=2 (inner retry menandai reset)", emit.count("chat:reset"))
+	}
+	msgs, err := db.ListMessages(context.Background(), conv.ID)
+	if err != nil {
+		t.Fatalf("ListMessages: %v", err)
+	}
+	found := false
+	for _, m := range msgs {
+		if m.Role == "assistant" && strings.Contains(m.Content, "recovered answer") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("jawaban setelah pulih tidak tersimpan")
+	}
+}

@@ -435,6 +435,21 @@ export interface ChatDoneEvent {
   error?: string;
 }
 
+/** Stream putus di tengah: attempt baru meregenerasi dari awal — UI membuang teks in-flight. */
+export interface ChatResetEvent {
+  convId: string;
+  msgId?: string;
+}
+
+/** Koneksi provider terputus; loop menunggu backoff sebelum mencoba ulang. */
+export interface ChatRetryEvent {
+  convId: string;
+  msgId?: string;
+  attempt: number;
+  max: number;
+  error?: string;
+}
+
 /** Detak kesehatan LLM (PLAN/01 §5) — dikirim tiap panggilan StreamChat. */
 export interface ProviderStatusEvent {
   ok: boolean;

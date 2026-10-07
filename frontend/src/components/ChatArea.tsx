@@ -179,7 +179,14 @@ function EmptyState() {
 export function formatShortArgs(args?: Record<string, unknown>): string {
   if (!args || typeof args !== "object") return "";
   const parts: string[] = [];
-  if (args.command) return String(args.command);
+  if (args.command) {
+    // Baris pertama saja, terpotong terukur: perintah shell bisa ratusan
+    // karakter multi-baris — memutarnya penuh di baris ringkas
+    // menggulung container chat ke samping. Teks lengkap selalu ada di
+    // foldout (Arguments) yang wrap dengan benar.
+    const firstLine = String(args.command).split("\n", 1)[0] ?? "";
+    return clipInline(firstLine, 96);
+  }
   if (args.targets) {
     if (Array.isArray(args.targets)) parts.push(`${args.targets.length} targets`);
     else parts.push(String(args.targets));
@@ -189,9 +196,17 @@ export function formatShortArgs(args?: Record<string, unknown>): string {
   if (args.path) parts.push(String(args.path));
   if (args.domain) parts.push(String(args.domain));
   if (args.ports) parts.push(`ports: ${args.ports}`);
-  if (parts.length > 0) return parts.join(" · ");
-  const keys = Object.keys(args).slice(0, 2);
-  return keys.map((k) => `${k}: ${String(args[k])}`).join(" · ");
+  if (parts.length === 0) {
+    const keys = Object.keys(args).slice(0, 2);
+    parts.push(...keys.map((k) => `${k}: ${String(args[k])}`));
+  }
+  return clipInline(parts.join(" · "), 120);
+}
+
+/** clipInline memotong satu baris ringkas ke n karakter terukur. */
+function clipInline(s: string, n: number): string {
+  const oneLine = s.replace(/\s+/g, " ").trim();
+  return oneLine.length > n ? oneLine.slice(0, n) + "…" : oneLine;
 }
 
 export function ZCodeToolRow({
@@ -937,6 +952,8 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const turnCapped = useChatStore((s) => s.turnCapped);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const turnSegments = useChatStore((s) => s.turnSegments);
+  const turnRetrying = useChatStore((s) => s.turnRetrying);
+  const turnFailed = useChatStore((s) => s.turnFailed);
   const openTask = useChatStore((s) => s.onOpenTask);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1106,7 +1123,9 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
                 <div className="zcode-thinking-row">
                   <span className="zcode-thinking-spin" />
                   <span className="zcode-thinking-label">
-                    {turnTools.length > 0
+                    {turnRetrying
+                      ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})…`
+                      : turnTools.length > 0
                       ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
                       : turnThoughts
                       ? "Thinking"
@@ -1147,6 +1166,16 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
             <div className="banner banner--info" role="status">
               The agent is waiting for your approval — decide in the approval
               inbox and it will continue automatically with the result.
+            </div>
+          )}
+          {turnFailed && !streaming && (
+            <div className="banner banner--error" role="alert">
+              The turn stopped mid-work — the connection to the AI provider
+              dropped longer than the retries could wait. Everything up to
+              that point is saved.
+              <button className="btn btn--ghost" onClick={onContinue}>
+                Continue where it stopped
+              </button>
             </div>
           )}
           <div ref={bottomRef} />

@@ -43,6 +43,8 @@ import {
   type AgentUpdateEvent,
   type ChatDeltaEvent,
   type ChatDoneEvent,
+  type ChatResetEvent,
+  type ChatRetryEvent,
   type ChatThoughtEvent,
   type ChatToolEvent,
   type ProviderStatusEvent,
@@ -234,6 +236,8 @@ export default function App() {
   const applyThought = useChatStore((s) => s.applyThought);
   const applyDone = useChatStore((s) => s.applyDone);
   const applyToolEvent = useChatStore((s) => s.applyToolEvent);
+  const applyReset = useChatStore((s) => s.applyReset);
+  const applyRetry = useChatStore((s) => s.applyRetry);
   const applyProviderStatus = useChatStore((s) => s.applyProviderStatus);
   const applyQueueEvent = useChatStore((s) => s.applyQueueEvent);
   const providerStatus = useChatStore((s) => s.providerStatus);
@@ -258,6 +262,8 @@ export default function App() {
       onEvent<ChatThoughtEvent>("chat:thought", applyThought),
       onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
       onEvent<ChatToolEvent>("chat:tool", applyToolEvent),
+      onEvent<ChatResetEvent>("chat:reset", applyReset),
+      onEvent<ChatRetryEvent>("chat:retry", applyRetry),
       onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
@@ -273,7 +279,7 @@ export default function App() {
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
     applyGateDecision,
-    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyProviderStatus,
+    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyRetry, applyProviderStatus,
     setConversations, hydrateTasks,
     applyAgentUpdate,
   ]);
