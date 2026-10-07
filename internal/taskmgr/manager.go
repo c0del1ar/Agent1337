@@ -45,6 +45,52 @@ type Manager struct {
 
 	batchStop chan struct{}
 	stopOnce  sync.Once
+
+	// gateNotify adalah callback ke runtime agent: setiap task ber-gate
+	// yang SELESAI diputuskan (approve→selesai jalan, deny, cancel)
+	// dilaporkan, supaya giliran lanjutan bisa disuntikkan ke
+	// percakapan. Tanpa ini, "akan berjalan otomatis setelah disetujui"
+	// berhenti setengah jalan — task selesai tapi percakapan tidak
+	// pernah dilanjutkan. Dipasang sekali dari main sebelum Start; aura
+	// mutex-nya sendiri karena callback dibaca dari goroutine worker.
+	gateNotifyMu sync.Mutex
+	gateNotify   func(GateResolution)
+}
+
+// GateResolution kabar bahwa satu task ber-gate sudah diputuskan dan
+// (bila approved) sudah selesai dijalankan sampai terminal. Diteruskan
+// ke runtime agent untuk menyuntikkan giliran lanjutan ke percakapan.
+type GateResolution struct {
+	TaskID string `json:"taskId"`
+	ConvID string `json:"convId"`
+	Tool   string `json:"tool"`
+	// Approved true = user menyetujui dan task sudah berjalan sampai
+	// terminal. False = ditolak/dibatalkan — tidak pernah dieksekusi.
+	Approved bool `json:"approved"`
+	// Reason alasan penolakan/pembatalan (denied_by_user,
+	// approval_timeout, canceled_by_user); kosong bila approved.
+	Reason string `json:"reason,omitempty"`
+}
+
+// SetGateNotifier memasang callback resolusi gate. Dipanggil sekali
+// dari main setelah runtime agent dibuat; nil menonaktifkan notifikasi.
+func (m *Manager) SetGateNotifier(fn func(GateResolution)) {
+	m.gateNotifyMu.Lock()
+	m.gateNotify = fn
+	m.gateNotifyMu.Unlock()
+}
+
+// notifyGate meneruskan resolusi gate ke callback terpasang. Callback
+// dipanggil dari goroutine pemanggil (worker/timer/binding) — kontraknya
+// cepat kembali; pekerjaan berat milik penerima.
+func (m *Manager) notifyGate(gr GateResolution) {
+	m.gateNotifyMu.Lock()
+	fn := m.gateNotify
+	m.gateNotifyMu.Unlock()
+	if fn == nil {
+		return
+	}
+	fn(gr)
 }
 
 type atomicSink struct {
@@ -346,6 +392,9 @@ func (m *Manager) finishDenied(t *Task, reason string) {
 	m.finalizeDir(t)
 	m.emit("task:gate_decision", gateDecisionPayload{TaskID: t.ID, Decision: "denied", Reason: reason})
 	m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), reason})
+	// Penolakan juga wajib sampai ke model — tanpa ini agent menutup
+	// giliran sebagai "menunggu" dan tidak pernah tahu jawabannya.
+	m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Reason: reason})
 }
 
 func (m *Manager) stopGateTimer(t *Task) {
@@ -384,6 +433,11 @@ func (m *Manager) Cancel(id string) error {
 		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceled), strPtr("canceled_by_user"), nil, &fin)
 		m.finalizeDir(t)
 		m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), "canceled_by_user"})
+		// Task ber-gate dibatalkan sebelum diputuskan: model tetap harus
+		// diberi tahu, kalau tidak giliran lanjutannya tidak pernah tahu.
+		if level, _, _, _ := t.GateSnapshot(); level != "" {
+			m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Reason: "canceled_by_user"})
+		}
 		return nil
 	case prev == StatusQueued:
 		// Belum pernah jalan → langsung canceled tanpa masuk worker.
@@ -393,6 +447,11 @@ func (m *Manager) Cancel(id string) error {
 		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceled), nil, nil, &fin)
 		m.finalizeDir(t)
 		m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), ""})
+		// Task ber-gate yang SUDAH diapprove tapi dibatalkan sebelum
+		// sempat jalan tidak pernah melewati finalize — kabari di sini.
+		if _, _, _, decision := t.GateSnapshot(); decision == "approved" {
+			m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Reason: "canceled_by_user"})
+		}
 		return nil
 	case prev == StatusPaused:
 		// Tool sedang tidur di gate — bangunkan supaya bisa melihat
@@ -589,6 +648,12 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 	em.close()
 	m.emit("task:counters", countersPayload{t.ID, out.Summary.Counters})
 	m.emit("task:status", statusPayload{t.ID, string(status), failReason})
+
+	// Task ber-gate yang disetujui dan sudah selesai dijalankan wajib
+	// dilaporkan ke runtime agent — inilah pemicu giliran lanjutan.
+	if _, _, _, decision := t.GateSnapshot(); decision == "approved" {
+		m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Approved: true})
+	}
 }
 
 // finalizeDir me-rename folder .tmp ke final (idempotent); mengembalikan

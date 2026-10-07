@@ -322,7 +322,7 @@ func mockGateLLM(t *testing.T) *httptest.Server {
 			// Giliran kedua harus melihat hasil tool di konteksnya.
 			saw := false
 			for _, m := range req.Messages {
-				if m.Role == llm.RoleTool && strings.Contains(m.Content, "persetujuan") {
+				if m.Role == llm.RoleTool && strings.Contains(m.Content, "PARKED pending user approval") {
 					saw = true
 				}
 			}
@@ -387,7 +387,7 @@ func TestHighRiskShellDoesNotBlockAgentTurn(t *testing.T) {
 				if tr.TaskID == "" {
 					t.Error("tool result pending harus membawa taskID agar UI bisa menautkannya")
 				}
-				if !strings.Contains(string(tr.Summary), "persetujuan") {
+				if !strings.Contains(string(tr.Summary), "pending user approval") {
 					t.Errorf("tool result harus menjelaskan persetujuan user: %s", string(tr.Summary))
 				}
 			}

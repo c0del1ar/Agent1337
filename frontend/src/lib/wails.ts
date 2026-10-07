@@ -424,7 +424,8 @@ export interface ChatToolEvent {
 export interface ChatDoneEvent {
   convId: string;
   msgId?: string;
-  reason: "complete" | "error" | "iteration_cap";
+  /** waiting_approval = giliran berakhir dengan task menunggu keputusan gate. */
+  reason: "complete" | "error" | "iteration_cap" | "waiting_approval";
   error?: string;
 }
 

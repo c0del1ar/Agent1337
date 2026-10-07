@@ -137,6 +137,15 @@ func main() {
 	// hanya menambah lapisan tanpa menambah nilai.
 	gw.SetAgentOps(agentRT)
 
+	// Resolusi confirmation gate (PLAN/11 §2.2) harus sampai ke model:
+	// giliran yang berakhir "menunggu persetujuan" dilanjutkan otomatis
+	// setelah user approve/deny, membawa hasil task-nya. Callback ini
+	// cepat kembali — ResumeAfterGate menjalankan giliran di goroutine
+	// sendiri, jadi worker taskmgr tidak pernah menunggu LLM.
+	tasks.SetGateNotifier(func(gr taskmgr.GateResolution) {
+		agentRT.ResumeAfterGate(gr.TaskID, gr.ConvID, gr.Tool, gr.Approved, gr.Reason)
+	})
+
 	// MCP (PLAN/12). Manager yang sama di-mount di dua tempat: gateway
 	// mengeksekusinya (inline, bukan sebagai task), dan loop
 	// mendaftarkannya sebagai tool giliran. Tidak ada proses server

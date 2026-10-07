@@ -31,8 +31,13 @@ import (
 
 // Result adalah jawaban gateway ke pemanggil (agent loop / dev mode).
 type Result struct {
-	TaskID    string                 `json:"taskId,omitempty"`
-	Status    string                 `json:"status"` // ok | rejected | error
+	TaskID string `json:"taskId,omitempty"`
+	// Status: ok | pending_confirmation | rejected | error.
+	// pending_confirmation = call ber-gate diparkir menunggu keputusan
+	// user (PLAN/11 §2.2) — BUKAN rejection: task yang sama berjalan
+	// otomatis setelah disetujui, dan hasilnya disuntikkan ke giliran
+	// lanjutan lewat agent.ResumeAfterGate.
+	Status    string                 `json:"status"`
 	Error     string                 `json:"error,omitempty"`
 	Summary   *registry.SummarySpec  `json:"summary,omitempty"` // utility: langsung
 	Artifacts []registry.ArtifactRef `json:"artifacts,omitempty"`
@@ -561,6 +566,19 @@ func readSummaryArtifact(workdir, taskID string) *registry.SummarySpec {
 		return nil
 	}
 	return &spec
+}
+
+// TaskStatus membaca status task TANPA menunggu. Dipakai agent loop
+// untuk membedakan giliran yang benar-benar selesai dari giliran yang
+// berakhir dengan task masih diparkir menunggu keputusan user
+// (chat:done reason "waiting_approval"). Task yang sudah keluar dari
+// memori (restart) dilaporkan tidak-diketahui, bukan pending.
+func (g *Gateway) TaskStatus(taskID string) (string, bool) {
+	t, ok := g.tasks.Get(taskID)
+	if !ok {
+		return "", false
+	}
+	return string(t.GetStatus()), true
 }
 
 func (g *Gateway) reject(toolName string, args map[string]any, reason string) {

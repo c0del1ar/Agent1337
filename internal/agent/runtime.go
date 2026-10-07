@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -134,7 +135,12 @@ type toolPayload struct {
 type donePayload struct {
 	ConvID string `json:"convId"`
 	MsgID  string `json:"msgId,omitempty"`
-	Reason string `json:"reason"` // complete|error|iteration_cap
+	// Reason: complete | error | iteration_cap | waiting_approval.
+	// waiting_approval = giliran berakhir dengan task masih diparkir
+	// menunggu keputusan user — UI menampilkan "menunggu persetujuan",
+	// bukan kondisi selesai, dan giliran lanjutan akan datang otomatis
+	// dari ResumeAfterGate setelah user memutuskan.
+	Reason string `json:"reason"`
 	Error  string `json:"error,omitempty"`
 }
 
@@ -339,6 +345,109 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 	return r.runTurn(ctx, convID, msgs, nil)
 }
 
+// gateResumeWait batas menunggu giliran lain selesai sebelum resume
+// gate menyerah. Panjangnya sengaja selaras ApprovalTimeout taskmgr:
+// melebihi itu, keputusan gate sendiri sudah kedaluwarsa.
+const gateResumeWait = 10 * time.Minute
+
+// gateResumePoll jeda antar percobaan TryLock saat giliran lain
+// sedang berjalan. Resume berjalan di goroutine sendiri, jadi tidur
+// di sini tidak memblokir siapa pun.
+const gateResumePoll = 2 * time.Second
+
+// ResumeAfterGate melanjutkan percakapan setelah user memutuskan satu
+// confirmation gate — setengah janji "akan berjalan otomatis setelah
+// disetujui" yang dulu tidak pernah diimplementasi: task selesai
+// dijalankan taskmgr, tapi tidak ada yang memberi hasilnya ke model,
+// jadi percakapan mati sebagai "completed" padahal kerjaannya baru
+// dimulai. Dipanggil dari callback taskmgr (goroutine worker/timer),
+// jadi giliran lanjutan dijalankan di goroutine sendiri dan kegagalan
+// LLM hanya dilog — tidak pernah menggagalkan eksekusi task.
+//
+// Approved: instruksi membawa hasil task (bentuk yang sama dengan tool
+// result) supaya model langsung bisa melanjutkan. Denied: instruksi
+// melarang retry dan mengarahkan lanjut dengan cara lain.
+func (r *Runtime) ResumeAfterGate(taskID, convID, tool string, approved bool, denyReason string) {
+	if convID == "" {
+		return
+	}
+	go func() {
+		instr := r.gateInstruction(taskID, tool, approved, denyReason)
+		deadline := time.Now().Add(gateResumeWait)
+		for {
+			if r.turnMu.TryLock() {
+				func() {
+					defer r.pump()
+					ctx, cancel := context.WithTimeout(context.Background(), queuedTurnTimeout)
+					defer cancel()
+					if err := r.runResumeTurn(ctx, convID, instr); err != nil {
+						r.log.Warn("agent: gate resume turn failed", "conv", convID, "task", taskID, "err", err)
+					}
+				}()
+				return
+			}
+			// Giliran lain sedang berjalan (user mengetik sambil gate
+			// pending). Jangan teriak ErrTurnInProgress ke taskmgr —
+			// tunggu; giliran berjalan itu melihat task ini lewat TASK
+			// LEDGER, dan resume tetap wajib jalan setelahnya.
+			if time.Now().After(deadline) {
+				r.log.Warn("agent: gate resume ditinggalkan — turnMu tidak kunjung bebas", "task", taskID, "conv", convID)
+				return
+			}
+			time.Sleep(gateResumePoll)
+		}
+	}()
+}
+
+// gateInstruction merakit pesan synthetic untuk giliran lanjutan.
+// Hasil task diambil lewat TaskSummary (task sudah terminal saat
+// callback tiba, jadi tidak menunggu); kegagalan membacanya tidak
+// boleh membatalkan resume — model tetap diberi tahu keputusannya.
+func (r *Runtime) gateInstruction(taskID, tool string, approved bool, denyReason string) string {
+	if approved {
+		resultJSON := `{"status":"unknown"}`
+		if spec, _, err := r.gw.TaskSummary(context.Background(), taskID); err == nil {
+			if b, err := json.Marshal(spec); err == nil {
+				resultJSON = string(b)
+			}
+		} else {
+			r.log.Warn("agent: gate resume TaskSummary", "task", taskID, "err", err)
+		}
+		return fmt.Sprintf(
+			"GATE RESOLUTION: the user APPROVED task %s (tool %s) and it has finished running. "+
+				"Its result, in the same shape as a tool result:\n%s\n\n"+
+				"Continue the job from where you left off: interpret the result, take the "+
+				"next steps the objective needs, or report the outcome to the user.",
+			taskID, tool, resultJSON)
+	}
+	denied := "it was DENIED by the user"
+	switch {
+	case denyReason == "canceled_by_user":
+		denied = "the user CANCELED the parked task before it ran"
+	case denyReason != "":
+		denied = fmt.Sprintf("it was DENIED by the user (reason: %s)", denyReason)
+	}
+	return fmt.Sprintf(
+		"GATE RESOLUTION: task %s (tool %s) was not executed — %s. "+
+			"Do not retry the same call and do not wait for it: continue the job a "+
+			"different way, or ask the user how to proceed.",
+		taskID, tool, denied)
+}
+
+// runResumeTurn menjalankan giliran lanjutan dari instruksi synthetic
+// (tidak dipersist sebagai pesan user — user tidak mengetiknya, pola
+// yang sama dengan Continue pasca-iteration cap).
+func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction string) error {
+	if err := r.compactIfNeeded(ctx, convID); err != nil {
+		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
+	}
+	msgs, err := BuildContext(r.db, convID, instruction, nil, r.turnToolsFiltered(ctx))
+	if err != nil {
+		return err
+	}
+	return r.runTurn(ctx, convID, msgs, nil)
+}
+
 // runTurn mengeksekusi satu giliran dengan konteks yang sudah siap.
 // turnMu harus dipegang pemanggil (Send/Continue) supaya dua giliran
 // tidak bercampur di satu conversation.
@@ -452,7 +561,17 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 		r.log.Error("agent: persist assistant message", "err", err)
 	}
 	_ = r.db.TouchConversation(ctx, convID, "")
-	r.emit.Emit("chat:done", donePayload{ConvID: convID, MsgID: msgID, Reason: "complete"})
+	// Giliran yang berakhir dengan task masih diparkir di confirmation
+	// gate BUKAN giliran selesai: laporkan waiting_approval supaya UI
+	// tidak terlihat "sudah dikerjakan" padahal tool-nya belum jalan.
+	reason := "complete"
+	for _, id := range out.pendingTasks {
+		if st, ok := r.gw.TaskStatus(id); ok && st == "pending_confirmation" {
+			reason = "waiting_approval"
+			break
+		}
+	}
+	r.emit.Emit("chat:done", donePayload{ConvID: convID, MsgID: msgID, Reason: reason})
 	return nil
 }
 

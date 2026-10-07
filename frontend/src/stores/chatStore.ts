@@ -48,6 +48,13 @@ interface ChatState {
   sendError: string | null;
   /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
   turnCapped: boolean;
+  /**
+   * Giliran terakhir berakhir dengan task masih diparkir di confirmation
+   * gate — tampilkan "menunggu persetujuan", bukan kondisi selesai.
+   * Giliran lanjutan datang otomatis dari backend setelah user memutuskan
+   * (ResumeAfterGate), tanpa aksi user di composer.
+   */
+  turnAwaitingGate: boolean;
   /** Detak kesehatan provider terakhir (provider:status, PLAN/01 §5). */
   providerStatus: ProviderStatusEvent | null;
   attachments: AttachmentInfo[];
@@ -101,6 +108,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   turnThoughts: "",
   sendError: null,
   turnCapped: false,
+  turnAwaitingGate: false,
   providerStatus: null,
   attachments: [],
   composerText: "",
@@ -114,6 +122,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   applyLocalUser: (convId, text) =>
     set((state) => ({
       turnCapped: false,
+      turnAwaitingGate: false,
       messages: [
         ...state.messages,
         {
@@ -138,6 +147,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
+      turnAwaitingGate: false,
       attachments: [],
     });
   },
@@ -158,6 +168,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
+      turnAwaitingGate: false,
       attachments: [],
       // Percakapan lain dibuka → rencana "chat baru di proyek X" batal.
       pendingWorkspaceId: null,
@@ -202,6 +213,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
+      turnAwaitingGate: false,
       attachments: [],
     });
   },
@@ -250,6 +262,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       sendError: e.reason === "error" ? e.error ?? "unknown error" : null,
       // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
       turnCapped: e.reason === "iteration_cap",
+      // waiting_approval = giliran berakhir menunggu keputusan gate;
+      // lanjutannya otomatis dari backend setelah user memutuskan.
+      turnAwaitingGate: e.reason === "waiting_approval",
     }));
     // Muat ulang pesan dari DB agar tool call/result chips tampil.
     const detail = await conversationGet(e.convId);

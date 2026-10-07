@@ -69,6 +69,12 @@ type loopOutcome struct {
 	// tapi batas desain — pemanggil melaporkannya sebagai
 	// iteration_cap, bukan complete/error.
 	capped bool
+	// pendingTasks berisi task ID yang hasil tool-nya masih diparkir
+	// menunggu keputusan user (pending_confirmation). Runtime memakai
+	// ini untuk melaporkan akhir giliran sebagai waiting_approval, bukan
+	// complete — model tidak boleh terlihat "selesai" padahal kerjaannya
+	// baru di-approve/deny.
+	pendingTasks []string
 	// err menyimpan kegagalan yang terjadi di tengah loop (mis. stream LLM
 	// putus). content pada saat itu tetap berisi apa pun yang SUDAH mengalir,
 	// supaya parsial tidak hilang; pemanggil memakai err untuk memberi tahu
@@ -198,6 +204,9 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		// tool_call_id, jadi urutannya harus persis seperti yang dikirim.
 		for i, tr := range r.runToolCalls(ctx, spec, calls, args, argErrs) {
 			toolResults = append(toolResults, tr)
+			if tr.Status == "pending_confirmation" && tr.TaskID != "" {
+				out.pendingTasks = append(out.pendingTasks, tr.TaskID)
+			}
 			msgs = append(msgs, llm.Message{
 				Role:       llm.RoleTool,
 				ToolCallID: calls[i].ID,
@@ -280,14 +289,22 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 		// terminal, sedangkan task ini menunggu keputusan user
 		// (bisa 5 menit). Menunggu akan membekukan giliran ini.
 		//
-		// Untuk worker yang tidak bisa bertanya ke user, catatannya
-		// dibuat lebih tegas: ia tidak akan pernah disetujui.
-		note := "Menunggu persetujuan user di UI. Jangan mengulang perintah ini; " +
-			"task yang sama akan berjalan otomatis setelah disetujui."
+		// Note-nya BAHASA PROTOKOL, bukan basa-basi: dulu model sering
+		// membaca status non-ok ini sebagai rejection (rule "rejections
+		// are final") lalu menutup giliran sebagai gagal/selesai. Kini
+		// system prompt rule 11 mendefinisikan protokolnya dan note di
+		// bawah menegaskan langkah yang diharapkan.
+		note := "This call is PARKED pending user approval in the UI (task " + res.TaskID + "). " +
+			"It is NOT rejected and NOT failed. End your turn now with one short sentence " +
+			"telling the user you are waiting for their approval. Once they decide, the " +
+			"outcome arrives as a GATE RESOLUTION message and you continue the job. " +
+			"Do not repeat or re-request this call, and do not apologize."
 		if !spec.emit {
-			note = "Perintah ini berisiko tinggi dan diparkir untuk persetujuan user di UI. " +
-				"Kamu tidak bisa meminta persetujuan itu, jadi JANGAN menunggu atau mengulang: " +
-				"lanjutkan dengan objective lain dan sebutkan perintah ini belum dijalankan."
+			// Worker tidak bisa bertanya ke user: persetujuan itu tidak
+			// akan pernah datang untuknya.
+			note = "This high-risk call was parked for user approval in the UI; a worker " +
+				"cannot obtain that approval. Treat it as unavailable: do not wait and do " +
+				"not repeat it — continue with the objective and mention this action was not executed."
 		}
 		tr.Summary = marshalJSON(map[string]any{
 			"tool":  call.Function.Name,

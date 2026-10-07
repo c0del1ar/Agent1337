@@ -934,6 +934,7 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const turnThoughts = useChatStore((s) => s.turnThoughts);
   const sendError = useChatStore((s) => s.sendError);
   const turnCapped = useChatStore((s) => s.turnCapped);
+  const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevConvIdRef = useRef<string | null>(activeConvId);
@@ -1114,6 +1115,12 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
               <button className="btn btn--ghost" onClick={onContinue}>
                 Continue
               </button>
+            </div>
+          )}
+          {turnAwaitingGate && !streaming && (
+            <div className="banner banner--info" role="status">
+              The agent is waiting for your approval — decide in the approval
+              inbox and it will continue automatically with the result.
             </div>
           )}
           <div ref={bottomRef} />
