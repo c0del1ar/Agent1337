@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
+	"agent1337/internal/taskmgr"
 	"context"
 	"sync"
 	"time"
@@ -293,40 +295,28 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 	tr.TaskID = res.TaskID
 	tr.Error = res.Error
 	switch {
-	case res.Status == "pending_confirmation":
-		// JANGAN panggil TaskSummary di sini: ia menunggu task
-		// terminal, sedangkan task ini menunggu keputusan user
-		// (bisa 5 menit). Menunggu akan membekukan giliran ini.
-		//
-		// Note-nya BAHASA PROTOKOL, bukan basa-basi: dulu model sering
-		// membaca status non-ok ini sebagai rejection (rule "rejections
-		// are final") lalu menutup giliran sebagai gagal/selesai. Kini
-		// system prompt rule 11 mendefinisikan protokolnya dan note di
-		// bawah menegaskan langkah yang diharapkan.
-		note := "This call is PARKED pending user approval in the UI (task " + res.TaskID + "). " +
-			"It is NOT rejected and NOT failed. End your turn now with one short sentence " +
-			"telling the user you are waiting for their approval. Once they decide, the " +
-			"outcome arrives as a GATE RESOLUTION message and you continue the job. " +
-			"Do not repeat or re-request this call, and do not apologize."
-		if !spec.emit {
-			// Worker tidak bisa bertanya ke user: persetujuan itu tidak
-			// akan pernah datang untuknya.
-			note = "This high-risk call was parked for user approval in the UI; a worker " +
-				"cannot obtain that approval. Treat it as unavailable: do not wait and do " +
-				"not repeat it — continue with the objective and mention this action was not executed."
-		}
+	case res.Status == "pending_confirmation" && !spec.emit:
+		// Worker tidak bisa meminta persetujuan user — persetujuan itu
+		// tidak akan pernah datang untuknya, dan menunggu akan memegang
+		// slot worker sampai auto-deny. Perlakukan sebagai tidak tersedia.
+		note := "This high-risk call was parked for user approval in the UI; a worker " +
+			"cannot obtain that approval. Treat it as unavailable: do not wait and do " +
+			"not repeat it — continue with the objective and mention this action was not executed."
 		tr.Summary = marshalJSON(map[string]any{
 			"tool":  call.Function.Name,
 			"task":  res.TaskID,
 			"state": "pending_confirmation",
 			"note":  note,
 		})
-		if spec.emit {
-			// Baris timeline ikut tahu task-nya: setelah approve, status
-			// running/completed mengalir lewat taskStore tanpa event baru.
-			r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
-				Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: "pending_confirmation"})
-		}
+	case res.Status == "pending_confirmation":
+		// Orchestrator: TUNGGU keputusan user DI DALAM giliran (desain
+		// approval yang mulus). Baris tool di timeline adalah "tanya"-nya
+		// — ber-status pending dengan tombol Allow/Deny inline — jadi
+		// model tidak perlu menulis kalimat "menunggu persetujuan" yang
+		// pasti basi begitu user memutuskan. Setelah keputusan: approve →
+		// task jalan → hasil nyata balik sebagai tool result biasa dan
+		// giliran LANJUT; deny → result rejected, model menyesuaikan.
+		tr = r.awaitGateDecision(ctx, spec, call, args, res, tr)
 	case res.TaskID != "":
 		// Tunggu task terminal → summary (UI melihat progres
 		// langsung dari task manager, tidak lewat LLM).
@@ -349,6 +339,88 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 			r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
 				Tool: call.Function.Name, Args: args, Status: res.Summary.Status})
 		}
+	}
+	return tr
+}
+
+// gateDecisionPollInterval jeda antar pengecekan status gate. Polling,
+// bukan channel: taskmgr tidak punya jalan push ke agent (arah
+// dependensinya sengaja terbalik) dan TaskSummary memakai pola yang
+// sama. Bound-nya ApprovalTimeout (auto-deny) dan ctx (tombol Stop).
+const gateDecisionPollInterval = 250 * time.Millisecond
+
+// awaitGateDecision menunggu keputusan user atas satu call ber-gate
+// DI DALAM giliran, lalu merakit tool result sesuai keputusan:
+//
+//	approved → task dijalankan taskmgr, hasilnya diambil lewat
+//	           TaskSummary (task sudah non-pending, jadi tinggal
+//	           menunggu terminal) dan model melanjutkan dengan hasil
+//	           nyata — bukan simulasi "menunggu persetujuan".
+//	denied / timeout / canceled → result rejected dengan pesan yang
+//	           melarang retry; model menyesuaikan jalannya.
+//
+// Saat menunggu, ctx (tombol Stop) tetap dihormati: giliran dihentikan
+// dan task DIBIARKAN pending di inbox — user masih bisa menyetujuinya
+// nanti, dan ResumeAfterGate yang menyambut keputusan itu.
+func (r *Runtime) awaitGateDecision(ctx context.Context, spec loopSpec, call llm.ToolCall, args map[string]any, res gateway.Result, tr store.ToolResultRecord) store.ToolResultRecord {
+	// Baris timeline langsung tahu task-nya: tampil sebagai gate
+	// pending (Allow/Deny inline), lalu status berikutnya mengalir
+	// lewat taskStore join tanpa event tambahan.
+	if spec.emit {
+		r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+			Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: "pending_confirmation"})
+	}
+
+	var status string
+	for {
+		if ctx.Err() != nil {
+			// Stop/timeout giliran: jangan memutuskan apa-apa atas
+			// nama user. Task tetap pending di inbox.
+			return tr
+		}
+		st, ok := r.gw.TaskStatus(res.TaskID)
+		if !ok {
+			// Task menghilang dari memori (restart) — tidak ada yang
+			// bisa ditunggu; laporkan sebagai error yang jujur.
+			tr.Error = "gate task hilang dari task manager (app restart?) — ulangi call jika masih diperlukan"
+			return tr
+		}
+		if st != "pending_confirmation" {
+			status = st
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return tr
+		case <-time.After(gateDecisionPollInterval):
+		}
+	}
+
+	if status == string(taskmgr.StatusCanceled) {
+		// Deny / approval_timeout / cancel — semuanya "tidak jalan".
+		tr.Status = "rejected"
+		tr.Error = "the user did not approve this call (denied or canceled) — do not retry it; " +
+			"continue the job another way or ask the user how to proceed"
+		if spec.emit {
+			r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+				Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: "rejected"})
+		}
+		return tr
+	}
+
+	// Approved: task sudah masuk antrean/berjalan — tinggal menunggu
+	// terminal seperti task scanner biasa.
+	summary, arts, waitErr := r.gw.TaskSummary(ctx, res.TaskID)
+	if waitErr != nil {
+		tr.Error = "menunggu task: " + waitErr.Error()
+		return tr
+	}
+	tr.Status = "ok"
+	tr.Summary = marshalJSON(summary)
+	tr.Artifacts = arts
+	if spec.emit {
+		r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+			Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: summary.Status})
 	}
 	return tr
 }

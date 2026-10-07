@@ -371,6 +371,16 @@ func (r *Runtime) ResumeAfterGate(taskID, convID, tool string, approved bool, de
 	if convID == "" {
 		return
 	}
+	// Giliran yang sedang berjalan untuk percakapan ini sedang
+	// MENUNGGU keputusan gate di dalam loop (awaitGateDecision) —
+	// ia yang akan mengonsumsi hasilnya sendiri; giliran resume di
+	// sini hanya akan menduplikasi kelanjutannya. Cek juga menutup
+	// race approve-dini: notifikasi bisa tiba antara task diparkir
+	// dan loop mulai menunggu, dan selama itu turnMu memang dipegang
+	// giliran yang sama.
+	if r.currentConv() == convID {
+		return
+	}
 	go func() {
 		instr := r.gateInstruction(taskID, tool, approved, denyReason)
 		deadline := time.Now().Add(gateResumeWait)
@@ -397,6 +407,16 @@ func (r *Runtime) ResumeAfterGate(taskID, convID, tool string, approved bool, de
 			time.Sleep(gateResumePoll)
 		}
 	}()
+}
+
+// currentConv membaca conversation milik giliran yang sedang berjalan
+// ("" bila tidak ada). Dipakai ResumeAfterGate supaya keputusan gate
+// yang sedang dikonsumsi giliran hidup tidak memicu giliran resume
+// redundan.
+func (r *Runtime) currentConv() string {
+	r.turnStateMu.Lock()
+	defer r.turnStateMu.Unlock()
+	return r.curConvID
 }
 
 // gateInstruction merakit pesan synthetic untuk giliran lanjutan.

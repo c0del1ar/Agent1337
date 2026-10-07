@@ -59,11 +59,15 @@ Send → queue (turn lock) → compactIfNeeded → BuildContext → preflight LL
       → utility/MCP: inline result
       → results appended as tool messages → next iteration
   → final answer persisted; iteration cap → "Continue" flow
-Gate (PLAN/11 §2.2): call ber-gate diparkir pending_confirmation → giliran
-  berakhir "waiting_approval" → user approve/deny → taskmgr.SetGateNotifier
-  → agent.ResumeAfterGate menyuntikkan giliran lanjutan berisi GATE
-  RESOLUTION + hasil task (deny juga dilaporkan; tanpa ini percakapan
-  mati sebagai "selesai" padahal tool belum jalan — bug lama).
+Gate (PLAN/11 §2.2): call ber-gate diparkir pending_confirmation, lalu
+  orchestrator MENUNGGU keputusan user di dalam giliran
+  (awaitGateDecision — baris tool di timeline adalah "tanya"-nya,
+  Allow/Deny inline). Approve → task jalan → hasil nyata balik sebagai
+  tool result → model lanjut di iterasi yang sama; deny/timeout →
+  result rejected + larangan retry. ResumeAfterGate hanya jaring
+  pengelom untuk keputusan yang datang setelah giliran berakhir (turn
+  di-Stop, restart) — notifikasi saat giliran hidup menunggu di-skip
+  supaya tidak ada kelanjutan ganda.
 ```
 
 ## Chatflow (frontend)
