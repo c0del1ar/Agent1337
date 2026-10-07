@@ -182,8 +182,16 @@ func (s *server) ensureLocked(ctx context.Context) error {
 // 401 dengan refresh token tersimpan memicu SATU kali refresh + retry:
 // token OAuth kedaluwarsa adalah kondisi normal, bukan kegagalan.
 func (s *server) ensureWebLocked(ctx context.Context) error {
-	buildTransport := func() mcp.Transport {
-		if s.cfg.TransportKind() == TransportSSE {
+	buildTransport := func(useAlt bool) mcp.Transport {
+		kind := s.cfg.TransportKind()
+		if useAlt {
+			if kind == TransportHTTP {
+				kind = TransportSSE
+			} else if kind == TransportSSE {
+				kind = TransportHTTP
+			}
+		}
+		if kind == TransportSSE {
 			return &mcp.SSEClientTransport{
 				Endpoint:   s.cfg.URL,
 				HTTPClient: s.remoteHTTPClient(),
@@ -195,8 +203,11 @@ func (s *server) ensureWebLocked(ctx context.Context) error {
 			HTTPClient:           s.remoteHTTPClient(),
 		}
 	}
+	// Transport dibangun ULANG tiap attempt: token OAuth bisa berganti
+	// di tengah (refresh reaktif) — client lama membawa token basi.
+	useAlt := false
 	attempt := func() (*mcp.ClientSession, []*mcp.Tool, string, error) {
-		sess, err := s.client().Connect(ctx, buildTransport(), nil)
+		sess, err := s.client().Connect(ctx, buildTransport(useAlt), nil)
 		if err != nil {
 			return nil, nil, "connect gagal: " + err.Error() + authHint(err.Error()), err
 		}
@@ -209,6 +220,16 @@ func (s *server) ensureWebLocked(ctx context.Context) error {
 	}
 
 	sess, tools, detail, err := attempt()
+
+	// Fallback transport sekali per arah: endpoint yang berjalan sebagai
+	// SSE legacy menjawab 405/400 pada POST streamable (dan kebalikannya
+	// langka). Tidak mengubah config — hanya sesi ini; tombol transport
+	// di Settings tetap sumber kebenaran.
+	if err != nil && isTransportMismatch(detail) {
+		useAlt = true
+		sess, tools, detail, err = attempt()
+	}
+
 	if err != nil && isUnauthorized(detail) && s.authRefresh != nil &&
 		s.oauth != nil && s.oauth.RefreshToken != "" {
 		if rerr := s.authRefresh(); rerr == nil {
@@ -283,6 +304,18 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // autentikasi. SDK merender 401 sebagai "Unauthorized" tanpa nomor.
 func isUnauthorized(detail string) bool {
 	return strings.Contains(detail, "Unauthorized") || strings.Contains(detail, "401")
+}
+
+// isTransportMismatch melaporkan detail error yang khas salah transport:
+// endpoint SSE menjawab 405 (non-GET) atau 400 "sessionid must be
+// provided" pada POST streamable; endpoint mati/salah path menjawab
+// 404. Coba-ulang ke transport pasangan murah — bila pun gagal, error
+// gabungannya tetap sampai ke user.
+func isTransportMismatch(detail string) bool {
+	return strings.Contains(detail, "405") ||
+		strings.Contains(detail, "Method Not Allowed") ||
+		strings.Contains(detail, "404") ||
+		strings.Contains(detail, "Bad Request")
 }
 
 // authHint menerjemahkan 401/403 dari server remote menjadi petunjuk

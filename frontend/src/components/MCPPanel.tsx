@@ -17,6 +17,9 @@
 import { useEffect, useState } from "react";
 import {
   mcpImportParse,
+  mcpServerDiag,
+  mcpServerRestart,
+  mcpServerTools,
   mcpOAuthConnect,
   mcpOAuthDisconnect,
   mcpOAuthStatus,
@@ -30,6 +33,8 @@ import {
   mcpSettingsSave,
   type MCPImportResult,
   type MCPOAuthStatusEvent,
+  type MCPServerDiag,
+  type MCPServerToolInfo,
   type MCPPreset,
   type MCPPrompt,
   type MCPServer,
@@ -76,6 +81,11 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
   const [draft, setDraft] = useState<MCPServer[]>([]);
   const [presets, setPresets] = useState<MCPPreset[]>([]);
   const [oauthStatus, setOauthStatus] = useState<Record<string, MCPOAuthStatusEvent | undefined>>({});
+  const [toolsOpen, setToolsOpen] = useState<Record<string, boolean>>({});
+  const [toolInfos, setToolInfos] = useState<Record<string, MCPServerToolInfo[] | undefined>>({});
+  const [diagOpen, setDiagOpen] = useState<Record<string, boolean>>({});
+  const [diag, setDiag] = useState<Record<string, MCPServerDiag | undefined>>({});
+  const [manageBusy, setManageBusy] = useState<string | null>(null);
   const [oauthBusy, setOauthBusy] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
@@ -302,6 +312,88 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
       setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
     } finally {
       setOauthBusy(null);
+    }
+  };
+
+  const toggleTools = async (name: string) => {
+    const opening = !toolsOpen[name];
+    setToolsOpen((prev) => ({ ...prev, [name]: opening }));
+    if (opening && !toolInfos[name]) {
+      const list = await mcpServerTools(name);
+      if (list) setToolInfos((prev) => ({ ...prev, [name]: list }));
+    }
+  };
+
+  /**
+   * Edit risiko satu tool langsung ke draf: "auto" menghapus override
+   * (kembali ke derivasi annotasi/heuristik), level lain menulis
+   * override eksplisit. Simpan yang menerapkan.
+   */
+  const setToolRisk = (serverName: string, fullName: string, level: "auto" | "low" | "medium" | "high") => {
+    setDraft((d) =>
+      d.map((sv) => {
+        if (sv.name !== serverName) return sv;
+        const risk = { ...(sv.risk ?? {}) };
+        if (level === "auto") delete risk[fullName];
+        else risk[fullName] = level;
+        return { ...sv, risk };
+      }),
+    );
+    setToolInfos((prev) => ({
+      ...prev,
+      [serverName]: (prev[serverName] ?? []).map((ti) =>
+        ti.fullName === fullName
+          ? { ...ti, risk: level === "auto" && ti.origin !== "override" ? ti.risk : level === "auto" ? "medium" : level, origin: level === "auto" ? (ti.origin === "override" ? "" : ti.origin) : "override" }
+          : ti,
+      ),
+    }));
+  };
+
+  const toggleAllowed = (serverName: string, toolName: string, allowed: boolean) => {
+    setDraft((d) =>
+      d.map((sv) => {
+        if (sv.name !== serverName) return sv;
+        // Allowlist kosong = semua boleh; mematikan satu tool membangun
+        // allowlist dari daftar tool yang diketahui minus tool itu.
+        let allowedTools = [...(sv.allowed_tools ?? [])];
+        if (allowedTools.length === 0) {
+          const known = (toolInfos[serverName] ?? []).map((ti) => ti.name);
+          allowedTools = known.length > 0 ? known : [toolName];
+        }
+        if (allowed && !allowedTools.includes(toolName)) allowedTools.push(toolName);
+        if (!allowed) allowedTools = allowedTools.filter((n) => n !== toolName);
+        return { ...sv, allowed_tools: allowedTools };
+      }),
+    );
+    setToolInfos((prev) => ({
+      ...prev,
+      [serverName]: (prev[serverName] ?? []).map((ti) =>
+        ti.name === toolName ? { ...ti, allowed } : ti,
+      ),
+    }));
+  };
+
+  const toggleDiag = async (name: string) => {
+    const opening = !diagOpen[name];
+    setDiagOpen((prev) => ({ ...prev, [name]: opening }));
+    if (opening) {
+      const d = await mcpServerDiag(name);
+      if (d) setDiag((prev) => ({ ...prev, [name]: d }));
+    }
+  };
+
+  const restartServer = async (name: string) => {
+    setManageBusy(name);
+    setNotice(null);
+    try {
+      await mcpServerRestart(name);
+      const d = await mcpServerDiag(name);
+      if (d) setDiag((prev) => ({ ...prev, [name]: d }));
+      setNotice({ kind: "ok", msg: `${name}: session restarted.` });
+    } catch (err) {
+      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setManageBusy(null);
     }
   };
 
@@ -653,6 +745,104 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
               <span className={testOut[s.name].startsWith("OK") ? "text-ok" : "text-error"} style={{ fontSize: "var(--text-xs)" }}>
                 {testOut[s.name]}
               </span>
+            )}
+
+            <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
+              <button className="btn btn--ghost" onClick={() => toggleTools(s.name)}>
+                {toolsOpen[s.name] ? "Hide tools" : "Tools"}
+              </button>
+              <button className="btn btn--ghost" onClick={() => toggleDiag(s.name)}>
+                {diagOpen[s.name] ? "Hide diagnostics" : "Diagnostics"}
+              </button>
+              <button
+                className="btn btn--ghost"
+                onClick={() => restartServer(s.name)}
+                disabled={manageBusy === s.name}
+              >
+                {manageBusy === s.name ? "Restarting…" : "Restart"}
+              </button>
+            </div>
+
+            {toolsOpen[s.name] && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                {toolInfos[s.name]?.length ? (
+                  toolInfos[s.name]!.map((ti) => (
+                    <div key={ti.fullName} className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
+                      <span
+                        className={`tag tag--${ti.risk === "high" ? "error" : ti.risk === "low" ? "ok" : "info"}`}
+                        style={{ fontSize: 10, minWidth: 52, textAlign: "center" }}
+                      >
+                        {ti.risk}
+                      </span>
+                      <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }}>
+                        {ti.name}
+                        {ti.origin && (
+                          <span className="text-muted"> · {ti.origin}</span>
+                        )}
+                      </span>
+                      <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "var(--text-xs)" }}>
+                        <input
+                          type="checkbox"
+                          checked={ti.allowed}
+                          onChange={(e) => toggleAllowed(s.name, ti.name, e.target.checked)}
+                        />
+                        allowed
+                      </label>
+                      <select
+                        className="input mono"
+                        style={{ fontSize: "var(--text-xs)", width: 110 }}
+                        value={ti.origin === "override" ? ti.risk : "auto"}
+                        onChange={(e) =>
+                          setToolRisk(
+                            s.name,
+                            ti.fullName,
+                            e.target.value as "auto" | "low" | "medium" | "high",
+                          )
+                        }
+                      >
+                        <option value="auto">auto (derived)</option>
+                        <option value="low">low</option>
+                        <option value="medium">medium</option>
+                        <option value="high">high</option>
+                      </select>
+                    </div>
+                  ))
+                ) : (
+                  <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+                    No tool list yet — press Test to connect first.
+                  </span>
+                )}
+                <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+                  Risk &amp; allowed changes apply on Save. "auto" defers to the
+                  tool's annotations and name.
+                </span>
+              </div>
+            )}
+
+            {diagOpen[s.name] && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                {(() => {
+                  const d = diag[s.name];
+                  if (!d) return <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>Loading…</span>;
+                  return (
+                    <>
+                      <span className="mono" style={{ fontSize: "var(--text-xs)" }}>
+                        {d.transport} · {d.target} · {d.connected ? "connected" : "offline"} · {d.toolCount} tool{d.toolCount === 1 ? "" : "s"}
+                      </span>
+                      {d.lastError && (
+                        <span className="text-error" style={{ fontSize: "var(--text-xs)" }}>
+                          last error: {d.lastError}
+                        </span>
+                      )}
+                      {d.stderr && (
+                        <pre className="mono" style={{ fontSize: 10, background: "var(--bg-inset)", padding: 6, borderRadius: 4, maxHeight: 120, overflowY: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>
+                          {d.stderr}
+                        </pre>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
             )}
 
             {extras.resources.length > 0 && (

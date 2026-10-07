@@ -86,6 +86,18 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
+export function MCPServerDiag(arg1) {
+  return window['go']['main']['App']['MCPServerDiag'](arg1);
+}
+
+export function MCPServerRestart(arg1) {
+  return window['go']['main']['App']['MCPServerRestart'](arg1);
+}
+
+export function MCPServerTools(arg1) {
+  return window['go']['main']['App']['MCPServerTools'](arg1);
+}
+
 export function MCPOAuthConnect(arg1) {
   return window['go']['main']['App']['MCPOAuthConnect'](arg1);
 }

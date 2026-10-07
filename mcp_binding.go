@@ -116,6 +116,35 @@ func (a *App) MCPOAuthStatus(server string) (OAuthStatusView, error) {
 	return OAuthStatusView{Connected: connected, ExpiresAt: expiresAt}, nil
 }
 
+// MCPServerTools melaporkan daftar tool server + risiko efektifnya
+// (asal: override/annotasi/heuristik/default) untuk editor Settings.
+func (a *App) MCPServerTools(name string) ([]mcp.ServerToolInfo, error) {
+	if a.mcp == nil {
+		return nil, fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	return a.mcp.ServerToolInfo(name)
+}
+
+// MCPServerDiag melaporkan kondisi operasional satu server: target,
+// error probe terakhir, ekor stderr subprocess, jumlah tool hidup.
+func (a *App) MCPServerDiag(name string) (mcp.ServerDiag, error) {
+	if a.mcp == nil {
+		return mcp.ServerDiag{}, fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	return a.mcp.ServerDiag(name)
+}
+
+// MCPServerRestart menutup sesi (dan subprocess) lalu me-probe ulang
+// satu server — obat server yang menggantung.
+func (a *App) MCPServerRestart(name string) error {
+	if a.mcp == nil {
+		return fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
+	defer cancel()
+	return a.mcp.RestartServer(ctx, name)
+}
+
 // MCPServerTest mem-probe satu server: jalankan handshake, ambil tools/list,
 // lalu TUTUP sesinya. Hasilnya hanya untuk ditampilkan di Settings — sesi
 // yang dibuat di sini tidak disimpan, jadi user bisa mengetes tanpa

@@ -608,6 +608,26 @@ export async function mcpImportParse(raw: string): Promise<MCPImportResult | nul
   return callBinding<MCPImportResult>("MCPImportParse", raw);
 }
 
+/** Satu baris editor tool: risiko efektif + asalnya + status allowlist. */
+export interface MCPServerToolInfo {
+  name: string;
+  fullName: string;
+  risk: "low" | "medium" | "high" | "info";
+  origin?: string;
+  allowed: boolean;
+}
+
+/** Diagnostik operasional satu server MCP. */
+export interface MCPServerDiag {
+  name: string;
+  transport: string;
+  target: string;
+  lastError?: string;
+  stderr?: string;
+  toolCount: number;
+  connected: boolean;
+}
+
 /** Status kredensial OAuth satu server remote. */
 export interface MCPOAuthStatusEvent {
   connected: boolean;
@@ -625,6 +645,32 @@ export async function mcpOAuthConnect(server: string): Promise<boolean> {
 
 export async function mcpOAuthDisconnect(server: string): Promise<boolean> {
   return callBinding<boolean>("MCPOAuthDisconnect", server);
+}
+
+export async function mcpServerTools(
+  name: string,
+): Promise<MCPServerToolInfo[] | null> {
+  if (!hasBackend()) return null;
+  try {
+    return await callBinding<MCPServerToolInfo[]>("MCPServerTools", name);
+  } catch {
+    return null;
+  }
+}
+
+export async function mcpServerDiag(
+  name: string,
+): Promise<MCPServerDiag | null> {
+  if (!hasBackend()) return null;
+  try {
+    return await callBinding<MCPServerDiag>("MCPServerDiag", name);
+  } catch {
+    return null;
+  }
+}
+
+export async function mcpServerRestart(name: string): Promise<boolean> {
+  return callBinding<boolean>("MCPServerRestart", name);
 }
 
 export async function mcpOAuthStatus(

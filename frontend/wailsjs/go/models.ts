@@ -617,6 +617,50 @@ export namespace mcp {
 	        this.allowed_tools = source["allowed_tools"];
 	    }
 	}
+	export class ServerToolInfo {
+	    name: string;
+	    fullName: string;
+	    risk: string;
+	    origin?: string;
+	    allowed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerToolInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.fullName = source["fullName"];
+	        this.risk = source["risk"];
+	        this.origin = source["origin"];
+	        this.allowed = source["allowed"];
+	    }
+	}
+	export class ServerDiag {
+	    name: string;
+	    transport: string;
+	    target: string;
+	    lastError?: string;
+	    stderr?: string;
+	    toolCount: number;
+	    connected: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerDiag(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.transport = source["transport"];
+	        this.target = source["target"];
+	        this.lastError = source["lastError"];
+	        this.stderr = source["stderr"];
+	        this.toolCount = source["toolCount"];
+	        this.connected = source["connected"];
+	    }
+	}
 	export class ImportResult {
 	    candidates: ServerConfig[];
 	    skipped?: string[];
