@@ -25,6 +25,12 @@ type Manager struct {
 	mu      sync.Mutex
 	cfg     Config
 	servers map[string]*server
+	// spill menampung hasil tool yang melampaui batas konteks: konten
+	// penuh ditulis sebagai attachment workspace dan model diberi
+	// referensi att:<id> — output besar tidak hilang, dia bisa
+	// digrep/dibaca lewat file tools. Dipasang dari main (yang punya
+	// workspace + db); nil = perilaku lama (truncate diam-diam).
+	spill ResultSpill
 	// cache berisi manifest per server. Diisi saat Refresh; dibaca
 	// Tools() yang dipanggil tiap giliran, jadi TIDAK boleh menyentuh
 	// proses — hanya cache.
@@ -33,6 +39,19 @@ type Manager struct {
 	// menggagalkan refresh keseluruhan, jadi map inilah SATU-SATUNYA tempat
 	// user bisa melihat server mana yang tidak bisa dihubungi.
 	errs map[string]error
+}
+
+// ResultSpill menampung satu hasil oversize: konten penuh ditulis ke
+// penyimpanan workspace dan ID attachment-nya dikembalikan untuk
+// disisipkan ke tool result sebagai referensi att:<id>.
+type ResultSpill func(server, tool string, content []byte) (attID string, path string, err error)
+
+// SetResultSpill memasang penampung hasil oversize. Dipanggil sekali
+// dari main setelah workspace siap; nil menonaktifkan spill.
+func (m *Manager) SetResultSpill(fn ResultSpill) {
+	m.mu.Lock()
+	m.spill = fn
+	m.mu.Unlock()
 }
 
 // New membuat manager dengan config kosong. Panggil Reload sebelum dipakai.
@@ -176,9 +195,10 @@ func (m *Manager) serverFor(sc ServerConfig) (*server, error) {
 	defer m.mu.Unlock()
 	if s, ok := m.servers[sc.Name]; ok {
 		s.cfg = sc
+		s.spill = m.spill
 		return s, nil
 	}
-	s := &server{cfg: sc}
+	s := &server{cfg: sc, spill: m.spill}
 	m.servers[sc.Name] = s
 	return s, nil
 }

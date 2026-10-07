@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -152,6 +156,37 @@ func main() {
 	// yang dijalankan di sini — Tools() hanya membaca cache hasil
 	// tools/list, proses hidup baru saat tool-nya benar-benar dipanggil.
 	mcpMgr := mcp.New(db, logger)
+	// Hasil MCP yang melampaui batas konteks (16 KB) ditampung sebagai
+	// attachment workspace (Attachments/mcp/<server>/) — model menerima
+	// referensi att:<id> di tool result dan bisa menggrep/membaca
+	// isinya lewat file tools; output scan besar tidak hilang begitu
+	// saja. Nilai di atas 64 MB tetap dipotong polos (mencegah disk
+	// penuh oleh server jahat).
+	mcpMgr.SetResultSpill(func(server, tool string, content []byte) (string, string, error) {
+		dir := filepath.Join(workspace, "Attachments", "mcp", server)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", "", err
+		}
+		name := fmt.Sprintf("%s_%d.txt", tool, time.Now().Unix())
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			return "", "", err
+		}
+		sum := sha256.Sum256(content)
+		att := store.Attachment{
+			ID:        "a_" + ulid.Make().String(),
+			Filename:  name,
+			Path:      path,
+			SHA256:    hex.EncodeToString(sum[:]),
+			SizeBytes: int64(len(content)),
+			Kind:      "resource",
+			CreatedAt: time.Now().Unix(),
+		}
+		if err := db.InsertAttachment(context.Background(), att); err != nil {
+			return "", "", err
+		}
+		return att.ID, path, nil
+	})
 	gw.SetMCPProvider(mcpMgr)
 	agent.SetMCPTools(mcpMgr)
 	// Probe awal supaya tool MCP langsung terlihat di giliran pertama.

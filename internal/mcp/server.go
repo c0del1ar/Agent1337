@@ -36,6 +36,10 @@ const shutdownGrace = 2 * time.Second
 type server struct {
 	cfg ServerConfig
 
+	// spill menampung hasil oversize sebagai attachment workspace
+	// (lihat Manager.SetResultSpill); nil = truncate saja.
+	spill ResultSpill
+
 	mu        sync.Mutex // satu panggilan in-flight per server (lihat §6)
 	sess      *mcp.ClientSession
 	tools     []*mcp.Tool
@@ -53,6 +57,13 @@ func (s *server) manifest(t *mcp.Tool) *registry.Tool {
 	if desc == "" {
 		desc = "(MCP server tidak memberikan deskripsi)"
 	}
+	risk, origin := s.riskFor(t)
+	if origin != "" {
+		// Asal risiko ditulis di deskripsi: user (dan model) bisa lihat
+		// KENAPA tool ini diberi level tertentu — penting karena level
+		// menentukan confirmation gate.
+		desc += fmt.Sprintf(" (risk %s: %s)", risk, origin)
+	}
 	return &registry.Tool{
 		Name:     ToolName(s.cfg.Name, t.Name),
 		Version:  "1.0.0",
@@ -62,9 +73,51 @@ func (s *server) manifest(t *mcp.Tool) *registry.Tool {
 		Kind:        registry.KindUtility,
 		Description: mcpDescription(s.cfg.Name, desc),
 		Params:      mapSchema(t.InputSchema),
-		RiskLevel:   s.cfg.RiskLevel(t.Name),
+		RiskLevel:   risk,
 		InputKind:   registry.InputNetwork,
 	}
+}
+
+// riskFor menentukan level risiko satu tool MCP. Urutannya tegas:
+// override eksplisit user/preset di config selalu menang; tanpa itu
+// risiko disimpulkan dari annotasi spesifikasi MCP (readOnlyHint /
+// destructiveHint) dan nama tool — jadi server pihak ketiga apa pun
+// mendapat kebijakan gate yang masuk akal tanpa dikonfigurasi.
+func (s *server) riskFor(t *mcp.Tool) (registry.Risk, string) {
+	if _, ok := s.cfg.Risk[ToolName(s.cfg.Name, t.Name)]; ok {
+		return s.cfg.RiskLevel(t.Name), ""
+	}
+	return deriveRisk(t)
+}
+
+// deriveRisk menyimpulkan risiko dari sinyal tool. Hanya sinyal
+// EKSPLISIT yang dipercaya: destructiveHint default-true di spesifikasi
+// (berlaku saat readOnlyHint false), jadi ketiadaan readOnlyHint tidak
+// boleh membuat semua tool high — server yang tidak mengirim annotasi
+// sama sekali jatuh ke heuristik nama, lalu default medium.
+func deriveRisk(t *mcp.Tool) (registry.Risk, string) {
+	name := strings.ToLower(t.Name)
+	if ann := t.Annotations; ann != nil {
+		destructive := ann.DestructiveHint != nil && *ann.DestructiveHint
+		if destructive {
+			return registry.RiskHigh, "destructiveHint"
+		}
+		if ann.ReadOnlyHint {
+			return registry.RiskLow, "readOnlyHint"
+		}
+	}
+	// Heuristik nama: token aksi destruktif/aktif-jaringan. Cocok per
+	// token (snake_case), bukan substring — "rerun" bukan "run".
+	tokens := strings.Split(name, "_")
+	for _, tok := range tokens {
+		switch tok {
+		case "send", "exec", "execute", "run", "inject", "delete", "drop",
+			"remove", "write", "exploit", "attack", "brute", "fuzz",
+			"intruder", "scan", "crawl", "spider", "request":
+			return registry.RiskHigh, fmt.Sprintf("action name %q", tok)
+		}
+	}
+	return registry.RiskMedium, ""
 }
 
 // mcpDescription menandai provenance di depan deskripsi milik server.
@@ -243,7 +296,7 @@ func (s *server) call(ctx context.Context, tool string, args map[string]any) (*r
 			Detail: err.Error()}
 	}
 
-	return summarise(res, time.Since(start)), nil
+	return summarise(res, time.Since(start), s.spill, s.cfg.Name, tool), nil
 }
 
 // shutdownLocked menutup sesi lalu menghentikan proses.
@@ -332,8 +385,16 @@ func (e *stderrTail) tail() string {
 // injeksi prompt — hasil MCP adalah input tak tepercaya.
 const maxResultBytes = 16 * 1024
 
-// summarise merakit hasil tools/call menjadi SummarySpec.
-func summarise(res *mcp.CallToolResult, dur time.Duration) *registry.SummarySpec {
+// maxSpillBytes batas attachment spill: server yang mengembalikan
+// ratusan MB tidak boleh memenuhi disk lewat jalur ini juga.
+const maxSpillBytes = 64 << 20
+
+// summarise merakit hasil tools/call menjadi SummarySpec. Hasil yang
+// melampaui maxResultBytes dipotong untuk konteks model; bila spill
+// tersedia, konten penuh ditulis sebagai attachment workspace dan
+// referensi att:<id> disertakan — model bisa menggrep/membacanya
+// lewat file tools, jadi output besar tidak hilang begitu saja.
+func summarise(res *mcp.CallToolResult, dur time.Duration, spill ResultSpill, serverName, tool string) *registry.SummarySpec {
 	spec := &registry.SummarySpec{
 		Tool:   "mcp",
 		Status: "ok",
@@ -370,8 +431,25 @@ func summarise(res *mcp.CallToolResult, dur time.Duration) *registry.SummarySpec
 	}
 	text := strings.TrimSpace(sb.String())
 	if len(text) > maxResultBytes {
-		text = text[:maxResultBytes] + "\n… [truncated at 16 KB]"
-		spec.Notes = append(spec.Notes, "hasil MCP dipotong 16 KB")
+		attRef := ""
+		if spill != nil && int64(len(text)) <= maxSpillBytes {
+			if attID, _, spillErr := spill(serverName, tool, []byte(text)); spillErr == nil && attID != "" {
+				attRef = "att:" + attID
+			} else if spillErr != nil {
+				spec.Notes = append(spec.Notes, "spill hasil oversize gagal: "+spillErr.Error())
+			}
+		}
+		if attRef != "" {
+			text = text[:maxResultBytes] + fmt.Sprintf(
+				"\n… [truncated at 16 KB — full output (%d KB) saved as attachment %s; "+
+					"inspect it with the file tools using this reference]",
+				len(text)>>10, attRef)
+			spec.Notes = append(spec.Notes,
+				fmt.Sprintf("hasil MCP dipotong 16 KB; output penuh (%d KB) tersimpan sebagai %s", len(text)>>10, attRef))
+		} else {
+			text = text[:maxResultBytes] + "\n… [truncated at 16 KB]"
+			spec.Notes = append(spec.Notes, "hasil MCP dipotong 16 KB")
+		}
 	}
 	if text != "" {
 		spec.Samples = []string{text}

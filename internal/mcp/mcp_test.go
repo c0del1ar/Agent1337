@@ -684,3 +684,150 @@ func TestStderrTailKeepsTail(t *testing.T) {
 		t.Fatal("tail tidak mengembalikan isi terakhir")
 	}
 }
+
+// Risiko manifest disimpulkan dari annotasi spesifikasi MCP dan nama
+// tool — override config user/preset tetap selalu menang.
+func TestManifestRiskFromAnnotations(t *testing.T) {
+	mkTool := func(name string, ann *mcp.ToolAnnotations) *mcp.Tool {
+		tl := &mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}}
+		tl.Annotations = ann
+		return tl
+	}
+
+	t.Run("readOnlyHint memberi low + catatan asal", func(t *testing.T) {
+		s := &server{cfg: fakeServerConfig("acme")}
+		m := s.manifest(mkTool("get_history", &mcp.ToolAnnotations{ReadOnlyHint: true}))
+		if m.RiskLevel != registry.RiskLow {
+			t.Fatalf("risk = %v, ingin low", m.RiskLevel)
+		}
+		if !strings.Contains(m.Description, "readOnlyHint") {
+			t.Fatalf("deskripsi tidak menjelaskan asal risiko: %q", m.Description)
+		}
+	})
+
+	t.Run("destructiveHint eksplisit memberi high", func(t *testing.T) {
+		s := &server{cfg: fakeServerConfig("acme")}
+		destructive := true
+		m := s.manifest(mkTool("patch_note", &mcp.ToolAnnotations{DestructiveHint: &destructive}))
+		if m.RiskLevel != registry.RiskHigh {
+			t.Fatalf("risk = %v, ingin high", m.RiskLevel)
+		}
+		if !strings.Contains(m.Description, "destructiveHint") {
+			t.Fatalf("deskripsi tidak menjelaskan asal risiko: %q", m.Description)
+		}
+	})
+
+	t.Run("destructive menang atas readOnly", func(t *testing.T) {
+		s := &server{cfg: fakeServerConfig("acme")}
+		destructive := true
+		m := s.manifest(mkTool("upsert_weird", &mcp.ToolAnnotations{
+			ReadOnlyHint: true, DestructiveHint: &destructive,
+		}))
+		if m.RiskLevel != registry.RiskHigh {
+			t.Fatalf("risk = %v, ingin high (destructive menang)", m.RiskLevel)
+		}
+	})
+
+	t.Run("tanpa annotasi: heuristik nama aksi memberi high", func(t *testing.T) {
+		s := &server{cfg: fakeServerConfig("acme")}
+		m := s.manifest(mkTool("send_http1_request", nil))
+		if m.RiskLevel != registry.RiskHigh {
+			t.Fatalf("risk = %v, ingin high (nama aksi)", m.RiskLevel)
+		}
+		if !strings.Contains(m.Description, `action name "send"`) {
+			t.Fatalf("deskripsi tidak menyebut token aksi: %q", m.Description)
+		}
+	})
+
+	t.Run("tanpa annotasi dan nama netral: medium tanpa catatan", func(t *testing.T) {
+		s := &server{cfg: fakeServerConfig("acme")}
+		m := s.manifest(mkTool("get_history", nil))
+		if m.RiskLevel != registry.RiskMedium {
+			t.Fatalf("risk = %v, ingin medium", m.RiskLevel)
+		}
+		if strings.Contains(m.Description, "(risk") {
+			t.Fatalf("default medium tidak boleh membawa catatan risiko: %q", m.Description)
+		}
+	})
+
+	t.Run("override config user menang atas annotasi", func(t *testing.T) {
+		cfg := fakeServerConfig("acme")
+		cfg.Risk = map[string]string{"mcp_acme__get_history": "high"}
+		s := &server{cfg: cfg}
+		m := s.manifest(mkTool("get_history", &mcp.ToolAnnotations{ReadOnlyHint: true}))
+		if m.RiskLevel != registry.RiskHigh {
+			t.Fatalf("risk = %v, ingin high (override user)", m.RiskLevel)
+		}
+		if strings.Contains(m.Description, "(risk") {
+			t.Fatalf("override tidak boleh menambah catatan inferensi: %q", m.Description)
+		}
+	})
+
+	t.Run("destructiveHint false eksplisit bukan sinyal high", func(t *testing.T) {
+		s := &server{cfg: fakeServerConfig("acme")}
+		destructive := false
+		m := s.manifest(mkTool("lookup_ip", &mcp.ToolAnnotations{DestructiveHint: &destructive}))
+		if m.RiskLevel != registry.RiskMedium {
+			t.Fatalf("risk = %v, ingin medium (tidak ada sinyal)", m.RiskLevel)
+		}
+	})
+}
+
+// Hasil oversize ditampung sebagai attachment lewat spill dan tool
+// result membawa referensi att:<id> — model bisa menggrep isinya
+// lewat file tools, output besar tidak hilang.
+func TestResultSpillSavesOversizedOutput(t *testing.T) {
+	ctx := context.Background()
+	m := New(testDB(t), nil)
+	t.Cleanup(m.Close)
+
+	var spilled []byte
+	dir := t.TempDir()
+	m.SetResultSpill(func(server, tool string, content []byte) (string, string, error) {
+		spilled = content
+		p := filepath.Join(dir, tool+".txt")
+		if err := os.WriteFile(p, content, 0o644); err != nil {
+			return "", "", err
+		}
+		return "a_test123", p, nil
+	})
+
+	if err := m.Save(ctx, Config{Servers: []ServerConfig{fakeServerConfig("fake")}}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	// Tool "big" milik fake server mengembalikan 64 KB teks.
+	sum, _, err := m.Call(ctx, "mcp_fake__big", nil)
+	if err != nil {
+		t.Fatalf("Call big: %v", err)
+	}
+	if len(spilled) != 64*1024 {
+		t.Fatalf("spill menerima %d byte, ingin 64 KB penuh", len(spilled))
+	}
+	sample := strings.Join(sum.Samples, "\n")
+	if !strings.Contains(sample, "truncated at 16 KB") {
+		t.Fatalf("sample tidak menandai pemotongan: %s", sample)
+	}
+	if !strings.Contains(sample, "att:a_test123") {
+		t.Fatalf("sample tidak membawa referensi attachment: %s", sample)
+	}
+	if !strings.Contains(strings.Join(sum.Notes, "; "), "att:a_test123") {
+		t.Fatalf("notes tidak membawa referensi attachment: %v", sum.Notes)
+	}
+
+	// Tanpa spill (Manager lain): perilaku lama — truncate polos.
+	m2 := New(testDB(t), nil)
+	t.Cleanup(m2.Close)
+	if err := m2.Save(ctx, Config{Servers: []ServerConfig{fakeServerConfig("fake")}}); err != nil {
+		t.Fatalf("Save kedua: %v", err)
+	}
+	sum2, _, err := m2.Call(ctx, "mcp_fake__big", nil)
+	if err != nil {
+		t.Fatalf("Call big (tanpa spill): %v", err)
+	}
+	if strings.Contains(strings.Join(sum2.Samples, "\n"), "att:") {
+		t.Fatal("tanpa spill tidak boleh ada referensi attachment")
+	}
+	if !strings.Contains(strings.Join(sum2.Notes, "; "), "16 KB") {
+		t.Fatalf("truncate polos harus tetap menandai 16 KB: %v", sum2.Notes)
+	}
+}
