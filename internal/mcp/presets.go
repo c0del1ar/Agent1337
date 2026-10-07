@@ -105,6 +105,48 @@ var catalog = []Preset{
 			TimeoutS: 180,
 		},
 	},
+	{
+		ID:          "nmap",
+		Title:       "Nmap",
+		Description: "Host discovery, port scan, service/OS enumeration melalui server MCP berbasis nmap — tumpangan langsung ke binary nmap.",
+		Category:    "recon",
+		Requires:    "nmap terinstal (package manager) dan Node.js + npx.",
+		Docs:        "https://github.com/PhialsBasement/nmap-mcp-server",
+		Server: ServerConfig{
+			Name:     "nmap",
+			Command:  "npx",
+			Args:     []string{"-y", "mcp-nmap-server"},
+			TimeoutS: 300,
+		},
+	},
+	{
+		ID:          "github_remote",
+		Title:       "GitHub (official remote)",
+		Description: "Tools GitHub resmi (repo, issues, PR, code search) lewat endpoint hosted streamable-HTTP GitHub — kredensial lewat PAT di auth headers.",
+		Category:    "code",
+		Requires:    "GitHub PAT dengan scope sesuai kebutuhan — setelah install, tempel di auth headers server ini sebagai \"Authorization: Bearer <PAT>\" (tanpa itu server menolak dengan 401).",
+		Docs:        "https://github.com/github/github-mcp-server",
+		Server: ServerConfig{
+			Name:      "github_remote",
+			Transport: TransportHTTP,
+			URL:       "https://api.githubcopilot.com/mcp/",
+			TimeoutS:  120,
+		},
+	},
+	{
+		ID:          "ghidra",
+		Title:       "Ghidra (GhidraMCP)",
+		Description: "Jembatan reverse-engineering: decompile, list fungsi/string/data, rename simbol pada binary yang terbuka di Ghidra.",
+		Category:    "re",
+		Requires:    "Ghidra berjalan dengan plugin GhidraMCP aktif dan binary terbuka (bridge HTTP localhost:8080); edit command setelah install agar menunjuk path ABSOLUT bridge_mcp_ghidra.py milikmu.",
+		Docs:        "https://github.com/LaurieWired/GhidraMCP",
+		Server: ServerConfig{
+			Name:     "ghidra",
+			Command:  "python3",
+			Args:     []string{"/path/to/bridge_mcp_ghidra.py"},
+			TimeoutS: 120,
+		},
+	},
 }
 
 // Catalog mengembalikan salinan katalog preset, terurut judul. Salinan:

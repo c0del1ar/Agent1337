@@ -49,6 +49,8 @@ export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
+export function MCPImportParse(arg1:string):Promise<mcp.ImportResult>;
+
 export function MCPPresets():Promise<Array<mcp.Preset>>;
 
 export function MCPPromptGet(arg1:string,arg2:string,arg3:Record<string, string>):Promise<string>;

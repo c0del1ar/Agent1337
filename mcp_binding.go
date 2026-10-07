@@ -66,6 +66,18 @@ func (a *App) MCPPresets() ([]mcp.Preset, error) {
 	return mcp.Catalog(), nil
 }
 
+// MCPImportParse mengubah JSON config MCP dari tool lain (Claude
+// Desktop, file .mcp.json proyek, peta polos) atau ekspor aplikasi ini
+// menjadi kandidat server. TIDAK menyimpan apa pun: frontend
+// menampilkan kandidatnya, user review, lalu simpan lewat
+// MCPSettingsSave seperti edit manual (validasi + audit jalur sama).
+func (a *App) MCPImportParse(raw string) (mcp.ImportResult, error) {
+	if a.mcp == nil {
+		return mcp.ImportResult{}, fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	return mcp.ParseImportResult(raw)
+}
+
 // MCPServerTest mem-probe satu server: jalankan handshake, ambil tools/list,
 // lalu TUTUP sesinya. Hasilnya hanya untuk ditampilkan di Settings — sesi
 // yang dibuat di sini tidak disimpan, jadi user bisa mengetes tanpa

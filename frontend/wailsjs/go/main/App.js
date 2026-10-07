@@ -86,6 +86,10 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
+export function MCPImportParse(arg1) {
+  return window['go']['main']['App']['MCPImportParse'](arg1);
+}
+
 export function MCPPresets() {
   return window['go']['main']['App']['MCPPresets']();
 }

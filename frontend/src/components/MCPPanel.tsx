@@ -16,6 +16,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  mcpImportParse,
   mcpPresets,
   mcpPromptGet,
   mcpPrompts,
@@ -24,6 +25,7 @@ import {
   mcpServerTest,
   mcpSettings,
   mcpSettingsSave,
+  type MCPImportResult,
   type MCPPreset,
   type MCPPrompt,
   type MCPServer,
@@ -69,6 +71,9 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
   const [view, setView] = useState<MCPSettingsView | null>(null);
   const [draft, setDraft] = useState<MCPServer[]>([]);
   const [presets, setPresets] = useState<MCPPreset[]>([]);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importResult, setImportResult] = useState<MCPImportResult | null>(null);
   // Binding katalog tidak ada = binary app lebih tua dari UI-nya.
   // Harus terlihat: section preset yang hilang diam-diam terlihat
   // seperti "fitur tidak ada", bukan "app perlu di-restart".
@@ -239,6 +244,46 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const runImportParse = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await mcpImportParse(importText);
+      if (res) {
+        setImportResult(res);
+        if (res.candidates.length === 0) {
+          setNotice({
+            kind: "warn",
+            msg: res.skipped?.length
+              ? `No importable servers — ${res.skipped.join("; ")}`
+              : "No servers found in that JSON.",
+          });
+        }
+      }
+    } catch (err) {
+      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addImported = () => {
+    if (!importResult) return;
+    const existing = new Set(draft.map((d) => d.name));
+    const fresh = importResult.candidates.filter((c) => !existing.has(c.name));
+    const dupes = importResult.candidates.length - fresh.length;
+    setDraft((d) => [...d, ...fresh.map((c) => ({ ...c }))]);
+    setImportOpen(false);
+    setImportText("");
+    setImportResult(null);
+    setNotice({
+      kind: "ok",
+      msg:
+        `Added ${fresh.length} server${fresh.length === 1 ? "" : "s"} (disabled — test, then enable).` +
+        (dupes ? ` ${dupes} duplicate name${dupes === 1 ? "" : "s"} skipped.` : ""),
+    });
   };
 
   const attachResource = async (r: MCPResource) => {
@@ -582,12 +627,79 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
         );
       })}
 
+      {importOpen && (
+        <div
+          style={{
+            border: "1px solid var(--border-subtle)",
+            borderRadius: 6,
+            padding: "8px 10px",
+            marginBottom: 8,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <span className="settings-sublabel">Import MCP config JSON</span>
+          <textarea
+            className="input mono"
+            rows={6}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder={'{"mcpServers": {"context7": {"command": "npx", "args": ["-y", "@context7/mcp"]}}}\n\nWorks with Claude Desktop config, project .mcp.json, or an Agent1337 export ({"servers": [...]})'}
+            spellCheck={false}
+          />
+          {importResult && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              {importResult.candidates.map((c) => (
+                <span className="mono" key={c.name} style={{ fontSize: "var(--text-xs)" }}>
+                  {c.name} · {c.transport ?? "stdio"} · {c.command || c.url || "?"}
+                </span>
+              ))}
+              {(importResult.skipped ?? []).map((sk) => (
+                <span className="text-warn" key={sk} style={{ fontSize: "var(--text-xs)" }}>
+                  skipped: {sk}
+                </span>
+              ))}
+              {importResult.candidates.length > 0 && (
+                <button className="btn btn--primary" onClick={addImported} disabled={busy}>
+                  Add {importResult.candidates.length} server
+                  {importResult.candidates.length === 1 ? "" : "s"} to draft
+                </button>
+              )}
+            </div>
+          )}
+          <div className="settings-actions">
+            <button className="btn btn--primary" onClick={runImportParse} disabled={busy || !importText.trim()}>
+              {busy ? "Parsing…" : "Parse"}
+            </button>
+            <button
+              className="btn btn--ghost"
+              onClick={() => {
+                setImportOpen(false);
+                setImportResult(null);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="settings-actions">
         <button
           className="btn btn--ghost"
           onClick={() => setDraft((d) => [...d, emptyServer()])}
         >
           + Add server
+        </button>
+        <button
+          className="btn btn--ghost"
+          onClick={() => {
+            setImportOpen((v) => !v);
+            setImportResult(null);
+          }}
+        >
+          Import JSON
         </button>
         <button className="btn btn--primary" onClick={save} disabled={busy}>
           {busy ? "Saving…" : "Save servers"}

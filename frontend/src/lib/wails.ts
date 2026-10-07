@@ -578,6 +578,12 @@ export async function mcpServerTest(
   return callBinding<MCPServerTestView>("MCPServerTest", name);
 }
 
+/** Hasil impor config MCP dari tool lain (kandidat + alasan yang dilewati). */
+export interface MCPImportResult {
+  candidates: MCPServer[];
+  skipped?: string[];
+}
+
 /**
  * Katalog preset MCP bawaan (Burp Suite, Semgrep, Playwright, ...).
  * Stateless — tidak menyentuh config. Pemasangan: tambahkan
@@ -590,6 +596,16 @@ export async function mcpServerTest(
 export async function mcpPresets(): Promise<MCPPreset[]> {
   if (!hasBackend()) return [];
   return callBinding<MCPPreset[]>("MCPPresets");
+}
+
+/**
+ * Parse JSON config MCP dari tool lain (Claude Desktop, .mcp.json,
+ * ekspor aplikasi ini) menjadi kandidat server. Tidak menyimpan —
+ * frontend menampilkannya, user review, simpan lewat mcpSettingsSave.
+ */
+export async function mcpImportParse(raw: string): Promise<MCPImportResult | null> {
+  if (!hasBackend()) return null;
+  return callBinding<MCPImportResult>("MCPImportParse", raw);
 }
 
 /**
