@@ -590,6 +590,7 @@ export namespace mcp {
 	    args?: string[];
 	    env?: Record<string, string>;
 	    url?: string;
+	    headers?: Record<string, string>;
 	    enabled: boolean;
 	    preset?: string;
 	    timeout_s?: number;
@@ -608,6 +609,7 @@ export namespace mcp {
 	        this.args = source["args"];
 	        this.env = source["env"];
 	        this.url = source["url"];
+	        this.headers = source["headers"];
 	        this.enabled = source["enabled"];
 	        this.preset = source["preset"];
 	        this.timeout_s = source["timeout_s"];

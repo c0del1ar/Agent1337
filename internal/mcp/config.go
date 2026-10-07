@@ -65,8 +65,14 @@ type ServerConfig struct {
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 	// URL hanya untuk http/sse (endpoint server, http/https).
-	URL     string `json:"url,omitempty"`
-	Enabled bool   `json:"enabled"`
+	URL string `json:"url,omitempty"`
+	// Headers hanya untuk http/sse: dikirim pada SETIAP request ke
+	// server remote — jalur kredensial untuk server yang butuh auth
+	// (mis. "Authorization": "Bearer ..."). Isinya rahasia: tidak
+	// pernah masuk audit dan tidak pernah dikirim ke model, aturan
+	// yang sama dengan Env.
+	Headers map[string]string `json:"headers,omitempty"`
+	Enabled bool              `json:"enabled"`
 	// Preset menandai server berasal dari katalog bawaan (lihat
 	// presets.go; kosong = config manual user). Dipakai UI untuk
 	// menampilkan status kartu katalog dan mencegah instalasi ganda;
@@ -145,6 +151,16 @@ func (c ServerConfig) Validate() error {
 		if strings.TrimSpace(c.Command) != "" || len(c.Args) > 0 {
 			return fmt.Errorf("server MCP %q: transport %s tidak memakai command/args — isi URL saja", c.Name, c.TransportKind())
 		}
+		if len(c.Headers) > 0 {
+			for k, v := range c.Headers {
+				if strings.TrimSpace(k) == "" || strings.ContainsAny(k, " \t:") {
+					return fmt.Errorf("server MCP %q: header %q tidak valid — isi KEY=value tanpa spasi/titik dua pada KEY", c.Name, k)
+				}
+				if strings.TrimSpace(v) == "" {
+					return fmt.Errorf("server MCP %q: header %q kosong", c.Name, k)
+				}
+			}
+		}
 		u, err := url.Parse(c.URL)
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
 			return fmt.Errorf("server MCP %q: url harus http(s) valid, dapat %q", c.Name, c.URL)
@@ -152,6 +168,9 @@ func (c ServerConfig) Validate() error {
 	case TransportStdio:
 		if strings.TrimSpace(c.URL) != "" {
 			return fmt.Errorf("server MCP %q: transport stdio tidak memakai url", c.Name)
+		}
+		if len(c.Headers) > 0 {
+			return fmt.Errorf("server MCP %q: transport stdio tidak memakai headers — headers hanya untuk server remote (http/sse)", c.Name)
 		}
 		if strings.TrimSpace(c.Command) == "" {
 			return fmt.Errorf("server MCP %q: command wajib diisi", c.Name)

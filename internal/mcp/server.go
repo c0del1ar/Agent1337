@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -168,6 +169,7 @@ func (s *server) ensureHTTPLocked(ctx context.Context) error {
 	transport := &mcp.StreamableClientTransport{
 		Endpoint:             s.cfg.URL,
 		DisableStandaloneSSE: true,
+		HTTPClient:           s.remoteHTTPClient(),
 	}
 	return s.connectWebLocked(ctx, transport)
 }
@@ -181,23 +183,76 @@ func (s *server) ensureHTTPLocked(ctx context.Context) error {
 // config, jadi masa hidup koneksi terikat ke config, bukan menggantung
 // seumur app.
 func (s *server) ensureSSELocked(ctx context.Context) error {
-	return s.connectWebLocked(ctx, &mcp.SSEClientTransport{Endpoint: s.cfg.URL})
+	return s.connectWebLocked(ctx, &mcp.SSEClientTransport{
+		Endpoint:   s.cfg.URL,
+		HTTPClient: s.remoteHTTPClient(),
+	})
+}
+
+// remoteHTTPClient mengembalikan HTTP client yang menyuntikkan header
+// kredensial config ke SETIAP request (mis. "Authorization: Bearer ...")
+// — jalur auth server remote. Nil saja bila tidak ada headers: SDK
+// memakai http.DefaultClient-nya sendiri. Tanpa Timeout di client:
+// batas durasi adalah ctx per-call dari server.go, bukan level transport
+// (Timeout client akan membunuh stream panjang).
+func (s *server) remoteHTTPClient() *http.Client {
+	if len(s.cfg.Headers) == 0 {
+		return nil
+	}
+	return &http.Client{Transport: headerTransport{base: http.DefaultTransport, headers: s.cfg.Headers}}
+}
+
+// headerTransport membungkus RoundTripper bawaan dan menempelkan
+// header kredensial config. Request di-Clone dulu sesuai kontrak
+// RoundTripper (handler tidak boleh memutasi request yang masuk).
+type headerTransport struct {
+	base    http.RoundTripper
+	headers map[string]string
+}
+
+func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	for k, v := range t.headers {
+		clone.Header.Set(k, v)
+	}
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(clone)
+}
+
+// authHint menerjemahkan 401/403 dari server remote menjadi petunjuk
+// yang bisa langsung ditindaklanjuti di Settings — tanpa ini user hanya
+// melihat "connect gagal: 401" tanpa tahu harus apa.
+func authHint(errText string) string {
+	switch {
+	// SDK merender 401 sebagai "Unauthorized" tanpa nomor status, jadi
+	// kedua bentuknya dicocokkan.
+	case strings.Contains(errText, "401"), strings.Contains(errText, "Unauthorized"):
+		return " — server ini butuh autentikasi: tambahkan header di Settings (mis. \"Authorization: Bearer <token>\")"
+	case strings.Contains(errText, "403"), strings.Contains(errText, "Forbidden"):
+		return " — server menolak akses (403): kredensial diterima tapi scope/izinnya kurang"
+	}
+	return ""
 }
 
 // connectWebLocked adalah badan bersama http/sse: handshake, tools/list,
-// lalu simpan sesi. WAJIB dipanggil dengan mu dipegang.
+// lalu simpan sesi. WAJIB dipanggil dengan mu dipegang. Error koneksi
+// dibubuhi petunjuk auth (authHint) supaya 401/403 dari server remote
+// langsung bisa ditindaklanjuti user di Settings.
 func (s *server) connectWebLocked(ctx context.Context, transport mcp.Transport) error {
 	sess, err := s.client().Connect(ctx, transport, nil)
 	if err != nil {
 		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
-			Detail: "connect gagal: " + err.Error()}
+			Detail: "connect gagal: " + err.Error() + authHint(err.Error())}
 	}
 	res, err := sess.ListTools(ctx, nil)
 	if err != nil {
 		_ = sess.Close()
 		s.dead = true
 		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
-			Detail: "tools/list gagal: " + err.Error()}
+			Detail: "tools/list gagal: " + err.Error() + authHint(err.Error())}
 	}
 	s.sess = sess
 	s.dead = false

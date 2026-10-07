@@ -399,8 +399,9 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                     patch(i, {
                       transport: t === "http" || t === "sse" ? t : "stdio",
                       // Bersihkan field transport lain supaya config yang
-                      // disimpan tidak membawa sisa dari transport lama.
-                      ...(t === "stdio" ? { url: "" } : { command: "", args: [] }),
+                      // disimpan tidak membawa sisa dari transport lama —
+                      // headers adalah kredensial khusus server remote.
+                      ...(t === "stdio" ? { url: "", headers: undefined } : { command: "", args: [] }),
                     });
                   }}
                 >
@@ -411,15 +412,31 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
               </label>
             </div>
             {isRemote ? (
-              <label className="field">
-                <span>Endpoint URL (http/https, e.g. https://host/mcp)</span>
-                <input
-                  className="input mono"
-                  value={s.url ?? ""}
-                  onChange={(e) => patch(i, { url: e.target.value })}
-                  placeholder="https://example.com/mcp"
-                />
-              </label>
+              <>
+                <label className="field">
+                  <span>Endpoint URL (http/https, e.g. https://host/mcp)</span>
+                  <input
+                    className="input mono"
+                    value={s.url ?? ""}
+                    onChange={(e) => patch(i, { url: e.target.value })}
+                    placeholder="https://example.com/mcp"
+                  />
+                </label>
+                <label className="field">
+                  <span>Auth headers (KEY=value per line, e.g. Authorization=Bearer …)</span>
+                  <textarea
+                    className="input mono"
+                    rows={2}
+                    value={envDraft(s.headers)}
+                    onChange={(e) => patch(i, { headers: parseEnv(e.target.value) })}
+                    spellCheck={false}
+                  />
+                  <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+                    Sent on every request to this server only — credentials are
+                    never sent to the AI provider and never into the audit log.
+                  </span>
+                </label>
+              </>
             ) : (
               <>
                 <label className="field">

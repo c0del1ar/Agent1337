@@ -214,9 +214,10 @@ func (a *App) MCPPromptGet(server, name string, args map[string]string) (string,
 	return text, err
 }
 
-// auditMCPSave merekam server yang berubah. Env SENGAJA tidak ikut: isinya
-// token milik server pihak ketiga, dan audit tidak boleh jadi tempat
-// penyimpanan kredensial.
+// auditMCPSave merekam server yang berubah. Env dan Headers SENGAJA
+// tidak ikut: isinya kredensial (token server pihak ketiga / bearer
+// token server remote), dan audit tidak boleh jadi tempat penyimpanan
+// kredensial.
 func (a *App) auditMCPSave(servers []mcp.ServerConfig, saveErr error) {
 	detail := audit.Detail{}
 	names := make([]string, 0, len(servers))

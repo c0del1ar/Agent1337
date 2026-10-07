@@ -171,6 +171,11 @@ export interface MCPServer {
   env?: Record<string, string>;
   /** Endpoint server — hanya untuk transport "http"/"sse". */
   url?: string;
+  /**
+   * Header kredensial (mis. Authorization: Bearer ...) — hanya untuk
+   * transport "http"/"sse". Rahasia: tidak pernah masuk audit/model.
+   */
+  headers?: Record<string, string>;
   enabled: boolean;
   /** ID preset katalog bawaan (kosong = config manual user). */
   preset?: string;
