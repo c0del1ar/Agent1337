@@ -49,6 +49,12 @@ export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
+export function MCPOAuthConnect(arg1:string):Promise<boolean>;
+
+export function MCPOAuthDisconnect(arg1:string):Promise<boolean>;
+
+export function MCPOAuthStatus(arg1:string):Promise<main.OAuthStatusView>;
+
 export function MCPImportParse(arg1:string):Promise<mcp.ImportResult>;
 
 export function MCPPresets():Promise<Array<mcp.Preset>>;

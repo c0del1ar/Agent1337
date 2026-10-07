@@ -40,6 +40,11 @@ type server struct {
 	// spill menampung hasil oversize sebagai attachment workspace
 	// (lihat Manager.SetResultSpill); nil = truncate saja.
 	spill ResultSpill
+	// oauth menyimpan token bearer server remote (OAuth) dan
+	// authRefresh me-refresh-nya lewat refresh grant — keduanya
+	// diisi Manager (serverFor). Nil untuk server tanpa OAuth/stdio.
+	oauth       *OAuthTokens
+	authRefresh func() error
 
 	mu        sync.Mutex // satu panggilan in-flight per server (lihat §6)
 	sess      *mcp.ClientSession
@@ -148,45 +153,77 @@ func (s *server) ensureLocked(ctx context.Context) error {
 	// Sesi sebelumnya rusak atau sudah mati: bersihkan dulu, jangan numpuk.
 	s.shutdownLocked(true)
 
-	if s.cfg.TransportKind() == TransportHTTP {
-		return s.ensureHTTPLocked(ctx)
+	// Token OAuth dekat kedaluwarsa: refresh proaktif sekali — kegagalan
+	// tidak membatalkan connect (401 reaktif di bawah menutup sisanya).
+	if s.cfg.TransportKind() != TransportStdio && s.oauth != nil &&
+		s.oauth.needsRefresh() && s.authRefresh != nil {
+		if rerr := s.authRefresh(); rerr != nil {
+			// Biarkan connect berjalan dengan token lama; kalau server
+			// menolaknya, jalur 401 mencoba refresh lagi.
+		}
 	}
-	if s.cfg.TransportKind() == TransportSSE {
-		return s.ensureSSELocked(ctx)
+
+	if s.cfg.TransportKind() == TransportHTTP || s.cfg.TransportKind() == TransportSSE {
+		return s.ensureWebLocked(ctx)
 	}
 	return s.ensureStdioLocked(ctx)
 }
 
-// ensureHTTPLocked menyambungkan streamable-HTTP (slice 5). Tidak ada
-// subprocess: klien HTTP murni, tanpa stderr tail dan tanpa process
-// group — shutdown cukup menutup sesi (DELETE session, best-effort).
+// ensureWebLocked menyambungkan transport web (streamable-HTTP slice 5
+// / SSE legacy 2024-11-05). Tidak ada subprocess: klien HTTP murni —
+// shutdown cukup menutup sesi (DELETE session, best-effort).
 //
-// DisableStandaloneSSE sengaja true: sesi standalone SSE menjaga koneksi
-// GET terbuka seumur hidup untuk pesan server-initiated (tools/list
-// changed dkk.) yang tidak kita konsumsi. Untuk pola panggil-on-demand
-// aplikasi desktop, itu hanya koneksi menggantung + reconnect churn.
-func (s *server) ensureHTTPLocked(ctx context.Context) error {
-	transport := &mcp.StreamableClientTransport{
-		Endpoint:             s.cfg.URL,
-		DisableStandaloneSSE: true,
-		HTTPClient:           s.remoteHTTPClient(),
+// DisableStandaloneSSE sengaja true (streamable): sesi standalone SSE
+// menjaga koneksi GET terbuka seumur hidup untuk pesan server-initiated
+// yang tidak kita konsumsi. Sesi SSE legacy MEMANG menjaga koneksi
+// terbuka: itulah jalur pesan server→klien pada transport itu; target
+// khasnya localhost (Burp) dan sesi ditutup saat reload config.
+//
+// 401 dengan refresh token tersimpan memicu SATU kali refresh + retry:
+// token OAuth kedaluwarsa adalah kondisi normal, bukan kegagalan.
+func (s *server) ensureWebLocked(ctx context.Context) error {
+	buildTransport := func() mcp.Transport {
+		if s.cfg.TransportKind() == TransportSSE {
+			return &mcp.SSEClientTransport{
+				Endpoint:   s.cfg.URL,
+				HTTPClient: s.remoteHTTPClient(),
+			}
+		}
+		return &mcp.StreamableClientTransport{
+			Endpoint:             s.cfg.URL,
+			DisableStandaloneSSE: true,
+			HTTPClient:           s.remoteHTTPClient(),
+		}
 	}
-	return s.connectWebLocked(ctx, transport)
-}
+	attempt := func() (*mcp.ClientSession, []*mcp.Tool, string, error) {
+		sess, err := s.client().Connect(ctx, buildTransport(), nil)
+		if err != nil {
+			return nil, nil, "connect gagal: " + err.Error() + authHint(err.Error()), err
+		}
+		res, lerr := sess.ListTools(ctx, nil)
+		if lerr != nil {
+			_ = sess.Close()
+			return nil, nil, "tools/list gagal: " + lerr.Error() + authHint(lerr.Error()), lerr
+		}
+		return sess, res.Tools, "", nil
+	}
 
-// ensureSSELocked menyambungkan transport SSE legacy (2024-11-05) untuk
-// server yang belum pindah ke streamable-HTTP — server MCP resmi Burp
-// Suite masih berbicara protokol ini. Berbeda dari streamable, sesi SSE
-// MEMANG menjaga satu koneksi GET terbuka: itulah satu-satunya jalur
-// pesan server→klien pada transport ini. Target khas preset sse adalah
-// localhost (Burp di mesin yang sama), dan sesi ditutup saat reload
-// config, jadi masa hidup koneksi terikat ke config, bukan menggantung
-// seumur app.
-func (s *server) ensureSSELocked(ctx context.Context) error {
-	return s.connectWebLocked(ctx, &mcp.SSEClientTransport{
-		Endpoint:   s.cfg.URL,
-		HTTPClient: s.remoteHTTPClient(),
-	})
+	sess, tools, detail, err := attempt()
+	if err != nil && isUnauthorized(detail) && s.authRefresh != nil &&
+		s.oauth != nil && s.oauth.RefreshToken != "" {
+		if rerr := s.authRefresh(); rerr == nil {
+			sess, tools, detail, err = attempt()
+		}
+	}
+	if err != nil {
+		s.dead = true
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: detail}
+	}
+	s.sess = sess
+	s.dead = false
+	s.tools = tools
+	s.refreshExtrasLocked(ctx)
+	return nil
 }
 
 // remoteHTTPClient mengembalikan HTTP client yang menyuntikkan header
@@ -196,10 +233,30 @@ func (s *server) ensureSSELocked(ctx context.Context) error {
 // batas durasi adalah ctx per-call dari server.go, bukan level transport
 // (Timeout client akan membunuh stream panjang).
 func (s *server) remoteHTTPClient() *http.Client {
-	if len(s.cfg.Headers) == 0 {
+	headers := make(map[string]string, len(s.cfg.Headers)+1)
+	for k, v := range s.cfg.Headers {
+		headers[k] = v
+	}
+	// Token OAuth mengisi Authorization hanya bila config tidak
+	// menetapkannya eksplisit — override manual selalu menang.
+	if s.oauth != nil && s.oauth.AccessToken != "" && !hasAuthorizationHeader(headers) {
+		headers["Authorization"] = "Bearer " + s.oauth.AccessToken
+	}
+	if len(headers) == 0 {
 		return nil
 	}
-	return &http.Client{Transport: headerTransport{base: http.DefaultTransport, headers: s.cfg.Headers}}
+	return &http.Client{Transport: headerTransport{base: http.DefaultTransport, headers: headers}}
+}
+
+// hasAuthorizationHeader memeriksa key Authorization tanpa peduli huruf
+// besar-kecil (http.Header menormalkan, tapi map config mentah).
+func hasAuthorizationHeader(headers map[string]string) bool {
+	for k := range headers {
+		if strings.EqualFold(k, "Authorization") {
+			return true
+		}
+	}
+	return false
 }
 
 // headerTransport membungkus RoundTripper bawaan dan menempelkan
@@ -220,6 +277,12 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		base = http.DefaultTransport
 	}
 	return base.RoundTrip(clone)
+}
+
+// isUnauthorized melaporkan apakah detail error menunjukkan penolakan
+// autentikasi. SDK merender 401 sebagai "Unauthorized" tanpa nomor.
+func isUnauthorized(detail string) bool {
+	return strings.Contains(detail, "Unauthorized") || strings.Contains(detail, "401")
 }
 
 // authHint menerjemahkan 401/403 dari server remote menjadi petunjuk

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"agent1337/internal/audit"
 	"agent1337/internal/mcp"
@@ -76,6 +78,42 @@ func (a *App) MCPImportParse(raw string) (mcp.ImportResult, error) {
 		return mcp.ImportResult{}, fmt.Errorf("MCP tidak diaktifkan pada build ini")
 	}
 	return mcp.ParseImportResult(raw)
+}
+
+// OAuthStatusView kondisi kredensial OAuth satu server untuk panel.
+type OAuthStatusView struct {
+	Connected bool  `json:"connected"`
+	ExpiresAt int64 `json:"expiresAt,omitempty"`
+}
+
+// MCPOAuthConnect menjalankan alur otorisasi OAuth penuh untuk server
+// remote: discovery, registrasi dinamis, buka browser (user
+// menyetujui), callback localhost, tukar token, simpan, lalu probe
+// ulang daftar tool. Bisa memakan menit — batas 10 menit.
+func (a *App) MCPOAuthConnect(server string) error {
+	if a.mcp == nil {
+		return fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Minute)
+	defer cancel()
+	return a.mcp.OAuthConnect(ctx, server)
+}
+
+// MCPOAuthDisconnect menghapus token OAuth tersimpan satu server.
+func (a *App) MCPOAuthDisconnect(server string) error {
+	if a.mcp == nil {
+		return fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	return a.mcp.OAuthDisconnect(server)
+}
+
+// MCPOAuthStatus melaporkan ada/tidaknya token OAuth + expiry-nya.
+func (a *App) MCPOAuthStatus(server string) (OAuthStatusView, error) {
+	if a.mcp == nil {
+		return OAuthStatusView{}, fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	connected, expiresAt := a.mcp.OAuthStatus(a.ctx, server)
+	return OAuthStatusView{Connected: connected, ExpiresAt: expiresAt}, nil
 }
 
 // MCPServerTest mem-probe satu server: jalankan handshake, ambil tools/list,

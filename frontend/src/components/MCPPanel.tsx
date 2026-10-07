@@ -17,6 +17,9 @@
 import { useEffect, useState } from "react";
 import {
   mcpImportParse,
+  mcpOAuthConnect,
+  mcpOAuthDisconnect,
+  mcpOAuthStatus,
   mcpPresets,
   mcpPromptGet,
   mcpPrompts,
@@ -26,6 +29,7 @@ import {
   mcpSettings,
   mcpSettingsSave,
   type MCPImportResult,
+  type MCPOAuthStatusEvent,
   type MCPPreset,
   type MCPPrompt,
   type MCPServer,
@@ -71,6 +75,8 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
   const [view, setView] = useState<MCPSettingsView | null>(null);
   const [draft, setDraft] = useState<MCPServer[]>([]);
   const [presets, setPresets] = useState<MCPPreset[]>([]);
+  const [oauthStatus, setOauthStatus] = useState<Record<string, MCPOAuthStatusEvent | undefined>>({});
+  const [oauthBusy, setOauthBusy] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [importResult, setImportResult] = useState<MCPImportResult | null>(null);
@@ -98,6 +104,16 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     mcpPrompts().then(setPrompts);
   };
 
+  const loadOauthStatuses = (servers: MCPServer[]) => {
+    servers
+      .filter((sv) => sv.transport === "http" || sv.transport === "sse")
+      .forEach((sv) => {
+        mcpOAuthStatus(sv.name).then((st) => {
+          if (st) setOauthStatus((prev) => ({ ...prev, [sv.name]: st }));
+        });
+      });
+  };
+
   useEffect(() => {
     let cancelled = false;
     mcpSettings()
@@ -106,6 +122,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
         if (v) {
           setView(v);
           setDraft((v.servers ?? []).map((s) => ({ ...s })));
+          loadOauthStatuses(v.servers);
         }
         setLoaded(true);
       })
@@ -243,6 +260,48 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
       });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const oauthConnect = async (name: string) => {
+    setOauthBusy(name);
+    setNotice(null);
+    try {
+      await mcpOAuthConnect(name);
+      const res = await mcpSettings();
+      if (res) {
+        setView(res);
+        setDraft(res.servers.map((sv) => ({ ...sv })));
+        loadOauthStatuses(res.servers);
+      }
+      setNotice({
+        kind: "ok",
+        msg: `${name}: OAuth connected — token stored and tools re-probed.`,
+      });
+    } catch (err) {
+      setNotice({
+        kind: "error",
+        msg: `${name}: ${String(err).replace(/^Error:\s*/, "")}`,
+      });
+    } finally {
+      setOauthBusy(null);
+      const st = await mcpOAuthStatus(name);
+      if (st) setOauthStatus((prev) => ({ ...prev, [name]: st }));
+    }
+  };
+
+  const oauthDisconnect = async (name: string) => {
+    setOauthBusy(name);
+    setNotice(null);
+    try {
+      await mcpOAuthDisconnect(name);
+      const st = await mcpOAuthStatus(name);
+      if (st) setOauthStatus((prev) => ({ ...prev, [name]: st }));
+      setNotice({ kind: "ok", msg: `${name}: OAuth token removed.` });
+    } catch (err) {
+      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setOauthBusy(null);
     }
   };
 
@@ -481,6 +540,45 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                     never sent to the AI provider and never into the audit log.
                   </span>
                 </label>
+                <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
+                  {oauthStatus[s.name]?.connected ? (
+                    <>
+                      <span className="text-ok" style={{ fontSize: "var(--text-xs)" }}>
+                        OAuth connected
+                        {oauthStatus[s.name]?.expiresAt
+                          ? ` · expires ${new Date((oauthStatus[s.name]?.expiresAt ?? 0) * 1000).toLocaleTimeString()}`
+                          : ""}
+                      </span>
+                      <button
+                        className="btn btn--ghost"
+                        onClick={() => oauthConnect(s.name)}
+                        disabled={oauthBusy !== null}
+                      >
+                        {oauthBusy === s.name ? "Waiting for browser…" : "Reconnect"}
+                      </button>
+                      <button
+                        className="btn btn--ghost"
+                        onClick={() => oauthDisconnect(s.name)}
+                        disabled={oauthBusy !== null}
+                      >
+                        Disconnect
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        className="btn btn--ghost"
+                        onClick={() => oauthConnect(s.name)}
+                        disabled={oauthBusy !== null}
+                      >
+                        {oauthBusy === s.name ? "Waiting for browser…" : "Connect (OAuth)"}
+                      </button>
+                      <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+                        Opens your browser; token is stored locally and refreshed automatically.
+                      </span>
+                    </>
+                  )}
+                </div>
               </>
             ) : (
               <>

@@ -86,6 +86,18 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
+export function MCPOAuthConnect(arg1) {
+  return window['go']['main']['App']['MCPOAuthConnect'](arg1);
+}
+
+export function MCPOAuthDisconnect(arg1) {
+  return window['go']['main']['App']['MCPOAuthDisconnect'](arg1);
+}
+
+export function MCPOAuthStatus(arg1) {
+  return window['go']['main']['App']['MCPOAuthStatus'](arg1);
+}
+
 export function MCPImportParse(arg1) {
   return window['go']['main']['App']['MCPImportParse'](arg1);
 }

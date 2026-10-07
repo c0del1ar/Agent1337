@@ -31,6 +31,10 @@ type Manager struct {
 	// digrep/dibaca lewat file tools. Dipasang dari main (yang punya
 	// workspace + db); nil = perilaku lama (truncate diam-diam).
 	spill ResultSpill
+	// urlOpener membuka URL otorisasi OAuth di browser sistem (dipasang
+	// dari startup app yang punya wails context). Required untuk
+	// OAuthConnect.
+	urlOpener func(string)
 	// cache berisi manifest per server. Diisi saat Refresh; dibaca
 	// Tools() yang dipanggil tiap giliran, jadi TIDAK boleh menyentuh
 	// proses — hanya cache.
@@ -52,6 +56,49 @@ func (m *Manager) SetResultSpill(fn ResultSpill) {
 	m.mu.Lock()
 	m.spill = fn
 	m.mu.Unlock()
+}
+
+// SetURLOpener memasang pembuka browser untuk alur otorisasi OAuth
+// (dipanggil dari startup app yang punya wails context).
+func (m *Manager) SetURLOpener(fn func(string)) {
+	m.mu.Lock()
+	m.urlOpener = fn
+	m.mu.Unlock()
+}
+
+// OAuthConnect menjalankan alur OAuth penuh untuk satu server remote:
+// discovery → registrasi dinamis → buka browser (otorisasi + PKCE) →
+// tunggu callback → tukar token → simpan → probe ulang daftar tool.
+// Bisa memakan menit (user berinteraksi di browser) — batasnya ctx.
+func (m *Manager) OAuthConnect(ctx context.Context, name string) error {
+	flow, err := m.oauthBegin(ctx, name)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	opener := m.urlOpener
+	m.mu.Unlock()
+	if opener == nil {
+		_ = flow.srv.Close()
+		return fmt.Errorf("browser opener belum siap — coba lagi setelah app sepenuhnya menyala")
+	}
+	opener(flow.authorizeURL)
+	return m.oauthComplete(ctx, flow)
+}
+
+// OAuthDisconnect memutus kredensial OAuth satu server: token dihapus
+// dari settings dan memori — server kembali tanpa bearer.
+func (m *Manager) OAuthDisconnect(name string) error {
+	return m.deleteOAuthTokens(name)
+}
+
+// OAuthStatus melaporkan kondisi kredensial OAuth untuk badge panel.
+func (m *Manager) OAuthStatus(ctx context.Context, name string) (connected bool, expiresAt int64) {
+	tok, err := m.loadOAuthTokens(ctx, name)
+	if err != nil || tok == nil || tok.AccessToken == "" {
+		return false, 0
+	}
+	return true, tok.ExpiresAt
 }
 
 // New membuat manager dengan config kosong. Panggil Reload sebelum dipakai.
@@ -190,16 +237,23 @@ func (m *Manager) probe(ctx context.Context, sc ServerConfig) ([]*registry.Tool,
 }
 
 // serverFor mengembalikan (dan membuat bila perlu) handle server.
+// Token OAuth dimuat dari settings tiap kali: refresh bisa menggantinya
+// dari jalur lain, dan DB adalah sumber kebenarannya.
 func (m *Manager) serverFor(sc ServerConfig) (*server, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s, ok := m.servers[sc.Name]; ok {
+	name := sc.Name
+	tok, _ := m.loadOAuthTokens(context.Background(), name)
+	refresh := func() error { return m.refreshTokens(context.Background(), name) }
+	if s, ok := m.servers[name]; ok {
 		s.cfg = sc
 		s.spill = m.spill
+		s.oauth = tok
+		s.authRefresh = refresh
 		return s, nil
 	}
-	s := &server{cfg: sc, spill: m.spill}
-	m.servers[sc.Name] = s
+	s := &server{cfg: sc, spill: m.spill, oauth: tok, authRefresh: refresh}
+	m.servers[name] = s
 	return s, nil
 }
 

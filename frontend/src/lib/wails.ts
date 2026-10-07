@@ -608,6 +608,36 @@ export async function mcpImportParse(raw: string): Promise<MCPImportResult | nul
   return callBinding<MCPImportResult>("MCPImportParse", raw);
 }
 
+/** Status kredensial OAuth satu server remote. */
+export interface MCPOAuthStatusEvent {
+  connected: boolean;
+  expiresAt?: number;
+}
+
+/**
+ * Alur OAuth penuh untuk server remote: buka browser, tunggu callback
+ * localhost, tukar token, simpan, probe ulang. Bisa memakan menit —
+ * tombolnya disabled + label "waiting" selama await.
+ */
+export async function mcpOAuthConnect(server: string): Promise<boolean> {
+  return callBinding<boolean>("MCPOAuthConnect", server);
+}
+
+export async function mcpOAuthDisconnect(server: string): Promise<boolean> {
+  return callBinding<boolean>("MCPOAuthDisconnect", server);
+}
+
+export async function mcpOAuthStatus(
+  server: string,
+): Promise<MCPOAuthStatusEvent | null> {
+  if (!hasBackend()) return null;
+  try {
+    return await callBinding<MCPOAuthStatusEvent>("MCPOAuthStatus", server);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Deny list per-tool (PLAN/13 §5 #6): pola regex nama tool yang dilarang,
  * satu pola per elemen. Backend menolak pola yang tidak bisa dikompilasi —
