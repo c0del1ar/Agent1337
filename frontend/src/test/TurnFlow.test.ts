@@ -65,7 +65,7 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
     expect(tools[tools.length - 1].tool).toBe("tool_19");
   });
 
-  it("text deltas clear the tool trail; done clears streaming and trail", async () => {
+  it("text deltas build the live timeline; done clears streaming and swaps in the DB view", async () => {
     vi.spyOn(wails, "conversationGet").mockResolvedValue({
       id: "conv-1",
       title: "T",
@@ -79,16 +79,36 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
     useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan" });
     expect(useChatStore.getState().turnTools).toHaveLength(1);
 
+    // Timeline live: teks setelah tool membuka segmen BARU setelah
+    // tool row (terjalin), bukan menimpa pesan.
     useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: "final" });
-    expect(useChatStore.getState().turnTools).toHaveLength(0);
-    expect(useChatStore.getState().messages).toHaveLength(1);
+    const segs = useChatStore.getState().turnSegments;
+    expect(segs).toHaveLength(2);
+    expect(segs[0]).toEqual({ kind: "tool", tool: "port_scan", taskId: undefined, status: undefined });
+    expect(segs[1]).toEqual({ kind: "text", text: "final" });
+    // Placeholder per-pesan tidak ada lagi — pesan hanya dari DB.
+    expect(useChatStore.getState().messages).toHaveLength(0);
+
+    // Delta berikutnya menempel ke segmen teks yang sama.
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: " answer" });
+    expect(useChatStore.getState().turnSegments[1]).toEqual({ kind: "text", text: "final answer" });
 
     await useChatStore.getState().applyDone({ convId: "conv-1", reason: "complete" });
     const s = useChatStore.getState();
     expect(s.streaming).toBe(false);
     expect(s.streamingMsgId).toBe(null);
     expect(s.turnTools).toHaveLength(0);
+    // Timeline live ditukar tampilan DB (leadText dipersist backend).
+    expect(s.turnSegments).toHaveLength(0);
     expect(s.messages).toHaveLength(1);
+  });
+
+  it("applyToolEvent updates the same tool segment when the status arrives", () => {
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", taskId: "t1" });
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", taskId: "t1", status: "completed" });
+    const segs = useChatStore.getState().turnSegments;
+    expect(segs).toHaveLength(1);
+    expect(segs[0]).toEqual({ kind: "tool", tool: "port_scan", taskId: "t1", status: "completed" });
   });
 
   it("applyThought accumulates the live thought buffer; done clears it (history reads the reasoning column)", async () => {

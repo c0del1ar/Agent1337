@@ -179,6 +179,82 @@ func waitForDone(t *testing.T, emit *collectEmitter, n int, msg string) donePayl
 	return donePayload{}
 }
 
+// TestLeadTextPersistedPerIteration: teks yang model alirkan SEBELUM
+// tiap tool call tersimpan pada call pertama iterasi itu — bahan
+// timeline terjalin UI. Content pesan tetap jawaban final saja.
+func TestLeadTextPersistedPerIteration(t *testing.T) {
+	tool := gateResumeTool()
+	lead := "Checking the target first."
+	turn := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn++
+		w.Header().Set("Content-Type", "text/event-stream")
+		f := w.(http.Flusher)
+		switch turn {
+		case 1:
+			if c, err := json.Marshal(map[string]any{
+				"choices": []map[string]any{{
+					"delta":         map[string]any{"content": lead},
+					"finish_reason": "tool_calls",
+				}},
+			}); err == nil {
+				fmt.Fprintf(w, "data: %s\n\n", c)
+			}
+			args, _ := json.Marshal(map[string]any{})
+			chunk, _ := json.Marshal(map[string]any{
+				"choices": []map[string]any{{
+					"delta": map[string]any{
+						"tool_calls": []map[string]any{{
+							"index": 0, "id": "call_1", "type": "function",
+							"function": map[string]any{"name": tool.Name, "arguments": string(args)},
+						}},
+					},
+				}},
+			})
+			fmt.Fprintf(w, "data: %s\n\n", chunk)
+		default:
+			streamFinal(w, f, "All done.")
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		f.Flush()
+	}))
+	t.Cleanup(srv.Close)
+
+	rt, tasks, db, emit := newGateResumeRuntime(t, srv.URL)
+	_ = tasks
+	conv, err := db.CreateConversation(context.Background(), "", "")
+	if err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+	if err := rt.Send(context.Background(), conv.ID, "probe it", nil); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	waitForDone(t, emit, 1, "turn tidak selesai")
+
+	msgs, err := db.ListMessages(context.Background(), conv.ID)
+	if err != nil {
+		t.Fatalf("ListMessages: %v", err)
+	}
+	var assistant *store.Message
+	for i := range msgs {
+		if msgs[i].Role == "assistant" {
+			assistant = &msgs[i]
+		}
+	}
+	if assistant == nil || len(assistant.ToolCalls) == 0 {
+		t.Fatalf("assistant message tanpa tool call: %+v", assistant)
+	}
+	if got := assistant.ToolCalls[0].LeadText; got != lead {
+		t.Fatalf("LeadText = %q, ingin %q", got, lead)
+	}
+	if len(assistant.ToolCalls) > 1 && assistant.ToolCalls[1].LeadText != "" {
+		t.Fatal("LeadText hanya boleh pada call pertama iterasi")
+	}
+	if assistant.Content != "All done." {
+		t.Fatalf("Content = %q, ingin jawaban final saja", assistant.Content)
+	}
+}
+
 func TestGateResumeAfterApproval(t *testing.T) {
 	tool := gateResumeTool()
 	srv, turns := gateResumeLLM(t, tool.Name)

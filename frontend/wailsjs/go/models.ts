@@ -890,6 +890,7 @@ export namespace store {
 	    id: string;
 	    name: string;
 	    args?: Record<string, any>;
+	    leadText?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ToolCallRecord(source);
@@ -900,6 +901,7 @@ export namespace store {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.args = source["args"];
+	        this.leadText = source["leadText"];
 	    }
 	}
 	export class Message {

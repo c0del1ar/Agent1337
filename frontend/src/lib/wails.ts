@@ -283,6 +283,12 @@ export interface ToolCallRecord {
   id: string;
   name: string;
   args?: Record<string, unknown>;
+  /**
+   * Teks yang dialirkan model pada iterasi SEBELUM tool call ini
+   * (call pertama tiap iterasi saja) — bahan timeline terjalin:
+   * teks → tool → teks, bukan blok langkah terpisah.
+   */
+  leadText?: string;
 }
 
 export interface ToolResultRecord {

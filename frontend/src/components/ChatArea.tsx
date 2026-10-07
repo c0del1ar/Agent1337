@@ -701,17 +701,7 @@ function LiveThoughtBody({ text }: { text: string }) {
 function MessageView({ m }: { m: ChatMessageRow }) {
   const openTask = useChatStore((s) => s.onOpenTask);
   const [copiedMsg, setCopiedMsg] = useState(false);
-  const [toolsCollapsed, setToolsCollapsed] = useState(false);
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
-
-  const handleCopyMessage = useCallback((e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    if (!m.content) return;
-    navigator.clipboard?.writeText(m.content).then(() => {
-      setCopiedMsg(true);
-      setTimeout(() => setCopiedMsg(false), 2000);
-    });
-  }, [m.content]);
 
   const toolPairs = useMemo(() => {
     const calls = Array.isArray(m.toolCalls) ? m.toolCalls : [];
@@ -727,6 +717,52 @@ function MessageView({ m }: { m: ChatMessageRow }) {
     }
     return pairs;
   }, [m.toolCalls, m.toolResults]);
+
+  /**
+   * Timeline terjalin (chatflow ala agent modern): teks narasi model,
+   * baris tool, teks lagi — persis urutan keputusan model. Teks antar
+   * langkah dibaca dari leadText yang dipersist backend pada call
+   * pertama tiap iterasi; jawaban final adalah segmen teks terakhir.
+   */
+  const timeline = useMemo(() => {
+    const segs: Array<
+      | { kind: "text"; text: string }
+      | { kind: "tool"; call: ToolCallRecord; result?: ToolResultRecord }
+    > = [];
+    let lastLead: string | undefined;
+    for (const { call, result } of toolPairs) {
+      if (call.leadText && call.leadText !== lastLead) {
+        segs.push({ kind: "text", text: call.leadText });
+        lastLead = call.leadText;
+      }
+      segs.push({ kind: "tool", call, result });
+    }
+    // Content = jawaban final; kalau turn berhenti kena iteration cap,
+    // backend menyimpan teks iterasi terakhir di content SEKALIGUS
+    // sebagai leadText call terakhir — render salah satu saja.
+    if (m.content && m.content !== lastLead) {
+      segs.push({ kind: "text", text: m.content });
+    }
+    return segs;
+  }, [toolPairs, m.content]);
+
+  const fullText = useMemo(
+    () =>
+      timeline
+        .filter((s) => s.kind === "text")
+        .map((s) => (s.kind === "text" ? s.text : ""))
+        .join("\n\n") || m.content,
+    [timeline, m.content],
+  );
+
+  const handleCopyMessage = useCallback((e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!fullText) return;
+    navigator.clipboard?.writeText(fullText).then(() => {
+      setCopiedMsg(true);
+      setTimeout(() => setCopiedMsg(false), 2000);
+    });
+  }, [fullText]);
 
   const timeStr = useMemo(() => {
     if (!m.createdAt) return "";
@@ -802,7 +838,7 @@ function MessageView({ m }: { m: ChatMessageRow }) {
         </span>
         <div className="zcode-assistant-actions">
           {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
-          {m.content && (
+          {fullText && (
             <button
               type="button"
               className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
@@ -844,76 +880,41 @@ function MessageView({ m }: { m: ChatMessageRow }) {
         </div>
       )}
 
-      {toolPairs.length > 0 && (
-        <div className={`zcode-tools-container ${toolPairs.length > 1 ? "zcode-tools-pipeline" : ""}`}>
-          {toolPairs.length > 1 && (
-            <div className="zcode-pipeline-header">
-              <div className="zcode-pipeline-summary">
-                <span className="zcode-pipeline-dot" />
-                <span className="zcode-pipeline-text mono">
-                  {toolPairs.every((p) => p.result && (p.result.status === "completed" || p.result.status === "ok"))
-                    ? `Pipeline completed • ${toolPairs.length} tools executed`
-                    : toolPairs.some((p) => !p.result || p.result.status === "running")
-                    ? `Pipeline executing • ${toolPairs.length} tools`
-                    : `Execution pipeline • ${toolPairs.length} tools`}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="zcode-pipeline-toggle"
-                onClick={() => setToolsCollapsed((prev) => !prev)}
-                aria-label={toolsCollapsed ? "Show tool steps" : "Hide tool steps"}
-              >
-                <span>{toolsCollapsed ? "Show steps" : "Hide steps"}</span>
-                {toolsCollapsed ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-              </button>
-            </div>
-          )}
-
-          {!toolsCollapsed && (
-            <div className={toolPairs.length > 1 ? "zcode-pipeline-track" : ""}>
-              {toolPairs.map(({ call, result }, idx) => (
-                <ZCodeToolRow
-                  key={call.id || `call-${idx}`}
-                  call={call}
-                  result={result}
-                  onOpenTask={openTask}
-                  isPipeline={toolPairs.length > 1}
-                  stepIndex={idx + 1}
-                  isLastStep={idx === toolPairs.length - 1}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {m.content && (
-        <div className="zcode-msg-body md">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            components={{
-              pre({ children }) {
-                return <>{children}</>;
-              },
-              code({ className, children, ...props }) {
-                const match = /language-([a-zA-Z0-9_-]+)/.exec(className || "");
-                const codeStr = String(children).replace(/\n$/, "");
-                const isBlock = Boolean(match) || String(children).includes("\n");
-                if (isBlock) {
-                  return <CodeBlock language={match ? match[1] : undefined} code={codeStr} />;
-                }
-                return (
-                  <code className="zcode-inline-code" {...props}>
-                    {children}
-                  </code>
-                );
-              },
-            }}
-          >
-            {typeof m.content === "string" ? m.content : String(m.content)}
-          </ReactMarkdown>
-        </div>
+      {timeline.map((seg, idx) =>
+        seg.kind === "text" ? (
+          <div className="zcode-msg-body md" key={`seg-text-${idx}`}>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                pre({ children }) {
+                  return <>{children}</>;
+                },
+                code({ className, children, ...props }) {
+                  const match = /language-([a-zA-Z0-9_-]+)/.exec(className || "");
+                  const codeStr = String(children).replace(/\n$/, "");
+                  const isBlock = Boolean(match) || String(children).includes("\n");
+                  if (isBlock) {
+                    return <CodeBlock language={match ? match[1] : undefined} code={codeStr} />;
+                  }
+                  return (
+                    <code className="zcode-inline-code" {...props}>
+                      {children}
+                    </code>
+                  );
+                },
+              }}
+            >
+              {seg.text}
+            </ReactMarkdown>
+          </div>
+        ) : (
+          <ZCodeToolRow
+            key={seg.call.id || `seg-tool-${idx}`}
+            call={seg.call}
+            result={seg.result}
+            onOpenTask={openTask}
+          />
+        ),
       )}
     </div>
   );
@@ -935,6 +936,8 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const sendError = useChatStore((s) => s.sendError);
   const turnCapped = useChatStore((s) => s.turnCapped);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
+  const turnSegments = useChatStore((s) => s.turnSegments);
+  const openTask = useChatStore((s) => s.onOpenTask);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevConvIdRef = useRef<string | null>(activeConvId);
@@ -1064,7 +1067,6 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
               <MessageView m={m} />
             </MessageErrorBoundary>
           ))}
-          <StepIndicator />
           {streaming && (
             <div className="zcode-msg zcode-msg--assistant">
               <div className="zcode-assistant-head">
@@ -1073,10 +1075,34 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
                   Agent1337
                 </span>
               </div>
-              <div className="zcode-thinking">
-                {turnThoughts && (
+              {turnThoughts && (
+                <div className="zcode-thinking">
                   <LiveThoughtBody text={turnThoughts} />
-                )}
+                </div>
+              )}
+              {/* Timeline live terjalin: teks dan tool row bergantian
+                  persis urutan kejadian — status tool mengikuti event
+                  chat:tool dan taskStore (task ber-gate tampil dengan
+                  tombol approve/deny di tempat). */}
+              {turnSegments.map((seg, i) =>
+                seg.kind === "text" ? (
+                  <div className="zcode-msg-body md" key={`live-text-${i}`}>
+                    {seg.text}
+                  </div>
+                ) : (
+                  <ZCodeToolRow
+                    key={`live-tool-${i}`}
+                    call={{ id: `live-${i}`, name: seg.tool }}
+                    result={{
+                      id: `live-${i}`,
+                      status: seg.status ?? "running",
+                      taskId: seg.taskId,
+                    }}
+                    onOpenTask={openTask}
+                  />
+                ),
+              )}
+              <div className="zcode-thinking">
                 <div className="zcode-thinking-row">
                   <span className="zcode-thinking-spin" />
                   <span className="zcode-thinking-label">

@@ -66,6 +66,16 @@ Gate (PLAN/11 §2.2): call ber-gate diparkir pending_confirmation → giliran
   mati sebagai "selesai" padahal tool belum jalan — bug lama).
 ```
 
+## Chatflow (frontend)
+
+Satu giliran = satu baris assistant di DB, berisi SEMUA tool call +
+hasil + konten final. Teks narasi model di ANTARA tool call dipersist
+sebagai `leadText` pada call pertama tiap iterasi (loop.go) — UI
+merender timeline terjalin: teks → tool row → teks, bukan blok
+"Steps" terpisah. Tampilan live (chatStore.turnSegments dari event
+chat:delta/chat:tool) dan tampilan reload (dari DB) memakai bentuk
+segmen yang sama.
+
 Context assembly (`BuildContext`): system prompt (from registry
 manifests) + mode instruction + task ledger (≤50 tasks with counters)
 + compacted-history summary (outside the budget) + budgeted history

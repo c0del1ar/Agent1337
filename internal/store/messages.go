@@ -14,6 +14,14 @@ type ToolCallRecord struct {
 	ID   string         `json:"id"`
 	Name string         `json:"name"`
 	Args map[string]any `json:"args,omitempty"`
+	// LeadText adalah teks yang mengalir pada iterasi model SEBELUM
+	// tool call ini diminta (narasi "saya cek X dulu"). Disimpan pada
+	// call PERTAMA tiap iterasi supaya UI bisa merender timeline
+	// terjalin — teks, tool, teks — persis urutan keputusan model,
+	// bukan blok langkah terpisah di atas jawaban. Kosong pada call
+	// berikutnya dalam iterasi yang sama (teksnya identik, render
+	// sekali) dan pada model yang memanggil tool tanpa narasi.
+	LeadText string `json:"leadText,omitempty"`
 }
 
 // ToolResultRecord merekam hasil satu tool call (ringkasan, bukan raw).

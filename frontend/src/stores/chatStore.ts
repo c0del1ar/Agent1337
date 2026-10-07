@@ -18,13 +18,16 @@ import {
   type QueuedMessage,
 } from "../lib/wails";
 
-const PLACEHOLDER: ChatMessageRow = {
-  id: "",
-  conversationId: "",
-  role: "assistant",
-  content: "",
-  createdAt: 0,
-};
+/**
+ * Satu potongan timeline giliran berjalan (chatflow terjalin ala agent
+ * modern): teks yang dialirkan model dan baris tool BERDAMPING dalam
+ * urutan kejadian — bukan blok langkah terpisah di atas jawaban.
+ * Saat chat:done, tampilan digantikan versi DB yang membawa leadText
+ * per tool call (dipersist backend), jadi timeline tidak hilang.
+ */
+export type TurnSegment =
+  | { kind: "text"; text: string }
+  | { kind: "tool"; tool: string; taskId?: string; status?: string };
 
 interface ChatState {
   conversations: Conversation[];
@@ -40,6 +43,12 @@ interface ChatState {
    */
   turnTools: { tool: string; taskId?: string }[];
   /**
+   * Timeline live giliran berjalan: teks + tool row terjalin sesuai
+   * urutan kejadian (lihat TurnSegment). Digantikan tampilan DB saat
+   * chat:done — backend mempersist leadText per tool call.
+   */
+  turnSegments: TurnSegment[];
+  /**
    * Thinking model: akumulasi fragmen thought (chat:thought) giliran
    * berjalan — tampil live di blok thinking. Setelah done, teks thought
    * dibaca dari kolom reasoning baris pesan (DB), bukan dari buffer ini.
@@ -47,8 +56,7 @@ interface ChatState {
   turnThoughts: string;
   sendError: string | null;
   /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
-  turnCapped: boolean;
-  /**
+  turnCapped: boolean;  /**
    * Giliran terakhir berakhir dengan task masih diparkir di confirmation
    * gate — tampilkan "menunggu persetujuan", bukan kondisi selesai.
    * Giliran lanjutan datang otomatis dari backend setelah user memutuskan
@@ -105,6 +113,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streaming: false,
   streamingMsgId: null,
   turnTools: [],
+  turnSegments: [],
   turnThoughts: "",
   sendError: null,
   turnCapped: false,
@@ -144,6 +153,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
+      turnSegments: [],
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
@@ -165,6 +175,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
+      turnSegments: [],
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
@@ -210,6 +221,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
+      turnSegments: [],
       turnThoughts: "",
       sendError: null,
       turnCapped: false,
@@ -224,31 +236,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Teks mengalir lagi setelah fase tool — bersihkan jejak tool sekali
       // (delta berikutnya melihat array sudah kosong, tanpa churn state).
       const toolsCleared = state.turnTools.length > 0 ? { turnTools: [] } : null;
-      if (!state.streaming || state.streamingMsgId !== e.msgId) {
-        // Placeholder assistant muncul pada delta pertama.
-        return {
-          ...state,
-          ...toolsCleared,
-          streaming: true,
-          streamingMsgId: e.msgId,
-          messages: [
-            ...state.messages,
-            { ...PLACEHOLDER, id: e.msgId, conversationId: e.convId, content: e.delta },
-          ],
-        };
+      // Timeline live: delta menempel ke segmen teks terakhir, atau
+      // membuka segmen baru setelah tool row — urutan kejadian terjaga.
+      // Placeholder per-pesan tidak dipakai lagi: bubble giliran
+      // merender turnSegments, dan tampilan final datang dari DB saat
+      // chat:done (backend mempersist leadText per tool call).
+      const segs = [...state.turnSegments];
+      const last = segs[segs.length - 1];
+      if (last && last.kind === "text") {
+        segs[segs.length - 1] = { kind: "text", text: last.text + e.delta };
+      } else {
+        segs.push({ kind: "text", text: e.delta });
       }
       return {
         ...state,
         ...toolsCleared,
-        messages: state.messages.map((m) =>
-          m.id === e.msgId ? { ...m, content: m.content + e.delta } : m,
-        ),
+        streaming: true,
+        streamingMsgId: e.msgId,
+        turnSegments: segs,
       };
     }),
 
   applyDone: async (e) => {
     if (e.convId !== get().activeConvId) {
-      set({ streaming: false, streamingMsgId: null, turnTools: [], turnThoughts: "" });
+      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], turnThoughts: "" });
       return;
     }
     set((state) => ({
@@ -256,6 +267,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
+      turnSegments: [],
       // Thought final kini tersimpan di kolom reasoning baris pesan (reload
       // di bawah) — buffer live tidak dipakai lagi.
       turnThoughts: "",
@@ -283,17 +295,36 @@ export const useChatStore = create<ChatState>((set, get) => ({
   applyToolEvent: (e) =>
     set((state) => {
       if (e.convId !== state.activeConvId) return state;
-      const last = state.turnTools[state.turnTools.length - 1];
-      if (last && last.tool === e.tool && last.taskId === e.taskId) return state;
-      const next = [...state.turnTools, { tool: e.tool, taskId: e.taskId }];
-      // Jejak pendek saja: ini indikator aktivitas, bukan log.
-      return { ...state, turnTools: next.slice(-8) };
+      // Timeline: pengumuman tool membuka segmen; event lanjutan (tool
+      // selesai menunggu, status ikut) MEMPERBARUI segmen yang sama —
+      // kronologi terjaga, tidak ada baris duplikat.
+      const segs = [...state.turnSegments];
+      const idx = segs.findIndex(
+        (s) => s.kind === "tool" && s.tool === e.tool && (s.taskId ?? "") === (e.taskId ?? ""),
+      );
+      const seg = { kind: "tool" as const, tool: e.tool, taskId: e.taskId, status: e.status };
+      if (idx >= 0) {
+        segs[idx] = seg;
+      } else {
+        segs.push(seg);
+      }
+      // Trail aktivitas ("Running X…"): hanya PENGUMUMAN yang menambah
+      // baris; event ber-status memperbarui timeline saja.
+      let turnTools = state.turnTools;
+      if (!e.status) {
+        const last = turnTools[turnTools.length - 1];
+        if (!(last && last.tool === e.tool && last.taskId === e.taskId)) {
+          turnTools = [...turnTools, { tool: e.tool, taskId: e.taskId }].slice(-8);
+        }
+      }
+      return { ...state, turnTools, turnSegments: segs };
     }),
 
   beginTurn: (convId) =>
     set((state) => {
       if (state.activeConvId !== convId) return state;
-      return { streaming: true, sendError: null };
+      // Giliran baru = timeline baru, apa pun sisa giliran sebelumnya.
+      return { streaming: true, sendError: null, turnSegments: [] };
     }),
 
   cancelPendingTurn: () =>

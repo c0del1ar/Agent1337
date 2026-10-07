@@ -183,8 +183,17 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		for i, call := range calls {
 			args[i], argErrs[i] = call.Function.Args()
 		}
+		// LeadText: teks yang model alirkan pada iterasi ini sebelum
+		// meminta tool — narasi antar-langkah untuk timeline UI.
+		// Hanya call PERTAMA yang membawanya; renderer menampilkan
+		// teks sekali di depan grup call iterasi ini.
+		lead := result.Content
 		for i, call := range calls {
-			toolCalls = append(toolCalls, store.ToolCallRecord{ID: call.ID, Name: call.Function.Name, Args: args[i]})
+			rec := store.ToolCallRecord{ID: call.ID, Name: call.Function.Name, Args: args[i]}
+			if i == 0 {
+				rec.LeadText = lead
+			}
+			toolCalls = append(toolCalls, rec)
 			if argErrs[i] == nil && spec.emit {
 				// Semua call diumumkan sebelum satu pun dijalankan, supaya
 				// UI menunjukkan langkah yang sebenarnya sedang berjalan —
