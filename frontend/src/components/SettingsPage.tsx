@@ -246,7 +246,7 @@ export function SettingsPage({
             title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
           >
             {theme === "dark" ? <SunIcon size={14} /> : <MoonIcon size={14} />}
-            <span style={{ marginLeft: 6 }}>{theme === "dark" ? "Light theme" : "Dark theme"}</span>
+            <span>{theme === "dark" ? "Light theme" : "Dark theme"}</span>
           </button>
         </div>
       </header>
@@ -322,13 +322,13 @@ export function SettingsPage({
               <section className="settings-card" id="settings-api">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
-                    <PlugIcon size={16} />
+                    <span className="settings-card-icon">
+                      <PlugIcon size={16} />
+                    </span>
                     <span>Developer API &amp; LLM Provider</span>
                   </div>
                   {info?.hasKey && (
-                    <span className="pill pill--ok mono" style={{ fontSize: 11 }}>
-                      Active
-                    </span>
+                    <span className="pill pill--ok mono settings-card-pill">Active</span>
                   )}
                 </div>
                 <p className="settings-card-desc">
@@ -341,8 +341,8 @@ export function SettingsPage({
                   ) : null}
                 </p>
 
-                <div className="field-row">
-                  <label className="field" style={{ flex: 1 }}>
+                <div className="settings-field-row">
+                  <label className="field">
                     <span>
                       API Key{" "}
                       {info?.hasKey && (
@@ -364,7 +364,7 @@ export function SettingsPage({
                       onChange={(e) => setApiKey(e.target.value)}
                     />
                   </label>
-                  <div className="settings-actions" style={{ alignItems: "flex-end", marginTop: 18 }}>
+                  <div className="settings-actions settings-field-actions">
                     <button
                       type="button"
                       className="btn btn--primary"
@@ -386,30 +386,28 @@ export function SettingsPage({
 
                 {saved && (
                   <p
-                    className={
+                    className={`settings-feedback ${
                       saved.kind === "ok"
                         ? "text-ok"
                         : saved.kind === "warn"
                         ? "text-warn"
                         : "text-error"
-                    }
-                    style={{ marginTop: 8 }}
+                    }`}
                   >
                     {saved.msg}
                   </p>
                 )}
                 {testResult && (
                   <p
-                    className={testResult.startsWith("OK") ? "text-ok" : "text-error"}
-                    style={{ marginTop: 8 }}
+                    className={`settings-feedback ${
+                      testResult.startsWith("OK") ? "text-ok" : "text-error"
+                    }`}
                   >
                     {testResult}
                   </p>
                 )}
 
-                <div className="settings-sublabel" style={{ marginTop: 18 }}>
-                  Credits &amp; Usage
-                </div>
+                <div className="settings-sublabel">Credits &amp; Usage</div>
                 <p className="settings-note">
                   {balanceLine ? (
                     <>
@@ -419,7 +417,6 @@ export function SettingsPage({
                         type="button"
                         className="btn btn--ghost"
                         onClick={refreshBalance}
-                        style={{ marginLeft: 8 }}
                       >
                         Refresh
                       </button>
@@ -433,7 +430,7 @@ export function SettingsPage({
                     </>
                   )}
                 </p>
-                <p className="text-muted settings-note" style={{ marginTop: 8 }}>
+                <p className="text-muted settings-note">
                   The key is stored locally in the app settings (plaintext, S11) and sent as a Bearer
                   token to the gateway only. It is never logged, never placed in the audit trail, and
                   never shown in full. Metering happens server-side. For no local storage, set env{" "}
@@ -447,52 +444,64 @@ export function SettingsPage({
               <section className="settings-card" id="settings-shell">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
-                    <TerminalIcon size={16} />
+                    <span className="settings-card-icon">
+                      <TerminalIcon size={16} />
+                    </span>
                     <span>Shell Execution &amp; Native-First Guard</span>
                   </div>
                 </div>
-                <p className="settings-card-desc">
-                  Native-first inspects shell commands and redirects commands with specialized
-                  native tools (e.g. <span className="mono">nmap</span> →{" "}
-                  <span className="mono">port_scan</span>) into native structured tools so their
-                  evidence is captured in reports and ATT&amp;CK matrices.
+
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <div className="settings-row-title">Native-first guard</div>
+                    <div className="settings-row-desc">
+                      Inspects shell commands and redirects them to specialized native tools (e.g.{" "}
+                      <span className="mono">nmap</span> → <span className="mono">port_scan</span>)
+                      so their evidence is captured in reports and ATT&amp;CK matrices. Pipeline and
+                      compound shell commands are always allowed.
+                    </div>
+                  </div>
+                  <div className="settings-switch-group">
+                    <span
+                      className={`settings-switch-state ${nativeBypass ? "is-off" : "is-on"}`}
+                    >
+                      {nativeBypass ? "Off" : "On"}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!nativeBypass}
+                      className="settings-switch"
+                      onClick={onToggleNativeBypass}
+                      aria-label="Native-first guard"
+                    >
+                      <span className="settings-switch-track">
+                        <span className="settings-switch-thumb" />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+                <p className="text-muted settings-note">
+                  Disabling native-first is logged in the audit trail.
                 </p>
 
-                <div className="settings-actions">
-                  <button
-                    type="button"
-                    className={`btn ${nativeBypass ? "btn--warn" : "btn--primary"}`}
-                    onClick={onToggleNativeBypass}
-                    aria-pressed={nativeBypass}
-                  >
-                    Native-first: {nativeBypass ? "Off (shell_run unrestricted)" : "On (Enforced)"}
-                  </button>
-                </div>
-                <p className="text-muted settings-note" style={{ marginTop: 8 }}>
-                  Pipeline and compound shell commands are always allowed. Disabling native-first is
-                  logged in the audit trail.
-                </p>
-
-                <div className="settings-sublabel" style={{ marginTop: 20 }}>
-                  Tool Deny List
-                </div>
-                <p className="text-muted settings-note" style={{ marginTop: 4 }}>
+                <div className="settings-sublabel">Tool Deny List</div>
+                <p className="text-muted settings-note">
                   One regex pattern per line. Tools matching these patterns are never offered to the
                   agent and are rejected even if called directly (audited as{" "}
                   <span className="mono">policy.deny</span>). MCP tools are formatted as{" "}
                   <span className="mono">mcp_&lt;server&gt;__&lt;tool&gt;</span>.
                 </p>
                 <textarea
-                  className="input mono"
+                  className="input mono settings-textarea"
                   rows={4}
                   value={denyText}
                   onChange={(e) => setDenyText(e.target.value)}
                   placeholder={"http_.*\nmcp_untrusted__.*"}
                   aria-label="Tool deny list patterns"
                   spellCheck={false}
-                  style={{ width: "100%", marginTop: 8 }}
                 />
-                <div className="settings-actions" style={{ marginTop: 8 }}>
+                <div className="settings-actions">
                   <button
                     type="button"
                     className="btn btn--primary"
@@ -508,10 +517,8 @@ export function SettingsPage({
                   )}
                 </div>
 
-                <div className="settings-sublabel" style={{ marginTop: 20 }}>
-                  Protected Paths (file-tool deny list)
-                </div>
-                <p className="text-muted settings-note" style={{ marginTop: 4 }}>
+                <div className="settings-sublabel">Protected Paths (file-tool deny list)</div>
+                <p className="text-muted settings-note">
                   One path prefix per line (<span className="mono">~</span> = home). File tools — read,
                   write, edit, grep, and shell working-directory — can never resolve a path under
                   these prefixes, in every autonomy mode including Full Access (audited as{" "}
@@ -519,16 +526,15 @@ export function SettingsPage({
                   constrained by this list.
                 </p>
                 <textarea
-                  className="input mono"
+                  className="input mono settings-textarea"
                   rows={4}
                   value={pathDenyText}
                   onChange={(e) => setPathDenyText(e.target.value)}
                   placeholder={"~/.ssh\n~/.gnupg\n~/.aws"}
                   aria-label="Protected path prefixes"
                   spellCheck={false}
-                  style={{ width: "100%", marginTop: 8 }}
                 />
-                <div className="settings-actions" style={{ marginTop: 8 }}>
+                <div className="settings-actions">
                   <button
                     type="button"
                     className="btn btn--primary"
@@ -551,7 +557,9 @@ export function SettingsPage({
               <section className="settings-card" id="settings-mcp">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
-                    <BoxIcon size={16} />
+                    <span className="settings-card-icon">
+                      <BoxIcon size={16} />
+                    </span>
                     <span>Model Context Protocol (MCP) Servers</span>
                   </div>
                 </div>
@@ -568,7 +576,9 @@ export function SettingsPage({
               <section className="settings-card" id="settings-playbooks">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
-                    <ListIcon size={16} />
+                    <span className="settings-card-icon">
+                      <ListIcon size={16} />
+                    </span>
                     <span>Playbooks</span>
                   </div>
                 </div>
@@ -584,46 +594,49 @@ export function SettingsPage({
               <section className="settings-card" id="settings-appearance">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
-                    <SunIcon size={16} />
+                    <span className="settings-card-icon">
+                      <SunIcon size={16} />
+                    </span>
                     <span>Appearance &amp; Layout</span>
                   </div>
                 </div>
 
                 <div className="settings-sublabel">Theme</div>
-                <div className="settings-actions" style={{ marginTop: 6 }}>
+                <div className="settings-segmented" role="radiogroup" aria-label="Theme">
                   <button
                     type="button"
-                    className={`btn ${theme === "dark" ? "btn--primary" : "btn--ghost"}`}
+                    role="radio"
+                    aria-checked={theme === "dark"}
+                    className={`btn ${theme === "dark" ? "is-selected" : ""}`}
                     onClick={() => theme !== "dark" && onToggleTheme()}
                   >
-                    Dark Theme
+                    Dark
                   </button>
                   <button
                     type="button"
-                    className={`btn ${theme === "light" ? "btn--primary" : "btn--ghost"}`}
+                    role="radio"
+                    aria-checked={theme === "light"}
+                    className={`btn ${theme === "light" ? "is-selected" : ""}`}
                     onClick={() => theme !== "light" && onToggleTheme()}
                   >
-                    Light Theme
+                    Light
                   </button>
                 </div>
 
-                <div className="settings-sublabel" style={{ marginTop: 20 }}>
-                  UI Font Size Scale
-                </div>
+                <div className="settings-sublabel">UI Font Size Scale</div>
                 <div
-                  className="font-scale-group"
+                  className="settings-segmented"
                   role="radiogroup"
                   aria-label="UI Font Size Scale"
-                  style={{ marginTop: 8 }}
                 >
                   {(["compact", "normal", "comfortable", "large"] as const).map((s) => (
                     <button
                       key={s}
                       type="button"
-                      className={`btn ${fontScale === s ? "btn--primary" : "btn--ghost"}`}
-                      onClick={() => onSetFontScale(s)}
-                      aria-checked={fontScale === s}
                       role="radio"
+                      aria-checked={fontScale === s}
+                      className={`btn ${fontScale === s ? "is-selected" : ""}`}
+                      onClick={() => onSetFontScale(s)}
                     >
                       {s === "compact"
                         ? "Compact (90%)"
@@ -643,12 +656,14 @@ export function SettingsPage({
               <section className="settings-card" id="settings-privacy">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
-                    <ShieldIcon size={16} />
+                    <span className="settings-card-icon">
+                      <ShieldIcon size={16} />
+                    </span>
                     <span>Privacy, Local Storage &amp; Database Health</span>
                   </div>
                 </div>
 
-                <div className="storage-metrics-grid" style={{ margin: "var(--space-3) 0" }}>
+                <div className="storage-metrics-grid">
                   <div className="storage-metric-card">
                     <span className="storage-metric-label">SQLite Database (app.db)</span>
                     <span className="storage-metric-val mono">
@@ -683,8 +698,7 @@ export function SettingsPage({
                     {wsInfo?.path && (
                       <button
                         type="button"
-                        className="btn btn--ghost zcode-btn-sm"
-                        style={{ marginTop: 4, alignSelf: "flex-start", fontSize: 11 }}
+                        className="btn btn--ghost zcode-btn-sm settings-metric-copy"
                         onClick={() => {
                           navigator.clipboard?.writeText(wsInfo.path).then(() => {
                             setCopiedPath(true);
@@ -698,13 +712,11 @@ export function SettingsPage({
                   </div>
                 </div>
 
-                <div className="settings-sublabel" style={{ marginTop: 16 }}>
-                  Audit Trail Export
-                </div>
-                <p className="text-muted settings-note" style={{ marginTop: 4 }}>
+                <div className="settings-sublabel">Audit Trail Export</div>
+                <p className="text-muted settings-note">
                   Full local audit log is persisted in <span className="mono">workspace/audit/</span>. You can export the audit trail as a single JSONL file for compliance reviews.
                 </p>
-                <div className="settings-actions" style={{ marginTop: 10 }}>
+                <div className="settings-actions">
                   <button
                     type="button"
                     className="btn btn--ghost"
@@ -723,10 +735,8 @@ export function SettingsPage({
                   {exportMsg && <span className="text-ok settings-note">{exportMsg}</span>}
                 </div>
 
-                <div className="settings-sublabel" style={{ marginTop: 20 }}>
-                  Security &amp; Privacy Guarantees
-                </div>
-                <div className="privacy-guarantees-list" style={{ marginTop: 8 }}>
+                <div className="settings-sublabel">Security &amp; Privacy Guarantees</div>
+                <div className="privacy-guarantees-list">
                   <div className="privacy-item">
                     <span className="privacy-bullet">✓</span>
                     <div>
