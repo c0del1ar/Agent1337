@@ -928,19 +928,25 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       });
       expect(onClose).toHaveBeenCalledTimes(2);
 
-      // Verify Category navigation
+      // Verify Category navigation: pure category tabs, Basic Settings is the default
       expect(screen.getByText("Categories")).toBeTruthy();
-      expect(screen.getByRole("button", { name: /All Settings/i })).toBeTruthy();
+      const basicTab = screen.getByRole("button", { name: /Basic Settings/i });
+      expect(basicTab.classList.contains("is-active")).toBe(true);
       expect(screen.getByRole("button", { name: /API & Provider/i })).toBeTruthy();
       expect(screen.getByRole("button", { name: /Shell & Security/i })).toBeTruthy();
       expect(screen.getByRole("button", { name: /MCP Servers/i })).toBeTruthy();
-      expect(screen.getByRole("button", { name: /Appearance & UI/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /Privacy & Audit/i })).toBeTruthy();
 
-      // Switching tab to Appearance
-      const appearanceTab = screen.getByRole("button", { name: /Appearance & UI/i });
-      fireEvent.click(appearanceTab);
-      expect(appearanceTab.classList.contains("is-active")).toBe(true);
+      // Basic Settings carries the appearance basics (theme + font scale)
       expect(screen.getByText("UI Font Size Scale")).toBeTruthy();
+
+      // Switching category shows only that category's settings
+      const privacyTab = screen.getByRole("button", { name: /Privacy & Audit/i });
+      fireEvent.click(privacyTab);
+      expect(privacyTab.classList.contains("is-active")).toBe(true);
+      expect(basicTab.classList.contains("is-active")).toBe(false);
+      expect(screen.getByText("Audit Trail Export")).toBeTruthy();
+      expect(screen.queryByText("UI Font Size Scale")).toBeNull();
     });
 
     it("returns null when open is false", () => {

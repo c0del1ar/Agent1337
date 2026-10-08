@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   auditExport,
   getWorkspaceInfo,
@@ -41,7 +41,7 @@ export interface SettingsPageProps {
   onToggleNativeBypass: () => void;
 }
 
-type SettingsTab = "all" | "api" | "shell" | "mcp" | "playbooks" | "appearance" | "privacy";
+type SettingsTab = "basic" | "api" | "shell" | "mcp" | "playbooks" | "privacy";
 
 function formatCredits(n: number): string {
   if (Number.isInteger(n)) return n.toLocaleString();
@@ -58,7 +58,7 @@ export function SettingsPage({
   onSetFontScale,
   onToggleNativeBypass,
 }: SettingsPageProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("all");
+  const [activeTab, setActiveTab] = useState<SettingsTab>("basic");
   const [info, setInfo] = useState<ProviderInfo | null>(null);
   const [account, setAccount] = useState<ProviderAccount | null>(null);
   const [balanceMsg, setBalanceMsg] = useState<string | null>(null);
@@ -100,6 +100,40 @@ export function SettingsPage({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, onClose]);
+
+  const paneRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+
+  // A category switch starts at the top — the pane must not keep the
+  // previous category's scroll position.
+  useEffect(() => {
+    if (paneRef.current) paneRef.current.scrollTop = 0;
+  }, [activeTab]);
+
+  // The nav is a sibling of the scroll pane (their parents are
+  // overflow:hidden), so a wheel over the nav never reaches the content.
+  // Forward it whenever the nav can't absorb it itself. Native non-passive
+  // listener: React registers onWheel as passive, so preventDefault would
+  // be ignored there.
+  useEffect(() => {
+    const nav = navRef.current;
+    const pane = paneRef.current;
+    if (!open || !nav || !pane) return;
+    const onWheel = (e: WheelEvent) => {
+      const dy =
+        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * pane.clientHeight : e.deltaY;
+      const canScroll = nav.scrollHeight > nav.clientHeight + 1;
+      const atTop = nav.scrollTop <= 0;
+      const atBottom = nav.scrollTop + nav.clientHeight >= nav.scrollHeight - 1;
+      const navHandles =
+        canScroll && !(dy < 0 && atTop) && !(dy > 0 && atBottom);
+      if (navHandles) return;
+      pane.scrollTop += dy;
+      e.preventDefault();
+    };
+    nav.addEventListener("wheel", onWheel, { passive: false });
+    return () => nav.removeEventListener("wheel", onWheel);
+  }, [open]);
 
   const refreshBalance = () => {
     setBalanceMsg(null);
@@ -214,8 +248,6 @@ export function SettingsPage({
           .join(" · ")}`
       : null;
 
-  const showAll = activeTab === "all";
-
   return (
     <div className="settings-page" role="dialog" aria-label="Settings Page">
       {/* Top Header Bar */}
@@ -254,15 +286,15 @@ export function SettingsPage({
       {/* Main Settings Body */}
       <div className="settings-page-body">
         {/* Navigation Sidebar */}
-        <nav className="settings-nav-sidebar" aria-label="Settings navigation">
+        <nav className="settings-nav-sidebar" aria-label="Settings categories" ref={navRef}>
           <div className="settings-nav-section-title">Categories</div>
           <button
             type="button"
-            className={`settings-nav-item ${activeTab === "all" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("all")}
+            className={`settings-nav-item ${activeTab === "basic" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("basic")}
           >
             <SlidersIcon size={14} />
-            <span>All Settings</span>
+            <span>Basic Settings</span>
           </button>
           <button
             type="button"
@@ -298,14 +330,6 @@ export function SettingsPage({
           </button>
           <button
             type="button"
-            className={`settings-nav-item ${activeTab === "appearance" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("appearance")}
-          >
-            {theme === "dark" ? <MoonIcon size={14} /> : <SunIcon size={14} />}
-            <span>Appearance &amp; UI</span>
-          </button>
-          <button
-            type="button"
             className={`settings-nav-item ${activeTab === "privacy" ? "is-active" : ""}`}
             onClick={() => setActiveTab("privacy")}
           >
@@ -315,10 +339,134 @@ export function SettingsPage({
         </nav>
 
         {/* Scrollable Content Container */}
-        <main className="settings-content-pane">
+        <main className="settings-content-pane" ref={paneRef}>
           <div className="settings-content-container">
+            {/* Basic Settings: workspace info + appearance (the general tab) */}
+            {activeTab === "basic" && (
+              <>
+                <section className="settings-card" id="settings-basic-info">
+                  <div className="settings-card-head">
+                    <div className="settings-card-title">
+                      <span className="settings-card-icon">
+                        <SlidersIcon size={16} />
+                      </span>
+                      <span>Workspace &amp; App Info</span>
+                    </div>
+                  </div>
+
+                  <div className="storage-metrics-grid">
+                    <div className="storage-metric-card">
+                      <span className="storage-metric-label">SQLite Database (app.db)</span>
+                      <span className="storage-metric-val mono">
+                        {wsInfo?.dbSizeBytes !== undefined ? (
+                          wsInfo.dbSizeBytes < 1024
+                            ? `${wsInfo.dbSizeBytes} B`
+                            : wsInfo.dbSizeBytes < 1024 * 1024
+                            ? `${(wsInfo.dbSizeBytes / 1024).toFixed(1)} KB`
+                            : `${(wsInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} MB`
+                        ) : (
+                          "Loading…"
+                        )}
+                      </span>
+                      <span className="storage-metric-sub">
+                        WAL Mode · Auto-Compaction Active
+                      </span>
+                    </div>
+
+                    <div className="storage-metric-card">
+                      <span className="storage-metric-label">Audit Trail Log</span>
+                      <span className="storage-metric-val mono">workspace/audit/</span>
+                      <span className="storage-metric-sub">
+                        SHA-256 Hash Chained · Append-Only
+                      </span>
+                    </div>
+
+                    <div className="storage-metric-card">
+                      <span className="storage-metric-label">Active Workspace Root</span>
+                      <div className="storage-metric-path mono" title={wsInfo?.path || ""}>
+                        {wsInfo?.path || "Loading…"}
+                      </div>
+                      {wsInfo?.path && (
+                        <button
+                          type="button"
+                          className="btn btn--ghost zcode-btn-sm settings-metric-copy"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(wsInfo.path).then(() => {
+                              setCopiedPath(true);
+                              setTimeout(() => setCopiedPath(false), 2000);
+                            });
+                          }}
+                        >
+                          {copiedPath ? "Copied Path!" : "Copy Path"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </section>
+
+                <section className="settings-card" id="settings-appearance">
+                  <div className="settings-card-head">
+                    <div className="settings-card-title">
+                      <span className="settings-card-icon">
+                        <SunIcon size={16} />
+                      </span>
+                      <span>Appearance &amp; UI</span>
+                    </div>
+                  </div>
+
+                  <div className="settings-sublabel">Theme</div>
+                  <div className="settings-segmented" role="radiogroup" aria-label="Theme">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={theme === "dark"}
+                      className={`btn ${theme === "dark" ? "is-selected" : ""}`}
+                      onClick={() => theme !== "dark" && onToggleTheme()}
+                    >
+                      Dark
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={theme === "light"}
+                      className={`btn ${theme === "light" ? "is-selected" : ""}`}
+                      onClick={() => theme !== "light" && onToggleTheme()}
+                    >
+                      Light
+                    </button>
+                  </div>
+
+                  <div className="settings-sublabel">UI Font Size Scale</div>
+                  <div
+                    className="settings-segmented"
+                    role="radiogroup"
+                    aria-label="UI Font Size Scale"
+                  >
+                    {(["compact", "normal", "comfortable", "large"] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        role="radio"
+                        aria-checked={fontScale === s}
+                        className={`btn ${fontScale === s ? "is-selected" : ""}`}
+                        onClick={() => onSetFontScale(s)}
+                      >
+                        {s === "compact"
+                          ? "Compact (90%)"
+                          : s === "normal"
+                          ? "Standard (100%)"
+                          : s === "comfortable"
+                          ? "Comfortable (110%)"
+                          : "Large (120%)"}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              </>
+            )}
+
             {/* API & Provider Card */}
-            {(showAll || activeTab === "api") && (
+            {(activeTab === "api") && (
               <section className="settings-card" id="settings-api">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
@@ -440,7 +588,7 @@ export function SettingsPage({
             )}
 
             {/* Shell & Security Card */}
-            {(showAll || activeTab === "shell") && (
+            {(activeTab === "shell") && (
               <section className="settings-card" id="settings-shell">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
@@ -553,7 +701,7 @@ export function SettingsPage({
             )}
 
             {/* MCP Servers Card */}
-            {(showAll || activeTab === "mcp") && (
+            {(activeTab === "mcp") && (
               <section className="settings-card" id="settings-mcp">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
@@ -572,7 +720,7 @@ export function SettingsPage({
             )}
 
             {/* Playbooks Card */}
-            {(showAll || activeTab === "playbooks") && (
+            {(activeTab === "playbooks") && (
               <section className="settings-card" id="settings-playbooks">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
@@ -589,70 +737,8 @@ export function SettingsPage({
               </section>
             )}
 
-            {/* Appearance & UI Card */}
-            {(showAll || activeTab === "appearance") && (
-              <section className="settings-card" id="settings-appearance">
-                <div className="settings-card-head">
-                  <div className="settings-card-title">
-                    <span className="settings-card-icon">
-                      <SunIcon size={16} />
-                    </span>
-                    <span>Appearance &amp; Layout</span>
-                  </div>
-                </div>
-
-                <div className="settings-sublabel">Theme</div>
-                <div className="settings-segmented" role="radiogroup" aria-label="Theme">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === "dark"}
-                    className={`btn ${theme === "dark" ? "is-selected" : ""}`}
-                    onClick={() => theme !== "dark" && onToggleTheme()}
-                  >
-                    Dark
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === "light"}
-                    className={`btn ${theme === "light" ? "is-selected" : ""}`}
-                    onClick={() => theme !== "light" && onToggleTheme()}
-                  >
-                    Light
-                  </button>
-                </div>
-
-                <div className="settings-sublabel">UI Font Size Scale</div>
-                <div
-                  className="settings-segmented"
-                  role="radiogroup"
-                  aria-label="UI Font Size Scale"
-                >
-                  {(["compact", "normal", "comfortable", "large"] as const).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      role="radio"
-                      aria-checked={fontScale === s}
-                      className={`btn ${fontScale === s ? "is-selected" : ""}`}
-                      onClick={() => onSetFontScale(s)}
-                    >
-                      {s === "compact"
-                        ? "Compact (90%)"
-                        : s === "normal"
-                        ? "Standard (100%)"
-                        : s === "comfortable"
-                        ? "Comfortable (110%)"
-                        : "Large (120%)"}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-
             {/* Privacy & Audit Card */}
-            {(showAll || activeTab === "privacy") && (
+            {(activeTab === "privacy") && (
               <section className="settings-card" id="settings-privacy">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
@@ -660,55 +746,6 @@ export function SettingsPage({
                       <ShieldIcon size={16} />
                     </span>
                     <span>Privacy, Local Storage &amp; Database Health</span>
-                  </div>
-                </div>
-
-                <div className="storage-metrics-grid">
-                  <div className="storage-metric-card">
-                    <span className="storage-metric-label">SQLite Database (app.db)</span>
-                    <span className="storage-metric-val mono">
-                      {wsInfo?.dbSizeBytes !== undefined ? (
-                        wsInfo.dbSizeBytes < 1024
-                          ? `${wsInfo.dbSizeBytes} B`
-                          : wsInfo.dbSizeBytes < 1024 * 1024
-                          ? `${(wsInfo.dbSizeBytes / 1024).toFixed(1)} KB`
-                          : `${(wsInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} MB`
-                      ) : (
-                        "Loading…"
-                      )}
-                    </span>
-                    <span className="storage-metric-sub">
-                      WAL Mode · Auto-Compaction Active
-                    </span>
-                  </div>
-
-                  <div className="storage-metric-card">
-                    <span className="storage-metric-label">Audit Trail Log</span>
-                    <span className="storage-metric-val mono">workspace/audit/</span>
-                    <span className="storage-metric-sub">
-                      SHA-256 Hash Chained · Append-Only
-                    </span>
-                  </div>
-
-                  <div className="storage-metric-card">
-                    <span className="storage-metric-label">Active Workspace Root</span>
-                    <div className="storage-metric-path mono" title={wsInfo?.path || ""}>
-                      {wsInfo?.path || "Loading…"}
-                    </div>
-                    {wsInfo?.path && (
-                      <button
-                        type="button"
-                        className="btn btn--ghost zcode-btn-sm settings-metric-copy"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(wsInfo.path).then(() => {
-                            setCopiedPath(true);
-                            setTimeout(() => setCopiedPath(false), 2000);
-                          });
-                        }}
-                      >
-                        {copiedPath ? "Copied Path!" : "Copy Path"}
-                      </button>
-                    )}
                   </div>
                 </div>
 
