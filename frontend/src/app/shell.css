@@ -1130,6 +1130,10 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* Baris tool selalu selebar pesan — tanpa ini ukuran ikut isi
+     (fit-content karena induk align-items:flex-start), baris live jadi
+     lebih sempat daripada baris history. */
+  width: 100%;
   max-width: 100%;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -1253,6 +1257,12 @@
   font-size: var(--text-sm);
   color: var(--text-primary);
   white-space: nowrap;
+  /* Tanpa min-width:0 nama tidak bisa menyusut (min-width:auto), isi
+     .zcode-tool-main meluber dan ter-clip overflow:hidden induk. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
 }
 
 .zcode-tool-param {
@@ -1262,7 +1272,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  flex-shrink: 1;
+  /* basis 0: chip mengisi ruang sisa SETELAH nama, jadi nama tidak
+     pernah terseok lebih dulu saat argumen panjang; max-content
+     mencegah chip argumen pendek memanjang ke seluruh sisa baris. */
+  flex: 1 1 0;
+  max-width: max-content;
   background: var(--bg-inset);
   padding: 1px 6px;
   border-radius: 4px;
@@ -1335,6 +1349,53 @@
   min-height: 24px !important;
   font-size: 12px !important;
   font-weight: 600 !important;
+}
+
+/* Gate baris: state menunggu keputusan. Badge "Task" dilepas di baris ini
+   karena aksi Allow/Deny + status tag memakan ~340px, sehingga sisa main
+   hanya ~148px — nama tool harus terbaca penuh saat user memilih.
+   tag--warn hanya dipakai status gate, jadi selektor ini tidak bocor ke
+   state lain. :has didukung WebKit sejak 15.4 (WebKitGTK 2.36+). */
+.zcode-tool:has(.zcode-status-tag.tag--warn) .zcode-badge {
+  display: none;
+}
+
+/* ============ MCP elicitation form ============
+   Pertanyaan server MCP di tengah turn; menempel setelah bubble live.
+   Discoped per .elicit-form supaya menang atas .input/.settings-actions
+   yang definisinya ada lebih bawah di file ini. */
+.elicit-form .elicit-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.elicit-form .elicit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.elicit-form .elicit-label {
+  font-size: var(--text-xs);
+}
+
+.elicit-form .elicit-tool {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.elicit-form .elicit-input {
+  font-size: var(--text-xs);
+  width: 100%;
+}
+
+.elicit-form .elicit-actions {
+  align-items: center;
+}
+
+.elicit-form .elicit-err {
+  font-size: var(--text-xs);
 }
 
 /* Inline Tool Output Foldout (ZCode Style) */

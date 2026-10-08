@@ -113,14 +113,37 @@ export interface TaskCardProps {
   onDetails: (taskId: string) => void;
 }
 
-/** Tool display name: discover_hosts → Host Discovery. */
-export function toolDisplayName(tool?: string | null): string {
-  if (!tool || typeof tool !== "string") return "Task";
-  return tool
+function titleCaseWords(s: string): string {
+  return s
     .split("_")
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ") || "Task";
+    .join(" ");
+}
+
+/**
+ * Tool display name: discover_hosts → Discover Hosts.
+ * MCP (mcp_<server>__<tool>) jangan dipecah underscore mentah — itu yang
+ * dulu menghasilkan "Mcp Burp Burp Scan". Server cukup disebut bila nama
+ * tool-nya tidak sudah mengandung nama server.
+ */
+export function toolDisplayName(tool?: string | null): string {
+  if (!tool || typeof tool !== "string") return "Task";
+  if (tool.startsWith("mcp_")) {
+    const sep = tool.indexOf("__");
+    // "mcp__x" → sep=3, server kosong; sep<3/-1 bukan format mcp_server__tool.
+    if (sep >= 3) {
+      const server = tool.slice(4, sep);
+      const mcpTool = tool.slice(sep + 2);
+      const prettyTool = titleCaseWords(mcpTool);
+      if (!prettyTool) return "Task";
+      if (server && !mcpTool.toLowerCase().startsWith(server.toLowerCase())) {
+        return `${titleCaseWords(server)} · ${prettyTool}`;
+      }
+      return prettyTool;
+    }
+  }
+  return titleCaseWords(tool) || "Task";
 }
 
 function paramSummary(task: TaskDTO): string {

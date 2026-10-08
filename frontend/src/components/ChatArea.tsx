@@ -972,7 +972,7 @@ function ElicitForm({ e }: { e: MCPElicitEvent }) {
 
   return (
     <div
-      className="zcode-msg zcode-msg--assistant"
+      className="zcode-msg zcode-msg--assistant elicit-form"
       data-testid="elicit-form"
     >
       <div className="zcode-assistant-head">
@@ -980,26 +980,21 @@ function ElicitForm({ e }: { e: MCPElicitEvent }) {
           <HexagonIcon size={14} className="logo-mark" />
           {e.server}
         </span>
-        {e.tool && (
-          <span className="mono" style={{ fontSize: "var(--text-xs)", color: "var(--text-muted)" }}>
-            {e.tool} needs input
-          </span>
-        )}
+        {e.tool && <span className="mono elicit-tool">{e.tool} needs input</span>}
       </div>
       <div className="zcode-msg-body md">{e.message}</div>
       {fields.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div className="elicit-fields">
           {fields.map((f) => (
-            <label key={f.name} className="field" style={{ gap: 4 }}>
-              <span className="mono" style={{ fontSize: "var(--text-xs)" }}>
+            <label key={f.name} className="elicit-field">
+              <span className="mono elicit-label">
                 {f.name}
                 {f.required ? " *" : ""}
                 {f.description ? <span className="text-muted"> — {f.description}</span> : null}
               </span>
               {f.type === "enum" && f.enum ? (
                 <select
-                  className="input mono"
-                  style={{ fontSize: "var(--text-xs)" }}
+                  className="input mono elicit-input"
                   value={values[f.name] ?? ""}
                   onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
                 >
@@ -1010,8 +1005,7 @@ function ElicitForm({ e }: { e: MCPElicitEvent }) {
                 </select>
               ) : f.type === "boolean" ? (
                 <select
-                  className="input mono"
-                  style={{ fontSize: "var(--text-xs)" }}
+                  className="input mono elicit-input"
                   value={values[f.name] ?? ""}
                   onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
                 >
@@ -1021,8 +1015,7 @@ function ElicitForm({ e }: { e: MCPElicitEvent }) {
                 </select>
               ) : (
                 <input
-                  className="input mono"
-                  style={{ fontSize: "var(--text-xs)" }}
+                  className="input mono elicit-input"
                   type={f.type === "number" ? "number" : "text"}
                   value={values[f.name] ?? ""}
                   onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
@@ -1032,14 +1025,14 @@ function ElicitForm({ e }: { e: MCPElicitEvent }) {
           ))}
         </div>
       )}
-      <div className="settings-actions" style={{ alignItems: "center" }}>
+      <div className="settings-actions elicit-actions">
         <button className="btn btn--primary" onClick={() => respond("accept")} disabled={busy}>
           {busy ? "Sending…" : "Submit"}
         </button>
         <button className="btn btn--ghost" onClick={() => respond("decline")} disabled={busy}>
           Decline
         </button>
-        {err && <span className="text-error" style={{ fontSize: "var(--text-xs)" }}>{err}</span>}
+        {err && <span className="text-error elicit-err">{err}</span>}
       </div>
     </div>
   );
@@ -1280,8 +1273,9 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
           )}
           {turnAwaitingGate && !streaming && (
             <div className="banner banner--info" role="status">
-              The agent is waiting for your approval — decide in the approval
-              inbox and it will continue automatically with the result.
+              The agent is waiting for your approval — use Allow / Deny on the
+              tool row above, or open the approval inbox (Ctrl+G). It resumes
+              automatically once you decide.
             </div>
           )}
           {turnFailed && !streaming && (

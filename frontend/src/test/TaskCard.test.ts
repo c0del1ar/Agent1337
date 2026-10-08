@@ -59,4 +59,12 @@ describe("TaskCard vocabulary & status mappings", () => {
     expect(toolDisplayName("shell_run")).toBe("Shell Run");
     expect(toolDisplayName("single")).toBe("Single");
   });
+
+  it("formats MCP tool names without the naive split (mcp_burp__burp_scan)", () => {
+    // Regresi: split("_") mentah dulu menghasilkan "Mcp Burp Burp Scan".
+    expect(toolDisplayName("mcp_burp__burp_scan")).toBe("Burp Scan");
+    // Server disebut hanya bila nama tool tidak sudah mengandungnya.
+    expect(toolDisplayName("mcp_github__create_issue")).toBe("Github · Create Issue");
+    expect(toolDisplayName("mcp__orphan")).toBe("Orphan");
+  });
 });

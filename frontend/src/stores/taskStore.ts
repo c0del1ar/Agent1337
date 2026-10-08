@@ -173,3 +173,9 @@ export function appendLiveLogs(taskId: string, lines: LogRow[]): void {
     return { ...state, liveLogs };
   });
 }
+
+// Debug handle khusus build dev (inspeksi state dari devtools/e2e),
+// sama seperti window.__chatStore.
+if (import.meta.env.DEV) {
+  (window as unknown as { __taskStore?: unknown }).__taskStore = useTaskStore;
+}
