@@ -29,7 +29,7 @@ type fakeMCP struct {
 
 func (f *fakeMCP) Tools() []*registry.Tool { return f.tools }
 
-func (f *fakeMCP) Invoke(_ context.Context, tool string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
+func (f *fakeMCP) Invoke(_ context.Context, tool string, args map[string]any, _ string) (*registry.SummarySpec, []registry.ArtifactRef, error) {
 	f.calls = append(f.calls, tool)
 	f.lastArgs = args
 	if f.err != nil {

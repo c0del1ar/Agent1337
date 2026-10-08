@@ -24,6 +24,7 @@ import {
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
+import { mcpElicitRespond, parseElicitFields, type MCPElicitEvent } from "../lib/wails";
 import { toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
 import { Agent1337Logo } from "./Agent1337Logo";
@@ -935,6 +936,115 @@ function MessageView({ m }: { m: ChatMessageRow }) {
   );
 }
 
+/**
+ * ElicitForm — form pertanyaan server MCP di tengah call. Call server
+ * MEMBLOKIR sampai user menjawab; Accept mengirim content form,
+ * Decline menolak (server melihat action=decline). Schema form hanya
+ * properti top-level per spesifikasi — string/number/bool/enum.
+ */
+function ElicitForm({ e }: { e: MCPElicitEvent }) {
+  const fields = useMemo(() => parseElicitFields(e.schema), [e.schema]);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const respond = async (action: "accept" | "decline") => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const content: Record<string, unknown> = {};
+      if (action === "accept") {
+        for (const f of fields) {
+          if (values[f.name] !== undefined && values[f.name] !== "") {
+            content[f.name] = f.type === "number" ? Number(values[f.name]) : values[f.name];
+          } else if (f.type === "boolean") {
+            content[f.name] = values[f.name] === "true";
+          }
+        }
+      }
+      await mcpElicitRespond(e.id, action, content);
+    } catch (rerr) {
+      setErr(String(rerr).replace(/^Error:\s*/, ""));
+      setBusy(false);
+      return;
+    }
+  };
+
+  return (
+    <div
+      className="zcode-msg zcode-msg--assistant"
+      data-testid="elicit-form"
+    >
+      <div className="zcode-assistant-head">
+        <span className="zcode-assistant-badge">
+          <HexagonIcon size={14} className="logo-mark" />
+          {e.server}
+        </span>
+        {e.tool && (
+          <span className="mono" style={{ fontSize: "var(--text-xs)", color: "var(--text-muted)" }}>
+            {e.tool} needs input
+          </span>
+        )}
+      </div>
+      <div className="zcode-msg-body md">{e.message}</div>
+      {fields.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {fields.map((f) => (
+            <label key={f.name} className="field" style={{ gap: 4 }}>
+              <span className="mono" style={{ fontSize: "var(--text-xs)" }}>
+                {f.name}
+                {f.required ? " *" : ""}
+                {f.description ? <span className="text-muted"> — {f.description}</span> : null}
+              </span>
+              {f.type === "enum" && f.enum ? (
+                <select
+                  className="input mono"
+                  style={{ fontSize: "var(--text-xs)" }}
+                  value={values[f.name] ?? ""}
+                  onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
+                >
+                  <option value="">—</option>
+                  {f.enum.map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
+              ) : f.type === "boolean" ? (
+                <select
+                  className="input mono"
+                  style={{ fontSize: "var(--text-xs)" }}
+                  value={values[f.name] ?? ""}
+                  onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
+                >
+                  <option value="">—</option>
+                  <option value="true">true</option>
+                  <option value="false">false</option>
+                </select>
+              ) : (
+                <input
+                  className="input mono"
+                  style={{ fontSize: "var(--text-xs)" }}
+                  type={f.type === "number" ? "number" : "text"}
+                  value={values[f.name] ?? ""}
+                  onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
+                />
+              )}
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="settings-actions" style={{ alignItems: "center" }}>
+        <button className="btn btn--primary" onClick={() => respond("accept")} disabled={busy}>
+          {busy ? "Sending…" : "Submit"}
+        </button>
+        <button className="btn btn--ghost" onClick={() => respond("decline")} disabled={busy}>
+          Decline
+        </button>
+        {err && <span className="text-error" style={{ fontSize: "var(--text-xs)" }}>{err}</span>}
+      </div>
+    </div>
+  );
+}
+
 export interface ChatAreaProps {
   busy: boolean;
   onRetry: (text: string) => void;
@@ -951,6 +1061,7 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const sendError = useChatStore((s) => s.sendError);
   const turnCapped = useChatStore((s) => s.turnCapped);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
+  const elicitations = useChatStore((s) => s.elicitations);
   const turnSegments = useChatStore((s) => s.turnSegments);
   const turnRetrying = useChatStore((s) => s.turnRetrying);
   const turnFailed = useChatStore((s) => s.turnFailed);
@@ -1153,6 +1264,11 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
               />
             </div>
           )}
+          {elicitations.map((e) => (
+            <MessageErrorBoundary key={e.id}>
+              <ElicitForm e={e} />
+            </MessageErrorBoundary>
+          ))}
           {turnCapped && !streaming && (
             <div className="banner banner--info" role="status">
               The agent hit the iteration cap and stopped mid-task. Its partial

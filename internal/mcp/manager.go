@@ -35,6 +35,10 @@ type Manager struct {
 	// dari startup app yang punya wails context). Required untuk
 	// OAuthConnect.
 	urlOpener func(string)
+	// emit mengirim event elicitation ke UI; elicitPending = form yang
+	// sedang menunggu jawaban user (kunci: id elicitation).
+	emit          Emitter
+	elicitPending map[string]*pendingElicit
 	// cache berisi manifest per server. Diisi saat Refresh; dibaca
 	// Tools() yang dipanggil tiap giliran, jadi TIDAK boleh menyentuh
 	// proses — hanya cache.
@@ -250,9 +254,10 @@ func (m *Manager) serverFor(sc ServerConfig) (*server, error) {
 		s.spill = m.spill
 		s.oauth = tok
 		s.authRefresh = refresh
+		s.mgr = m
 		return s, nil
 	}
-	s := &server{cfg: sc, spill: m.spill, oauth: tok, authRefresh: refresh}
+	s := &server{cfg: sc, mgr: m, spill: m.spill, oauth: tok, authRefresh: refresh}
 	m.servers[name] = s
 	return s, nil
 }
@@ -277,10 +282,17 @@ func (m *Manager) Tools() []*registry.Tool {
 // Invoke mengimplementasikan gateway.MCPProvider: nama metodenya
 // sengaja dibedakan dari Call supaya iface gateway terbaca apa yang
 // dia mau, dan supaya pemanggilan dari bridge/UI tetap memakai Call.
-func (m *Manager) Invoke(ctx context.Context, toolName string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
-	return m.Call(ctx, toolName, args)
+func (m *Manager) Invoke(ctx context.Context, toolName string, args map[string]any, convID string) (*registry.SummarySpec, []registry.ArtifactRef, error) {
+	return m.callConv(ctx, toolName, args, convID)
 }
+
+// Call versi tanpa conversation (UI/test langsung) — elicitation tetap
+// jalan, event-nya tanpa routing percakapan.
 func (m *Manager) Call(ctx context.Context, toolName string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
+	return m.callConv(ctx, toolName, args, "")
+}
+
+func (m *Manager) callConv(ctx context.Context, toolName string, args map[string]any, convID string) (*registry.SummarySpec, []registry.ArtifactRef, error) {
 	serverName, tool, ok := SplitToolName(toolName)
 	if !ok {
 		return nil, nil, &MCPError{Kind: ErrBadName, Tool: toolName,
@@ -304,7 +316,7 @@ func (m *Manager) Call(ctx context.Context, toolName string, args map[string]any
 	if err := s.ensure(ctx); err != nil {
 		return nil, nil, err
 	}
-	spec, err := s.call(ctx, tool, args)
+	spec, err := s.call(ctx, tool, args, convID)
 	if err != nil {
 		return nil, nil, err
 	}

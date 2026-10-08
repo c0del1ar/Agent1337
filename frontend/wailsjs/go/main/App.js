@@ -98,6 +98,10 @@ export function MCPServerTools(arg1) {
   return window['go']['main']['App']['MCPServerTools'](arg1);
 }
 
+export function MCPElicitRespond(arg1, arg2, arg3) {
+  return window['go']['main']['App']['MCPElicitRespond'](arg1, arg2, arg3);
+}
+
 export function MCPOAuthConnect(arg1) {
   return window['go']['main']['App']['MCPOAuthConnect'](arg1);
 }

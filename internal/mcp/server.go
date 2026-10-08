@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,6 +25,14 @@ var clientIdentity = &mcp.Implementation{
 	Version: "1.0.0",
 }
 
+// callWatchdog menjaga timeout satu tools/call: timer yang bisa DIJEDA
+// oleh elicitation handler (menunggu jawaban user) lalu di-reset.
+type callWatchdog struct {
+	timer   *time.Timer
+	cancel  context.CancelFunc
+	timeout time.Duration
+}
+
 // shutdownGrace adalah lama kita menunggu server keluar sendiri setelah
 // stdin ditutup. Sesuai spesifikasi stdio, menutup stdin adalah cara
 // menghentikan server yang sopan; SIGKILL adalah cadangan, bukan default.
@@ -36,6 +45,8 @@ const shutdownGrace = 2 * time.Second
 // dan sebagian besar server tidak dipakai di tiap giliran.
 type server struct {
 	cfg ServerConfig
+	// mgr back-reference (untuk elicitation handler); diisi serverFor.
+	mgr *Manager
 
 	// spill menampung hasil oversize sebagai attachment workspace
 	// (lihat Manager.SetResultSpill); nil = truncate saja.
@@ -45,6 +56,13 @@ type server struct {
 	// diisi Manager (serverFor). Nil untuk server tanpa OAuth/stdio.
 	oauth       *OAuthTokens
 	authRefresh func() error
+	// elicitConv/elicitTool: identitas call yang sedang berjalan —
+	// elicitation handler membacanya untuk merouting form ke chat.
+	elicitConv atomic.Pointer[string]
+	elicitTool atomic.Pointer[string]
+	// watchdog timeout call: elicitation handler MENJEDAKannya selama
+	// form menunggu (waktu manusia bukan kegagalan jaringan).
+	watchdog atomic.Pointer[callWatchdog]
 
 	mu        sync.Mutex // satu panggilan in-flight per server (lihat §6)
 	sess      *mcp.ClientSession
@@ -358,8 +376,14 @@ func (s *server) connectWebLocked(ctx context.Context, transport mcp.Transport) 
 }
 
 // client mengembalikan client MCP. Identitas sama dengan stdio.
+// ElicitationHandler dipasang bila server tahu managernya: form
+// pertanyaan server mid-call ditampilkan ke user lewat chat.
 func (s *server) client() *mcp.Client {
-	return mcp.NewClient(clientIdentity, nil)
+	opts := &mcp.ClientOptions{}
+	if s.mgr != nil {
+		opts.ElicitationHandler = s.mgr.elicitHandlerFor(s)
+	}
+	return mcp.NewClient(clientIdentity, opts)
 }
 
 // ensureStdioLocked adalah jalur subprocess stdio (jalur v1). WAJIB
@@ -416,8 +440,9 @@ func (s *server) ensureStdioLocked(ctx context.Context) error {
 	return nil
 }
 
-// call menjalankan satu tool dengan timeout keras.
-func (s *server) call(ctx context.Context, tool string, args map[string]any) (*registry.SummarySpec, error) {
+// call menjalankan satu tool dengan timeout keras. convID diteruskan
+// untuk routing elicitation (form pertanyaan server ke user).
+func (s *server) call(ctx context.Context, tool string, args map[string]any, convID string) (*registry.SummarySpec, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sess == nil || s.dead {
@@ -427,9 +452,28 @@ func (s *server) call(ctx context.Context, tool string, args map[string]any) (*r
 
 	// Batas keras per-call: JSON-RPC stdio berurutan, jadi satu server
 	// yang macet menahan semua pemanggilnya. Timeout → server dibunuh
-	// dan ditandai mati; panggilan berikutnya spawning ulang.
-	callCtx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.Timeout())*time.Second)
-	defer cancel()
+	// dan ditandai mati; panggilan berikutnya spawning ulang. Watchdog
+	// berbentuk timer yang BISA DIJEDA: saat server meng-elicitation,
+	// waktu menunggu jawaban user tidak menghabiskan timeout.
+	timeout := time.Duration(s.cfg.Timeout()) * time.Second
+	callCtx, cancel := context.WithCancel(ctx)
+	w := &callWatchdog{cancel: cancel, timeout: timeout}
+	w.timer = time.AfterFunc(timeout, cancel)
+	s.watchdog.Store(w)
+	defer func() {
+		w.timer.Stop()
+		cancel()
+		if s.watchdog.Load() == w {
+			s.watchdog.Store(nil)
+		}
+	}()
+
+	// Slot identitas call untuk elicitation handler (call diserialisasi
+	// per server — satu in-flight).
+	convSnapshot := convID
+	toolSnapshot := tool
+	s.elicitConv.Store(&convSnapshot)
+	s.elicitTool.Store(&toolSnapshot)
 
 	start := time.Now()
 	res, err := s.sess.CallTool(callCtx, &mcp.CallToolParams{Name: tool, Arguments: args})

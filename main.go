@@ -187,6 +187,7 @@ func main() {
 		}
 		return att.ID, path, nil
 	})
+	mcpMgr.SetEmitter(eventSink{})
 	gw.SetMCPProvider(mcpMgr)
 	agent.SetMCPTools(mcpMgr)
 	// Probe awal supaya tool MCP langsung terlihat di giliran pertama.

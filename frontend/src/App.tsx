@@ -45,6 +45,7 @@ import {
   type ChatDoneEvent,
   type ChatResetEvent,
   type ChatRetryEvent,
+  type MCPElicitEvent,
   type ChatThoughtEvent,
   type ChatToolEvent,
   type ProviderStatusEvent,
@@ -238,6 +239,8 @@ export default function App() {
   const applyToolEvent = useChatStore((s) => s.applyToolEvent);
   const applyReset = useChatStore((s) => s.applyReset);
   const applyRetry = useChatStore((s) => s.applyRetry);
+  const applyElicit = useChatStore((s) => s.applyElicit);
+  const applyElicitClosed = useChatStore((s) => s.applyElicitClosed);
   const applyProviderStatus = useChatStore((s) => s.applyProviderStatus);
   const applyQueueEvent = useChatStore((s) => s.applyQueueEvent);
   const providerStatus = useChatStore((s) => s.providerStatus);
@@ -264,6 +267,8 @@ export default function App() {
       onEvent<ChatToolEvent>("chat:tool", applyToolEvent),
       onEvent<ChatResetEvent>("chat:reset", applyReset),
       onEvent<ChatRetryEvent>("chat:retry", applyRetry),
+      onEvent<MCPElicitEvent>("mcp:elicit", applyElicit),
+      onEvent<{ id: string }>("mcp:elicit_closed", applyElicitClosed),
       onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
@@ -279,7 +284,7 @@ export default function App() {
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
     applyGateDecision,
-    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyRetry, applyProviderStatus,
+    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyRetry, applyElicit, applyElicitClosed, applyProviderStatus,
     setConversations, hydrateTasks,
     applyAgentUpdate,
   ]);

@@ -628,6 +628,61 @@ export interface MCPServerDiag {
   connected: boolean;
 }
 
+/** Satu field schema form elicitation (properti top-level saja per spesifikasi). */
+export interface ElicitField {
+  name: string;
+  type: "string" | "number" | "boolean" | "enum" | "other";
+  required: boolean;
+  description?: string;
+  enum?: string[];
+}
+
+/** Event mcp:elicit — server MCP bertanya ke user di tengah call. */
+export interface MCPElicitEvent {
+  id: string;
+  server: string;
+  tool?: string;
+  convId?: string;
+  message: string;
+  schema?: Record<string, unknown>;
+}
+
+/** Kirim jawaban form elicitation (accept + content | decline | cancel). */
+export async function mcpElicitRespond(
+  id: string,
+  action: "accept" | "decline" | "cancel",
+  content: Record<string, unknown>,
+): Promise<boolean> {
+  return callBinding<boolean>("MCPElicitRespond", id, action, content);
+}
+
+/** Parse properti top-level schema elicitation menjadi field form. */
+export function parseElicitFields(
+  schema?: Record<string, unknown>,
+): ElicitField[] {
+  const props = (schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+  const required = new Set((schema?.required as string[] | undefined) ?? []);
+  return Object.entries(props).map(([name, p]) => {
+    const enumVals = Array.isArray(p.enum) ? (p.enum as string[]) : undefined;
+    const type: ElicitField["type"] = enumVals
+      ? "enum"
+      : p.type === "string"
+      ? "string"
+      : p.type === "number" || p.type === "integer"
+      ? "number"
+      : p.type === "boolean"
+      ? "boolean"
+      : "other";
+    return {
+      name,
+      type,
+      required: required.has(name),
+      description: typeof p.description === "string" ? p.description : undefined,
+      enum: enumVals,
+    };
+  });
+}
+
 /** Status kredensial OAuth satu server remote. */
 export interface MCPOAuthStatusEvent {
   connected: boolean;

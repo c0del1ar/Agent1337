@@ -69,8 +69,10 @@ type AgentOp interface {
 // Pola identik dengan AgentOp: gateway mengimpor interface, bukan package
 // internal/mcp. Manager MCP yang memasang yang mengimplementasikan.
 type MCPProvider interface {
-	// Invoke menjalankan satu tool MCP. Parameter sudah tervalidasi gateway.
-	Invoke(ctx context.Context, toolName string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error)
+	// Invoke menjalankan satu tool MCP. Parameter sudah tervalidasi
+	// gateway. convID diteruskan supaya interaksi mid-call dari server
+	// (elicitation) bisa dirouting ke percakapan yang tepat.
+	Invoke(ctx context.Context, toolName string, args map[string]any, convID string) (*registry.SummarySpec, []registry.ArtifactRef, error)
 	// Tools mengembalikan manifest tool MCP yang aktif saat ini.
 	Tools() []*registry.Tool
 }
@@ -273,7 +275,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	// MCP berlevel risiko tinggi tetap butuh persetujuan user, dan
 	// SESUDAH applyNativeFirst supaya redirection tidak dilewati.
 	if isMCPTool(toolName) {
-		return g.executeMCP(ctx, toolName, clean)
+		return g.executeMCP(ctx, toolName, clean, convID)
 	}
 
 	switch tool.Kind {
@@ -752,13 +754,13 @@ func splitMCPTool(name string) (server, tool string, ok bool) {
 // giliran. Event audit-nya TERSISA dari tool.invoke (PLAN/12 §5)
 // karena sumbernya pihak ketiga — laporan harus bisa menunjukkan
 // server mana yang dipanggil, dengan outcome dan durasi berapa.
-func (g *Gateway) executeMCP(ctx context.Context, toolName string, clean map[string]any) Result {
+func (g *Gateway) executeMCP(ctx context.Context, toolName string, clean map[string]any, convID string) Result {
 	if g.mcp == nil {
 		g.reject(toolName, clean, "MCP tidak aktif")
 		return Result{Status: "rejected", Error: "MCP tidak aktif"}
 	}
 	start := time.Now()
-	summary, arts, err := g.mcp.Invoke(ctx, toolName, clean)
+	summary, arts, err := g.mcp.Invoke(ctx, toolName, clean, convID)
 	server, tool, _ := splitMCPTool(toolName)
 	detail := mcpAuditDetail(server, tool, clean, time.Since(start))
 	if err != nil {

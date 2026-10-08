@@ -21,10 +21,14 @@ import (
 // environment. Tidak perlu go build terpisah, dan versinya selalu sama
 // dengan yang sedang diuji.
 const fakeEnv = "AGENT1337_FAKE_MCP_SERVER"
+const fakeElicitEnv = "AGENT1337_FAKE_ELICIT_SERVER"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeEnv) != "" {
 		os.Exit(runFakeServer())
+	}
+	if os.Getenv(fakeElicitEnv) != "" {
+		os.Exit(runElicitServer())
 	}
 	os.Exit(m.Run())
 }
@@ -174,7 +178,7 @@ func TestServerListsAndCallsTool(t *testing.T) {
 
 	spec, err := s.call(context.Background(), "echo", map[string]any{
 		"text": "hi", "repeat": float64(2),
-	})
+	}, "")
 	if err != nil {
 		t.Fatalf("call echo: %v", err)
 	}
@@ -206,7 +210,7 @@ func TestServerCallTimeoutKillsProcess(t *testing.T) {
 	pid := s.cmd.Process.Pid
 	s.mu.Unlock()
 
-	_, err := s.call(ctx, "sleep_ms", map[string]any{"ms": float64(60_000)})
+	_, err := s.call(ctx, "sleep_ms", map[string]any{"ms": float64(60_000)}, "")
 	if err == nil {
 		t.Fatal("call sleep_ms: want timeout, got success")
 	}
@@ -224,7 +228,7 @@ func TestServerCallTimeoutKillsProcess(t *testing.T) {
 	if err := s.ensure(ctx); err != nil {
 		t.Fatalf("respawn setelah timeout: %v", err)
 	}
-	spec, err := s.call(ctx, "echo", map[string]any{"text": "back"})
+	spec, err := s.call(ctx, "echo", map[string]any{"text": "back"}, "")
 	if err != nil {
 		t.Fatalf("call setelah respawn: %v", err)
 	}
@@ -242,7 +246,7 @@ func TestServerErrorResultBecomesErrorStatus(t *testing.T) {
 	if err := s.ensure(context.Background()); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
-	spec, err := s.call(context.Background(), "boom", nil)
+	spec, err := s.call(context.Background(), "boom", nil, "")
 	if err != nil {
 		t.Fatalf("call boom: %v", err)
 	}
@@ -263,7 +267,7 @@ func TestResultCapProtectsContext(t *testing.T) {
 	if err := s.ensure(context.Background()); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
-	spec, err := s.call(context.Background(), "big", nil)
+	spec, err := s.call(context.Background(), "big", nil, "")
 	if err != nil {
 		t.Fatalf("call big: %v", err)
 	}

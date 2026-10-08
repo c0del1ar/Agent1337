@@ -120,6 +120,7 @@ func (a *App) startup(ctx context.Context) {
 		a.mcp.SetURLOpener(func(u string) {
 			wailsruntime.BrowserOpenURL(ctx, u)
 		})
+		a.mcp.SetEmitter(sink)
 	}
 	a.logger.Info("app: startup", "workspace", a.workspace)
 	// Retensi & kebersihan workspace (PLAN/06 §5): prune task_logs > 7

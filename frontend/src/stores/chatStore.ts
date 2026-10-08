@@ -12,6 +12,7 @@ import {
   type ChatDoneEvent,
   type ChatMessageRow,
   type ChatResetEvent,
+  type MCPElicitEvent,
   type ChatRetryEvent,
   type ChatThoughtEvent,
   type ChatToolEvent,
@@ -65,6 +66,12 @@ interface ChatState {
   /** Giliran terakhir gagal mid-work (error) — tawarkan Continue. */
   turnFailed: boolean;
   /**
+   * Form elicitation MCP yang menunggu jawaban user (mcp:elicit).
+   * Kartu form tampil di timeline chat; call server MEMBLOKIR sampai
+   * dijawab (atau timeout — event mcp:elicit_closed membersihkannya).
+   */
+  elicitations: MCPElicitEvent[];
+  /**
    * Thinking model: akumulasi fragmen thought (chat:thought) giliran
    * berjalan — tampil live di blok thinking. Setelah done, teks thought
    * dibaca dari kolom reasoning baris pesan (DB), bukan dari buffer ini.
@@ -100,6 +107,10 @@ interface ChatState {
   applyReset: (e: ChatResetEvent) => void;
   /** Koneksi putus — loop menunggu backoff; tampilkan "reconnecting". */
   applyRetry: (e: ChatRetryEvent) => void;
+  /** Form elicitation baru dari server MCP (mcp:elicit). */
+  applyElicit: (e: MCPElicitEvent) => void;
+  /** Form elicitation ditutup tanpa jawaban (mcp:elicit_closed). */
+  applyElicitClosed: (e: { id: string }) => void;
   /** Optimis: tandai giliran mulai SEKETIKA saat submit, sebelum delta pertama. */
   beginTurn: (convId: string) => void;
   /** Rollback beginTurn kalau chatSend gagal sebelum satu delta pun tiba. */
@@ -136,6 +147,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   turnSegments: [],
   turnRetrying: null,
   turnFailed: false,
+  elicitations: [],
   turnThoughts: "",
   sendError: null,
   turnCapped: false,
@@ -306,6 +318,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnRetrying: { attempt: e.attempt, max: e.max, error: e.error },
       };
     }),
+
+  applyElicit: (e) =>
+    set((state) => {
+      // Elicitation tanpa convId (call di luar giliran) tetap tampil —
+      // hanya saja tidak difilter per percakapan.
+      if (e.convId && e.convId !== state.activeConvId) return state;
+      if (state.elicitations.some((x) => x.id === e.id)) return state;
+      return { ...state, elicitations: [...state.elicitations, e] };
+    }),
+
+  applyElicitClosed: (e) =>
+    set((state) => ({
+      ...state,
+      elicitations: state.elicitations.filter((x) => x.id !== e.id),
+    })),
 
   applyDone: async (e) => {
     if (e.convId !== get().activeConvId) {

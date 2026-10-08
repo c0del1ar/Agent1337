@@ -145,6 +145,16 @@ func (a *App) MCPServerRestart(name string) error {
 	return a.mcp.RestartServer(ctx, name)
 }
 
+// MCPElicitRespond menyampaikan jawaban user atas satu form elicitation
+// (accept + content, atau decline/cancel). Hanya jawaban pertama yang
+// berlaku; form yang sudah basi ditolak dengan pesan jelas.
+func (a *App) MCPElicitRespond(id, action string, content map[string]any) error {
+	if a.mcp == nil {
+		return fmt.Errorf("MCP tidak diaktifkan pada build ini")
+	}
+	return a.mcp.ElicitRespond(id, action, content)
+}
+
 // MCPServerTest mem-probe satu server: jalankan handshake, ambil tools/list,
 // lalu TUTUP sesinya. Hasilnya hanya untuk ditampilkan di Settings — sesi
 // yang dibuat di sini tidak disimpan, jadi user bisa mengetes tanpa

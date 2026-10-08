@@ -55,6 +55,8 @@ export function MCPServerRestart(arg1:string):Promise<boolean>;
 
 export function MCPServerTools(arg1:string):Promise<Array<mcp.ServerToolInfo>>;
 
+export function MCPElicitRespond(arg1:string,arg2:string,arg3:Record<string, any>):Promise<boolean>;
+
 export function MCPOAuthConnect(arg1:string):Promise<boolean>;
 
 export function MCPOAuthDisconnect(arg1:string):Promise<boolean>;
