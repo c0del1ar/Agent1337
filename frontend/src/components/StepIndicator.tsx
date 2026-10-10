@@ -149,19 +149,66 @@ export function deriveSteps(tasks: TaskDTO[]): Step[] {
   return steps;
 }
 
+/**
+ * getDialogTasks — isolasi pipeline per dialog pertanyaan user.
+ * Mengembalikan task milik conversationId aktif yang dieksekusi pada
+ * giliran dialog terakhir (createdAt >= pesan user terakhir).
+ * Menghindari penumpukan task dari pertanyaan-pertanyaan sebelumnya
+ * yang memicu penanda "+N task sebelumnya".
+ */
+export function getDialogTasks(
+  tasks: TaskDTO[],
+  convId: string | null,
+  messages: { role?: string; createdAt?: number }[] = []
+): TaskDTO[] {
+  if (!convId) return [];
+  const validTasks = Array.isArray(tasks) ? tasks : [];
+  const convTasks = validTasks.filter((t) => Boolean(t) && t.conversationId === convId);
+  if (convTasks.length === 0) return [];
+
+  // Cari pesan user terakhir pada percakapan aktif
+  let lastUserCreatedAt: number | null = null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m && m.role === "user" && typeof m.createdAt === "number" && m.createdAt > 0) {
+      lastUserCreatedAt = m.createdAt;
+      break;
+    }
+  }
+
+  // Jika belum ada pesan user (misal percakapan baru / mock langsung task), pakai semua task
+  if (lastUserCreatedAt === null) {
+    return convTasks;
+  }
+
+  const cutoffSec =
+    lastUserCreatedAt > 1e11
+      ? Math.floor(lastUserCreatedAt / 1000)
+      : lastUserCreatedAt;
+
+  return convTasks.filter((t) => {
+    const taskSec =
+      (t.createdAt ?? 0) > 1e11
+        ? Math.floor((t.createdAt ?? 0) / 1000)
+        : (t.createdAt ?? 0);
+    // Toleransi 1 detik untuk variasi boundary detik antarevent/store
+    return taskSec >= cutoffSec - 1;
+  });
+}
+
 export function StepIndicator() {
   const convId = useChatStore((s) => s.activeConvId);
   const openTask = useChatStore((s) => s.onOpenTask);
+  const messages = useChatStore((s) => s.messages);
 
   // Selector sempit (PLAN/05 §5): hanya peta task, bukan objek task.
   const tasks = useTaskStore((s) => s.tasks);
   const busy = useChatStore((s) => s.streaming);
 
   const steps = useMemo(() => {
-    if (!convId) return [];
-    const mine = Object.values(tasks).filter((t) => t.conversationId === convId);
-    return deriveSteps(mine);
-  }, [tasks, convId]);
+    const dialogTasks = getDialogTasks(Object.values(tasks), convId, messages);
+    return deriveSteps(dialogTasks);
+  }, [tasks, convId, messages]);
 
   // Hanya tampil saat ada kerja nyata. Percakapan yang selesai dengan
   // satu toolutility (read_input) tidak perlu blok "Steps" — clutter
@@ -176,21 +223,24 @@ export function StepIndicator() {
         {active && <span className="steps-live-dot mono">in progress</span>}
       </header>
       <ol className="steps-list">
-        {steps.map((s) => {
-          const clickable = s.id !== "__older__";
-          const cls = `steps-row steps-row--${s.tone}${s.done ? " steps-row--done" : ""}`;
-          const inner = (
-            <>
-              <span className="steps-icon" aria-hidden="true">
-                {s.icon}
-              </span>
-              <span className="steps-label">{s.label}</span>
-              {s.detail !== "" && <span className="steps-detail mono">{s.detail}</span>}
-            </>
-          );
-          return (
-            <li key={s.id} className={cls}>
-              {clickable ? (
+        {/* deriveSteps bisa mengembalikan baris sintetis "__older__"
+            ("+N task sebelumnya") — tidak dirender; daftar cukup
+            memotong pada 12 langkah terakhir. */}
+        {steps
+          .filter((s) => s.id !== "__older__")
+          .map((s) => {
+            const cls = `steps-row steps-row--${s.tone}${s.done ? " steps-row--done" : ""}`;
+            const inner = (
+              <>
+                <span className="steps-icon" aria-hidden="true">
+                  {s.icon}
+                </span>
+                <span className="steps-label">{s.label}</span>
+                {s.detail !== "" && <span className="steps-detail mono">{s.detail}</span>}
+              </>
+            );
+            return (
+              <li key={s.id} className={cls}>
                 <button
                   type="button"
                   className="steps-btn"
@@ -201,12 +251,9 @@ export function StepIndicator() {
                 >
                   {inner}
                 </button>
-              ) : (
-                <span className="steps-btn steps-btn--static">{inner}</span>
-              )}
-            </li>
-          );
-        })}
+              </li>
+            );
+          })}
       </ol>
     </section>
   );

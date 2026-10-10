@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { deriveSteps } from "../components/StepIndicator";
+import { deriveSteps, getDialogTasks } from "../components/StepIndicator";
 import type { TaskDTO } from "../lib/wails";
 
 function mockTask(partial: Partial<TaskDTO>): TaskDTO {
@@ -123,5 +123,64 @@ describe("deriveSteps", () => {
       expect(step.icon).toBeTruthy();
       expect(step.tone).toBeTruthy();
     }
+  });
+});
+
+describe("getDialogTasks (Per-Dialog Pipeline Isolation)", () => {
+  it("returns empty array when convId is null or tasks list is empty", () => {
+    expect(getDialogTasks([], "conv-1", [])).toEqual([]);
+    expect(getDialogTasks([mockTask({ conversationId: "conv-1" })], null, [])).toEqual([]);
+  });
+
+  it("filters tasks by active convId", () => {
+    const tasks = [
+      mockTask({ id: "t-1", conversationId: "conv-1", createdAt: 100 }),
+      mockTask({ id: "t-2", conversationId: "conv-2", createdAt: 105 }),
+    ];
+    const res = getDialogTasks(tasks, "conv-1", []);
+    expect(res.map((t) => t.id)).toEqual(["t-1"]);
+  });
+
+  it("isolates tasks to the latest user dialog and excludes previous dialogs' tasks", () => {
+    const allTasks: TaskDTO[] = [
+      // Dialog 1 tasks: run after user asks at t=100
+      mockTask({ id: "d1-t1", conversationId: "conv-1", createdAt: 101, tool: "whois_lookup" }),
+      mockTask({ id: "d1-t2", conversationId: "conv-1", createdAt: 102, tool: "dns_resolve" }),
+      mockTask({ id: "d1-t3", conversationId: "conv-1", createdAt: 103, tool: "port_scan" }),
+      // Dialog 2 tasks: run after user asks at t=200
+      mockTask({ id: "d2-t1", conversationId: "conv-1", createdAt: 201, tool: "web_crawl" }),
+      mockTask({ id: "d2-t2", conversationId: "conv-1", createdAt: 202, tool: "vuln_check" }),
+    ];
+
+    const messages = [
+      { role: "user", createdAt: 100 },
+      { role: "assistant", createdAt: 105 },
+      { role: "user", createdAt: 200 },
+      { role: "assistant", createdAt: 205 },
+    ];
+
+    // For the active session where last question is at t=200, only Dialog 2 tasks should be returned
+    const dialog2Tasks = getDialogTasks(allTasks, "conv-1", messages);
+    expect(dialog2Tasks.map((t) => t.id)).toEqual(["d2-t1", "d2-t2"]);
+
+    // deriveSteps on dialog2Tasks produces only 2 steps, with NO older/previous task truncation marker!
+    const steps = deriveSteps(dialog2Tasks);
+    expect(steps.length).toBe(2);
+    expect(steps.some((s) => s.id === "__older__")).toBe(false);
+  });
+
+  it("handles millisecond timestamps gracefully with 1-second boundary tolerance", () => {
+    const allTasks = [
+      mockTask({ id: "old-t", conversationId: "conv-ms", createdAt: 1700000000 }),
+      mockTask({ id: "new-t", conversationId: "conv-ms", createdAt: 1700001000 }),
+    ];
+    // User message timestamp in milliseconds (13 digits)
+    const messages = [
+      { role: "user", createdAt: 1700000000 * 1000 },
+      { role: "user", createdAt: 1700001000 * 1000 },
+    ];
+
+    const res = getDialogTasks(allTasks, "conv-ms", messages);
+    expect(res.map((t) => t.id)).toEqual(["new-t"]);
   });
 });
