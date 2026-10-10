@@ -124,9 +124,56 @@ var rules = []rule{
 		},
 	},
 	{
-		tool: "dns_enum", why: "subdomain dan record DNS",
-		trigger: []string{"dig", "host", "nslookup", "dnsrecon"},
+		tool: "dns_records", why: "rincian record DNS per nama",
+		trigger: []string{"dig", "host", "nslookup"},
 		match:   always,
+	},
+	{
+		tool: "dns_enum", why: "enumerasi subdomain dari wordlist",
+		trigger: []string{"dnsrecon", "dnsenum", "fierce"},
+		match:   always,
+	},
+	{
+		tool: "whois_lookup", why: "intel registrasi domain/IP (WHOIS)",
+		trigger: []string{"whois"},
+		match:   always,
+	},
+	{
+		tool: "email_osint", why: "profil identitas email (MX, gravatar, heuristik)",
+		trigger: []string{"theharvester", "holehe"},
+		match:   always,
+	},
+	{
+		tool: "username_profile", why: "profil akun dari username di banyak platform",
+		trigger: []string{"sherlock", "maigret", "socialscan"},
+		match:   always,
+	},
+	{
+		tool: "wayback_urls", why: "URL historis dari arsip web",
+		trigger: []string{"waybackurls", "gau"},
+		match:   always,
+	},
+	{
+		tool: "subdomain_takeover", why: "deteksi kandidat subdomain takeover",
+		trigger: []string{"subjack"},
+		match:   always,
+	},
+	{
+		tool: "phone_intel", why: "parsing & klasifikasi nomor telepon",
+		trigger: []string{"phoneinfoga"},
+		match:   always,
+	},
+	{
+		tool: "ip_geo", why: "geolokasi + ASN alamat IP",
+		trigger: []string{"ipinfo", "geoiplookup"},
+		match:   always,
+	},
+	{
+		// Hanya subcommand "host" (intel IP pasif). "shodan search",
+		// "shodan scan", dll. tidak punya padanan native dan harus lolos.
+		tool: "shodan_internetdb", why: "intel IP pasif (port/hostname/CVE)",
+		trigger: []string{"shodan"},
+		match:   func(fs []string) bool { return len(fs) > 1 && fs[1] == "host" },
 	},
 	{
 		tool: "web_fuzz", why: "path/directory fuzzing dari wordlist",
@@ -191,6 +238,11 @@ var rules = []rule{
 			// TLS, bukan inspeksi sertifikat.
 			return hasValue(fs, "-showcerts", "-servername", "-brief")
 		},
+	},
+	{
+		tool: "metadata_extract", why: "metadata dokumen/gambar (EXIF dll.)",
+		trigger: []string{"exiftool"},
+		match:   always,
 	},
 }
 

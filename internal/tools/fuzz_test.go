@@ -115,3 +115,38 @@ func FuzzWebVulnInjectParam(f *testing.F) {
 		}
 	})
 }
+
+// FuzzDocumentMetadata: byte dokumen acak/termutasi → extractMetadata
+// (PDF/JPEG/PNG/OOXML) tidak boleh panic dan hasilnya harus deterministik.
+// Seed dari fixture valid per format supaya mutasi menjelajahi sekitar
+// struktur yang benar.
+func FuzzDocumentMetadata(f *testing.F) {
+	f.Add(buildPDFFixture())
+	f.Add(buildPDFXMPFixture())
+	f.Add(buildJPEGWithExif())
+	f.Add(buildJPEGWithoutExif())
+	f.Add(buildPNGFixture())
+	f.Add([]byte("%PDF-1.4\ntrailer\n<< /Info 1 0 R >>\n%%EOF\n"))
+	f.Add([]byte("PK\x03\x04 bukan zip sungguhan"))
+	f.Add([]byte("\x89PNG\r\n\x1a\n"))
+	f.Add([]byte{})
+	f.Add([]byte("bukan dokumen sama sekali"))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		fields, warnings, format, err := extractMetadata(data, int64(len(data)))
+		if err != nil {
+			return // parse error adalah jalur normal (mis. zip rusak)
+		}
+		if format == "" {
+			t.Errorf("format kosong tanpa error (input %d byte)", len(data))
+		}
+		if len(fields) > 256 || len(warnings) > 64 {
+			t.Errorf("output tak dibatasi: %d fields, %d warnings", len(fields), len(warnings))
+		}
+		// Determinisme: run kedua atas data yang sama harus identik.
+		fields2, _, _, _ := extractMetadata(data, int64(len(data)))
+		if len(fields2) != len(fields) {
+			t.Errorf("dua parse berbeda: %d vs %d field", len(fields), len(fields2))
+		}
+	})
+}

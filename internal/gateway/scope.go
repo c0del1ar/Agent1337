@@ -449,7 +449,7 @@ func chainHostToURL(target string) (string, bool) {
 	return "http://" + target, true
 }
 
-// chainURLToHost mengekstrak host[:port] dari target untuk consumer
+// chainURLToHost mengextrak host[:port] dari target untuk consumer
 // hostlist: URL dibongkar ke authority-nya, host polos diteruskan.
 func chainURLToHost(target string) (string, bool) {
 	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
@@ -461,6 +461,12 @@ func chainURLToHost(target string) (string, bool) {
 		// menyimpan host telanjang (port punya param sendiri), dan bentuk
 		// kurung "[::1]:8080" akan ditolak parser hostlist.
 		return u.Hostname(), true
+	}
+	// CIDR (mis. baris "prefix" ripe_stat) diteruskan apa adanya: consumer
+	// hostlist mengekspansinya sendiri (expandCIDR) saat dipakai, dan
+	// alamat network memang target yang sah untuk pemindaian.
+	if _, _, err := net.ParseCIDR(target); err == nil {
+		return target, true
 	}
 	if target == "" || strings.ContainsAny(target, " /?\t") {
 		return "", false

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("{\"ContAiners\":{\"Adp\":[{\"metriCs\":[{\"cvssV3_0\":{\"BAseSCore\":11}}]}]}}")

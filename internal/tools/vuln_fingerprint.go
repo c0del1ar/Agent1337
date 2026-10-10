@@ -108,7 +108,8 @@ func VulnFingerprint() *registry.Tool {
 		Kind:        registry.KindScanner,
 		RiskLevel:   registry.RiskInfo,
 		InputKind:   registry.InputNone,
-		Description: "Match an observed service banner/version against a small, dated, embedded CVE knowledge base and report CANDIDATE vulnerabilities. Input is banner text (from service_banner, http_probe, ssh_audit results); no network is touched. Always verify candidates manually.",
+		ChainStates: []string{"critical", "high", "medium", "low"},
+		Description: "Match an observed service banner/version against a small, dated, embedded CVE knowledge base and report CANDIDATE vulnerabilities. Input is banner text (from service_banner, http_probe, ssh_audit results); no network is touched. Always verify candidates manually. Reported CVE IDs chain via task:<task_id> (e.g. into cve_lookup or exploit_intel).",
 		Params: []registry.Param{
 			{Name: "banner", Type: registry.ParamString, Required: true,
 				Description: "Observed banner/version text, e.g. \"OpenSSH_8.2p1 Ubuntu-4ubuntu0.5\" or \"Apache/2.4.49\""},

@@ -52,11 +52,18 @@ Behavior:
    "task:<task_id>" (e.g. "task:t_01HX..."); the gateway expands it to
    that task's chainable results. Chainable producers: discover_hosts
    (live), port_scan (open), web_fuzz (found), http_probe (responded),
-   web_vuln_probe (candidate), service_banner (banner). URL tools
-   (http_probe, web_fuzz) receive the full URLs including scheme, port
-   and path; host tools receive host[:port]. If a reference fails, the
-   error lists the task's available states — pick a matching consumer
-   or rerun the producer. shell_run results include the last 4KB of
+   web_vuln_probe (candidate*), service_banner (banner), whois_lookup
+   (registered), dns_records (resolved), cert_transparency (subdomain),
+   username_profile (account), email_osint (custom_domain), github_profile
+   (repo), wayback_urls (url), subdomain_takeover (candidate, dangling),
+   ip_geo (located), social_links (social), telegram_lookup (channel,
+   account), bluesky_profile (profile), gravatar_profile (profile,
+	   account), urlscan_search (scan), ripe_stat (prefix),
+	   vuln_fingerprint (critical, high, medium, low), cve_lookup
+	   (critical, high, medium, low, unknown), blocklist_check
+	   (listed), robtex_intel (pdns).
+   URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
+   port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not
    re-run a command just to "see" its output. Never copy hundreds of
    IPs by hand. Attached files are referenced by their exact FILENAME

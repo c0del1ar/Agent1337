@@ -82,13 +82,15 @@ jobs:
         run: go test -race -tags webkit2_41 -run 'TestE2E|TestScope|TestFuzz' ./...
 
   # Fuzz smoke: parser yang memakan byte TAK TERKENDALI (pcap/pcapng, yara
-  # rules, decode layer, URL injection, hostlist, validator skema tool-call)
-  # — yang terakhir menyuntikkan payload acak+injeksi ke SETIAP tipe param
-  # (PLAN/07 §10). Tujuannya bukan menemukan bug baru tiap build, melainkan
-  # membuktikan tidak ada panic dan menangkap regresi. Anggaran sengaja
-  # kecil (20s per target) supaya CI tetap murah; input yang ditemukan
-  # fuzzer tersimpan di testdata/fuzz dan selamanya di-replay sebagai
-  # regression seed.
+  # rules, decode layer, URL injection, respons WHOIS, policy SPF/DMARC,
+  # metadata dokumen, respons platform OSINT/arsip CDX/validasi username,
+  # sintaks email/telepon, probe takeover, geolokasi IP, hostlist,
+  # validator skema tool-call) — yang terakhir menyuntikkan payload
+  # acak+injeksi ke SETIAP tipe param (PLAN/07 §10).
+  # Tujuannya bukan menemukan bug baru tiap build, melainkan membuktikan
+  # tidak ada panic dan menangkap regresi. Anggaran sengaja kecil (20s per
+  # target) supaya CI tetap murah; input yang ditemukan fuzzer tersimpan di
+  # testdata/fuzz dan selamanya di-replay sebagai regression seed.
   fuzz:
     name: Fuzz smoke
     runs-on: ubuntu-latest
@@ -107,7 +109,33 @@ jobs:
             FuzzPCAPSummary \
             FuzzYaraRules \
             FuzzDecodeLayer \
-            FuzzWebVulnInjectParam
+            FuzzWebVulnInjectParam \
+            FuzzWhoisResponse \
+            FuzzSpfPolicy \
+            FuzzDocumentMetadata \
+            FuzzUsernameClassify \
+            FuzzEmailSyntax \
+            FuzzGithubUsernameValidation \
+            FuzzWaybackCDX \
+            FuzzTakeoverServiceSuffixMatch \
+            FuzzPhoneParse \
+            FuzzIPGeoBogon \
+            FuzzSocialLinksHTML \
+            FuzzTelegramPreview \
+            FuzzBlueskyHandle \
+            FuzzDiscordInviteCode \
+            FuzzGravatarProfileParse \
+            FuzzInternetDBParse \
+            FuzzGreyNoiseParse \
+            FuzzURLScanParse \
+            FuzzRIPEParse \
+            FuzzPeeringDBParse \
+            FuzzCVEDocParse \
+            FuzzOSVSpecParse \
+            FuzzHashIdentifyClassify \
+            FuzzBlocklistParse \
+            FuzzRobtexParse \
+            FuzzExploitParse
           do
             echo "::group::$target"
             go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s

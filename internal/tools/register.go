@@ -14,6 +14,69 @@ func RegisterAll() {
 	registry.Register(ServiceBanner())
 	registry.Register(DNSEnum())
 	registry.Register(DNSAXFR())
+	// OSINT discovery (S10): WHOIS, rincian record DNS, dan CT logs —
+	// read-only, semuanya memperkaya hasil discovery dengan intel publik.
+	// cert_transparency adalah satu-satunya tool yang memakai layanan
+	// pihak ketiga (crt.sh); keterbukaan itu disebut di manifest + notes.
+	registry.Register(WhoisLookup())
+	registry.Register(DNSRecords())
+	registry.Register(CertTransparency())
+	// OSINT profiling (S11): identitas akun/email/telepon, riwayat URL,
+	// geolokasi IP, dan kandidat takeover. username_profile/email_osint/
+	// github_profile/wayback_urls/ip_geo memakai layanan publik pihak ketiga
+	// — nilai yang dicek terlihat oleh layanan itu (disebut di manifest +
+	// notes); phone_intel 100% offline; subdomain_takeover hanya
+	// mengembalikan KANDIDAT (konfirmasi manual diperlukan).
+	registry.Register(UsernameProfile())
+	registry.Register(EmailOSINT())
+	registry.Register(GithubProfile())
+	registry.Register(WaybackURLs())
+	registry.Register(SubdomainTakeover())
+	registry.Register(PhoneIntel())
+	registry.Register(IPGeo())
+	// OSINT social-media & platform finder (S12): ekstraksi tautan sosial
+	// dari situs target, lookup akun Telegram/Bluesky, resolusi invite
+	// Discord, dan profil Gravatar (email → akun platform tertaut).
+	// social_links hanya menghubungi situs target itu sendiri; telegram/
+	// bluesky/discord mengirim nilai yang dicek ke layanan pihak ketiga
+	// (disebut di manifest + notes); gravatar_profile hanya mengirim HASH
+	// MD5 — alamat email tidak pernah meninggalkan mesin.
+	registry.Register(SocialLinks())
+	registry.Register(TelegramLookup())
+	registry.Register(BlueskyProfile())
+	registry.Register(DiscordInvite())
+	registry.Register(GravatarProfile())
+	// OSINT intel IP & infrastruktur (S13): port/hostname/CVE pasif dari
+	// Shodan InternetDB, klasifikasi scanner GreyNoise, riwayat scan publik
+	// urlscan, routing RIPEstat, dan profil jaringan PeeringDB. Semuanya
+	// READ-ONLY + PASIF (nol paket ke target; RiskInfo) tapi mengirim nilai
+	// yang dicek ke layanan pihak ketiga — disebut di manifest + notes.
+	// Alamat privat/bukan-IP diklasifikasi offline dan tidak pernah dikirim.
+	registry.Register(ShodanInternetDB())
+	registry.Register(GreyNoiseCommunity())
+	registry.Register(UrlscanSearch())
+	registry.Register(RipeStat())
+	registry.Register(PeeringDBASN())
+	// OSINT vuln & threat intel (S14): detail CVE + skor exploit EPSS +
+	// flag CISA KEV, kerentanan paket via OSV, identifikasi hash file
+	// (NSRL/lineage paket), cek blocklist publik (Tor/Spamhaus DROP/IPsum/
+	// Feodo — daftar diunduh, IP target TIDAK PERNAH dikirim), dan intel
+	// AS/BGP + passive-DNS Robtex. READ-ONLY + PASIF (RiskInfo) kecuali
+	// blocklist_check yang bahkan tidak mengirim target ke mana pun.
+	// Nilai yang di-query ke pihak ketiga disebut di manifest + notes;
+	// input invalid/privat diklasifikasi offline dan tidak pernah dikirim.
+	registry.Register(CVELookup())
+	registry.Register(OsvQuery())
+	registry.Register(HashIdentify())
+	registry.Register(BlocklistCheck())
+	registry.Register(RobtexIntel())
+	// OSINT exploit & PoC intel (S15): ketersediaan exploit publik untuk
+	// ID CVE dari poc-in-github (repo + bintang), Exploit-DB, Sploitus
+	// (disaring ketat di klien), dan keberadaan template nuclei (pohon
+	// GitHub — ID CVE tidak dikirim ke GitHub). READ-ONLY + PASIF
+	// (RiskInfo); input non-CVE diklasifikasi offline dan tidak pernah
+	// dikirim.
+	registry.Register(ExploitIntel())
 	registry.Register(WebCrawl())
 	registry.Register(WebFuzz())
 	registry.Register(ReadInput())
@@ -41,6 +104,7 @@ func RegisterAll() {
 	// dan metadata .NET (ECMA-335, row counts).
 	registry.Register(MachoAnalyze())
 	registry.Register(SampleMeta())
+	registry.Register(MetadataExtract())
 	registry.Register(UnpackHint())
 	registry.Register(DecompileHint())
 	registry.Register(DexAnalyze())
@@ -67,6 +131,7 @@ func RegisterAll() {
 	registry.Register(HardeningLinux())
 	registry.Register(HardeningWindows())
 	registry.Register(HardeningWeb())
+	registry.Register(EmailSecurity())
 	registry.Register(ConfigAudit())
 	registry.Register(ComplianceReport())
 	// Sisa katalog M-D (PLAN/10 §2.3): generator scaffold anti-debug
@@ -87,6 +152,6 @@ func RegisterAll() {
 	registry.Register(SigmaCheck())
 	registry.Register(HashLookup())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
-	// di gateway. Baris ini completing 41 tool aktif (S9).
+	// di gateway.
 	registry.Register(ShellRun())
 }

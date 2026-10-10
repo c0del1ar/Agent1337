@@ -41,7 +41,18 @@ func TestNativeFirstRejectsAndSuggests(t *testing.T) {
 		{"nmap -sV 10.0.0.1", "port_scan"},
 		{"ffuf -u https://x/FUZZ -w list.txt", "web_fuzz"},
 		{"dig axfr example.com", "dns_axfr"},
-		{"dig example.com A", "dns_enum"},
+		{"dig example.com A", "dns_records"},
+		{"whois example.com", "whois_lookup"},
+		{"exiftool photo.jpg", "metadata_extract"},
+		{"theHarvester -d example.com -b all", "email_osint"},
+		{"holehe user@example.com", "email_osint"},
+		{"sherlock alice", "username_profile"},
+		{"socialscan alice@example.com", "username_profile"},
+		{"waybackurls example.com", "wayback_urls"},
+		{"subjack -w hosts.txt -t 100", "subdomain_takeover"},
+		{"phoneinfoga scan -n \"+628123456789\"", "phone_intel"},
+		{"geoiplookup 8.8.8.8", "ip_geo"},
+		{"shodan host 8.8.8.8", "shodan_internetdb"},
 		{"curl -I https://x", "http_probe"},
 		{"openssl s_client -connect x:443 -showcerts", "tls_inspect"},
 	}
@@ -122,6 +133,8 @@ func TestNativeFirstDoesNotInterceptLegitimateShell(t *testing.T) {
 		{"binary as argument", "echo nmap"},
 		{"unrelated command", "cat /etc/hosts"},
 		{"nc without -z", "nc 10.0.0.1 9000"},
+		{"shodan search has no native equivalent", "shodan search apache"},
+		{"shodan scan is an active scan", "shodan scan submit 10.0.0.1"},
 	}
 	for _, c := range pass {
 		res := g.Execute(ctx, "shell_run",
