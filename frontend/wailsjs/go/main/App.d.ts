@@ -49,21 +49,15 @@ export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
-export function MCPServerDiag(arg1:string):Promise<mcp.ServerDiag>;
-
-export function MCPServerRestart(arg1:string):Promise<boolean>;
-
-export function MCPServerTools(arg1:string):Promise<Array<mcp.ServerToolInfo>>;
-
-export function MCPElicitRespond(arg1:string,arg2:string,arg3:Record<string, any>):Promise<boolean>;
-
-export function MCPOAuthConnect(arg1:string):Promise<boolean>;
-
-export function MCPOAuthDisconnect(arg1:string):Promise<boolean>;
-
-export function MCPOAuthStatus(arg1:string):Promise<main.OAuthStatusView>;
+export function MCPElicitRespond(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;
 
 export function MCPImportParse(arg1:string):Promise<mcp.ImportResult>;
+
+export function MCPOAuthConnect(arg1:string):Promise<void>;
+
+export function MCPOAuthDisconnect(arg1:string):Promise<void>;
+
+export function MCPOAuthStatus(arg1:string):Promise<main.OAuthStatusView>;
 
 export function MCPPresets():Promise<Array<mcp.Preset>>;
 
@@ -75,7 +69,13 @@ export function MCPResourceRead(arg1:string,arg2:string):Promise<main.Attachment
 
 export function MCPResources():Promise<Array<mcp.MCPResource>>;
 
+export function MCPServerDiag(arg1:string):Promise<mcp.ServerDiag>;
+
+export function MCPServerRestart(arg1:string):Promise<void>;
+
 export function MCPServerTest(arg1:string):Promise<main.MCPServerTestView>;
+
+export function MCPServerTools(arg1:string):Promise<Array<mcp.ServerToolInfo>>;
 
 export function MCPSettings():Promise<main.MCPSettingsView>;
 

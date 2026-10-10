@@ -233,6 +233,20 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class OAuthStatusView {
+	    connected: boolean;
+	    expiresAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new OAuthStatusView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connected = source["connected"];
+	        this.expiresAt = source["expiresAt"];
+	    }
+	}
 	export class PlaybookStep {
 	    tool: string;
 	    params?: Record<string, any>;
@@ -504,6 +518,72 @@ export namespace main {
 
 export namespace mcp {
 	
+	export class ServerConfig {
+	    name: string;
+	    transport?: string;
+	    command: string;
+	    args?: string[];
+	    env?: Record<string, string>;
+	    url?: string;
+	    headers?: Record<string, string>;
+	    enabled: boolean;
+	    preset?: string;
+	    timeout_s?: number;
+	    risk?: Record<string, string>;
+	    allowed_tools?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.transport = source["transport"];
+	        this.command = source["command"];
+	        this.args = source["args"];
+	        this.env = source["env"];
+	        this.url = source["url"];
+	        this.headers = source["headers"];
+	        this.enabled = source["enabled"];
+	        this.preset = source["preset"];
+	        this.timeout_s = source["timeout_s"];
+	        this.risk = source["risk"];
+	        this.allowed_tools = source["allowed_tools"];
+	    }
+	}
+	export class ImportResult {
+	    candidates: ServerConfig[];
+	    skipped?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ImportResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.candidates = this.convertValues(source["candidates"], ServerConfig);
+	        this.skipped = source["skipped"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class MCPPromptArg {
 	    name: string;
 	    description?: string;
@@ -583,116 +663,6 @@ export namespace mcp {
 	        this.size = source["size"];
 	    }
 	}
-	export class ServerConfig {
-	    name: string;
-	    transport?: string;
-	    command: string;
-	    args?: string[];
-	    env?: Record<string, string>;
-	    url?: string;
-	    headers?: Record<string, string>;
-	    enabled: boolean;
-	    preset?: string;
-	    timeout_s?: number;
-	    risk?: Record<string, string>;
-	    allowed_tools?: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new ServerConfig(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.transport = source["transport"];
-	        this.command = source["command"];
-	        this.args = source["args"];
-	        this.env = source["env"];
-	        this.url = source["url"];
-	        this.headers = source["headers"];
-	        this.enabled = source["enabled"];
-	        this.preset = source["preset"];
-	        this.timeout_s = source["timeout_s"];
-	        this.risk = source["risk"];
-	        this.allowed_tools = source["allowed_tools"];
-	    }
-	}
-	export class ServerToolInfo {
-	    name: string;
-	    fullName: string;
-	    risk: string;
-	    origin?: string;
-	    allowed: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new ServerToolInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.fullName = source["fullName"];
-	        this.risk = source["risk"];
-	        this.origin = source["origin"];
-	        this.allowed = source["allowed"];
-	    }
-	}
-	export class ServerDiag {
-	    name: string;
-	    transport: string;
-	    target: string;
-	    lastError?: string;
-	    stderr?: string;
-	    toolCount: number;
-	    connected: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new ServerDiag(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.transport = source["transport"];
-	        this.target = source["target"];
-	        this.lastError = source["lastError"];
-	        this.stderr = source["stderr"];
-	        this.toolCount = source["toolCount"];
-	        this.connected = source["connected"];
-	    }
-	}
-	export class ImportResult {
-	    candidates: ServerConfig[];
-	    skipped?: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new ImportResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.candidates = this.convertValues(source["candidates"], ServerConfig);
-	        this.skipped = source["skipped"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 	export class Preset {
 	    id: string;
 	    title: string;
@@ -736,6 +706,30 @@ export namespace mcp {
 		}
 	}
 	
+	export class ServerDiag {
+	    name: string;
+	    transport: string;
+	    target: string;
+	    lastError?: string;
+	    stderr?: string;
+	    toolCount: number;
+	    connected: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerDiag(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.transport = source["transport"];
+	        this.target = source["target"];
+	        this.lastError = source["lastError"];
+	        this.stderr = source["stderr"];
+	        this.toolCount = source["toolCount"];
+	        this.connected = source["connected"];
+	    }
+	}
 	export class ServerStatus {
 	    name: string;
 	    enabled: boolean;
@@ -752,6 +746,26 @@ export namespace mcp {
 	        this.enabled = source["enabled"];
 	        this.tool_count = source["tool_count"];
 	        this.error = source["error"];
+	    }
+	}
+	export class ServerToolInfo {
+	    name: string;
+	    fullName: string;
+	    risk: string;
+	    origin?: string;
+	    allowed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerToolInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.fullName = source["fullName"];
+	        this.risk = source["risk"];
+	        this.origin = source["origin"];
+	        this.allowed = source["allowed"];
 	    }
 	}
 

@@ -86,20 +86,12 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
-export function MCPServerDiag(arg1) {
-  return window['go']['main']['App']['MCPServerDiag'](arg1);
-}
-
-export function MCPServerRestart(arg1) {
-  return window['go']['main']['App']['MCPServerRestart'](arg1);
-}
-
-export function MCPServerTools(arg1) {
-  return window['go']['main']['App']['MCPServerTools'](arg1);
-}
-
 export function MCPElicitRespond(arg1, arg2, arg3) {
   return window['go']['main']['App']['MCPElicitRespond'](arg1, arg2, arg3);
+}
+
+export function MCPImportParse(arg1) {
+  return window['go']['main']['App']['MCPImportParse'](arg1);
 }
 
 export function MCPOAuthConnect(arg1) {
@@ -112,10 +104,6 @@ export function MCPOAuthDisconnect(arg1) {
 
 export function MCPOAuthStatus(arg1) {
   return window['go']['main']['App']['MCPOAuthStatus'](arg1);
-}
-
-export function MCPImportParse(arg1) {
-  return window['go']['main']['App']['MCPImportParse'](arg1);
 }
 
 export function MCPPresets() {
@@ -138,8 +126,20 @@ export function MCPResources() {
   return window['go']['main']['App']['MCPResources']();
 }
 
+export function MCPServerDiag(arg1) {
+  return window['go']['main']['App']['MCPServerDiag'](arg1);
+}
+
+export function MCPServerRestart(arg1) {
+  return window['go']['main']['App']['MCPServerRestart'](arg1);
+}
+
 export function MCPServerTest(arg1) {
   return window['go']['main']['App']['MCPServerTest'](arg1);
+}
+
+export function MCPServerTools(arg1) {
+  return window['go']['main']['App']['MCPServerTools'](arg1);
 }
 
 export function MCPSettings() {
