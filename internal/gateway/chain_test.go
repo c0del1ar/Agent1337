@@ -197,6 +197,12 @@ func registerOSINTChainTools() {
 			{"cve_lookup", tools.CVELookup},
 			{"blocklist_check", tools.BlocklistCheck},
 			{"robtex_intel", tools.RobtexIntel},
+			{"keybase_lookup", tools.KeybaseLookup},
+			{"gitlab_profile", tools.GitlabProfile},
+			{"dockerhub_profile", tools.DockerhubProfile},
+			{"devto_profile", tools.DevtoProfile},
+			{"hackernews_profile", tools.HackernewsProfile},
+			{"mastodon_profile", tools.MastodonProfile},
 		} {
 			if _, ok := registry.Get(tool.name); !ok {
 				registry.Register(tool.reg())
@@ -679,5 +685,151 @@ func TestChainRobtexPDNSIntoHostConsumer(t *testing.T) {
 	}
 	if len(hosts) != 2 || hosts[0] != "93.184.216.34" || hosts[1] != "cloudflare-dns.com" {
 		t.Fatalf("hosts = %v, ingin hanya state pdns (urut)", hosts)
+	}
+}
+
+// --- OSINT profiling & identity producers (S16) -------------------------
+
+// keybase_lookup "proof" → URL consumer mendapat URL proof utuh;
+// "account" (mode domain) → host consumer mendapat username Keybase.
+func TestChainKeybaseProofAndAccount(t *testing.T) {
+	registerOSINTChainTools()
+	g, db := newBareGateway(t)
+	taskID := seedChainTask(t, g, db, "keybase_lookup", []store.ResultRow{
+		{Seq: 1, Target: "https://gist.github.com/chriscoyne/abc", State: "proof"},
+		{Seq: 2, Target: "https://twitter.com/chriscoyne/status/123", State: "proof"},
+		{Seq: 3, Target: "alice", State: "account"},
+		{Seq: 4, Target: "chriscoyne.com", State: "accounts"},
+		{Seq: 5, Target: "ghost", State: "not_found"},
+		{Seq: 6, Target: "bad target", State: "invalid"},
+		{Seq: 7, Target: "dead", State: "error"},
+	})
+
+	chain, _, err := g.chainTargetsForConsumer(context.Background(), taskID, true)
+	if err != nil {
+		t.Fatalf("chain: %v", err)
+	}
+	if len(chain) != 3 {
+		t.Fatalf("chain = %+v, ingin 2 proof + 1 account", chain)
+	}
+	// Urut target ASC: "alice" (jadi http://alice) dulu, lalu URL proof.
+	if chain[0].Target != "http://alice" ||
+		chain[1].Target != "https://gist.github.com/chriscoyne/abc" ||
+		chain[2].Target != "https://twitter.com/chriscoyne/status/123" {
+		t.Fatalf("chain = %+v, URL proof harus utuh", chain)
+	}
+
+	hosts, err := g.taskUsableHosts(context.Background(), taskID)
+	if err != nil {
+		t.Fatalf("taskUsableHosts: %v", err)
+	}
+	if len(hosts) != 3 || hosts[0] != "alice" || hosts[1] != "gist.github.com" || hosts[2] != "twitter.com" {
+		t.Fatalf("hosts = %v", hosts)
+	}
+}
+
+// gitlab_profile "project" → URL consumer mendapat URL project utuh.
+func TestChainGitlabProject(t *testing.T) {
+	registerOSINTChainTools()
+	g, db := newBareGateway(t)
+	taskID := seedChainTask(t, g, db, "gitlab_profile", []store.ResultRow{
+		{Seq: 1, Target: "alice", State: "profile"},
+		{Seq: 2, Target: "https://gitlab.com/alice/tool", State: "project"},
+		{Seq: 3, Target: "https://gitlab.com/alice/lib", State: "project"},
+		{Seq: 4, Target: "ghost", State: "not_found"},
+	})
+	chain, _, err := g.chainTargetsForConsumer(context.Background(), taskID, true)
+	if err != nil {
+		t.Fatalf("chain: %v", err)
+	}
+	if len(chain) != 2 {
+		t.Fatalf("chain = %+v, ingin 2 project", chain)
+	}
+	if chain[0].Target != "https://gitlab.com/alice/lib" || chain[1].Target != "https://gitlab.com/alice/tool" {
+		t.Fatalf("chain = %+v", chain)
+	}
+}
+
+// dockerhub_profile "repo" → URL consumer mendapat URL repo Docker Hub.
+func TestChainDockerhubRepo(t *testing.T) {
+	registerOSINTChainTools()
+	g, db := newBareGateway(t)
+	taskID := seedChainTask(t, g, db, "dockerhub_profile", []store.ResultRow{
+		{Seq: 1, Target: "tianon", State: "profile"},
+		{Seq: 2, Target: "https://hub.docker.com/r/tianon/high", State: "repo"},
+		{Seq: 3, Target: "ghost", State: "not_found"},
+	})
+	chain, _, err := g.chainTargetsForConsumer(context.Background(), taskID, true)
+	if err != nil {
+		t.Fatalf("chain: %v", err)
+	}
+	if len(chain) != 1 || chain[0].Target != "https://hub.docker.com/r/tianon/high" {
+		t.Fatalf("chain = %+v, ingin hanya state repo", chain)
+	}
+}
+
+// devto_profile "article" → URL consumer mendapat URL artikel utuh.
+func TestChainDevtoArticle(t *testing.T) {
+	registerOSINTChainTools()
+	g, db := newBareGateway(t)
+	taskID := seedChainTask(t, g, db, "devto_profile", []store.ResultRow{
+		{Seq: 1, Target: "ben", State: "profile"},
+		{Seq: 2, Target: "https://dev.to/ben/first-post", State: "article"},
+		{Seq: 3, Target: "ghost", State: "not_found"},
+	})
+	chain, _, err := g.chainTargetsForConsumer(context.Background(), taskID, true)
+	if err != nil {
+		t.Fatalf("chain: %v", err)
+	}
+	if len(chain) != 1 || chain[0].Target != "https://dev.to/ben/first-post" {
+		t.Fatalf("chain = %+v, ingin hanya state article", chain)
+	}
+}
+
+// hackernews_profile "story" + "comment" → URL consumer mendapat URL
+// item HN utuh.
+func TestChainHackernewsStoriesAndComments(t *testing.T) {
+	registerOSINTChainTools()
+	g, db := newBareGateway(t)
+	taskID := seedChainTask(t, g, db, "hackernews_profile", []store.ResultRow{
+		{Seq: 1, Target: "pg", State: "profile"},
+		{Seq: 2, Target: "https://news.ycombinator.com/item?id=1001", State: "story"},
+		{Seq: 3, Target: "https://news.ycombinator.com/item?id=2001", State: "comment"},
+		{Seq: 4, Target: "ghost", State: "not_found"},
+		{Seq: 5, Target: "dead", State: "error"},
+	})
+	chain, _, err := g.chainTargetsForConsumer(context.Background(), taskID, true)
+	if err != nil {
+		t.Fatalf("chain: %v", err)
+	}
+	if len(chain) != 2 {
+		t.Fatalf("chain = %+v, ingin story + comment", chain)
+	}
+	if chain[0].Target != "https://news.ycombinator.com/item?id=1001" ||
+		chain[1].Target != "https://news.ycombinator.com/item?id=2001" {
+		t.Fatalf("chain = %+v", chain)
+	}
+}
+
+// mastodon_profile "link" → URL consumer mendapat URL tautan terverifikasi.
+func TestChainMastodonLink(t *testing.T) {
+	registerOSINTChainTools()
+	g, db := newBareGateway(t)
+	taskID := seedChainTask(t, g, db, "mastodon_profile", []store.ResultRow{
+		{Seq: 1, Target: "Gargron", State: "profile"},
+		{Seq: 2, Target: "https://github.com/Gargron", State: "link"},
+		{Seq: 3, Target: "https://eugenrochko.com", State: "link"},
+		{Seq: 4, Target: "ghost", State: "not_found"},
+		{Seq: 5, Target: "bukan akun!", State: "invalid"},
+	})
+	chain, _, err := g.chainTargetsForConsumer(context.Background(), taskID, true)
+	if err != nil {
+		t.Fatalf("chain: %v", err)
+	}
+	if len(chain) != 2 {
+		t.Fatalf("chain = %+v, ingin 2 link", chain)
+	}
+	if chain[0].Target != "https://eugenrochko.com" || chain[1].Target != "https://github.com/Gargron" {
+		t.Fatalf("chain = %+v", chain)
 	}
 }

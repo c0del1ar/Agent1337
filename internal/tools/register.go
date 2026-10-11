@@ -77,6 +77,20 @@ func RegisterAll() {
 	// (RiskInfo); input non-CVE diklasifikasi offline dan tidak pernah
 	// dikirim.
 	registry.Register(ExploitIntel())
+	// OSINT profiling & identity depth (S16): Keybase (username →
+	// proof lintas platform, domain → akun pemilik), keyserver PGP
+	// (email → kunci terpublikasi), dan profil API-dalam GitLab/Docker
+	// Hub/dev.to/Hacker News/Mastodon (identitas + aktivitas terbaru
+	// yang chainable). Semuanya READ-ONLY dan mengirim nilai yang dicek
+	// ke layanan pihak ketiga (disebut di manifest + notes); input
+	// invalid diklasifikasi offline dan tidak pernah dikirim.
+	registry.Register(KeybaseLookup())
+	registry.Register(PGPKeyserver())
+	registry.Register(GitlabProfile())
+	registry.Register(DockerhubProfile())
+	registry.Register(DevtoProfile())
+	registry.Register(HackernewsProfile())
+	registry.Register(MastodonProfile())
 	registry.Register(WebCrawl())
 	registry.Register(WebFuzz())
 	registry.Register(ReadInput())

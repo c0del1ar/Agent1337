@@ -61,7 +61,10 @@ Behavior:
 	   account), urlscan_search (scan), ripe_stat (prefix),
 	   vuln_fingerprint (critical, high, medium, low), cve_lookup
 	   (critical, high, medium, low, unknown), blocklist_check
-	   (listed), robtex_intel (pdns).
+	   (listed), robtex_intel (pdns), keybase_lookup (proof, account),
+	   gitlab_profile (project), dockerhub_profile (repo), devto_profile
+	   (article), hackernews_profile (story, comment), mastodon_profile
+	   (link).
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not

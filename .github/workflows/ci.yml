@@ -135,7 +135,14 @@ jobs:
             FuzzHashIdentifyClassify \
             FuzzBlocklistParse \
             FuzzRobtexParse \
-            FuzzExploitParse
+            FuzzExploitParse \
+            FuzzKeybaseParse \
+            FuzzPgpParse \
+            FuzzGitlabUsernameValidation \
+            FuzzDockerhubUsernameValidation \
+            FuzzDevtoUsernameValidation \
+            FuzzHackernewsUsernameValidation \
+            FuzzMastodonParse
           do
             echo "::group::$target"
             go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s
