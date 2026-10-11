@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 86+ deterministic tools across discovery, OSINT
+- **Toolkit** — 97+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -20,9 +20,15 @@ Feature surface:
   (CVE/EPSS/KEV lookup, OSV package vulnerabilities, file-hash
   identification, Tor/Spamhaus/IPsum/Feodo blocklists, Robtex AS/BGP +
   passive DNS, public-exploit intel (poc-in-github, Exploit-DB,
-  Sploitus, nuclei templates))), service, web, shell,
+  Sploitus, nuclei templates), identity-depth profiling (Keybase
+  proofs, PGP keyservers, GitLab/Docker Hub/dev.to/Hacker
+  News/Mastodon profiles))), service, web, shell,
   binary/RE, hardening, and threat-analysis domains, with MITRE ATT&CK
-  mapping and full IPv6 support.
+  mapping and full IPv6 support. Defensive depth: cookie/session
+  attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
+  probing, and `detection_payloads` (validates the embedded
+  sigma/yara rule sets against inert fixtures and exports the corpus
+  for testing your own SIEM/EDR stack).
 - **Autonomy modes** — plan / cautious / standard / full per conversation,
   plus a global per-tool deny list that even Full Access cannot bypass.
 - **MCP** — bring your own MCP servers over stdio or remote

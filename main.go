@@ -189,6 +189,12 @@ func main() {
 	})
 	mcpMgr.SetEmitter(eventSink{})
 	gw.SetMCPProvider(mcpMgr)
+	// Tool MCP berisiko tinggi diparkir gateway sebagai pending_confirmation;
+	// setelah user menyetujui, taskmgr melepasnya ke worker — dan worker
+	// hanya mengenal fixed registry. Runner eksternal ini yang menjalankan
+	// task MCP di jalur itu (tanpa wiring ini, approve selalu berakhir
+	// "tool not found").
+	tasks.SetExternalRunner(gw)
 	agent.SetMCPTools(mcpMgr)
 	// Probe awal supaya tool MCP langsung terlihat di giliran pertama.
 	// Server yang gagal connect sengaja TIDAK mematikan startup: satu

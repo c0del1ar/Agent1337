@@ -129,6 +129,10 @@ type Input struct {
 	Workdir     string           // folder artifact task (…/Results/<date>/<id>.tmp)
 	Attachments []AttachmentFile // utility read_input: file target user
 	Extra       map[string]any   // konteks gateway: results, workspace, scope
+	// ConvID percakapan pemilik task; diisi taskmgr saat task lahir dari
+	// gate (approval) supaya runner eksternal (MCP) bisa merutekan
+	// elicitation/event ke percakapan yang benar. Kosong untuk jalur lain.
+	ConvID string
 }
 
 // AttachmentFile adalah salinan file target user (metadata + isi).

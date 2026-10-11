@@ -265,15 +265,24 @@ func TestWebVulnProbeUnknownCheckRejected(t *testing.T) {
 // identik. Empat test di bawah mengunci invariannya.
 
 // TestWebVulnProbeCapCoversFullPass: cap per target harus >= biaya satu pass
-// penuh, kalau tidak check terakhir bisa kelewatan oleh cap.
+// penuh (kasus terburuk tanpa hit), kalau tidak check terakhir bisa kelewatan
+// oleh cap. Aritmetika ini harus sinkron dengan komentar webVulnMaxReqPerTarget.
 func TestWebVulnProbeCapCoversFullPass(t *testing.T) {
 	need := 0
 	for _, name := range webVulnCheckOrder {
 		switch name {
-		case "redirect":
-			need += len(redirectParams)
+		case "sqli":
+			need += len(sqliPayloads)
+		case "xss":
+			need += len(xssPayloads)
+		case "header":
+			need += len(headerPayloads)
 		case "lfi":
 			need += len(lfiPayloads)
+		case "redirect":
+			need += len(redirectParams)
+		case "ssrf":
+			need += len(ssrfParams) * len(ssrfPayloads)
 		default:
 			need++
 		}
@@ -288,7 +297,7 @@ func TestWebVulnProbeCapCoversFullPass(t *testing.T) {
 // harus punya entri di webVulnCheckOrder, kalau tidak check itu tidak pernah
 // dieksekusi. Ini menjaga urutan tetap sinkron dengan peta `enabled`.
 func TestWebVulnProbeOrderCoversEveryCheck(t *testing.T) {
-	wanted := []string{"sqli", "xss", "redirect", "header", "lfi"}
+	wanted := []string{"sqli", "xss", "redirect", "header", "lfi", "ssrf"}
 	if len(webVulnCheckOrder) != len(wanted) {
 		t.Fatalf("webVulnCheckOrder = %v, ingin %d check", webVulnCheckOrder, len(wanted))
 	}
@@ -344,12 +353,21 @@ func TestWebVulnProbeDeterministicAcrossRuns(t *testing.T) {
 	}
 }
 
-// TestWebVulnProbeAllChecksDetected: target yang rentan ke kelima check harus
-// menghasilkan lima kandidat dalam satu pass — bukti cap cukup untuk semua.
+// TestWebVulnProbeAllChecksDetected: target yang rentan ke keenam check harus
+// menghasilkan enam kandidat dalam satu pass — bukti cap cukup untuk semua.
 func TestWebVulnProbeAllChecksDetected(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		// SSRF-lite: param url-ish diisi tujuan internal → Location internal.
+		// Dicek SEBELUM cabang redirect karena "url" ada di kedua korpus.
+		for _, p := range ssrfParams {
+			if v := q.Get(p); strings.HasPrefix(v, "http") {
+				w.Header().Set("Location", v)
+				w.WriteHeader(http.StatusFound)
+				return
+			}
+		}
 		// Param redirect hanya muncul kalau checkOpenRedirect menyuntikkannya;
 		// target sendiri tidak memakainya, jadi request lain tidak ikut 302.
 		for _, p := range redirectParams {
@@ -369,14 +387,202 @@ func TestWebVulnProbeAllChecksDetected(t *testing.T) {
 	out := mcRun(t, WebVulnProbe(), map[string]any{
 		"targets": []string{srv.URL + "/x?id=1"},
 	})
-	for _, check := range []string{"sqli", "xss", "redirect", "header", "lfi"} {
+	for _, check := range []string{"sqli", "xss", "redirect", "header", "lfi", "ssrf"} {
 		key := "candidates_" + check
 		if out.Summary.Counters[key] != 1 {
 			t.Errorf("%s = %d, ingin 1 (samples: %v)", key, out.Summary.Counters[key], out.Summary.Samples)
 		}
 	}
-	if out.Summary.Counters["candidates_total"] != 5 {
-		t.Errorf("candidates_total = %d, ingin 5", out.Summary.Counters["candidates_total"])
+	if out.Summary.Counters["candidates_total"] != 6 {
+		t.Errorf("candidates_total = %d, ingin 6", out.Summary.Counters["candidates_total"])
+	}
+}
+
+// TestWebVulnProbeSSRFInternalLocation: server yang "mem-proxy" param url ke
+// Location internal → kandidat ssrf. Detection-only: tool hanya melihat
+// Location, tidak mem-fetch 127.0.0.1.
+func TestWebVulnProbeSSRFInternalLocation(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/fetch", func(w http.ResponseWriter, r *http.Request) {
+		v := r.URL.Query().Get("url")
+		if strings.HasPrefix(v, "http://") {
+			w.Header().Set("Location", v)
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, "ok")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	out := mcRun(t, WebVulnProbe(), map[string]any{
+		"targets": []string{srv.URL + "/fetch?url=x"}, "checks": "ssrf",
+	})
+	if out.Summary.Counters["candidates_ssrf"] != 1 {
+		t.Errorf("candidates_ssrf = %d, ingin 1 (samples: %v)", out.Summary.Counters["candidates_ssrf"], out.Summary.Samples)
+	}
+}
+
+// TestWebVulnProbeSSRFExternalLocationNotReported: redirect ke domain
+// EKSTERNAL bukan SSRF — Location eksternal tidak boleh dilaporkan.
+func TestWebVulnProbeSSRFExternalLocationNotReported(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/fetch", func(w http.ResponseWriter, r *http.Request) {
+		// Server redirect ke domain publik: open redirect, bukan SSRF.
+		w.Header().Set("Location", "https://example.com/")
+		w.WriteHeader(http.StatusFound)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	out := mcRun(t, WebVulnProbe(), map[string]any{
+		"targets": []string{srv.URL + "/fetch?url=x"}, "checks": "ssrf",
+	})
+	if out.Summary.Counters["candidates_ssrf"] != 0 {
+		t.Errorf("redirect eksternal dilaporkan ssrf: %v", out.Summary.Samples)
+	}
+}
+
+// TestSSRFLocationHit: evaluasi Location harus persis-host, bukan substring.
+func TestSSRFLocationHit(t *testing.T) {
+	cases := []struct {
+		loc  string
+		want bool
+	}{
+		{"http://127.0.0.1/", true},
+		{"http://127.0.0.1:8080/x", true},
+		{"http://[::1]/", true},
+		{"http://localhost/", true},
+		{"http://LOCALHOST:81/", true},
+		{"http://169.254.169.254/latest/meta-data/", true},
+		{"http://127.0.0.1.evil.com/", false}, // substring palsu
+		{"http://localhost.evil.com/", false}, // substring palsu
+		{"https://example.com/", false},
+		{"", false},
+		{"//127.0.0.1/x", true}, // scheme-relative ke loopback
+	}
+	for _, tc := range cases {
+		if got := ssrfLocationHit(tc.loc); got != tc.want {
+			t.Errorf("ssrfLocationHit(%q) = %v, ingin %v", tc.loc, got, tc.want)
+		}
+	}
+}
+
+// TestWebVulnProbeSQLiSecondPayload: server yang hanya tersedak pada kutip
+// GANDA ('' ) — payload pertama lolos, korpus kedua menangkap.
+func TestWebVulnProbeSQLiSecondPayload(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/item", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		// Simulasi filter naif: kutip tunggal tunggal di-escape, '' lolos.
+		if strings.HasPrefix(id, "''") {
+			fmt.Fprint(w, "Warning: mysql_query(): You have an error in your SQL syntax near")
+			return
+		}
+		fmt.Fprint(w, "item ok")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	out := mcRun(t, WebVulnProbe(), map[string]any{
+		"targets": []string{srv.URL + "/item?id=1"}, "checks": "sqli",
+	})
+	if out.Summary.Counters["candidates_sqli"] != 1 {
+		t.Errorf("candidates_sqli = %d, ingin 1 (samples: %v)", out.Summary.Counters["candidates_sqli"], out.Summary.Samples)
+	}
+}
+
+// TestWebVulnProbeLFIDoubleEncoded: server yang hanya mau payload
+// double-encoded — membuktikan korpus traversal diperluas benar.
+func TestWebVulnProbeLFIDoubleEncoded(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/read", func(w http.ResponseWriter, r *http.Request) {
+		f := r.URL.Query().Get("file")
+		// Hanya double-encoded yang "lolos" (server men-decode sekali di depan).
+		if strings.Contains(f, "..%252f") {
+			fmt.Fprint(w, "root:x:0:0:root:/root:/bin/bash")
+			return
+		}
+		fmt.Fprint(w, "not found")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	out := mcRun(t, WebVulnProbe(), map[string]any{
+		"targets": []string{srv.URL + "/read?file=x"}, "checks": "lfi",
+	})
+	if out.Summary.Counters["candidates_lfi"] != 1 {
+		t.Errorf("candidates_lfi = %d, ingin 1 (samples: %v)", out.Summary.Counters["candidates_lfi"], out.Summary.Samples)
+	}
+}
+
+// TestWebVulnProbeFirstQueryParamDeterministic: target ber-param ganda harus
+// memilih param yang SAMA tiap run (dulu: iterasi map Go = acak).
+func TestWebVulnProbeFirstQueryParamDeterministic(t *testing.T) {
+	first := ""
+	for i := 0; i < 20; i++ {
+		got := firstQueryParam("http://h/p?zeta=1&alpha=2&mid=3")
+		if i == 0 {
+			first = got
+			continue
+		}
+		if got != first {
+			t.Fatalf("run %d: %q != %q — firstQueryParam tidak deterministik", i, got, first)
+		}
+	}
+	if first != "alpha" {
+		t.Errorf("firstQueryParam = %q, ingin \"alpha\" (leksikografis)", first)
+	}
+}
+
+// TestWebVulnProbeHeaderLFOnly: server yang hanya meneruskan LF telanjang
+// (CRLF di-strip) — korpus kedua menangkap.
+func TestWebVulnProbeHeaderLFOnly(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/h", func(w http.ResponseWriter, r *http.Request) {
+		v := r.URL.Query().Get("id")
+		// Simulasi: CRLF dibersihkan, LF telanjang lolos.
+		if strings.Contains(v, "\r\n") {
+			fmt.Fprint(w, "clean")
+			return
+		}
+		if strings.Contains(v, "\nX-Agent1337-Injected: 1") {
+			w.Header().Set("X-Agent1337-Injected", "1")
+		}
+		fmt.Fprint(w, "ok")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	out := mcRun(t, WebVulnProbe(), map[string]any{
+		"targets": []string{srv.URL + "/h?id=1"}, "checks": "header",
+	})
+	if out.Summary.Counters["candidates_header"] != 1 {
+		t.Errorf("candidates_header = %d, ingin 1 (samples: %v)", out.Summary.Counters["candidates_header"], out.Summary.Samples)
+	}
+}
+
+// TestWebVulnProbeCountersViaEmitter: counter WAJIB dilaporkan lewat
+// ev.Counter — taskmgr.finalize menimpa Summary.Counters dengan snapshot
+// emitter, jadi Summary saja = counter hilang di produksi.
+func TestWebVulnProbeCountersViaEmitter(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ref", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "search: %s", r.URL.Query().Get("id"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	em := &collectEmitter{}
+	_, err := WebVulnProbe().Run(testCtx(), registry.Input{
+		Params:  map[string]any{"targets": []string{srv.URL + "/ref?id=1"}, "checks": "xss"},
+		Workdir: t.TempDir(),
+	}, em)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if em.counter["candidates_xss"] != 1 || em.counter["candidates_total"] != 1 {
+		t.Errorf("counter emitter = %v, ingin candidates_xss=1 candidates_total=1", em.counter)
 	}
 }
 

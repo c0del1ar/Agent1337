@@ -81,6 +81,16 @@ export const DownloadIcon = (p: IconProps) => (
   </Icon>
 );
 
+// ShareIcon: ekspor berbagi (STIX bundle ke MISP/OpenCTI/CERT).
+export const ShareIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="18" cy="5" r="3" />
+    <circle cx="6" cy="12" r="3" />
+    <circle cx="18" cy="19" r="3" />
+    <path d="m8.59 13.51 6.83 3.98M15.41 6.51 8.59 10.49" />
+  </Icon>
+);
+
 export const SunIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="12" cy="12" r="4" />

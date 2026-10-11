@@ -128,6 +128,9 @@ func runSMBEnum(ctx context.Context, in registry.Input, ev registry.Emitter) (re
 		results = append(results, res)
 	}
 	ev.Progress(1, 1)
+	// Counter lewat emitter: finalize menimpa Summary.Counters dengan snapshot
+	// emitter, jadi nilai Summary saja hilang di produksi.
+	ev.Counter("hosts", int64(len(hosts)))
 
 	if b, err := json.MarshalIndent(map[string]any{"results": results}, "", "  "); err == nil {
 		if err := os.WriteFile(filepath.Join(in.Workdir, "smb.json"), append(b, '\n'), 0o644); err != nil {

@@ -42,6 +42,11 @@ func newTestGateway(t *testing.T) *Gateway {
 		db.Close()
 	})
 	g := New(db, aud, m, nil)
+	// Wiring produksi (main.go): task MCP ber-gate yang disetujui
+	// dieksekusi lewat runner eksternal gateway. Tanpa ini, approve
+	// selalu berakhir "tool not found" — test helper harus mencerminkan
+	// wiring nyata supaya regresi tertangkap di sini.
+	m.SetExternalRunner(g)
 	// Workspace HARUS disetel: resolusi sampel (M-A) menulis/membaca di
 	// dalam workspace — tanpa ini path relatif jatuh ke CWD test dan
 	// fixture bocor ke folder source.

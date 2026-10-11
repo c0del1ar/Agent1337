@@ -252,6 +252,12 @@ func runGrepFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 	if matches == 0 {
 		notes = append(notes, "tidak ada yang cocok — coba pattern lebih longgar atau tanpa glob")
 	}
+	// Counter lewat emitter: finalize menimpa Summary.Counters dengan snapshot
+	// emitter (taskmgr), jadi nilai Summary saja hilang di produksi.
+	ev.Counter("matches", matches)
+	ev.Counter("files_scanned", scanned)
+	ev.Counter("files_with_match", withMatch)
+	ev.Counter("files_skipped", binSkipped)
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool: "grep_files", Status: "ok",
 		Counters: map[string]int64{
@@ -298,6 +304,7 @@ func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 		// File attachment: listing satu entri tetap berguna (konfirmasi ada).
 		base := filepath.Base(root)
 		ev.Row(registry.Row{Target: base, State: fmt.Sprintf("%d bytes", st.Size())})
+		ev.Counter("files", 1)
 		return registry.Output{Summary: registry.SummarySpec{
 			Tool: "list_files", Status: "ok",
 			Counters: map[string]int64{"files": 1},
@@ -377,6 +384,8 @@ func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 	if truncated {
 		notes = append(notes, fmt.Sprintf("truncated at %d entries — narrow with glob", fsListFilesCap))
 	}
+	ev.Counter("files", files)
+	ev.Counter("dirs", int64(len(entries))-files)
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool: "list_files", Status: "ok",
 		Counters: map[string]int64{"files": files, "dirs": int64(len(entries)) - files},
@@ -547,6 +556,7 @@ func runWriteFile(_ context.Context, in registry.Input, ev registry.Emitter) (re
 	sum := sha256.Sum256([]byte(content))
 	ev.Log("info", fmt.Sprintf("write_file: %s (%d bytes)", filepath.Base(target), len(content)))
 	ev.Row(registry.Row{Target: filepath.Base(target), State: fmt.Sprintf("%d bytes written", len(content))})
+	ev.Counter("bytes_written", int64(len(content)))
 	payload, _ := json.Marshal(map[string]any{
 		"file":   filepath.Base(target),
 		"path":   target,
@@ -639,6 +649,7 @@ func runEditFile(_ context.Context, in registry.Input, ev registry.Emitter) (reg
 	sum := sha256.Sum256([]byte(updated))
 	ev.Log("info", fmt.Sprintf("edit_file: %s (%d replacement)", name, n))
 	ev.Row(registry.Row{Target: name, State: fmt.Sprintf("%d replacement", n)})
+	ev.Counter("replacements", int64(n))
 	payload, _ := json.Marshal(map[string]any{
 		"file":         name,
 		"path":         path,

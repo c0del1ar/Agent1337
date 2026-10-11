@@ -152,6 +152,12 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | cve_lookup | `critical`, `high`, `medium`, `low`, `unknown` |
 | blocklist_check | `listed` |
 | robtex_intel | `pdns` |
+| keybase_lookup | `proof`, `account` |
+| gitlab_profile | `project` |
+| dockerhub_profile | `repo` |
+| devto_profile | `article` |
+| hackernews_profile | `story`, `comment` |
+| mastodon_profile | `link` |
 
 Consumer kinds differ:
 

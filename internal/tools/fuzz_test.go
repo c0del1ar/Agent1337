@@ -116,6 +116,36 @@ func FuzzWebVulnInjectParam(f *testing.F) {
 	})
 }
 
+// FuzzWebVulnFirstQueryParam: URL acak → firstQueryParam harus deterministik
+// (pemilihan param leksikografis, bukan iterasi map Go) dan tidak boleh
+// mengembalikan param yang tidak ada di query.
+func FuzzWebVulnFirstQueryParam(f *testing.F) {
+	f.Add("http://h/p?zeta=1&alpha=2")
+	f.Add("http://h/p?a=1")
+	f.Add("http://h/p")
+	f.Add("http://h/p?b=1&a=2&c=3")
+
+	f.Fuzz(func(t *testing.T, rawurl string) {
+		got1 := firstQueryParam(rawurl)
+		got2 := firstQueryParam(rawurl)
+		if got1 != got2 {
+			t.Fatalf("firstQueryParam tidak deterministik: %q != %q (input %q)", got1, got2, rawurl)
+		}
+		u, err := url.Parse(rawurl)
+		if err != nil {
+			if got1 != "" {
+				t.Errorf("URL tak-parse-able tapi param = %q", got1)
+			}
+			return
+		}
+		if got1 != "" {
+			if _, ok := u.Query()[got1]; !ok {
+				t.Errorf("param %q tidak ada di query %q", got1, rawurl)
+			}
+		}
+	})
+}
+
 // FuzzDocumentMetadata: byte dokumen acak/termutasi → extractMetadata
 // (PDF/JPEG/PNG/OOXML) tidak boleh panic dan hasilnya harus deterministik.
 // Seed dari fixture valid per format supaya mutasi menjelajahi sekitar

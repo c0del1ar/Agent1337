@@ -239,10 +239,7 @@ func runSigmaCheck(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	name := filepath.Base(path)
 	ev.Log("info", "sigma check ("+SigmaRulesVersion+"): "+name)
 
-	states := make([]sigmaRuleState, len(sigmaRules))
-	for i := range states {
-		states[i].subjects = map[string]*sigmaAggSubject{}
-	}
+	states := newSigmaStates()
 
 	var (
 		events    int64
@@ -262,100 +259,13 @@ func runSigmaCheck(ctx context.Context, in registry.Input, ev registry.Emitter) 
 			}
 			ev.Progress(0, 0)
 		}
-		e := parseSigmaEvent(sc.Text())
-		// Setiap event diuji ke SETIAP rule, urutan rule = urutan
-		// deklarasi tetap; sampel ter-append berurutan baris → first-N
-		// by line number tanpa sort tambahan.
-		for ri := range sigmaRules {
-			r := &sigmaRules[ri]
-			if !sigmaLogsourceMatch(r.Logsource, e.Source) {
-				continue
-			}
-			if !sigmaRuleConditionsMet(e, r.Selections) {
-				continue
-			}
-			st := &states[ri]
-			switch r.Aggregation {
-			case sigmaAggBruteforce, sigmaAggScan404:
-				key := e.User
-				if r.Aggregation == sigmaAggScan404 {
-					key = e.IP
-				}
-				if key == "" {
-					key = "(unknown)"
-				}
-				sub := st.subjects[key]
-				if sub == nil {
-					sub = &sigmaAggSubject{}
-					st.subjects[key] = sub
-				}
-				sub.count++
-				if len(sub.samples) < SigmaMaxSamplesPerRule {
-					sub.samples = append(sub.samples, e.Line)
-				}
-			default:
-				st.hits++
-				if len(st.samples) < SigmaMaxSamplesPerRule {
-					st.samples = append(st.samples, e.Line)
-				}
-			}
-		}
+		sigmaApplyEvent(states, sc.Text())
 	}
 	if truncated {
 		ev.Log("warn", fmt.Sprintf("evaluasi dipotong pada %d baris", SigmaMaxLines))
 	}
 
-	// Finalisasi: rule agregasi — subjek yang lewat ambang jadi hit.
-	matches := make([]sigmaMatch, 0, len(sigmaRules))
-	var hitsTotal int64
-	for ri := range sigmaRules {
-		r := &sigmaRules[ri]
-		st := &states[ri]
-		m := sigmaMatch{ID: r.ID, Title: r.Title, Level: r.Level, Logsource: r.Logsource}
-		if r.Aggregation != "" {
-			threshold := sigmaBruteForceThreshold
-			if r.Aggregation == sigmaAggScan404 {
-				threshold = sigmaWebScanThreshold
-			}
-			// Map hanya untuk KOLEKSI key; urutan output ditentukan
-			// sort.Strings (total order) — deterministik.
-			keys := make([]string, 0, len(st.subjects))
-			for k, sub := range st.subjects {
-				if sub.count >= threshold {
-					keys = append(keys, k)
-				}
-			}
-			sort.Strings(keys)
-			m.Hits = int64(len(keys))
-			for i, k := range keys {
-				if i >= SigmaMaxSubjects {
-					m.Subjects = append(m.Subjects, fmt.Sprintf("… (+%d more)", len(keys)-SigmaMaxSubjects))
-					break
-				}
-				m.Subjects = append(m.Subjects, fmt.Sprintf("%s (%d)", k, st.subjects[k].count))
-			}
-			// Sampel rule agregasi: baris pertama tiap subjek terurut
-			// nama, digabung sampai kuota.
-			for _, k := range keys {
-				for _, s := range st.subjects[k].samples {
-					if len(m.Samples) >= SigmaMaxSamplesPerRule {
-						break
-					}
-					m.Samples = append(m.Samples, s)
-				}
-				if len(m.Samples) >= SigmaMaxSamplesPerRule {
-					break
-				}
-			}
-		} else {
-			m.Hits = int64(st.hits)
-			m.Samples = st.samples
-		}
-		if m.Hits > 0 {
-			matches = append(matches, m)
-			hitsTotal += m.Hits
-		}
-	}
+	matches, hitsTotal := finalizeSigmaMatches(states)
 
 	rep := sigmaReport{
 		File:            name,
@@ -523,4 +433,114 @@ func sigmaRuleConditionsMet(e sigmaEvent, sels []sigmaSelection) bool {
 		}
 	}
 	return false
+}
+
+// newSigmaStates state kosong untuk satu pass evaluasi. Diekstrak supaya
+// detection_payloads mengevaluasi sampel lewat mesin yang PERSIS sama
+// dengan sigma_check (satu sumber kebenaran).
+func newSigmaStates() []sigmaRuleState {
+	states := make([]sigmaRuleState, len(sigmaRules))
+	for i := range states {
+		states[i].subjects = map[string]*sigmaAggSubject{}
+	}
+	return states
+}
+
+// sigmaApplyEvent menguji satu baris terhadap SEMUA rule (urutan deklarasi
+// tetap — determinisme). Sampel ter-append berurutan baris → first-N by
+// line number tanpa sort tambahan.
+func sigmaApplyEvent(states []sigmaRuleState, line string) {
+	e := parseSigmaEvent(line)
+	for ri := range sigmaRules {
+		r := &sigmaRules[ri]
+		if !sigmaLogsourceMatch(r.Logsource, e.Source) {
+			continue
+		}
+		if !sigmaRuleConditionsMet(e, r.Selections) {
+			continue
+		}
+		st := &states[ri]
+		switch r.Aggregation {
+		case sigmaAggBruteforce, sigmaAggScan404:
+			key := e.User
+			if r.Aggregation == sigmaAggScan404 {
+				key = e.IP
+			}
+			if key == "" {
+				key = "(unknown)"
+			}
+			sub := st.subjects[key]
+			if sub == nil {
+				sub = &sigmaAggSubject{}
+				st.subjects[key] = sub
+			}
+			sub.count++
+			if len(sub.samples) < SigmaMaxSamplesPerRule {
+				sub.samples = append(sub.samples, e.Line)
+			}
+		default:
+			st.hits++
+			if len(st.samples) < SigmaMaxSamplesPerRule {
+				st.samples = append(st.samples, e.Line)
+			}
+		}
+	}
+}
+
+// finalizeSigmaMatches mengubah state akumulasi menjadi daftar match
+// (urutan = urutan deklarasi rule) + total hit. Rule agregasi: subjek yang
+// lewat ambang jadi hit; key terurut sort.Strings — deterministik walau
+// sumbernya map.
+func finalizeSigmaMatches(states []sigmaRuleState) ([]sigmaMatch, int64) {
+	matches := make([]sigmaMatch, 0, len(sigmaRules))
+	var hitsTotal int64
+	for ri := range sigmaRules {
+		r := &sigmaRules[ri]
+		st := &states[ri]
+		m := sigmaMatch{ID: r.ID, Title: r.Title, Level: r.Level, Logsource: r.Logsource}
+		if r.Aggregation != "" {
+			threshold := sigmaBruteForceThreshold
+			if r.Aggregation == sigmaAggScan404 {
+				threshold = sigmaWebScanThreshold
+			}
+			// Map hanya untuk KOLEKSI key; urutan output ditentukan
+			// sort.Strings (total order) — deterministik.
+			keys := make([]string, 0, len(st.subjects))
+			for k, sub := range st.subjects {
+				if sub.count >= threshold {
+					keys = append(keys, k)
+				}
+			}
+			sort.Strings(keys)
+			m.Hits = int64(len(keys))
+			for i, k := range keys {
+				if i >= SigmaMaxSubjects {
+					m.Subjects = append(m.Subjects, fmt.Sprintf("… (+%d more)", len(keys)-SigmaMaxSubjects))
+					break
+				}
+				m.Subjects = append(m.Subjects, fmt.Sprintf("%s (%d)", k, st.subjects[k].count))
+			}
+			// Sampel rule agregasi: baris pertama tiap subjek terurut
+			// nama, digabung sampai kuota.
+			for _, k := range keys {
+				for _, s := range st.subjects[k].samples {
+					if len(m.Samples) >= SigmaMaxSamplesPerRule {
+						break
+					}
+					m.Samples = append(m.Samples, s)
+				}
+				if len(m.Samples) >= SigmaMaxSamplesPerRule {
+					break
+				}
+			}
+		} else {
+			m.Hits = int64(st.hits)
+			m.Samples = st.samples
+		}
+		if m.Hits > 0 {
+			matches = append(matches, m)
+			hitsTotal += m.Hits
+		}
+	}
+	return matches, hitsTotal
 }
