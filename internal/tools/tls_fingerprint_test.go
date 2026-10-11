@@ -12,7 +12,7 @@ import (
 	"crypto/md5" //nolint:gosec // memverifikasi JA3S test, bukan kripto keamanan
 	"crypto/tls"
 	"encoding/hex"
-		"io"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -80,8 +80,8 @@ func TestParseServerHelloMinimal(t *testing.T) {
 
 func TestParseServerHelloExtensions(t *testing.T) {
 	exts := []tlsTestExt{
-		{0x002b, []byte{0x03, 0x04}},          // supported_versions TLS1.3
-		{0x0033, []byte{0x00, 0x02, 0xab}},    // key_share (isi apa saja)
+		{0x002b, []byte{0x03, 0x04}},                 // supported_versions TLS1.3
+		{0x0033, []byte{0x00, 0x02, 0xab}},           // key_share (isi apa saja)
 		{0x0010, []byte{0x00, 0x03, 0x02, 'h', '2'}}, // ALPN h2
 	}
 	body := craftServerHello(0x0303, testRandom(), []byte("sid123"), 0x1302, exts)
