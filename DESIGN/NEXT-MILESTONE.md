@@ -3,9 +3,9 @@
 Phases 0–6, the entire PLAN/10 tool catalogue, shell + multi-agent,
 modes, MCP (all six slices), playbooks, multi-workspace, full IPv6,
 STIX 2.1 export, and the offensive-depth/defensive-validation tranche
-(cookie_audit, tls_fingerprint, web_vuln_probe corpora,
-detection_payloads) are shipped. What remains, in the order I would
-tackle them:
+(cookie_audit, tls_fingerprint, web_vuln_probe corpora + SSTI/CORS
+checks, detection_payloads) are shipped. What remains, in the order I
+would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)
 

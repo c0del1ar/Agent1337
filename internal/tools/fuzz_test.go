@@ -146,6 +146,57 @@ func FuzzWebVulnFirstQueryParam(f *testing.F) {
 	})
 }
 
+// FuzzWebVulnParseLooseHostIP: host acak → parseLooseHostIP (bentuk
+// long-IP/short-form untuk deteksi SSRF) tidak boleh panic, harus
+// deterministik, dan hasil non-nil harus IP valid (IPv4 ATAU IPv6 —
+// "[::1]" juga jalur internal yang dideteksi ssrfLocationHit).
+func FuzzWebVulnParseLooseHostIP(f *testing.F) {
+	f.Add("2130706433")
+	f.Add("127.1")
+	f.Add("127.0.0.1")
+	f.Add("169.254.169.254")
+	f.Add("100.100.100.200")
+	f.Add("metadata.google.internal")
+	f.Add("4294967295")
+	f.Add("1.2.3.4.5")
+	f.Add("999.999")
+	f.Add("::")
+	f.Add("::1")
+	f.Add("fe80::1")
+
+	f.Fuzz(func(t *testing.T, host string) {
+		ip1 := parseLooseHostIP(host)
+		ip2 := parseLooseHostIP(host)
+		if (ip1 == nil) != (ip2 == nil) || (ip1 != nil && !ip1.Equal(ip2)) {
+			t.Fatalf("parseLooseHostIP tidak deterministik untuk %q: %v vs %v", host, ip1, ip2)
+		}
+		if ip1 != nil && ip1.To16() == nil {
+			t.Errorf("parseLooseHostIP(%q) = %v, bukan IP valid", host, ip1)
+		}
+	})
+}
+
+// FuzzWebVulnPathInject: path acak → pathInject (varian open-redirect
+// berbasis path) harus "valid in → valid out", sama kontraknya dengan
+// injectParam.
+func FuzzWebVulnPathInject(f *testing.F) {
+	f.Add("http://h.t/p?a=1", "//x.example.invalid/")
+	f.Add("http://h.t/", "/\\x.example.invalid/")
+
+	f.Fuzz(func(t *testing.T, rawurl, newPath string) {
+		out := pathInject(rawurl, newPath)
+		if _, err := url.Parse(rawurl); err != nil {
+			if out != rawurl {
+				t.Errorf("pathInject mengubah URL tak-parse-able: %q -> %q", rawurl, out)
+			}
+			return
+		}
+		if _, err := url.Parse(out); err != nil {
+			t.Errorf("pathInject menghasilkan URL tak-parse-able: %q dari %q", out, rawurl)
+		}
+	})
+}
+
 // FuzzDocumentMetadata: byte dokumen acak/termutasi → extractMetadata
 // (PDF/JPEG/PNG/OOXML) tidak boleh panic dan hasilnya harus deterministik.
 // Seed dari fixture valid per format supaya mutasi menjelajahi sekitar
