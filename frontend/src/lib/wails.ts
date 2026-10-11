@@ -1138,6 +1138,16 @@ export async function projectExportReport(id: string): Promise<string> {
 }
 
 /**
+ * Ekspor IOC proyek sebagai bundle STIX 2.1 JSON (MISP/OpenCTI/CERT).
+ * Sumber: artifact iocs.json dari ioc_extract + temuan blocklist_check
+ * dan subdomain_takeover. Disimpan di <folder proyek>/Reports/*.stix.json.
+ * Error bila proyek belum punya IOC apa pun.
+ */
+export async function projectExportStix(id: string): Promise<string> {
+  return callBinding<string>("ProjectExportStix", id);
+}
+
+/**
  * Playbook (PLAN/08 post-MVP): rantai tool tersimpan, dijalankan ulang
  * per proyek lewat gateway yang sama (validasi, gate, audit tetap
  * berlaku). Slot {{N}} di param string diganti "task:<id>" langkah ke-N.

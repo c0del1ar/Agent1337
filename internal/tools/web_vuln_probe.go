@@ -7,6 +7,10 @@ package tools
 //   - RiskLevel=high di manifest → wajib persetujuan user via gate M-A.
 //   - Semua probe pakai CANARY pasif, tidak ada payload eksploitasi nyata
 //     (tidak ada shell, tidak ada exfiltration, tidak ada brute force).
+//   - Korpus payload = variasi PEMICU DETEKSI, bukan senjata: kutip/
+//     backslash (SQL error), tag HTML jinak tanpa event handler
+//     (refleksi), traversal plain/evasion/encoded/Windows (LFI), tujuan
+//     internal loopback/metadata (SSRF-lite — hanya amati Location).
 //   - Cap request keras PER TARGET — bukan alat spam.
 //   - Hanya terhadap target yang user-defined (targeting itu milik user).
 
@@ -16,8 +20,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -27,12 +33,24 @@ import (
 // Batas runtime web_vuln_probe — keras, bukan saran.
 const (
 	webVulnMaxTargets = 32
-	// webVulnMaxReqPerTarget = biaya SATU pass penuh kelima check atas satu
-	// target: sqli 1 + xss 1 + header 1 + lfi len(lfiPayloads) +
-	// redirect len(redirectParams) = 13. Cap ini membatasi TRAFIK (anti-spam),
-	// bukan memotong check: kalau cap < kebutuhan, check berurutan akhir bisa
-	// tidak jalan sama sekali. 32 target x 13 = 416 request, tetap bounded.
-	webVulnMaxReqPerTarget = 13
+	// webVulnMaxReqPerTarget = biaya SATU pass penuh keenam check atas satu
+	// target — kasus terburuk (tidak ada hit lebih awal), dihitung dari
+	// ukuran korpus masing-masing:
+	//
+	//	sqli     len(sqliPayloads)                 = 4
+	//	xss      len(xssPayloads)                  = 3
+	//	header   len(headerPayloads)               = 3
+	//	lfi      len(lfiPayloads)                  = 6
+	//	redirect len(redirectParams)               = 8
+	//	ssrf     len(ssrfParams)*len(ssrfPayloads) = 16
+	//	                                     total = 40
+	//
+	// Cap ini membatasi TRAFIK (anti-spam), bukan memotong check: kalau cap
+	// < kebutuhan, check berurutan akhir bisa tidak jalan sama sekali (bug
+	// determinisme lama — lihat catatan di mc_test.go). 32 target x 40 =
+	// 1280 request, tetap bounded. TestWebVulnProbeCapCoversFullPass menjaga
+	// angka ini tetap sinkron dengan korpus.
+	webVulnMaxReqPerTarget = 40
 	webVulnTimeout         = 8 * time.Second
 	webVulnMaxBody         = 512 * 1024
 )
@@ -46,34 +64,123 @@ var sqlErrorSignatures = []string{
 	"sql syntax error",                     // generic
 	"ora-00933", "ora-01756",               // Oracle
 	"pg_query", "sqlite_master", // PostgreSQL/SQLite
+	"odbc sql server driver",     // MSSQL via ODBC
+	"microsoft ole db provider",  // MSSQL via OLE DB
+	"quoted string not properly terminated", // Oracle 01756 varian pesan
+	"mysql_fetch", "mysqli",                 // MySQL function leak
 }
 
-// lfiSignatures: konten /etc/passwd yang bocor.
+// lfiSignatures: konten file yang bocor — /etc/passwd (Unix) dan
+// win.ini (Windows; varian traversal backslash).
 var lfiSignatures = []string{
 	"root:x:0:0:", "root:*:0:0:", "bin:x:1:1:", "/bin/bash", "/bin/sh",
+	"for 16-bit app support", // win.ini
 }
 
+// sqliPayloads: pemicu DETEKSI error sintaks — hanya karakter yang membuat
+// parser SQL tersedak (kutip/backslash), TANPA klausa berbahaya. Placeholder
+// %s = canary. Semua entri menghasilkan error sintaks bila disisipkan mentah
+// ke konteks string SQL ('<nilai>'), dan VALID bila di-escape/parameterized:
+//
+//	'%s    → '<nilai>' jadi ''zz…' — kutip tak berpasangan
+//	''%s   → ''zz…' → dua string kosong berdempet + identifier
+//	%s\    → MySQL: backslash meng-escape kutip penutup → string tak tertutup
+//	'%s'   → ''zz…'' → string-kosong, identifier, string-kosong
+//
+// Urutan tetap (slice) demi determinisme hasil.
+var sqliPayloads = []string{
+	"'%s",  // kutip tunggal di depan
+	"''%s", // kutip ganda: lolos filter naif yang meng-escape kutip tunggal
+	"%s\\", // backslash di akhir (efektif di MySQL)
+	"'%s'", // kutip berpasangan membungkus canary
+}
+
+// xssPayloads: tag HTML JINAK tanpa <script>/onerror/onload — cukup untuk
+// membuktikan refleksi mentah; bukan senjata XSS. Placeholder %s = canary.
+// Setiap marker memuat '<b>…</b>' utuh: '<'/'>' mentah tidak mungkin datang
+// dari template yang meng-escape, jadi match = refleksi mentah nyata.
+// (Kutip telanjang saja ambigu — kutip bisa berasal dari template value="…".)
+var xssPayloads = []string{
+	"<b>%s</b>",         // konteks body HTML
+	"\"><b>%s</b>",      // konteks atribut: keluar dari value="…"
+	"</title><b>%s</b>", // konteks tag: keluar dari <title>/<textarea>
+}
+
+// redirectParams: nama param umum yang mengendalikan tujuan redirect.
 var redirectParams = []string{"next", "redirect", "url", "return", "returnurl", "goto", "dest", "destination"}
 
-// lfiPayloads: traversal pasif pada nilai param.
+// headerPayloads: pemicu DETEKSI CRLF injection — nama header canary
+// (X-Agent1337-Injected) tetap; yang bervariasi hanya teknik penyisipan.
+// %s = canary. Tidak ada header berbahaya: yang dicari cuma apakah header
+// buatan tool muncul di response.
+var headerPayloads = []string{
+	"%s\r\nX-Agent1337-Injected: 1",   // CRLF klasik
+	"%s\nX-Agent1337-Injected: 1",     // LF saja (server proxy tertentu)
+	"%s\r\n\tX-Agent1337-Injected: 1", // obs-fold: header lanjutan dengan tab
+}
+
+// lfiPayloads: traversal pasif — variasi encoding/evasion yang lazim
+// dipakai WAF-bypass test. Semua HANYA membaca /etc/passwd (atau
+// C:\Windows\win.ini di Windows) — tidak ada tulis/eksekusi.
 var lfiPayloads = []string{
 	"../../../../etc/passwd",
 	"....//....//....//etc/passwd",
+	"..%2f..%2f..%2f..%2fetc%2fpasswd",          // encoded sekali
+	"..%252f..%252f..%252f..%252fetc%252fpasswd", // double-encoded
+	"../../../../../../../../etc/passwd",         // kedalaman ekstra
+	"..\\..\\..\\..\\windows\\win.ini",           // varian Windows
+}
+
+// ssrfParams: nama param yang lazim menerima URL/tujuan (dipakai check
+// ssrf — kombinasi dengan ssrfPayloads).
+var ssrfParams = []string{"url", "uri", "target", "src"}
+
+// ssrfPayloads: tujuan INTERNAL yang tidak boleh dicapai server publik —
+// loopback (IPv4+IPv6) dan metadata cloud. Detection-only: tool HANYA
+// melihat apakah Location/redirect mengarah ke sana; tool TIDAK PERNAH
+// mem-fetch alamat internal itu sendiri (client memakai ErrUseLastResponse).
+var ssrfPayloads = []string{
+	"http://127.0.0.1/",
+	"http://[::1]/",
+	"http://169.254.169.254/latest/meta-data/",
+	"http://localhost/",
+}
+
+// ssrfLocationHit: apakah Location menunjuk alamat internal. Host dievaluasi
+// PERSIS (parse → hostname → IP/loopback), bukan substring: "127.0.0.1.evil.com"
+// tidak boleh salah lapor.
+func ssrfLocationHit(loc string) bool {
+	u, err := url.Parse(loc)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.Equal(net.ParseIP("169.254.169.254"))
 }
 
 // webVulnCheckOrder urutan EKSEKUSI check — slice tetap, bukan iterasi map.
 // Go mengacak urutan iterasi map. Sebelumnya `for name := range enabled`
 // membuat check mana yang kebagian sisa cap berubah SETIAP RUN, jadi hasil
 // scan tidak deterministik: kandidat sqli kadang muncul, kadang hilang pada
-// scan yang persis sama. Check 1-request didahulukan; check multi-probe
-// (redirect, lfi) paling akhir.
-var webVulnCheckOrder = []string{"sqli", "xss", "header", "lfi", "redirect"}
+// scan yang persis sama. Check termurah didahulukan (sqli 4, xss 3, header 3,
+// lfi 6, redirect 8); check terpanjang (ssrf 16) paling akhir.
+var webVulnCheckOrder = []string{"sqli", "xss", "header", "lfi", "redirect", "ssrf"}
 
 // WebVulnProbe membuat tool `web_vuln_probe`.
 func WebVulnProbe() *registry.Tool {
 	return &registry.Tool{
-		Name:     "web_vuln_probe",
-		Version:  "1.0.0",
+		Name: "web_vuln_probe",
+		// 1.1.0: korpus payload diperluas (SQLi/XSS/CRLF/traversal multi-varian)
+		// + check ssrf-lite baru + cap 13→40 request/target. Perilaku berubah,
+		// versi minor naik (preseden web_crawl).
+		Version:  "1.1.0",
 		Category: "web",
 		Kind:     registry.KindScanner,
 		// O-2: tool ini HIGH RISK di manifest — gateway M-A memarkirnya
@@ -84,12 +191,12 @@ func WebVulnProbe() *registry.Tool {
 		MitreID:     "T1190",
 		ChainStates: []string{"candidate*"},
 		MitreName:   "Exploit Public-Facing Application",
-		Description: "Signature-based vulnerability DETECTION on user-defined web targets: SQL error echo, reflected XSS canary, open redirect behavior, header injection, LFI path probes. Canary-based detection, never exploitation; hard request caps per target. Requires user approval.",
+		Description: "Signature-based vulnerability DETECTION on user-defined web targets: SQL error echo, reflected XSS canary, open redirect behavior, header injection, LFI path probes, and SSRF-lite (internal-address redirect observation). Canary-based detection, never exploitation; hard request caps per target. Requires user approval.",
 		Params: []registry.Param{
 			{Name: "targets", Type: registry.ParamURL, Required: true,
 				Description: "Target URL(s), http(s)://host/path (user-defined targets only)"},
 			{Name: "checks", Type: registry.ParamString, Default: "",
-				Description: "Comma-separated subset: sqli,xss,redirect,header,lfi. Default: all five"},
+				Description: "Comma-separated subset: sqli,xss,redirect,header,lfi,ssrf. Default: all six"},
 		},
 		Run: runWebVulnProbe,
 	}
@@ -138,6 +245,7 @@ func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 		"redirect": checkOpenRedirect,
 		"header":   checkHeaderInjection,
 		"lfi":      checkLFI,
+		"ssrf":     checkSSRFLite,
 	}
 	want := map[string]bool{}
 	if raw := strings.TrimSpace(strParam(in.Params, "checks", "")); raw != "" {
@@ -146,7 +254,7 @@ func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 			if _, ok := enabled[name]; ok {
 				want[name] = true
 			} else if name != "" {
-				return registry.Output{}, fmt.Errorf("check %q tidak dikenal (sqli,xss,redirect,header,lfi)", name)
+				return registry.Output{}, fmt.Errorf("check %q tidak dikenal (sqli,xss,redirect,header,lfi,ssrf)", name)
 			}
 		}
 	}
@@ -197,10 +305,26 @@ func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 	}
 	ev.Progress(1, 1)
 
+	// Counter WAJIB lewat ev.Counter: taskmgr.finalize menimpa
+	// Summary.Counters dengan snapshot emitter (manager.go), jadi nilai yang
+	// hanya di-set di SummarySpec hilang di produksi — test Run-langsung
+	// tidak menangkapnya. SummarySpec di bawah tetap diisi untuk pemanggilan
+	// langsung (dev/test) dan sebagai dokumentasi bentuk.
+	counters := map[string]int64{
+		"candidates_total": int64(len(findings)),
+		"candidates_sqli":  perCheck["sqli"], "candidates_xss": perCheck["xss"],
+		"candidates_redirect": perCheck["redirect"], "candidates_header": perCheck["header"],
+		"candidates_lfi": perCheck["lfi"], "candidates_ssrf": perCheck["ssrf"],
+	}
+	for k, v := range counters {
+		ev.Counter(k, v)
+	}
+
 	notes := []string{
-		"DETECTION bukan eksploitasi: canary pasif + error signature; tidak ada payload destruktif",
+		"DETECTION bukan eksploitasi: canary pasif + error signature + korpus pemicu (kutip/traversal/CRLF) tanpa payload destruktif",
 		fmt.Sprintf("cap keras %d request/target, %d target", webVulnMaxReqPerTarget, webVulnMaxTargets),
-		"kandidat butuh verifikasi manual — refleksi canary bukan konfirmasi XSS, error SQL bukan konfirmasi injeksi",
+		"kandidat butuh verifikasi manual — refleksi canary bukan konfirmasi XSS, error SQL bukan konfirmasi injeksi, Location internal bukan konfirmasi SSRF",
+		"ssrf-lite hanya mengamati Location respons; tool TIDAK PERNAH mem-fetch alamat internal",
 	}
 	if len(findings) == 0 {
 		notes = append(notes, "tidak ada kandidat terdeteksi")
@@ -212,14 +336,9 @@ func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 	return registry.Output{
 		Summary: registry.SummarySpec{
 			Tool: "web_vuln_probe", Status: "ok",
-			Counters: map[string]int64{
-				"candidates_total": int64(len(findings)),
-				"candidates_sqli":  perCheck["sqli"], "candidates_xss": perCheck["xss"],
-				"candidates_redirect": perCheck["redirect"], "candidates_header": perCheck["header"],
-				"candidates_lfi": perCheck["lfi"],
-			},
-			Samples: samples,
-			Notes:   notes,
+			Counters: counters,
+			Samples:  samples,
+			Notes:    notes,
 		},
 		Artifacts: []registry.ArtifactRef{}, // temuan = rows + report; tidak ada file
 	}, nil
@@ -247,16 +366,25 @@ func (c *vulnClient) get(ctx context.Context, rawurl string) (int, http.Header, 
 	return resp.StatusCode, resp.Header, string(body), nil
 }
 
-// firstQueryParam: param pertama dari query string URL.
+// firstQueryParam: param pertama dari query string URL — urut leksikografis.
+// `for k := range u.Query()` mengacak urutan (iterasi map Go), jadi target
+// ber-param ganda bisa memprobe param berbeda tiap run: nondeterminisme
+// yang sama kelasnya dengan bug urutan check (lihat mc_test.go).
 func firstQueryParam(rawurl string) string {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return ""
 	}
-	for k := range u.Query() {
-		return k
+	q := u.Query()
+	if len(q) == 0 {
+		return ""
 	}
-	return ""
+	keys := make([]string, 0, len(q))
+	for k := range q {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys[0]
 }
 
 // injectParam mengganti/menambah nilai param dengan payload.
@@ -271,44 +399,57 @@ func injectParam(rawurl, param, value string) string {
 	return u.String()
 }
 
-// checkSQLError: tanda kutip tunggal → bila error SQL bocor di body,
-// input masuk ke query tanpa sanitasi. Pasif: hanya memicu pesan error.
+// checkSQLError: kutip/backslash → bila error SQL bocor di body, input
+// masuk ke query tanpa sanitasi. Pasif: hanya memicu pesan error. Berhenti
+// pada hit pertama per target (hemat request; kandidat sudah terbukti).
 func checkSQLError(ctx context.Context, c *vulnClient, target string, used *int) []webVulnFinding {
 	param := firstQueryParam(target)
 	if param == "" {
 		return nil
 	}
-	*used++
-	payloadURL := injectParam(target, param, "'"+c.canary)
-	_, _, body, err := c.get(ctx, payloadURL)
-	if err != nil {
-		return nil
-	}
-	low := strings.ToLower(body)
-	for _, sig := range sqlErrorSignatures {
-		if strings.Contains(low, sig) {
-			return []webVulnFinding{{Check: "sqli", URL: payloadURL,
-				Evidence: "SQL error signature \"" + sig + "\" muncul setelah tanda kutip — input masuk ke query tanpa sanitasi (KANDIDAT)"}}
+	for _, tmpl := range sqliPayloads {
+		if *used >= webVulnMaxReqPerTarget {
+			return nil
+		}
+		*used++
+		payloadURL := injectParam(target, param, strings.ReplaceAll(tmpl, "%s", c.canary))
+		_, _, body, err := c.get(ctx, payloadURL)
+		if err != nil {
+			return nil
+		}
+		low := strings.ToLower(body)
+		for _, sig := range sqlErrorSignatures {
+			if strings.Contains(low, sig) {
+				return []webVulnFinding{{Check: "sqli", URL: payloadURL,
+					Evidence: "SQL error signature \"" + sig + "\" muncul setelah pemicu kutip — input masuk ke query tanpa sanitasi (KANDIDAT)"}}
+			}
 		}
 	}
 	return nil
 }
 
 // checkReflection: HTML canary ter-refleksi MENTAH (tidak di-escape).
+// Korpus menutup tiga konteks umum: body, atribut, dan keluar-tag.
 func checkReflection(ctx context.Context, c *vulnClient, target string, used *int) []webVulnFinding {
 	param := firstQueryParam(target)
 	if param == "" {
 		param = "q"
 	}
-	*used++
-	payloadURL := injectParam(target, param, "<b>"+c.canary+"</b>")
-	_, _, body, err := c.get(ctx, payloadURL)
-	if err != nil {
-		return nil
-	}
-	if strings.Contains(body, "<b>"+c.canary+"</b>") {
-		return []webVulnFinding{{Check: "xss", URL: payloadURL,
-			Evidence: "HTML canary ter-refleksi tanpa escaping — cek konteks & CSP manual (KANDIDAT)"}}
+	marker := "<b>" + c.canary + "</b>"
+	for _, tmpl := range xssPayloads {
+		if *used >= webVulnMaxReqPerTarget {
+			return nil
+		}
+		*used++
+		payloadURL := injectParam(target, param, strings.ReplaceAll(tmpl, "%s", c.canary))
+		_, _, body, err := c.get(ctx, payloadURL)
+		if err != nil {
+			return nil
+		}
+		if strings.Contains(body, marker) {
+			return []webVulnFinding{{Check: "xss", URL: payloadURL,
+				Evidence: "HTML canary ter-refleksi tanpa escaping — cek konteks & CSP manual (KANDIDAT)"}}
+		}
 	}
 	return nil
 }
@@ -337,27 +478,33 @@ func checkOpenRedirect(ctx context.Context, c *vulnClient, target string, used *
 }
 
 // checkHeaderInjection: CRLF di nilai param; bila header canary muncul di
-// response, server meneruskan input ke header.
+// response, server meneruskan input ke header. Korpus menutup CRLF, LF
+// telanjang, dan obs-fold.
 func checkHeaderInjection(ctx context.Context, c *vulnClient, target string, used *int) []webVulnFinding {
 	param := firstQueryParam(target)
 	if param == "" {
 		return nil
 	}
-	*used++
-	payloadURL := injectParam(target, param, c.canary+"\r\nX-Agent1337-Injected: 1")
-	_, header, _, err := c.get(ctx, payloadURL)
-	if err != nil {
-		return nil
-	}
-	if header.Get("X-Agent1337-Injected") == "1" {
-		return []webVulnFinding{{Check: "header", URL: payloadURL,
-			Evidence: "header canary muncul di response — CRLF injection di param '" + param + "' (KANDIDAT)"}}
+	for _, tmpl := range headerPayloads {
+		if *used >= webVulnMaxReqPerTarget {
+			return nil
+		}
+		*used++
+		payloadURL := injectParam(target, param, strings.ReplaceAll(tmpl, "%s", c.canary))
+		_, header, _, err := c.get(ctx, payloadURL)
+		if err != nil {
+			return nil
+		}
+		if header.Get("X-Agent1337-Injected") == "1" {
+			return []webVulnFinding{{Check: "header", URL: payloadURL,
+				Evidence: "header canary muncul di response — CRLF injection di param '" + param + "' (KANDIDAT)"}}
+		}
 	}
 	return nil
 }
 
-// checkLFI: path traversal pasif pada param; bila /etc/passwd terbaca,
-// param masuk ke file access.
+// checkLFI: path traversal pasif pada param; bila konten /etc/passwd
+// (atau win.ini) terbaca, param masuk ke file access tanpa validasi.
 func checkLFI(ctx context.Context, c *vulnClient, target string, used *int) []webVulnFinding {
 	param := firstQueryParam(target)
 	if param == "" {
@@ -376,7 +523,36 @@ func checkLFI(ctx context.Context, c *vulnClient, target string, used *int) []we
 		for _, sig := range lfiSignatures {
 			if strings.Contains(body, sig) {
 				return []webVulnFinding{{Check: "lfi", URL: payloadURL,
-					Evidence: "/etc/passwd content terbaca lewat param '" + param + "' (KANDIDAT LFI)"}}
+					Evidence: "konten file sistem terbaca lewat param '" + param + "' (KANDIDAT LFI)"}}
+			}
+		}
+	}
+	return nil
+}
+
+// checkSSRFLite: param URL-ish diisi tujuan internal (loopback/metadata).
+// DETEKSI SAJA: kita tidak mem-fetch alamat internal — yang diperiksa
+// hanya apakah server MERESPONS dengan Location yang menunjuk ke sana
+// (pola redirect/fetch-side proxy). Fetch internal sungguhan tetap
+// tanggung jawab tool pemanggil yang lebih dalam + approval user.
+func checkSSRFLite(ctx context.Context, c *vulnClient, target string, used *int) []webVulnFinding {
+	for _, p := range ssrfParams {
+		for _, payload := range ssrfPayloads {
+			if *used >= webVulnMaxReqPerTarget {
+				return nil
+			}
+			*used++
+			payloadURL := injectParam(target, p, payload)
+			status, header, _, err := c.get(ctx, payloadURL)
+			if err != nil {
+				return nil
+			}
+			if status < 300 || status > 308 {
+				continue
+			}
+			if ssrfLocationHit(header.Get("Location")) {
+				return []webVulnFinding{{Check: "ssrf", URL: payloadURL,
+					Evidence: "param '" + p + "' mengarahkan server ke alamat internal " + payload + " (KANDIDAT SSRF-lite — verifikasi manual)"}}
 			}
 		}
 	}

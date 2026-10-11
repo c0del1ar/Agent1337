@@ -77,3 +77,29 @@ Sent to the LLM provider: chat text, tool manifests, task summaries,
 compacted-history summaries, vision images the user explicitly
 attached. Never sent: attachment contents (except explicitly attached
 images), raw logs, absolute paths, MCP env values, API keys.
+
+## 8. Hard exclusions — what this app does not build, ever
+
+These are product invariants, not configuration. No tool, playbook,
+MCP preset, or future milestone adds them:
+
+- **No C2 infrastructure** — no command-and-control servers, beacons,
+  listeners, or implant tasking.
+- **No real malware authoring** — generators emit inert markers,
+  scaffolds, or detection material; never functional malicious code.
+  Detection fixtures (e.g. `detection_payloads`) contain pattern
+  markers only — no executable content.
+- **No phishing kits** — no credential-capture pages, no
+  social-engineering lures aimed at people.
+- **No third-party targeting outside user-designated scope** — every
+  network-touching tool takes its targets from the user (hostlist/URL
+  params or chained task results the user ran); nothing sweeps the
+  internet or guesses scope. OSINT tools only query public services
+  with user-supplied values, and say so in their manifests.
+
+Exploitation stays out of native tools by design: native checks are
+non-destructive validation (canary-based detection, read-only
+inspection). Anything more aggressive goes through MCP presets, which
+the user reviews and installs explicitly — and the MCP invocation path
+still passes the gateway with the same gates and audit as native
+tools.

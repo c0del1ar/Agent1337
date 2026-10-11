@@ -348,6 +348,12 @@ func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 		notes = append(notes, "tail output dipotong pada 4KB per stream — selengkapnya di artifact")
 	}
 
+	// Counter lewat emitter: finalize menimpa Summary.Counters dengan snapshot
+	// emitter (taskmgr), jadi nilai Summary saja hilang di produksi. Satu task
+	// = satu perintah, jadi add-satu-kali = nilai akhir.
+	for k, v := range counters {
+		ev.Counter(k, v)
+	}
 	refs := []registry.ArtifactRef{
 		{Name: "stdout.txt", Kind: "text", SizeBytes: outBytes},
 		{Name: "stderr.txt", Kind: "text", SizeBytes: errBytes},

@@ -165,6 +165,13 @@ func RegisterAll() {
 	// Sigma-style, dan hash sampel + pembanding list offline.
 	registry.Register(SigmaCheck())
 	registry.Register(HashLookup())
+	// Milestone lanjutan (Q1–Q5): kedalaman validasi native + defensif.
+	// cookie_audit & tls_fingerprint read-only terhadap target user
+	// (RiskMedium — mode Cautious ikut men-gate); detection_payloads
+	// generator murni tanpa input eksternal (fixture inert).
+	registry.Register(CookieAudit())
+	registry.Register(TLSFingerprint())
+	registry.Register(DetectionPayloads())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

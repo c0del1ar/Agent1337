@@ -34,6 +34,7 @@ import (
 	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
+	"agent1337/internal/stix"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 )
@@ -1352,6 +1353,189 @@ func sanitizeReportName(name string) string {
 		return "project"
 	}
 	return out
+}
+
+// ProjectExportStix men-serialisasi IOC sebuah proyek menjadi bundle
+// STIX 2.1 (PLAN/14 / NEXT-MILESTONE §1), supaya temuan bisa di-push ke
+// MISP/OpenCTI atau dikirim ke CERT. Export-only: import feed adalah
+// keputusan terpisah yang lebih besar.
+//
+// Sumber IOC (bukan tebakan — hanya yang sudah diproduksi):
+//   - artifact iocs.json dari tool ioc_extract (hash, IP, domain, URL, email)
+//   - baris temuan blocklist_check (state "listed")
+//   - baris kandidat subdomain_takeover (state "candidate"/"dangling")
+//
+// File ditulis ke <folder proyek>/Reports/<name>-<ts>.stix.json, sama
+// dengan konvensi report proyek.
+func (a *App) ProjectExportStix(projectID string) (string, error) {
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return "", err
+	}
+	var entry *WorkspaceEntry
+	for i, w := range list {
+		if w.ID == projectID {
+			entry = &list[i]
+			break
+		}
+	}
+	if entry == nil {
+		return "", fmt.Errorf("proyek %q tidak ditemukan", projectID)
+	}
+
+	convs, err := a.db.ListConversationsByWorkspace(a.ctx, projectID, 200)
+	if err != nil {
+		return "", err
+	}
+	indicators, stats, err := a.collectStixIndicators(convs)
+	if err != nil {
+		return "", err
+	}
+	if len(indicators) == 0 {
+		return "", fmt.Errorf("tidak ada IOC untuk di-export: jalankan ioc_extract (atau blocklist_check / subdomain_takeover) di proyek ini dulu")
+	}
+
+	bundle, err := stix.Bundle(indicators, time.Now())
+	if err != nil {
+		return "", err
+	}
+	name := sanitizeReportName(entry.Name)
+	dst := filepath.Join(entry.Path, "Reports",
+		fmt.Sprintf("%s-%s.stix.json", name, time.Now().Format("20060102-150405")))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(dst, bundle.JSON, 0o644); err != nil {
+		return "", err
+	}
+	a.logger.Info("app: project stix exported", "project", entry.Name,
+		"path", dst, "indicators", len(indicators))
+	// Ringkasan terakhir supaya UI bisa menampilkan jumlah per kind.
+	_ = stats
+	return dst, nil
+}
+
+// collectStixIndicators mengumpulkan IOC dari task-task percakapan
+// proyek. Return: indicator list + hitungan per kind (untuk log/UI).
+func (a *App) collectStixIndicators(convs []store.Conversation) ([]stix.Indicator, map[string]int, error) {
+	var out []stix.Indicator
+	stats := map[string]int{}
+	seen := map[string]bool{}
+
+	add := func(kind, value, source string) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return
+		}
+		key := kind + "|" + strings.ToLower(value)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, stix.Indicator{Kind: kind, Value: value, Source: source})
+		stats[kind]++
+	}
+
+	for _, conv := range convs {
+		tasks, err := a.db.ListTasksByConversation(a.ctx, conv.ID, 200)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, t := range tasks {
+			source := t.Tool + "/" + t.ID
+			// ioc_extract: baca artifact penuh (rows cuma sample).
+			if t.Tool == "ioc_extract" {
+				arts, err := a.db.ListArtifacts(a.ctx, t.ID)
+				if err != nil {
+					return nil, nil, err
+				}
+				for _, art := range arts {
+					if art.Name != "iocs.json" {
+						continue
+					}
+					if err := a.stixFromIOCArtifact(art.Path, source, add); err != nil {
+						a.logger.Warn("app: stix read iocs.json", "task", t.ID, "err", err)
+					}
+				}
+				continue
+			}
+			// Task findings yang berbentuk IOC: hanya state yang memang
+			// temuan (listed / candidate / dangling), bukan seluruh baris.
+			if t.Tool != "blocklist_check" && t.Tool != "subdomain_takeover" {
+				continue
+			}
+			rows, _, err := a.db.QueryResultsFiltered(a.ctx, t.ID, store.ResultQuery{Limit: 100000})
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, r := range rows {
+				switch {
+				case t.Tool == "blocklist_check" && r.State == "listed":
+					add(ipKind(r.Target), r.Target, source)
+				case t.Tool == "subdomain_takeover" && (r.State == "candidate" || r.State == "dangling"):
+					add("domain-name", r.Target, source)
+				}
+			}
+		}
+	}
+	return out, stats, nil
+}
+
+// stixFromIOCArtifact mem-parse satu iocs.json hasil ioc_extract dan
+// memanggil add() per IOC. Bentuk file adalah kontrak internal tool
+// (lihat internal/tools/ioc_extract.go) — parse toleran: field hilang
+// berarti tidak ada, bukan error.
+func (a *App) stixFromIOCArtifact(path, source string, add func(kind, value, source string)) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	raw = raw[:min(len(raw), 32<<20)]
+	var doc struct {
+		IOCs struct {
+			SHA256  []string `json:"sha256"`
+			SHA1    []string `json:"sha1"`
+			MD5     []string `json:"md5"`
+			URLs    []string `json:"urls"`
+			IPs     []string `json:"ips"`
+			Domains []string `json:"domains"`
+			Emails  []string `json:"emails"`
+		} `json:"iocs"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return err
+	}
+	for _, h := range doc.IOCs.SHA256 {
+		add("file:hash:sha256", h, source)
+	}
+	for _, h := range doc.IOCs.SHA1 {
+		add("file:hash:sha1", h, source)
+	}
+	for _, h := range doc.IOCs.MD5 {
+		add("file:hash:md5", h, source)
+	}
+	for _, u := range doc.IOCs.URLs {
+		add("url", u, source)
+	}
+	for _, ip := range doc.IOCs.IPs {
+		add(ipKind(ip), ip, source)
+	}
+	for _, d := range doc.IOCs.Domains {
+		add("domain-name", d, source)
+	}
+	for _, e := range doc.IOCs.Emails {
+		add("email-addr", e, source)
+	}
+	return nil
+}
+
+// ipKind memilih ipv4-addr/ipv6-addr dari bentuk string (STIX punya dua
+// tipe objek; salah pilih = pattern tidak valid di MISP).
+func ipKind(ip string) string {
+	if strings.Contains(ip, ":") {
+		return "ipv6-addr"
+	}
+	return "ipv4-addr"
 }
 
 // ============ preview ============

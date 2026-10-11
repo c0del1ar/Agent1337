@@ -78,6 +78,10 @@ func runStringEncode(_ context.Context, in registry.Input, ev registry.Emitter) 
 	goSrc := generateGoSource(scheme, encoded, key, decoder)
 
 	ev.Progress(1, 1)
+	// Counter lewat emitter: finalize menimpa Summary.Counters dengan snapshot
+	// emitter (taskmgr), jadi nilai Summary saja hilang di produksi.
+	ev.Counter("encoded_len", int64(len(encoded)))
+	ev.Counter("input_len", int64(len(text)))
 	return registry.Output{
 		Summary: registry.SummarySpec{
 			Tool:     "string_encode",

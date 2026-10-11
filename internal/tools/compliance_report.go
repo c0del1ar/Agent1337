@@ -146,6 +146,11 @@ func runComplianceReport(_ context.Context, in registry.Input, ev registry.Emitt
 	}
 
 	ev.Progress(1, 1)
+	// Counter lewat emitter: finalize menimpa Summary.Counters dengan snapshot
+	// emitter (taskmgr), jadi nilai Summary saja hilang di produksi.
+	ev.Counter("tasks", int64(len(results)))
+	ev.Counter("rated", int64(rated))
+	ev.Counter("detected", int64(detected))
 	return registry.Output{
 		Summary: registry.SummarySpec{
 			Tool:   "compliance_report",
