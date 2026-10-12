@@ -180,6 +180,36 @@ var rules = []rule{
 		trigger: []string{"dirb", "dirbuster", "gobuster", "feroxbuster", "wfuzz", "ffuf"},
 		match:   always,
 	},
+	// Eksploitasi native (T1–T5): alat eksternal yang mengotomasi kelas
+	// kerentanan yang sama dipetakan ke tool native — hasilnya terstruktur
+	// (rows + artifact), bounded, dan lewat gate persetujuan user.
+	// Trigger unik per binary; tidak ada yang tumpang tindih dengan rule
+	// lain di tabel ini.
+	{
+		tool: "sql_inject", why: "konfirmasi SQL injection + metadata bounded",
+		trigger: []string{"sqlmap", "ghauri"},
+		match:   always,
+	},
+	{
+		tool: "command_inject", why: "konfirmasi OS command injection + output recon bounded",
+		trigger: []string{"commix"},
+		match:   always,
+	},
+	{
+		tool: "lfi_read", why: "konfirmasi path traversal/LFI + baca file well-known bounded",
+		trigger: []string{"lfisuite", "dotdotpwn"},
+		match:   always,
+	},
+	{
+		tool: "ssti_eval", why: "konfirmasi server-side template injection (aritmetika canary)",
+		trigger: []string{"tplmap"},
+		match:   always,
+	},
+	{
+		tool: "ssrf_fetch", why: "konfirmasi SSRF via endpoint metadata internal tetap",
+		trigger: []string{"ssrfmap"},
+		match:   always,
+	},
 	{
 		tool: "port_scan", why: "pemindaian port",
 		trigger: []string{"nmap", "masscan", "naabu"},

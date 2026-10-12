@@ -142,7 +142,9 @@ jobs:
             FuzzDockerhubUsernameValidation \
             FuzzDevtoUsernameValidation \
             FuzzHackernewsUsernameValidation \
-            FuzzMastodonParse
+            FuzzMastodonParse \
+            FuzzExploitParamNames \
+            FuzzExploitMarkerExtract
           do
             echo "::group::$target"
             go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s
@@ -195,6 +197,12 @@ jobs:
     env:
       # Tag v1.2.3 → versi "v1.2.3" untuk penamaan dmg/deb/installer.
       RELEASE_VERSION: ${{ github.ref_name }}
+      # secrets.* tidak boleh dipakai langsung di `if:` step (workflow
+      # invalid saat parse — job tidak pernah dibuat). Pola resmi: salurkan
+      # lewat env job-level, lalu cek `env.X != ''` di step.
+      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_PFX_BASE64 != '' }}
+      HAS_MACOS_CERT: ${{ secrets.MACOS_P12_BASE64 != '' }}
+      HAS_APPLE_CREDS: ${{ secrets.APPLE_ID != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -239,7 +247,7 @@ jobs:
           }
 
       - name: Decode code-signing certificate (Windows)
-        if: runner.os == 'Windows' && secrets.WINDOWS_PFX_BASE64 != ''
+        if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
         shell: pwsh
         run: |
           $pfx = Join-Path $env:RUNNER_TEMP "agent1337.pfx"
@@ -250,7 +258,7 @@ jobs:
       # macOS: import p12 ke keychain sementara (opsional, dari secret).
       # Password keychain sementara dibuat acak per run dan tidak disimpan.
       - name: Import code-signing identity (macOS)
-        if: runner.os == 'macOS' && secrets.MACOS_P12_BASE64 != ''
+        if: runner.os == 'macOS' && env.HAS_MACOS_CERT == 'true'
         shell: bash
         env:
           MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
@@ -270,7 +278,7 @@ jobs:
           echo "MACOS_CODESIGN_IDENT=${{ secrets.MACOS_CODESIGN_IDENT }}" >> "$GITHUB_ENV"
 
       - name: Notarization credentials (macOS)
-        if: runner.os == 'macOS' && secrets.APPLE_ID != ''
+        if: runner.os == 'macOS' && env.HAS_APPLE_CREDS == 'true'
         shell: bash
         run: |
           {

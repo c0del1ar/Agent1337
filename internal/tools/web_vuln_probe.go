@@ -468,6 +468,10 @@ type vulnClient struct {
 	canary string
 	sstiA  int
 	sstiB  int
+	// ua: User-Agent override. Kosong = "Agent1337-vulnprobe/1.2" (perilaku
+	// lama); tool eksploitasi (T1–T5) mengisi "Agent1337-exploit/1.0"
+	// supaya trafik mereka terpisah di log target.
+	ua string
 }
 
 // get GET satu URL.
@@ -481,7 +485,11 @@ func (c *vulnClient) getOrigin(ctx context.Context, rawurl, origin string) (int,
 	if err != nil {
 		return 0, nil, "", err
 	}
-	req.Header.Set("User-Agent", "Agent1337-vulnprobe/1.2")
+	ua := c.ua
+	if ua == "" {
+		ua = "Agent1337-vulnprobe/1.2"
+	}
+	req.Header.Set("User-Agent", ua)
 	if origin != "" {
 		req.Header.Set("Origin", origin)
 	}

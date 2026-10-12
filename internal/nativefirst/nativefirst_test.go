@@ -58,6 +58,15 @@ func TestMatchTable(t *testing.T) {
 		{"whatweb https://x", "http_probe"},
 
 		{"openssl s_client -connect x:443 -showcerts", "tls_inspect"},
+
+		// Eksploitasi native (T1–T5).
+		{"sqlmap -u 'https://x/p?id=1' --batch", "sql_inject"},
+		{"ghauri -u 'https://x/p?id=1'", "sql_inject"},
+		{"commix --url='https://x/run?cmd=1'", "command_inject"},
+		{"lfisuite -u https://x/read?file=1", "lfi_read"},
+		{"dotdotpwn -m http -h x -f /etc/passwd", "lfi_read"},
+		{"tplmap -u 'https://x/render?tpl=1'", "ssti_eval"},
+		{"ssrfmap -r req.txt -p url", "ssrf_fetch"},
 	}
 	for _, c := range cases {
 		got, ok := Match(c.command)

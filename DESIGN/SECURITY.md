@@ -97,9 +97,11 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation stays out of native tools by design: native checks are
-non-destructive validation (canary-based detection, read-only
-inspection). Anything more aggressive goes through MCP presets, which
-the user reviews and installs explicitly — and the MCP invocation path
-still passes the gateway with the same gates and audit as native
-tools.
+Exploitation is native and bounded (the T1–T5 tools: sql_inject,
+command_inject, lfi_read, ssti_eval, ssrf_fetch): they confirm and
+demonstrate vulnerabilities on user-designated targets with fixed
+payload corpora, bounded extraction (metadata, a fixed file list,
+fixed recon commands, fixed internal endpoints), hard request caps per
+target, and `RiskLevel=high` approval gates. They never relay
+arbitrary queries, commands, files, or URLs from the model, and never
+build persistence, C2, or self-propagation.

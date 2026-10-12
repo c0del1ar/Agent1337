@@ -98,16 +98,16 @@ func Bundle(indicators []Indicator, now time.Time) (*BundleResult, error) {
 
 		id := deterministicID("indicator", key)
 		obj := map[string]any{
-			"type":            "indicator",
-			"spec_version":    SpecVersion,
-			"id":              id,
-			"created":         ts,
-			"modified":        ts,
-			"created_by_ref":  IdentityID,
-			"name":            value,
-			"pattern":         stixPattern,
-			"pattern_type": "stix",
-			"valid_from":   ts,
+			"type":           "indicator",
+			"spec_version":   SpecVersion,
+			"id":             id,
+			"created":        ts,
+			"modified":       ts,
+			"created_by_ref": IdentityID,
+			"name":           value,
+			"pattern":        stixPattern,
+			"pattern_type":   "stix",
+			"valid_from":     ts,
 			// "unknown", bukan "malicious-activity": exporter ini
 			// menyalin temuan apa adanya (attack surface, IOC dari sampel
 			// yang bisa saja benign). Klaim "malicious" adalah keputusan

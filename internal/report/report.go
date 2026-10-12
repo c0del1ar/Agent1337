@@ -747,6 +747,13 @@ func stateClass(s string) string {
 	switch s {
 	case "open", "live", "ok", "found", "responded", "crawled", "checked", "banner", "grabbed":
 		return "ok"
+	case "confirmed", "metadata", "cmd_output", "file_read", "engine":
+		// Eksploitasi native (T1–T5): temuan terkonfirmasi + turunannya
+		// dirender sebagai temuan (hijau), bukan muted.
+		return "ok"
+	case "redirect_only":
+		// Observasi, bukan konfirmasi — tetap terlihat sebagai peringatan.
+		return "warn"
 	case "error", "failed":
 		return "error"
 	default:

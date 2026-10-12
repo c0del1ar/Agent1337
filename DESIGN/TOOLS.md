@@ -88,9 +88,9 @@ Rules, and why:
 2. **`Row` is the unit of result data**: `{Target, Port, State, Detail,
    DurMS, Extra}`. `State` is a short lowercase verb from the tool's
    vocabulary (`live`, `open`, `found`, `responded`, `candidate`,
-   `banner`, `error`, …). The gateway chains on these states (§4) and
-   reports group by them — pick states that read as a finding, not a
-   log line.
+   `confirmed`, `banner`, `error`, …). The gateway chains on these
+   states (§4) and reports group by them — pick states that read as a
+   finding, not a log line.
 3. **Artifacts** are files written into `Workdir`, declared as
    `{Name, Kind(text|jsonl|log|summary), Entries, SizeBytes}`. Raw data
    lives here; users open them from the task drawer (hex/preview).
@@ -158,6 +158,17 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | devto_profile | `article` |
 | hackernews_profile | `story`, `comment` |
 | mastodon_profile | `link` |
+| sql_inject | `confirmed`, `metadata` |
+| command_inject | `confirmed`, `cmd_output` |
+| lfi_read | `confirmed`, `file_read` |
+| ssti_eval | `confirmed`, `engine` |
+| ssrf_fetch | `confirmed`, `redirect_only` |
+
+The five exploitation tools are also consumers: they take full URLs
+(`task:<id>` chained from web_vuln_probe's `candidate` state or given
+directly), because an injection point is a URL plus a parameter, and
+their output rows are themselves chainable — e.g. a `confirmed`
+sql_inject URL feeds a follow-up run on the same point.
 
 Consumer kinds differ:
 

@@ -172,6 +172,17 @@ func RegisterAll() {
 	registry.Register(CookieAudit())
 	registry.Register(TLSFingerprint())
 	registry.Register(DetectionPayloads())
+	// Eksploitasi native (T1–T5, permintaan user): konfirmasi + eksploitasi
+	// BOUNDED langsung ke target user — korpus payload/query/file/endpoint
+	// dibangun tool, tanpa relay input arbitrer dari model, cap request
+	// keras per target. Kelimanya RiskLevel HIGH → gate manifest M-A:
+	// task diparkir pending_confirmation sampai user menyetujui. Target
+	// bisa dari user ATAU chain dari web_vuln_probe (candidate*).
+	registry.Register(SQLInject())
+	registry.Register(CommandInject())
+	registry.Register(LFIRead())
+	registry.Register(SSTIEval())
+	registry.Register(SSRFetch())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())
