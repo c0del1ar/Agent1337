@@ -265,6 +265,105 @@ func FuzzExploitMarkerExtract(f *testing.F) {
 	})
 }
 
+// FuzzCVEPocFilter: input param `cves` acak → cvePocFilter harus tidak
+// panic; bila sukses hasilnya selalu subset korpus yang valid (tanpa id
+// asing), deterministik, dan tidak pernah menghasilkan filter kosong
+// (fallback = semua korpus).
+func FuzzCVEPocFilter(f *testing.F) {
+	f.Add("")
+	f.Add("CVE-2021-44228")
+	f.Add("CVE-2021-42013")
+	f.Add("cve-2014-6271, CVE-2018-7600")
+	f.Add("CVE-9999-0001")
+	f.Add(",,,\n, ")
+	f.Add("CVE-2014-6271,CVE-2014-6271")
+
+	known := map[string]bool{}
+	for _, k := range cvePocNames() {
+		known[k] = true
+	}
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got1, err1 := cvePocFilter(raw)
+		got2, err2 := cvePocFilter(raw)
+		if (err1 == nil) != (err2 == nil) {
+			t.Fatalf("tidak deterministik: err %v vs %v (input %q)", err1, err2, raw)
+		}
+		if err1 != nil {
+			return
+		}
+		if len(got1) != len(got2) {
+			t.Fatalf("tidak deterministik: %v vs %v (input %q)", got1, got2, raw)
+		}
+		for k := range got1 {
+			if !known[k] {
+				t.Errorf("filter memuat id asing %q (input %q)", k, raw)
+			}
+			if !got2[k] {
+				t.Errorf("tidak deterministik pada %q (input %q)", k, raw)
+			}
+		}
+		if len(got1) == 0 {
+			t.Errorf("filter kosong (input %q) — fallback harus semua korpus", raw)
+		}
+	})
+}
+
+// FuzzOOBCanaryMatch: byte pertama koneksi acak → oobSanitize harus tidak
+// panic, deterministik, hasilnya bounded ≤ max dan hanya printable
+// 0x20..0x7e.
+func FuzzOOBCanaryMatch(f *testing.F) {
+	f.Add("cn=zzcafe1234zz")
+	f.Add("\x30\x0c\x02\x01\x01\x60\x07")
+	f.Add("")
+	f.Add(strings.Repeat("A", 600))
+
+	f.Fuzz(func(t *testing.T, first string) {
+		got1 := oobSanitize(first, oobFirstBytes)
+		got2 := oobSanitize(first, oobFirstBytes)
+		if got1 != got2 {
+			t.Fatalf("tidak deterministik: %q vs %q", got1, got2)
+		}
+		if len(got1) > oobFirstBytes {
+			t.Errorf("hasil melebihi batas: %d > %d", len(got1), oobFirstBytes)
+		}
+		for _, b := range []byte(got1) {
+			if b < 0x20 || b >= 0x7f {
+				t.Fatalf("byte non-printable 0x%02x lolos: %q", b, got1)
+			}
+		}
+	})
+}
+
+// FuzzExploitIndexFold: pencarian case-insensitive byte-safe harus tidak
+// panic untuk body biner apa pun (strings.ToLower bisa memperpanjang
+// string non-UTF8 — sumber panic yang dihindari) dan setiap indeks yang
+// dikembalikan harus benar-benar match setelah fold per byte.
+func FuzzExploitIndexFold(f *testing.F) {
+	f.Add("UID=33(WWW-DATA)", "uid=")
+	f.Add("\xff\xfeAbCd", "abcd")
+	f.Add("", "x")
+	f.Add("nope", "abcd")
+
+	f.Fuzz(func(t *testing.T, text, sig string) {
+		i := exploitIndexFold(text, sig)
+		if i < -1 || (i >= 0 && i+len(sig) > len(text)) {
+			t.Fatalf("indeks di luar batas: %d (len text=%d sig=%q)", i, len(text), sig)
+		}
+		if i >= 0 {
+			for j := 0; j < len(sig); j++ {
+				c := text[i+j]
+				if c >= 'A' && c <= 'Z' {
+					c += 'a' - 'A'
+				}
+				if c != sig[j] {
+					t.Fatalf("match palsu di %d (text=%q sig=%q)", i, text, sig)
+				}
+			}
+		}
+	})
+}
+
 // FuzzDocumentMetadata: byte dokumen acak/termutasi → extractMetadata
 // (PDF/JPEG/PNG/OOXML) tidak boleh panic dan hasilnya harus deterministik.
 // Seed dari fixture valid per format supaya mutasi menjelajahi sekitar

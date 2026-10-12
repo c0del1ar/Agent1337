@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 102+ deterministic tools across discovery, OSINT
+- **Toolkit** — 104+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -25,11 +25,15 @@ Feature surface:
   News/Mastodon profiles))), service, web, shell,
   binary/RE, hardening, and threat-analysis domains, with MITRE ATT&CK
   mapping and full IPv6 support. Offensive depth: native exploitation
-  tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch)
-  that confirm and demonstrate vulnerabilities against user-designated
-  targets with bounded extraction — fixed payload corpora, hard request
-  caps, and per-call approval gates; they never relay arbitrary
-  queries, commands, files, or URLs. Defensive depth: cookie/session
+  tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
+  rce_exec, cve_poc) that confirm and demonstrate vulnerabilities
+  against user-designated targets with bounded extraction — fixed
+  payload corpora, hard request caps, and per-call approval gates; they
+  never relay arbitrary queries, commands, files, or URLs. rce_exec
+  escalates a confirmed template injection to proven command execution
+  (fixed per-engine gadgets, fixed recon commands); cve_poc verifies
+  named CVEs from an embedded PoC corpus, with a transient OOB callback
+  listener for blind JNDI-class checks (Log4Shell). Defensive depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, and `detection_payloads` (validates the embedded
   sigma/yara rule sets against inert fixtures and exports the corpus

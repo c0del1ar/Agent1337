@@ -210,6 +210,21 @@ var rules = []rule{
 		trigger: []string{"ssrfmap"},
 		match:   always,
 	},
+	// Eksploitasi native lanjutan (T6–T7): shell RCE dan framework CVE
+	// punya jalur native yang bounded — korpus gadget/check TETAP, perintah
+	// recon tetap, gate persetujuan user. msfconsole/msf memetakan ke
+	// cve_poc (verifikasi CVE bernama), searchsploit ke exploit_intel
+	// (intel PoC offline, bukan eksekusi skrip).
+	{
+		tool: "cve_poc", why: "verifikasi CVE bernama via korpus PoC tetap (tanpa eksekusi skrip pihak ketiga)",
+		trigger: []string{"msfconsole", "msf"},
+		match:   always,
+	},
+	{
+		tool: "exploit_intel", why: "intel PoC/CVE offline (bukan eksekusi)",
+		trigger: []string{"searchsploit"},
+		match:   always,
+	},
 	{
 		tool: "port_scan", why: "pemindaian port",
 		trigger: []string{"nmap", "masscan", "naabu"},

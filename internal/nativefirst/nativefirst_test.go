@@ -67,6 +67,11 @@ func TestMatchTable(t *testing.T) {
 		{"dotdotpwn -m http -h x -f /etc/passwd", "lfi_read"},
 		{"tplmap -u 'https://x/render?tpl=1'", "ssti_eval"},
 		{"ssrfmap -r req.txt -p url", "ssrf_fetch"},
+
+		// Eksploitasi native lanjutan (T6–T7).
+		{"msfconsole -q -x 'use exploit/multi/http/log4shell'", "cve_poc"},
+		{"msf -q -r script.rc", "cve_poc"},
+		{"searchsploit apache 2.4.49", "exploit_intel"},
 	}
 	for _, c := range cases {
 		got, ok := Match(c.command)
