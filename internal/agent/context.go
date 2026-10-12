@@ -64,7 +64,12 @@ Behavior:
 	   (listed), robtex_intel (pdns), keybase_lookup (proof, account),
 	   gitlab_profile (project), dockerhub_profile (repo), devto_profile
 	   (article), hackernews_profile (story, comment), mastodon_profile
-	   (link).
+	   (link), sql_inject (confirmed, metadata), command_inject
+	   (confirmed, cmd_output), lfi_read (confirmed, file_read), ssti_eval
+	   (confirmed, engine), ssrf_fetch (confirmed, redirect_only).
+	   web_vuln_probe candidates feed the native exploitation tools
+	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch) via
+	   "task:<id>" — all five require user approval before they run.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not

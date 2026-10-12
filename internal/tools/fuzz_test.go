@@ -197,6 +197,74 @@ func FuzzWebVulnPathInject(f *testing.F) {
 	})
 }
 
+// FuzzExploitParamNames: URL acak → exploitParamNames harus deterministik
+// (urutan leksikografis, bukan iterasi map Go), bounded ≤ exploitMaxParams,
+// tanpa duplikat, dan setiap nama yang dikembalikan benar-benar ada di
+// query URL.
+func FuzzExploitParamNames(f *testing.F) {
+	f.Add("http://h/p?zeta=1&alpha=2&mid=3")
+	f.Add("http://h/p?a=1")
+	f.Add("http://h/p")
+	f.Add("http://h/p?x=1&x=2&x=3")
+	f.Add("http://[::1]:8080/p?b=1&a=2")
+
+	f.Fuzz(func(t *testing.T, rawurl string) {
+		got1 := exploitParamNames(rawurl)
+		got2 := exploitParamNames(rawurl)
+		if len(got1) != len(got2) {
+			t.Fatalf("tidak deterministik: %v vs %v (input %q)", got1, got2, rawurl)
+		}
+		for i := range got1 {
+			if got1[i] != got2[i] {
+				t.Fatalf("tidak deterministik: %v vs %v (input %q)", got1, got2, rawurl)
+			}
+		}
+		if len(got1) > exploitMaxParams {
+			t.Errorf("tidak bounded: %d nama (input %q)", len(got1), rawurl)
+		}
+		for i := 1; i < len(got1); i++ {
+			if got1[i] <= got1[i-1] {
+				t.Errorf("tidak terurut ketat: %v (input %q)", got1, rawurl)
+			}
+		}
+		if u, err := url.Parse(rawurl); err == nil {
+			q := u.Query()
+			for _, name := range got1 {
+				if _, ok := q[name]; !ok {
+					t.Errorf("nama %q tidak ada di query %q", name, rawurl)
+				}
+			}
+		}
+	})
+}
+
+// FuzzExploitMarkerExtract: body/marker acak → markerExtract harus tidak
+// panic, deterministik, dan hasilnya selalu bounded oleh max — kontrak
+// yang dipakai ekstraksi metadata SQLi.
+func FuzzExploitMarkerExtract(f *testing.F) {
+	f.Add("~~a~~nilai~~a~~", "~~a~~", "~~a~~", 160)
+	f.Add("no markers", "~~x~~", "~~x~~", 64)
+	f.Add("~~x~~no end", "~~x~~", "~~x~~", 64)
+	f.Add("", "", "", 32)
+
+	f.Fuzz(func(t *testing.T, body, start, end string, max int) {
+		if max < 0 {
+			return // max negatif tidak dipakai di produksi; hindari slice panic
+		}
+		got1, ok1 := markerExtract(body, start, end, max)
+		got2, ok2 := markerExtract(body, start, end, max)
+		if ok1 != ok2 || got1 != got2 {
+			t.Fatalf("tidak deterministik: (%q,%v) vs (%q,%v)", got1, ok1, got2, ok2)
+		}
+		if len(got1) > max {
+			t.Errorf("hasil melebihi max: len=%d max=%d", len(got1), max)
+		}
+		if !ok1 && got1 != "" {
+			t.Errorf("ok=false tapi hasil %q", got1)
+		}
+	})
+}
+
 // FuzzDocumentMetadata: byte dokumen acak/termutasi → extractMetadata
 // (PDF/JPEG/PNG/OOXML) tidak boleh panic dan hasilnya harus deterministik.
 // Seed dari fixture valid per format supaya mutasi menjelajahi sekitar
