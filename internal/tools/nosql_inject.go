@@ -478,25 +478,11 @@ func nosqlAuthHit(pair nosqlPair, bl nosqlBaseline, tokens []string) (string, bo
 }
 
 // nosqlAuthDifferential: evaluasi murni TRUE/FALSE (tanpa gate anti-echo).
-//   - TRUE ($ne match-all) harus respons normal: status < 400. WAF yang
-//     memblokir payload $ne (403) sementara $eq lolos BUKAN bukti injeksi.
-//   - TRUE harus BEDA dari FALSE: status berbeda, atau panjang di luar
-//     toleransi (exploitSimilarLen). Dua string literal acak pada app yang
-//     tidak mem-parse operator menghasilkan respons identik → tolak.
-//   - FALSE harus berperilaku "tidak match": error (≥400), kosong, lebih
-//     pendek dari TRUE, atau setara baseline "tidak match". Template
-//     seragam = false negative yang diterima (FP lebih mahal dari FN).
+// Predikat differential tinggal di exploit_common.go (exploitDifferential) —
+// satu definisi FP untuk NoSQL dan LDAP.
 func nosqlAuthDifferential(pair nosqlPair, bl nosqlBaseline) (string, bool) {
 	lenT, lenF := len(pair.bodyT), len(pair.bodyF)
-	if pair.statusT >= 400 {
-		return "", false
-	}
-	differ := pair.statusT != pair.statusF || !exploitSimilarLen(lenT, lenF)
-	if !differ {
-		return "", false
-	}
-	degraded := pair.statusF >= 400 || lenF == 0 || lenF < lenT || exploitSimilarLen(lenF, bl.length)
-	if !degraded {
+	if !exploitDifferential(pair.statusT, lenT, pair.statusF, lenF, bl.length) {
 		return "", false
 	}
 	return fmt.Sprintf("differential: baseline=%d (%dB), TRUE($ne)=%d (%dB), FALSE($eq)=%d (%dB)",
