@@ -226,7 +226,7 @@ func normalizeBlueskyHandle(raw string) (string, bool) {
 	}
 	for _, p := range []string{"www.bsky.app/profile/", "bsky.app/profile/"} {
 		if strings.HasPrefix(lower, p) {
-			s, lower = s[len(p):], lower[len(p):]
+			s = s[len(p):]
 			break
 		}
 	}

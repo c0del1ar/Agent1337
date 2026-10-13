@@ -22,8 +22,6 @@ import (
 )
 
 type fakeIdS struct {
-	mu sync.Mutex
-
 	issuedState  string
 	issuedCode   string
 	lastAuthQ    url.Values

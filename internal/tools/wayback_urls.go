@@ -60,14 +60,6 @@ func WaybackURLs() *registry.Tool {
 	}
 }
 
-type waybackCDXRow struct {
-	URL       string `json:"url"`
-	Timestamp string `json:"timestamp"`
-	Status    string `json:"statuscode"`
-	Mime      string `json:"mime_type"`
-	Digest    string `json:"digest"`
-}
-
 type waybackDomainResult struct {
 	Domain    string   `json:"domain"`
 	Total     int      `json:"total"`
