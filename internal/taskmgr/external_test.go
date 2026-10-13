@@ -112,7 +112,11 @@ func TestApprovedExternalTaskRunsThroughRunner(t *testing.T) {
 		t.Fatalf("GetTask: %v", err)
 	}
 	if row.Status != string(StatusCompleted) {
-		t.Fatalf("status = %q (%v), ingin completed", row.Status, row.FailReason)
+		reason := ""
+		if row.FailReason != nil {
+			reason = *row.FailReason
+		}
+		t.Fatalf("status = %q (%s), ingin completed", row.Status, reason)
 	}
 	if len(runner.calls) != 1 || runner.calls[0] != "mcp_acme__scan" {
 		t.Fatalf("runner dipanggil %v, ingin sekali dengan nama tool MCP", runner.calls)

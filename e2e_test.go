@@ -132,7 +132,11 @@ func waitTerminal(t *testing.T, db *store.DB, taskID string) string {
 		case "completed", "completed_with_errors":
 			return row.Status
 		case "failed", "canceled":
-			t.Fatalf("task %s berakhir %s", taskID, row.Status)
+			reason := ""
+			if row.FailReason != nil {
+				reason = *row.FailReason
+			}
+			t.Fatalf("task %s berakhir %s (%s)", taskID, row.Status, reason)
 		}
 		select {
 		case <-deadline:

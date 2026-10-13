@@ -130,7 +130,11 @@ func TestPlaybookRunChainedSteps(t *testing.T) {
 		t.Fatal("task port_scan tidak ada di percakapan")
 	}
 	if second.Status != "completed" && second.Status != "completed_with_errors" {
-		t.Fatalf("task port_scan status = %s (fail=%v)", second.Status, second.FailReason)
+		reason := ""
+		if second.FailReason != nil {
+			reason = *second.FailReason
+		}
+		t.Fatalf("task port_scan status = %s (fail=%s)", second.Status, reason)
 	}
 	// Slot {{1}} diganti "task:<id>" lalu diekspansi gateway menjadi
 	// host hasil discover_hosts — params snapshot menyimpan target

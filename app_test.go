@@ -103,7 +103,11 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		}
 		if taskmgr.Status(row.Status).Terminal() {
 			if row.Status != string(taskmgr.StatusCompleted) {
-				t.Fatalf("status = %s (%v)", row.Status, row.FailReason)
+				reason := ""
+				if row.FailReason != nil {
+					reason = *row.FailReason
+				}
+				t.Fatalf("status = %s (%s)", row.Status, reason)
 			}
 			break
 		}
