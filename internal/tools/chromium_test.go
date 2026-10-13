@@ -38,6 +38,8 @@ func TestFindChromiumFindsPlaywrightCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	// os.UserHomeDir() membaca USERPROFILE di Windows, HOME di Unix.
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("AGENT1337_CHROMIUM", "")
 	// Pastikan tidak ada chrome di PATH yang mengalahkan cache.
 	old := lookPath
@@ -56,6 +58,8 @@ func TestFindChromiumFindsPlaywrightCache(t *testing.T) {
 func TestFindChromiumNotFoundMessage(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	// os.UserHomeDir() membaca USERPROFILE di Windows, HOME di Unix.
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("AGENT1337_CHROMIUM", "")
 	old := lookPath
 	lookPath = func(string) (string, error) { return "", os.ErrNotExist }
