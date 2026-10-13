@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -393,6 +394,13 @@ func TestHardeningCounterOrderIsFixed(t *testing.T) {
 	}
 	if got := hardeningCounts(); len(got) != len(want) {
 		t.Errorf("hardeningCounts() punya %d key, ingin %d", len(got), len(want))
+	}
+
+	// runHardeningLinux menolak host non-Linux (guard runtime) — di macOS/
+	// Windows invarian urutan counter tetap dikunci lewat bagian di atas,
+	// tapi eksekusi penuh hanya bermakna di Linux.
+	if runtime.GOOS != "linux" {
+		t.Skip("runHardeningLinux butuh host Linux")
 	}
 
 	ev := &recordEmitter{}
