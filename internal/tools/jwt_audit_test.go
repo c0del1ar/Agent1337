@@ -87,7 +87,6 @@ type jwtTestConfig struct {
 	weakSecret string // terima HS256 dengan secret ini (selain origSecret)
 	alwaysOK   bool   // terima SEMUA token (endpoint tidak membedakan)
 	rejectAll  bool   // tolak SEMUA token (token asli pun ditolak)
-	blurOK     bool   // terima token asli DAN tolak semua forged (server bersih)
 }
 
 // jwtTestHandler: validator yang benar-benar memeriksa signature.
