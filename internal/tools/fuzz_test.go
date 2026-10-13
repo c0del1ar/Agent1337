@@ -8,6 +8,8 @@ package tools
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
@@ -395,6 +397,180 @@ func FuzzDocumentMetadata(f *testing.F) {
 		fields2, _, _, _ := extractMetadata(data, int64(len(data)))
 		if len(fields2) != len(fields) {
 			t.Errorf("dua parse berbeda: %d vs %d field", len(fields), len(fields2))
+		}
+	})
+}
+
+// FuzzExploitSubset: filter subset comma-separated acak (dipakai xxe
+// `files`, nosql/ldap `techniques`, jwt `tests`) harus tidak panic;
+// bila sukses hasilnya deterministik, tidak kosong (fallback = semua),
+// dan selalu subset nilai yang dikenal — nilai asing harus error keras,
+// bukan diam-diam diabaikan.
+func FuzzExploitSubset(f *testing.F) {
+	f.Add("")
+	f.Add("passwd")
+	f.Add("passwd,hostname")
+	f.Add("PASSWD, Hostname")
+	f.Add("auth_bypass,error")
+	f.Add("wildcard,bypass,error")
+	f.Add("none,weak_secret,kid")
+	f.Add("asing")
+	f.Add("passwd,asing")
+	f.Add(",,,\n, ")
+
+	known := lfiReadFileNames()
+	knownSet := map[string]bool{}
+	for _, k := range known {
+		knownSet[k] = true
+	}
+	for _, k := range []string{"auth_bypass", "error", "wildcard", "bypass", "none", "weak_secret", "kid"} {
+		knownSet[k] = true
+	}
+	// Daftar nilai yang mungkin dipakai tool mana pun (xxe/nosql/ldap/jwt).
+	allKnown := append(append([]string{}, known...),
+		"auth_bypass", "error", "wildcard", "bypass", "none", "weak_secret", "kid")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got1, err1 := exploitSubset(raw, allKnown)
+		got2, err2 := exploitSubset(raw, allKnown)
+		if (err1 == nil) != (err2 == nil) {
+			t.Fatalf("tidak deterministik: err %v vs %v (input %q)", err1, err2, raw)
+		}
+		if err1 != nil {
+			// Nilai asing → error keras, bukan hasil parsial.
+			if got1 != nil {
+				t.Errorf("error tapi hasil non-nil: %v (input %q)", got1, raw)
+			}
+			return
+		}
+		if len(got1) != len(got2) {
+			t.Fatalf("tidak deterministik: %v vs %v (input %q)", got1, got2, raw)
+		}
+		for k := range got1 {
+			if !knownSet[k] {
+				t.Errorf("filter memuat nilai asing %q (input %q)", k, raw)
+			}
+			if !got2[k] {
+				t.Errorf("tidak deterministik pada %q (input %q)", k, raw)
+			}
+		}
+		if len(got1) == 0 {
+			t.Errorf("filter kosong (input %q) — fallback harus semua", raw)
+		}
+	})
+}
+
+// FuzzNoSQLEncode: builder key/value encoding acak → pasangan T/F yang
+// dihasilkan nosqlEncodings/nosqlErrPayloads harus deterministik, tidak
+// panic, dan URL yang dirakit nosqlInjectGet harus tetap bisa di-parse
+// dengan key T hadir persis (kontrak wire: q.Get(keyT) == valT).
+func FuzzNoSQLEncode(f *testing.F) {
+	f.Add("user", "zzcafe1234zz")
+	f.Add("p[$ne]", "1")
+	f.Add("", "")
+	f.Add("a b&c=d", "v'\"<>")
+	f.Add("ünïcode", "zz1234567890zz")
+
+	f.Fuzz(func(t *testing.T, param, canary string) {
+		base := "http://h/items?seed=1"
+		for _, enc := range nosqlEncodings() {
+			keyT, valT, keyF, valF := enc.build(param, canary)
+			keyT2, valT2, keyF2, valF2 := enc.build(param, canary)
+			if keyT != keyT2 || valT != valT2 || keyF != keyF2 || valF != valF2 {
+				t.Fatalf("encoder %s tidak deterministik: %q/%q/%q/%q vs %q/%q/%q/%q",
+					enc.label, keyT, valT, keyF, valF, keyT2, valT2, keyF2, valF2)
+			}
+			if keyT == "" && param != "" {
+				t.Errorf("encoder %s: key T kosong untuk param %q", enc.label, param)
+			}
+			if keyT == keyF && valT == valF {
+				t.Errorf("encoder %s: pasangan T/F identik (%q=%q)", enc.label, keyT, valT)
+			}
+			for _, kv := range [][2]string{{keyT, valT}, {keyF, valF}} {
+				out := nosqlInjectGet(base, param, kv[0], kv[1])
+				u, err := url.Parse(out)
+				if err != nil {
+					t.Fatalf("encoder %s: URL tak-parse-able %q dari %q", enc.label, out, base)
+				}
+				if got := u.Query().Get(kv[0]); got != kv[1] {
+					t.Errorf("encoder %s: q.Get(%q) = %q, ingin %q (input %q)",
+						enc.label, kv[0], got, kv[1], param)
+				}
+			}
+		}
+		for _, pl := range nosqlErrPayloads(param) {
+			if pl.key == "" {
+				t.Errorf("payload error %s: key kosong", pl.label)
+			}
+			out := nosqlInjectGet(base, param, pl.key, pl.value)
+			u, err := url.Parse(out)
+			if err != nil {
+				t.Fatalf("payload %s: URL tak-parse-able: %q", pl.label, out)
+			}
+			if got := u.Query().Get(pl.key); got != pl.value {
+				t.Errorf("payload %s: q.Get(%q) = %q, ingin %q",
+					pl.label, pl.key, got, pl.value)
+			}
+		}
+	})
+}
+
+// FuzzJWTParse: string token acak → jwtParse harus tidak panic, selalu
+// bounded oleh jwtAuditMaxTokenLen, dan deterministik (error yang sama
+// untuk input yang sama). Round-trip: token yang dirakit jwtEncode harus
+// parse sukses dengan segmen identik.
+func FuzzJWTParse(f *testing.F) {
+	f.Add("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc")
+	f.Add("a.b.c")
+	f.Add("")
+	f.Add("...")
+	f.Add("not a jwt")
+	f.Add(strings.Repeat("A", 20000) + ".b.c")
+	f.Add("eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		tok1, err1 := jwtParse(raw)
+		tok2, err2 := jwtParse(raw)
+		if (err1 == nil) != (err2 == nil) {
+			t.Fatalf("tidak deterministik: err %v vs %v", err1, err2)
+		}
+		if err1 != nil {
+			if tok1 != nil {
+				t.Errorf("error tapi token non-nil untuk %q", raw)
+			}
+			return
+		}
+		if tok1.headerSeg != tok2.headerSeg || tok1.payloadSeg != tok2.payloadSeg ||
+			tok1.sigSeg != tok2.sigSeg {
+			t.Fatalf("tidak deterministik: %+v vs %+v", tok1, tok2)
+		}
+		if len(raw) > jwtAuditMaxTokenLen {
+			t.Fatalf("token melebihi batas lolos parse: %d > %d", len(raw), jwtAuditMaxTokenLen)
+		}
+		if tok1.header == nil || tok1.payload == nil {
+			t.Fatalf("parse sukses tapi map nil: %+v", tok1)
+		}
+		// Round-trip: encode(header,payload) → parse harus memulihkan segmen.
+		hSeg, pSeg, err := jwtEncode(tok1.header, tok1.payload)
+		if err != nil {
+			t.Fatalf("jwtEncode gagal atas hasil parse: %v", err)
+		}
+		rt, err := jwtParse(hSeg + "." + pSeg + ".sig")
+		if err != nil {
+			t.Fatalf("round-trip tidak parse: %v (segmen %q)", err, hSeg)
+		}
+		if rt.headerSeg != hSeg || rt.payloadSeg != pSeg {
+			t.Errorf("round-trip segmen berbeda: %q/%q vs %q/%q",
+				rt.headerSeg, rt.payloadSeg, hSeg, pSeg)
+		}
+		// JSON yang di-encode harus selalu object (bukan array/null).
+		hb, err := base64.RawURLEncoding.DecodeString(rt.headerSeg)
+		if err != nil {
+			t.Fatalf("header hasil encode bukan base64url: %v", err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(hb, &m); err != nil {
+			t.Errorf("header hasil encode bukan JSON object: %v", err)
 		}
 	})
 }

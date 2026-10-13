@@ -225,6 +225,24 @@ var rules = []rule{
 		trigger: []string{"searchsploit"},
 		match:   always,
 	},
+	// Eksploitasi native lanjutan (T8–T11): scanner eksternal untuk kelas
+	// kerentanan yang sama dipetakan ke tool native — korpus tetap, bounded,
+	// gate persetujuan user. Trigger unik per binary.
+	{
+		tool: "xxe_verify", why: "verifikasi XXE (in-band/error/blind-OOB) via korpus tetap",
+		trigger: []string{"xxeinjector", "xxeinjector.rb", "xxer", "xxeserv"},
+		match:   always,
+	},
+	{
+		tool: "nosql_inject", why: "konfirmasi NoSQL injection (operator $ne/$eq + error) bounded",
+		trigger: []string{"nosqlmap"},
+		match:   always,
+	},
+	{
+		tool: "jwt_audit", why: "audit JWT (alg-none, dictionary secret lemah tetap, kid path)",
+		trigger: []string{"jwt_tool", "jwt-cracker", "jwtcrack"},
+		match:   always,
+	},
 	{
 		tool: "port_scan", why: "pemindaian port",
 		trigger: []string{"nmap", "masscan", "naabu"},

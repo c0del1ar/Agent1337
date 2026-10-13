@@ -195,6 +195,18 @@ func RegisterAll() {
 	// Keduanya RiskLevel HIGH → gate M-A.
 	registry.Register(RCEExec())
 	registry.Register(CVEPoc())
+	// Eksploitasi native lanjutan (T8–T11, permintaan user): xxe_verify
+	// (XXE in-band/error/blind-OOB; OOB memakai pendengar transien yang sama
+	// dengan cve_poc), nosql_inject (operator $ne/$eq + error Mongo),
+	// ldap_inject (wildcard/bypass/error filter), dan jwt_audit (alg-none,
+	// dictionary 30 secret lemah, kid path). Semua korpus TETAP dibangun
+	// tool; jwt_audit memakai token milik user sendiri sebagai baseline dan
+	// tidak pernah menulis token mentah ke temuan. Keempatnya RiskLevel
+	// HIGH → gate M-A.
+	registry.Register(XXEVerify())
+	registry.Register(NoSQLInject())
+	registry.Register(LDAPInject())
+	registry.Register(JWTAudit())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())
