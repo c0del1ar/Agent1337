@@ -286,6 +286,14 @@ func parsePhoneNumber(input, defaultRegion string) phoneResult {
 		res.Detail = "lebih dari satu tanda +"
 		return res
 	}
+	// "+" hanya bermakna sebagai awalan internasional. "+" di tengah
+	// (mis. "0+") bukan pemisah yang bisa dibuang — kalau lolos, dia
+	// ikut masuk ke NSN dan merusak E.164 ("+880+", temuan fuzzer).
+	if strings.IndexByte(cleaned, '+') > 0 {
+		res.State = "invalid"
+		res.Detail = "tanda + hanya boleh di awal nomor"
+		return res
+	}
 
 	digits := strings.TrimPrefix(cleaned, "+")
 	if digits == "" {
