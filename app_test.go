@@ -91,21 +91,25 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		t.Fatalf("TaskList = %v, %v", list, err)
 	}
 
+	// Tunggu terminal DI DB, bukan TaskGet (memori): status memori di-set
+	// di awal finalize, sedangkan artifact/counter/status DB ditulis di
+	// akhir — poll DB menjamin seluruh pipeline selesai sebelum halaman
+	// hasil/artifact dibaca.
 	deadline := time.After(30 * time.Second)
 	for {
-		dto, err := app.TaskGet(res.TaskID)
+		row, err := db.GetTask(context.Background(), res.TaskID)
 		if err != nil {
-			t.Fatalf("TaskGet: %v", err)
+			t.Fatalf("GetTask: %v", err)
 		}
-		if dto.Status == "completed" || dto.Status == "failed" {
-			if dto.Status != "completed" {
-				t.Fatalf("status = %s (%s)", dto.Status, dto.FailReason)
+		if taskmgr.Status(row.Status).Terminal() {
+			if row.Status != string(taskmgr.StatusCompleted) {
+				t.Fatalf("status = %s (%v)", row.Status, row.FailReason)
 			}
 			break
 		}
 		select {
 		case <-deadline:
-			t.Fatalf("timeout; status=%s", dto.Status)
+			t.Fatalf("timeout; status=%s", row.Status)
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

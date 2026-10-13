@@ -61,11 +61,19 @@ func startManager(t *testing.T) (*Manager, *store.DB) {
 	return m, db
 }
 
+// waitTerminal menunggu status terminal DI DATABASE — bukan memori.
+// Status in-memory di-set di awal finalize, sebelum rename/artifact/DB
+// commit; test yang lanjut membaca DB setelah sinyal memori bisa melihat
+// "running" (dan cleanup menutup DB di tengah finalize → "database is
+// closed"). DB status ditulis paling akhir di finalize, jadi baris
+// terminal = seluruh pipeline selesai.
 func waitTerminal(t *testing.T, m *Manager, id string) {
 	t.Helper()
+	db := m.db
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if task, ok := m.Get(id); ok && task.GetStatus().Terminal() {
+		row, err := db.GetTask(context.Background(), id)
+		if err == nil && Status(row.Status).Terminal() {
 			return
 		}
 		if time.Now().After(deadline) {
