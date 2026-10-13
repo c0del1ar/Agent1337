@@ -401,9 +401,15 @@ func tailFileForSummary(path string, cap int) (string, bool) {
 
 // newShellCommand merakit *exec.Cmd sesuai dialek shell. Cancel ditangani
 // manual (bukan CommandContext) supaya kita bisa membunuh process tree.
+//
+// Dialek ditentukan dari nama binary yang BENAR-BENAR dijalankan (basename
+// path), bukan hanya enum `name`: shell="system" di Windows me-resolve ke
+// ComSpec (cmd.exe) — kalau dialeknya dari enum, cmd.exe menerima `-c`
+// dan jatuh ke mode interaktif (command diabaikan). Nama binary lebih
+// otoritatif; enum dipakai sebagai fallback untuk path tak lazim.
 func newShellCommand(path, name, command, cwd string, env []string) (*exec.Cmd, error) {
 	var args []string
-	switch name {
+	switch shellDialect(path, name) {
 	case "powershell":
 		args = []string{"-NoProfile", "-NonInteractive", "-Command", command}
 	case "cmd":
@@ -415,6 +421,35 @@ func newShellCommand(path, name, command, cwd string, env []string) (*exec.Cmd, 
 	cmd.Dir = cwd
 	cmd.Env = env
 	return cmd, nil
+}
+
+// shellDialect menentukan dialek dari basename binary (cmd.exe → cmd,
+// powershell.exe/pwsh.exe → powershell), fallback ke enum name.
+func shellDialect(path, name string) string {
+	switch strings.ToLower(shellBase(path)) {
+	case "cmd.exe", "cmd":
+		return "cmd"
+	case "powershell.exe", "powershell", "pwsh.exe", "pwsh":
+		return "powershell"
+	}
+	switch name {
+	case "powershell":
+		return "powershell"
+	case "cmd":
+		return "cmd"
+	}
+	return "sh"
+}
+
+// shellBase mengambil komponen terakhir path dengan pemisah '/' maupun
+// '\' — path Windows bisa muncul di platform mana pun (test lintas-OS,
+// ComSpec yang di-set aneh), dan filepath.Base hanya mengenal pemisah
+// platform-nya sendiri.
+func shellBase(path string) string {
+	if i := strings.LastIndexAny(path, `/\`); i >= 0 {
+		return path[i+1:]
+	}
+	return path
 }
 
 // countingWriter menghitung byte asli yang ditulis child process.

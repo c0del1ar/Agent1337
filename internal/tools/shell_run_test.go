@@ -433,13 +433,69 @@ func TestResolveShell(t *testing.T) {
 	}
 }
 
+// TestShellDialect: dialek ditentukan dari binary yang benar-benar
+// dijalankan — shell="system" di Windows me-resolve ke ComSpec (cmd.exe),
+// dan cmd.exe dengan flag `-c` masuk mode interaktif (command diabaikan).
+func TestShellDialect(t *testing.T) {
+	cases := []struct {
+		path, name, want string
+	}{
+		{"/bin/sh", "system", "sh"},
+		{"/bin/bash", "bash", "sh"},
+		{`C:\Windows\System32\cmd.exe`, "system", "cmd"},
+		{`C:\Windows\System32\cmd.exe`, "", "cmd"},
+		{"cmd.exe", "system", "cmd"},
+		{`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, "system", "powershell"},
+		{`C:\Program Files\PowerShell\7\pwsh.exe`, "system", "powershell"},
+		{"/usr/bin/pwsh", "system", "powershell"},
+		{"weird-binary", "cmd", "cmd"},
+		{"weird-binary", "powershell", "powershell"},
+		{"weird-binary", "sh", "sh"},
+	}
+	for _, c := range cases {
+		if got := shellDialect(c.path, c.name); got != c.want {
+			t.Errorf("shellDialect(%q, %q) = %q, ingin %q", c.path, c.name, got, c.want)
+		}
+	}
+}
+
+// TestShellDialectArgs: argumen yang dirakit mengikuti dialek — cmd → /c,
+// powershell → -Command, unix → -c.
+func TestShellDialectArgs(t *testing.T) {
+	cmd, err := newShellCommand("cmd.exe", "system", "echo hi", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cmd.Args) != 3 || cmd.Args[1] != "/c" || cmd.Args[2] != "echo hi" {
+		t.Errorf("cmd.exe args = %v, ingin [/c echo hi]", cmd.Args)
+	}
+	ps, err := newShellCommand("powershell.exe", "system", "Write-Host hi", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps.Args) != 5 || ps.Args[3] != "-Command" || ps.Args[4] != "Write-Host hi" {
+		t.Errorf("powershell args = %v, ingin -Command Write-Host hi", ps.Args)
+	}
+	sh, err := newShellCommand("/bin/sh", "system", "echo hi", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sh.Args) != 3 || sh.Args[1] != "-c" {
+		t.Errorf("sh args = %v, ingin [-c echo hi]", sh.Args)
+	}
+}
+
 // TestShellRunSummaryTailTail: stdout/stderr TAIL masuk Summary.Fields
 // supaya model bisa membaca hasil perintah (dulu buta — hanya byte count).
 func TestShellRunSummaryCarriesOutputTail(t *testing.T) {
 	dir := t.TempDir()
-	params := map[string]any{
-		"command": "printf '%s\\n' head-line; head -c 9000 /dev/zero | tr '\\0' 'A'; echo TAIL-MARKER",
+	// Perintah per-platform: tujuannya output >4KB dengan marker di baris
+	// terakhir, ditulis dalam dialek shell default platform.
+	command := "printf '%s\\n' head-line; head -c 9000 /dev/zero | tr '\\0' 'A'; echo TAIL-MARKER"
+	if runtime.GOOS == "windows" {
+		command = "echo head-line & (for /L %i in (1,1,900) do @echo AAAAAAAAAA) & echo TAIL-MARKER"
 	}
+	params := map[string]any{"command": command}
 	out, err := ShellRun().Run(context.Background(), registry.Input{
 		TaskID: "t_shell_tail", Workdir: dir, Params: params,
 	}, &collectEmitter{})
@@ -464,10 +520,14 @@ func TestShellRunSummaryCarriesOutputTail(t *testing.T) {
 
 func TestShellRunSummaryTailEmptyOutput(t *testing.T) {
 	dir := t.TempDir()
+	command := "true"
+	if runtime.GOOS == "windows" {
+		command = "rem"
+	}
 	out, err := ShellRun().Run(context.Background(), registry.Input{
 		TaskID:  "t_shell_silent",
 		Workdir: dir,
-		Params:  map[string]any{"command": "true"},
+		Params:  map[string]any{"command": command},
 	}, &collectEmitter{})
 	if err != nil {
 		t.Fatalf("run: %v", err)
