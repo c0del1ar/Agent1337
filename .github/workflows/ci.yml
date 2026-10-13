@@ -115,9 +115,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Go 1.27+ WAJIB di job ini, bukan 1.25 seperti job lain.
+      # golang/go#75804: ada race di engine fuzz antara deadline -fuzztime
+      # dan suppression error-nya — sesekali error deadline bocor keluar
+      # sebagai "context deadline exceeded" padahal targetnya tidak bisa
+      # gagal (terbukti di run 38347220502: FuzzEmailSyntax, regex RE2
+      # murni, mati di 21.01s). Fix-nya mendarat di Go 1.27.1 (CL 774140).
+      # Job backend tidak kena karena tidak ada yang memakai -fuzztime.
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version: "1.27"
 
       # Go hanya menerima satu -fuzz per invokasi, jadi targetnya di-loop.
       - name: Fuzz untrusted-input parsers
