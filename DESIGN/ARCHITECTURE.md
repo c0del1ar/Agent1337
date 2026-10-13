@@ -16,7 +16,7 @@ internal/gateway   THE choke point: validation, target expansion,
 internal/taskmgr   task lifecycle: submit/approve/deny/pause/cancel,
                    worker pool, emitter batching, recovery, playbooks runs
 internal/registry  tool manifests + contracts (Input/Output/Emitter)
-internal/tools     102 tools, one file each
+internal/tools     104 tools, one file each
 internal/llm       OpenAI-compatible streaming client (SSE, retries,
                    vision content arrays)
 internal/mcp       MCP client: stdio + streamable-HTTP + legacy SSE,

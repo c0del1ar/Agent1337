@@ -4,10 +4,16 @@
 // task tercatat, atau DB yang dibangun ulang). Housekeeping berjalan
 // saat app start lalu tiap 24 jam.
 //
-// Aturan keamanan sweep: folder HANYA dihapus bila tidak ada baris task
-// dengan id atau workdir yang cocok. Task yang masih hidup (queued/
-// running) punya baris, jadi folder .tmp-nya aman; file task.log yang
-// lengkap juga tak tersentuh (retensi file = selamanya, §5).
+// Aturan keamanan sweep: folder HANYA dihapus bila (a) tidak ada baris
+// task dengan id atau workdir yang cocok, DAN (b) umurnya melewati
+// OrphanGrace. Syarat (b) menutup balapan dengan taskmgr.create():
+// folder kerja dibuat (MkdirAll) SEBELUM baris task-nya di-commit, dan
+// di jendela singkat itu folder tampak yatim padahal task sedang lahir
+// (terbukti sebagai kegagalan CI macOS/Windows). Yatim sungguhan — sisa
+// crash — selalu lebih tua dari grace, jadi tidak ada yang lolos sapu.
+// Task yang masih hidup (queued/running) punya baris, jadi folder
+// .tmp-nya aman; file task.log yang lengkap juga tak tersentuh
+// (retensi file = selamanya, §5).
 package housekeeping
 
 import (
@@ -28,6 +34,14 @@ const LogRetention = 7 * 24 * time.Hour
 // Interval adalah jeda antar putaran housekeeping (PLAN/06 §5:
 // "app start + every 24 hours").
 const Interval = 24 * time.Hour
+
+// OrphanGrace adalah umur minimum folder sebelum boleh disapu sebagai
+// yatim. Folder kerja dibuat (MkdirAll) SEBELUM baris task di-commit —
+// di jendela itu folder sah tampak tanpa baris; tanpa grace, sweep
+// menghapus folder task yang sedang lahir (balapan yang menggagalkan
+// CI macOS/Windows: task failed 0.2s setelah submit). Yatim sungguhan
+// selalu lebih tua dari grace, jadi tidak ada pembersihan yang hilang.
+const OrphanGrace = 5 * time.Minute
 
 // Result ringkasan satu putaran.
 type Result struct {
@@ -86,7 +100,13 @@ func Run(ctx context.Context, db *store.DB, workspace string) (Result, error) {
 }
 
 // sweepOrphans menghapus folder <workspace>/Results/<tanggal>/<task>[.tmp]
-// yang tidak punya baris task sama sekali.
+// yang tidak punya baris task sama sekali DAN sudah lebih tua dari
+// OrphanGrace. Dua syarat, dua alasan berbeda:
+//   - baris task: folder milik task yang tercatat (hidup atau selesai)
+//     tidak pernah disentuh;
+//   - umur: menutup balapan dengan taskmgr.create() yang membuat folder
+//     sebelum baris task-nya commit — folder yang baru lahir tidak boleh
+//     dianggap yatim hanya karena snapshot SELECT mendahului INSERT.
 func sweepOrphans(ctx context.Context, db *store.DB, workspace string) (int, error) {
 	days, err := os.ReadDir(filepath.Join(workspace, "Results"))
 	if err != nil {
@@ -96,8 +116,42 @@ func sweepOrphans(ctx context.Context, db *store.DB, workspace string) (int, err
 		return 0, err
 	}
 
-	// Snapshot id + workdir semua task. Volume kecil (rubah ribuan);
-	// cukup untuk satu SELECT.
+	// Kumpulkan kandidat LEBIH DULU, baru ambil snapshot DB: urutan ini
+	// membuat jendela balapan menyempit ke satu arah yang aman — folder
+	// yang dibuat setelah pengumpulan tidak terlihat putaran ini, dan
+	// folder yang terlihat pasti sudah dicek terhadap baris task yang
+	// di-commit sesudahnya. Grace di atas menutup sisa jendelanya.
+	cutoff := time.Now().Add(-OrphanGrace)
+	type candidate struct{ dir, name string }
+	var candidates []candidate
+	for _, day := range days {
+		if !day.IsDir() {
+			continue
+		}
+		dayPath := filepath.Join(workspace, "Results", day.Name())
+		entries, err := os.ReadDir(dayPath)
+		if err != nil {
+			continue // folder tanggal dibuang user / permission — biarkan
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil || info.ModTime().After(cutoff) {
+				continue // belum lewat grace (atau tak terbaca) — jangan sentuh
+			}
+			candidates = append(candidates, candidate{
+				dir: filepath.Join(dayPath, e.Name()), name: e.Name(),
+			})
+		}
+	}
+	if len(candidates) == 0 {
+		return 0, nil
+	}
+
+	// Snapshot id + workdir semua task. Volume kecil (ribuan); cukup
+	// untuk satu SELECT.
 	ids := map[string]bool{}
 	workdirs := map[string]bool{}
 	rows, err := db.QueryContext(ctx, `SELECT id, workdir FROM tasks`)
@@ -118,29 +172,15 @@ func sweepOrphans(ctx context.Context, db *store.DB, workspace string) (int, err
 	}
 
 	removed := 0
-	for _, day := range days {
-		if !day.IsDir() {
-			continue
+	for _, c := range candidates {
+		id := strings.TrimSuffix(c.name, ".tmp")
+		if ids[id] || workdirs[filepath.Clean(c.dir)] {
+			continue // task-nya ada di DB — milik Recover/taskmgr
 		}
-		dayPath := filepath.Join(workspace, "Results", day.Name())
-		entries, err := os.ReadDir(dayPath)
-		if err != nil {
-			continue // folder tanggal dibuang user / permission — biarkan
+		if err := os.RemoveAll(c.dir); err != nil {
+			continue // gagal hapus satu folder tidak membatalkan sweep
 		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			dirPath := filepath.Join(dayPath, e.Name())
-			id := strings.TrimSuffix(e.Name(), ".tmp")
-			if ids[id] || workdirs[filepath.Clean(dirPath)] {
-				continue // task-nya ada di DB — milik Recover/taskmgr
-			}
-			if err := os.RemoveAll(dirPath); err != nil {
-				continue // gagal hapus satu folder tidak membatalkan sweep
-			}
-			removed++
-		}
+		removed++
 	}
 	return removed, nil
 }

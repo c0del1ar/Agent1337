@@ -263,7 +263,6 @@ type oauthFlow struct {
 	scopes       string
 	codeCh       chan string
 	srv          *http.Server
-	cancel       context.CancelFunc
 }
 
 // oauthBegin menjalankan discovery + registrasi + menyalakan listener

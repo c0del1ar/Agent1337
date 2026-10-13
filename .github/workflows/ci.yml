@@ -27,6 +27,19 @@ jobs:
         with:
           go-version: "1.25"
 
+      # main.go meng-embed `all:frontend/dist` — pola embed gagal saat
+      # COMPILE bila direktorinya tidak ada, jadi vet/staticcheck/test
+      # (yang jalan sebelum frontend dibangun) tidak akan pernah mulai.
+      # Placeholder ini hanya memenuhi pola; frontend asli tetap dibangun
+      # di step "Build frontend dist" di bawah sebelum `go build`.
+      - name: Placeholder frontend/dist (embed target)
+        shell: bash
+        run: |
+          mkdir -p frontend/dist
+          if [ ! -f frontend/dist/index.html ]; then
+            printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
+          fi
+
       # Wails di Linux butuh header GTK/WebKit untuk compile main package.
       # Tag webkit2_41 = WebKitGTK 4.1 (libsoup3), standar distro modern.
       - name: Install Linux WebView dependencies
@@ -36,7 +49,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
 
+      # shell: bash — `test -z "$(...)"` dan `$(go env GOPATH)/...` adalah
+      # sintaks POSIX; pwsh di windows-latest menafsirkannya berbeda dan
+      # step ini gagal sebelum gofmt benar-benar jalan.
       - name: gofmt check
+        shell: bash
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
 
       - name: go vet
@@ -47,6 +64,7 @@ jobs:
       # lalu tak pernah di-emit, jadi seluruh temuan tool hilang diam-diam).
       # Gerbang keras, bukan informational.
       - name: staticcheck
+        shell: bash
         run: |
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.1
           "$(go env GOPATH)/bin/staticcheck" ./...
@@ -97,9 +115,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Go 1.27+ WAJIB di job ini, bukan 1.25 seperti job lain.
+      # golang/go#75804: ada race di engine fuzz antara deadline -fuzztime
+      # dan suppression error-nya — sesekali error deadline bocor keluar
+      # sebagai "context deadline exceeded" padahal targetnya tidak bisa
+      # gagal (terbukti di run 38347220502: FuzzEmailSyntax, regex RE2
+      # murni, mati di 21.01s). Fix-nya mendarat di Go 1.27.1 (CL 774140).
+      # Job backend tidak kena karena tidak ada yang memakai -fuzztime.
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version: "1.27"
 
       # Go hanya menerima satu -fuzz per invokasi, jadi targetnya di-loop.
       - name: Fuzz untrusted-input parsers
@@ -144,7 +169,10 @@ jobs:
             FuzzHackernewsUsernameValidation \
             FuzzMastodonParse \
             FuzzExploitParamNames \
-            FuzzExploitMarkerExtract
+            FuzzExploitMarkerExtract \
+            FuzzCVEPocFilter \
+            FuzzOOBCanaryMatch \
+            FuzzExploitIndexFold
           do
             echo "::group::$target"
             go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s

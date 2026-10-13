@@ -136,9 +136,7 @@ func runDNSRecords(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	var counters struct{ records, resolved, errors int64 }
 	var rows []dnsRecordRow
 	for _, res := range results {
-		for _, r := range res.Rows {
-			rows = append(rows, r)
-		}
+		rows = append(rows, res.Rows...)
 		counters.records += int64(len(res.Rows))
 		counters.errors += int64(len(res.Errors))
 		if res.Extra["resolved"] {

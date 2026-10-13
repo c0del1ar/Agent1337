@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -279,7 +278,7 @@ func scanTCP(ctx context.Context, ip string, port int, timeout time.Duration) st
 	if errors.As(err, &nerr) && nerr.Timeout() {
 		return "filtered"
 	}
-	if errors.Is(err, syscall.ECONNREFUSED) {
+	if isConnRefused(err) {
 		return "closed"
 	}
 	return "error"

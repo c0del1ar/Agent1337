@@ -226,8 +226,12 @@ func runGrepFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 				return nil // subtree terlarang (SettingPathDeny)
 			}
 			if glob != "" {
-				mRel, errRel := filepath.Match(glob, rel)
-				mBase, errBase := filepath.Match(glob, d.Name())
+				// Lihat runListFiles: pattern '/' harus dikonversi ke separator
+				// platform dulu agar match di Windows (filepath.Match menganggap
+				// '\' pemisah, jadi "src/*" gagal match "src\a.c").
+				g := filepath.FromSlash(glob)
+				mRel, errRel := filepath.Match(g, rel)
+				mBase, errBase := filepath.Match(g, d.Name())
 				if (errRel != nil || !mRel) && (errBase != nil || !mBase) {
 					return nil
 				}
@@ -349,8 +353,13 @@ func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 			return err
 		}
 		if pattern != "" {
-			matchRel, errRel := filepath.Match(pattern, rel)
-			matchBase, errBase := filepath.Match(pattern, d.Name())
+			// Pattern user memakai '/' (docs contoh "src/*.c"); di Windows
+			// separator path adalah '\' dan filepath.Match memperlakukannya
+			// sebagai pemisah — "src/*" tidak akan match "src\a.c" tanpa
+			// FromSlash.
+			p := filepath.FromSlash(pattern)
+			matchRel, errRel := filepath.Match(p, rel)
+			matchBase, errBase := filepath.Match(p, d.Name())
 			if (errRel != nil || !matchRel) && (errBase != nil || !matchBase) {
 				if d.IsDir() {
 					return nil // jangan descend — biar glob tetap murah
@@ -527,8 +536,10 @@ func runWriteFile(_ context.Context, in registry.Input, ev registry.Emitter) (re
 			return registry.Output{}, fmt.Errorf("root %s bukan folder", filepath.Base(root))
 		}
 		cleanRel := filepath.Clean(relPath)
-		if filepath.IsAbs(cleanRel) || cleanRel == "." || cleanRel == ".." ||
-			strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+		// IsLocal menolak absolut, rooted (mis. \etc\evil di Windows),
+		// drive-relative (C:foo), reserved names, dan ".." — lebih ketat
+		// dari cek IsAbs+prefix yang dulu lolos untuk path rooted Windows.
+		if cleanRel == "." || !filepath.IsLocal(cleanRel) {
 			return registry.Output{}, fmt.Errorf("rel_path %q harus di dalam root (tanpa \"..\", tanpa path absolut)", relPath)
 		}
 		target = filepath.Join(root, cleanRel)
@@ -724,8 +735,7 @@ func ApprovalDiff(toolName string, clean map[string]any) string {
 			target = fileRef // sudah di-resolve gateway
 		case rootRef != "" && relPath != "":
 			cleanRel := filepath.Clean(relPath)
-			if filepath.IsAbs(cleanRel) || cleanRel == ".." ||
-				strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+			if cleanRel == "." || !filepath.IsLocal(cleanRel) {
 				return ""
 			}
 			target = filepath.Join(rootRef, cleanRel)

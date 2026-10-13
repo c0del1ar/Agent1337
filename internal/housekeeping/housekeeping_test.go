@@ -32,6 +32,17 @@ func mkTaskDir(t *testing.T, workspace, date, name string) string {
 	return dir
 }
 
+// ageDir memundurkan mtime folder melewati OrphanGrace: yatim sungguhan
+// selalu setua ini, dan test yang mengandalkan proteksi baris task jadi
+// benar-benar menguji baris itu (bukan kebetulan lewat grace).
+func ageDir(t *testing.T, dir string) {
+	t.Helper()
+	old := time.Now().Add(-2 * OrphanGrace)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatalf("chtimes %s: %v", dir, err)
+	}
+}
+
 func TestRunSweepsOrphanDirsAndPrunesLogs(t *testing.T) {
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -40,6 +51,11 @@ func TestRunSweepsOrphanDirsAndPrunesLogs(t *testing.T) {
 	keep1 := mkTaskDir(t, workspace, "2026-10-01", "t_keep")
 	keep2 := mkTaskDir(t, workspace, "2026-10-01", "t_keep2.tmp") // task hidup, belum difinalize
 	orphan := mkTaskDir(t, workspace, "2026-10-02", "t_orphan")   // tanpa baris task
+	// Semua di-backdate: proteksi keep1/keep2 harus datang dari baris
+	// task-nya, dan orphan harus melewati grace agar tersapu.
+	ageDir(t, keep1)
+	ageDir(t, keep2)
+	ageDir(t, orphan)
 	// File liar langsung di bawah Results/<tanggal> tidak boleh disentuh.
 	stray := filepath.Join(workspace, "Results", "2026-10-02", "notes.txt")
 	if err := os.WriteFile(stray, []byte("x"), 0o644); err != nil {
@@ -103,6 +119,47 @@ func TestRunSweepsOrphanDirsAndPrunesLogs(t *testing.T) {
 	}
 }
 
+// TestSweepSparesFreshDirs menutup balapan create-vs-sweep yang
+// menggagalkan CI macOS/Windows: taskmgr.create() membuat folder kerja
+// SEBELUM baris task-nya di-commit, jadi di jendela itu folder tanpa
+// baris terlihat yatim. Sweep harus membiarkan folder yang belum lewat
+// OrphanGrace, dan baru menyapunya setelah umurnya melewati grace.
+func TestSweepSparesFreshDirs(t *testing.T) {
+	ctx := context.Background()
+	workspace := t.TempDir()
+	db := newTestDB(t)
+
+	fresh := mkTaskDir(t, workspace, "2026-10-01", "t_being_created.tmp")
+
+	// Putaran pertama: folder baru lahir, tanpa baris task — JANGAN sapu.
+	res, err := Run(ctx, db, workspace)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.RemovedDirs != 0 {
+		t.Errorf("RemovedDirs = %d, ingin 0 (folder belum lewat grace)", res.RemovedDirs)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("folder baru lahir tersapu: %v", err)
+	}
+
+	// Backdate melewati grace: sekarang yatim sungguhan — sapu.
+	old := time.Now().Add(-2 * OrphanGrace)
+	if err := os.Chtimes(fresh, old, old); err != nil {
+		t.Fatalf("chtimes: %v", err)
+	}
+	res2, err := Run(ctx, db, workspace)
+	if err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if res2.RemovedDirs != 1 {
+		t.Errorf("RemovedDirs = %d, ingin 1 setelah lewat grace", res2.RemovedDirs)
+	}
+	if _, err := os.Stat(fresh); !os.IsNotExist(err) {
+		t.Errorf("yatim tua tidak tersapu: %v", err)
+	}
+}
+
 // Task milik percakapan yang dihapus tetap aman: conversation_id-nya jadi
 // NULL, tapi baris task tetap ada — foldernya tidak boleh tersapu.
 func TestRunKeepsTaskRowsWithNullConversation(t *testing.T) {
@@ -111,6 +168,7 @@ func TestRunKeepsTaskRowsWithNullConversation(t *testing.T) {
 	db := newTestDB(t)
 
 	dir := mkTaskDir(t, workspace, "2026-10-01", "t_survivor")
+	ageDir(t, dir) // lewat grace: yang menyelamatkan harus baris task, bukan umur
 	if err := db.CreateTask(ctx, store.Task{
 		ID: "t_survivor", Tool: "port_scan", ToolVersion: "1", Status: "completed",
 		Params: "{}", Workdir: dir, CreatedAt: time.Now().Unix(),

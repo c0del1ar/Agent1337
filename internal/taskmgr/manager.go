@@ -590,7 +590,7 @@ func (m *Manager) runTask(t *Task) {
 	t.SetCancel(cancel)
 
 	started := time.Now()
-	t.started = started
+	t.setStarted(started)
 	t.setStatus(StatusRunning, "")
 	ctxB := context.Background()
 	startTS := started.Unix()
@@ -672,6 +672,12 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 		em.logErr("gagal menulis summary.json: " + err.Error())
 	}
 
+	// Flush terakhir + tutup file log SEBELUM rename folder. Di Windows,
+	// rename <id>.tmp → <id> gagal "Access is denied" selama handle
+	// task.log masih terbuka — jadi tidak boleh ada handle tersisa.
+	em.flush()
+	em.close()
+
 	// Task final: rename <id>.tmp → <id> (atomik-ish, M1).
 	finalDir := m.finalizeDir(t)
 
@@ -700,7 +706,6 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 	}
 	_ = m.db.UpdateTaskStatus(ctxB, t.ID, string(status), fail, nil, &fin)
 
-	em.close()
 	m.emit("task:counters", countersPayload{t.ID, out.Summary.Counters})
 	m.emit("task:status", statusPayload{t.ID, string(status), failReason})
 

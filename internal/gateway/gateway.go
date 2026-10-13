@@ -558,6 +558,21 @@ func readSummaryArtifact(workdir, taskID string) *registry.SummarySpec {
 	if strings.HasSuffix(dir, ".tmp") {
 		dir = filepath.Join(filepath.Dir(dir), taskID)
 	}
+	if spec := readSummaryFile(dir); spec != nil {
+		return spec
+	}
+	// Fallback: rename bisa gagal (mis. handle masih terbuka di Windows)
+	// dan finalizeDir mengembalikan workdir .tmp apa adanya — coba lokasi
+	// aslinya sebelum menyerah.
+	if dir != workdir {
+		if spec := readSummaryFile(workdir); spec != nil {
+			return spec
+		}
+	}
+	return nil
+}
+
+func readSummaryFile(dir string) *registry.SummarySpec {
 	raw, err := os.ReadFile(filepath.Join(dir, "summary.json"))
 	if err != nil {
 		return nil

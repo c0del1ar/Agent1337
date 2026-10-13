@@ -161,6 +161,8 @@ func TestParsePhoneNumber(t *testing.T) {
 		{"+", "", "invalid", "", "", ""},
 		{"++123", "", "invalid", "", "", ""},
 		{"+999999999999", "", "invalid", "", "", ""}, // kode tak dikenal
+		{"0+", "BD", "invalid", "", "", ""},          // + di tengah (temuan fuzzer: E164 "+880+")
+		{"00+62", "ID", "invalid", "", "", ""},       // + di tengah setelah trunk prefix
 	}
 	for _, c := range cases {
 		got := parsePhoneNumber(c.in, c.region)

@@ -7,6 +7,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,19 @@ import (
 	"agent1337/internal/store"
 	"agent1337/internal/tools"
 )
+
+// settingJSON meng-encode nilai setting dengan benar. Konkatenasi manual
+// `"`+path+`"` menghasilkan JSON tidak sah di Windows (backslash: \U
+// adalah escape ilegal), unquote gagal, dan deny list tampak tidak
+// berfungsi padahal implementasinya benar.
+func settingJSON(t *testing.T, v string) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
 
 func TestParseAndMatchPathDeny(t *testing.T) {
 	home, _ := os.UserHomeDir()
@@ -30,7 +44,7 @@ func TestParseAndMatchPathDeny(t *testing.T) {
 	}
 
 	g, db := newBareGateway(t)
-	if err := db.SetSetting(context.Background(), SettingPathDeny, `"`+filepath.Join(dir, "vault")+`"`); err != nil {
+	if err := db.SetSetting(context.Background(), SettingPathDeny, settingJSON(t, filepath.Join(dir, "vault"))); err != nil {
 		t.Fatal(err)
 	}
 	if reason := DeniedPath(context.Background(), db, filepath.Join(dir, "vault", "key.pem")); reason == "" {
@@ -66,7 +80,7 @@ func TestPathDenyBlocksFileToolsInFullMode(t *testing.T) {
 	folder := store.Attachment{ID: "a_chal", Filename: "chal", Path: work, Kind: "folder", CreatedAt: 1}
 
 	// Kebijakan: secrets/ dilarang.
-	if err := db.SetSetting(ctx, SettingPathDeny, `"`+secretDir+`"`); err != nil {
+	if err := db.SetSetting(ctx, SettingPathDeny, settingJSON(t, secretDir)); err != nil {
 		t.Fatal(err)
 	}
 

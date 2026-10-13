@@ -518,8 +518,11 @@ func TestConcurrentSpawnsRespectCap(t *testing.T) {
 	convID := newTestConv(t, db)
 	rt := New(gateway.New(db, nil, taskmgr.New(db, d, nil), nil), db,
 		func(context.Context) (*llm.Client, error) {
-			// Client yang gagal cepat: worker langsung failed, goroutine
-			// selesai — test fokus pada cap, bukan isi LLM.
+			// Client menunjuk port mati. Catatan penting: connection-refused
+			// adalah error TRANSIENT bagi lapisan retry — worker TIDAK mati
+			// seketika, ia mencoba ulang ~35 detik. Test ini menutup worker
+			// eksplisit di akhir (StopTurn + waitTerminal), bukan
+			// mengandalkan "gagal cepat"; test fokus pada cap, bukan isi LLM.
 			return llm.New(llm.Config{BaseURL: "http://127.0.0.1:1", Model: "mock"}), nil
 		}, nil, nil)
 
@@ -565,14 +568,28 @@ func TestConcurrentSpawnsRespectCap(t *testing.T) {
 		t.Fatalf("ListAgentsByConversation: %v", err)
 	}
 	spawned := 0
+	workerIDs := make([]string, 0, len(agents))
 	for _, a := range agents {
 		if a.Role == store.AgentRoleWorker {
 			spawned++
+			workerIDs = append(workerIDs, a.ID)
 		}
 	}
 	if spawned != MaxConcurrentWorkers {
 		t.Errorf("worker rows = %d, ingin tepat %d — cap dilanggar oleh race", spawned, MaxConcurrentWorkers)
 	}
+
+	// WAJIB: worker ini masih hidup (retry transient ~35 dtk ke port mati).
+	// Tanpa join di sini goroutine-nya bocor ke test berikutnya dan berlomba
+	// dengan test yang menulis global backoff (streamOuterBackoff /
+	// llm.InnerRetryBackoff) — persis race yang tertangkap CI. StopTurn
+	// membatalkan ctx worker (rantai cancel giliran sengaja diputus di
+	// opSpawn), waitTerminal memastikan barisnya sudah terminal — titik di
+	// mana goroutine runWorker selesai.
+	if err := rt.StopTurn(context.Background(), convID); err != nil {
+		t.Fatalf("StopTurn: %v", err)
+	}
+	waitTerminal(t, db, workerIDs...)
 }
 
 // ---------------------------------------------------------------------------
@@ -904,6 +921,13 @@ func TestAgentAskRoundTrip(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("Send timeout — agent_ask tidak kembali")
 	}
+
+	// Join worker: ia mengirim jawaban di iterasi 2 tapi loop-nya belum
+	// berakhir. Kalau test kembali sekarang, cleanup menutup mock server
+	// saat worker masih di iterasi 3 — koneksi putus → retry transient →
+	// goroutine bocor ke test berikutnya (kelas race yang sama dengan
+	// TestConcurrentSpawnsRespectCap).
+	waitTerminal(t, db, workers[0].ID)
 }
 
 // TestAgentAskToTerminalTargetFails: bertanya ke worker yang sudah selesai

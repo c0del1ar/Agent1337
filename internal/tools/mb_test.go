@@ -25,6 +25,15 @@ import (
 // target. Menghasilkan biner dengan section table + symbols sungguhan.
 func buildFixture(t *testing.T, goos string) string {
 	t.Helper()
+	return buildFixtureArch(t, goos, runtime.GOARCH)
+}
+
+// buildFixtureArch memaksa arsitektur. Test yang mengunci struktur format
+// spesifik (section ELF, PE x86-64) WAJIB memakai ini: runner macOS arm64
+// menghasilkan Mach-O/arm64 bila arsitektur dibiarkan mengikuti host, dan
+// asersi x86-64 gagal karena arsitektur, bukan karena bug tool.
+func buildFixtureArch(t *testing.T, goos, goarch string) string {
+	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skipf("toolchain go tidak ada: %v", err)
 	}
@@ -38,9 +47,9 @@ func buildFixture(t *testing.T, goos string) string {
 		out += ".exe"
 	}
 	cmd := exec.Command("go", "build", "-o", out, src)
-	cmd.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build (%s): %v\n%s", goos, err, b)
+		t.Fatalf("go build (%s/%s): %v\n%s", goos, goarch, err, b)
 	}
 	return out
 }
@@ -76,8 +85,11 @@ func TestEntropyScanHighLowWindows(t *testing.T) {
 }
 
 // TestEntropyScanSectionsOnELF: entropy per-section terisi untuk ELF asli.
+// Fixture DI-PIN ke linux/amd64: runtime.GOOS di macOS menghasilkan Mach-O
+// (section table beda) dan di windows menghasilkan PE — asersi ".text"
+// ELF hanya bermakna untuk ELF sungguhan.
 func TestEntropyScanSectionsOnELF(t *testing.T) {
-	fixture := buildFixture(t, runtime.GOOS)
+	fixture := buildFixtureArch(t, "linux", "amd64")
 	dir := t.TempDir()
 	out, err := EntropyScan().Run(testCtx(), registry.Input{
 		Params:  map[string]any{"sample": fixture, "window_size": int64(entropyWindowDef)},
@@ -97,9 +109,10 @@ func TestEntropyScanSectionsOnELF(t *testing.T) {
 }
 
 // TestELFAnalyzeOnRealBinary: ELF hasil go build dianalisis — mitigasi
-// NX/PIE, section, dan simbol FUNC terbaca.
+// NX/PIE, section, dan simbol FUNC terbaca. Fixture di-pin linux/amd64:
+// host macOS menghasilkan Mach-O, host windows PE — bukan ELF.
 func TestELFAnalyzeOnRealBinary(t *testing.T) {
-	fixture := buildFixture(t, runtime.GOOS)
+	fixture := buildFixtureArch(t, "linux", "amd64")
 	dir := t.TempDir()
 	out, err := ELFAnalyze().Run(testCtx(), registry.Input{
 		Params: map[string]any{"sample": fixture}, Workdir: dir,
@@ -125,9 +138,10 @@ func TestELFAnalyzeOnRealBinary(t *testing.T) {
 }
 
 // TestPEAnalyzeOnWindowsBinary: PE hasil cross-compile GOOS=windows —
-// format PE32+, machine x86-64, section .text.
+// format PE32+, machine x86-64, section .text. Arsitektur di-pin amd64:
+// runner macOS arm64 menghasilkan PE arm64 bila dibiarkan host-default.
 func TestPEAnalyzeOnWindowsBinary(t *testing.T) {
-	fixture := buildFixture(t, "windows")
+	fixture := buildFixtureArch(t, "windows", "amd64")
 	dir := t.TempDir()
 	if _, err := PEAnalyze().Run(testCtx(), registry.Input{
 		Params: map[string]any{"sample": fixture}, Workdir: dir,
@@ -214,12 +228,11 @@ func TestCryptoIdentifyCleanFile(t *testing.T) {
 }
 
 // TestDisasmViewOnRealBinary: ELF go build didekode — ada fungsi main.main
-// dengan instruksi ter-dekode.
+// dengan instruksi ter-dekode. Fixture di-pin linux/amd64 (x86 ELF) supaya
+// asersi simbol & instruksi x86 berlaku sama di runner macOS/windows —
+// disasm_view mendekode byte, tidak peduli host.
 func TestDisasmViewOnRealBinary(t *testing.T) {
-	fixture := buildFixture(t, runtime.GOOS)
-	if runtime.GOARCH != "amd64" && runtime.GOARCH != "386" {
-		t.Skipf("disasm_view M-B hanya x86, host %s", runtime.GOARCH)
-	}
+	fixture := buildFixtureArch(t, "linux", "amd64")
 	dir := t.TempDir()
 	out, err := DisasmView().Run(testCtx(), registry.Input{
 		Params:  map[string]any{"sample": fixture, "max_funcs": int64(8), "filter": `main\.`},

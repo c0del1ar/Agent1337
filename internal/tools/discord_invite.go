@@ -238,7 +238,7 @@ func extractDiscordInviteCode(raw string) (string, bool) {
 	}
 	for _, p := range []string{"www.discord.gg/", "discord.gg/", "www.discord.com/invite/", "discord.com/invite/", "discordapp.com/invite/"} {
 		if strings.HasPrefix(lower, p) {
-			s, lower = s[len(p):], lower[len(p):]
+			s = s[len(p):]
 			break
 		}
 	}

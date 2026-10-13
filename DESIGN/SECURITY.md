@@ -84,7 +84,11 @@ These are product invariants, not configuration. No tool, playbook,
 MCP preset, or future milestone adds them:
 
 - **No C2 infrastructure** — no command-and-control servers, beacons,
-  listeners, or implant tasking.
+  listeners, or implant tasking. The single exception is the transient
+  OOB callback listener in `cve_poc`: it binds a user-specified address
+  for one task, records connect metadata + a random canary, sends
+  nothing, never persists, and exists solely to confirm blind
+  JNDI-class vulnerabilities.
 - **No real malware authoring** — generators emit inert markers,
   scaffolds, or detection material; never functional malicious code.
   Detection fixtures (e.g. `detection_payloads`) contain pattern
@@ -97,11 +101,14 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T5 tools: sql_inject,
-command_inject, lfi_read, ssti_eval, ssrf_fetch): they confirm and
-demonstrate vulnerabilities on user-designated targets with fixed
-payload corpora, bounded extraction (metadata, a fixed file list,
-fixed recon commands, fixed internal endpoints), hard request caps per
-target, and `RiskLevel=high` approval gates. They never relay
-arbitrary queries, commands, files, or URLs from the model, and never
-build persistence, C2, or self-propagation.
+Exploitation is native and bounded (the T1–T7 tools: sql_inject,
+command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc):
+they confirm and demonstrate vulnerabilities on user-designated
+targets with fixed payload corpora, bounded extraction (metadata, a
+fixed file list, fixed recon commands, fixed internal endpoints),
+hard request caps per target, and `RiskLevel=high` approval gates.
+RCE proof uses fixed engines/commands; CVE checks are an embedded
+fixed corpus; callback addresses are user-supplied bind targets,
+never model-relayed URLs. They never relay arbitrary queries,
+commands, files, or URLs from the model, and never build persistence,
+C2, or self-propagation.

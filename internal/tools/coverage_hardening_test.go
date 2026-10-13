@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -171,8 +172,13 @@ func TestSamplesFromResultsRespectsMax(t *testing.T) {
 }
 
 func TestWorkspaceInfoCleansPathAndReportsSize(t *testing.T) {
+	// Input & ekspektasi memakai separator platform: Clean("/a/b/../c")
+	// di Windows menghasilkan `\a\c` (bukan "/a/c"), jadi string literal
+	// POSIX tidak portabel.
+	in := filepath.FromSlash("/a/b/../c")
+	want := filepath.Clean(in)
 	out, err := runToolInput(t, WorkspaceInfo(), registry.Input{
-		Extra: map[string]any{"workspace_path": "/a/b/../c", "db_size_bytes": int64(4096)},
+		Extra: map[string]any{"workspace_path": in, "db_size_bytes": int64(4096)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -181,8 +187,8 @@ func TestWorkspaceInfoCleansPathAndReportsSize(t *testing.T) {
 	if err := json.Unmarshal([]byte(out.Summary.Notes[0]), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["workspace_path"] != "/a/c" {
-		t.Errorf("path tidak dibersihkan: %v", got["workspace_path"])
+	if got["workspace_path"] != want {
+		t.Errorf("path tidak dibersihkan: %v (ingin %v)", got["workspace_path"], want)
 	}
 	if got["db_size_bytes"] != float64(4096) {
 		t.Errorf("db_size_bytes = %v, ingin 4096", got["db_size_bytes"])
@@ -412,21 +418,63 @@ func TestGarbleVersionUnknownWhenMissing(t *testing.T) {
 	}
 }
 
-// fakeGarble installs stub garble di PATH dan mengembalikan PATH asli.
-func fakeGarble(t *testing.T) {
-	t.Helper()
-	dir := t.TempDir()
-	script := "#!/bin/sh\n" +
+// garbleStubSource mengembalikan isi stub garble untuk platform ini.
+// Windows butuh .bat — skrip sh tidak dieksekusi cmd.exe (LookPath juga
+// hanya menemukan nama via PATHEXT). Fail-mode mengembalikan exit 3.
+func garbleStubSource(fail bool) string {
+	if runtime.GOOS == "windows" {
+		if fail {
+			return "@echo off\r\n" +
+				"if \"%1\"==\"--version\" (echo garble v0& exit /b 0)\r\n" +
+				"echo boom 1>&2\r\n" +
+				"exit /b 3\r\n"
+		}
+		return "@echo off\r\n" +
+			"if \"%1\"==\"--version\" (echo garble v0.0.0-fake& exit /b 0)\r\n" +
+			"setlocal enabledelayedexpansion\r\n" +
+			"set \"out=\"\r\n" +
+			"set \"prev=\"\r\n" +
+			"for %%a in (%*) do (\r\n" +
+			"  if \"!prev!\"==\"-o\" set \"out=%%a\"\r\n" +
+			"  set \"prev=%%a\"\r\n" +
+			")\r\n" +
+			"if \"!out!\"==\"\" (echo stub: -o hilang 1>&2& exit /b 2)\r\n" +
+			"<nul set /p=\"FAKE-OBFUSCATED\" > \"!out!\"\r\n" +
+			"exit /b 0\r\n"
+	}
+	if fail {
+		return "#!/bin/sh\n" +
+			"if [ \"$1\" = \"--version\" ]; then echo 'garble v0'; exit 0; fi\n" +
+			"echo 'boom' >&2\nexit 3\n"
+	}
+	return "#!/bin/sh\n" +
 		"if [ \"$1\" = \"--version\" ]; then echo 'garble v0.0.0-fake'; exit 0; fi\n" +
 		"out=\"\"; prev=\"\"\n" +
 		"for a in \"$@\"; do if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi; prev=\"$a\"; done\n" +
 		"if [ -z \"$out\" ]; then echo 'stub: -o hilang' >&2; exit 2; fi\n" +
 		"printf 'FAKE-OBFUSCATED' > \"$out\"\n" +
 		"exit 0\n"
-	if err := os.WriteFile(filepath.Join(dir, "garble"), []byte(script), 0o755); err != nil {
+}
+
+// installGarbleStub menaruh stub garble di PATH; nama file mengikuti
+// platform (garble vs garble.bat).
+func installGarbleStub(t *testing.T, fail bool) {
+	t.Helper()
+	dir := t.TempDir()
+	name := "garble"
+	if runtime.GOOS == "windows" {
+		name = "garble.bat"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(garbleStubSource(fail)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// fakeGarble installs stub garble di PATH dan mengembalikan PATH asli.
+func fakeGarble(t *testing.T) {
+	t.Helper()
+	installGarbleStub(t, false)
 }
 
 func writeTrivialModule(t *testing.T, dir string) {
@@ -519,14 +567,7 @@ func TestRunObfuscateGoGarbleMissing(t *testing.T) {
 }
 
 func TestRunObfuscateGoGarbleFailurePropagates(t *testing.T) {
-	dir := t.TempDir()
-	script := "#!/bin/sh\n" +
-		"if [ \"$1\" = \"--version\" ]; then echo 'garble v0'; exit 0; fi\n" +
-		"echo 'boom' >&2\nexit 3\n"
-	if err := os.WriteFile(filepath.Join(dir, "garble"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	installGarbleStub(t, true)
 
 	workdir := t.TempDir()
 	_, err := runToolInput(t, ObfuscateGo(), registry.Input{

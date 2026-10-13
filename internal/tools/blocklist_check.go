@@ -145,7 +145,6 @@ func runBlocklistCheck(ctx context.Context, in registry.Input, ev registry.Emitt
 	// Unduh + parse semua daftar paralel.
 	type listFetch struct {
 		source string
-		sets   *blocklistSets
 		info   blocklistListInfo
 	}
 	fetches := make([]listFetch, 0, len(requested))

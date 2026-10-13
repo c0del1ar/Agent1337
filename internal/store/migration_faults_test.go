@@ -84,9 +84,11 @@ func TestOpenRejectsPathWithQueryOrFragment(t *testing.T) {
 		// Penolakan harus terjadi sebelum ada file yang dibuat. '?' dan
 		// '#' adalah pemisah query dan fragment di DSN SQLite, jadi
 		// membiarkan file tercipta berarti user menemukan DB setengah
-		// jadi yang isinya bukan yang dia maksud.
-		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
-			t.Errorf("Open(%q) tetap membuat file: %v", bad, statErr)
+		// jadi yang isinya bukan yang dia maksud. (Di Windows, nama file
+		// dengan '?'/'#' bukan ErrNotExist melainkan invalid-name —
+		// karena itu cek keberhasilan stat, bukan jenis error-nya.)
+		if _, statErr := os.Stat(path); statErr == nil {
+			t.Errorf("Open(%q) tetap membuat file", bad)
 		}
 	}
 }

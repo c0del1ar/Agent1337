@@ -4,11 +4,16 @@ Phases 0–6, the entire PLAN/10 tool catalogue, shell + multi-agent,
 modes, MCP (all six slices), playbooks, multi-workspace, full IPv6,
 STIX 2.1 export, the offensive-depth/defensive-validation tranche
 (cookie_audit, tls_fingerprint, web_vuln_probe corpora + SSTI/CORS
-checks, detection_payloads), and the native exploitation tranche
+checks, detection_payloads), the native exploitation tranche
 (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch — bounded
 confirmation + fixed-corpus extraction behind high-risk approval
 gates, with native-first redirects from sqlmap/commix/tplmap/ssrfmap/
-lfisuite) are shipped. What remains, in the order I
+lfisuite), and the exploitation-proof tranche (rce_exec — confirmed
+template injection escalated to proven command execution with fixed
+per-engine gadgets and fixed recon commands; cve_poc — named-CVE
+verification from an embedded PoC corpus plus a transient OOB callback
+listener for blind JNDI-class checks, with native-first redirects from
+msfconsole/msf/searchsploit) are shipped. What remains, in the order I
 would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)

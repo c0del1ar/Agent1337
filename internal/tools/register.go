@@ -183,6 +183,16 @@ func RegisterAll() {
 	registry.Register(LFIRead())
 	registry.Register(SSTIEval())
 	registry.Register(SSRFetch())
+	// Eksploitasi native lanjutan (T6–T7, permintaan user): bukti
+	// eksekusi + verifikasi CVE. rce_exec mengeskalasi SSTI terkonfirmasi
+	// (ssti_eval engine/confirmed) ke bukti eksekusi dengan korpus gadget
+	// TETAP per engine + perintah recon tetap (id/ver). cve_poc memverifikasi
+	// CVE bernama via korpus PoC TETAP 6 check; check Log4Shell memakai
+	// pendengar callback OOB TRANSIEN (oob.go) yang bind alamat user,
+	// menulis nol byte, dan hidup hanya selama task — pengecualian
+	// terbatas §8 (bukan C2). Keduanya RiskLevel HIGH → gate M-A.
+	registry.Register(RCEExec())
+	registry.Register(CVEPoc())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())
