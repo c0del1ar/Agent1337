@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -254,7 +253,7 @@ func pingTCP(ctx context.Context, ip string, port int, timeout time.Duration) (s
 	if errors.As(err, &nerr) && nerr.Timeout() {
 		return "no_response", rtt
 	}
-	if errors.Is(err, syscall.ECONNREFUSED) {
+	if isConnRefused(err) {
 		return "live", rtt
 	}
 	return "no_response", rtt
