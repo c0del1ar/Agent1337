@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +43,11 @@ func newTestGateway(t *testing.T) *Gateway {
 		db.Close()
 	})
 	g := New(db, aud, m, nil)
+	// Wiring produksi (main.go): task MCP ber-gate yang disetujui
+	// dieksekusi lewat runner eksternal gateway. Tanpa ini, approve
+	// selalu berakhir "tool not found" — test helper harus mencerminkan
+	// wiring nyata supaya regresi tertangkap di sini.
+	m.SetExternalRunner(g)
 	// Workspace HARUS disetel: resolusi sampel (M-A) menulis/membaca di
 	// dalam workspace — tanpa ini path relatif jatuh ke CWD test dan
 	// fixture bocor ke folder source.
@@ -407,8 +413,10 @@ func TestMediumShellStillRunsButIsMarked(t *testing.T) {
 	convID := newTestConv(t, g)
 	marker := filepath.Join(t.TempDir(), "made")
 
+	// Redirect tulis = medium di semua platform; echo adalah shell
+	// builtin, jadi tidak butuh binary eksternal (portabel cmd/sh).
 	res := g.Execute(context.Background(), "shell_run", map[string]any{
-		"command": "touch " + marker,
+		"command": writeRedirectCmd(marker),
 	}, convID, nil)
 	if res.Status != "ok" {
 		t.Fatalf("status = %q, ingin ok (medium tidak boleh minta persetujuan)", res.Status)
@@ -423,6 +431,19 @@ func TestMediumShellStillRunsButIsMarked(t *testing.T) {
 	t.Fatal("perintah medium tidak menghasilkan side effect dalam 20s")
 }
 
+// writeRedirectCmd menyusun `echo <marker>` dengan redirect tulis.
+// Di Windows target redirect TIDAK boleh dikutip: Go meng-escape tanda
+// kutip ganda sebagai \" saat membangun command line, dan cmd.exe tidak
+// menganggap \" sebagai kutip — target jadi literal `\"path\"` dan
+// redirect gagal "Path not found" (terverifikasi di wine). Path temp
+// test tidak mengandung spasi, jadi bentuk tanpa kutip aman.
+func writeRedirectCmd(marker string) string {
+	if runtime.GOOS == "windows" {
+		return "echo gated > " + marker
+	}
+	return `echo gated > "` + marker + `"`
+}
+
 // newTestConv membuat percakapan sungguhan di DB; task punya FK ke
 // conversation, jadi convID fiktif akan ditolak store.
 func newTestConv(t *testing.T, g *Gateway) string {
@@ -434,22 +455,21 @@ func newTestConv(t *testing.T, g *Gateway) string {
 	return conv.ID
 }
 
-// newDestructiveCase membuat direktori berisi satu file, dan mengembalikan
-// perintah `rm -rf` atas direktori itu. Dipakai sebagai perintah
-// berisiko-tinggi yang EFEK SAMPINGNYA bisa diamati: kalau gate bocor,
-// file hilang; kalau tidak, file tetap ada.
+// newGatedWriteCase mengembalikan perintah tulis yang DIJAMIN high
+// (via override PATH di env — gate level high) dan path marker yang
+// efeknya bisa diamati: kalau gate bocor, marker muncul; kalau tidak,
+// marker tidak pernah ada sampai disetujui.
 //
-// Sengaja TIDAK memakai override PATH untuk memaksa level high: override
-// itu membuat `touch`/`rm` tidak ditemukan (exit 127), sehingga test bisa
-// lulus karena perintah gagal, bukan karena gate bekerja.
-func newDestructiveCase(t *testing.T) (cmd, marker string) {
+// Perintah memakai `echo` (shell builtin di sh dan cmd.exe), jadi
+// override PATH tidak membuat perintah gagal — beda dengan rm/touch yang
+// butuh binary eksternal dan akan exit 127/9009 sehingga test bisa lulus
+// karena gagal, bukan karena gate bekerja.
+func newGatedWriteCase(t *testing.T) (command, env, marker string) {
 	t.Helper()
-	victim := t.TempDir()
-	marker = filepath.Join(victim, "keepme.txt")
-	if err := os.WriteFile(marker, []byte("data"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return "rm -rf " + victim, marker
+	marker = filepath.Join(t.TempDir(), "gated.txt")
+	command = writeRedirectCmd(marker)
+	env = "PATH=" + filepath.Join(t.TempDir(), "empty")
+	return command, env, marker
 }
 
 // TestParkedShellRunsAfterApprove adalah uji siklus penuh M-1: perintah
@@ -460,21 +480,21 @@ func TestParkedShellRunsAfterApprove(t *testing.T) {
 	registerShellRun()
 	g := newTestGateway(t)
 	convID := newTestConv(t, g)
-	command, marker := newDestructiveCase(t)
+	command, env, marker := newGatedWriteCase(t)
 
 	res := g.Execute(context.Background(), "shell_run", map[string]any{
-		"command": command,
+		"command": command, "env": env,
 	}, convID, nil)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %q, ingin pending_confirmation", res.Status)
 	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("file hilang sebelum disetujui: %v", err)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("marker muncul sebelum disetujui — gate bocor")
 	}
 
 	// Task harus tetap parked meski worker sempat memproses antrean.
 	time.Sleep(300 * time.Millisecond)
-	if _, err := os.Stat(marker); err != nil {
+	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("task berjalan tanpa Approve — gate bocor")
 	}
 
@@ -482,10 +502,15 @@ func TestParkedShellRunsAfterApprove(t *testing.T) {
 		t.Fatalf("Approve: %v", err)
 	}
 
+	// Tunggu task terminal (marker muncul di ujung perintah; finalize
+	// menyusul) lalu verifikasi efek samping + keputusan gate.
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(marker); os.IsNotExist(err) {
-			task, _ := g.tasks.Get(res.TaskID)
+		task, ok := g.tasks.Get(res.TaskID)
+		if ok && task.GetStatus().Terminal() {
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatalf("status terminal tapi marker tidak ada: %v", err)
+			}
 			if got := task.GetStatus(); got != taskmgr.StatusCompleted {
 				t.Errorf("status = %q, ingin completed setelah jalan", got)
 			}
@@ -504,10 +529,10 @@ func TestDenyPreventsExecution(t *testing.T) {
 	registerShellRun()
 	g := newTestGateway(t)
 	convID := newTestConv(t, g)
-	command, marker := newDestructiveCase(t)
+	command, env, marker := newGatedWriteCase(t)
 
 	res := g.Execute(context.Background(), "shell_run", map[string]any{
-		"command": command,
+		"command": command, "env": env,
 	}, convID, nil)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %q", res.Status)
@@ -516,8 +541,8 @@ func TestDenyPreventsExecution(t *testing.T) {
 		t.Fatalf("Deny: %v", err)
 	}
 	time.Sleep(500 * time.Millisecond)
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("file hilang padahal ditolak: %v", err)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("marker muncul padahal ditolak")
 	}
 	task, ok := g.tasks.Get(res.TaskID)
 	if !ok {
@@ -541,10 +566,10 @@ func TestDoubleApproveRejected(t *testing.T) {
 	registerShellRun()
 	g := newTestGateway(t)
 	convID := newTestConv(t, g)
-	command, marker := newDestructiveCase(t)
+	command, env, marker := newGatedWriteCase(t)
 
 	res := g.Execute(context.Background(), "shell_run", map[string]any{
-		"command": command,
+		"command": command, "env": env,
 	}, convID, nil)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %q", res.Status)
@@ -559,7 +584,11 @@ func TestDoubleApproveRejected(t *testing.T) {
 	// atau menggandakan eksekusi.
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(marker); os.IsNotExist(err) {
+		task, ok := g.tasks.Get(res.TaskID)
+		if ok && task.GetStatus().Terminal() {
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatalf("status terminal tapi marker tidak ada: %v", err)
+			}
 			return
 		}
 		time.Sleep(50 * time.Millisecond)

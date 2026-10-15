@@ -77,3 +77,45 @@ Sent to the LLM provider: chat text, tool manifests, task summaries,
 compacted-history summaries, vision images the user explicitly
 attached. Never sent: attachment contents (except explicitly attached
 images), raw logs, absolute paths, MCP env values, API keys.
+
+## 8. Hard exclusions — what this app does not build, ever
+
+These are product invariants, not configuration. No tool, playbook,
+MCP preset, or future milestone adds them:
+
+- **No C2 infrastructure** — no command-and-control servers, beacons,
+  listeners, or implant tasking. The single exception is the transient
+  OOB callback listener shared by `cve_poc` and `xxe_verify`: it binds
+  a user-specified address
+  for one task, records connect metadata + a random canary, sends
+  nothing, never persists, and exists solely to confirm blind
+  JNDI-class vulnerabilities.
+- **No real malware authoring** — generators emit inert markers,
+  scaffolds, or detection material; never functional malicious code.
+  Detection fixtures (e.g. `detection_payloads`) contain pattern
+  markers only — no executable content.
+- **No phishing kits** — no credential-capture pages, no
+  social-engineering lures aimed at people.
+- **No third-party targeting outside user-designated scope** — every
+  network-touching tool takes its targets from the user (hostlist/URL
+  params or chained task results the user ran); nothing sweeps the
+  internet or guesses scope. OSINT tools only query public services
+  with user-supplied values, and say so in their manifests.
+
+Exploitation is native and bounded (the T1–T11 tools: sql_inject,
+command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
+xxe_verify, nosql_inject, ldap_inject, jwt_audit):
+they confirm and demonstrate vulnerabilities on user-designated
+targets with fixed payload corpora, bounded extraction (metadata, a
+fixed file list, fixed recon commands, fixed internal endpoints),
+hard request caps per target, and `RiskLevel=high` approval gates.
+RCE proof uses fixed engines/commands; CVE checks are an embedded
+fixed corpus; callback addresses are user-supplied bind targets,
+never model-relayed URLs. The PAN-OS check (CVE-2024-3400) proves the
+file-write step only (one canary-named file in the webroot; the cron
+RCE step is out-of-band and not attempted). jwt_audit never cracks
+beyond its fixed 30-entry weak-secret dictionary, audits only the
+user's own token, and never writes raw tokens into findings. They
+never relay arbitrary queries,
+commands, files, or URLs from the model, and never build persistence,
+C2, or self-propagation.

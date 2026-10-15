@@ -351,30 +351,6 @@ func authHint(errText string) string {
 	return ""
 }
 
-// connectWebLocked adalah badan bersama http/sse: handshake, tools/list,
-// lalu simpan sesi. WAJIB dipanggil dengan mu dipegang. Error koneksi
-// dibubuhi petunjuk auth (authHint) supaya 401/403 dari server remote
-// langsung bisa ditindaklanjuti user di Settings.
-func (s *server) connectWebLocked(ctx context.Context, transport mcp.Transport) error {
-	sess, err := s.client().Connect(ctx, transport, nil)
-	if err != nil {
-		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
-			Detail: "connect gagal: " + err.Error() + authHint(err.Error())}
-	}
-	res, err := sess.ListTools(ctx, nil)
-	if err != nil {
-		_ = sess.Close()
-		s.dead = true
-		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
-			Detail: "tools/list gagal: " + err.Error() + authHint(err.Error())}
-	}
-	s.sess = sess
-	s.dead = false
-	s.tools = res.Tools
-	s.refreshExtrasLocked(ctx)
-	return nil
-}
-
 // client mengembalikan client MCP. Identitas sama dengan stdio.
 // ElicitationHandler dipasang bila server tahu managernya: form
 // pertanyaan server mid-call ditampilkan ke user lewat chat.

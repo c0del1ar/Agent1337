@@ -1,0 +1,12 @@
+# Normalisasi EOL: checkout selalu LF. Tanpa ini, runner Windows
+# (core.autocrlf) men-checkout .go dengan CRLF dan `gofmt -l` menandai
+# SETIAP file — gate CI gofmt jadi palsu merah.
+* text=auto eol=lf
+
+# Binary — jangan pernah disentuh konversi teks.
+*.png binary
+*.ico binary
+*.icns binary
+*.exe binary
+*.dll binary
+*.zip binary

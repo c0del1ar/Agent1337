@@ -64,7 +64,23 @@ Behavior:
 	   (listed), robtex_intel (pdns), keybase_lookup (proof, account),
 	   gitlab_profile (project), dockerhub_profile (repo), devto_profile
 	   (article), hackernews_profile (story, comment), mastodon_profile
-	   (link).
+	   (link), sql_inject (confirmed, metadata), command_inject
+	   (confirmed, cmd_output), lfi_read (confirmed, file_read), ssti_eval
+	   (confirmed, engine), ssrf_fetch (confirmed, redirect_only),
+	   rce_exec (confirmed, cmd_output), cve_poc (confirmed), xxe_verify
+	   (confirmed, file_read), nosql_inject (confirmed), ldap_inject
+	   (confirmed), jwt_audit (confirmed).
+	   web_vuln_probe candidates feed the native exploitation tools
+	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
+	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
+	   them, plus rce_exec, cve_poc and jwt_audit, require user approval
+	   before they run. ssti_eval's engine/confirmed output feeds
+	   rce_exec (same URL + param); read CVE ids from cve_lookup /
+	   exploit_intel results into cve_poc's "cves" filter. cve_poc's and
+	   xxe_verify's "callback" must be a literal IP:port the TARGET can
+	   reach (the transient OOB listener binds it for the task only).
+	   jwt_audit takes one endpoint URL plus the user's own JWT in
+	   "token" — never another party's token.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not

@@ -47,7 +47,6 @@ type elicitClosedPayload struct {
 // berlaku — setelah handler membaca channel, kirim kedua akan muat
 // lagi di buffer dan menipu.
 type pendingElicit struct {
-	id       string
 	server   string
 	convID   string
 	respond  chan *mcp.ElicitResult

@@ -19,6 +19,7 @@ import {
   playbookList,
   playbookRun,
   projectExportReport,
+  projectExportStix,
   workspaceAdd,
   workspaceList,
   workspaceOpenRoot,
@@ -26,7 +27,7 @@ import {
   type Playbook,
   type WorkspaceEntry,
 } from "../lib/wails";
-import { DownloadIcon, SearchIcon } from "./icons";
+import { DownloadIcon, SearchIcon, ShareIcon } from "./icons";
 import type { Conversation } from "../lib/wails";
 
 export interface SidebarProps {
@@ -70,6 +71,7 @@ export function Sidebar({
   const [addingProject, setAddingProject] = useState(false);
   /** Proyek yang reportnya sedang dirender. */
   const [exporting, setExporting] = useState<string | null>(null);
+  const [exportingStix, setExportingStix] = useState<string | null>(null);
   /** Daftar playbook untuk kontrol Run per proyek. */
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   /** Playbook terpilih per proyek. */
@@ -197,6 +199,21 @@ export function Sidebar({
       alert(String(err).replace(/^Error:\s*/, ""));
     } finally {
       setExporting(null);
+    }
+  };
+
+  const exportStix = async (ws: WorkspaceEntry, ev: React.MouseEvent) => {
+    ev.stopPropagation();
+    setExportingStix(ws.id);
+    try {
+      const path = await projectExportStix(ws.id);
+      // File ditulis ke <proyek>/Reports/; beri tahu lokasinya supaya
+      // user bisa langsung mengunggah ke MISP/OpenCTI.
+      alert(`STIX 2.1 bundle exported:\n${path}`);
+    } catch (err) {
+      alert(String(err).replace(/^Error:\s*/, ""));
+    } finally {
+      setExportingStix(null);
     }
   };
 
@@ -469,6 +486,19 @@ export function Sidebar({
                           disabled={exporting === ws.id}
                         >
                           {exporting === ws.id ? "…" : <DownloadIcon size={12} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="project-action-btn"
+                          aria-label="Export STIX 2.1 bundle"
+                          title="Export STIX 2.1 — IOCs from ioc_extract, blocklist_check and subdomain_takeover in this project, saved to <project>/Reports/*.stix.json for MISP/OpenCTI/CERT"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void exportStix(ws, e);
+                          }}
+                          disabled={exportingStix === ws.id}
+                        >
+                          {exportingStix === ws.id ? "…" : <ShareIcon size={12} />}
                         </button>
                         <button
                           type="button"

@@ -272,7 +272,6 @@ func queryUrlscan(ctx context.Context, client *http.Client, target string, limit
 	q := "domain:" + host
 	if ip := net.ParseIP(host); ip != nil {
 		q = "ip:" + ip.String()
-		host = ip.String()
 	}
 	res.Query = q
 

@@ -558,6 +558,21 @@ func readSummaryArtifact(workdir, taskID string) *registry.SummarySpec {
 	if strings.HasSuffix(dir, ".tmp") {
 		dir = filepath.Join(filepath.Dir(dir), taskID)
 	}
+	if spec := readSummaryFile(dir); spec != nil {
+		return spec
+	}
+	// Fallback: rename bisa gagal (mis. handle masih terbuka di Windows)
+	// dan finalizeDir mengembalikan workdir .tmp apa adanya — coba lokasi
+	// aslinya sebelum menyerah.
+	if dir != workdir {
+		if spec := readSummaryFile(workdir); spec != nil {
+			return spec
+		}
+	}
+	return nil
+}
+
+func readSummaryFile(dir string) *registry.SummarySpec {
 	raw, err := os.ReadFile(filepath.Join(dir, "summary.json"))
 	if err != nil {
 		return nil
@@ -779,6 +794,58 @@ func (g *Gateway) executeMCP(ctx context.Context, toolName string, clean map[str
 		return Result{Status: "error", Error: err.Error()}
 	}
 	return Result{Status: "ok", Summary: summary, Artifacts: arts}
+}
+
+// RunExternal mengimplementasikan taskmgr.ExternalRunner: mengeksekusi
+// task yang tool-nya bukan milik fixed registry — saat ini hanya tool
+// MCP. Ini jalur EKOR dari confirmation gate: task MCP berisiko tinggi
+// diparkir gateway sebagai pending_confirmation, dan setelah user
+// menyetujui, taskmgr melepasnya ke worker — di sinilah ia harus
+// dieksekusi, karena registry.Get tidak akan pernah menemukannya.
+//
+// Kontraknya: handled=false berarti nama tool bukan milik runner ini
+// (taskmgr memakai pesan "tool not found" fallback). Error transport
+// MCP dikembalikan sebagai error sehingga task berakhir failed dengan
+// failReason yang jujur; hasil sukses mengalir lewat Output yang sama
+// dengan tool scanner (summary → summary.json → TaskSummary → model).
+func (g *Gateway) RunExternal(ctx context.Context, toolName string, in registry.Input, ev registry.Emitter) (registry.Output, bool, error) {
+	if !isMCPTool(toolName) {
+		return registry.Output{}, false, nil
+	}
+	if g.mcp == nil {
+		return registry.Output{}, true, errors.New("MCP tidak aktif — server tidak dikonfigurasi")
+	}
+	ev.Log("info", "menjalankan tool MCP "+toolName+" (approved via gate)")
+	start := time.Now()
+	summary, arts, err := g.mcp.Invoke(ctx, toolName, in.Params, in.ConvID)
+	server, tool, _ := splitMCPTool(toolName)
+	detail := mcpAuditDetail(server, tool, in.Params, time.Since(start))
+	detail["task"] = in.TaskID
+	if err != nil {
+		detail["err"] = err.Error()
+	}
+	g.record(audit.EventMCPInvoke, toolName, in.TaskID, detail, outcomeFor(err))
+	if err != nil {
+		msg := err.Error()
+		var mm MCPModelError
+		if errors.As(err, &mm) {
+			msg = mm.ModelMessage()
+		}
+		ev.Log("error", "tool MCP gagal: "+msg)
+		// Output ikut dikembalikan supaya summary.json tetap terisi
+		// (status failed ditentukan taskmgr dari error ini).
+		return registry.Output{Summary: registry.SummarySpec{
+			Tool: toolName, Status: "failed", Notes: []string{msg},
+		}}, true, err
+	}
+	if summary == nil {
+		summary = &registry.SummarySpec{Tool: toolName, Status: "ok"}
+	}
+	if summary.Tool == "" || summary.Tool == "mcp" {
+		summary.Tool = toolName
+	}
+	ev.Log("info", "tool MCP selesai dalam "+time.Since(start).Round(time.Millisecond).String())
+	return registry.Output{Summary: *summary, Artifacts: arts}, true, nil
 }
 
 // mcpAuditDetail merangkum panggilan MCP untuk audit. Argumen ikut

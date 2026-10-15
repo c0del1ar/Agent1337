@@ -58,9 +58,10 @@ type Task struct {
 
 	params map[string]any
 
-	mu         sync.Mutex // melindungi status, failReason
+	mu         sync.Mutex // melindungi status, failReason, started
 	status     Status
 	failReason string
+	started    time.Time
 
 	canceling atomic.Bool
 	cancelMu  sync.Mutex
@@ -79,11 +80,10 @@ type Task struct {
 	done  atomic.Int64
 	total atomic.Int64
 
-	logSeq  atomic.Int64
-	rowSeq  atomic.Int64
-	em      *taskEmitter
-	ring    *RingBuffer
-	started time.Time
+	logSeq atomic.Int64
+	rowSeq atomic.Int64
+	em     *taskEmitter
+	ring   *RingBuffer
 
 	// Gate = data confirmation gate. gateMu melindungi seluruhnya.
 	gateMu       sync.Mutex
@@ -147,6 +147,14 @@ func (t *Task) setStatus(s Status, failReason string) Status {
 	t.failReason = failReason
 	t.mu.Unlock()
 	return prev
+}
+
+// setStarted mencatat waktu mulai task di bawah mu yang sama dengan
+// status — SnapshotDTO membaca keduanya, jadi tulis harus se-lock.
+func (t *Task) setStarted(started time.Time) {
+	t.mu.Lock()
+	t.started = started
+	t.mu.Unlock()
 }
 
 // Counter menaikkan counter dan mengembalikan nilai baru.
@@ -272,12 +280,12 @@ func (t *Task) SnapshotDTO() DTO {
 	t.mu.Lock()
 	status := string(t.status)
 	failReason := t.failReason
-	t.mu.Unlock()
-	level, reason, subject, decision := t.GateSnapshot()
 	startedAt := int64(0)
 	if !t.started.IsZero() {
 		startedAt = t.started.Unix()
 	}
+	t.mu.Unlock()
+	level, reason, subject, decision := t.GateSnapshot()
 	done, total := t.DoneTotal()
 	return DTO{
 		ID: t.ID, Tool: t.Tool, ToolVersion: t.ToolVersion,

@@ -368,44 +368,9 @@ func TestShellRunLogIsCappedArtifactIsNot(t *testing.T) {
 	}
 }
 
-// Process group harus benar-benar dibuat; tanpa ini kill tree tidak
-// akan pernah menjangkau anak di Unix.
-func TestSetProcessGroupIsolatesFromApp(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test POSIX")
-	}
-	cmd, err := newShellCommand("/bin/sh", "sh", "echo $$", t.TempDir(), buildShellEnvOK(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	setProcessGroup(cmd)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = cmd.Wait() }()
-	// Setpgid: pgid proses harus = pid-nya sendiri, bukan pgid aplikasi.
-	// Kalau tidak, kill(-pgid) bisa mengenai proses kita sendiri.
-	if cmd.SysProcAttr == nil {
-		t.Fatal("setProcessGroup tidak memasang SysProcAttr")
-	}
-	// Setpgid=true + Pgid=0 → kernel memberi anak group dengan pid-nya
-	// sendiri. Kalau Pgid diisi显 nilai statis, group bisa bentrok.
-	if !cmd.SysProcAttr.Setpgid {
-		t.Error("SysProcAttr.Setpgid = false; anak tidak di-isolate dan kill(-pgid) bisa mengenai aplikasi")
-	}
-	if cmd.SysProcAttr.Pgid != 0 {
-		t.Errorf("SysProcAttr.Pgid = %d, ingin 0 (kernel memakai pid anak)", cmd.SysProcAttr.Pgid)
-	}
-}
-
-func buildShellEnvOK(t *testing.T) []string {
-	t.Helper()
-	env, _, err := buildShellEnv("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
-}
+// TestSetProcessGroupIsolatesFromApp dan buildShellEnvOK pindah ke
+// shell_procattr_unix_test.go (butuh syscall.SysProcAttr POSIX; file ini
+// harus vet bersih di GOOS=windows).
 
 // cwd kini menerima folder attachment (live-reference) DI LUAR workdir
 // task: gateway yang menutup jalur path sembarang (hanya nama yang
@@ -468,13 +433,69 @@ func TestResolveShell(t *testing.T) {
 	}
 }
 
+// TestShellDialect: dialek ditentukan dari binary yang benar-benar
+// dijalankan — shell="system" di Windows me-resolve ke ComSpec (cmd.exe),
+// dan cmd.exe dengan flag `-c` masuk mode interaktif (command diabaikan).
+func TestShellDialect(t *testing.T) {
+	cases := []struct {
+		path, name, want string
+	}{
+		{"/bin/sh", "system", "sh"},
+		{"/bin/bash", "bash", "sh"},
+		{`C:\Windows\System32\cmd.exe`, "system", "cmd"},
+		{`C:\Windows\System32\cmd.exe`, "", "cmd"},
+		{"cmd.exe", "system", "cmd"},
+		{`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, "system", "powershell"},
+		{`C:\Program Files\PowerShell\7\pwsh.exe`, "system", "powershell"},
+		{"/usr/bin/pwsh", "system", "powershell"},
+		{"weird-binary", "cmd", "cmd"},
+		{"weird-binary", "powershell", "powershell"},
+		{"weird-binary", "sh", "sh"},
+	}
+	for _, c := range cases {
+		if got := shellDialect(c.path, c.name); got != c.want {
+			t.Errorf("shellDialect(%q, %q) = %q, ingin %q", c.path, c.name, got, c.want)
+		}
+	}
+}
+
+// TestShellDialectArgs: argumen yang dirakit mengikuti dialek — cmd → /c,
+// powershell → -Command, unix → -c.
+func TestShellDialectArgs(t *testing.T) {
+	cmd, err := newShellCommand("cmd.exe", "system", "echo hi", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cmd.Args) != 3 || cmd.Args[1] != "/c" || cmd.Args[2] != "echo hi" {
+		t.Errorf("cmd.exe args = %v, ingin [/c echo hi]", cmd.Args)
+	}
+	ps, err := newShellCommand("powershell.exe", "system", "Write-Host hi", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps.Args) != 5 || ps.Args[3] != "-Command" || ps.Args[4] != "Write-Host hi" {
+		t.Errorf("powershell args = %v, ingin -Command Write-Host hi", ps.Args)
+	}
+	sh, err := newShellCommand("/bin/sh", "system", "echo hi", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sh.Args) != 3 || sh.Args[1] != "-c" {
+		t.Errorf("sh args = %v, ingin [-c echo hi]", sh.Args)
+	}
+}
+
 // TestShellRunSummaryTailTail: stdout/stderr TAIL masuk Summary.Fields
 // supaya model bisa membaca hasil perintah (dulu buta — hanya byte count).
 func TestShellRunSummaryCarriesOutputTail(t *testing.T) {
 	dir := t.TempDir()
-	params := map[string]any{
-		"command": "printf '%s\\n' head-line; head -c 9000 /dev/zero | tr '\\0' 'A'; echo TAIL-MARKER",
+	// Perintah per-platform: tujuannya output >4KB dengan marker di baris
+	// terakhir, ditulis dalam dialek shell default platform.
+	command := "printf '%s\\n' head-line; head -c 9000 /dev/zero | tr '\\0' 'A'; echo TAIL-MARKER"
+	if runtime.GOOS == "windows" {
+		command = "echo head-line & (for /L %i in (1,1,900) do @echo AAAAAAAAAA) & echo TAIL-MARKER"
 	}
+	params := map[string]any{"command": command}
 	out, err := ShellRun().Run(context.Background(), registry.Input{
 		TaskID: "t_shell_tail", Workdir: dir, Params: params,
 	}, &collectEmitter{})
@@ -499,10 +520,14 @@ func TestShellRunSummaryCarriesOutputTail(t *testing.T) {
 
 func TestShellRunSummaryTailEmptyOutput(t *testing.T) {
 	dir := t.TempDir()
+	command := "true"
+	if runtime.GOOS == "windows" {
+		command = "rem"
+	}
 	out, err := ShellRun().Run(context.Background(), registry.Input{
 		TaskID:  "t_shell_silent",
 		Workdir: dir,
-		Params:  map[string]any{"command": "true"},
+		Params:  map[string]any{"command": command},
 	}, &collectEmitter{})
 	if err != nil {
 		t.Fatalf("run: %v", err)

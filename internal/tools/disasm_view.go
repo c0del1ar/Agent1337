@@ -168,6 +168,10 @@ func runDisasmView(ctx context.Context, in registry.Input, ev registry.Emitter) 
 		"decode-only: instruksi DIDEKODE, tidak pernah dieksekusi",
 		"linear sweep dari awal fungsi — jump mid-instruction bisa menggeser dekode (bukan analisis data-flow)",
 	}
+	// Counter lewat emitter: finalize menimpa Summary.Counters dengan snapshot
+	// emitter (taskmgr), jadi nilai Summary saja hilang di produksi.
+	ev.Counter("functions", int64(len(rep.Funcs)))
+	ev.Counter("instructions", int64(total))
 	return registry.Output{
 		Summary: registry.SummarySpec{
 			Tool: "disasm_view", Status: "ok",

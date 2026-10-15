@@ -58,6 +58,30 @@ func TestMatchTable(t *testing.T) {
 		{"whatweb https://x", "http_probe"},
 
 		{"openssl s_client -connect x:443 -showcerts", "tls_inspect"},
+
+		// Eksploitasi native (T1–T5).
+		{"sqlmap -u 'https://x/p?id=1' --batch", "sql_inject"},
+		{"ghauri -u 'https://x/p?id=1'", "sql_inject"},
+		{"commix --url='https://x/run?cmd=1'", "command_inject"},
+		{"lfisuite -u https://x/read?file=1", "lfi_read"},
+		{"dotdotpwn -m http -h x -f /etc/passwd", "lfi_read"},
+		{"tplmap -u 'https://x/render?tpl=1'", "ssti_eval"},
+		{"ssrfmap -r req.txt -p url", "ssrf_fetch"},
+
+		// Eksploitasi native lanjutan (T6–T7).
+		{"msfconsole -q -x 'use exploit/multi/http/log4shell'", "cve_poc"},
+		{"msf -q -r script.rc", "cve_poc"},
+		{"searchsploit apache 2.4.49", "exploit_intel"},
+
+		// Eksploitasi native lanjutan (T8–T11).
+		{"xxeinjector --url=https://x/api --file=/etc/passwd", "xxe_verify"},
+		{"./xxeinjector.rb --host=x", "xxe_verify"},
+		{"xxer --url https://x --data x", "xxe_verify"},
+		{"xxeserv -p 80", "xxe_verify"},
+		{"nosqlmap -u 'https://x/login?user=1'", "nosql_inject"},
+		{"jwt_tool eyJhbGciOiJIUzI1NiJ9.x.y -M at", "jwt_audit"},
+		{"jwt-cracker 'eyJhbGciOiJIUzI1NiJ9.x.y'", "jwt_audit"},
+		{"jwtcrack eyJhbGciOiJIUzI1NiJ9.x.y", "jwt_audit"},
 	}
 	for _, c := range cases {
 		got, ok := Match(c.command)
@@ -95,6 +119,9 @@ func TestNoFalsePositive(t *testing.T) {
 		{"binary as value", "grep -r nc /etc"},
 		{"new osint binary as value", "grep -r gau /etc"},
 		{"new osint binary as argument", "echo sherlock"},
+		{"jwt binary as value", "grep -r jwt_tool /etc"},
+		{"nosqlmap as argument", "echo nosqlmap"},
+		{"xxeinjector as value", "grep -r xxeinjector /opt"},
 		{"curl with POST body is not a probe", "curl -I -X POST https://x"},
 		{"curl downloading to file", "curl -I https://x -o out.html"},
 		{"nc without -z is a connection", "nc 10.0.0.1 9000"},

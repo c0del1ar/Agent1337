@@ -55,6 +55,45 @@ type Manager struct {
 	// mutex-nya sendiri karena callback dibaca dari goroutine worker.
 	gateNotifyMu sync.Mutex
 	gateNotify   func(GateResolution)
+
+	// externalRunner menjalankan tool non-registry (MCP) setelah
+	// disetujui user. Dipasang dari main setelah gateway punya provider
+	// MCP; nil = perilaku lama (task MCP ber-gate mati "tool not found").
+	externalRunnerMu sync.RWMutex
+	externalRunner   ExternalRunner
+}
+
+// SetExternalRunner memasang runner untuk tool non-registry (MCP).
+// Dipanggil sekali dari main setelah gateway dikonfigurasi.
+func (m *Manager) SetExternalRunner(r ExternalRunner) {
+	m.externalRunnerMu.Lock()
+	m.externalRunner = r
+	m.externalRunnerMu.Unlock()
+}
+
+// externalRunnerFor membaca runner terpasang (nil-safe).
+func (m *Manager) externalRunnerFor() ExternalRunner {
+	m.externalRunnerMu.RLock()
+	defer m.externalRunnerMu.RUnlock()
+	return m.externalRunner
+}
+
+// ExternalRunner mengeksekusi task yang tool-nya BUKAN milik fixed
+// registry — saat ini hanya tool MCP (mcp_<server>__<tool>). Tanpa hook
+// ini, task ber-gate yang disetujui user untuk tool MCP selalu mati di
+// runTask dengan "tool not found": taskmgr hanya mengenal registry,
+// sedangkan manifest MCP hidup di provider gateway.
+//
+// Pola dependensi yang sama dengan gateway.MCPProvider: consumer
+// (taskmgr) mendeklarasikan interface, owner (gateway) mengimplementasi,
+// wiring di main.go. taskmgr tidak pernah mengimpor gateway.
+type ExternalRunner interface {
+	// RunExternal menjalankan tool non-registry untuk satu task yang
+	// sudah disetujui dan menunggu sampai terminal. ev meneruskan
+	// log/counter/row ke pipeline task yang sama supaya UI, task.log,
+	// dan summary.json tetap satu jalur. Mengembalikan false bila nama
+	// tool tidak dikenali runner — pemanggil memakai pesan fallback.
+	RunExternal(ctx context.Context, toolName string, in registry.Input, ev registry.Emitter) (registry.Output, bool, error)
 }
 
 // GateResolution kabar bahwa satu task ber-gate sudah diputuskan dan
@@ -551,7 +590,7 @@ func (m *Manager) runTask(t *Task) {
 	t.SetCancel(cancel)
 
 	started := time.Now()
-	t.started = started
+	t.setStarted(started)
 	t.setStatus(StatusRunning, "")
 	ctxB := context.Background()
 	startTS := started.Unix()
@@ -566,6 +605,22 @@ func (m *Manager) runTask(t *Task) {
 
 	tool, ok := registry.Get(t.Tool)
 	if !ok {
+		// Bukan tool fixed registry: satu-satunya sumber sah adalah
+		// runner eksternal (MCP). Jalur ini hanya bisa dicapai task
+		// ber-gate yang SUDAH disetujui user — task MCP non-gate
+		// dieksekusi inline di gateway dan tidak pernah masuk queue.
+		if ext := m.externalRunnerFor(); ext != nil {
+			out, handled, extErr := ext.RunExternal(ctx, t.Tool, registry.Input{
+				TaskID:  t.ID,
+				Params:  t.params,
+				Workdir: t.Workdir,
+				ConvID:  t.ConvID,
+			}, em)
+			if handled {
+				m.finalize(t, out, extErr, em)
+				return
+			}
+		}
 		em.logErr("tool " + t.Tool + " tidak ada di registry")
 		m.finalize(t, registry.Output{}, fmt.Errorf("tool not found"), em)
 		return
@@ -617,6 +672,12 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 		em.logErr("gagal menulis summary.json: " + err.Error())
 	}
 
+	// Flush terakhir + tutup file log SEBELUM rename folder. Di Windows,
+	// rename <id>.tmp → <id> gagal "Access is denied" selama handle
+	// task.log masih terbuka — jadi tidak boleh ada handle tersisa.
+	em.flush()
+	em.close()
+
 	// Task final: rename <id>.tmp → <id> (atomik-ish, M1).
 	finalDir := m.finalizeDir(t)
 
@@ -645,7 +706,6 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 	}
 	_ = m.db.UpdateTaskStatus(ctxB, t.ID, string(status), fail, nil, &fin)
 
-	em.close()
 	m.emit("task:counters", countersPayload{t.ID, out.Summary.Counters})
 	m.emit("task:status", statusPayload{t.ID, string(status), failReason})
 

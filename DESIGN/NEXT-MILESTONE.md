@@ -1,26 +1,30 @@
 # NEXT-MILESTONE — what is left, ranked, with sketches
 
 Phases 0–6, the entire PLAN/10 tool catalogue, shell + multi-agent,
-modes, MCP (all six slices), playbooks, multi-workspace, and full IPv6
-are shipped. What remains, in the order I would tackle them:
+modes, MCP (all six slices), playbooks, multi-workspace, full IPv6,
+STIX 2.1 export, the offensive-depth/defensive-validation tranche
+(cookie_audit, tls_fingerprint, web_vuln_probe corpora + SSTI/CORS
+checks, detection_payloads), the native exploitation tranche
+(sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch — bounded
+confirmation + fixed-corpus extraction behind high-risk approval
+gates, with native-first redirects from sqlmap/commix/tplmap/ssrfmap/
+lfisuite), the exploitation-proof tranche (rce_exec — confirmed
+template injection escalated to proven command execution with fixed
+per-engine gadgets and fixed recon commands; cve_poc — named-CVE
+verification from an embedded PoC corpus of 11 checks (10 CVEs,
+including F5 iControl, PAN-OS write-read, S2-057, Confluence 22527)
+plus a transient OOB callback
+listener for blind JNDI-class checks, with native-first redirects from
+msfconsole/msf/searchsploit), and the exploitation-depth tranche
+(xxe_verify — in-band file reads, parser errors, blind OOB fetches;
+nosql_inject — $ne/$eq differential + error signatures; ldap_inject —
+wildcard/bypass/error filters; jwt_audit — alg-none, fixed 30-secret
+dictionary, kid paths — all fixed-corpus, high-risk gated, with
+native-first redirects from xxeinjector/xxer/xxeserv, nosqlmap and
+jwt_tool/jwt-cracker) are shipped. What remains, in the order I
+would tackle them:
 
-## 1. STIX 2.1 export (S–M)
-
-Export the IOCs a project already produces (`ioc_extract` results,
-task findings) as STIX 2.1 JSON bundles, so they can be pushed to
-MISP/OpenCTI or shared with a CERT.
-
-- Where: new `internal/stix` (pure serializer) + a button next to
-  "Export report" on a project row (`ProjectExportStix`).
-- Mapping: `ioc_extract` kinds → STIX indicators
-  (`file:hash:sha256`, `ipv4-addr`/`ipv6-addr`, `domain-name`, `url`,
-  `email-addr`); optional STIX pattern syntax per indicator.
-- Scope guard: export-only first. Import (feed → targets/reference
-  sets) is a separate, larger decision.
-- Follow DESIGN/TOOLS.md §5 conventions for tests (determinism,
-  golden-file comparison).
-
-## 2. MCP OAuth / authenticated remote servers (M)
+## 1. MCP OAuth / authenticated remote servers (M)
 
 Slice 5 (streamable-HTTP) deliberately shipped without auth. Remote
 servers behind OAuth or bearer tokens can't connect yet.
@@ -33,7 +37,7 @@ servers behind OAuth or bearer tokens can't connect yet.
   `http.Client` with a transport that injects headers) — the SDK field
   already exists.
 
-## 3. Report history + compare (S)
+## 2. Report history + compare (S)
 
 Reports are generated on demand; nothing tracks them over time.
 Keep an index of generated reports per project (path, date, task set
@@ -42,7 +46,7 @@ reports' coverage matrices (new techniques, findings gained/lost).
 Builds directly on `report.RenderProject` + the `Reports/` folder
 convention.
 
-## 4. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
+## 3. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 
 New tools are now pure manifest work — see DESIGN/TOOLS.md §5 for the
 checklist. Candidates worth considering:
@@ -52,10 +56,10 @@ checklist. Candidates worth considering:
 - **DNS zone coverage** — AAAA records are surfaced via LookupHost but
   not labeled per record type; a dedicated record-type breakdown would
   help dual-stack assessments.
-- **SMB share enumeration depth**, **HTTP TLS/jarm fingerprinting**,
-  **cookie/session flag audit** for `web_vuln_probe`.
+- **SMB share enumeration depth** — per-share permission detail beyond
+  the current share listing.
 
-## 5. Updater (needs distribution infra first)
+## 4. Updater (needs distribution infra first)
 
 Only meaningful once there are release binaries to update. Sketch:
 GitHub Releases + version manifest + signed checksums, in-app
@@ -69,3 +73,5 @@ Deferred until the app is actually distributed.
 - Model-facing MCP resources auto-injection (resources enter the
   context only through explicit user attachment — see SECURITY §4).
 - Multi-DB workspaces (one app, one DB; projects are data roots).
+- C2 infrastructure, real malware authoring, phishing kits, and
+  targeting outside user-designated scope — see SECURITY.md §8.

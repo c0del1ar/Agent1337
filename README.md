@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 94+ deterministic tools across discovery, OSINT
+- **Toolkit** — 108+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -24,7 +24,29 @@ Feature surface:
   proofs, PGP keyservers, GitLab/Docker Hub/dev.to/Hacker
   News/Mastodon profiles))), service, web, shell,
   binary/RE, hardening, and threat-analysis domains, with MITRE ATT&CK
-  mapping and full IPv6 support.
+  mapping and full IPv6 support. Offensive depth: native exploitation
+  tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
+  rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit)
+  that confirm and demonstrate vulnerabilities
+  against user-designated targets with bounded extraction — fixed
+  payload corpora, hard request caps, and per-call approval gates; they
+  never relay arbitrary queries, commands, files, or URLs. rce_exec
+  escalates a confirmed template injection to proven command execution
+  (fixed per-engine gadgets, fixed recon commands); cve_poc verifies
+  named CVEs from an embedded PoC corpus, with a transient OOB callback
+  listener for blind JNDI-class checks (Log4Shell) shared with
+  xxe_verify's blind-OOB mode; xxe_verify proves in-band file reads /
+  parser errors / blind OOB fetches; nosql_inject confirms MongoDB
+  operator injection ($ne/$eq differential + error signatures across
+  three encodings); ldap_inject confirms filter injection
+  (wildcard/bypass/error); jwt_audit audits the user's own token for
+  alg-none acceptance, a fixed 30-entry weak-secret dictionary, and kid
+  path injection — raw tokens are never stored in findings. Defensive
+  depth: cookie/session
+  attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
+  probing, and `detection_payloads` (validates the embedded
+  sigma/yara rule sets against inert fixtures and exports the corpus
+  for testing your own SIEM/EDR stack).
 - **Autonomy modes** — plan / cautious / standard / full per conversation,
   plus a global per-tool deny list that even Full Access cannot bypass.
 - **MCP** — bring your own MCP servers over stdio or remote

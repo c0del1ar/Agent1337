@@ -143,33 +143,7 @@ func runYaraLite(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 
 	var matches []yaraMatch
 	for _, rule := range rules {
-		hits := []string{}
-		// rule.Strings adalah map dan Go mengacak urutan iterasinya.
-		// Tanpa pengurutan ini, isi `hits` — dan dengan itu yara.json serta
-		// kolom detail pada baris hasil — berubah tiap run untuk sampel
-		// yang sama persis.
-		ids := make([]string, 0, len(rule.Strings))
-		for id := range rule.Strings {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		for _, id := range ids {
-			searchFrom := 0
-			found := 0
-			for {
-				off := indexOfPattern(data[searchFrom:], rule.Strings[id])
-				if off < 0 {
-					break
-				}
-				hits = append(hits, fmt.Sprintf("%s @ 0x%x", id, searchFrom+off))
-				searchFrom += off + 1
-				found++
-				if found >= yaraMaxHitsPerString {
-					break
-				}
-			}
-		}
-		if yaraConditionMet(rule.Condition, rule.Strings, hits) {
+		if hits, matched := yaraScanRule(rule, data); matched {
 			matches = append(matches, yaraMatch{Rule: rule.Name, Hits: hits})
 		}
 		if err := ctx.Err(); err != nil {
@@ -214,6 +188,36 @@ func runYaraLite(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 		},
 		Artifacts: []registry.ArtifactRef{{Name: "yara.json", Kind: "json"}},
 	}, nil
+}
+
+// yaraScanRule mengevaluasi satu rule atas data: hits terurut per string-id
+// (map Go diacak — tanpa sort, isi hits/yara.json/detail baris berubah tiap
+// run untuk sampel yang sama persis) + condition. Diekstrak supaya
+// detection_payloads memakai mesin yang PERSIS sama dengan yara_lite.
+func yaraScanRule(rule yaraLiteRule, data []byte) ([]string, bool) {
+	hits := []string{}
+	ids := make([]string, 0, len(rule.Strings))
+	for id := range rule.Strings {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		searchFrom := 0
+		found := 0
+		for {
+			off := indexOfPattern(data[searchFrom:], rule.Strings[id])
+			if off < 0 {
+				break
+			}
+			hits = append(hits, fmt.Sprintf("%s @ 0x%x", id, searchFrom+off))
+			searchFrom += off + 1
+			found++
+			if found >= yaraMaxHitsPerString {
+				break
+			}
+		}
+	}
+	return hits, yaraConditionMet(rule.Condition, rule.Strings, hits)
 }
 
 // yaraRulesFrom mem-parse text rules subset; bila kosong → nil (pakai

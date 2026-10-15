@@ -180,6 +180,69 @@ var rules = []rule{
 		trigger: []string{"dirb", "dirbuster", "gobuster", "feroxbuster", "wfuzz", "ffuf"},
 		match:   always,
 	},
+	// Eksploitasi native (T1–T5): alat eksternal yang mengotomasi kelas
+	// kerentanan yang sama dipetakan ke tool native — hasilnya terstruktur
+	// (rows + artifact), bounded, dan lewat gate persetujuan user.
+	// Trigger unik per binary; tidak ada yang tumpang tindih dengan rule
+	// lain di tabel ini.
+	{
+		tool: "sql_inject", why: "konfirmasi SQL injection + metadata bounded",
+		trigger: []string{"sqlmap", "ghauri"},
+		match:   always,
+	},
+	{
+		tool: "command_inject", why: "konfirmasi OS command injection + output recon bounded",
+		trigger: []string{"commix"},
+		match:   always,
+	},
+	{
+		tool: "lfi_read", why: "konfirmasi path traversal/LFI + baca file well-known bounded",
+		trigger: []string{"lfisuite", "dotdotpwn"},
+		match:   always,
+	},
+	{
+		tool: "ssti_eval", why: "konfirmasi server-side template injection (aritmetika canary)",
+		trigger: []string{"tplmap"},
+		match:   always,
+	},
+	{
+		tool: "ssrf_fetch", why: "konfirmasi SSRF via endpoint metadata internal tetap",
+		trigger: []string{"ssrfmap"},
+		match:   always,
+	},
+	// Eksploitasi native lanjutan (T6–T7): shell RCE dan framework CVE
+	// punya jalur native yang bounded — korpus gadget/check TETAP, perintah
+	// recon tetap, gate persetujuan user. msfconsole/msf memetakan ke
+	// cve_poc (verifikasi CVE bernama), searchsploit ke exploit_intel
+	// (intel PoC offline, bukan eksekusi skrip).
+	{
+		tool: "cve_poc", why: "verifikasi CVE bernama via korpus PoC tetap (tanpa eksekusi skrip pihak ketiga)",
+		trigger: []string{"msfconsole", "msf"},
+		match:   always,
+	},
+	{
+		tool: "exploit_intel", why: "intel PoC/CVE offline (bukan eksekusi)",
+		trigger: []string{"searchsploit"},
+		match:   always,
+	},
+	// Eksploitasi native lanjutan (T8–T11): scanner eksternal untuk kelas
+	// kerentanan yang sama dipetakan ke tool native — korpus tetap, bounded,
+	// gate persetujuan user. Trigger unik per binary.
+	{
+		tool: "xxe_verify", why: "verifikasi XXE (in-band/error/blind-OOB) via korpus tetap",
+		trigger: []string{"xxeinjector", "xxeinjector.rb", "xxer", "xxeserv"},
+		match:   always,
+	},
+	{
+		tool: "nosql_inject", why: "konfirmasi NoSQL injection (operator $ne/$eq + error) bounded",
+		trigger: []string{"nosqlmap"},
+		match:   always,
+	},
+	{
+		tool: "jwt_audit", why: "audit JWT (alg-none, dictionary secret lemah tetap, kid path)",
+		trigger: []string{"jwt_tool", "jwt-cracker", "jwtcrack"},
+		match:   always,
+	},
 	{
 		tool: "port_scan", why: "pemindaian port",
 		trigger: []string{"nmap", "masscan", "naabu"},

@@ -165,6 +165,48 @@ func RegisterAll() {
 	// Sigma-style, dan hash sampel + pembanding list offline.
 	registry.Register(SigmaCheck())
 	registry.Register(HashLookup())
+	// Milestone lanjutan (Q1–Q5): kedalaman validasi native + defensif.
+	// cookie_audit & tls_fingerprint read-only terhadap target user
+	// (RiskMedium — mode Cautious ikut men-gate); detection_payloads
+	// generator murni tanpa input eksternal (fixture inert).
+	registry.Register(CookieAudit())
+	registry.Register(TLSFingerprint())
+	registry.Register(DetectionPayloads())
+	// Eksploitasi native (T1–T5, permintaan user): konfirmasi + eksploitasi
+	// BOUNDED langsung ke target user — korpus payload/query/file/endpoint
+	// dibangun tool, tanpa relay input arbitrer dari model, cap request
+	// keras per target. Kelimanya RiskLevel HIGH → gate manifest M-A:
+	// task diparkir pending_confirmation sampai user menyetujui. Target
+	// bisa dari user ATAU chain dari web_vuln_probe (candidate*).
+	registry.Register(SQLInject())
+	registry.Register(CommandInject())
+	registry.Register(LFIRead())
+	registry.Register(SSTIEval())
+	registry.Register(SSRFetch())
+	// Eksploitasi native lanjutan (T6–T7, permintaan user): bukti
+	// eksekusi + verifikasi CVE. rce_exec mengeskalasi SSTI terkonfirmasi
+	// (ssti_eval engine/confirmed) ke bukti eksekusi dengan korpus gadget
+	// TETAP per engine + perintah recon tetap (id/ver). cve_poc memverifikasi
+	// CVE bernama via korpus PoC TETAP 11 check (10 CVE); check Log4Shell
+	// memakai pendengar callback OOB TRANSIEN (oob.go) yang bind alamat user,
+	// menulis nol byte, dan hidup hanya selama task — pengecualian
+	// terbatas §8 (bukan C2); check PAN-OS (CVE-2024-3400) hanya
+	// membuktikan langkah tulis satu file canary (bukan eksekusi cron).
+	// Keduanya RiskLevel HIGH → gate M-A.
+	registry.Register(RCEExec())
+	registry.Register(CVEPoc())
+	// Eksploitasi native lanjutan (T8–T11, permintaan user): xxe_verify
+	// (XXE in-band/error/blind-OOB; OOB memakai pendengar transien yang sama
+	// dengan cve_poc), nosql_inject (operator $ne/$eq + error Mongo),
+	// ldap_inject (wildcard/bypass/error filter), dan jwt_audit (alg-none,
+	// dictionary 30 secret lemah, kid path). Semua korpus TETAP dibangun
+	// tool; jwt_audit memakai token milik user sendiri sebagai baseline dan
+	// tidak pernah menulis token mentah ke temuan. Keempatnya RiskLevel
+	// HIGH → gate M-A.
+	registry.Register(XXEVerify())
+	registry.Register(NoSQLInject())
+	registry.Register(LDAPInject())
+	registry.Register(JWTAudit())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

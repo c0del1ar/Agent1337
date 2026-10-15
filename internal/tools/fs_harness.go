@@ -226,8 +226,12 @@ func runGrepFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 				return nil // subtree terlarang (SettingPathDeny)
 			}
 			if glob != "" {
-				mRel, errRel := filepath.Match(glob, rel)
-				mBase, errBase := filepath.Match(glob, d.Name())
+				// Lihat runListFiles: pattern '/' harus dikonversi ke separator
+				// platform dulu agar match di Windows (filepath.Match menganggap
+				// '\' pemisah, jadi "src/*" gagal match "src\a.c").
+				g := filepath.FromSlash(glob)
+				mRel, errRel := filepath.Match(g, rel)
+				mBase, errBase := filepath.Match(g, d.Name())
 				if (errRel != nil || !mRel) && (errBase != nil || !mBase) {
 					return nil
 				}
@@ -252,6 +256,12 @@ func runGrepFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 	if matches == 0 {
 		notes = append(notes, "tidak ada yang cocok — coba pattern lebih longgar atau tanpa glob")
 	}
+	// Counter lewat emitter: finalize menimpa Summary.Counters dengan snapshot
+	// emitter (taskmgr), jadi nilai Summary saja hilang di produksi.
+	ev.Counter("matches", matches)
+	ev.Counter("files_scanned", scanned)
+	ev.Counter("files_with_match", withMatch)
+	ev.Counter("files_skipped", binSkipped)
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool: "grep_files", Status: "ok",
 		Counters: map[string]int64{
@@ -298,6 +308,7 @@ func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 		// File attachment: listing satu entri tetap berguna (konfirmasi ada).
 		base := filepath.Base(root)
 		ev.Row(registry.Row{Target: base, State: fmt.Sprintf("%d bytes", st.Size())})
+		ev.Counter("files", 1)
 		return registry.Output{Summary: registry.SummarySpec{
 			Tool: "list_files", Status: "ok",
 			Counters: map[string]int64{"files": 1},
@@ -342,8 +353,13 @@ func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 			return err
 		}
 		if pattern != "" {
-			matchRel, errRel := filepath.Match(pattern, rel)
-			matchBase, errBase := filepath.Match(pattern, d.Name())
+			// Pattern user memakai '/' (docs contoh "src/*.c"); di Windows
+			// separator path adalah '\' dan filepath.Match memperlakukannya
+			// sebagai pemisah — "src/*" tidak akan match "src\a.c" tanpa
+			// FromSlash.
+			p := filepath.FromSlash(pattern)
+			matchRel, errRel := filepath.Match(p, rel)
+			matchBase, errBase := filepath.Match(p, d.Name())
 			if (errRel != nil || !matchRel) && (errBase != nil || !matchBase) {
 				if d.IsDir() {
 					return nil // jangan descend — biar glob tetap murah
@@ -377,6 +393,8 @@ func runListFiles(_ context.Context, in registry.Input, ev registry.Emitter) (re
 	if truncated {
 		notes = append(notes, fmt.Sprintf("truncated at %d entries — narrow with glob", fsListFilesCap))
 	}
+	ev.Counter("files", files)
+	ev.Counter("dirs", int64(len(entries))-files)
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool: "list_files", Status: "ok",
 		Counters: map[string]int64{"files": files, "dirs": int64(len(entries)) - files},
@@ -518,8 +536,10 @@ func runWriteFile(_ context.Context, in registry.Input, ev registry.Emitter) (re
 			return registry.Output{}, fmt.Errorf("root %s bukan folder", filepath.Base(root))
 		}
 		cleanRel := filepath.Clean(relPath)
-		if filepath.IsAbs(cleanRel) || cleanRel == "." || cleanRel == ".." ||
-			strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+		// IsLocal menolak absolut, rooted (mis. \etc\evil di Windows),
+		// drive-relative (C:foo), reserved names, dan ".." — lebih ketat
+		// dari cek IsAbs+prefix yang dulu lolos untuk path rooted Windows.
+		if cleanRel == "." || !filepath.IsLocal(cleanRel) {
 			return registry.Output{}, fmt.Errorf("rel_path %q harus di dalam root (tanpa \"..\", tanpa path absolut)", relPath)
 		}
 		target = filepath.Join(root, cleanRel)
@@ -547,6 +567,7 @@ func runWriteFile(_ context.Context, in registry.Input, ev registry.Emitter) (re
 	sum := sha256.Sum256([]byte(content))
 	ev.Log("info", fmt.Sprintf("write_file: %s (%d bytes)", filepath.Base(target), len(content)))
 	ev.Row(registry.Row{Target: filepath.Base(target), State: fmt.Sprintf("%d bytes written", len(content))})
+	ev.Counter("bytes_written", int64(len(content)))
 	payload, _ := json.Marshal(map[string]any{
 		"file":   filepath.Base(target),
 		"path":   target,
@@ -639,6 +660,7 @@ func runEditFile(_ context.Context, in registry.Input, ev registry.Emitter) (reg
 	sum := sha256.Sum256([]byte(updated))
 	ev.Log("info", fmt.Sprintf("edit_file: %s (%d replacement)", name, n))
 	ev.Row(registry.Row{Target: name, State: fmt.Sprintf("%d replacement", n)})
+	ev.Counter("replacements", int64(n))
 	payload, _ := json.Marshal(map[string]any{
 		"file":         name,
 		"path":         path,
@@ -713,8 +735,7 @@ func ApprovalDiff(toolName string, clean map[string]any) string {
 			target = fileRef // sudah di-resolve gateway
 		case rootRef != "" && relPath != "":
 			cleanRel := filepath.Clean(relPath)
-			if filepath.IsAbs(cleanRel) || cleanRel == ".." ||
-				strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+			if cleanRel == "." || !filepath.IsLocal(cleanRel) {
 				return ""
 			}
 			target = filepath.Join(rootRef, cleanRel)

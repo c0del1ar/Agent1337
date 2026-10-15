@@ -88,9 +88,9 @@ Rules, and why:
 2. **`Row` is the unit of result data**: `{Target, Port, State, Detail,
    DurMS, Extra}`. `State` is a short lowercase verb from the tool's
    vocabulary (`live`, `open`, `found`, `responded`, `candidate`,
-   `banner`, `error`, …). The gateway chains on these states (§4) and
-   reports group by them — pick states that read as a finding, not a
-   log line.
+   `confirmed`, `banner`, `error`, …). The gateway chains on these
+   states (§4) and reports group by them — pick states that read as a
+   finding, not a log line.
 3. **Artifacts** are files written into `Workdir`, declared as
    `{Name, Kind(text|jsonl|log|summary), Entries, SizeBytes}`. Raw data
    lives here; users open them from the task drawer (hex/preview).
@@ -158,6 +158,30 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | devto_profile | `article` |
 | hackernews_profile | `story`, `comment` |
 | mastodon_profile | `link` |
+| sql_inject | `confirmed`, `metadata` |
+| command_inject | `confirmed`, `cmd_output` |
+| lfi_read | `confirmed`, `file_read` |
+| ssti_eval | `confirmed`, `engine` |
+| ssrf_fetch | `confirmed`, `redirect_only` |
+| rce_exec | `confirmed`, `cmd_output` |
+| cve_poc | `confirmed` |
+| xxe_verify | `confirmed`, `file_read` |
+| nosql_inject | `confirmed` |
+| ldap_inject | `confirmed` |
+| jwt_audit | `confirmed` |
+
+The eleven exploitation tools are also consumers: they take full URLs
+(`task:<id>` chained from web_vuln_probe's `candidate` state or given
+directly), because an injection point is a URL plus a parameter, and
+their output rows are themselves chainable — e.g. a `confirmed`
+sql_inject URL feeds a follow-up run on the same point. The escalation
+pair chains deeper: ssti_eval's `confirmed`/`engine` output feeds
+rce_exec (same URL + param), and cve_lookup / exploit_intel findings
+supply cve_poc's named-CVE filter. xxe_verify's blind-OOB mode shares
+cve_poc's callback semantics (a literal target-reachable IP:port the
+transient listener binds for the task only); jwt_audit takes a single
+endpoint plus the user's own token — it audits, never cracks beyond its
+fixed 30-entry dictionary.
 
 Consumer kinds differ:
 
