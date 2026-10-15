@@ -986,6 +986,35 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       expect(textarea?.style.height).toBe("28px");
     });
 
+    it("keeps the prompt textarea on its own row above the control row", async () => {
+      useChatStore.setState({ composerText: "" });
+      let container: HTMLElement;
+      await act(async () => {
+        const res = render(
+          React.createElement(Composer, {
+            disabled: false,
+            onEnsureConversation: vi.fn(),
+          })
+        );
+        container = res.container;
+      });
+
+      const composer = container!.querySelector<HTMLElement>(".composer");
+      const inputRow = composer!.querySelector<HTMLElement>(".composer-input-wrap");
+      const controls = composer!.querySelector<HTMLElement>(".composer-controls");
+
+      // The composer deck stacks: prompt row first, controls row second.
+      expect(composer!.children[0]).toBe(inputRow);
+      expect(composer!.children[1]).toBe(controls);
+
+      // Textarea lives in the top row; mode/attach/send in the bottom row.
+      expect(inputRow!.contains(composer!.querySelector("#chat-composer-input"))).toBe(true);
+      expect(inputRow!.querySelector(".btn-send")).toBeNull();
+      expect(controls!.querySelector(".mode-pill")).toBeTruthy();
+      expect(controls!.querySelector(".btn-send")).toBeTruthy();
+      expect(controls!.querySelectorAll(".icon-btn").length).toBe(2);
+    });
+
     it("allows clicking approval mode button, selecting mode, and dismissing via click outside / Escape", async () => {
       useChatStore.setState({ activeConvId: null }); // Test without active conversation!
       let container: HTMLElement;
