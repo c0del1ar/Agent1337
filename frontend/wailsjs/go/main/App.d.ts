@@ -47,6 +47,8 @@ export function ConversationGet(arg1:string):Promise<main.ConversationDetail>;
 
 export function ConversationList():Promise<Array<store.Conversation>>;
 
+export function ConversationMentions(arg1:string,arg2:string,arg3:Array<string>):Promise<Array<main.MentionInfo>>;
+
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
 export function MCPElicitRespond(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;

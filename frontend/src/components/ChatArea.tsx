@@ -166,7 +166,7 @@ function EmptyState() {
 
       <div className="empty-hints" aria-hidden="true">
         <span><kbd className="mono">/</kbd> Command Palette</span>
-        <span><kbd className="mono">@</kbd> Mention Files/Tools</span>
+        <span><kbd className="mono">@</kbd> Mention Files</span>
         <span><kbd className="mono">Tab</kbd> Jump to Composer</span>
       </div>
 

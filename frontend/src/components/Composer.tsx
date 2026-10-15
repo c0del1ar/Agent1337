@@ -4,9 +4,11 @@ import {
   BoxIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   FileTextIcon,
   FolderIcon,
   ImageIcon,
+  ListIcon,
   LockIcon,
   PaperclipIcon,
   PlayIcon,
@@ -24,8 +26,17 @@ import {
   chatQueueRemove,
   chatSend,
   chatStop,
+  conversationMentions,
   type AgentMode,
+  type MentionInfo,
 } from "../lib/wails";
+import {
+  completeMention,
+  filterMentions,
+  formatMentionSize,
+  mentionKindLabel,
+  parseMentionToken,
+} from "../lib/mentions";
 import {
   completeSlash,
   expandSlash,
@@ -93,9 +104,87 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const slashMatches = useMemo(() => (isSlashToken(value) ? filterSlash(value) : []), [value]);
   const slashOpen = slashMatches.length > 0;
 
+  // Mention "@" (picker file): token aktif selagi "@..." masih satu
+  // token tanpa spasi. Kandidat = himpunan tertutup attachment
+  // percakapan (staged + riwayat) — sama persis dengan yang di-resolve
+  // gateway, jadi apa yang di-insert picker selalu bisa dipakai.
+  const mentionToken = useMemo(
+    () => (slashOpen ? null : parseMentionToken(value)),
+    [value, slashOpen],
+  );
+  const mentionQuery = mentionToken?.query ?? null;
+  // Drill-in: query "chal/src/ma" → root "chal/src" (satu fetch per
+  // root; filter daun dikerjakan lokal).
+  const mentionRoot = useMemo(() => {
+    if (mentionQuery === null) return "";
+    const i = mentionQuery.lastIndexOf("/");
+    return i >= 0 ? mentionQuery.slice(0, i) : "";
+  }, [mentionQuery]);
+  const [mentionItems, setMentionItems] = useState<MentionInfo[]>([]);
+  const [mentionRootLoaded, setMentionRootLoaded] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  // Escape menutup picker untuk token yang sedang diketik (start token
+  // sebagai kunci), tanpa menghapus teks.
+  const [mentionDismissed, setMentionDismissed] = useState<number | null>(null);
+  const mentionActive = mentionToken !== null && mentionDismissed !== mentionToken.start;
+  const mentionMatches = useMemo(
+    () => (mentionQuery === null ? [] : filterMentions(mentionItems, mentionQuery)),
+    [mentionItems, mentionQuery],
+  );
+  const mentionOpen = mentionActive && mentionMatches.length > 0;
+  // Kursor setelah insert mention (textarea controlled — posisi harus
+  // di-set eksplisit setelah render).
+  const [caretTarget, setCaretTarget] = useState<number | null>(null);
+  // Satu fetch per root: generasi menaik membatalkan respons basi dan
+  // mencegah request dobel selagi in-flight.
+  const mentionFetchGen = useRef(0);
+
   useEffect(() => {
     setSlashIndex(0);
   }, [value]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionQuery]);
+
+  useEffect(() => {
+    if (mentionToken === null) {
+      // Sesi picker berakhir (token selesai/dihapus): batalkan fetch
+      // in-flight dan reset supaya pembukaan berikutnya segar.
+      mentionFetchGen.current++;
+      setMentionDismissed((prev) => (prev === null ? prev : null));
+      setMentionRootLoaded((prev) => (prev === null ? prev : null));
+      setMentionItems((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    if (!mentionActive) return; // dismissed — jangan fetch ulang
+    if (mentionRootLoaded === mentionRoot) return;
+    const gen = ++mentionFetchGen.current;
+    const root = mentionRoot;
+    const convId = useChatStore.getState().activeConvId ?? "";
+    const staged = useChatStore.getState().attachments.map((a) => a.id);
+    conversationMentions(convId, root, staged)
+      .then((items) => {
+        if (mentionFetchGen.current !== gen) return;
+        setMentionItems(items);
+        setMentionRootLoaded(root);
+      })
+      .catch(() => {
+        if (mentionFetchGen.current !== gen) return;
+        setMentionItems([]);
+        setMentionRootLoaded(root);
+      });
+  }, [mentionToken, mentionActive, mentionRoot, mentionRootLoaded]);
+
+  useEffect(() => {
+    if (caretTarget === null) return;
+    const el = ref.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(caretTarget, caretTarget);
+    }
+    setCaretTarget(null);
+  }, [caretTarget]);
 
   // Click outside and Escape handler for mode select menu
   useEffect(() => {
@@ -212,6 +301,19 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     setValue(completeSlash(cmd));
     setSlashIndex(0);
     ref.current?.focus();
+  };
+
+  // Pilih kandidat mention: file → "@ref " (token selesai); folder →
+  // "@ref/" (drill-in, picker tetap terbuka memuat isi folder).
+  const takeMention = (item: MentionInfo) => {
+    const token = mentionToken;
+    if (!token) return;
+    const drill = item.dir;
+    const ref = drill && !item.ref.endsWith("/") ? item.ref + "/" : item.ref;
+    const { text, caret } = completeMention(value, token.start, ref, { space: !drill });
+    setValue(text);
+    setMentionIndex(0);
+    setCaretTarget(caret);
   };
 
   const cancelQueued = (id: string) => {
@@ -402,6 +504,49 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               ))}
             </div>
           )}
+          {mentionOpen && (
+            <div className="mention-menu" role="listbox" aria-label="Mention files">
+              <div className="mention-menu-header">
+                <span className="mention-menu-title">
+                  {mentionRoot ? "Files in " + mentionRoot + "/" : "Files in this conversation"}
+                </span>
+                <span className="mention-menu-sub">Insert an exact file reference — the agent reads it by name</span>
+              </div>
+              {mentionMatches.map((m, i) => (
+                <button
+                  key={m.ref}
+                  role="option"
+                  aria-selected={i === mentionIndex}
+                  className={"mention-item " + (i === mentionIndex ? "is-active" : "")}
+                  onMouseEnter={() => setMentionIndex(i)}
+                  onClick={() => takeMention(m)}
+                >
+                  <span className={"mention-item-icon mention-item-icon--" + mentionKindLabel(m.kind, m.dir)}>
+                    {m.dir || m.kind === "folder" ? (
+                      <FolderIcon size={13} />
+                    ) : m.kind === "image" ? (
+                      <ImageIcon size={13} />
+                    ) : m.kind === "targets" ? (
+                      <ListIcon size={13} />
+                    ) : m.kind === "sample" ? (
+                      <BoxIcon size={13} />
+                    ) : (
+                      <FileTextIcon size={13} />
+                    )}
+                  </span>
+                  <span className="mention-item-ref mono">@{m.ref}</span>
+                  <span className="mention-item-meta">
+                    {m.dir ? "folder" : formatMentionSize(m.sizeBytes)}
+                  </span>
+                  {m.dir && (
+                    <span className="mention-item-chevron" aria-hidden="true">
+                      <ChevronRightIcon size={12} />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             ref={ref}
             id="chat-composer-input"
@@ -409,7 +554,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
             placeholder={
               streaming
                 ? "Assistant is working — anything you type is queued…"
-                : "Describe your task… (/ for commands, Ctrl+K)"
+                : "Describe your task… (/ for commands, @ to mention files)"
             }
             rows={1}
             value={value}
@@ -435,6 +580,31 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                 if (e.key === "Escape") {
                   e.preventDefault();
                   setValue("");
+                  return;
+                }
+              }
+              if (mentionOpen) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setMentionIndex((i) => (i + 1) % mentionMatches.length);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
+                  return;
+                }
+                if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                  e.preventDefault();
+                  takeMention(mentionMatches[mentionIndex] ?? mentionMatches[0]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  // Tutup picker tanpa menghapus teks; token dikunci
+                  // lewat start supaya ketikan berikutnya tidak membuka
+                  // ulang picker yang sama.
+                  e.preventDefault();
+                  if (mentionToken) setMentionDismissed(mentionToken.start);
                   return;
                 }
               }
@@ -568,8 +738,8 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         </div>
       </div>
       <p className="composer-hint">
-        Enter to send · Shift+Enter for a new line · /slash for commands — chat drives the scan tools;
-        tasks run locally with live progress.
+        Enter to send · Shift+Enter for a new line · /slash for commands · @ to mention a file —
+        chat drives the scan tools; tasks run locally with live progress.
       </p>
     </div>
   );

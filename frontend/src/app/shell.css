@@ -3616,6 +3616,94 @@ button.tool-result-chip:hover {
   white-space: nowrap;
 }
 
+/* ============ mention picker ("@" di composer) ============ */
+
+.mention-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  padding: 4px;
+  z-index: 950;
+  animation: mode-menu-in 140ms var(--ease-compositor);
+}
+
+.mention-menu-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+.mention-menu-title {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+.mention-menu-sub { font-size: var(--text-xs); color: var(--text-secondary); }
+
+.mention-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-primary);
+  transition: background var(--dur-fast) var(--ease);
+}
+.mention-item:hover,
+.mention-item.is-active { background: var(--bg-raised); }
+.mention-item:focus-visible { outline-offset: -2px; }
+
+.mention-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+.mention-item-icon--folder { background: var(--info-bg); color: var(--info); }
+.mention-item-icon--file { background: var(--bg-raised); color: var(--text-secondary); }
+.mention-item-icon--image { background: var(--accent-subtle); color: var(--accent); }
+.mention-item-icon--targets { background: var(--warn-bg); color: var(--warn); }
+.mention-item-icon--sample { background: var(--error-bg); color: var(--error); }
+
+.mention-item-ref {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+
+.mention-item-meta {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.mention-item-chevron {
+  display: inline-flex;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
 /* ============ command palette (PLAN/05 §6, Ctrl/Cmd+K) ============ */
 
 .palette-overlay {
