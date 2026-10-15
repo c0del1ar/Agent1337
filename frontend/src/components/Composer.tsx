@@ -1,5 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { BoxIcon, FolderIcon, ImageIcon, PaperclipIcon, SendIcon, XIcon } from "./icons";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import {
+  AlertTriangleIcon,
+  BoxIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FileTextIcon,
+  FolderIcon,
+  ImageIcon,
+  ListIcon,
+  LockIcon,
+  PaperclipIcon,
+  PlayIcon,
+  SendIcon,
+  ShieldIcon,
+  XIcon,
+} from "./icons";
 import {
   agentModeGet,
   agentModeSet,
@@ -10,8 +26,17 @@ import {
   chatQueueRemove,
   chatSend,
   chatStop,
+  conversationMentions,
   type AgentMode,
+  type MentionInfo,
 } from "../lib/wails";
+import {
+  completeMention,
+  filterMentions,
+  formatMentionSize,
+  mentionKindLabel,
+  parseMentionToken,
+} from "../lib/mentions";
 import {
   completeSlash,
   expandSlash,
@@ -36,10 +61,17 @@ const MODE_LABELS: Record<AgentMode, string> = {
 };
 
 const MODE_HINTS: Record<AgentMode, string> = {
-  plan: "Tidak mengeksekusi apa pun — agent menyusun rencana saja",
-  cautious: "Semua tool eksekusi minta persetujuan dulu",
-  standard: "Perintah berisiko tinggi minta persetujuan",
-  full: "Semua gate dilewati — audit tetap merekam",
+  plan: "Drafts a plan only — nothing executes",
+  cautious: "Every execution asks for approval first",
+  standard: "High-risk commands ask for approval",
+  full: "All gates bypassed — the audit trail still records everything",
+};
+
+const MODE_ICONS: Record<AgentMode, ReactNode> = {
+  plan: <FileTextIcon size={15} />,
+  cautious: <LockIcon size={15} />,
+  standard: <ShieldIcon size={15} />,
+  full: <PlayIcon size={15} />,
 };
 
 export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
@@ -72,9 +104,87 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const slashMatches = useMemo(() => (isSlashToken(value) ? filterSlash(value) : []), [value]);
   const slashOpen = slashMatches.length > 0;
 
+  // Mention "@" (picker file): token aktif selagi "@..." masih satu
+  // token tanpa spasi. Kandidat = himpunan tertutup attachment
+  // percakapan (staged + riwayat) — sama persis dengan yang di-resolve
+  // gateway, jadi apa yang di-insert picker selalu bisa dipakai.
+  const mentionToken = useMemo(
+    () => (slashOpen ? null : parseMentionToken(value)),
+    [value, slashOpen],
+  );
+  const mentionQuery = mentionToken?.query ?? null;
+  // Drill-in: query "chal/src/ma" → root "chal/src" (satu fetch per
+  // root; filter daun dikerjakan lokal).
+  const mentionRoot = useMemo(() => {
+    if (mentionQuery === null) return "";
+    const i = mentionQuery.lastIndexOf("/");
+    return i >= 0 ? mentionQuery.slice(0, i) : "";
+  }, [mentionQuery]);
+  const [mentionItems, setMentionItems] = useState<MentionInfo[]>([]);
+  const [mentionRootLoaded, setMentionRootLoaded] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  // Escape menutup picker untuk token yang sedang diketik (start token
+  // sebagai kunci), tanpa menghapus teks.
+  const [mentionDismissed, setMentionDismissed] = useState<number | null>(null);
+  const mentionActive = mentionToken !== null && mentionDismissed !== mentionToken.start;
+  const mentionMatches = useMemo(
+    () => (mentionQuery === null ? [] : filterMentions(mentionItems, mentionQuery)),
+    [mentionItems, mentionQuery],
+  );
+  const mentionOpen = mentionActive && mentionMatches.length > 0;
+  // Kursor setelah insert mention (textarea controlled — posisi harus
+  // di-set eksplisit setelah render).
+  const [caretTarget, setCaretTarget] = useState<number | null>(null);
+  // Satu fetch per root: generasi menaik membatalkan respons basi dan
+  // mencegah request dobel selagi in-flight.
+  const mentionFetchGen = useRef(0);
+
   useEffect(() => {
     setSlashIndex(0);
   }, [value]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionQuery]);
+
+  useEffect(() => {
+    if (mentionToken === null) {
+      // Sesi picker berakhir (token selesai/dihapus): batalkan fetch
+      // in-flight dan reset supaya pembukaan berikutnya segar.
+      mentionFetchGen.current++;
+      setMentionDismissed((prev) => (prev === null ? prev : null));
+      setMentionRootLoaded((prev) => (prev === null ? prev : null));
+      setMentionItems((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    if (!mentionActive) return; // dismissed — jangan fetch ulang
+    if (mentionRootLoaded === mentionRoot) return;
+    const gen = ++mentionFetchGen.current;
+    const root = mentionRoot;
+    const convId = useChatStore.getState().activeConvId ?? "";
+    const staged = useChatStore.getState().attachments.map((a) => a.id);
+    conversationMentions(convId, root, staged)
+      .then((items) => {
+        if (mentionFetchGen.current !== gen) return;
+        setMentionItems(items);
+        setMentionRootLoaded(root);
+      })
+      .catch(() => {
+        if (mentionFetchGen.current !== gen) return;
+        setMentionItems([]);
+        setMentionRootLoaded(root);
+      });
+  }, [mentionToken, mentionActive, mentionRoot, mentionRootLoaded]);
+
+  useEffect(() => {
+    if (caretTarget === null) return;
+    const el = ref.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(caretTarget, caretTarget);
+    }
+    setCaretTarget(null);
+  }, [caretTarget]);
 
   // Click outside and Escape handler for mode select menu
   useEffect(() => {
@@ -137,6 +247,30 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     applyMode(m);
   };
 
+  // Arrow-key navigation inside the open menu (keyboard-first, per
+  // DESIGN/UI.md §3). Items are real buttons, so Tab/Enter/Space work
+  // natively; this adds roving focus on top.
+  const onModeMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>(".mode-item"),
+    );
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[idx === -1 ? 0 : (idx + 1) % items.length].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[idx === -1 ? items.length - 1 : (idx - 1 + items.length) % items.length].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    }
+  };
+
   const openPreview = async (id: string) => {
     if (preview?.id === id) {
       setPreview(null);
@@ -167,6 +301,19 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     setValue(completeSlash(cmd));
     setSlashIndex(0);
     ref.current?.focus();
+  };
+
+  // Pilih kandidat mention: file → "@ref " (token selesai); folder →
+  // "@ref/" (drill-in, picker tetap terbuka memuat isi folder).
+  const takeMention = (item: MentionInfo) => {
+    const token = mentionToken;
+    if (!token) return;
+    const drill = item.dir;
+    const ref = drill && !item.ref.endsWith("/") ? item.ref + "/" : item.ref;
+    const { text, caret } = completeMention(value, token.start, ref, { space: !drill });
+    setValue(text);
+    setMentionIndex(0);
+    setCaretTarget(caret);
   };
 
   const cancelQueued = (id: string) => {
@@ -357,6 +504,49 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
               ))}
             </div>
           )}
+          {mentionOpen && (
+            <div className="mention-menu" role="listbox" aria-label="Mention files">
+              <div className="mention-menu-header">
+                <span className="mention-menu-title">
+                  {mentionRoot ? "Files in " + mentionRoot + "/" : "Files in this conversation"}
+                </span>
+                <span className="mention-menu-sub">Insert an exact file reference — the agent reads it by name</span>
+              </div>
+              {mentionMatches.map((m, i) => (
+                <button
+                  key={m.ref}
+                  role="option"
+                  aria-selected={i === mentionIndex}
+                  className={"mention-item " + (i === mentionIndex ? "is-active" : "")}
+                  onMouseEnter={() => setMentionIndex(i)}
+                  onClick={() => takeMention(m)}
+                >
+                  <span className={"mention-item-icon mention-item-icon--" + mentionKindLabel(m.kind, m.dir)}>
+                    {m.dir || m.kind === "folder" ? (
+                      <FolderIcon size={13} />
+                    ) : m.kind === "image" ? (
+                      <ImageIcon size={13} />
+                    ) : m.kind === "targets" ? (
+                      <ListIcon size={13} />
+                    ) : m.kind === "sample" ? (
+                      <BoxIcon size={13} />
+                    ) : (
+                      <FileTextIcon size={13} />
+                    )}
+                  </span>
+                  <span className="mention-item-ref mono">@{m.ref}</span>
+                  <span className="mention-item-meta">
+                    {m.dir ? "folder" : formatMentionSize(m.sizeBytes)}
+                  </span>
+                  {m.dir && (
+                    <span className="mention-item-chevron" aria-hidden="true">
+                      <ChevronRightIcon size={12} />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             ref={ref}
             id="chat-composer-input"
@@ -364,7 +554,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
             placeholder={
               streaming
                 ? "Assistant is working — anything you type is queued…"
-                : "Describe your task… (/ for commands, Ctrl+K)"
+                : "Describe your task… (/ for commands, @ to mention files)"
             }
             rows={1}
             value={value}
@@ -393,6 +583,31 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                   return;
                 }
               }
+              if (mentionOpen) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setMentionIndex((i) => (i + 1) % mentionMatches.length);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
+                  return;
+                }
+                if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                  e.preventDefault();
+                  takeMention(mentionMatches[mentionIndex] ?? mentionMatches[0]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  // Tutup picker tanpa menghapus teks; token dikunci
+                  // lewat start supaya ketikan berikutnya tidak membuka
+                  // ulang picker yang sama.
+                  e.preventDefault();
+                  if (mentionToken) setMentionDismissed(mentionToken.start);
+                  return;
+                }
+              }
               if (
                 (e.key === "Enter" && !e.shiftKey) ||
                 ((e.ctrlKey || e.metaKey) && e.key === "Enter")
@@ -408,33 +623,62 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           <div className="mode-select" ref={modeSelectRef}>
             <button
               type="button"
-              className={"mode-pill mode-pill--" + mode}
+              className={"mode-trigger mode-trigger--" + mode + (modeMenuOpen ? " is-open" : "")}
               onClick={() => setModeMenuOpen((v) => !v)}
               title={"Approval mode: " + MODE_LABELS[mode] + " — " + MODE_HINTS[mode]}
               aria-label={"Agent mode: " + MODE_LABELS[mode]}
+              aria-haspopup="menu"
               aria-expanded={modeMenuOpen}
             >
-              {MODE_LABELS[mode]}
+              <span className="mode-trigger-icon">{MODE_ICONS[mode]}</span>
+              <span className="mode-trigger-label">{MODE_LABELS[mode]}</span>
+              <ChevronDownIcon size={13} className="mode-trigger-chevron" />
             </button>
             {modeMenuOpen && (
-              <div className="mode-menu" role="menu" aria-label="Agent mode">
-                {(Object.keys(MODE_LABELS) as AgentMode[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={"mode-item " + (m === mode ? "is-active" : "")}
-                    role="menuitem"
-                    onClick={() => chooseMode(m)}
-                  >
-                    <span className={"mode-dot mode-pill--" + m}>{MODE_LABELS[m]}</span>
-                    <span className="mode-hint">{MODE_HINTS[m]}</span>
-                  </button>
-                ))}
+              <div
+                className="mode-menu"
+                role="menu"
+                aria-label="Agent mode"
+                onKeyDown={onModeMenuKeyDown}
+              >
+                <div className="mode-menu-header">
+                  <span className="mode-menu-title">Approval mode</span>
+                  <span className="mode-menu-sub">What the agent may do without asking</span>
+                </div>
+                <div className="mode-menu-list">
+                  {(Object.keys(MODE_LABELS) as AgentMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={"mode-item " + (m === mode ? "is-active" : "")}
+                      role="menuitemradio"
+                      aria-checked={m === mode}
+                      onClick={() => chooseMode(m)}
+                    >
+                      <span className={"mode-item-icon mode-item-icon--" + m}>
+                        {MODE_ICONS[m]}
+                      </span>
+                      <span className="mode-item-text">
+                        <span className="mode-item-title">{MODE_LABELS[m]}</span>
+                        <span className="mode-hint">{MODE_HINTS[m]}</span>
+                      </span>
+                      {m === mode && (
+                        <span className="mode-item-check" aria-hidden="true">
+                          <CheckIcon size={14} />
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
                 {confirmFull && (
                   <div className="mode-confirm" role="alertdialog" aria-label="Confirm full access">
-                    Agent dapat menjalankan apa pun — termasuk perintah destruktif — tanpa bertanya. Audit
-                    tetap merekam. Lanjut?
-                    <div>
+                    <span className="mode-confirm-head">
+                      <AlertTriangleIcon size={14} />
+                      Full Access bypasses every gate
+                    </span>
+                    The agent may run anything — including destructive commands — without asking.
+                    The audit trail still records everything.
+                    <div className="mode-confirm-actions">
                       <button
                         type="button"
                         className="btn btn--danger"
@@ -494,8 +738,8 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         </div>
       </div>
       <p className="composer-hint">
-        Enter to send · Shift+Enter for a new line · /slash for commands — chat drives the scan tools;
-        tasks run locally with live progress.
+        Enter to send · Shift+Enter for a new line · /slash for commands · @ to mention a file —
+        chat drives the scan tools; tasks run locally with live progress.
       </p>
     </div>
   );

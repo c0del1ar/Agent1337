@@ -24,9 +24,11 @@ import (
 // pembatasan tujuan.
 
 // attRefPattern menangkap referensi file attachment di hostlist, mis.
-// "att:a_01HX…". File target dilampirkan user lewat chat; isinya dibaca
+// "att:a_01HX…" — dengan prefiks mention "@" opsional (user mengetik
+// "@targets.txt" lewat picker composer; model bisa menyalinnya apa
+// adanya). File target dilampirkan user lewat chat; isinya dibaca
 // gateway (bukan model — R5) dan digabung ke hostlist.
-var attRefPattern = regexp.MustCompile(`att:a_[0-9A-Za-z]+`)
+var attRefPattern = regexp.MustCompile(`@?att:a_[0-9A-Za-z]+`)
 
 // taskRefPattern menangkap referensi hasil task di hostlist, mis.
 // "task:t_01HX…". Chaining: model tidak menyalin ratusan IP ke konteks;
@@ -130,6 +132,10 @@ func (g *Gateway) resolveSampleRef(ctx context.Context, raw string, attachments 
 // tidak ada pencarian path sembarang. Tabrakan nama → yang terbaru.
 func findAttachmentRef(raw string, attachments []store.Attachment) (store.Attachment, error) {
 	trimmed := strings.TrimSpace(raw)
+	// Prefiks mention "@" yang diketik user di chat ("@flag.png")
+	// dilepas di sini: bentuk yang sama dengan nama file polos — satu
+	// himpunan tertutup yang sama, tidak ada kemampuan baru.
+	trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, "@"))
 	if trimmed == "" {
 		return store.Attachment{}, fmt.Errorf("sample: referensi file kosong")
 	}
@@ -254,7 +260,7 @@ func (g *Gateway) finalizeURLs(ctx context.Context, raw string, max int) ([]stri
 func (g *Gateway) expandAttRefs(value string, attachments []store.Attachment) (string, error) {
 	out := normalizeFilenameRefs(value, attachments)
 	for _, ref := range attRefPattern.FindAllString(out, -1) {
-		id := strings.TrimPrefix(ref, "att:")
+		id := strings.TrimPrefix(strings.TrimPrefix(ref, "@"), "att:")
 		var att *store.Attachment
 		for i := range attachments {
 			if attachments[i].ID == id {
@@ -301,7 +307,9 @@ func normalizeFilenameRefs(value string, attachments []store.Attachment) string 
 			return
 		}
 		tok := value[tokStart:end]
-		if att, ok := latest[tok]; ok {
+		// "@nama" (mention composer) dan "nama" menunjuk attachment
+		// yang sama — penggantian tetap whole-token.
+		if att, ok := latest[strings.TrimPrefix(tok, "@")]; ok {
 			b.WriteString("att:" + att.ID)
 		} else {
 			b.WriteString(tok)

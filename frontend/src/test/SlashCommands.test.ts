@@ -9,12 +9,12 @@ import {
 } from "../lib/slashCommands";
 
 describe("parseSlash", () => {
-  it("memisahkan nama dan argumen", () => {
+  it("splits name and argument", () => {
     expect(parseSlash("/scan 10.0.0.0/24")).toEqual({ name: "scan", arg: "10.0.0.0/24" });
     expect(parseSlash("  /MODE  full ")).toEqual({ name: "mode", arg: "full" });
   });
 
-  it("menolak input yang bukan perintah", () => {
+  it("rejects input that is not a command", () => {
     expect(parseSlash("scan 10.0.0.0")).toBeNull();
     expect(parseSlash("/")).toBeNull();
     expect(parseSlash("/1bad")).toBeNull();
@@ -24,7 +24,7 @@ describe("parseSlash", () => {
 });
 
 describe("filterSlash", () => {
-  it("cocokkan prefix", () => {
+  it("matches by prefix", () => {
     expect(filterSlash("/s").map((c) => c.name)).toEqual(["scan"]);
     expect(filterSlash("/").length).toBe(SLASH_COMMANDS.length);
     expect(filterSlash("/zzz")).toEqual([]);
@@ -32,7 +32,7 @@ describe("filterSlash", () => {
 });
 
 describe("isSlashToken", () => {
-  it("hanya true selama belum ada argumen", () => {
+  it("is true only while there is no argument yet", () => {
     expect(isSlashToken("/sc")).toBe(true);
     expect(isSlashToken("/scan 10.0.0.0/24")).toBe(false);
     expect(isSlashToken("halo")).toBe(false);
@@ -40,7 +40,7 @@ describe("isSlashToken", () => {
 });
 
 describe("completeSlash", () => {
-  it("buka spasi hanya untuk perintah berargumen", () => {
+  it("opens a space only for commands that take arguments", () => {
     const scan = SLASH_COMMANDS.find((c) => c.name === "scan")!;
     const cancel = SLASH_COMMANDS.find((c) => c.name === "cancel")!;
     expect(completeSlash(scan)).toBe("/scan ");
@@ -49,7 +49,7 @@ describe("completeSlash", () => {
 });
 
 describe("expandSlash", () => {
-  it("/scan membangun prompt bertahap dan memvalidasi target", () => {
+  it("/scan builds a staged prompt and validates targets", () => {
     const ok = expandSlash("scan", "10.0.0.0/24");
     expect(ok.kind).toBe("message");
     if (ok.kind === "message") {
@@ -58,26 +58,38 @@ describe("expandSlash", () => {
       expect(ok.text).toContain("port_scan");
     }
     expect(expandSlash("scan", "").kind).toBe("error");
-    expect(expandSlash("scan", "jurnal").kind).toBe("error");
+    expect(expandSlash("scan", "journal").kind).toBe("error");
   });
 
-  it("/cancel jadi aksi lokal, bukan pesan ke model", () => {
+  it("/scan @file references an attached target list", () => {
+    const ok = expandSlash("scan", "@targets.txt");
+    expect(ok.kind).toBe("message");
+    if (ok.kind === "message") {
+      expect(ok.text).toContain("targets.txt");
+      expect(ok.text).toContain("hostlist");
+      expect(ok.text).toContain("discover_hosts");
+    }
+    // "@" with nothing after it is an error, not a scan.
+    expect(expandSlash("scan", "@").kind).toBe("error");
+  });
+
+  it("/cancel is a local action, not a message to the model", () => {
     expect(expandSlash("cancel", "")).toEqual({ kind: "stop" });
   });
 
-  it("/report meminta ringkasan temuan tanpa mengarang", () => {
+  it("/report asks for a findings summary without inventing", () => {
     const r = expandSlash("report", "");
     expect(r.kind).toBe("message");
-    if (r.kind === "message") expect(r.text).toContain("Jangan mengarang");
+    if (r.kind === "message") expect(r.text).toContain("Do not invent");
   });
 
-  it("/mode memvalidasi nama mode", () => {
+  it("/mode validates the mode name", () => {
     expect(expandSlash("mode", "full")).toEqual({ kind: "mode", mode: "full" });
     expect(expandSlash("mode", "yolo").kind).toBe("error");
     expect(expandSlash("mode", "").kind).toBe("error");
   });
 
-  it("/help mendaftar semua perintah", () => {
+  it("/help lists every command", () => {
     const h = expandSlash("help", "");
     expect(h.kind).toBe("message");
     if (h.kind === "message") {
@@ -85,7 +97,7 @@ describe("expandSlash", () => {
     }
   });
 
-  it("perintah tak dikenal ditolak, bukan dikirim apa adanya", () => {
+  it("unknown commands are rejected, not sent verbatim", () => {
     const u = expandSlash("wat", "1.2.3.4");
     expect(u.kind).toBe("error");
     if (u.kind === "error") expect(u.text).toContain("/help");

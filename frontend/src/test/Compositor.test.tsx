@@ -1010,7 +1010,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       // Textarea lives in the top row; mode/attach/send in the bottom row.
       expect(inputRow!.contains(composer!.querySelector("#chat-composer-input"))).toBe(true);
       expect(inputRow!.querySelector(".btn-send")).toBeNull();
-      expect(controls!.querySelector(".mode-pill")).toBeTruthy();
+      expect(controls!.querySelector(".mode-trigger")).toBeTruthy();
       expect(controls!.querySelector(".btn-send")).toBeTruthy();
       expect(controls!.querySelectorAll(".icon-btn").length).toBe(2);
     });
@@ -1038,8 +1038,20 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       });
       expect(screen.getByRole("menu", { name: "Agent mode" })).toBeTruthy();
 
+      // Premium dropdown structure: header, icon tiles, radio semantics
+      expect(screen.getByText("Approval mode")).toBeTruthy();
+      expect(screen.getByText("What the agent may do without asking")).toBeTruthy();
+      const radios = screen.getAllByRole("menuitemradio");
+      expect(radios.length).toBe(4);
+      expect(container!.querySelectorAll(".mode-item-icon").length).toBe(4);
+      // Active item is checked; hints are English
+      const standardRadio = screen.getByRole("menuitemradio", { name: /Standard/i });
+      expect(standardRadio.getAttribute("aria-checked")).toBe("true");
+      expect(screen.getByText("High-risk commands ask for approval")).toBeTruthy();
+      expect(container!.querySelector(".mode-item-check")).toBeTruthy();
+
       // Click Cautious mode
-      const cautiousItem = screen.getByRole("menuitem", { name: /Cautious/i });
+      const cautiousItem = screen.getByRole("menuitemradio", { name: /Cautious/i });
       await act(async () => {
         fireEvent.click(cautiousItem);
       });
@@ -1059,6 +1071,215 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
       });
       expect(container!.querySelector(".mode-menu")).toBeNull();
+    });
+
+    it("navigates the mode menu with arrow keys (roving focus)", async () => {
+      useChatStore.setState({ activeConvId: null });
+      let container: HTMLElement;
+      await act(async () => {
+        const res = render(
+          React.createElement(Composer, {
+            disabled: false,
+            onEnsureConversation: vi.fn(),
+          })
+        );
+        container = res.container;
+      });
+
+      const modeBtn = screen.getByRole("button", { name: /Agent mode:/i });
+      await act(async () => {
+        fireEvent.click(modeBtn);
+      });
+
+      const menu = screen.getByRole("menu", { name: "Agent mode" });
+      const items = screen.getAllByRole("menuitemradio") as HTMLButtonElement[];
+      expect(items.length).toBe(4);
+
+      // ArrowDown from nothing focused lands on the first item, then steps
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "ArrowDown" });
+      });
+      expect(document.activeElement).toBe(items[0]);
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "ArrowDown" });
+      });
+      expect(document.activeElement).toBe(items[1]);
+
+      // ArrowUp wraps backwards; End/Home jump to extremes
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "ArrowUp" });
+      });
+      expect(document.activeElement).toBe(items[0]);
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "ArrowUp" });
+      });
+      expect(document.activeElement).toBe(items[3]);
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "Home" });
+      });
+      expect(document.activeElement).toBe(items[0]);
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "End" });
+      });
+      expect(document.activeElement).toBe(items[3]);
+
+      // Clean up the open menu
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      });
+      expect(container!.querySelector(".mode-menu")).toBeNull();
+    });
+  });
+
+  describe("Compositor: Composer @ Mention Picker", () => {
+    const mentionItems = [
+      { ref: "chal", kind: "folder", sizeBytes: 0, dir: true },
+      { ref: "targets.txt", kind: "targets", sizeBytes: 30, dir: false },
+      { ref: "flag.png", kind: "sample", sizeBytes: 10, dir: false },
+    ];
+
+    it("opens on @, lists conversation files, inserts the exact ref", async () => {
+      useChatStore.setState({ composerText: "@", activeConvId: null, attachments: [] });
+      const spy = vi.spyOn(wails, "conversationMentions").mockResolvedValue(mentionItems);
+      let container: HTMLElement;
+      await act(async () => {
+        const res = render(
+          React.createElement(Composer, {
+            disabled: false,
+            onEnsureConversation: vi.fn(),
+          })
+        );
+        container = res.container;
+      });
+      // Fetch resolved → picker with all three items
+      await act(async () => {});
+      const menu = screen.getByRole("listbox", { name: "Mention files" });
+      expect(menu).toBeTruthy();
+      expect(screen.getByText("Files in this conversation")).toBeTruthy();
+      const options = screen.getAllByRole("option");
+      expect(options.length).toBe(3);
+      // Folders sort first
+      expect(options[0].textContent).toContain("@chal");
+
+      // Enter accepts the active item → textarea gets "@chal/"
+      const textarea = container!.querySelector<HTMLTextAreaElement>("#chat-composer-input")!;
+      await act(async () => {
+        fireEvent.keyDown(textarea, { key: "Enter" });
+      });
+      expect(useChatStore.getState().composerText).toBe("@chal/");
+      // Folder drill-in keeps the picker open and fetches that root
+      expect(spy).toHaveBeenCalledWith("", "chal", []);
+      spy.mockRestore();
+    });
+
+    it("filters as you type and completes a file with a trailing space", async () => {
+      useChatStore.setState({ composerText: "@fla", activeConvId: null, attachments: [] });
+      const spy = vi.spyOn(wails, "conversationMentions").mockResolvedValue(mentionItems);
+      let container: HTMLElement;
+      await act(async () => {
+        const res = render(
+          React.createElement(Composer, {
+            disabled: false,
+            onEnsureConversation: vi.fn(),
+          })
+        );
+        container = res.container;
+      });
+      await act(async () => {});
+      const options = screen.getAllByRole("option");
+      expect(options.length).toBe(1);
+      expect(options[0].textContent).toContain("@flag.png");
+
+      const textarea = container!.querySelector<HTMLTextAreaElement>("#chat-composer-input")!;
+      await act(async () => {
+        fireEvent.keyDown(textarea, { key: "Enter" });
+      });
+      expect(useChatStore.getState().composerText).toBe("@flag.png ");
+      expect(container!.querySelector(".mention-menu")).toBeNull();
+      spy.mockRestore();
+    });
+
+    it("navigates with arrow keys and closes with Escape without clearing text", async () => {
+      useChatStore.setState({ composerText: "@", activeConvId: null, attachments: [] });
+      const spy = vi.spyOn(wails, "conversationMentions").mockResolvedValue(mentionItems);
+      let container: HTMLElement;
+      await act(async () => {
+        const res = render(
+          React.createElement(Composer, {
+            disabled: false,
+            onEnsureConversation: vi.fn(),
+          })
+        );
+        container = res.container;
+      });
+      await act(async () => {});
+      const textarea = container!.querySelector<HTMLTextAreaElement>("#chat-composer-input")!;
+
+      // ArrowDown moves the highlight; ArrowUp wraps
+      await act(async () => {
+        fireEvent.keyDown(textarea, { key: "ArrowDown" });
+      });
+      expect(container!.querySelectorAll(".mention-item")[1].className).toContain("is-active");
+      await act(async () => {
+        fireEvent.keyDown(textarea, { key: "ArrowDown" });
+      });
+      await act(async () => {
+        fireEvent.keyDown(textarea, { key: "ArrowDown" });
+      });
+      // 3 items: index wrapped back to 0
+      expect(container!.querySelectorAll(".mention-item")[0].className).toContain("is-active");
+
+      // Escape closes the picker but keeps the typed text
+      await act(async () => {
+        fireEvent.keyDown(textarea, { key: "Escape" });
+      });
+      expect(container!.querySelector(".mention-menu")).toBeNull();
+      expect(useChatStore.getState().composerText).toBe("@");
+      spy.mockRestore();
+    });
+
+    it("passes staged attachment ids so a just-attached file is mentionable", async () => {
+      useChatStore.setState({
+        composerText: "@",
+        activeConvId: "conv-1",
+        attachments: [
+          { id: "a_1", filename: "fresh.bin", path: "/tmp/fresh.bin", sizeBytes: 5, lineCount: 0, kind: "sample" },
+        ],
+      });
+      const spy = vi
+        .spyOn(wails, "conversationMentions")
+        .mockResolvedValue([{ ref: "fresh.bin", kind: "sample", sizeBytes: 5, dir: false }]);
+      await act(async () => {
+        render(
+          React.createElement(Composer, {
+            disabled: false,
+            onEnsureConversation: vi.fn(),
+          })
+        );
+      });
+      await act(async () => {});
+      expect(spy).toHaveBeenCalledWith("conv-1", "", ["a_1"]);
+      expect(screen.getByText("@fresh.bin")).toBeTruthy();
+      spy.mockRestore();
+    });
+
+    it("does not open on an email address (@ in the middle of a word)", async () => {
+      useChatStore.setState({ composerText: "user@host", activeConvId: null, attachments: [] });
+      const spy = vi.spyOn(wails, "conversationMentions").mockResolvedValue(mentionItems);
+      let container: HTMLElement;
+      await act(async () => {
+        const res = render(
+          React.createElement(Composer, {
+            disabled: false,
+            onEnsureConversation: vi.fn(),
+          })
+        );
+        container = res.container;
+      });
+      await act(async () => {});
+      expect(container!.querySelector(".mention-menu")).toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
     });
   });
 });

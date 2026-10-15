@@ -82,6 +82,10 @@ export function ConversationList() {
   return window['go']['main']['App']['ConversationList']();
 }
 
+export function ConversationMentions(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ConversationMentions'](arg1, arg2, arg3);
+}
+
 export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }

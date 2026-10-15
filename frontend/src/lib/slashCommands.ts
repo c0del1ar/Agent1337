@@ -1,17 +1,17 @@
 /**
- * lib/slashCommands.ts — gula composer (PLAN/13 §5 #5).
+ * lib/slashCommands.ts — composer sugar (PLAN/13 §5 #5).
  *
- * Slash command bukan fitur baru: tiap perintah diperluas jadi pesan
- * yang sudah jelas apa yang harus dilakukan, atau jadi aksi lokal yang
- * tidak perlu model sama sekali (/cancel). Semua fungsi di sini murni
- * dan tidak menyentuh backend supaya bisa diuji tanpa Wails.
+ * A slash command is not a new feature: each command expands into a
+ * message that states clearly what to do, or into a local action that
+ * needs no model at all (/cancel). Everything here is pure and never
+ * touches the backend, so it is testable without Wails.
  */
 
 import type { AgentMode } from "./wails";
 
 export interface SlashCommand {
   name: string;
-  /** Contoh argumen yang ditampilkan di menu. */
+  /** Argument example shown in the menu. */
   placeholder: string;
   hint: string;
 }
@@ -19,21 +19,21 @@ export interface SlashCommand {
 export const SLASH_COMMANDS: SlashCommand[] = [
   {
     name: "scan",
-    placeholder: "<cidr>",
-    hint: "Temukan host hidup lalu port terbuka di satu jaringan",
+    placeholder: "<cidr | @file>",
+    hint: "Discover live hosts, then open ports across a network",
   },
   {
     name: "report",
     placeholder: "",
-    hint: "Ringkas temuan kerja ini jadi laporan",
+    hint: "Summarize this session's findings into a report",
   },
-  { name: "cancel", placeholder: "", hint: "Batalkan giliran yang sedang berjalan" },
+  { name: "cancel", placeholder: "", hint: "Cancel the running turn" },
   {
     name: "mode",
     placeholder: "plan|cautious|standard|full",
-    hint: "Ganti mode otonomi percakapan ini",
+    hint: "Switch this conversation's approval mode",
   },
-  { name: "help", placeholder: "", hint: "Tampilkan daftar perintah" },
+  { name: "help", placeholder: "", hint: "List all slash commands" },
 ];
 
 export const MODES: AgentMode[] = ["plan", "cautious", "standard", "full"];
@@ -44,7 +44,7 @@ export type SlashOutcome =
   | { kind: "mode"; mode: AgentMode }
   | { kind: "error"; text: string };
 
-/** Token yang sedang diketik: "/sca 10.0" -> { name: "sca", arg: "10.0" }. */
+/** The token being typed: "/sca 10.0" -> { name: "sca", arg: "10.0" }. */
 export function parseSlash(input: string): { name: string; arg: string } | null {
   const raw = input.trim();
   if (!raw.startsWith("/") || raw.length < 2) return null;
@@ -55,7 +55,7 @@ export function parseSlash(input: string): { name: string; arg: string } | null 
   return { name, arg: sp === -1 ? "" : raw.slice(sp + 1).trim() };
 }
 
-/** Filter autocomplete: prefix yang diketik, tanpa garis miring. */
+/** Autocomplete filter: the prefix being typed, without the leading slash. */
 export function filterSlash(prefix: string): SlashCommand[] {
   const p = prefix.trim().replace(/^\//, "").toLowerCase();
   if (!p) return SLASH_COMMANDS;
@@ -63,15 +63,15 @@ export function filterSlash(prefix: string): SlashCommand[] {
 }
 
 /**
- * Apakah input ini masih satu token nama. Selagi ini true, Enter berarti
- * "selesai nama perintah", bukan "kirim" — kalau tidak, mengetik "/sc"
- * lalu Enter akan menembakkan "/sc" ke provider.
+ * Whether the input is still a single name token. While this is true,
+ * Enter means "finish the command name", not "send" — otherwise typing
+ * "/sc" and pressing Enter would fire "/sc" at the provider.
  */
 export function isSlashToken(input: string): boolean {
   return /^\/[a-z-]*$/.test(input.trim().toLowerCase());
 }
 
-/** Command selesai ditik: "/mode p" -> "/mode " supaya argumen bisa menyusul. */
+/** Command name finished: "/mode p" -> "/mode " so the argument can follow. */
 export function completeSlash(cmd: SlashCommand): string {
   return "/" + cmd.name + (cmd.placeholder ? " " : "");
 }
@@ -79,45 +79,69 @@ export function completeSlash(cmd: SlashCommand): string {
 export function expandSlash(name: string, arg: string): SlashOutcome {
   switch (name) {
     case "scan": {
-      const cidr = arg.trim();
-      if (!cidr) {
-        return { kind: "error", text: "Pakai: /scan <cidr atau alamat> — contoh /scan 10.0.0.0/24" };
-      }
-      if (!looksLikeTarget(cidr)) {
+      const target = arg.trim();
+      if (!target) {
         return {
           kind: "error",
-          text: '"' + cidr + '" bukan CIDR atau alamat yang masuk akal. Contoh: /scan 10.0.0.0/24',
+          text: "Usage: /scan <cidr or host> — e.g. /scan 10.0.0.0/24, or /scan @targets.txt for an attached target list",
+        };
+      }
+      // "@file": explicit reference to an attached target list — the
+      // gateway expands the ref into the actual hosts (the model never
+      // copies hundreds of IPs into context).
+      if (target.startsWith("@")) {
+        const ref = target.slice(1);
+        if (!ref) {
+          return { kind: "error", text: "Usage: /scan @<attached-file> — e.g. /scan @targets.txt" };
+        }
+        return {
+          kind: "message",
+          text:
+            'Scan the targets in the attached file "' +
+            ref +
+            '": pass it as the hostlist parameter (hostlist="' +
+            ref +
+            '") to discover_hosts, then chain the live hosts into port_scan, ' +
+            "then http_probe on open web ports via task:<id>. Report each stage and stop when approval is needed.",
+        };
+      }
+      if (!looksLikeTarget(target)) {
+        return {
+          kind: "error",
+          text:
+            '"' + target + '" is not a plausible CIDR or address. Example: /scan 10.0.0.0/24 — ' +
+            "or /scan @targets.txt to scan an attached target list.",
         };
       }
       return {
         kind: "message",
         text:
-          "Scan jaringan " +
-          cidr +
-          " secara bertahap: pakai discover_hosts untuk host yang hidup, lalu port_scan pada hasilnya, " +
-          "lalu http_probe pada port web yang terbuka. Rantai hasil antar tool dengan task:<id>. " +
-          "Laporkan setiap tahap, dan berhenti kalau butuh izin.",
+          "Scan the network " +
+          target +
+          " in stages: use discover_hosts for live hosts, then port_scan on the results, " +
+          "then http_probe on open web ports. Chain results between tools via task:<id>. " +
+          "Report each stage and stop when approval is needed.",
       };
     }
     case "report":
       return {
         kind: "message",
         text:
-          "Tulis laporan hasil kerja ini: cakupan yang benar-benar dipindai, lalu temuan utama " +
-          "diurutkan menurut tingkat risiko (tabel markdown: temuan, target, bukti, dampak), " +
-          "kemudian rekomendasi tindak lanjut. Jangan mengarang temuan yang tidak ada di hasil.",
+          "Write a report of this session's work: what was actually scanned, then the key findings " +
+          "ordered by risk (markdown table: finding, target, evidence, impact), " +
+          "then follow-up recommendations. Do not invent findings that are not in the results.",
       };
     case "cancel":
       return { kind: "stop" };
     case "mode": {
       const m = arg.trim().toLowerCase();
       if (!m) {
-        return { kind: "error", text: "Pakai: /mode <" + MODES.join("|") + ">" };
+        return { kind: "error", text: "Usage: /mode <" + MODES.join("|") + ">" };
       }
       if (!MODES.includes(m as AgentMode)) {
         return {
           kind: "error",
-          text: 'Mode "' + arg.trim() + '" tidak dikenal. Pilihan: ' + MODES.join(", "),
+          text: 'Unknown mode "' + arg.trim() + '". Options: ' + MODES.join(", "),
         };
       }
       return { kind: "mode", mode: m as AgentMode };
@@ -126,20 +150,20 @@ export function expandSlash(name: string, arg: string): SlashOutcome {
       return {
         kind: "message",
         text:
-          "Perintah slash: " +
+          "Slash commands: " +
           SLASH_COMMANDS.map(
             (c) => "/" + c.name + (c.placeholder ? " " + c.placeholder : "") + " — " + c.hint,
           ).join(" | "),
       };
     default:
-      return { kind: "error", text: 'Perintah "/' + name + '" tidak dikenal. Coba /help.' };
+      return { kind: "error", text: 'Unknown command "/' + name + '". Try /help.' };
   }
 }
 
 /**
- * Alamat harus terlihat seperti alamat: ada titik, titik dua, atau
- * prefiks CIDR. Tanpa ini "/scan jurnal" akan lolos dan berakhir
- * sebagai scan yang gagal di provider.
+ * The address must look like an address: a dot, a colon, or a CIDR
+ * prefix. Without this, "/scan journal" would pass and end as a scan
+ * that fails at the provider.
  */
 function looksLikeTarget(s: string): boolean {
   return /^[A-Za-z0-9._:-]+(\/\d{1,2})?$/.test(s) && /[.:/]/.test(s);

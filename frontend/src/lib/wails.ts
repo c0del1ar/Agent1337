@@ -336,6 +336,17 @@ export interface AttachmentInfo {
   kind?: "targets" | "sample" | "image" | "folder";
 }
 
+/**
+ * Kandidat mention "@" (mirror main.MentionInfo). Ref adalah bentuk yang
+ * diketik user di chat — persis yang di-resolve gateway.
+ */
+export interface MentionInfo {
+  ref: string;
+  kind: string;
+  sizeBytes: number;
+  dir: boolean;
+}
+
 // ---- hex viewer (M-A, PLAN/10 §3 item 4) ----
 
 export interface HexRow {
@@ -1099,6 +1110,21 @@ export async function attachmentPickFolder(
 ): Promise<AttachmentInfo | null> {
   if (!hasBackend()) return null;
   return callBinding<AttachmentInfo | null>("AttachmentPickFolder", convId);
+}
+
+/**
+ * Kandidat mention "@" untuk composer: attachment staged (yang sedang
+ * dipegang composer) + seluruh attachment percakapan — himpunan tertutup
+ * yang sama dengan yang di-resolve gateway. root kosong = level atas;
+ * root "chal" / "chal/src" = isi folder (lazy, satu level).
+ */
+export async function conversationMentions(
+  convId: string,
+  root = "",
+  stagedIds: string[] = [],
+): Promise<MentionInfo[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<MentionInfo[] | null>("ConversationMentions", convId, root, stagedIds));
 }
 
 /**
