@@ -1010,7 +1010,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       // Textarea lives in the top row; mode/attach/send in the bottom row.
       expect(inputRow!.contains(composer!.querySelector("#chat-composer-input"))).toBe(true);
       expect(inputRow!.querySelector(".btn-send")).toBeNull();
-      expect(controls!.querySelector(".mode-pill")).toBeTruthy();
+      expect(controls!.querySelector(".mode-trigger")).toBeTruthy();
       expect(controls!.querySelector(".btn-send")).toBeTruthy();
       expect(controls!.querySelectorAll(".icon-btn").length).toBe(2);
     });
@@ -1038,8 +1038,20 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       });
       expect(screen.getByRole("menu", { name: "Agent mode" })).toBeTruthy();
 
+      // Premium dropdown structure: header, icon tiles, radio semantics
+      expect(screen.getByText("Approval mode")).toBeTruthy();
+      expect(screen.getByText("What the agent may do without asking")).toBeTruthy();
+      const radios = screen.getAllByRole("menuitemradio");
+      expect(radios.length).toBe(4);
+      expect(container!.querySelectorAll(".mode-item-icon").length).toBe(4);
+      // Active item is checked; hints are English
+      const standardRadio = screen.getByRole("menuitemradio", { name: /Standard/i });
+      expect(standardRadio.getAttribute("aria-checked")).toBe("true");
+      expect(screen.getByText("High-risk commands ask for approval")).toBeTruthy();
+      expect(container!.querySelector(".mode-item-check")).toBeTruthy();
+
       // Click Cautious mode
-      const cautiousItem = screen.getByRole("menuitem", { name: /Cautious/i });
+      const cautiousItem = screen.getByRole("menuitemradio", { name: /Cautious/i });
       await act(async () => {
         fireEvent.click(cautiousItem);
       });
@@ -1055,6 +1067,63 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       expect(screen.getByRole("menu", { name: "Agent mode" })).toBeTruthy();
 
       // Dismiss via Escape
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      });
+      expect(container!.querySelector(".mode-menu")).toBeNull();
+    });
+
+    it("navigates the mode menu with arrow keys (roving focus)", async () => {
+      useChatStore.setState({ activeConvId: null });
+      let container: HTMLElement;
+      await act(async () => {
+        const res = render(
+          React.createElement(Composer, {
+            disabled: false,
+            onEnsureConversation: vi.fn(),
+          })
+        );
+        container = res.container;
+      });
+
+      const modeBtn = screen.getByRole("button", { name: /Agent mode:/i });
+      await act(async () => {
+        fireEvent.click(modeBtn);
+      });
+
+      const menu = screen.getByRole("menu", { name: "Agent mode" });
+      const items = screen.getAllByRole("menuitemradio") as HTMLButtonElement[];
+      expect(items.length).toBe(4);
+
+      // ArrowDown from nothing focused lands on the first item, then steps
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "ArrowDown" });
+      });
+      expect(document.activeElement).toBe(items[0]);
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "ArrowDown" });
+      });
+      expect(document.activeElement).toBe(items[1]);
+
+      // ArrowUp wraps backwards; End/Home jump to extremes
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "ArrowUp" });
+      });
+      expect(document.activeElement).toBe(items[0]);
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "ArrowUp" });
+      });
+      expect(document.activeElement).toBe(items[3]);
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "Home" });
+      });
+      expect(document.activeElement).toBe(items[0]);
+      await act(async () => {
+        fireEvent.keyDown(menu, { key: "End" });
+      });
+      expect(document.activeElement).toBe(items[3]);
+
+      // Clean up the open menu
       await act(async () => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
       });
