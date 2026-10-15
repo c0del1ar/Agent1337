@@ -338,72 +338,6 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         </div>
       )}
       <div className="composer">
-        <div className="mode-select" ref={modeSelectRef}>
-          <button
-            type="button"
-            className={"mode-pill mode-pill--" + mode}
-            onClick={() => setModeMenuOpen((v) => !v)}
-            title={"Approval mode: " + MODE_LABELS[mode] + " — " + MODE_HINTS[mode]}
-            aria-label={"Agent mode: " + MODE_LABELS[mode]}
-            aria-expanded={modeMenuOpen}
-          >
-            {MODE_LABELS[mode]}
-          </button>
-          {modeMenuOpen && (
-            <div className="mode-menu" role="menu" aria-label="Agent mode">
-              {(Object.keys(MODE_LABELS) as AgentMode[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={"mode-item " + (m === mode ? "is-active" : "")}
-                  role="menuitem"
-                  onClick={() => chooseMode(m)}
-                >
-                  <span className={"mode-dot mode-pill--" + m}>{MODE_LABELS[m]}</span>
-                  <span className="mode-hint">{MODE_HINTS[m]}</span>
-                </button>
-              ))}
-              {confirmFull && (
-                <div className="mode-confirm" role="alertdialog" aria-label="Confirm full access">
-                  Agent dapat menjalankan apa pun — termasuk perintah destruktif — tanpa bertanya. Audit
-                  tetap merekam. Lanjut?
-                  <div>
-                    <button
-                      type="button"
-                      className="btn btn--danger"
-                      onClick={() => applyMode("full")}
-                    >
-                      Confirm Full Access
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost"
-                      onClick={() => setConfirmFull(false)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-        <button
-          className="icon-btn"
-          onClick={() => void pick("auto")}
-          title="Attach file — image, target list, or sample (auto-detected); the agent reads it in place, by its filename"
-          aria-label="Attach file"
-        >
-          <PaperclipIcon />
-        </button>
-        <button
-          className="icon-btn"
-          onClick={() => void pick("folder")}
-          title="Attach working folder — the agent can list, read, and (with your approval) edit files inside it for this task"
-          aria-label="Attach working folder"
-        >
-          <FolderIcon />
-        </button>
         <div className="composer-input-wrap">
           {slashOpen && (
             <div className="slash-menu" role="listbox" aria-label="Slash commands">
@@ -470,25 +404,94 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
             aria-label="Message"
           />
         </div>
-        {streaming && (
+        <div className="composer-controls">
+          <div className="mode-select" ref={modeSelectRef}>
+            <button
+              type="button"
+              className={"mode-pill mode-pill--" + mode}
+              onClick={() => setModeMenuOpen((v) => !v)}
+              title={"Approval mode: " + MODE_LABELS[mode] + " — " + MODE_HINTS[mode]}
+              aria-label={"Agent mode: " + MODE_LABELS[mode]}
+              aria-expanded={modeMenuOpen}
+            >
+              {MODE_LABELS[mode]}
+            </button>
+            {modeMenuOpen && (
+              <div className="mode-menu" role="menu" aria-label="Agent mode">
+                {(Object.keys(MODE_LABELS) as AgentMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={"mode-item " + (m === mode ? "is-active" : "")}
+                    role="menuitem"
+                    onClick={() => chooseMode(m)}
+                  >
+                    <span className={"mode-dot mode-pill--" + m}>{MODE_LABELS[m]}</span>
+                    <span className="mode-hint">{MODE_HINTS[m]}</span>
+                  </button>
+                ))}
+                {confirmFull && (
+                  <div className="mode-confirm" role="alertdialog" aria-label="Confirm full access">
+                    Agent dapat menjalankan apa pun — termasuk perintah destruktif — tanpa bertanya. Audit
+                    tetap merekam. Lanjut?
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn--danger"
+                        onClick={() => applyMode("full")}
+                      >
+                        Confirm Full Access
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        onClick={() => setConfirmFull(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <button
-            className="btn-stop"
-            onClick={stop}
-            title="Stop the turn and cancel all its workers"
-            aria-label="Stop"
+            className="icon-btn"
+            onClick={() => void pick("auto")}
+            title="Attach file — image, target list, or sample (auto-detected); the agent reads it in place, by its filename"
+            aria-label="Attach file"
           >
-            ■
+            <PaperclipIcon />
           </button>
-        )}
-        <button
-          className="btn-send"
-          onClick={() => void submit()}
-          disabled={disabled || value.trim().length === 0}
-          title={streaming ? "Send (queued after this turn)" : "Send (Enter)"}
-          aria-label="Send message"
-        >
-          <SendIcon />
-        </button>
+          <button
+            className="icon-btn"
+            onClick={() => void pick("folder")}
+            title="Attach working folder — the agent can list, read, and (with your approval) edit files inside it for this task"
+            aria-label="Attach working folder"
+          >
+            <FolderIcon />
+          </button>
+          <div className="composer-controls-spacer" aria-hidden="true" />
+          {streaming && (
+            <button
+              className="btn-stop"
+              onClick={stop}
+              title="Stop the turn and cancel all its workers"
+              aria-label="Stop"
+            >
+              ■
+            </button>
+          )}
+          <button
+            className="btn-send"
+            onClick={() => void submit()}
+            disabled={disabled || value.trim().length === 0}
+            title={streaming ? "Send (queued after this turn)" : "Send (Enter)"}
+            aria-label="Send message"
+          >
+            <SendIcon />
+          </button>
+        </div>
       </div>
       <p className="composer-hint">
         Enter to send · Shift+Enter for a new line · /slash for commands — chat drives the scan tools;
