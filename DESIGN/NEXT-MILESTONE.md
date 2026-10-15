@@ -8,12 +8,20 @@ checks, detection_payloads), the native exploitation tranche
 (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch — bounded
 confirmation + fixed-corpus extraction behind high-risk approval
 gates, with native-first redirects from sqlmap/commix/tplmap/ssrfmap/
-lfisuite), and the exploitation-proof tranche (rce_exec — confirmed
+lfisuite), the exploitation-proof tranche (rce_exec — confirmed
 template injection escalated to proven command execution with fixed
 per-engine gadgets and fixed recon commands; cve_poc — named-CVE
-verification from an embedded PoC corpus plus a transient OOB callback
+verification from an embedded PoC corpus of 11 checks (10 CVEs,
+including F5 iControl, PAN-OS write-read, S2-057, Confluence 22527)
+plus a transient OOB callback
 listener for blind JNDI-class checks, with native-first redirects from
-msfconsole/msf/searchsploit) are shipped. What remains, in the order I
+msfconsole/msf/searchsploit), and the exploitation-depth tranche
+(xxe_verify — in-band file reads, parser errors, blind OOB fetches;
+nosql_inject — $ne/$eq differential + error signatures; ldap_inject —
+wildcard/bypass/error filters; jwt_audit — alg-none, fixed 30-secret
+dictionary, kid paths — all fixed-corpus, high-risk gated, with
+native-first redirects from xxeinjector/xxer/xxeserv, nosqlmap and
+jwt_tool/jwt-cracker) are shipped. What remains, in the order I
 would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)

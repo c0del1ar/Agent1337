@@ -165,15 +165,23 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | ssrf_fetch | `confirmed`, `redirect_only` |
 | rce_exec | `confirmed`, `cmd_output` |
 | cve_poc | `confirmed` |
+| xxe_verify | `confirmed`, `file_read` |
+| nosql_inject | `confirmed` |
+| ldap_inject | `confirmed` |
+| jwt_audit | `confirmed` |
 
-The seven exploitation tools are also consumers: they take full URLs
+The eleven exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
 sql_inject URL feeds a follow-up run on the same point. The escalation
 pair chains deeper: ssti_eval's `confirmed`/`engine` output feeds
 rce_exec (same URL + param), and cve_lookup / exploit_intel findings
-supply cve_poc's named-CVE filter.
+supply cve_poc's named-CVE filter. xxe_verify's blind-OOB mode shares
+cve_poc's callback semantics (a literal target-reachable IP:port the
+transient listener binds for the task only); jwt_audit takes a single
+endpoint plus the user's own token — it audits, never cracks beyond its
+fixed 30-entry dictionary.
 
 Consumer kinds differ:
 

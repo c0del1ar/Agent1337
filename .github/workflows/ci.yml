@@ -102,9 +102,10 @@ jobs:
   # Fuzz smoke: parser yang memakan byte TAK TERKENDALI (pcap/pcapng, yara
   # rules, decode layer, URL injection, respons WHOIS, policy SPF/DMARC,
   # metadata dokumen, respons platform OSINT/arsip CDX/validasi username,
-  # sintaks email/telepon, probe takeover, geolokasi IP, hostlist,
-  # validator skema tool-call) — yang terakhir menyuntikkan payload
-  # acak+injeksi ke SETIAP tipe param (PLAN/07 §10).
+  # sintaks email/telepon, probe takeover, geolokasi IP, filter subset
+  # korpus eksploitasi, encoder NoSQL, parser JWT, hostlist, validator
+  # skema tool-call) — yang terakhir menyuntikkan payload acak+injeksi ke
+  # SETIAP tipe param (PLAN/07 §10).
   # Tujuannya bukan menemukan bug baru tiap build, melainkan membuktikan
   # tidak ada panic dan menangkap regresi. Anggaran sengaja kecil (20s per
   # target) supaya CI tetap murah; input yang ditemukan fuzzer tersimpan di
@@ -172,7 +173,10 @@ jobs:
             FuzzExploitMarkerExtract \
             FuzzCVEPocFilter \
             FuzzOOBCanaryMatch \
-            FuzzExploitIndexFold
+            FuzzExploitIndexFold \
+            FuzzExploitSubset \
+            FuzzNoSQLEncode \
+            FuzzJWTParse
           do
             echo "::group::$target"
             go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s

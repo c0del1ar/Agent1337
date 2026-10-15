@@ -187,12 +187,26 @@ func RegisterAll() {
 	// eksekusi + verifikasi CVE. rce_exec mengeskalasi SSTI terkonfirmasi
 	// (ssti_eval engine/confirmed) ke bukti eksekusi dengan korpus gadget
 	// TETAP per engine + perintah recon tetap (id/ver). cve_poc memverifikasi
-	// CVE bernama via korpus PoC TETAP 6 check; check Log4Shell memakai
-	// pendengar callback OOB TRANSIEN (oob.go) yang bind alamat user,
+	// CVE bernama via korpus PoC TETAP 11 check (10 CVE); check Log4Shell
+	// memakai pendengar callback OOB TRANSIEN (oob.go) yang bind alamat user,
 	// menulis nol byte, dan hidup hanya selama task — pengecualian
-	// terbatas §8 (bukan C2). Keduanya RiskLevel HIGH → gate M-A.
+	// terbatas §8 (bukan C2); check PAN-OS (CVE-2024-3400) hanya
+	// membuktikan langkah tulis satu file canary (bukan eksekusi cron).
+	// Keduanya RiskLevel HIGH → gate M-A.
 	registry.Register(RCEExec())
 	registry.Register(CVEPoc())
+	// Eksploitasi native lanjutan (T8–T11, permintaan user): xxe_verify
+	// (XXE in-band/error/blind-OOB; OOB memakai pendengar transien yang sama
+	// dengan cve_poc), nosql_inject (operator $ne/$eq + error Mongo),
+	// ldap_inject (wildcard/bypass/error filter), dan jwt_audit (alg-none,
+	// dictionary 30 secret lemah, kid path). Semua korpus TETAP dibangun
+	// tool; jwt_audit memakai token milik user sendiri sebagai baseline dan
+	// tidak pernah menulis token mentah ke temuan. Keempatnya RiskLevel
+	// HIGH → gate M-A.
+	registry.Register(XXEVerify())
+	registry.Register(NoSQLInject())
+	registry.Register(LDAPInject())
+	registry.Register(JWTAudit())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

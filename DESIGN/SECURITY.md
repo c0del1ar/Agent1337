@@ -85,7 +85,8 @@ MCP preset, or future milestone adds them:
 
 - **No C2 infrastructure** — no command-and-control servers, beacons,
   listeners, or implant tasking. The single exception is the transient
-  OOB callback listener in `cve_poc`: it binds a user-specified address
+  OOB callback listener shared by `cve_poc` and `xxe_verify`: it binds
+  a user-specified address
   for one task, records connect metadata + a random canary, sends
   nothing, never persists, and exists solely to confirm blind
   JNDI-class vulnerabilities.
@@ -101,14 +102,20 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T7 tools: sql_inject,
-command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc):
+Exploitation is native and bounded (the T1–T11 tools: sql_inject,
+command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
+xxe_verify, nosql_inject, ldap_inject, jwt_audit):
 they confirm and demonstrate vulnerabilities on user-designated
 targets with fixed payload corpora, bounded extraction (metadata, a
 fixed file list, fixed recon commands, fixed internal endpoints),
 hard request caps per target, and `RiskLevel=high` approval gates.
 RCE proof uses fixed engines/commands; CVE checks are an embedded
 fixed corpus; callback addresses are user-supplied bind targets,
-never model-relayed URLs. They never relay arbitrary queries,
+never model-relayed URLs. The PAN-OS check (CVE-2024-3400) proves the
+file-write step only (one canary-named file in the webroot; the cron
+RCE step is out-of-band and not attempted). jwt_audit never cracks
+beyond its fixed 30-entry weak-secret dictionary, audits only the
+user's own token, and never writes raw tokens into findings. They
+never relay arbitrary queries,
 commands, files, or URLs from the model, and never build persistence,
 C2, or self-propagation.
