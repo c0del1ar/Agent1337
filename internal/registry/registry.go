@@ -38,6 +38,11 @@ const (
 	// jadi model tidak punya jalur membaca file sembarang milik user
 	// (mis. ~/.ssh/id_rsa) lewat param tool.
 	ParamFile ParamType = "file"
+	// ParamJSON adalah nilai JSON terstruktur (array/objek) yang
+	// diteruskan apa adanya; TOOL pemilik yang memvalidasi bentuknya.
+	// Dipakai parameter berulang seperti daftar `todos`. Schema field
+	// opsional mendeskripsikan bentuknya ke model.
+	ParamJSON ParamType = "json"
 )
 
 // Risk adalah level risiko manifest sebuah tool (PLAN/10 §3, keputusan
@@ -73,6 +78,9 @@ type Param struct {
 	Enum        []string  `json:"enum,omitempty"`
 	Min         *int64    `json:"min,omitempty"`
 	Max         *int64    `json:"max,omitempty"`
+	// Schema fragmen JSON Schema untuk ParamJSON (mis. {"type":"array",
+	// "items":{...}}). Field lain mengabaikannya.
+	Schema map[string]any `json:"schema,omitempty"`
 }
 
 // Emitter adalah interface yang diterima tool untuk melaporkan progres,

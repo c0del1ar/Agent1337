@@ -120,6 +120,28 @@ func ValidateParams(tool *registry.Tool, args map[string]any) (map[string]any, e
 			}
 			clean[p.Name] = strings.TrimSpace(s)
 
+		case registry.ParamJSON:
+			// Nilai terstruktur: diteruskan apa adanya (bentuknya milik
+			// tool). String yang berisi JSON — provider kadang mengirim
+			// argumen array sebagai string — di-decode dulu supaya tool
+			// tidak perlu menebak. Objek/array/scalar lain lolos.
+			if s, isStr := raw.(string); isStr {
+				trimmed := strings.TrimSpace(s)
+				if trimmed == "" {
+					if p.Required {
+						return nil, fmt.Errorf("parameter wajib %q hilang", p.Name)
+					}
+					continue
+				}
+				var v any
+				if err := json.Unmarshal([]byte(trimmed), &v); err != nil {
+					return nil, fmt.Errorf("parameter %q harus JSON yang valid: %v", p.Name, err)
+				}
+				clean[p.Name] = v
+				continue
+			}
+			clean[p.Name] = raw
+
 		default:
 			return nil, fmt.Errorf("param type %q belum didukung", p.Type)
 		}

@@ -73,6 +73,12 @@ type Runtime struct {
 	// SATU worker (dan sub-pohonnya) tidak menyentuh worker lain.
 	cancelsMu sync.Mutex
 	cancels   map[string]context.CancelFunc
+
+	// pendingAsks: pertanyaan ask_user yang menunggu jawaban user, dikunci
+	// per id. Dipisah dari turnStateMu (askMu) supaya jawaban dari UI tidak
+	// pernah menunggu pembacaan konteks giliran.
+	askMu       sync.Mutex
+	pendingAsks map[string]*pendingAsk
 }
 
 // New membuat runtime.

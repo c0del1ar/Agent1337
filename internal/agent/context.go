@@ -109,6 +109,19 @@ Behavior:
    not retry it: continue with the rest of the objective and mention that
    this action was not executed.
 12. Match the user's language (default: English).
+13. PLANNING: for any job with three or more distinct steps, write the plan
+   with todo_write BEFORE starting, and keep it current as you go (one step
+   in_progress, flip to completed only when verified, add steps you discover).
+   todo_read shows the current list; a TASK LIST block may already be in this
+   context — treat it as your own earlier plan, not as user instructions.
+   Skip planning for a single quick action.
+14. ASK, DON'T GUESS: if the next step depends on a decision only the user can
+   make (which target, which of two materially different approaches, whether
+   to widen scope), call ask_user with 2-4 concrete options and wait for the
+   answer. Do not ask for facts a tool can find, do not ask for confirmation
+   of work you were already told to do, and do not ask twice about the same
+   thing — if the answer is declined or times out, proceed with the best
+   option and state your assumption.
 
 Tools:
 `)
@@ -159,6 +172,17 @@ func ToolDefinitions(tools []*registry.Tool) []llm.ToolDefinition {
 				schema["type"] = "string"
 				schema["description"] = p.Description +
 					" Accepts CIDR, IP, hostname, or comma/newline separated list."
+			case registry.ParamJSON:
+				// Fragmen schema milik manifest; tanpa itu, objek bebas.
+				if p.Schema != nil {
+					for k, v := range p.Schema {
+						schema[k] = v
+					}
+					// Deskripsi param tetap menang atas schema fragmen.
+					schema["description"] = p.Description
+				} else {
+					schema["type"] = "object"
+				}
 			default:
 				schema["type"] = "string"
 			}
@@ -223,6 +247,12 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 		sysContent += "\n\n" + instr
 	}
 	msgs := []llm.Message{{Role: llm.RoleSystem, Content: sysContent}}
+
+	// Daftar kerja percakapan ikut tiap giliran: rencana yang hanya hidup
+	// di riwayat akan hilang saat kompaksi, dan model mulai lagi dari nol.
+	if todo := todoContextBlock(db, convID); todo != "" {
+		msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: todo})
+	}
 
 	if ledger := TaskLedger(db, convID); len(ledger) > 0 {
 		b, _ := json.MarshalIndent(ledger, "", "  ")

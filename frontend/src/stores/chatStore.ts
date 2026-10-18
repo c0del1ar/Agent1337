@@ -16,6 +16,7 @@ import {
   type ChatRetryEvent,
   type ChatThoughtEvent,
   type ChatToolEvent,
+  type AskUserEvent,
   type Conversation,
   type ProviderStatusEvent,
   type QueuedMessage,
@@ -72,6 +73,12 @@ interface ChatState {
    */
   elicitations: MCPElicitEvent[];
   /**
+   * Pertanyaan `ask_user` yang menunggu jawaban (chat:ask). Giliran
+   * MEMBLOKIR selama ini — kartu pilihan tampil di timeline, dan
+   * jawabannya menjadi tool result giliran yang sama.
+   */
+  asks: AskUserEvent[];
+  /**
    * Thinking model: akumulasi fragmen thought (chat:thought) giliran
    * berjalan — tampil live di blok thinking. Setelah done, teks thought
    * dibaca dari kolom reasoning baris pesan (DB), bukan dari buffer ini.
@@ -111,6 +118,10 @@ interface ChatState {
   applyElicit: (e: MCPElicitEvent) => void;
   /** Form elicitation ditutup tanpa jawaban (mcp:elicit_closed). */
   applyElicitClosed: (e: { id: string }) => void;
+  /** Pertanyaan ask_user baru (chat:ask). */
+  applyAsk: (e: AskUserEvent) => void;
+  /** Pertanyaan ditutup tanpa jawaban (chat:ask_closed). */
+  applyAskClosed: (e: { id: string }) => void;
   /** Optimis: tandai giliran mulai SEKETIKA saat submit, sebelum delta pertama. */
   beginTurn: (convId: string) => void;
   /** Rollback beginTurn kalau chatSend gagal sebelum satu delta pun tiba. */
@@ -148,6 +159,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   turnRetrying: null,
   turnFailed: false,
   elicitations: [],
+  asks: [],
   turnThoughts: "",
   sendError: null,
   turnCapped: false,
@@ -195,6 +207,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnCapped: false,
       turnAwaitingGate: false,
       attachments: [],
+      asks: [],
     });
   },
 
@@ -219,6 +232,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnCapped: false,
       turnAwaitingGate: false,
       attachments: [],
+      asks: [],
       // Percakapan lain dibuka → rencana "chat baru di proyek X" batal.
       pendingWorkspaceId: null,
     });
@@ -267,6 +281,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnCapped: false,
       turnAwaitingGate: false,
       attachments: [],
+      asks: [],
     });
   },
 
@@ -334,9 +349,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
       elicitations: state.elicitations.filter((x) => x.id !== e.id),
     })),
 
+  applyAsk: (e) =>
+    set((state) => {
+      if (e.convId && e.convId !== state.activeConvId) return state;
+      if (state.asks.some((x) => x.id === e.id)) return state;
+      return { ...state, asks: [...state.asks, e] };
+    }),
+
+  applyAskClosed: (e) =>
+    set((state) => ({
+      ...state,
+      asks: state.asks.filter((x) => x.id !== e.id),
+    })),
+
   applyDone: async (e) => {
     if (e.convId !== get().activeConvId) {
-      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], turnRetrying: null, turnFailed: false, turnThoughts: "" });
+      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], turnRetrying: null, turnFailed: false, turnThoughts: "", asks: [] });
       return;
     }
     set((state) => ({
@@ -346,6 +374,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnTools: [],
       turnSegments: [],
       turnRetrying: null,
+      // Giliran selesai = tidak ada pertanyaan yang masih bisa dijawab.
+      asks: [],
       // Thought final kini tersimpan di kolom reasoning baris pesan (reload
       // di bawah) — buffer live tidak dipakai lagi.
       turnThoughts: "",

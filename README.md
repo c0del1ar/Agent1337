@@ -10,8 +10,11 @@ Feature surface:
 
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
-  workers with per-agent cancel, context compaction.
-- **Toolkit** — 108+ deterministic tools across discovery, OSINT
+  workers with per-agent cancel, context compaction. A persistent
+  per-conversation task list (`todo_read`/`todo_write`) keeps multi-step
+  plans visible across turns and compaction, and `ask_user` pauses the
+  turn for a structured clarification instead of guessing.
+- **Toolkit** — 112+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain

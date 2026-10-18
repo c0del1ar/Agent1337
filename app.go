@@ -458,6 +458,14 @@ func (a *App) ChatStop(convID string) error {
 	return a.agent.StopTurn(a.ctx, convID)
 }
 
+// AskUserRespond menjawab pertanyaan `ask_user` yang sedang menggantung.
+// Jawaban menjadi tool result giliran yang menunggu, jadi giliran lanjut
+// dengan keputusan user — bukan tebakan model. Hanya jawaban pertama yang
+// berlaku; kartu yang sudah basi (giliran berhenti/timeout) ditolak.
+func (a *App) AskUserRespond(id string, answers []string, declined bool) error {
+	return a.agent.AskRespond(id, answers, declined)
+}
+
 // TaskApprove melepas satu task ber-gate ke antrean eksekusi. Ini
 // satu-satunya jalan masuk perintah berisiko tinggi, jadi audit-nya
 // tidak boleh dilewati: nama approver dan level risiko ikut terekam

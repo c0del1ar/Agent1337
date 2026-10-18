@@ -26,6 +26,10 @@ export function ArtifactPreview(arg1) {
   return window['go']['main']['App']['ArtifactPreview'](arg1);
 }
 
+export function AskUserRespond(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AskUserRespond'](arg1, arg2, arg3);
+}
+
 export function AttachmentPick(arg1, arg2) {
   return window['go']['main']['App']['AttachmentPick'](arg1, arg2);
 }

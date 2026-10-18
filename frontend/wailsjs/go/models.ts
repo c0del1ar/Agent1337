@@ -818,6 +818,7 @@ export namespace registry {
 	    enum?: string[];
 	    min?: number;
 	    max?: number;
+	    schema?: Record<string, any>;
 	
 	    static createFrom(source: any = {}) {
 	        return new Param(source);
@@ -833,6 +834,7 @@ export namespace registry {
 	        this.enum = source["enum"];
 	        this.min = source["min"];
 	        this.max = source["max"];
+	        this.schema = source["schema"];
 	    }
 	}
 	export class SummarySpec {

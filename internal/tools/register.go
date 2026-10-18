@@ -215,6 +215,15 @@ func RegisterAll() {
 	registry.Register(NoSQLInject())
 	registry.Register(LDAPInject())
 	registry.Register(JWTAudit())
+	// Harness interaktif: todo_read/todo_write memberi rencana kerja yang
+	// persisten per percakapan (bertahan lintas giliran dan iteration cap),
+	// ask_user memblokir giliran sampai user menjawab keputusan yang memang
+	// hanya user yang bisa mengambilnya. Keduanya RiskInfo/utility: efek
+	// sampingnya (persist, tunggu user) disuntikkan gateway lewat
+	// Input.Extra, jadi tool tetap tanpa akses store/UI.
+	registry.Register(TodoRead())
+	registry.Register(TodoWrite())
+	registry.Register(AskUserTool())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

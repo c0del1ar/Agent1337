@@ -25,6 +25,7 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
 import { mcpElicitRespond, parseElicitFields, type MCPElicitEvent } from "../lib/wails";
+import { askUserRespond, type AskUserEvent } from "../lib/wails";
 import { toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
 import { Agent1337Logo } from "./Agent1337Logo";
@@ -1090,6 +1091,105 @@ function ElicitForm({ e }: { e: MCPElicitEvent }) {
   );
 }
 
+/**
+ * AskUserCard — pertanyaan `ask_user` dari model. Giliran MEMBLOKIR
+ * sampai user menjawab, jadi kartu ini adalah satu-satunya jalan maju:
+ * pilih satu/beberapa opsi, atau ketik jawaban bebas. Dismiss = jawab
+ * "declined" — model diberi tahu untuk lanjut dengan asumsinya sendiri.
+ */
+function AskUserCard({ e }: { e: AskUserEvent }) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [freeText, setFreeText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const toggle = (label: string) => {
+    setSelected((cur) => {
+      if (e.multiSelect) {
+        return cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label];
+      }
+      return cur.includes(label) ? [] : [label];
+    });
+  };
+
+  const submit = async (declined: boolean) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const answers = declined ? [] : [...selected];
+      const free = freeText.trim();
+      if (!declined && free) answers.push(free);
+      await askUserRespond(e.id, answers, declined);
+    } catch (rerr) {
+      setErr(String(rerr).replace(/^Error:\s*/, ""));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="zcode-msg zcode-msg--assistant elicit-form ask-user"
+      data-testid="ask-user-card"
+    >
+      <div className="zcode-assistant-head">
+        <span className="zcode-assistant-badge">
+          <HexagonIcon size={14} className="logo-mark" />
+          Agent1337
+        </span>
+        <span className="mono elicit-tool">{e.header}</span>
+      </div>
+      <div className="zcode-msg-body md">{e.question}</div>
+      <div className="ask-options">
+        {e.options.map((o) => {
+          const active = selected.includes(o.label);
+          return (
+            <button
+              key={o.label}
+              type="button"
+              className={`ask-option${active ? " ask-option--selected" : ""}`}
+              onClick={() => toggle(o.label)}
+              disabled={busy}
+              aria-pressed={active}
+            >
+              <span className="ask-option-label">
+                {active ? <CheckIcon size={12} /> : null}
+                {o.label}
+              </span>
+              {o.description ? (
+                <span className="ask-option-desc">{o.description}</span>
+              ) : null}
+              {o.preview ? <pre className="ask-option-preview">{o.preview}</pre> : null}
+            </button>
+          );
+        })}
+      </div>
+      <label className="elicit-field">
+        <span className="mono elicit-label">Or type your own answer</span>
+        <input
+          className="input mono elicit-input"
+          type="text"
+          value={freeText}
+          onChange={(ev) => setFreeText(ev.target.value)}
+          disabled={busy}
+        />
+      </label>
+      <div className="settings-actions elicit-actions">
+        <button
+          className="btn btn--primary"
+          onClick={() => void submit(false)}
+          disabled={busy || (selected.length === 0 && !freeText.trim())}
+        >
+          {busy ? "Sending…" : "Answer"}
+        </button>
+        <button className="btn btn--ghost" onClick={() => void submit(true)} disabled={busy}>
+          Dismiss
+        </button>
+        {err && <span className="text-error elicit-err">{err}</span>}
+      </div>
+    </div>
+  );
+}
+
 export interface ChatAreaProps {
   busy: boolean;
   onRetry: (text: string) => void;
@@ -1107,6 +1207,7 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
   const turnCapped = useChatStore((s) => s.turnCapped);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
+  const asks = useChatStore((s) => s.asks);
   const turnSegments = useChatStore((s) => s.turnSegments);
   const turnRetrying = useChatStore((s) => s.turnRetrying);
   const turnFailed = useChatStore((s) => s.turnFailed);
@@ -1312,6 +1413,11 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
           {elicitations.map((e) => (
             <MessageErrorBoundary key={e.id}>
               <ElicitForm e={e} />
+            </MessageErrorBoundary>
+          ))}
+          {asks.map((e) => (
+            <MessageErrorBoundary key={e.id}>
+              <AskUserCard e={e} />
             </MessageErrorBoundary>
           ))}
           {turnCapped && !streaming && (

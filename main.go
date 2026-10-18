@@ -153,6 +153,10 @@ func main() {
 	// *agent.Runtime sudah memenuhi gateway.AgentOp secara langsung; bridge
 	// hanya menambah lapisan tanpa menambah nilai.
 	gw.SetAgentOps(agentRT)
+	// Harness interaktif (todo per percakapan + pertanyaan ke user) hidup
+	// di runtime yang sama: hanya ia yang punya emitter UI dan siklus
+	// hidup giliran. Gateway meneruskannya ke tool lewat Input.Extra.
+	gw.SetInteraction(agentRT)
 
 	// Resolusi confirmation gate (PLAN/11 §2.2) harus sampai ke model:
 	// giliran yang berakhir "menunggu persetujuan" dilanjutkan otomatis

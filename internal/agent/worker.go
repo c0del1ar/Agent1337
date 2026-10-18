@@ -296,7 +296,8 @@ func workerSystemPrompt(role, objective string) string {
 		"- If you receive a QUESTION from another agent, answer it promptly with agent_send — the asker is blocked waiting.\n" +
 		"- If you spawned sub-workers, collect their results with agent_collect BEFORE you finish: finishing cancels any children still running.\n" +
 		"- Your final message is the report back to the orchestrator: what you did, what you found, any blockers.\n" +
-		"- A high-risk command needs user approval you cannot request — note it as blocked and move on."
+		"- A high-risk command needs user approval you cannot request — note it as blocked and move on.\n" +
+		"- Do not call ask_user: you have no user turn. Put the question in your final report and the orchestrator will ask it."
 }
 
 // ---------------------------------------------------------------------------

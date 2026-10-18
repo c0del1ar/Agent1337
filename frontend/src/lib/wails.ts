@@ -145,13 +145,15 @@ export interface WorkspaceRecoveredEvent {
 
 export interface ToolParam {
   name: string;
-  type: "string" | "int" | "bool" | "enum" | "hostlist";
+  type: "string" | "int" | "bool" | "enum" | "hostlist" | "url" | "file" | "json";
   required: boolean;
   default?: unknown;
   description?: string;
   enum?: string[];
   min?: number;
   max?: number;
+  /** Fragmen JSON Schema untuk param `json` (bentuk array/objek). */
+  schema?: Record<string, unknown>;
 }
 
 
@@ -665,6 +667,33 @@ export async function mcpElicitRespond(
   content: Record<string, unknown>,
 ): Promise<boolean> {
   return callBinding<boolean>("MCPElicitRespond", id, action, content);
+}
+
+/** Satu pilihan pada pertanyaan ask_user. */
+export interface AskOption {
+  label: string;
+  description?: string;
+  /** Teks monospace opsional (potongan kode/konfigurasi/diagram). */
+  preview?: string;
+}
+
+/** Event chat:ask — model menanyakan satu keputusan; giliran MEMBLOKIR. */
+export interface AskUserEvent {
+  id: string;
+  convId: string;
+  question: string;
+  header: string;
+  options: AskOption[];
+  multiSelect: boolean;
+}
+
+/** Jawab pertanyaan ask_user. Hanya jawaban pertama yang berlaku. */
+export async function askUserRespond(
+  id: string,
+  answers: string[],
+  declined: boolean,
+): Promise<void> {
+  return callBinding<void>("AskUserRespond", id, answers, declined);
 }
 
 /** Parse properti top-level schema elicitation menjadi field form. */

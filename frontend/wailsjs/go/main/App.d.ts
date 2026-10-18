@@ -19,6 +19,8 @@ export function ArtifactHex(arg1:string,arg2:number,arg3:number):Promise<main.He
 
 export function ArtifactPreview(arg1:string):Promise<string>;
 
+export function AskUserRespond(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
+
 export function AttachmentPick(arg1:string,arg2:string):Promise<main.AttachmentInfo>;
 
 export function AttachmentPickFolder(arg1:string):Promise<main.AttachmentInfo>;

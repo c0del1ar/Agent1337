@@ -36,10 +36,10 @@ Field-by-field, with the *why*:
 
 | Field | Why it exists |
 |---|---|
-| `Kind` | `scanner` tools create tasks (async, worker pool, artifacts). `utility` tools run inline in the gateway and return their summary immediately — for things that are fast and local (list_results, workspace_info). |
+| `Kind` | `scanner` tools create tasks (async, worker pool, artifacts). `utility` tools run inline in the gateway and return their summary immediately — for things that are fast and local (list_results, workspace_info, todo_read/todo_write, ask_user). |
 | `RiskLevel` | The uniform gate policy (O-2). `high` → the gateway parks the task as `pending_confirmation` until the user approves, **as a manifest rule, not a model decision**. `info` = read-only inside the app; `medium` = actively touches targets (the default for anything networked). |
 | `InputKind` | Guides UI forms and docs: `network` (host/URL targets), `file` (user-attached samples), `none`. |
-| `Params` | Shared by LLM manifest, gateway validation, and UI forms. Types: `string`, `int` (min/max), `bool`, `enum`, `hostlist` (CIDR/IP/hostname list, expanded and capped by `MaxTargets`), `url` (http/https enforced), `file` (**only** `att:<id>` — the model can never name a filesystem path). |
+| `Params` | Shared by LLM manifest, gateway validation, and UI forms. Types: `string`, `int` (min/max), `bool`, `enum`, `hostlist` (CIDR/IP/hostname list, expanded and capped by `MaxTargets`), `url` (http/https enforced), `file` (**only** `att:<id>` — the model can never name a filesystem path), `json` (array/object passed through; the tool validates the shape — see §5). |
 | `Gate` | Per-call risk classification (e.g. `shell_run` uses `shellrisk`). Level `high` → approval. Logic lives in the tool: the registry must not know what a "dangerous command" is. |
 | `NativeFirst` | When the model reaches for `shell_run` but a native tool exists (`nmap` → `port_scan`), the gateway rejects and redirects, unless the user enabled the override in Settings (audited). The pair list belongs to the tool, not the routing layer. |
 | `ChainStates` | Which result states other tools may consume via `task:<id>` (§4). Empty means legacy `live`/`open`. |
@@ -202,7 +202,48 @@ batching and chaining rules tell the agent to run independent tools in
 parallel and to wait for dependencies. That behavior is prompt-level
 policy; the gateway stays the enforcement point.
 
-## 5. Checklist for a new tool
+## 5. Interaction tools — `todo_read`, `todo_write`, `ask_user`
+
+These three are the exception to "a tool only touches its own Workdir":
+they carry conversation state and, for `ask_user`, block the turn. They
+are still ordinary manifests (`Kind: utility`, `RiskLevel: info`,
+`InputKind: none`) — the effects are supplied by the gateway through
+`Input.Extra`, so the tool files themselves never import the store, the
+UI, or the agent loop.
+
+| Tool | Effect | Injected as |
+|---|---|---|
+| `todo_read` | reads this conversation's task list | `Extra["todo_list"]` (`registry.TodoListFunc`) |
+| `todo_write` | replaces the whole list (`[]` clears it) | `Extra["todo_save"]` (`registry.TodoSaveFunc`) |
+| `ask_user` | emits `chat:ask`, blocks until the user answers | `Extra["ask_user"]` (`registry.AskFunc`) |
+
+Wiring: `main.go` calls `gw.SetInteraction(agentRT)`; `gateway.utilityExtra`
+binds the closures to the conversation id. Without a conversation the
+closures are absent and the tools reject with "tidak tersedia" — a build
+with no agent runtime must not let the model believe it asked something.
+
+Why the list lives in `settings` under `todo.<convID>` rather than a new
+table: it is one small document written whole, read whole, and deleted
+with the conversation. `BuildContext` also re-injects it every turn as a
+TASK LIST block, so a plan survives compaction without the model having
+to call `todo_read` just to remember it.
+
+`ask_user` is orchestrator-only. A worker has no user turn (`emit=false`)
+and holding a worker slot while a human reads a question is exactly the
+runaway the worker caps exist to prevent; the worker is told to put the
+question in its final report instead. The blocking mechanism mirrors MCP
+elicitation: emit an event, wait on a channel, let the answer come back
+as a normal tool result. `chat:ask_closed` clears the card when the
+answer arrives, the timeout (`askUserTimeout`, 10 min) hits, or the turn
+is stopped.
+
+`ParamJSON` exists for `todo_write.todos` and `ask_user.options`: the
+gateway passes arrays/objects through untouched (decoding a JSON string
+if the provider sent one) and the tool validates the shape. A manifest
+that uses it should carry a `Schema` fragment so the model sees the
+item structure.
+
+## 6. Checklist for a new tool
 
 1. Write the manifest in `internal/tools/<name>.go`: honest
    `RiskLevel` (medium default for anything touching a target; `high`

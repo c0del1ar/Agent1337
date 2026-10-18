@@ -64,6 +64,23 @@ type AgentOp interface {
 	Tools() []*registry.Tool
 }
 
+// Interaction adalah kapabilitas harness interaktif yang dimiliki
+// runtime agent: daftar kerja per percakapan dan pertanyaan ke user.
+//
+// Sama seperti AgentOp, gateway hanya melihat interface ini — package
+// agent yang mengimplementasikannya (agent → gateway, bukan sebaliknya).
+// Tool tidak pernah memanggil store atau UI langsung: gateway menyuntikkan
+// closure yang sudah terikat percakapan lewat Input.Extra.
+type Interaction interface {
+	// TodoList membaca daftar kerja percakapan (kosong bila belum ada).
+	TodoList(convID string) ([]registry.TodoItem, error)
+	// TodoSave mengganti seluruh daftar kerja percakapan.
+	TodoSave(convID string, items []registry.TodoItem) error
+	// AskUser menampilkan pertanyaan dan MEMBLOKIR sampai user menjawab,
+	// menolak, atau ctx/timeout habis.
+	AskUser(ctx context.Context, req registry.AskRequest) (registry.AskResult, error)
+}
+
 // MCPProvider adalah sumber tool Model Context Protocol (PLAN/12).
 //
 // Pola identik dengan AgentOp: gateway mengimpor interface, bukan package
@@ -96,6 +113,10 @@ type Gateway struct {
 	context ContextProvider
 	agents  AgentOp
 	mcp     MCPProvider
+	// interact menyediakan todo + ask_user. Nil berarti kedua tool itu
+	// menolak dengan pesan "tidak tersedia" — build tanpa runtime agent
+	// (dev/test) tidak boleh membuat model mengira pertanyaannya terkirim.
+	interact Interaction
 }
 
 func New(db *store.DB, aud *audit.Recorder, tasks *taskmgr.Manager, logger *slog.Logger) *Gateway {
@@ -115,6 +136,10 @@ func (g *Gateway) SetAgentOps(ops AgentOp) { g.agents = ops }
 // SetMCPProvider memasang provider tool MCP. Dipanggil setelah Manager MCP
 // dibuat; gateway tidak pernah mengimpor package internal/mcp.
 func (g *Gateway) SetMCPProvider(m MCPProvider) { g.mcp = m }
+
+// SetInteraction memasang kapabilitas todo/ask_user. Dipanggil dari main
+// setelah runtime agent dibuat.
+func (g *Gateway) SetInteraction(i Interaction) { g.interact = i }
 
 // IsAgentOp adalah bentuk exported dari isAgentOp: package agent tidak bisa
 // diimpor gateway (lingkaran), tapi test-nya butuh memastikan semua nama
@@ -471,6 +496,21 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	}
 	if convID != "" {
 		extra["results"] = g.conversationResults(convID)
+	}
+	// Harness interaktif: closure terikat percakapan, supaya tool tidak
+	// perlu tahu store/UI. Tool tetap utility murni — efek sampingnya
+	// hidup di implementasi yang disuntikkan.
+	if g.interact != nil && convID != "" {
+		extra["todo_list"] = registry.TodoListFunc(func() ([]registry.TodoItem, error) {
+			return g.interact.TodoList(convID)
+		})
+		extra["todo_save"] = registry.TodoSaveFunc(func(items []registry.TodoItem) error {
+			return g.interact.TodoSave(convID, items)
+		})
+		extra["ask_user"] = registry.AskFunc(func(ctx context.Context, req registry.AskRequest) (registry.AskResult, error) {
+			req.ConvID = convID
+			return g.interact.AskUser(ctx, req)
+		})
 	}
 	return extra
 }

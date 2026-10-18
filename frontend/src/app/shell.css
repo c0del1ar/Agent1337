@@ -1398,6 +1398,64 @@
   font-size: var(--text-xs);
 }
 
+/* ============ ask_user card ============
+   Pertanyaan terstruktur dari model. Giliran memblokir sampai dijawab,
+   jadi opsi dibuat sebagai tombol besar (bukan select) — satu klik
+   menyelesaikan giliran. */
+.ask-user .ask-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: var(--space-2) 0;
+}
+
+.ask-user .ask-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.ask-user .ask-option:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.ask-user .ask-option--selected {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.ask-user .ask-option-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.ask-user .ask-option-desc {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.ask-user .ask-option-preview {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-x: auto;
+  background: var(--bg-inset);
+  border-radius: var(--radius-sm);
+}
+
 /* Inline Tool Output Foldout (ZCode Style) */
 .zcode-tool-foldout {
   display: flex;
