@@ -88,24 +88,6 @@ export namespace main {
 	        this.kind = source["kind"];
 	    }
 	}
-	export class MentionInfo {
-	    ref: string;
-	    kind: string;
-	    sizeBytes: number;
-	    dir: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new MentionInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.ref = source["ref"];
-	        this.kind = source["kind"];
-	        this.sizeBytes = source["sizeBytes"];
-	        this.dir = source["dir"];
-	    }
-	}
 	export class ConversationDetail {
 	    id: string;
 	    title: string;
@@ -250,6 +232,24 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class MentionInfo {
+	    ref: string;
+	    kind: string;
+	    sizeBytes: number;
+	    dir: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MentionInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ref = source["ref"];
+	        this.kind = source["kind"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.dir = source["dir"];
+	    }
 	}
 	export class OAuthStatusView {
 	    connected: boolean;
