@@ -53,6 +53,22 @@ func (a *App) loadWorkspaces() ([]WorkspaceEntry, error) {
 	return loadWorkspaceEntries(a.ctx, a.db)
 }
 
+// workspaceEntry mencari satu proyek terdaftar berdasarkan ID. Dipakai
+// binding yang menerima projectID dari frontend sebelum menyentuh
+// resource milik proyek (riwayat report, file report).
+func (a *App) workspaceEntry(id string) (WorkspaceEntry, error) {
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return WorkspaceEntry{}, err
+	}
+	for _, w := range list {
+		if w.ID == id {
+			return w, nil
+		}
+	}
+	return WorkspaceEntry{}, fmt.Errorf("proyek %q tidak ditemukan", id)
+}
+
 // gatewayUnquote membuka pembungkus JSON string yang dipaksakan
 // SettingsSave (nilai settings selalu JSON).
 func gatewayUnquote(raw string) string {

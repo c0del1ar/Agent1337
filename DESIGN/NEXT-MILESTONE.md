@@ -32,43 +32,27 @@ would tackle them:
 - **Project context** — `AGENTS.md`/`CLAUDE.md` injection from the
   project/workspace root, and `.skills/` playbooks with progressive
   disclosure (`skill_load`).
+- **MCP auth** — bearer-token headers on remote servers plus the OAuth
+  2.1 authorization-code flow (loopback redirect, token refresh,
+  settings-stored tokens).
+- **DNS record breakdown** — `dns_records` reports A/AAAA/CNAME/MX/NS/
+  TXT (SOA/CAA in `all` mode) per name, PTR for IP targets.
+- **Report history + compare** — every project export records a
+  structured snapshot (`reports` table); the sidebar lists reports per
+  project and compares two snapshots (techniques gained/lost, detection
+  transitions, task/counter/state deltas).
 
-## 1. MCP OAuth / authenticated remote servers (M)
-
-Slice 5 (streamable-HTTP) deliberately shipped without auth. Remote
-servers behind OAuth or bearer tokens can't connect yet.
-
-- Sketch: extend `mcp.ServerConfig` with an auth block (bearer token
-  first — stored in settings like MCP env values, excluded from audit;
-  OAuth authorization-code flow second, needs a local loopback
-  redirect handler).
-- Hook point: `mcp.StreamableClientTransport.HTTPClient` (custom
-  `http.Client` with a transport that injects headers) — the SDK field
-  already exists.
-
-## 2. Report history + compare (S)
-
-Reports are generated on demand; nothing tracks them over time.
-Keep an index of generated reports per project (path, date, task set
-hash) in the DB, list them in the project section, and diff two
-reports' coverage matrices (new techniques, findings gained/lost).
-Builds directly on `report.RenderProject` + the `Reports/` folder
-convention.
-
-## 3. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
+## 1. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 
 New tools are now pure manifest work — see DESIGN/TOOLS.md §5 for the
 checklist. Candidates worth considering:
 - **UDP discovery** — currently degrades to TCP ping with a logged
   warning (`discover_hosts`); a real UDP probe (DNS/SNMP-style) would
   close that.
-- **DNS zone coverage** — AAAA records are surfaced via LookupHost but
-  not labeled per record type; a dedicated record-type breakdown would
-  help dual-stack assessments.
 - **SMB share enumeration depth** — per-share permission detail beyond
   the current share listing.
 
-## 4. Updater (needs distribution infra first)
+## 2. Updater (needs distribution infra first)
 
 Only meaningful once there are release binaries to update. Sketch:
 GitHub Releases + version manifest + signed checksums, in-app

@@ -5,6 +5,7 @@ import {main} from '../models';
 import {agent} from '../models';
 import {gateway} from '../models';
 import {mcp} from '../models';
+import {report} from '../models';
 import {taskmgr} from '../models';
 
 export function AgentCancel(arg1:string):Promise<void>;
@@ -97,9 +98,15 @@ export function PlaybookRun(arg1:string,arg2:string):Promise<main.PlaybookRunVie
 
 export function PlaybookSave(arg1:main.Playbook):Promise<main.Playbook>;
 
+export function ProjectCompareReports(arg1:string,arg2:string,arg3:string):Promise<report.Comparison>;
+
 export function ProjectExportReport(arg1:string):Promise<string>;
 
 export function ProjectExportStix(arg1:string):Promise<string>;
+
+export function ProjectReportOpen(arg1:string,arg2:string):Promise<void>;
+
+export function ProjectReports(arg1:string):Promise<Array<main.ReportListItem>>;
 
 export function ProviderActivate(arg1:string):Promise<main.ProviderInfo>;
 

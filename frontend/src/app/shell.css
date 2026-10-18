@@ -4923,3 +4923,105 @@ input.input {
 
 
 
+
+/* ============ project report history ============ */
+
+.project-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 18px;
+}
+
+.project-reports-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 2px 8px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.project-reports-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.project-report-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.project-report-row:hover {
+  background: var(--surface-hover, rgba(128, 128, 128, 0.08));
+}
+
+.project-report-check {
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.project-report-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  padding: 0;
+}
+
+.project-report-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.project-report-open:hover .project-report-file {
+  color: var(--accent-hover);
+}
+
+.project-report-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.project-reports-empty {
+  margin: 0;
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.project-compare-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--accent-ring);
+  border-radius: 999px;
+  background: var(--accent-subtle);
+  color: var(--accent-hover);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.project-compare-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

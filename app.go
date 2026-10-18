@@ -1333,10 +1333,29 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 	}
 
 	name := sanitizeReportName(entry.Name)
-	dst := filepath.Join(entry.Path, "Reports",
-		fmt.Sprintf("%s-%s.html", name, time.Now().Format("20060102-150405")))
+	dst := uniqueReportPath(filepath.Join(entry.Path, "Reports"),
+		fmt.Sprintf("%s-%s", name, time.Now().Format("20060102-150405")), ".html")
 	if err := report.RenderProject(dst, entry.Name, groups); err != nil {
 		return "", err
+	}
+	// Riwayat report (NEXT-MILESTONE §2): snapshot terstruktur dihitung
+	// dari data yang barusan dirender, bukan hasil parse ulang HTML.
+	// Kegagalan mencatat riwayat tidak boleh membatalkan deliverable
+	// yang sudah tertulis — file tetap valid, hanya tidak muncul di list.
+	snap := report.BuildSnapshot(groups)
+	raw, snapErr := snap.JSON()
+	if snapErr == nil {
+		if _, err := a.db.InsertReport(a.ctx, store.ReportRecord{
+			ProjectID:    entry.ID,
+			Path:         dst,
+			Kind:         "project",
+			TaskCount:    len(reports),
+			CoverageJSON: raw,
+		}); err != nil {
+			a.logger.Warn("app: record report history", "project", entry.Name, "err", err)
+		}
+	} else {
+		a.logger.Warn("app: snapshot report", "project", entry.Name, "err", snapErr)
 	}
 	a.logger.Info("app: project report exported", "project", entry.Name, "path", dst)
 	// Mode GUI: report langsung tampil di aplikasi default (browser).
@@ -1361,6 +1380,20 @@ func sanitizeReportName(name string) string {
 		return "project"
 	}
 	return out
+}
+
+// uniqueReportPath mengembalikan path yang belum ada. Dua export dalam
+// detik yang sama (klik ganda) tidak boleh saling menimpa — riwayat
+// report menyimpan path, dan dua baris yang menunjuk file yang sama
+// membuat perbandingan menyesatkan.
+func uniqueReportPath(dir, base, ext string) string {
+	dst := filepath.Join(dir, base+ext)
+	for i := 1; ; i++ {
+		if _, err := os.Stat(dst); os.IsNotExist(err) {
+			return dst
+		}
+		dst = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, i, ext))
+	}
 }
 
 // ProjectExportStix men-serialisasi IOC sebuah proyek menjadi bundle

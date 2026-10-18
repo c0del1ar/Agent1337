@@ -13,19 +13,25 @@ import {
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
+import { ReportCompareModal } from "./ReportCompareModal";
 import {
   conversationCreate,
   conversationDelete,
   conversationList,
   playbookList,
   playbookRun,
+  projectCompareReports,
   projectExportReport,
   projectExportStix,
+  projectReportOpen,
+  projectReports,
   workspaceAdd,
   workspaceList,
   workspaceOpenRoot,
   workspaceRemove,
   type Playbook,
+  type ReportComparison,
+  type ReportListItem,
   type WorkspaceEntry,
 } from "../lib/wails";
 import { DownloadIcon, SearchIcon, ShareIcon } from "./icons";
@@ -73,6 +79,15 @@ export function Sidebar({
   /** Proyek yang reportnya sedang dirender. */
   const [exporting, setExporting] = useState<string | null>(null);
   const [exportingStix, setExportingStix] = useState<string | null>(null);
+  /** Riwayat report per proyek (dimuat saat proyek dibuka). */
+  const [reports, setReports] = useState<Record<string, ReportListItem[]>>({});
+  const [loadingReports, setLoadingReports] = useState<Record<string, boolean>>({});
+  /** Dua report terpilih per proyek untuk dibandingkan. */
+  const [compareSelection, setCompareSelection] = useState<Record<string, string[]>>({});
+  const [comparing, setComparing] = useState(false);
+  const [compareError, setCompareError] = useState("");
+  const [compareProject, setCompareProject] = useState<WorkspaceEntry | null>(null);
+  const [comparison, setComparison] = useState<ReportComparison | null>(null);
   /** Daftar playbook untuk kontrol Run per proyek. */
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   /** Playbook terpilih per proyek. */
@@ -184,8 +199,35 @@ export function Sidebar({
     try {
       await workspaceRemove(ws.id);
       setProjects(await workspaceList());
+      setReports((prev) => {
+        const next = { ...prev };
+        delete next[ws.id];
+        return next;
+      });
+      setCompareSelection((prev) => {
+        const next = { ...prev };
+        delete next[ws.id];
+        return next;
+      });
     } catch (err) {
       alert(String(err).replace(/^Error:\s*/, ""));
+    }
+  };
+
+  /** Muat riwayat report satu proyek (terbaru dulu). */
+  const loadReports = async (projectID: string) => {
+    if (loadingReports[projectID]) return;
+    setLoadingReports((prev) => ({ ...prev, [projectID]: true }));
+    try {
+      const list = await projectReports(projectID);
+      setReports((prev) => ({ ...prev, [projectID]: list }));
+    } catch (err) {
+      // Riwayat gagal dimuat bukan alasan menyembunyikan proyek; report
+      // export tetap berfungsi. Tampilkan daftar kosong.
+      console.warn("project reports:", err);
+      setReports((prev) => ({ ...prev, [projectID]: [] }));
+    } finally {
+      setLoadingReports((prev) => ({ ...prev, [projectID]: false }));
     }
   };
 
@@ -196,11 +238,62 @@ export function Sidebar({
       const path = await projectExportReport(ws.id);
       // Backend sudah membuka report di browser; path dicatat di title.
       console.info("project report exported:", path);
+      // Report baru langsung muncul di riwayat proyek.
+      await loadReports(ws.id);
     } catch (err) {
       alert(String(err).replace(/^Error:\s*/, ""));
     } finally {
       setExporting(null);
     }
+  };
+
+  const toggleProject = (ws: WorkspaceEntry, isOpen: boolean) => {
+    // Riwayat dimuat oleh effect di bawah saat proyek terbuka.
+    setExpanded((e) => ({ ...e, [ws.id]: !isOpen }));
+  };
+
+  const toggleReportChoice = (projectID: string, reportID: string) => {
+    setCompareSelection((prev) => {
+      const cur = prev[projectID] ?? [];
+      if (cur.includes(reportID)) {
+        return { ...prev, [projectID]: cur.filter((id) => id !== reportID) };
+      }
+      // Maksimal dua report; pilihan ketiga menggantikan yang paling lama
+      // dipilih (perilaku checklist ringkas, bukan error).
+      return { ...prev, [projectID]: [...cur, reportID].slice(-2) };
+    });
+  };
+
+  const compareReports = async (ws: WorkspaceEntry) => {
+    const chosen = compareSelection[ws.id] ?? [];
+    if (chosen.length !== 2) return;
+    // Pilihan disimpan dalam urutan klik; bandingkan yang lebih lama
+    // sebagai "from" supaya delta selalu terbaca kronologis.
+    const list = reports[ws.id] ?? [];
+    const ordered = [...chosen].sort((a, b) => {
+      const ta = list.find((r) => r.id === a)?.createdAt ?? 0;
+      const tb = list.find((r) => r.id === b)?.createdAt ?? 0;
+      return ta - tb;
+    });
+    setCompareProject(ws);
+    setComparison(null);
+    setCompareError("");
+    setComparing(true);
+    try {
+      const cmp = await projectCompareReports(ws.id, ordered[0], ordered[1]);
+      setComparison(cmp);
+    } catch (err) {
+      setCompareError(String(err).replace(/^Error:\s*/, ""));
+    } finally {
+      setComparing(false);
+    }
+  };
+
+  const closeCompare = () => {
+    setCompareProject(null);
+    setComparison(null);
+    setCompareError("");
+    setComparing(false);
   };
 
   const exportStix = async (ws: WorkspaceEntry, ev: React.MouseEvent) => {
@@ -238,6 +331,21 @@ export function Sidebar({
   // Saat mencari: proyek tanpa hasil disembunyikan supaya daftar hasil
   // rapat; proyek yang punya hasil dipaksa terbuka.
   const searching = query.trim() !== "";
+
+  // Proyek yang terbuka (manual atau dipaksa search) memuat riwayatnya
+  // sekali; proyek baru yang langsung di-expand ikut termuat.
+  useEffect(() => {
+    for (const ws of projects) {
+      if (
+        (searching || expanded[ws.id]) &&
+        reports[ws.id] === undefined &&
+        !loadingReports[ws.id]
+      ) {
+        void loadReports(ws.id);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searching, expanded, projects, reports, loadingReports]);
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
@@ -470,7 +578,7 @@ export function Sidebar({
                       <button
                         type="button"
                         className="task-list-item conv-btn project-btn"
-                        onClick={() => setExpanded((e) => ({ ...e, [ws.id]: !open }))}
+                        onClick={() => toggleProject(ws, open)}
                         title={ws.path}
                         aria-expanded={open}
                       >
@@ -574,6 +682,81 @@ export function Sidebar({
                             </button>
                           </div>
                         )}
+                        {(() => {
+                          const history = reports[ws.id];
+                          const chosen = compareSelection[ws.id] ?? [];
+                          return (
+                            <div className="project-reports" aria-label={`Report history for ${ws.name}`}>
+                              <div className="project-reports-head">
+                                <span>Reports</span>
+                                <span className="project-reports-head-actions">
+                                  {loadingReports[ws.id] && <span>…</span>}
+                                  <button
+                                    type="button"
+                                    className="project-compare-btn"
+                                    disabled={chosen.length !== 2 || comparing}
+                                    title={
+                                      chosen.length === 2
+                                        ? "Compare the two selected reports"
+                                        : "Select two reports to compare"
+                                    }
+                                    onClick={() => void compareReports(ws)}
+                                  >
+                                    {comparing && compareProject?.id === ws.id ? "Comparing…" : "Compare"}
+                                  </button>
+                                </span>
+                              </div>
+                              {!history ? (
+                                <p className="project-reports-empty">Loading reports…</p>
+                              ) : history.length === 0 ? (
+                                <p className="project-reports-empty">
+                                  No reports yet — use the download button to export one.
+                                </p>
+                              ) : (
+                                history.map((r) => {
+                                  const checked = chosen.includes(r.id);
+                                  return (
+                                    <div
+                                      key={r.id}
+                                      className="project-report-row"
+                                      title={r.path}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        className="project-report-check"
+                                        checked={checked}
+                                        onChange={() => toggleReportChoice(ws.id, r.id)}
+                                        aria-label={`Select report ${r.file} for comparison`}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="project-report-open"
+                                        onClick={() => {
+                                          void projectReportOpen(ws.id, r.id).catch((err) =>
+                                            alert(String(err).replace(/^Error:\s*/, "")),
+                                          );
+                                        }}
+                                        title={`Open ${r.path}`}
+                                      >
+                                        <span className="project-report-file">
+                                          {new Date(r.createdAt * 1000).toLocaleString(undefined, {
+                                            month: "short",
+                                            day: "2-digit",
+                                            hour: "2-digit",
+                                            minute: "2-digit",
+                                          })}
+                                        </span>
+                                        <span className="project-report-meta">
+                                          {r.taskCount} task{r.taskCount === 1 ? "" : "s"} · {r.file}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          );
+                        })()}
                       </>
                     )}
                   </div>
@@ -607,6 +790,15 @@ export function Sidebar({
           <div className="sidebar-resize-handle-bar" />
         </div>
       )}
+
+      <ReportCompareModal
+        open={compareProject !== null}
+        projectName={compareProject?.name ?? ""}
+        comparison={comparison}
+        loading={comparing}
+        error={compareError}
+        onClose={closeCompare}
+      />
     </aside>
   );
 

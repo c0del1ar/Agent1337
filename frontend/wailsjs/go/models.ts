@@ -423,6 +423,28 @@ export namespace main {
 	    }
 	}
 	
+	export class ReportListItem {
+	    id: string;
+	    projectId: string;
+	    path: string;
+	    file: string;
+	    createdAt: number;
+	    taskCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ReportListItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.path = source["path"];
+	        this.file = source["file"];
+	        this.createdAt = source["createdAt"];
+	        this.taskCount = source["taskCount"];
+	    }
+	}
 	export class ResultPage {
 	    rows: store.ResultRow[];
 	    total: number;
@@ -859,6 +881,195 @@ export namespace registry {
 	        this.fields = source["fields"];
 	    }
 	}
+
+}
+
+export namespace report {
+	
+	export class StateDelta {
+	    state: string;
+	    from: number;
+	    to: number;
+	    delta: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new StateDelta(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.delta = source["delta"];
+	    }
+	}
+	export class CounterDelta {
+	    key: string;
+	    from: number;
+	    to: number;
+	    delta: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CounterDelta(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.delta = source["delta"];
+	    }
+	}
+	export class DetectionTransition {
+	    technique: string;
+	    name?: string;
+	    from: string;
+	    to: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DetectionTransition(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.technique = source["technique"];
+	        this.name = source["name"];
+	        this.from = source["from"];
+	        this.to = source["to"];
+	    }
+	}
+	export class TechniqueSnapshot {
+	    id: string;
+	    name?: string;
+	    detection?: string;
+	    tasks: number;
+	    tools?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TechniqueSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.detection = source["detection"];
+	        this.tasks = source["tasks"];
+	        this.tools = source["tools"];
+	    }
+	}
+	export class TaskDelta {
+	    id: string;
+	    tool: string;
+	    status: string;
+	    detection?: string;
+	    createdAt?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskDelta(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.tool = source["tool"];
+	        this.status = source["status"];
+	        this.detection = source["detection"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+	export class Coverage {
+	    total: number;
+	    rated: number;
+	    detected: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Coverage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.rated = source["rated"];
+	        this.detected = source["detected"];
+	    }
+	}
+	export class ReportMeta {
+	    id: string;
+	    path: string;
+	    createdAt: number;
+	    taskCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ReportMeta(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.path = source["path"];
+	        this.createdAt = source["createdAt"];
+	        this.taskCount = source["taskCount"];
+	    }
+	}
+	export class Comparison {
+	    from: ReportMeta;
+	    to: ReportMeta;
+	    fromCoverage: Coverage;
+	    toCoverage: Coverage;
+	    tasksAdded: TaskDelta[];
+	    tasksRemoved: TaskDelta[];
+	    techniquesGained: TechniqueSnapshot[];
+	    techniquesLost: TechniqueSnapshot[];
+	    transitions: DetectionTransition[];
+	    counterDeltas: CounterDelta[];
+	    stateDeltas: StateDelta[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Comparison(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.from = this.convertValues(source["from"], ReportMeta);
+	        this.to = this.convertValues(source["to"], ReportMeta);
+	        this.fromCoverage = this.convertValues(source["fromCoverage"], Coverage);
+	        this.toCoverage = this.convertValues(source["toCoverage"], Coverage);
+	        this.tasksAdded = this.convertValues(source["tasksAdded"], TaskDelta);
+	        this.tasksRemoved = this.convertValues(source["tasksRemoved"], TaskDelta);
+	        this.techniquesGained = this.convertValues(source["techniquesGained"], TechniqueSnapshot);
+	        this.techniquesLost = this.convertValues(source["techniquesLost"], TechniqueSnapshot);
+	        this.transitions = this.convertValues(source["transitions"], DetectionTransition);
+	        this.counterDeltas = this.convertValues(source["counterDeltas"], CounterDelta);
+	        this.stateDeltas = this.convertValues(source["stateDeltas"], StateDelta);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
+	
+	
+	
 
 }
 

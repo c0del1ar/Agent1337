@@ -182,12 +182,24 @@ export function PlaybookSave(arg1) {
   return window['go']['main']['App']['PlaybookSave'](arg1);
 }
 
+export function ProjectCompareReports(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ProjectCompareReports'](arg1, arg2, arg3);
+}
+
 export function ProjectExportReport(arg1) {
   return window['go']['main']['App']['ProjectExportReport'](arg1);
 }
 
 export function ProjectExportStix(arg1) {
   return window['go']['main']['App']['ProjectExportStix'](arg1);
+}
+
+export function ProjectReportOpen(arg1, arg2) {
+  return window['go']['main']['App']['ProjectReportOpen'](arg1, arg2);
+}
+
+export function ProjectReports(arg1) {
+  return window['go']['main']['App']['ProjectReports'](arg1);
 }
 
 export function ProviderActivate(arg1) {

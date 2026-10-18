@@ -63,7 +63,8 @@ Feature surface:
   through the same gateway as model calls.
 - **Projects (multi-workspace)** — group chats per client/engagement; task
   results and attachments land in the project's folder, with per-project
-  HTML engagement reports.
+  HTML engagement reports, a report history per project, and a compare
+  view (techniques gained/lost, detection transitions, finding deltas).
 - **Purple reporting** — per-task / per-chat / per-project HTML reports
   with ATT&CK coverage matrix, hardening checklists, and shell traces.
 
