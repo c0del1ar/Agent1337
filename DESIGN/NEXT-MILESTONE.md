@@ -41,14 +41,16 @@ would tackle them:
   structured snapshot (`reports` table); the sidebar lists reports per
   project and compares two snapshots (techniques gained/lost, detection
   transitions, task/counter/state deltas).
+- **UDP discovery** — `discover_hosts` now has a real UDP probe
+  (`udp_probe`: auto/dns/snmp). Any UDP response or ICMP
+  port-unreachable counts as live, so closed ports still prove the host
+  answers; rows now report the probe that actually ran instead of the
+  requested method.
 
 ## 1. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 
 New tools are now pure manifest work — see DESIGN/TOOLS.md §5 for the
 checklist. Candidates worth considering:
-- **UDP discovery** — currently degrades to TCP ping with a logged
-  warning (`discover_hosts`); a real UDP probe (DNS/SNMP-style) would
-  close that.
 - **SMB share enumeration depth** — per-share permission detail beyond
   the current share listing.
 

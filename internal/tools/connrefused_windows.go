@@ -17,11 +17,24 @@ import (
 // wsaECONNREFUSED = WSAECONNREFUSED (10061).
 const wsaECONNREFUSED syscall.Errno = 10061
 
+// wsaECONNRESET = WSAECONNRESET (10054) — Windows melaporkan ICMP
+// port-unreachable pada connected UDP socket sebagai connection reset.
+const wsaECONNRESET syscall.Errno = 10054
+
 // isConnRefused melaporkan apakah err adalah connection refused (RST).
 func isConnRefused(err error) bool {
 	var errno syscall.Errno
 	if errors.As(err, &errno) {
 		return errno == wsaECONNREFUSED
+	}
+	return false
+}
+
+// isConnReset melaporkan apakah err adalah connection reset.
+func isConnReset(err error) bool {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno == wsaECONNRESET
 	}
 	return false
 }
