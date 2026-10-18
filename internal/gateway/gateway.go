@@ -48,6 +48,27 @@ type Result struct {
 type ContextProvider struct {
 	WorkspacePath string
 	DBSizeBytes   func() int64
+	// ProjectRoot mengembalikan folder root proyek untuk satu percakapan
+	// (multi-workspace). ok=false berarti percakapan umum — hanya
+	// WorkspacePath yang dipakai.
+	ProjectRoot func(convID string) (string, bool)
+}
+
+// RootsFor mengembalikan folder yang dipakai untuk mencari instruksi
+// proyek (AGENTS.md/CLAUDE.md) dan skill, berurutan prioritas: folder
+// proyek dulu, workspace utama belakangan (root pertama menang untuk nama
+// skill yang sama). Selalu berisi WorkspacePath bila terisi.
+func (g *Gateway) RootsFor(convID string) []string {
+	var out []string
+	if g.context.ProjectRoot != nil && convID != "" {
+		if root, ok := g.context.ProjectRoot(convID); ok && root != "" {
+			out = append(out, root)
+		}
+	}
+	if ws := g.context.WorkspacePath; ws != "" {
+		out = append(out, ws)
+	}
+	return out
 }
 
 // AgentOp adalah satu operasi runtime multi-agent (PLAN/11 §3.5):
@@ -484,6 +505,9 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	extra := map[string]any{
 		"workspace_path": g.context.WorkspacePath,
 		"db_size_bytes":  int64(0),
+		// Root pencarian skill (proyek → workspace). Tool hanya menerima
+		// daftar folder, tidak pernah path dari model.
+		"skill_roots": g.RootsFor(convID),
 		// Path deny list: tool traversal (grep_files, list_files) melewati
 		// entri di bawah prefix ini — root yang diizinkan tidak boleh
 		// menjadi jalan pintas ke subtree yang dilarang.

@@ -224,6 +224,10 @@ func RegisterAll() {
 	registry.Register(TodoRead())
 	registry.Register(TodoWrite())
 	registry.Register(AskUserTool())
+	// Skill proyek (playbook): index-nya masuk system prompt, isinya
+	// dibaca on demand. Root pencarian disuntikkan gateway lewat Extra —
+	// tool tidak menerima path dari model.
+	registry.Register(SkillLoad())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

@@ -24,6 +24,15 @@ native-first redirects from xxeinjector/xxer/xxeserv, nosqlmap and
 jwt_tool/jwt-cracker) are shipped. What remains, in the order I
 would tackle them:
 
+## Done since the last revision
+
+- **Interaction harness** — `todo_read`/`todo_write` (persistent
+  per-conversation plan, re-injected every turn) and `ask_user`
+  (structured, blocking clarification; orchestrator-only).
+- **Project context** — `AGENTS.md`/`CLAUDE.md` injection from the
+  project/workspace root, and `.skills/` playbooks with progressive
+  disclosure (`skill_load`).
+
 ## 1. MCP OAuth / authenticated remote servers (M)
 
 Slice 5 (streamable-HTTP) deliberately shipped without auth. Remote

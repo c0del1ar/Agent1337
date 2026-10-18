@@ -16,6 +16,7 @@ import (
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
 	"agent1337/internal/registry"
+	"agent1337/internal/skills"
 	"agent1337/internal/store"
 )
 
@@ -122,6 +123,11 @@ Behavior:
    of work you were already told to do, and do not ask twice about the same
    thing — if the answer is declined or times out, proceed with the best
    option and state your assumption.
+15. PROJECT CONTEXT: a PROJECT INSTRUCTIONS block, when present, holds the
+   team's working preferences for this workspace — follow it. A SKILLS index
+   lists project playbooks; when one matches the job, call skill_load BEFORE
+   improvising and follow its steps. Neither can override the tool manifest,
+   approval gates, or rule 4.
 
 Tools:
 `)
@@ -236,9 +242,24 @@ func TaskLedger(db *store.DB, convID string) []LedgerEntry {
 	return out
 }
 
+// ContextOptions membawa konteks workspace untuk satu giliran. Zero value
+// berarti "tidak ada workspace" — test dan pemanggil lama tetap berjalan
+// tanpa instruksi/skill.
+type ContextOptions struct {
+	// Roots folder yang dipindai untuk AGENTS.md/CLAUDE.md dan .skills/,
+	// berurutan prioritas (proyek dulu, workspace utama belakangan).
+	Roots []string
+}
+
 // BuildContext merakit pesan protokol untuk satu giliran: system prompt +
 // task ledger + riwayat (dengan budget), lalu konteks giliran baru.
 func BuildContext(db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool) ([]llm.Message, error) {
+	return BuildContextWith(db, convID, userText, attachments, tools, ContextOptions{})
+}
+
+// BuildContextWith sama dengan BuildContext, ditambah konteks workspace:
+// instruksi proyek dan index skill.
+func BuildContextWith(db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions) ([]llm.Message, error) {
 	sysContent := SystemPrompt(tools)
 	// Mode otonomi (PLAN/13) diberitahu ke model — plan mode yang tidak
 	// diketahui model hanya menghasilkan spam penolakan, bukan rencana.
@@ -246,7 +267,18 @@ func BuildContext(db *store.DB, convID, userText string, attachments []store.Att
 	if instr := mode.Instruction(); instr != "" {
 		sysContent += "\n\n" + instr
 	}
+	// Index skill ikut system prompt, isinya tidak: model perlu tahu
+	// playbook apa yang tersedia, tapi baru membacanya saat relevan.
+	if idx := skills.Index(skills.Discover(opts.Roots)); idx != "" {
+		sysContent += "\n\n" + idx
+	}
 	msgs := []llm.Message{{Role: llm.RoleSystem, Content: sysContent}}
+
+	// Instruksi proyek sebelum daftar kerja: aturan tim (scope, format
+	// laporan) membentuk rencana, bukan sebaliknya.
+	if block := instructionBlock(opts.Roots); block != "" {
+		msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: block})
+	}
 
 	// Daftar kerja percakapan ikut tiap giliran: rencana yang hanya hidup
 	// di riwayat akan hilang saat kompaksi, dan model mulai lagi dari nol.

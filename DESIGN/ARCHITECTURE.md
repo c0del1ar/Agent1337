@@ -8,7 +8,8 @@ app.go             Wails bindings (UI-facing API surface), event sink
                    + per-domain binding files: mcp_binding.go,
                    workspaces_binding.go, playbooks_binding.go,
                    csp_production.go
-internal/agent     turn loop: BuildContext (system prompt + ledger +
+internal/agent     turn loop: BuildContext (system prompt + project
+                   instructions + skill index + todo + ledger +
                    compaction), parallel tool calls, queueing,
                    multi-agent workers (orchestrator/worker via mailbox)
 internal/gateway   THE choke point: validation, target expansion,
@@ -16,7 +17,9 @@ internal/gateway   THE choke point: validation, target expansion,
 internal/taskmgr   task lifecycle: submit/approve/deny/pause/cancel,
                    worker pool, emitter batching, recovery, playbooks runs
 internal/registry  tool manifests + contracts (Input/Output/Emitter)
-internal/tools     112 tools, one file each
+internal/tools     113 tools, one file each
+internal/skills    .skills/ discovery + on-demand playbook loading
+                   (index in the prompt, body via skill_load)
 internal/llm       OpenAI-compatible streaming client (SSE, retries,
                    vision content arrays)
 internal/mcp       MCP client: stdio + streamable-HTTP + legacy SSE,

@@ -13,8 +13,11 @@ Feature surface:
   workers with per-agent cancel, context compaction. A persistent
   per-conversation task list (`todo_read`/`todo_write`) keeps multi-step
   plans visible across turns and compaction, and `ask_user` pauses the
-  turn for a structured clarification instead of guessing.
-- **Toolkit** — 112+ deterministic tools across discovery, OSINT
+  turn for a structured clarification instead of guessing. Drop an
+  `AGENTS.md` (or `CLAUDE.md`) and a `.skills/` folder in the workspace or
+  project folder to give the agent team conventions and loadable
+  playbooks; only the skill index is in context until one is loaded.
+- **Toolkit** — 113+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain

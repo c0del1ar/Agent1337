@@ -11,6 +11,7 @@ package main
 // bukti + report per klien tetap total.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -22,6 +23,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"agent1337/internal/audit"
+	"agent1337/internal/store"
 )
 
 // settingWorkspaceList menyimpan registri proyek sebagai JSON array.
@@ -48,19 +50,7 @@ func (a *App) WorkspaceList() ([]WorkspaceEntry, error) {
 // loadWorkspaces membaca registri dari settings. Config rusak = daftar
 // kosong (proyek hilang ≠ aplikasi rusak; user tinggal daftarkan lagi).
 func (a *App) loadWorkspaces() ([]WorkspaceEntry, error) {
-	raw, ok, err := a.db.GetSetting(a.ctx, settingWorkspaceList)
-	if err != nil {
-		return nil, err
-	}
-	if !ok || strings.TrimSpace(raw) == "" {
-		return []WorkspaceEntry{}, nil
-	}
-	var out []WorkspaceEntry
-	if err := json.Unmarshal([]byte(gatewayUnquote(raw)), &out); err != nil {
-		return []WorkspaceEntry{}, nil
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return loadWorkspaceEntries(a.ctx, a.db)
 }
 
 // gatewayUnquote membuka pembungkus JSON string yang dipaksakan
@@ -198,14 +188,20 @@ func ensureWorkspaceLayoutApp(root string) error {
 // percakapan. ok=false = percakapan umum / proyek tidak dikenal →
 // pemanggil memakai workspace utama.
 func (a *App) workspaceForConversation(convID string) (string, bool) {
+	return workspaceRootForConversation(a.ctx, a.db, convID)
+}
+
+// workspaceRootForConversation adalah inti resolver tanpa ketergantungan
+// pada App: dipakai juga saat startup (main.go) sebelum bridge punya ctx.
+func workspaceRootForConversation(ctx context.Context, db *store.DB, convID string) (string, bool) {
 	if convID == "" {
 		return "", false
 	}
-	conv, err := a.db.GetConversation(a.ctx, convID)
+	conv, err := db.GetConversation(ctx, convID)
 	if err != nil || conv.WorkspaceID == "" {
 		return "", false
 	}
-	list, err := a.loadWorkspaces()
+	list, err := loadWorkspaceEntries(ctx, db)
 	if err != nil {
 		return "", false
 	}
@@ -218,4 +214,22 @@ func (a *App) workspaceForConversation(convID string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// loadWorkspaceEntries membaca registri proyek dari settings tanpa App
+// (dipakai jalur startup dan resolver).
+func loadWorkspaceEntries(ctx context.Context, db *store.DB) ([]WorkspaceEntry, error) {
+	raw, ok, err := db.GetSetting(ctx, settingWorkspaceList)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || strings.TrimSpace(raw) == "" {
+		return []WorkspaceEntry{}, nil
+	}
+	var out []WorkspaceEntry
+	if err := json.Unmarshal([]byte(gatewayUnquote(raw)), &out); err != nil {
+		return []WorkspaceEntry{}, nil
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
 }

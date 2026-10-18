@@ -202,20 +202,21 @@ batching and chaining rules tell the agent to run independent tools in
 parallel and to wait for dependencies. That behavior is prompt-level
 policy; the gateway stays the enforcement point.
 
-## 5. Interaction tools — `todo_read`, `todo_write`, `ask_user`
+## 5. Interaction tools — `todo_read`, `todo_write`, `ask_user`, `skill_load`
 
-These three are the exception to "a tool only touches its own Workdir":
-they carry conversation state and, for `ask_user`, block the turn. They
-are still ordinary manifests (`Kind: utility`, `RiskLevel: info`,
-`InputKind: none`) — the effects are supplied by the gateway through
-`Input.Extra`, so the tool files themselves never import the store, the
-UI, or the agent loop.
+These four are the exception to "a tool only touches its own Workdir":
+they carry conversation state, read project files, and (for `ask_user`)
+block the turn. They are still ordinary manifests (`Kind: utility`,
+`RiskLevel: info`, `InputKind: none`) — the effects are supplied by the
+gateway through `Input.Extra`, so the tool files themselves never import
+the store, the UI, or the agent loop.
 
 | Tool | Effect | Injected as |
 |---|---|---|
 | `todo_read` | reads this conversation's task list | `Extra["todo_list"]` (`registry.TodoListFunc`) |
 | `todo_write` | replaces the whole list (`[]` clears it) | `Extra["todo_save"]` (`registry.TodoSaveFunc`) |
 | `ask_user` | emits `chat:ask`, blocks until the user answers | `Extra["ask_user"]` (`registry.AskFunc`) |
+| `skill_load` | reads one `.skills/` playbook on demand | `Extra["skill_roots"]` (`[]string`) |
 
 Wiring: `main.go` calls `gw.SetInteraction(agentRT)`; `gateway.utilityExtra`
 binds the closures to the conversation id. Without a conversation the
@@ -242,6 +243,30 @@ gateway passes arrays/objects through untouched (decoding a JSON string
 if the provider sent one) and the tool validates the shape. A manifest
 that uses it should carry a `Schema` fragment so the model sees the
 item structure.
+
+### Project instructions and skills
+
+Two context sources sit alongside the interaction tools:
+
+- **Project instructions** (`internal/agent/instructions.go`) — the first
+  of `AGENTS.md` / `CLAUDE.md` found in each root is injected as a user
+  message right after the system prompt, capped at 8 KB per file and
+  12 KB total. The block states explicitly that the file cannot override
+  the tool manifest, approval gates, or the "findings come from tool
+  results" rule, so a hostile instruction file is a documented
+  non-vector rather than a prompt-injection path.
+- **Skills** (`internal/skills`) — `<root>/.skills/<name>/SKILL.md` or
+  `<root>/.skills/<name>.md`, with an optional `---` header carrying
+  `name`/`description`. Only the index (name + one-line description)
+  goes into the system prompt; `skill_load` returns the body, capped at
+  20 KB. This is progressive disclosure: a growing playbook library costs
+  one line per skill per turn, not its full text.
+
+Both are resolved from `Gateway.RootsFor(convID)` — the conversation's
+project folder first, then the main workspace — so `ContextProvider`
+gains an optional `ProjectRoot func(convID string) (string, bool)`.
+`skill_load` only ever receives that resolved root list; the model
+supplies a skill name, never a path.
 
 ## 6. Checklist for a new tool
 

@@ -14,6 +14,7 @@ import (
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
 	"agent1337/internal/registry"
+	"agent1337/internal/skills"
 	"agent1337/internal/store"
 )
 
@@ -214,9 +215,20 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 		return nil, nil, err
 	}
 
+	sysPrompt := workerSystemPrompt(role, objective)
+	roots := r.contextOptions(convID).Roots
+	if idx := skills.Index(skills.Discover(roots)); idx != "" {
+		sysPrompt += "\n\n" + idx
+	}
 	msgs := []llm.Message{
-		{Role: llm.RoleSystem, Content: workerSystemPrompt(role, objective)},
+		{Role: llm.RoleSystem, Content: sysPrompt},
 		{Role: llm.RoleUser, Content: "OBJECTIVE:\n" + objective + "\n\nMulai sekarang."},
+	}
+	// Instruksi proyek berlaku untuk worker juga: aturan scope dan
+	// konvensi tim tidak berhenti di orchestrator. Tanpa ini worker bisa
+	// memindai di luar batas yang ditetapkan untuk engagement.
+	if block := instructionBlock(roots); block != "" {
+		msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: block})
 	}
 
 	// Siklus hidup worker vs giliran (keputusan M-3):

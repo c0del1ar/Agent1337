@@ -132,6 +132,11 @@ func main() {
 			}
 			return 0
 		},
+		// Instruksi proyek (AGENTS.md/CLAUDE.md) dan skill dicari di
+		// folder proyek percakapan lebih dulu, lalu workspace utama.
+		ProjectRoot: func(convID string) (string, bool) {
+			return workspaceRootForConversation(context.Background(), db, convID)
+		},
 	})
 
 	// API key LLM dibaca agent dari settings DB / env (S11) — sama

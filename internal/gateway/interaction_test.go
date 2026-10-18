@@ -294,3 +294,44 @@ func TestTodoWriteModelStringJSON(t *testing.T) {
 		t.Fatalf("todos = %+v", fi.todos["c_str"])
 	}
 }
+
+// TestRootsFor: root proyek lebih dulu, workspace utama selalu ikut;
+// percakapan umum hanya memakai workspace.
+func TestRootsFor(t *testing.T) {
+	dir := t.TempDir()
+	g := newTestGateway(t)
+	g.SetContext(ContextProvider{
+		WorkspacePath: dir,
+		ProjectRoot: func(convID string) (string, bool) {
+			if convID == "c_proj" {
+				return "/tmp/project", true
+			}
+			return "", false
+		},
+	})
+
+	roots := g.RootsFor("c_proj")
+	if len(roots) != 2 || roots[0] != "/tmp/project" || roots[1] != dir {
+		t.Fatalf("roots = %v, ingin [proyek workspace]", roots)
+	}
+	if roots := g.RootsFor("c_general"); len(roots) != 1 || roots[0] != dir {
+		t.Fatalf("roots percakapan umum = %v", roots)
+	}
+	if roots := g.RootsFor(""); len(roots) != 1 {
+		t.Fatalf("roots tanpa conv = %v", roots)
+	}
+}
+
+// TestUtilityExtraInjectsSkillRoots: skill_load menerima root dari
+// gateway, bukan dari parameter model.
+func TestUtilityExtraInjectsSkillRoots(t *testing.T) {
+	dir := t.TempDir()
+	g := newTestGateway(t)
+	g.SetContext(ContextProvider{WorkspacePath: dir})
+
+	extra := g.utilityExtra("c_1")
+	roots, ok := extra["skill_roots"].([]string)
+	if !ok || len(roots) != 1 || roots[0] != dir {
+		t.Fatalf("skill_roots = %#v", extra["skill_roots"])
+	}
+}

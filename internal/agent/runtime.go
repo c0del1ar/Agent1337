@@ -112,6 +112,13 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 // SetEmitter memasang emitter event (dipanggil bridge saat Wails startup).
 func (r *Runtime) SetEmitter(e Emitter) { r.emit = e }
 
+// contextOptions menyusun konteks workspace untuk satu giliran. Root
+// diambil dari gateway supaya instruksi proyek, index skill, dan
+// skill_load membaca daftar folder yang sama persis.
+func (r *Runtime) contextOptions(convID string) ContextOptions {
+	return ContextOptions{Roots: r.gw.RootsFor(convID)}
+}
+
 var ErrTurnInProgress = errors.New("agent: giliran lain sedang berjalan")
 
 // payload event chat.
@@ -297,7 +304,7 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 	if err := r.compactIfNeeded(ctx, convID); err != nil {
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 	}
-	msgs, err := BuildContext(r.db, convID, text, attachments, r.turnToolsFiltered(ctx))
+	msgs, err := BuildContextWith(r.db, convID, text, attachments, r.turnToolsFiltered(ctx), r.contextOptions(convID))
 	if err != nil {
 		return err
 	}
@@ -363,7 +370,7 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 	if err := r.compactIfNeeded(ctx, convID); err != nil {
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 	}
-	msgs, err := BuildContext(r.db, convID, continueInstruction, nil, r.turnToolsFiltered(ctx))
+	msgs, err := BuildContextWith(r.db, convID, continueInstruction, nil, r.turnToolsFiltered(ctx), r.contextOptions(convID))
 	if err != nil {
 		return err
 	}
@@ -486,7 +493,7 @@ func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction string)
 	if err := r.compactIfNeeded(ctx, convID); err != nil {
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 	}
-	msgs, err := BuildContext(r.db, convID, instruction, nil, r.turnToolsFiltered(ctx))
+	msgs, err := BuildContextWith(r.db, convID, instruction, nil, r.turnToolsFiltered(ctx), r.contextOptions(convID))
 	if err != nil {
 		return err
 	}
