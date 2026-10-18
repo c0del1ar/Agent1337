@@ -7,16 +7,17 @@ import (
 )
 
 // TestToolCountS16 memastikan batch S16 terdaftar lengkap dan total katalog
-// tepat 108 (sanity angka README "108+"; 97 → 102 oleh lima tool eksploitasi
+// tepat 109 (sanity angka README "108+"; 97 → 102 oleh lima tool eksploitasi
 // native T1–T5: sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch;
 // 102 → 104 oleh T6–T7: rce_exec, cve_poc; 104 → 108 oleh T8–T11:
-// xxe_verify, nosql_inject, ldap_inject, jwt_audit).
+// xxe_verify, nosql_inject, ldap_inject, jwt_audit; 108 → 109 oleh
+// web_search — pencarian web terbuka untuk profiling berbasis nama).
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 108 {
-		t.Fatalf("jumlah tool = %d, ingin 108", n)
+	if n := len(registry.All()); n != 109 {
+		t.Fatalf("jumlah tool = %d, ingin 109", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",
@@ -29,6 +30,8 @@ func TestToolCountS16(t *testing.T) {
 		"rce_exec", "cve_poc",
 		// Eksploitasi native lanjutan (T8–T11).
 		"xxe_verify", "nosql_inject", "ldap_inject", "jwt_audit",
+		// Pencarian web terbuka (profiling berbasis nama).
+		"web_search",
 	} {
 		if _, ok := registry.Get(name); !ok {
 			t.Errorf("tool %s tidak terdaftar", name)

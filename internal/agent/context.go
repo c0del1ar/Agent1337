@@ -54,7 +54,8 @@ Behavior:
    (live), port_scan (open), web_fuzz (found), http_probe (responded),
    web_vuln_probe (candidate*), service_banner (banner), whois_lookup
    (registered), dns_records (resolved), cert_transparency (subdomain),
-   username_profile (account), email_osint (custom_domain), github_profile
+   username_profile (account), email_osint (custom_domain), web_search
+   (result), github_profile
    (repo), wayback_urls (url), subdomain_takeover (candidate, dangling),
    ip_geo (located), social_links (social), telegram_lookup (channel,
    account), bluesky_profile (profile), gravatar_profile (profile,

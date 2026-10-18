@@ -29,6 +29,14 @@ func RegisterAll() {
 	// mengembalikan KANDIDAT (konfirmasi manual diperlukan).
 	registry.Register(UsernameProfile())
 	registry.Register(EmailOSINT())
+	// web_search menutup celah profiling berbasis NAMA: username_profile
+	// hanya menguji keberadaan handle yang sudah diketahui, sedangkan
+	// web_search mengubah nama/email/username menjadi URL hasil mesin
+	// pencari (dork preset: person/linkedin/github/social/documents/paste).
+	// PASIF (nol koneksi ke target) tapi query terlihat oleh provider —
+	// disebut di manifest + notes. Provider dipilih lewat env, bukan
+	// param, supaya API key tidak pernah masuk konteks model.
+	registry.Register(WebSearch())
 	registry.Register(GithubProfile())
 	registry.Register(WaybackURLs())
 	registry.Register(SubdomainTakeover())

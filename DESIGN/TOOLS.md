@@ -137,6 +137,7 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | dns_records | `resolved` |
 | cert_transparency | `subdomain` |
 | username_profile | `account` |
+| web_search | `result` |
 | email_osint | `custom_domain` |
 | github_profile | `repo` |
 | wayback_urls | `url` |
