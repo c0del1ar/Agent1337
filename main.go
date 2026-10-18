@@ -16,6 +16,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
@@ -26,6 +27,18 @@ import (
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
 )
+
+// linuxOptions menentukan kebijakan akselerasi WebKitGTK. Blur overlay
+// (backdrop-filter) hanya dirender saat compositing aktif.
+func linuxOptions() *linux.Options {
+	opts := &linux.Options{
+		WebviewGpuPolicy: linux.WebviewGpuPolicyOnDemand,
+	}
+	if os.Getenv("AGENT1337_SOFTWARE_RENDER") != "" {
+		opts.WebviewGpuPolicy = linux.WebviewGpuPolicyNever
+	}
+	return opts
+}
 
 // unquoteJSON membaca string JSON dari settings value.
 func unquoteJSON(s string) string {
@@ -234,6 +247,12 @@ func main() {
 			Middleware: assetMiddleware,
 		},
 		BackgroundColour: &options.RGBA{R: 17, G: 19, B: 21, A: 1}, // --bg-app #111315
+		// Wails mematikan akselerasi GPU secara default di Linux (workaround
+		// wails#2977). Tanpa compositing, WebKitGTK mengabaikan
+		// backdrop-filter sehingga overlay/drawer tidak ter-blur.
+		// AGENT1337_SOFTWARE_RENDER=1 mengembalikan perilaku lama untuk mesin
+		// yang blank/crash dengan GPU aktif; blur akan nonaktif di sana.
+		Linux: linuxOptions(),
 		OnStartup: func(ctx context.Context) {
 			tasks.Start(ctx)
 			app.startup(ctx)
