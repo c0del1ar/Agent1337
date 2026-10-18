@@ -76,6 +76,13 @@ const (
 	// gateway — playbook tidak punya jalur samping.
 	EventPlaybookChange Event = "playbook.change"
 	EventPlaybookRun    Event = "playbook.run"
+
+	// Export deliverable (SECURITY §6: report exports are evidence).
+	// Event terpisah dari tool.invoke karena export adalah aksi user di
+	// bridge, bukan panggilan model. Detail mencatat jenis + jumlah
+	// task, BUKAN path absolut (path folder proyek bisa memuat nama
+	// klien — audit sentral cukup menunjuk proyek + report ID).
+	EventReportExport Event = "report.export"
 	// Native-first redirect (PLAN/11 §2b). Diekspos saat perintah shell
 	// ditolak karena sudah punya padanan tool native; Outcome "bypassed"
 	// kalau user menjalankan override dari Settings. Dua kejadian ini

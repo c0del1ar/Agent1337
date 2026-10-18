@@ -1216,6 +1216,7 @@ func (a *App) TaskExportReport(taskID string) (string, error) {
 	if err := report.RenderTask(dst, t, counters, rows, arts); err != nil {
 		return "", err
 	}
+	a.recordReportExport("task", "", taskID, t.Tool, 1)
 	a.logger.Info("app: report exported", "task", taskID, "path", dst)
 	return dst, nil
 }
@@ -1250,6 +1251,7 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 	if err := report.RenderConversation(dst, conv, reports); err != nil {
 		return "", err
 	}
+	a.recordReportExport("conversation", "", convID, "", len(reports))
 	a.logger.Info("app: conversation report exported", "conv", convID, "path", dst)
 	return dst, nil
 }
@@ -1344,19 +1346,24 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 	// yang sudah tertulis — file tetap valid, hanya tidak muncul di list.
 	snap := report.BuildSnapshot(groups)
 	raw, snapErr := snap.JSON()
+	reportID := ""
 	if snapErr == nil {
-		if _, err := a.db.InsertReport(a.ctx, store.ReportRecord{
+		rec, err := a.db.InsertReport(a.ctx, store.ReportRecord{
 			ProjectID:    entry.ID,
 			Path:         dst,
 			Kind:         "project",
 			TaskCount:    len(reports),
 			CoverageJSON: raw,
-		}); err != nil {
+		})
+		if err != nil {
 			a.logger.Warn("app: record report history", "project", entry.Name, "err", err)
+		} else {
+			reportID = rec.ID
 		}
 	} else {
 		a.logger.Warn("app: snapshot report", "project", entry.Name, "err", snapErr)
 	}
+	a.recordReportExport("project", entry.ID, reportID, "", len(reports))
 	a.logger.Info("app: project report exported", "project", entry.Name, "path", dst)
 	// Mode GUI: report langsung tampil di aplikasi default (browser).
 	// Mode test/dev (ctx tanpa "events") tidak membuka apa pun.
@@ -1364,6 +1371,41 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 		_ = openInFileManager(dst)
 	}
 	return dst, nil
+}
+
+// recordReportExport menulis satu event audit untuk deliverable yang
+// sudah berhasil ditulis. Detail sengaja tanpa path absolut: audit
+// sentral cukup menunjuk jenis + proyek/percakapan/task + jumlah isi
+// (task untuk HTML, indikator untuk STIX); path folder proyek bisa
+// memuat nama klien dan file-nya sendiri sudah berada di folder proyek.
+// Kegagalan audit tidak membatalkan export — file sudah tertulis dan
+// tetap milik user.
+func (a *App) recordReportExport(kind, projectID, refID, tool string, count int) {
+	if a.audit == nil {
+		return
+	}
+	detail := audit.Detail{
+		"kind": kind, "count": count,
+	}
+	// Kolom task_id audit hanya diisi untuk export per-task; ID proyek/
+	// percakapan hidup di detail supaya kolomnya tidak berisi ID asing.
+	taskID := ""
+	switch kind {
+	case "project":
+		detail["project"] = projectID
+		detail["report"] = refID
+	case "conversation":
+		detail["conversation"] = refID
+	case "task":
+		detail["task"] = refID
+		detail["tool"] = tool
+		taskID = refID
+	case "stix":
+		detail["project"] = projectID
+	}
+	if err := a.audit.Record(audit.EventReportExport, tool, taskID, detail, audit.OutcomeOk); err != nil {
+		a.logger.Warn("app: audit report export", "kind", kind, "err", err)
+	}
 }
 
 // sanitizeReportName membuat nama proyek aman sebagai nama file.
@@ -1449,6 +1491,7 @@ func (a *App) ProjectExportStix(projectID string) (string, error) {
 	if err := os.WriteFile(dst, bundle.JSON, 0o644); err != nil {
 		return "", err
 	}
+	a.recordReportExport("stix", entry.ID, "", "", len(indicators))
 	a.logger.Info("app: project stix exported", "project", entry.Name,
 		"path", dst, "indicators", len(indicators))
 	// Ringkasan terakhir supaya UI bisa menampilkan jumlah per kind.

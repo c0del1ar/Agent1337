@@ -88,3 +88,85 @@ func TestListReportsByProjectOrderAndScope(t *testing.T) {
 		t.Fatalf("proyek tanpa report = %+v/%v, ingin kosong", empty, err)
 	}
 }
+
+func TestPruneReportsKeepsNewestPerProject(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	base := int64(1_700_000_000)
+	// Proyek 1: 5 report; proyek 2: 2 report. Cap 2 per proyek.
+	for i, r := range []ReportRecord{
+		{ID: "r_p1_a", ProjectID: "ws_1", Path: "/a.html", CreatedAt: base},
+		{ID: "r_p1_b", ProjectID: "ws_1", Path: "/b.html", CreatedAt: base + 10},
+		{ID: "r_p1_c", ProjectID: "ws_1", Path: "/c.html", CreatedAt: base + 20},
+		{ID: "r_p1_d", ProjectID: "ws_1", Path: "/d.html", CreatedAt: base + 30},
+		{ID: "r_p1_e", ProjectID: "ws_1", Path: "/e.html", CreatedAt: base + 40},
+		{ID: "r_p2_a", ProjectID: "ws_2", Path: "/x.html", CreatedAt: base},
+		{ID: "r_p2_b", ProjectID: "ws_2", Path: "/y.html", CreatedAt: base + 10},
+	} {
+		if _, err := db.InsertReport(ctx, r); err != nil {
+			t.Fatalf("insert %d: %v", i, err)
+		}
+	}
+
+	n, err := db.PruneReports(ctx, 2)
+	if err != nil {
+		t.Fatalf("PruneReports: %v", err)
+	}
+	if n != 3 {
+		t.Fatalf("pruned = %d, ingin 3 (5→2 di ws_1, ws_2 tetap 2)", n)
+	}
+	p1, err := db.ListReportsByProject(ctx, "ws_1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p1) != 2 || p1[0].ID != "r_p1_e" || p1[1].ID != "r_p1_d" {
+		t.Fatalf("ws_1 = %+v, ingin dua terbaru", p1)
+	}
+	p2, err := db.ListReportsByProject(ctx, "ws_2", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p2) != 2 {
+		t.Fatalf("ws_2 = %+v, ingin tetap 2 (di bawah cap)", p2)
+	}
+
+	// Idempoten: putaran kedua tidak menghapus apa pun.
+	n2, err := db.PruneReports(ctx, 2)
+	if err != nil || n2 != 0 {
+		t.Fatalf("prune kedua = %d/%v, ingin 0", n2, err)
+	}
+}
+
+func TestDeleteReportsByProject(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	for _, r := range []ReportRecord{
+		{ID: "r_keep", ProjectID: "ws_1", Path: "/a.html", CreatedAt: 1},
+		{ID: "r_del1", ProjectID: "ws_2", Path: "/b.html", CreatedAt: 2},
+		{ID: "r_del2", ProjectID: "ws_2", Path: "/c.html", CreatedAt: 3},
+	} {
+		if _, err := db.InsertReport(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := db.DeleteReportsByProject(ctx, "ws_2")
+	if err != nil {
+		t.Fatalf("DeleteReportsByProject: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("deleted = %d, ingin 2", n)
+	}
+	if _, err := db.GetReport(ctx, "r_del1"); err == nil {
+		t.Error("report ws_2 masih bisa dibaca")
+	}
+	if _, err := db.GetReport(ctx, "r_keep"); err != nil {
+		t.Errorf("report proyek lain ikut terhapus: %v", err)
+	}
+	// Proyek tanpa report: 0 baris, bukan error.
+	n, err = db.DeleteReportsByProject(ctx, "ws_kosong")
+	if err != nil || n != 0 {
+		t.Fatalf("proyek kosong = %d/%v", n, err)
+	}
+}

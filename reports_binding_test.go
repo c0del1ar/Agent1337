@@ -6,11 +6,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"agent1337/internal/audit"
 	"agent1337/internal/report"
 	"agent1337/internal/store"
 )
@@ -197,5 +199,138 @@ func TestProjectReportOpen(t *testing.T) {
 	}
 	if err := app.ProjectReportOpen(entry.ID, "r_tidak_ada"); err == nil {
 		t.Error("report fiktif harus ditolak")
+	}
+}
+
+// TestReportExportAudited: setiap deliverable yang ditulis meninggalkan
+// satu event report.export di audit sentral, dengan detail yang cukup
+// untuk merekonstruksi APA yang diexport — tanpa path absolut.
+func TestReportExportAudited(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	ctx := context.Background()
+
+	entry, err := app.workspaceAddPath(filepath.Join(t.TempDir(), "clientE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := app.db.CreateConversation(ctx, "E", entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedProjectTask(t, app, conv.ID, "t_audit_1", "port_scan", "detected")
+
+	if _, err := app.ProjectExportReport(entry.ID); err != nil {
+		t.Fatalf("ProjectExportReport: %v", err)
+	}
+	if _, err := app.ConversationExportReport(conv.ID); err != nil {
+		t.Fatalf("ConversationExportReport: %v", err)
+	}
+	if _, err := app.TaskExportReport("t_audit_1"); err != nil {
+		t.Fatalf("TaskExportReport: %v", err)
+	}
+
+	rows, err := app.db.Query(
+		`SELECT detail FROM audit WHERE event = ? ORDER BY id`, string(audit.EventReportExport))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var details []map[string]any
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		// Kolom audit.detail menyimpan baris JSONL utuh (ts, event,
+		// tool, detail, outcome) — payload-nya ada di field "detail".
+		var line struct {
+			Detail map[string]any `json:"detail"`
+		}
+		if err := json.Unmarshal([]byte(raw), &line); err != nil {
+			t.Fatalf("detail bukan JSON: %v", err)
+		}
+		details = append(details, line.Detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(details) != 3 {
+		t.Fatalf("event report.export = %d, ingin 3 (project, conversation, task)", len(details))
+	}
+	byKind := map[string]map[string]any{}
+	for _, d := range details {
+		byKind[d["kind"].(string)] = d
+	}
+	if got := byKind["project"]; got == nil || got["project"] != entry.ID || got["report"] == "" {
+		t.Errorf("detail project = %+v", byKind["project"])
+	}
+	if got := byKind["conversation"]; got == nil || got["conversation"] != conv.ID {
+		t.Errorf("detail conversation = %+v", byKind["conversation"])
+	}
+	if got := byKind["task"]; got == nil || got["task"] != "t_audit_1" || got["tool"] != "port_scan" {
+		t.Errorf("detail task = %+v", byKind["task"])
+	}
+	// Path absolut tidak boleh ikut ke audit sentral.
+	for _, d := range details {
+		for k, v := range d {
+			if s, ok := v.(string); ok && strings.ContainsAny(s, `/\`) {
+				t.Errorf("detail %s memuat path absolut: %s", k, s)
+			}
+		}
+	}
+}
+
+// TestWorkspaceRemoveDeletesReportHistory: proyek yang dilepas tidak
+// boleh menyisakan baris riwayat yang tak bisa diakses lagi; file report
+// di disk tetap milik user.
+func TestWorkspaceRemoveDeletesReportHistory(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	ctx := context.Background()
+
+	entry, err := app.workspaceAddPath(filepath.Join(t.TempDir(), "clientF"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := app.db.CreateConversation(ctx, "F", entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedProjectTask(t, app, conv.ID, "t_rm_1", "port_scan", "")
+	path, err := app.ProjectExportReport(entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := app.ProjectReports(entry.ID); len(list) != 1 {
+		t.Fatalf("riwayat awal = %+v", list)
+	}
+
+	if err := app.WorkspaceRemove(entry.ID); err != nil {
+		t.Fatalf("WorkspaceRemove: %v", err)
+	}
+	var n int
+	if err := app.db.QueryRow(`SELECT COUNT(*) FROM reports WHERE project_id = ?`, entry.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("riwayat report tersisa %d baris, ingin 0", n)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("file report ikut terhapus: %v", err)
+	}
+	// Event workspace.remove mencatat jumlah baris yang dibersihkan.
+	var detail string
+	if err := app.db.QueryRow(
+		`SELECT detail FROM audit WHERE event = ? ORDER BY id DESC LIMIT 1`,
+		string(audit.EventWorkspaceRemove)).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	var line struct {
+		Detail map[string]any `json:"detail"`
+	}
+	if err := json.Unmarshal([]byte(detail), &line); err != nil {
+		t.Fatal(err)
+	}
+	if line.Detail["reports"] != float64(1) {
+		t.Errorf("detail.reports = %v, ingin 1", line.Detail["reports"])
 	}
 }

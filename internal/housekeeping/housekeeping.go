@@ -43,10 +43,18 @@ const Interval = 24 * time.Hour
 // selalu lebih tua dari grace, jadi tidak ada pembersihan yang hilang.
 const OrphanGrace = 5 * time.Minute
 
+// ReportRetention adalah jumlah report TERBARU yang dipertahankan per
+// proyek di tabel `reports` (riwayat + snapshot compare). File HTML di
+// disk tidak pernah dihapus oleh housekeeping — deliverable milik user.
+// 100 cukup untuk membandingkan lintas engagement tanpa tabel tumbuh
+// tanpa batas; list UI meminta maksimum 200, jadi cap ini yang menang.
+const ReportRetention = 100
+
 // Result ringkasan satu putaran.
 type Result struct {
-	PrunedLogs  int64 // baris task_logs dihapus
-	RemovedDirs int   // folder Results yatim dihapus
+	PrunedLogs    int64 // baris task_logs dihapus
+	PrunedReports int64 // baris riwayat report dihapus (file di disk tetap)
+	RemovedDirs   int   // folder Results yatim dihapus
 }
 
 // Start menjalankan satu putaran segera lalu tiap Interval sampai ctx
@@ -62,9 +70,10 @@ func Start(ctx context.Context, db *store.DB, workspace string, logger *slog.Log
 				logger.Error("housekeeping: run", "err", err)
 				return
 			}
-			if res.PrunedLogs > 0 || res.RemovedDirs > 0 {
+			if res.PrunedLogs > 0 || res.PrunedReports > 0 || res.RemovedDirs > 0 {
 				logger.Info("housekeeping: done",
-					"prunedLogs", res.PrunedLogs, "removedDirs", res.RemovedDirs)
+					"prunedLogs", res.PrunedLogs, "prunedReports", res.PrunedReports,
+					"removedDirs", res.RemovedDirs)
 			}
 		}
 		runOnce()
@@ -90,6 +99,14 @@ func Run(ctx context.Context, db *store.DB, workspace string) (Result, error) {
 		return res, err
 	}
 	res.PrunedLogs = pruned
+
+	// Riwayat report: keep ReportRetention terbaru per proyek. File HTML
+	// di disk tidak disentuh — user tetap punya semua deliverable.
+	prunedReports, err := db.PruneReports(ctx, ReportRetention)
+	if err != nil {
+		return res, err
+	}
+	res.PrunedReports = prunedReports
 
 	removed, err := sweepOrphans(ctx, db, workspace)
 	if err != nil {

@@ -84,3 +84,47 @@ func (d *DB) GetReport(ctx context.Context, id string) (ReportRecord, error) {
 	}
 	return r, err
 }
+
+// PruneReports mempertahankan `keep` report TERBARU per proyek dan
+// menghapus sisanya. File HTML di disk TIDAK disentuh — baris riwayat
+// hanya metadata + snapshot untuk compare; deliverable tetap milik
+// user. Dipanggil housekeeping supaya tabel tidak tumbuh tanpa batas.
+func (d *DB) PruneReports(ctx context.Context, keep int) (int64, error) {
+	if keep <= 0 {
+		keep = 1
+	}
+	res, err := d.ExecContext(ctx, `
+		DELETE FROM reports WHERE id IN (
+			SELECT id FROM (
+				SELECT id, ROW_NUMBER() OVER (
+					PARTITION BY project_id ORDER BY created_at DESC, id DESC
+				) AS rn
+				FROM reports
+			) WHERE rn > ?
+		)`, keep)
+	if err != nil {
+		return 0, fmt.Errorf("store: prune reports: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: prune reports rows: %w", err)
+	}
+	return n, nil
+}
+
+// DeleteReportsByProject menghapus riwayat report satu proyek. Dipakai
+// saat proyek dilepas dari registri: baris dengan project_id itu tidak
+// akan pernah bisa diakses lagi (binding memvalidasi proyek terdaftar),
+// jadi menyimpannya hanya menyisakan data yatim. File report di disk
+// tidak disentuh — WorkspaceRemove memang tidak menghapus isi folder.
+func (d *DB) DeleteReportsByProject(ctx context.Context, projectID string) (int64, error) {
+	res, err := d.ExecContext(ctx, `DELETE FROM reports WHERE project_id = ?`, projectID)
+	if err != nil {
+		return 0, fmt.Errorf("store: delete reports: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: delete reports rows: %w", err)
+	}
+	return n, nil
+}

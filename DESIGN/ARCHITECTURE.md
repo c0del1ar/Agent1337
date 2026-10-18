@@ -109,7 +109,8 @@ pruned), `artifacts`, `counters`, `agents`/`agent_messages` (multi-
 agent mailbox), `audit`, `settings` (all key-value: modes, MCP config,
 workspace registry, playbooks, provider key), `compaction`
 (covered_until per conversation), `samples`, `reports` (per-project
-export history + structured coverage snapshot for compare).
+export history + structured coverage snapshot for compare; newest 100
+per project kept, rows deleted when a project is detached).
 
 Workspaces: ONE main DB; projects are data roots —
 `conversations.workspace_id` routes task Workdirs and attachments to

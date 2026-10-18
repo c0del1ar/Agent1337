@@ -46,6 +46,11 @@ would tackle them:
   port-unreachable counts as live, so closed ports still prove the host
   answers; rows now report the probe that actually ran instead of the
   requested method.
+- **Report lifecycle + audit** — every export (task/conversation/
+  project/STIX) writes a `report.export` event to the central audit
+  trail; history is capped at the newest 100 rows per project by
+  housekeeping (files on disk untouched), and detaching a project
+  deletes its history rows.
 
 ## 1. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 

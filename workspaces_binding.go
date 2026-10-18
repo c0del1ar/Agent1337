@@ -183,8 +183,18 @@ func (a *App) WorkspaceRemove(id string) error {
 	if err := a.saveWorkspaces(out); err != nil {
 		return err
 	}
+	// Riwayat report milik proyek ini tidak akan pernah bisa diakses
+	// lagi (binding memvalidasi proyek terdaftar), jadi hapus barisnya.
+	// File report di disk TIDAK disentuh: WorkspaceRemove hanya melepas
+	// registri, isi folder tetap milik user.
+	pruned, err := a.db.DeleteReportsByProject(a.ctx, id)
+	if err != nil {
+		// Registri sudah berubah; kegagalan bersih-bersih tidak boleh
+		// membuat proyek "gagal dihapus" padahal sudah tidak terdaftar.
+		a.logger.Warn("app: delete report history", "project", id, "err", err)
+	}
 	a.audit.Record(audit.EventWorkspaceRemove, "", "", audit.Detail{
-		"name": removed.Name, "path": removed.Path,
+		"name": removed.Name, "path": removed.Path, "reports": pruned,
 	}, audit.OutcomeOk)
 	return nil
 }

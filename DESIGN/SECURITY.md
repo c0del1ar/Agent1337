@@ -64,12 +64,16 @@ JSONL per month under `workspace/audit/` + SQLite mirror. Events:
 `tool.approval_required|approved|denied`, `mode.change`,
 `settings.change`, `provider.test`, `mcp.invoke|server_saved|
 resource_read|prompt_get`, `agent.spawn|message|collect|cancel|result`,
-`workspace.add|remove`, `playbook.change|run`. Big target lists are
+`workspace.add|remove`, `playbook.change|run`, `report.export`
+(task/conversation/project/STIX — detail records kind, project/report
+IDs and counts, never absolute paths). Big target lists are
 redacted to count+hash (redactTargets); secret-shaped keys are
 redacted centrally in `Recorder.redactDetail`.
 
 Project reports export evidence, but the audit log itself is never
-carried into a project folder — one central trail.
+carried into a project folder — one central trail. Report history rows
+are capped at the newest 100 per project by housekeeping (files on
+disk are never pruned); detaching a project deletes its history rows.
 
 ## 7. Provider boundary
 
