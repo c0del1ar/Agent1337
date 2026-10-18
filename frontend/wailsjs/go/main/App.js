@@ -182,6 +182,10 @@ export function ProjectExportReport(arg1) {
   return window['go']['main']['App']['ProjectExportReport'](arg1);
 }
 
+export function ProjectExportStix(arg1) {
+  return window['go']['main']['App']['ProjectExportStix'](arg1);
+}
+
 export function ProviderActivate(arg1) {
   return window['go']['main']['App']['ProviderActivate'](arg1);
 }

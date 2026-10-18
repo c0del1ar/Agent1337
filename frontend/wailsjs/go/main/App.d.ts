@@ -97,6 +97,8 @@ export function PlaybookSave(arg1:main.Playbook):Promise<main.Playbook>;
 
 export function ProjectExportReport(arg1:string):Promise<string>;
 
+export function ProjectExportStix(arg1:string):Promise<string>;
+
 export function ProviderActivate(arg1:string):Promise<main.ProviderInfo>;
 
 export function ProviderBalance():Promise<main.ProviderAccount>;
