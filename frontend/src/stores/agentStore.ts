@@ -73,3 +73,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     });
   },
 }));
+
+// Debug handle khusus build dev (inspeksi state dari devtools/e2e),
+// sama seperti window.__chatStore dan window.__taskStore.
+if (import.meta.env.DEV) {
+  (window as unknown as { __agentStore?: unknown }).__agentStore = useAgentStore;
+}

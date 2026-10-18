@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  AlertTriangleIcon,
+  CheckIcon,
+  ClockIcon,
   CopyIcon,
   DownloadIcon,
   FolderIcon,
   ListIcon,
+  PlayIcon,
+  SearchIcon,
   ShieldIcon,
   TerminalIcon,
   UsersIcon,
@@ -89,7 +94,15 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
       <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
         <aside className={`drawer task-drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label="Task detail">
           <div className="drawer-head">
-            <span className="section-label">Loading…</span>
+            <div className="drawer-title">
+              <span className="drawer-emblem is-loading" aria-hidden="true">
+                <TerminalIcon size={15} />
+              </span>
+              <span className="drawer-identity">
+                <span className="drawer-eyebrow mono">Task telemetry</span>
+                <span className="drawer-name">Loading task…</span>
+              </span>
+            </div>
             <button className="icon-btn" onClick={handleClose} aria-label="Close">
               <XIcon />
             </button>
@@ -105,6 +118,13 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
     return Object.values(agentsMap).filter((a) => a.conversationId === task.conversationId);
   }, [agentsMap, task?.conversationId]);
 
+  const statusText =
+    statusLabel(task.status) +
+    (task.status === "completed_with_errors" && task.counters?.["errors"]
+      ? ` (${task.counters["errors"]} error${task.counters["errors"] > 1 ? "s" : ""})`
+      : "") +
+    (task.status === "failed" && task.failReason ? ` (${task.failReason})` : "");
+
   const tabsList = useMemo(() => {
     const list: [Tab, string, typeof ListIcon][] = [
       ["overview", "Overview", ListIcon],
@@ -114,30 +134,39 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
       ["detection", "Detection", ShieldIcon],
     ];
     if (convAgents.length > 0) {
-      list.push(["workers", `Workers (${convAgents.length})`, UsersIcon]);
+      list.push(["workers", `Agents (${convAgents.length})`, UsersIcon]);
     }
     return list;
   }, [convAgents.length]);
 
   return (
     <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
-      <aside className={`drawer task-drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label={`Task detail ${task.tool}`}>
+      <aside
+        className={`drawer task-drawer ${closing ? "is-closing" : ""}`}
+        data-status={task.status}
+        onClick={(e) => e.stopPropagation()}
+        aria-label={`Task detail ${task.tool}`}
+      >
         <div className="drawer-head">
           <div className="drawer-title">
-            <span className="drawer-name">{toolDisplayName(task.tool)}</span>
+            <span className="drawer-emblem" aria-hidden="true">
+              <TerminalIcon size={15} />
+            </span>
+            <span className="drawer-identity">
+              <span className="drawer-eyebrow mono">
+                Task · {task.id.slice(0, 8)}
+              </span>
+              <span className="drawer-name">{toolDisplayName(task.tool)}</span>
+            </span>
             <ElapsedTimer
               startedAt={task.startedAt}
               finishedAt={task.finishedAt}
               createdAt={task.createdAt}
               active={active}
             />
-            <span className={statusPillClass(task.status)}>
+            <span className={statusPillClass(task.status)} title={statusText}>
               <span className="pill-dot" />
-              {statusLabel(task.status)}
-              {task.status === "completed_with_errors" && task.counters?.["errors"]
-                ? ` (${task.counters["errors"]} error${task.counters["errors"] > 1 ? "s" : ""})`
-                : ""}
-              {task.status === "failed" && task.failReason ? ` (${task.failReason})` : ""}
+              <span className="pill-text">{statusText}</span>
             </span>
           </div>
           <div className="drawer-actions">
@@ -195,6 +224,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
           {tab === "overview" && (
             <OverviewTab
               task={task}
+              onOpenTab={setTab}
               onApprove={() => {
                 useTaskStore.getState().applyGateDecision({ taskId: task.id, decision: "approved" });
                 taskApprove(task.id)
@@ -227,20 +257,251 @@ function fmtTime(unix: number): string {
   return new Date(unix * 1000).toLocaleString();
 }
 
+function fmtDuration(secs: number): string {
+  if (secs < 60) return `${secs}s`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ${secs % 60}s`;
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+
+function fmtStamp(unix: number): string {
+  if (!unix) return "—";
+  const d = new Date(unix * 1000);
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${d.toLocaleTimeString(
+    undefined,
+    { hour12: false },
+  )}`;
+}
+
+/** Counter keys emitted by tools are machine names; give them human labels. */
+const COUNTER_META: Record<string, { label: string; tone?: "ok" | "info" | "warn" | "error" | "muted" }> = {
+  found: { label: "matches found", tone: "ok" },
+  open: { label: "open ports", tone: "ok" },
+  live: { label: "live hosts", tone: "ok" },
+  hosts_up: { label: "hosts up", tone: "ok" },
+  ports_open: { label: "open ports", tone: "ok" },
+  services: { label: "services", tone: "info" },
+  pages: { label: "pages crawled", tone: "info" },
+  crawled: { label: "pages crawled", tone: "info" },
+  account: { label: "accounts found", tone: "ok" },
+  profile: { label: "profiles found", tone: "ok" },
+  repo: { label: "repos found", tone: "ok" },
+  resolved: { label: "resolved", tone: "ok" },
+  pass: { label: "passed", tone: "ok" },
+  checks: { label: "checks run", tone: "info" },
+  usernames: { label: "usernames checked", tone: "info" },
+  none: { label: "not found", tone: "muted" },
+  not_found: { label: "not found", tone: "muted" },
+  no_response: { label: "no response", tone: "muted" },
+  closed: { label: "closed", tone: "muted" },
+  skip: { label: "skipped", tone: "muted" },
+  errors: { label: "errors", tone: "error" },
+  error: { label: "errors", tone: "error" },
+  fail: { label: "failed", tone: "error" },
+  warn: { label: "warnings", tone: "warn" },
+  warnings: { label: "warnings", tone: "warn" },
+  rejected: { label: "rejected", tone: "warn" },
+  unknown: { label: "unknown", tone: "warn" },
+};
+
+function counterMeta(key: string): { label: string; tone?: "ok" | "info" | "warn" | "error" | "muted" } {
+  return (
+    COUNTER_META[key] ?? {
+      label: key.replace(/_/g, " "),
+    }
+  );
+}
+
+function runStatusCopy(task: TaskDTO): {
+  tone: "ok" | "warn" | "error" | "info" | "muted";
+  title: string;
+  body: string;
+} {
+  switch (task.status) {
+    case "pending_confirmation":
+      return {
+        tone: "warn",
+        title: "Waiting for your approval",
+        body: "This tool is paused until you decide whether it may run. Review the request below before continuing.",
+      };
+    case "queued":
+      return {
+        tone: "info",
+        title: "Queued to start",
+        body: "The assistant has scheduled this task. It begins as soon as a worker is free.",
+      };
+    case "running":
+      return {
+        tone: "info",
+        title: "Running now",
+        body: "The tool is working. Results, logs, and files update automatically as they arrive.",
+      };
+    case "canceling":
+      return {
+        tone: "warn",
+        title: "Stopping…",
+        body: "The task is shutting down. Partial results may still be saved.",
+      };
+    case "paused":
+      return {
+        tone: "warn",
+        title: "Paused",
+        body: "This task is paused. Resume it from the tasks list when you are ready.",
+      };
+    case "completed":
+      return {
+        tone: "ok",
+        title: "Finished successfully",
+        body: "The tool completed and saved its output. Review what it found, then check the files it produced.",
+      };
+    case "completed_with_errors":
+      return {
+        tone: "warn",
+        title: "Finished with some errors",
+        body: "The tool completed, but part of the run failed. The logs show which checks did not finish.",
+      };
+    case "failed":
+      return {
+        tone: "error",
+        title: "Task failed",
+        body: "The tool stopped before finishing. The reason and the logs below explain what went wrong.",
+      };
+    case "canceled":
+      return {
+        tone: "muted",
+        title: "Canceled",
+        body: "This task was stopped before it finished. No further work will run.",
+      };
+    default:
+      return {
+        tone: "info",
+        title: statusLabel(task.status),
+        body: "This run is in progress.",
+      };
+  }
+}
+
+function SummaryTabIcon({ tone }: { tone: "ok" | "warn" | "error" | "info" | "muted" }) {
+  if (tone === "error" || tone === "warn") return <AlertTriangleIcon size={17} />;
+  if (tone === "ok") return <CheckIcon size={17} />;
+  return <PlayIcon size={17} />;
+}
+
 function OverviewTab({
   task,
   onApprove,
   onDeny,
+  onOpenTab,
 }: {
   task: TaskDTO;
   onApprove?: () => void;
   onDeny?: () => void;
+  onOpenTab: (tab: Tab) => void;
 }) {
+  const [copiedId, setCopiedId] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [paramsCopied, setParamsCopied] = useState(false);
+  const active = ["queued", "running", "canceling"].includes(task.status);
+  const pct =
+    typeof task.total === "number" && task.total > 0
+      ? Math.round(((task.done ?? 0) / task.total) * 100)
+      : null;
+
+  const copyId = () => {
+    navigator.clipboard
+      ?.writeText(task.id)
+      .then(() => {
+        setCopiedId(true);
+        setTimeout(() => setCopiedId(false), 1600);
+      })
+      .catch(() => undefined);
+  };
+
+  const copyParams = () => {
+    navigator.clipboard
+      ?.writeText(JSON.stringify(task.params ?? {}, null, 2))
+      .then(() => {
+        setParamsCopied(true);
+        setTimeout(() => setParamsCopied(false), 1600);
+      })
+      .catch(() => undefined);
+  };
+
+  const copySummary = () => {
+    const text = [
+      `Task: ${toolDisplayName(task.tool)} (${task.id})`,
+      `Status: ${statusLabel(task.status)}`,
+      `Tool: ${task.tool} v${task.toolVersion}`,
+      `Started: ${fmtTime(task.startedAt ?? 0)}`,
+      `Finished: ${fmtTime(task.finishedAt ?? 0)}`,
+      `Workspace: ${task.workdir}`,
+      task.failReason ? `Reason: ${task.failReason}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 1600);
+    }).catch(() => undefined);
+  };
+
+  const timeline: Array<[string, number | undefined]> = [
+    ["Created", task.createdAt],
+    ["Started", task.startedAt],
+    ["Finished", task.finishedAt],
+  ];
+
+  const statusCopy = runStatusCopy(task);
+  const counters = task.counters ?? {};
+  const counterKeys = useMemo(() => {
+    const preferred = [
+      "found",
+      "open",
+      "live",
+      "hosts_up",
+      "ports_open",
+      "services",
+      "pages",
+      "crawled",
+      "account",
+      "profile",
+      "repo",
+      "checks",
+      "usernames",
+      "none",
+      "errors",
+    ];
+    const keys = preferred.filter((k) => counters[k] !== undefined);
+    for (const k of Object.keys(counters)) {
+      if (!keys.includes(k)) keys.push(k);
+    }
+    return keys;
+  }, [counters]);
+  const summaryMetrics = counterKeys.slice(0, 5);
+  const errorCount = counters["errors"] ?? counters["error"] ?? 0;
+  const endAt = task.finishedAt ?? (active ? Math.floor(Date.now() / 1000) : undefined);
+  const duration = task.startedAt && endAt ? Math.max(0, endAt - task.startedAt) : null;
+  const canInspectResults = task.status !== "pending_confirmation" && task.status !== "queued";
+
+  const nextSteps: Array<{ tab: Tab; label: string; hint: string; primary?: boolean }> = [];
+  if (canInspectResults) {
+    nextSteps.push({ tab: "results", label: "View results", hint: "Every row the tool recorded", primary: task.status === "completed" });
+  }
+  nextSteps.push({ tab: "logs", label: "Open logs", hint: "Raw output and errors", primary: task.status === "failed" || task.status === "completed_with_errors" });
+  if (task.status === "completed" || task.status === "completed_with_errors" || task.status === "failed") {
+    nextSteps.push({ tab: "files", label: "See files", hint: "Reports and saved artifacts" });
+  }
+  if (task.status === "completed" || task.status === "completed_with_errors") {
+    nextSteps.push({ tab: "detection", label: "Rate detection", hint: "Did defenders notice this?" });
+  }
+
   return (
     <div className="drawer-section">
       {(task.status === "pending_confirmation" || task.gateReason || task.gateLevel || task.gateDecision) && (
         <div className="drawer-gate-card">
-          <div className="section-label">Risk &amp; Gate Confirmation</div>
+          <div className="section-label">
+            {task.status === "pending_confirmation" ? "Approval needed" : "Approval decision"}
+          </div>
           <div className="task-gate" role="alertdialog" aria-label="Risk gate status">
             <div className="task-gate-head">
               <span className="pill pill--warn">{task.gateLevel || "high"} risk</span>
@@ -252,22 +513,28 @@ function OverviewTab({
               </div>
             )}
             {task.status === "pending_confirmation" && !task.gateDecision ? (
-              <div className="task-gate-actions" style={{ marginTop: 10 }}>
-                <button
-                  className="btn btn--primary"
-                  onClick={onApprove}
-                  aria-label="Run anyway unconfined"
-                >
-                  Run anyway (unconfined)
-                </button>
-                <button
-                  className="btn btn--danger"
-                  onClick={onDeny}
-                  aria-label="Deny and cancel task"
-                >
-                  Deny &amp; Cancel task
-                </button>
-              </div>
+              <>
+                <p className="drawer-help">
+                  This tool wants to do something that can affect systems outside the safe sandbox.
+                  Approving lets it run unconfined; denying stops the task.
+                </p>
+                <div className="task-gate-actions" style={{ marginTop: 10 }}>
+                  <button
+                    className="btn btn--primary"
+                    onClick={onApprove}
+                    aria-label="Run anyway unconfined"
+                  >
+                    Approve &amp; run
+                  </button>
+                  <button
+                    className="btn btn--danger"
+                    onClick={onDeny}
+                    aria-label="Deny and cancel task"
+                  >
+                    Deny &amp; cancel
+                  </button>
+                </div>
+              </>
             ) : task.gateDecision ? (
               <div className="task-gate-resolved" style={{ marginTop: 8 }}>
                 <span className={task.gateDecision === "approved" ? "pill pill--ok" : "pill pill--error"}>
@@ -282,45 +549,247 @@ function OverviewTab({
         </div>
       )}
 
-      <div className="kv" style={{ marginTop: 8 }}>
-        <span className="kv-key">Tool</span>
-        <span className="kv-val mono">
-          {task.tool} <span className="text-muted">v{task.toolVersion}</span>
-        </span>
-      </div>
-      <div className="kv">
-        <span className="kv-key">Created</span>
-        <span className="kv-val">{fmtTime(task.createdAt)}</span>
-      </div>
-      <div className="kv">
-        <span className="kv-key">Started</span>
-        <span className="kv-val">{fmtTime(task.startedAt ?? 0)}</span>
-      </div>
-      <div className="kv">
-        <span className="kv-key">Finished</span>
-        <span className="kv-val">{fmtTime(task.finishedAt ?? 0)}</span>
-      </div>
-      <div className="kv">
-        <span className="kv-key">Workdir</span>
-        <span className="kv-val mono">{task.workdir}</span>
-      </div>
-
-      <div className="section-label" style={{ marginTop: 16 }}>
-        Counters
-      </div>
-      <div className="counter-grid">
-        {Object.entries(task.counters ?? {}).map(([k, v]) => (
-          <div key={k} className="counter-tile">
-            <span className="counter-tile-num mono">{v.toLocaleString()}</span>
-            <span className="counter-tile-label">{k.replace(/_/g, " ")}</span>
+      <section className={`run-summary run-summary--${statusCopy.tone}`} aria-label="Run summary">
+        <div className="run-summary-head">
+          <span className="run-summary-icon" aria-hidden="true">
+            <SummaryTabIcon tone={statusCopy.tone} />
+          </span>
+          <div className="run-summary-copy">
+            <span className="run-summary-kicker mono">
+              <span className={`signal-led ${active ? "is-live" : "is-idle"}`} />
+              Run summary
+            </span>
+            <h2 className="run-summary-title">{statusCopy.title}</h2>
+            <p className="run-summary-body">{statusCopy.body}</p>
           </div>
-        ))}
+          <button
+            type="button"
+            className="btn btn--ghost run-summary-copy-btn"
+            onClick={copySummary}
+            title="Copy a plain-text summary of this run"
+          >
+            {copiedSummary ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+            {copiedSummary ? "Copied" : "Copy summary"}
+          </button>
+        </div>
+
+        {summaryMetrics.length > 0 && (
+          <div className="run-summary-metrics">
+            {summaryMetrics.map((key) => {
+              const meta = counterMeta(key);
+              const value = counters[key] ?? 0;
+              const tone = value === 0 && (meta.tone === "error" || meta.tone === "warn") ? "muted" : meta.tone ?? "info";
+              return (
+                <span key={key} className={`run-metric run-metric--${tone}`}>
+                  <span className="run-metric-value mono">{value.toLocaleString()}</span>
+                  <span className="run-metric-label">{meta.label}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {nextSteps.length > 0 && (
+          <div className="run-summary-actions" role="group" aria-label="Next steps">
+            {nextSteps.map((step) => (
+              <button
+                key={step.tab}
+                type="button"
+                className={`run-next ${step.primary ? "is-primary" : ""}`}
+                onClick={() => onOpenTab(step.tab)}
+              >
+                <span className="run-next-label">{step.label}</span>
+                <span className="run-next-hint">{step.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {task.status === "failed" && task.failReason && (
+        <div className="run-failure" role="note">
+          <span className="run-failure-icon" aria-hidden="true">
+            <AlertTriangleIcon size={15} />
+          </span>
+          <div className="run-failure-copy">
+            <strong>Why it failed</strong>
+            <p className="mono">{task.failReason}</p>
+          </div>
+          <button type="button" className="btn btn--ghost" onClick={() => onOpenTab("logs")}>
+            Check logs
+          </button>
+        </div>
+      )}
+
+      <div className="drawer-telemetry">
+        <div className="drawer-telemetry-head">
+          <span className="drawer-kicker mono">
+            <span className={`signal-led ${active ? "is-live" : "is-idle"}`} />
+            When it ran
+          </span>
+          <span className="drawer-taskid mono" title={task.id}>
+            #{task.id.slice(0, 12)}
+          </span>
+          <button
+            type="button"
+            className="drawer-copy-id"
+            onClick={copyId}
+            title="Copy task ID"
+            aria-label="Copy task ID"
+          >
+            {copiedId ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+            <span>{copiedId ? "Copied" : "ID"}</span>
+          </button>
+          {duration !== null && (
+            <span className="drawer-duration mono" title="Time spent running">
+              <ClockIcon size={11} />
+              {fmtDuration(duration)}
+            </span>
+          )}
+        </div>
+
+        <div className="drawer-timeline">
+          {timeline.map(([label, ts], i) => {
+            const done = Boolean(ts);
+            const current = !done && active && i === (task.startedAt ? 2 : 1);
+            return (
+              <div
+                key={label}
+                className={`drawer-timeline-node ${done ? "is-done" : ""} ${
+                  current ? "is-current" : ""
+                }`}
+              >
+                <span className="timeline-dot" />
+                <span className="timeline-copy">
+                  <span className="timeline-label mono">{label}</span>
+                  <span className="timeline-time mono">
+                    {done ? fmtStamp(ts as number) : current ? "in progress" : "—"}
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {pct !== null && (
+          <div className="drawer-progress">
+            <div className="drawer-progress-meta mono">
+              <span>Progress</span>
+              <span>
+                {task.done ?? 0}/{task.total} · {pct}%
+              </span>
+            </div>
+            <div
+              className="drawer-progress-track"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pct}
+              aria-label="Task progress"
+            >
+              <span style={{ transform: `scaleX(${Math.min(1, pct / 100)})` }} />
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="section-label" style={{ marginTop: 16 }}>
-        Parameters
+      <div className="drawer-block">
+        <div className="drawer-block-head">
+          <span className="section-label">Run details</span>
+          <span className="drawer-rule" />
+        </div>
+        <div className="kv">
+          <span className="kv-key">Tool</span>
+          <span className="kv-val mono">
+            {task.tool} <span className="kv-chip mono">v{task.toolVersion}</span>
+          </span>
+        </div>
+        <div className="kv">
+          <span className="kv-key">Workspace</span>
+          <span className="kv-val mono kv-path">{task.workdir || "—"}</span>
+          {task.workdir && (
+            <button
+              type="button"
+              className="kv-action"
+              onClick={() => workspaceOpen(task.workdir).catch(() => undefined)}
+              title="Open this folder on your computer"
+              aria-label="Open workspace folder"
+            >
+              <FolderIcon size={11} />
+              Open
+            </button>
+          )}
+        </div>
       </div>
-      <pre className="param-json mono">{JSON.stringify(task.params ?? {}, null, 2)}</pre>
+
+      <div className="drawer-block">
+        <div className="drawer-block-head">
+          <span className="section-label">What the tool found</span>
+          <span className="drawer-rule" />
+          <span className="drawer-block-meta mono">
+            {Object.keys(counters).length} counter{Object.keys(counters).length === 1 ? "" : "s"}
+          </span>
+        </div>
+        {Object.keys(counters).length > 0 ? (
+          <div className="counter-grid">
+            {Object.entries(counters).map(([k, v]) => {
+              const meta = counterMeta(k);
+              return (
+                <div key={k} className={`counter-tile counter-tile--${meta.tone ?? "info"}`}>
+                  <span className="counter-tile-num mono">{v.toLocaleString()}</span>
+                  <span className="counter-tile-label">{meta.label}</span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="drawer-empty-line">This tool did not report any metrics</div>
+        )}
+        {errorCount > 0 && (
+          <div className="drawer-inline-note" role="note">
+            <AlertTriangleIcon size={13} />
+            <span>
+              {errorCount} check{errorCount === 1 ? "" : "s"} failed during this run.
+            </span>
+            <button type="button" onClick={() => onOpenTab("logs")}>
+              See logs
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="drawer-block">
+        <div className="drawer-block-head">
+          <span className="section-label">Inputs used</span>
+          <span className="drawer-rule" />
+        </div>
+        <p className="drawer-help">
+          These are the exact settings this run used. Keep them handy if you want to repeat
+          the run with one value changed.
+        </p>
+        <div className="drawer-code-panel">
+          <div className="drawer-code-head mono">
+            <span className="drawer-code-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            parameters.json
+            <span className="spacer" />
+            <button
+              type="button"
+              className="drawer-code-copy"
+              onClick={copyParams}
+              title="Copy parameters as JSON"
+              aria-label="Copy parameters"
+            >
+              {paramsCopied ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+              {paramsCopied ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <pre className="param-json mono">{JSON.stringify(task.params ?? {}, null, 2)}</pre>
+        </div>
+      </div>
     </div>
   );
 }
@@ -328,6 +797,38 @@ function OverviewTab({
 const RESULT_PAGE = 50;
 
 type SortDir = "asc" | "desc";
+
+/** Machine state values → plain language for the filter and pills. */
+const RESULT_STATE_LABELS: Record<string, string> = {
+  live: "live host",
+  open: "port open",
+  responded: "responded",
+  checked: "checked",
+  no_response: "no response",
+  closed: "closed",
+  error: "error",
+  found: "found",
+  account: "account found",
+  none: "not found",
+  not_found: "not found",
+  crawled: "crawled",
+  fail: "failed",
+  pass: "passed",
+  warn: "warning",
+  skip: "skipped",
+  resolved: "resolved",
+  rejected: "rejected",
+  banner: "banner",
+  repo: "repo found",
+  profile: "profile found",
+  candidate_redirect: "redirect",
+  invalid: "invalid",
+  unknown: "unknown",
+};
+
+function resultStateLabel(state: string): string {
+  return RESULT_STATE_LABELS[state] ?? state.replace(/_/g, " ");
+}
 
 function ResultsTab({ taskId }: { taskId: string }) {
   const [rows, setRows] = useState<ResultRow[]>([]);
@@ -337,6 +838,7 @@ function ResultsTab({ taskId }: { taskId: string }) {
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<"target" | "port" | "state" | "dur_ms" | "seq">("seq");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(() => {
     taskResults(taskId, page * RESULT_PAGE, RESULT_PAGE, { state, search, sortBy, sortDir })
@@ -344,110 +846,175 @@ function ResultsTab({ taskId }: { taskId: string }) {
         setRows(r.rows);
         setTotal(r.total);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setLoaded(true));
   }, [taskId, page, state, search, sortBy, sortDir]);
 
   useEffect(load, [load]);
 
   const pages = Math.max(1, Math.ceil(total / RESULT_PAGE));
+  const filtering = Boolean(state || search.trim());
 
   return (
-    <div className="drawer-section">
-      <div className="results-toolbar">
-        <input
-          className="input mono"
-          placeholder="search target…"
-          value={search}
-          onChange={(e) => {
-            setPage(0);
-            setSearch(e.target.value);
-          }}
-          aria-label="Search results"
-        />
-        <select
-          className="select"
-          value={state}
-          onChange={(e) => {
-            setPage(0);
-            setState(e.target.value);
-          }}
-          aria-label="Filter state"
-        >
-          <option value="">All states</option>
-          <option value="live">live</option>
-          <option value="open">open</option>
-          <option value="responded">responded</option>
-          <option value="checked">checked</option>
-          <option value="no_response">no_response</option>
-          <option value="closed">closed</option>
-          <option value="error">error</option>
-        </select>
-        <span className="text-muted">
-          {total.toLocaleString()} rows · page {page + 1}/{pages}
-        </span>
-        <div className="spacer" />
-        <button className="btn btn--ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>
-          ‹ Prev
-        </button>
-        <button
-          className="btn btn--ghost"
-          disabled={page + 1 >= pages}
-          onClick={() => setPage(page + 1)}
-        >
-          Next ›
-        </button>
+    <div className="drawer-section drawer-section--results">
+      <div className="drawer-panel">
+        <div className="drawer-panel-head">
+          <span className="section-label">What this run found</span>
+          <span className="drawer-rule" />
+          <span className="drawer-block-meta mono">
+            {total.toLocaleString()} {total === 1 ? "row" : "rows"}
+          </span>
+        </div>
+        <div className="results-toolbar">
+          <div className="drawer-search">
+            <SearchIcon size={12} className="drawer-search-icon" />
+            <input
+              className="input mono"
+              placeholder="search a host, domain, or URL…"
+              value={search}
+              onChange={(e) => {
+                setPage(0);
+                setSearch(e.target.value);
+              }}
+              aria-label="Search results"
+            />
+          </div>
+          <select
+            className="select"
+            value={state}
+            onChange={(e) => {
+              setPage(0);
+              setState(e.target.value);
+            }}
+            aria-label="Filter state"
+            title="Show only rows with this outcome"
+          >
+            <option value="">Any result</option>
+            <optgroup label="Found something">
+              <option value="found">found</option>
+              <option value="account">account found</option>
+              <option value="profile">profile found</option>
+              <option value="repo">repo found</option>
+              <option value="open">port open</option>
+              <option value="live">live host</option>
+              <option value="responded">responded</option>
+              <option value="pass">passed</option>
+            </optgroup>
+            <optgroup label="Nothing found">
+              <option value="none">not found</option>
+              <option value="not_found">not found (alt)</option>
+              <option value="no_response">no response</option>
+              <option value="closed">closed</option>
+              <option value="skip">skipped</option>
+              <option value="invalid">invalid</option>
+            </optgroup>
+            <optgroup label="Problems">
+              <option value="error">error</option>
+              <option value="fail">failed</option>
+              <option value="warn">warning</option>
+              <option value="rejected">rejected</option>
+            </optgroup>
+          </select>
+          <span className="text-muted drawer-page-meta mono">
+            page {page + 1} of {pages}
+          </span>
+          <div className="spacer" />
+          <div className="drawer-pager">
+            <button className="btn btn--ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>
+              ‹ Prev
+            </button>
+            <button
+              className="btn btn--ghost"
+              disabled={page + 1 >= pages}
+              onClick={() => setPage(page + 1)}
+            >
+              Next ›
+            </button>
+          </div>
+        </div>
+        <div className="result-table-wrap">
+          <table className="result-table mono">
+            <thead>
+              <tr>
+                {(
+                  [
+                    ["target", "Target", "What was scanned or checked"],
+                    ["port", "Port", "Network port, when the tool reports one"],
+                    ["state", "Outcome", "The result for this row"],
+                    ["seq", "Detail", "What the tool observed"],
+                    ["dur_ms", "Time", "How long this row took, in milliseconds"],
+                  ] as const
+                ).map(([key, label, hint]) => (
+                  <th
+                    key={key}
+                    className="th-sort"
+                    title={hint}
+                    onClick={() => {
+                      if (sortBy === key) setSortDir(sortDir === "asc" ? "desc" : "asc");
+                      else {
+                        setSortBy(key as typeof sortBy);
+                        setSortDir("asc");
+                      }
+                      setPage(0);
+                    }}
+                  >
+                    {label}
+                    {sortBy === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.seq}>
+                  <td>{r.target}</td>
+                  <td>{r.port || "—"}</td>
+                  <td>
+                    <span className={`state state--${r.state}`}>{resultStateLabel(r.state)}</span>
+                  </td>
+                  <td className="result-detail">{r.detail}</td>
+                  <td>{r.durMs || ""}</td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={5}>
+                    <div className="result-empty">
+                      {loaded ? (
+                        <>
+                          <strong>
+                            {filtering ? "No rows match this filter" : "This run did not record any rows"}
+                          </strong>
+                          <span>
+                            {filtering
+                              ? "Clear the search and the outcome filter to see everything the tool returned."
+                              : "Some tools only write logs and files instead of structured results. Check the Logs and Files tabs."}
+                          </span>
+                          {filtering && (
+                            <button
+                              type="button"
+                              className="btn btn--ghost"
+                              onClick={() => {
+                                setSearch("");
+                                setState("");
+                                setPage(0);
+                              }}
+                            >
+                              Clear filters
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <span>Loading results…</span>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
-      <table className="result-table mono">
-        <thead>
-          <tr>
-            {(
-              [
-                ["target", "Target"],
-                ["port", "Port"],
-                ["state", "State"],
-                ["seq", "Detail"],
-                ["dur_ms", "ms"],
-              ] as const
-            ).map(([key, label]) => (
-              <th
-                key={key}
-                className="th-sort"
-                onClick={() => {
-                  if (sortBy === key) setSortDir(sortDir === "asc" ? "desc" : "asc");
-                  else {
-                    setSortBy(key as typeof sortBy);
-                    setSortDir("asc");
-                  }
-                  setPage(0);
-                }}
-              >
-                {label}
-                {sortBy === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.seq}>
-              <td>{r.target}</td>
-              <td>{r.port || "—"}</td>
-              <td>
-                <span className={`state state--${r.state}`}>{r.state}</span>
-              </td>
-              <td className="result-detail">{r.detail}</td>
-              <td>{r.durMs || ""}</td>
-            </tr>
-          ))}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={5} className="text-muted">
-                No rows
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
     </div>
   );
 }
@@ -595,157 +1162,188 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
 
   return (
     <div className="drawer-section drawer-section--log">
-      <div className="results-toolbar" style={{ flexWrap: "wrap", gap: 8 }}>
-        <label className="check" title="Automatically scroll down as new log events stream in">
-          <input
-            type="checkbox"
-            checked={follow}
-            onChange={(e) => {
-              setFollow(e.target.checked);
-              if (e.target.checked) setUnreadCount(0);
-            }}
-          />
-          Auto-follow
-        </label>
-        <label className="check" title="Wrap long log messages onto multiple lines">
-          <input
-            type="checkbox"
-            checked={wrapLines}
-            onChange={(e) => setWrapLines(e.target.checked)}
-          />
-          Wrap
-        </label>
-        <select
-          className="select"
-          value={levelFilter}
-          onChange={(e) => setLevelFilter(e.target.value)}
-          aria-label="Filter log level"
-        >
-          <option value="">All levels</option>
-          <option value="info">info</option>
-          <option value="warn">warn</option>
-          <option value="error">error</option>
-          <option value="debug">debug</option>
-        </select>
-        <select
-          className="select"
-          value={windowLimit}
-          onChange={(e) => setWindowLimit(Number(e.target.value))}
-          title="Limit rendered log lines in DOM"
-          aria-label="Buffer window limit"
-        >
-          <option value={300}>Latest 300</option>
-          <option value={1000}>Latest 1,000</option>
-          <option value={0}>All buffered</option>
-        </select>
-        <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-          <input
-            className="input mono"
-            placeholder="filter logs…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setSearch("");
-            }}
-            style={{ maxWidth: 140, paddingRight: search ? 22 : undefined }}
-            aria-label="Filter log text"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              style={{
-                position: "absolute",
-                right: 4,
-                background: "transparent",
-                border: "none",
-                color: "var(--text-muted)",
-                cursor: "pointer",
-                padding: "2px 4px",
-                fontSize: 12,
-                lineHeight: 1,
+      <div className="drawer-console">
+        <div className="drawer-console-head">
+          <span className="drawer-code-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="console-title mono">task-{taskId.slice(0, 8)}.log</span>
+          <span className={`console-stream mono ${active ? "is-live" : ""}`}>
+            <i />
+            {active ? "live" : "saved"}
+          </span>
+          <span className="spacer" />
+          <span className="console-count mono">
+            {displayedLogs.length}
+            {displayedLogs.length !== filteredLogs.length ? ` / ${filteredLogs.length}` : ""}
+            {filteredLogs.length !== liveLogs.length ? ` / ${liveLogs.length}` : ""} lines
+          </span>
+        </div>
+        <div className="results-toolbar drawer-log-toolbar" style={{ flexWrap: "wrap", gap: 8 }}>
+          <label className="check" title="Automatically scroll down as new log events stream in">
+            <input
+              type="checkbox"
+              checked={follow}
+              onChange={(e) => {
+                setFollow(e.target.checked);
+                if (e.target.checked) setUnreadCount(0);
               }}
-              title="Clear search"
-              aria-label="Clear log search"
+            />
+            Auto-follow
+          </label>
+          <label className="check" title="Wrap long log messages onto multiple lines">
+            <input
+              type="checkbox"
+              checked={wrapLines}
+              onChange={(e) => setWrapLines(e.target.checked)}
+            />
+            Wrap
+          </label>
+          <select
+            className="select"
+            value={levelFilter}
+            onChange={(e) => setLevelFilter(e.target.value)}
+            aria-label="Filter log level"
+            title="Only show messages at this severity"
+          >
+            <option value="">All levels</option>
+            <option value="info">info</option>
+            <option value="warn">warn</option>
+            <option value="error">error</option>
+            <option value="debug">debug</option>
+          </select>
+          <select
+            className="select"
+            value={windowLimit}
+            onChange={(e) => setWindowLimit(Number(e.target.value))}
+            title="Limit rendered log lines in DOM"
+            aria-label="Buffer window limit"
+          >
+            <option value={300}>Latest 300</option>
+            <option value={1000}>Latest 1,000</option>
+            <option value={0}>All buffered</option>
+          </select>
+          <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+            <input
+              className="input mono"
+              placeholder="filter logs…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setSearch("");
+              }}
+              style={{ maxWidth: 140, paddingRight: search ? 22 : undefined }}
+              aria-label="Filter log text"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                style={{
+                  position: "absolute",
+                  right: 4,
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--text-muted)",
+                  cursor: "pointer",
+                  padding: "2px 4px",
+                  fontSize: 12,
+                  lineHeight: 1,
+                }}
+                title="Clear search"
+                aria-label="Clear log search"
+              >
+                ×
+              </button>
+            )}
+          </div>
+          <div className="spacer" />
+          <div className="console-actions">
+            <button
+              className="btn btn--ghost"
+              onClick={copyLogs}
+              title="Copy visible log lines to clipboard"
+              aria-label="Copy logs"
+              style={{ fontSize: 12 }}
             >
-              ×
+              <CopyIcon size={12} />
+              {copied ? "Copied!" : "Copy"}
+            </button>
+            <button
+              className="btn btn--ghost"
+              onClick={downloadLogs}
+              disabled={liveLogs.length === 0}
+              title={`Download full logs (${liveLogs.length} lines)`}
+              aria-label="Download logs"
+              style={{ fontSize: 12 }}
+            >
+              <DownloadIcon size={12} />
+              Download
+            </button>
+            <button
+              className="btn btn--ghost"
+              onClick={clearLogsView}
+              title="Clear view buffer"
+              aria-label="Clear view"
+              style={{ fontSize: 12 }}
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <div className="drawer-console-stage">
+          {unreadCount > 0 && !follow && (
+            <button
+              className="log-unread-badge"
+              onClick={jumpToBottom}
+              aria-label={`${unreadCount} new log lines, click to jump to bottom`}
+            >
+              ↓ {unreadCount} new line{unreadCount === 1 ? "" : "s"}
             </button>
           )}
-        </div>
-        <div className="spacer" />
-        <button
-          className="btn btn--ghost"
-          onClick={copyLogs}
-          title="Copy visible log lines to clipboard"
-          aria-label="Copy logs"
-          style={{ fontSize: 12 }}
-        >
-          <CopyIcon size={12} />
-          {copied ? "Copied!" : "Copy"}
-        </button>
-        <button
-          className="btn btn--ghost"
-          onClick={downloadLogs}
-          disabled={liveLogs.length === 0}
-          title={`Download full logs (${liveLogs.length} lines)`}
-          aria-label="Download logs"
-          style={{ fontSize: 12 }}
-        >
-          <DownloadIcon size={12} />
-          Download
-        </button>
-        <button
-          className="btn btn--ghost"
-          onClick={clearLogsView}
-          title="Clear view buffer"
-          aria-label="Clear view"
-          style={{ fontSize: 12 }}
-        >
-          Clear
-        </button>
-        <span className="text-muted text-xs">
-          {displayedLogs.length}
-          {displayedLogs.length !== filteredLogs.length ? ` of ${filteredLogs.length}` : ""}
-          {filteredLogs.length !== liveLogs.length ? ` / ${liveLogs.length} total` : " lines"}
-        </span>
-      </div>
-
-      <div style={{ position: "relative", flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
-        {unreadCount > 0 && !follow && (
-          <button
-            className="log-unread-badge"
-            onClick={jumpToBottom}
-            aria-label={`${unreadCount} new log lines, click to jump to bottom`}
-          >
-            ↓ {unreadCount} new line{unreadCount === 1 ? "" : "s"}
-          </button>
-        )}
-        <div className="log-view" ref={parentRef} onScroll={handleScroll} tabIndex={0} aria-label="Task live execution log stream">
-          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-            {virtualizer.getVirtualItems().map((vRow) => {
-              const l = displayedLogs[vRow.index];
-              if (!l) return null;
-              return (
-                <div
-                  key={l.seq}
-                  ref={wrapLines ? virtualizer.measureElement : undefined}
-                  data-index={vRow.index}
-                  className={`log-line mono task-log--${l.level} log-line--virtual ${wrapLines ? "is-wrapped" : ""}`}
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    width: "100%",
-                    transform: `translateY(${vRow.start}px)`,
-                  }}
-                >
-                  <span className="log-ts">{new Date(l.ts * 1000).toLocaleTimeString()}</span>
-                  <span className={`log-level log-level--${l.level}`}>{l.level}</span>
-                  <span className="log-msg">{l.msg}</span>
+          <div className="log-view" ref={parentRef} onScroll={handleScroll} tabIndex={0} aria-label="Task live execution log stream">
+            <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+              {virtualizer.getVirtualItems().map((vRow) => {
+                const l = displayedLogs[vRow.index];
+                if (!l) return null;
+                return (
+                  <div
+                    key={l.seq}
+                    ref={wrapLines ? virtualizer.measureElement : undefined}
+                    data-index={vRow.index}
+                    className={`log-line mono task-log--${l.level} log-line--virtual ${wrapLines ? "is-wrapped" : ""}`}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${vRow.start}px)`,
+                    }}
+                  >
+                    <span className="log-ts">{new Date(l.ts * 1000).toLocaleTimeString()}</span>
+                    <span className={`log-level log-level--${l.level}`}>{l.level}</span>
+                    <span className="log-msg">{l.msg}</span>
+                  </div>
+                );
+              })}
+              {displayedLogs.length === 0 && (
+                <div className="log-empty">
+                  {liveLogs.length === 0
+                    ? "This task has not written any log lines yet. Logs appear here while the tool runs."
+                    : "No log lines match the current filter."}
                 </div>
-              );
-            })}
-            {displayedLogs.length === 0 && <div className="text-muted">No log lines match</div>}
+              )}
+            </div>
+          </div>
+          <div className="drawer-console-foot mono">
+            <span>follow: {follow ? "on" : "paused"}</span>
+            <span>wrap: {wrapLines ? "on" : "off"}</span>
+            <span>level: {levelFilter || "all"}</span>
+            <span className="spacer" />
+            <span>tail {windowLimit === 0 ? "all" : windowLimit}</span>
           </div>
         </div>
       </div>
@@ -778,44 +1376,69 @@ function DetectionTab({ task, onSaved }: { task: TaskDTO; onSaved: () => void })
 
   return (
     <div className="drawer-section">
-      <div className="section-label">Purple team — detection status</div>
-      <p className="text-muted settings-note">
-        Did the blue team detect this activity? Your rating feeds the ATT&amp;CK
-        coverage matrix in the exported report.
-      </p>
-      <label className="field">
-        <span>Detection</span>
-        <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">unrated</option>
-          <option value="detected">detected</option>
-          <option value="not_detected">not detected</option>
-          <option value="unknown">unknown</option>
-        </select>
-      </label>
-      <label className="field">
-        <span>Detection rule / alert ID (opsional)</span>
-        <input
-          className="input mono"
-          placeholder="mis. SIEM-RULE-4711, EDR-alert-xyz"
-          value={rule}
-          onChange={(e) => setRule(e.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span>Catatan (opsional)</span>
-        <textarea
-          className="input"
-          rows={3}
-          placeholder="mis. terdeteksi oleh rule Sigma, alert di-close sebagai FP"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
-      </label>
-      <div className="settings-actions">
-        <button className="btn btn--primary" onClick={save}>
-          Save detection
-        </button>
-        {saved && <span className={saved === "Saved." ? "text-ok" : "text-error"}>{saved}</span>}
+      <div className="detection-hero">
+        <span className={`detection-orb detection-orb--${status || "unrated"}`} aria-hidden="true">
+          <ShieldIcon size={18} />
+        </span>
+        <div className="detection-hero-copy">
+          <span className="drawer-kicker mono">Purple team · ATT&amp;CK coverage</span>
+          <div className="detection-title">Did defenders notice this?</div>
+          <p className="text-muted settings-note">
+            Record whether the blue team detected this activity. Your answer feeds the
+            ATT&amp;CK coverage matrix in the exported report.
+          </p>
+        </div>
+        <span className={`pill detection-state detection-state--${status || "unrated"}`}>
+          <span className="pill-dot" />
+          {status === "detected"
+            ? "detected"
+            : status === "not_detected"
+              ? "missed"
+              : status === "unknown"
+                ? "not sure"
+                : "not rated"}
+        </span>
+      </div>
+
+      <div className="drawer-panel detection-form">
+        <div className="drawer-panel-head">
+          <span className="section-label">Your assessment</span>
+          <span className="drawer-rule" />
+        </div>
+        <label className="field">
+          <span>Was it detected?</span>
+          <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Not rated yet</option>
+            <option value="detected">Yes — detected</option>
+            <option value="not_detected">No — missed</option>
+            <option value="unknown">Not sure</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Alert or rule name (optional)</span>
+          <input
+            className="input mono"
+            placeholder="e.g. SIEM-RULE-4711, EDR alert xyz"
+            value={rule}
+            onChange={(e) => setRule(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Notes (optional)</span>
+          <textarea
+            className="input"
+            rows={3}
+            placeholder="e.g. caught by a Sigma rule; alert closed as a false positive"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+        <div className="settings-actions">
+          <button className="btn btn--primary" onClick={save}>
+            Save assessment
+          </button>
+          {saved && <span className={saved === "Saved." ? "text-ok" : "text-error"}>{saved}</span>}
+        </div>
       </div>
     </div>
   );
@@ -882,47 +1505,100 @@ function FilesTab({ taskId }: { taskId: string }) {
   };
 
   return (
-    <div className="drawer-section">
-      <div className="results-toolbar">
-        <button className="btn btn--ghost" onClick={exportReport}>
-          Export HTML report
-        </button>
-        {exportMsg && <span className="text-muted settings-note">{exportMsg}</span>}
-      </div>
-      {files.map((f) => (
-        <div key={f.id} className="file-row-wrap">
-          <div className="file-row">
-          <FolderIcon size={14} className="file-icon" />
-          <div
-            className={'file-meta' + (f.name.endsWith(".png") ? " file-clickable" : "")}
-            onClick={() => f.name.endsWith(".png") && void openPng(f)}
-            title={f.name.endsWith(".png") ? "Klik untuk preview" : undefined}
-          >
-            <span className="file-name mono">{f.name}</span>
-            <span className="file-sub text-muted">
-              {f.kind} · {fmtSize(f.sizeBytes)}
-              {f.entries && f.kind !== "image"
-                ? ` · ${f.entries.toLocaleString()} entries`
-                : f.kind === "image" && f.entries
-                  ? ` · ${f.entries.toLocaleString()} files`
-                  : ""}
-            </span>
-          </div>
-          <button className="btn btn--ghost" onClick={() => workspaceOpen(f.path).catch(() => undefined)}>
-            Show in folder
-          </button>
-          </div>
-          {preview?.name === f.name && (
-            <img className="png-preview" src={preview.dataUrl} alt={`Preview ${f.name}`} />
-          )}
-          {f.kind === "binary" && (
-            <HexPreview dump={hex && hex.path === f.path ? hex : null} onOpen={() => void openHex(f)} />
-          )}
+    <div className="drawer-section drawer-section--files">
+      <div className="drawer-panel">
+        <div className="drawer-panel-head">
+          <span className="section-label">Saved files</span>
+          <span className="drawer-rule" />
+          <span className="drawer-block-meta mono">
+            {files.length} file{files.length === 1 ? "" : "s"}
+          </span>
         </div>
-      ))}
-      {files.length === 0 && (
-        <p className="text-muted">No artifacts yet — files appear when the task finishes.</p>
-      )}
+        <div className="results-toolbar">
+          <span className="drawer-kicker mono">
+            <FolderIcon size={12} />
+            from this run
+          </span>
+          <div className="spacer" />
+          <button
+            className="btn btn--ghost"
+            onClick={exportReport}
+            title="Create a standalone HTML report you can share"
+          >
+            Export HTML report
+          </button>
+          {exportMsg && <span className="text-muted settings-note">{exportMsg}</span>}
+        </div>
+        <div className="artifact-list">
+          {files.map((f) => (
+            <div key={f.id} className="file-row-wrap">
+              <div className="file-row">
+                <span className={`artifact-glyph artifact-glyph--${f.kind}`} aria-hidden="true">
+                  <FolderIcon size={14} />
+                </span>
+                <div
+                  className={'file-meta' + (f.name.endsWith(".png") ? " file-clickable" : "")}
+                  onClick={() => f.name.endsWith(".png") && void openPng(f)}
+                  title={f.name.endsWith(".png") ? "Click to preview this image" : undefined}
+                >
+                  <span className="file-name mono">{f.name}</span>
+                  <span className="file-sub text-muted">
+                    <span className="artifact-kind mono">{f.kind}</span>
+                    {fmtSize(f.sizeBytes)}
+                    {f.entries && f.kind !== "image"
+                      ? ` · ${f.entries.toLocaleString()} entries`
+                      : f.kind === "image" && f.entries
+                        ? ` · ${f.entries.toLocaleString()} files`
+                        : ""}
+                  </span>
+                </div>
+                <div className="artifact-actions">
+                  {f.name.endsWith(".png") && (
+                    <button
+                      className="btn btn--ghost"
+                      onClick={() => void openPng(f)}
+                      title={preview?.name === f.name ? "Close preview" : "Preview image"}
+                    >
+                      {preview?.name === f.name ? "Hide" : "Preview"}
+                    </button>
+                  )}
+                  <button
+                    className="btn btn--ghost"
+                    onClick={() => workspaceOpen(f.path).catch(() => undefined)}
+                    title="Open the folder containing this file"
+                  >
+                    Show in folder
+                  </button>
+                </div>
+              </div>
+              {preview?.name === f.name && (
+                <div className="artifact-preview-frame">
+                  <div className="artifact-preview-head mono">
+                    <span>{f.name}</span>
+                    <span>{fmtSize(f.sizeBytes)}</span>
+                  </div>
+                  <img className="png-preview" src={preview.dataUrl} alt={`Preview ${f.name}`} />
+                </div>
+              )}
+              {f.kind === "binary" && (
+                <HexPreview dump={hex && hex.path === f.path ? hex : null} onOpen={() => void openHex(f)} />
+              )}
+            </div>
+          ))}
+        </div>
+        {files.length === 0 && (
+          <div className="drawer-empty-state">
+            <span className="drawer-empty-icon" aria-hidden="true">
+              <FolderIcon size={18} />
+            </span>
+            <p className="text-muted">
+              <strong>No saved files yet.</strong>
+              <br />
+              Reports, screenshots, and exports appear here when the task finishes writing them.
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -941,7 +1617,7 @@ function HexPreview({ dump, onOpen }: { dump: HexDump | null; onOpen: () => void
   return (
     <div className="hex-viewer mono">
       <div className="hex-meta">
-        <span>{dump.filename}</span>
+        <span className="hex-filename">{dump.filename}</span>
         <span>{dump.size.toLocaleString()} bytes</span>
         <span title={dump.sha256}>sha256 {dump.sha256.slice(0, 16)}…</span>
       </div>
@@ -955,9 +1631,12 @@ function HexPreview({ dump, onOpen }: { dump: HexDump | null; onOpen: () => void
         ))}
         {dump.rows.length === 0 && <p className="text-muted">Empty file.</p>}
       </div>
-      <button className="btn btn--ghost" onClick={onOpen}>
-        Close
-      </button>
+      <div className="hex-foot">
+        <span className="hex-foot-meta mono">offset · bytes · ascii</span>
+        <button className="btn btn--ghost" onClick={onOpen}>
+          Close
+        </button>
+      </div>
     </div>
   );
 }
@@ -991,8 +1670,9 @@ function WorkersTab({ conversationId }: { conversationId?: string }) {
       .sort((a, b) => a.createdAt - b.createdAt);
   }, [agents, conversationId]);
 
-  const orchestrator = convAgents.find((a) => a.role === "orchestrator" || !a.parentId);
-  const workers = convAgents.filter((a) => a.role === "worker" || (orchestrator && a.id !== orchestrator.id));
+  const coordinators = convAgents.filter((a) => a.role === "orchestrator" || !a.parentId);
+  const coordinatorIds = new Set(coordinators.map((a) => a.id));
+  const workers = convAgents.filter((a) => !coordinatorIds.has(a.id));
 
   const total = workers.length;
   const finished = workers.filter(
@@ -1019,22 +1699,47 @@ function WorkersTab({ conversationId }: { conversationId?: string }) {
   if (convAgents.length === 0) {
     return (
       <div className="drawer-section">
-        <p className="text-muted">No multi-agent workers recorded for this conversation.</p>
+        <div className="drawer-empty-state">
+          <span className="drawer-empty-icon" aria-hidden="true">
+            <UsersIcon size={18} />
+          </span>
+          <p className="text-muted">
+            <strong>No helper agents in this chat yet.</strong>
+            <br />
+            When the assistant splits work across multiple agents, their progress shows up here.
+          </p>
+        </div>
       </div>
     );
   }
 
   const pct = total > 0 ? Math.round((finished / total) * 100) : 0;
 
+  const agentStatusLabel = (status: string) => {
+    switch (status) {
+      case "running": return "working";
+      case "waiting": return "waiting";
+      case "idle": return "ready";
+      case "done": return "finished";
+      case "failed": return "failed";
+      case "canceled": return "stopped";
+      default: return status;
+    }
+  };
+
   return (
     <div className="drawer-section drawer-workers">
       <div className="workers-concurrency-card">
         <div className="workers-concurrency-stats">
           <span className="workers-concurrency-title">
-            {finished} of {total} worker{total === 1 ? "" : "s"} finished
+            {total === 0
+              ? "No helper agents were needed"
+              : `${finished} of ${total} helper${total === 1 ? "" : "s"} finished`}
           </span>
           <span className="mono text-muted text-xs">
-            {running} active · {failed} failed
+            {total === 0
+              ? "the coordinator handled this run alone"
+              : `${running} working · ${failed} failed`}
           </span>
         </div>
         <div className="progress-track" style={{ marginTop: 8 }}>
@@ -1042,45 +1747,73 @@ function WorkersTab({ conversationId }: { conversationId?: string }) {
         </div>
       </div>
 
-      {orchestrator && (
+      {coordinators.length > 0 && (
         <div className="orchestrator-card">
           <div className="orchestrator-head">
-            <span className="agent-role mono">orchestrator</span>
+            <span className="agent-role mono">
+              coordinator{coordinators.length > 1 ? `s (${coordinators.length})` : ""}
+            </span>
             <span
               className={`pill ${
-                orchestrator.status === "done"
+                coordinators.every((c) => c.status === "done")
                   ? "pill--ok"
-                  : orchestrator.status === "failed"
+                  : coordinators.some((c) => c.status === "failed")
                   ? "pill--error"
                   : "pill--info"
               }`}
             >
               <span className="pill-dot" />
-              {orchestrator.status}
+              {coordinators.every((c) => c.status === "done")
+                ? "finished"
+                : coordinators.some((c) => c.status === "running")
+                ? "working"
+                : agentStatusLabel(coordinators[0].status)}
             </span>
             <span className="mono text-muted text-xs" style={{ marginLeft: "auto" }}>
-              {elapsedSecs(orchestrator.createdAt, orchestrator.finishedAt, now)}
+              {elapsedSecs(coordinators[0].createdAt, coordinators[0].finishedAt, now)}
             </span>
           </div>
-          <div className="orchestrator-obj">{orchestrator.objective}</div>
+          {coordinators.map((c) => (
+            <div key={c.id} className="orchestrator-obj">
+              {c.objective}
+            </div>
+          ))}
+          <p className="workers-explainer">
+            The coordinator splits the job into smaller pieces and hands them to the helpers below.
+          </p>
         </div>
       )}
 
       <div className="workers-toolbar">
-        <span className="section-label">Workers ({filteredWorkers.length})</span>
+        <span className="section-label">
+          {total === 0
+            ? "Coordinator"
+            : `Helpers (${filteredWorkers.length}${filter !== "all" ? ` of ${total}` : ""})`}
+        </span>
         <div className="spacer" />
-        <div className="workers-filter-btns">
-          {(["all", "active", "finished", "failed"] as const).map((mode) => (
-            <button
-              key={mode}
-              className={`btn btn--ghost ${filter === mode ? "btn--filter-active" : ""}`}
-              onClick={() => setFilter(mode)}
-              style={{ fontSize: 11, padding: "2px 8px" }}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
+        {total > 0 && (
+          <div className="workers-filter-btns">
+            {(["all", "active", "finished", "failed"] as const).map((mode) => (
+              <button
+                key={mode}
+                className={`btn btn--ghost ${filter === mode ? "btn--filter-active" : ""}`}
+                onClick={() => setFilter(mode)}
+                style={{ fontSize: 11, padding: "2px 8px" }}
+                title={
+                  mode === "all"
+                    ? "Show every agent"
+                    : mode === "active"
+                      ? "Show agents that are still working"
+                      : mode === "finished"
+                        ? "Show agents that already finished"
+                        : "Show only agents that failed"
+                }
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="workers-list">
@@ -1112,7 +1845,7 @@ function WorkersTab({ conversationId }: { conversationId?: string }) {
                       : "pill--info"
                   }`}
                 >
-                  {w.status}
+                  {agentStatusLabel(w.status)}
                 </span>
                 <span className="mono text-muted text-xs" style={{ marginLeft: "auto" }}>
                   {elapsedSecs(w.createdAt, w.finishedAt, now)}
@@ -1121,7 +1854,7 @@ function WorkersTab({ conversationId }: { conversationId?: string }) {
                   <button
                     className="icon-btn"
                     onClick={() => agentCancel(w.id).catch(() => undefined)}
-                    title={`Cancel worker ${w.id}`}
+                    title={`Stop agent ${w.id}`}
                     aria-label={`Cancel worker ${w.id}`}
                     style={{ width: 22, height: 22 }}
                   >
@@ -1144,7 +1877,9 @@ function WorkersTab({ conversationId }: { conversationId?: string }) {
         })}
         {filteredWorkers.length === 0 && (
           <p className="text-muted" style={{ padding: "8px 0" }}>
-            No workers match filter.
+            {total === 0
+              ? "This run did not need helper agents — the coordinator completed it directly."
+              : "No agents match this filter."}
           </p>
         )}
       </div>

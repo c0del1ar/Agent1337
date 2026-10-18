@@ -95,6 +95,45 @@ const QUICK_ACTIONS: QuickAction[] = [
   },
 ];
 
+function HeroStatus() {
+  const providerStatus = useChatStore((s) => s.providerStatus);
+  const runningTasks = useTaskStore(
+    (s) =>
+      Object.values(s.tasks).filter(
+        (t) => t.status === "running" || t.status === "queued"
+      ).length
+  );
+
+  const gatewayLabel = providerStatus
+    ? providerStatus.ok
+      ? `Gateway ${providerStatus.latencyMs ?? 0}ms`
+      : "Gateway offline"
+    : "Gateway standby";
+
+  const dotClass = providerStatus
+    ? providerStatus.ok
+      ? "is-ok"
+      : "is-error"
+    : "is-idle";
+
+  return (
+    <div className="hero-status" aria-label="Runtime posture">
+      <span className="hero-status-item">
+        <span className={`hero-status-dot ${dotClass}`} />
+        {gatewayLabel}
+      </span>
+      <span className="hero-status-sep" />
+      <span className="hero-status-item">Scope enforced</span>
+      <span className="hero-status-sep" />
+      <span className="hero-status-item">
+        {runningTasks > 0
+          ? `${runningTasks} task${runningTasks > 1 ? "s" : ""} running`
+          : "Audit trail ready"}
+      </span>
+    </div>
+  );
+}
+
 function EmptyState() {
   const setComposerText = useChatStore((s) => s.setComposerText);
 
@@ -116,6 +155,7 @@ function EmptyState() {
       <p className="empty-subtitle">
         Choose an offensive reconnaissance workflow below or describe your security objective in the composer.
       </p>
+      <HeroStatus />
 
       <div className="quick-grid" role="group" aria-label="Quick reconnaissance workflows">
         {QUICK_ACTIONS.map((a) => (
@@ -464,6 +504,18 @@ export function ZCodeToolRow({
           )}
         </div>
       </div>
+
+      {typeof task?.done === "number" &&
+        typeof task?.total === "number" &&
+        task.total > 0 &&
+        (isRunning || isDone) && (
+          <div className="zcode-tool-progress" aria-hidden="true">
+            <span
+              className="zcode-tool-progress-fill"
+              style={{ transform: `scaleX(${Math.min(1, task.done / task.total)})` }}
+            />
+          </div>
+        )}
 
       {expanded && (
         <div

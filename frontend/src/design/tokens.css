@@ -1,18 +1,23 @@
 /*
- * Design tokens Agent1337 — sumber: PLAN/05-UI-DESIGN.md §2.
- * Arah visual: Charcoal + Muted Teal, dark-first.
- * Nilai akan dikalibrasi ulang dengan kontras checker sebelum final.
+ * Design tokens Agent1337 — "Obsidian Glass" (premium SaaS + compositor).
+ *
+ * Arah visual: obsidian charcoal, hairline borders, soft violet bloom,
+ * self-hosted Inter/JetBrains Mono variable fonts. Dark-first; light
+ * theme is a warm porcelain counterpart, not an inverted afterthought.
+ *
+ * Semua nilai visual baru masuk di sini — komponen tidak boleh
+ * hardcode warna/ukuran. Override kosmetik ada di app/premium.css.
  */
 
 :root {
   /* skala penskalaan UI (bisa disetel via settings/appearance: 0.9 / 1.0 / 1.1 / 1.2) */
   --font-scale: 1;
 
-  /* tipografi */
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono",
-    Menlo, Consolas, monospace;
+  /* tipografi — font variable di-bundle lokal (font-src 'self', tanpa CDN) */
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono",
+    "Cascadia Mono", Menlo, Consolas, monospace;
 
   /* skala ukuran terkalibrasi (11 / 13 / 14 / 15 / 16 / 18 / 22 / 28) */
   --text-2xs: calc(11px * var(--font-scale, 1));
@@ -35,119 +40,170 @@
   --space-10: 40px;
   --space-12: 48px;
 
-  /* radius */
-  --radius-sm: 6px;   /* input, pill */
-  --radius-md: 10px;  /* card */
-  --radius-lg: 14px;  /* panel besar */
-  --radius-xl: 18px;  /* composer/modal */
+  /* radius — tile 14px membaca "window", bukan "browser card" */
+  --radius-sm: 8px;
+  --radius-md: 11px;
+  --radius-lg: 15px;
+  --radius-xl: 18px;
 
   /* shadow hanya untuk layer mengambang */
-  --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 24px 64px -16px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-tile: inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    0 14px 36px -22px rgba(0, 0, 0, 0.75);
+  --shadow-float: 0 20px 48px -20px rgba(0, 0, 0, 0.78);
+  --glass-highlight: rgba(255, 255, 255, 0.055);
 
   /* motion */
-  --dur-fast: 120ms;   /* hover/press */
+  --dur-fast: 130ms;   /* hover/press */
   --dur-panel: 200ms;  /* panel/tab */
+  --dur-normal: 200ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* dimensi shell */
-  --sidebar-w: 270px;
+  --sidebar-w: 280px;
   --sidebar-rail-w: 48px;
-  --rail-w: 48px;
-  --status-bar-h: 28px;
+  --rail-w: 52px;
+  --status-bar-h: 30px;
   --header-h: 46px;
   --chat-max-w: 860px;
   --composer-max-w: 860px;
 
-  /* Compositor & Tiles (DESIGN/UI.md §2) */
-  --tile-gap: 8px;
-  --tile-radius: 12px;
+  /* Compositor & Tiles */
+  --tile-gap: 10px;
+  --tile-radius: 14px;
   --tile-border: 1px solid var(--border-subtle);
   --tile-border-focus: 1px solid var(--accent);
-  --tile-dim: 0.85;
-  --dur-tile: 150ms;
+  --tile-dim: 0.92;
+  --dur-tile: 160ms;
   --dur-overlay: 200ms;
   --dur-workspace: 180ms;
   --ease-compositor: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* accent primitives (dipakai lintas tema) */
+  --violet-300: #c4b5fd;
+  --violet-400: #a78bfa;
+  --violet-500: #8b5cf6;
+  --violet-600: #7c3aed;
+  --violet-700: #6d28d9;
+
+  /* alias token lama yang sebelumnya tidak terdefinisi */
+  --zcode-violet-300: var(--violet-300);
+  --zcode-violet-400: var(--violet-400);
+  --zcode-violet-500: var(--violet-500);
+  --bg-canvas: var(--bg-inset);
+  --bg-base: var(--bg-app);
+  --bg-hover: var(--bg-raised);
+  --surface-2: var(--bg-raised);
+  --surface-hover: rgba(255, 255, 255, 0.05);
+  --border-muted: var(--border-subtle);
+  --error-border: rgba(248, 113, 113, 0.4);
 }
 
-/* ============ Dark theme (default — matching AGENT1337 Purple Palette) ============ */
+/* ============ Dark theme (default — Obsidian) ============ */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg-app: #0e0f14;
-  --bg-compositor: #090a0e;
-  --bg-sidebar: #0b0c10;
-  --bg-surface: #14161f;
-  --bg-raised: #1c1f2b;
-  --bg-inset: #0a0b0f;
+  --bg-app: #0a0b0f;
+  --bg-compositor: #060709;
+  --bg-sidebar: #0a0c11;
+  --bg-surface: #101319;
+  --bg-raised: #171a22;
+  --bg-inset: #0b0d12;
 
-  --border-subtle: #222636;
-  --border-strong: #2e344a;
+  --border-subtle: #1d212b;
+  --border-strong: #2b3140;
 
-  --tile-glow-focus: 0 0 0 1px var(--accent), 0 0 16px rgba(139, 92, 246, 0.32);
-  --overlay-glass-bg: rgba(20, 22, 31, 0.85);
-  --overlay-glass-border: rgba(168, 85, 247, 0.15);
+  --tile-glow-focus: 0 0 0 1px rgba(167, 139, 250, 0.52),
+    0 0 0 4px rgba(139, 92, 246, 0.1),
+    0 18px 50px -20px rgba(0, 0, 0, 0.85),
+    0 0 42px -14px rgba(139, 92, 246, 0.45);
+  --overlay-glass-bg: rgba(16, 19, 25, 0.84);
+  --overlay-glass-border: rgba(255, 255, 255, 0.08);
 
-  --text-primary: #edf1f8;
-  --text-secondary: #a6b0c3;
-  --text-muted: #6b758b;
+  --text-primary: #f3f5f9;
+  --text-secondary: #a6afc0;
+  --text-muted: #7a8397;
 
   /* Official AGENT1337 Gradient Palette: #6D28D9 → #8B5CF6 → #A855F7 → #E9D5FF */
   --accent: #8b5cf6;
-  --accent-hover: #a855f7;
+  --accent-hover: #a78bfa;
   --accent-fg: #ffffff;
   --accent-gradient: linear-gradient(135deg, #6d28d9 0%, #8b5cf6 45%, #a855f7 78%, #e9d5ff 100%);
-  --accent-subtle: rgba(139, 92, 246, 0.15);
+  --accent-subtle: rgba(139, 92, 246, 0.14);
+  --accent-ring: rgba(139, 92, 246, 0.35);
 
-  --ok: #5dbb7b;
-  --warn: #d9a441;
-  --error: #d96a5f;
+  --ok: #34d399;
+  --warn: #f5b547;
+  --error: #f87171;
   --info: #818cf8;
 
-  --ok-bg: rgba(93, 187, 123, 0.12);
-  --warn-bg: rgba(217, 164, 65, 0.12);
-  --error-bg: rgba(217, 106, 95, 0.12);
+  --ok-bg: rgba(52, 211, 153, 0.12);
+  --warn-bg: rgba(245, 181, 71, 0.12);
+  --error-bg: rgba(248, 113, 113, 0.12);
   --info-bg: rgba(129, 140, 248, 0.12);
+
+  /* permukaan premium */
+  --surface-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0) 120px);
+  --hero-glow-a: rgba(139, 92, 246, 0.16);
+  --hero-glow-b: rgba(99, 102, 241, 0.12);
+  --hero-grid-line: rgba(255, 255, 255, 0.035);
+  --hairline: rgba(255, 255, 255, 0.06);
+  --shadow-tile: inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    0 14px 36px -22px rgba(0, 0, 0, 0.75);
 }
 
-/* ============ Light theme ============ */
+/* ============ Light theme (Porcelain) ============ */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg-app: #f8f7fc;
-  --bg-compositor: #ebe8f6;
-  --bg-sidebar: #f2effa;
+  --bg-app: #f7f6fb;
+  --bg-compositor: #eeecf5;
+  --bg-sidebar: #f3f1f9;
   --bg-surface: #ffffff;
-  --bg-raised: #f1edf9;
-  --bg-inset: #ede8f7;
+  --bg-raised: #f4f1fa;
+  --bg-inset: #efecf6;
 
-  --border-subtle: #e3deee;
-  --border-strong: #cdc6de;
+  --border-subtle: #e7e2f0;
+  --border-strong: #d3cce3;
 
-  --tile-glow-focus: 0 0 0 1px var(--accent), 0 0 12px rgba(124, 58, 237, 0.25);
-  --overlay-glass-bg: rgba(255, 255, 255, 0.88);
+  --tile-glow-focus: 0 0 0 1px rgba(124, 58, 237, 0.42),
+    0 0 0 4px rgba(124, 58, 237, 0.08),
+    0 18px 42px -24px rgba(46, 29, 82, 0.32);
+  --overlay-glass-bg: rgba(255, 255, 255, 0.9);
   --overlay-glass-border: rgba(124, 58, 237, 0.12);
 
-  --text-primary: #171626;
-  --text-secondary: #514e6b;
-  --text-muted: #8883a4;
+  --text-primary: #16141f;
+  --text-secondary: #514c66;
+  --text-muted: #6f6986;
 
   --accent: #7c3aed;
   --accent-hover: #6d28d9;
   --accent-fg: #ffffff;
   --accent-gradient: linear-gradient(135deg, #6d28d9 0%, #7c3aed 50%, #a855f7 100%);
-  --accent-subtle: rgba(124, 58, 237, 0.12);
+  --accent-subtle: rgba(124, 58, 237, 0.1);
+  --accent-ring: rgba(124, 58, 237, 0.28);
 
-  --ok: #2e9e5b;
-  --warn: #b07c1f;
-  --error: #c24a3f;
-  --info: #4f46e5;
+  --ok: #0e9f6e;
+  --warn: #b7791f;
+  --error: #dc5a5a;
+  --info: #5b5bd6;
 
-  --ok-bg: rgba(46, 158, 91, 0.1);
-  --warn-bg: rgba(176, 124, 31, 0.1);
-  --error-bg: rgba(194, 74, 63, 0.1);
-  --info-bg: rgba(79, 70, 229, 0.1);
+  --ok-bg: rgba(14, 159, 110, 0.1);
+  --warn-bg: rgba(183, 121, 31, 0.1);
+  --error-bg: rgba(220, 90, 90, 0.1);
+  --info-bg: rgba(91, 91, 214, 0.1);
+
+  --surface-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 120px);
+  --hero-glow-a: rgba(124, 58, 237, 0.11);
+  --hero-glow-b: rgba(91, 91, 214, 0.08);
+  --hero-grid-line: rgba(22, 20, 31, 0.045);
+  --hairline: rgba(22, 20, 31, 0.06);
+  --shadow-tile: inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 12px 32px -20px rgba(46, 29, 82, 0.24);
+  --surface-hover: rgba(22, 20, 31, 0.045);
+  --error-border: rgba(220, 90, 90, 0.35);
 }
 
 /* prefers-reduced-motion: transisi ke 0 kecuali opacity (PLAN 05 §2.5 / DESIGN/UI.md §2) */
@@ -155,6 +211,7 @@
   :root {
     --dur-fast: 0ms;
     --dur-panel: 0ms;
+    --dur-normal: 0ms;
     --dur-tile: 0ms;
     --dur-overlay: 0ms;
     --dur-workspace: 0ms;

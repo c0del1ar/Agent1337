@@ -244,6 +244,7 @@ export default function App() {
   const applyProviderStatus = useChatStore((s) => s.applyProviderStatus);
   const applyQueueEvent = useChatStore((s) => s.applyQueueEvent);
   const providerStatus = useChatStore((s) => s.providerStatus);
+  const chatStreaming = useChatStore((s) => s.streaming);
   const setConversations = useChatStore((s) => s.setConversations);
   const resetChat = useChatStore((s) => s.reset);
   const openConversation = useChatStore((s) => s.openConversation);
@@ -898,11 +899,13 @@ export default function App() {
           id="chat"
           title={activeConvTitle}
           icon={<Agent1337Logo size={16} className="logo-mark" />}
+          badge={chatStreaming ? <span className="tile-live-badge"><span className="tile-live-dot" />LIVE</span> : undefined}
           focused={focusedTile === "chat"}
           onFocus={() => switchTileFocus("chat", false)}
           soloed={soloTile === "chat"}
           onToggleSolo={() => toggleSolo("chat")}
           actions={chatTileActions}
+          className={chatStreaming ? "compositor-tile--streaming" : ""}
         >
           {chatTileContent}
         </Tile>
@@ -926,11 +929,13 @@ export default function App() {
             id="chat"
             title={activeConvTitle}
             icon={<Agent1337Logo size={16} className="logo-mark" />}
+            badge={chatStreaming ? <span className="tile-live-badge"><span className="tile-live-dot" />LIVE</span> : undefined}
             focused={focusedTile === "chat"}
             onFocus={() => switchTileFocus("chat", false)}
             soloed={false}
             onToggleSolo={() => toggleSolo("chat")}
             actions={chatTileActions}
+            className={chatStreaming ? "compositor-tile--streaming" : ""}
           >
             {chatTileContent}
           </Tile>

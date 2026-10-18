@@ -1,9 +1,13 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+// Self-hosted variable fonts — production CSP is font-src 'self' (no CDN).
+import '@fontsource-variable/inter/wght.css'
+import '@fontsource-variable/jetbrains-mono/wght.css'
 import './design/tokens.css'
 import './design/base.css'
 import './app/shell.css'
 import './app/compositor.css'
+import './app/premium.css'
 import App from './App'
 
 /** ErrorBoundary: render error harus terlihat, bukan layar kosong. */

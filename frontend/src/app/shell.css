@@ -3019,9 +3019,10 @@
 }
 
 .state { font-weight: 600; }
-.state--live, .state--open { color: var(--ok); }
-.state--no_response, .state--closed { color: var(--text-muted); }
-.state--error { color: var(--error); }
+.state--live, .state--open, .state--found, .state--pass, .state--resolved, .state--account, .state--profile, .state--repo { color: var(--ok); }
+.state--no_response, .state--closed, .state--none, .state--not_found, .state--invalid, .state--rejected, .state--skip { color: var(--text-muted); }
+.state--error, .state--fail, .state--failed { color: var(--error); }
+.state--warn, .state--warning, .state--unknown, .state--candidate_redirect { color: var(--warn); }
 
 /* logs tab */
 

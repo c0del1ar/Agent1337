@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  Agent1337Logo,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
@@ -333,11 +334,16 @@ export function Sidebar({
       }}
     >
       <div className="sidebar-head" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-          <FolderIcon size={14} />
-          <span className="sidebar-head-title" style={{ fontWeight: 600, fontSize: "var(--text-xs)", color: "var(--text-secondary)" }}>
-            {isCollapsed ? "" : "Projects & Chats"}
+        <div className="sidebar-brand">
+          <span className="sidebar-brand-mark">
+            <Agent1337Logo size={18} />
           </span>
+          {!isCollapsed && (
+            <span className="sidebar-brand-text">
+              <span className="sidebar-brand-name">Agent1337</span>
+              <span className="sidebar-brand-sub">SecOps Console</span>
+            </span>
+          )}
         </div>
         {!isCollapsed && isDrawerMode && (
           <div className="drawer-header-actions" style={{ display: "flex", alignItems: "center", gap: 4 }}>

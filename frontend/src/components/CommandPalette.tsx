@@ -386,6 +386,10 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
           <span><kbd className="mono">Enter</kbd> open</span>
           <span><kbd className="mono">Tab</kbd> cycle filters</span>
           <span><kbd className="mono">Esc</kbd> close</span>
+          <span className="palette-footer-brand">
+            <span className="palette-footer-mark" />
+            {filtered.length} result{filtered.length === 1 ? "" : "s"}
+          </span>
         </div>
       </div>
     </div>
