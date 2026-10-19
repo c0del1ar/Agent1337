@@ -133,6 +133,7 @@ jobs:
           set -euo pipefail
           for target in \
             FuzzPCAPSummary \
+            FuzzPEMetadata \
             FuzzYaraRules \
             FuzzDecodeLayer \
             FuzzWebVulnInjectParam \

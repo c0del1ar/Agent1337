@@ -58,13 +58,18 @@ would tackle them:
   values are filtered per spec and distinct values are capped at 256 per
   category so large captures stay bounded. Malformed/split records are
   counted, never fatal.
+- **PE triage depth** — `pe_analyze` now walks the export directory
+  (DLL name, ordinal base, named exports, forwarders, ordinal-only
+  entries), the version resource (company/product/file/product version,
+  original filename, description, internal name, copyright, with
+  VS_FIXEDFILEINFO fallback), and the debug directory (CodeView RSDS and
+  NB10 → PDB path, GUID, age). Hostile counts and out-of-section RVAs
+  yield partial data instead of failures.
 
 ## 1. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 
 New tools are now pure manifest work — see DESIGN/TOOLS.md §5 for the
 checklist. Candidates worth considering:
-- **PE triage depth** — exports, resources, version info beyond the
-  current headers/sections/imports/TLS callbacks.
 - **SMB share enumeration depth** — per-share permission detail beyond
   the current share listing (requires hand-written MSRPC; `go-smb2`
   exposes only `ListSharenames`).

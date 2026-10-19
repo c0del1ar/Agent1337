@@ -8,6 +8,7 @@ package tools
 import (
 	"bytes"
 	"context"
+	"debug/pe"
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
@@ -44,6 +45,26 @@ func FuzzPCAPSummary(f *testing.F) {
 		}
 		// Boleh error — yang dilarang adalah panic/hang.
 		_, _, _ = summarizePcap(context.Background(), r, 1000, st, fuzzEmitter{})
+	})
+}
+
+// FuzzPEMetadata: blob version/CodeView/export acak → parser PE lanjutan
+// tidak boleh panic atau loop. Input dipetakan ke image sintetis satu
+// region supaya byte fuzz benar-benar masuk ke struktur yang diparse.
+func FuzzPEMetadata(f *testing.F) {
+	f.Add(buildVersionBlob(true))
+	f.Add(codeViewRSDS(`C:\build\fixture.pdb`, 7))
+	f.Add(buildExportImage().data)
+	f.Add([]byte{})
+	f.Add([]byte("RSDS"))
+	f.Add([]byte{0, 0, 0, 0, 0, 0})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		_ = parseVersionInfo(data)
+		_, _, _ = parseCodeView(data)
+		img := &fakeImage{base: 0x1000, data: data, raw: map[int64][]byte{0: data}}
+		_ = parseExportDirectory(img, pe.DataDirectory{VirtualAddress: 0x1000, Size: uint32(len(data))})
+		_ = parseDebugDirectory(img, pe.DataDirectory{VirtualAddress: 0x1000, Size: uint32(len(data))})
 	})
 }
 
