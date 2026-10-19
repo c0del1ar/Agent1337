@@ -27,9 +27,10 @@ func (fuzzEmitter) Row(registry.Row)      {}
 // FuzzPCAPSummary: data capture acak/termutasi → parser tidak boleh panic.
 // Property: kembalikan error ATAU stats valid (packet count >= 0).
 func FuzzPCAPSummary(f *testing.F) {
-	// Seed: capture valid buatan + header-only + magic salah.
+	// Seed: capture valid buatan + TLS + header-only + magic salah.
 	valid := craftTestPcap()
 	f.Add(valid)
+	f.Add(craftTLSPcap())                 // ClientHello + ServerHello
 	f.Add(valid[:24])                     // global header saja
 	f.Add([]byte{0x0a, 0x0d, 0x0d, 0x0a}) // magic pcapng, tanpa block
 	f.Add([]byte("not a capture at all"))

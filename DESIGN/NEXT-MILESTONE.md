@@ -51,13 +51,25 @@ would tackle them:
   trail; history is capped at the newest 100 rows per project by
   housekeeping (files on disk untouched), and detaching a project
   deletes its history rows.
+- **Offline TLS depth** — `pcap_summary` now extracts TLS handshake
+  metadata from captures: SNI, JA3 client fingerprints, JA3S server
+  fingerprints, negotiated version, cipher, and ALPN (TLS 1.2 only).
+  Single-segment handshakes only (no reassembly, no decryption); GREASE
+  values are filtered per spec and distinct values are capped at 256 per
+  category so large captures stay bounded. Malformed/split records are
+  counted, never fatal.
 
 ## 1. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 
 New tools are now pure manifest work — see DESIGN/TOOLS.md §5 for the
 checklist. Candidates worth considering:
+- **PE triage depth** — exports, resources, version info beyond the
+  current headers/sections/imports/TLS callbacks.
 - **SMB share enumeration depth** — per-share permission detail beyond
-  the current share listing.
+  the current share listing (requires hand-written MSRPC; `go-smb2`
+  exposes only `ListSharenames`).
+- **ARM64 disassembly** — `x/arch` ships `arm64asm`; `disasm_view` is
+  x86-only today.
 
 ## 2. Updater (needs distribution infra first)
 
