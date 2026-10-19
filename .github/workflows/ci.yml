@@ -134,6 +134,7 @@ jobs:
           for target in \
             FuzzPCAPSummary \
             FuzzPEMetadata \
+            FuzzSMBRPCResponse \
             FuzzYaraRules \
             FuzzDecodeLayer \
             FuzzWebVulnInjectParam \

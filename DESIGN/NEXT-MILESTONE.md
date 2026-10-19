@@ -65,16 +65,25 @@ would tackle them:
   VS_FIXEDFILEINFO fallback), and the debug directory (CodeView RSDS and
   NB10 → PDB path, GUID, age). Hostile counts and out-of-section RVAs
   yield partial data instead of failures.
+- **SMB share depth** — `smb_enum` v1.1.0 now reports per-share type,
+  remark, backing path, current/max uses, SHARE_INFO_1005 flags, and the
+  share security descriptor (owner/group SIDs, DACL ACEs with well-known
+  names, Everyone/anonymous access) via a hand-written MSRPC srvsvc
+  client (NetrShareEnum opnum 15, NetrShareGetInfo opnum 16) over the
+  IPC$ named pipe. Fragment reassembly, capped entry/ACE counts, and a
+  fallback to `ListSharenames()` when the pipe is unavailable. Wire
+  layout verified byte-for-byte against impacket's NDR encoder; new
+  `FuzzSMBRPCResponse` target in CI.
 
 ## 1. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 
 New tools are now pure manifest work — see DESIGN/TOOLS.md §5 for the
 checklist. Candidates worth considering:
-- **SMB share enumeration depth** — per-share permission detail beyond
-  the current share listing (requires hand-written MSRPC; `go-smb2`
-  exposes only `ListSharenames`).
 - **ARM64 disassembly** — `x/arch` ships `arm64asm`; `disasm_view` is
   x86-only today.
+- **SMB session/user enumeration** — NetrSessionEnum (opnum 12) and
+  NetrConnectionEnum (opnum 9) would name who is connected and from
+  where; same srvsvc transport, two more stubs.
 
 ## 2. Updater (needs distribution infra first)
 

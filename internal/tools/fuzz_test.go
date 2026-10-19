@@ -10,6 +10,7 @@ import (
 	"context"
 	"debug/pe"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -595,4 +596,37 @@ func FuzzJWTParse(f *testing.F) {
 			t.Errorf("header hasil encode bukan JSON object: %v", err)
 		}
 	})
+}
+
+// FuzzSMBRPCResponse: stub srvsvc acak/termutasi → decoder MSRPC tidak
+// boleh panic atau mengalokasikan memori tak terbatas. Seed-nya stub
+// valid hasil encoder impacket plus varian level lain.
+func FuzzSMBRPCResponse(f *testing.F) {
+	f.Add(mustFuzzHex("0100000001000000c013000002000000848500000200000032cc0000000000004dc500003e7f00000300000040fa00000600000000000000060000007000750062006c00690063001100000000000000110000007000750062006c006900630020007400650073007400200073006800610072006500abab04000000000000000400000049005000430024000a000000000000000a000000520065006d006f0074006500200049005000430002000000978c00000000000000000000"))
+	f.Add(mustFuzzHex("02000000342c0000622b00000000000020ba000000000000ffffffff0200000091de0000408e00000600000000000000060000007000750062006c00690063001100000000000000110000007000750062006c006900630020007400650073007400200073006800610072006500abab10000000000000001000000043003a005c005300680061007200650073005c007000750062006c006900630000000000000000000000000000000000"))
+	f.Add(mustFuzzHex("ed0300004ec600000100000000000000"))
+	f.Add(mustFuzzHex("0100048000000000000000000000000014000000020048000300000000001400ff011f0001010000000000010000000000001400ff011f0001010000000000050b00000000001800ff011f0001020000000000052000000020020000"))
+	f.Add([]byte{})
+	f.Add([]byte{1, 0, 0, 0})
+
+	f.Fuzz(func(t *testing.T, stub []byte) {
+		_, _, _ = parseShareEnumResponse(stub)
+		_, _ = parseShareInfo2Response(stub)
+		_, _, _ = parseShareInfo502Response(stub)
+		_, _ = parseShareInfo1005Response(stub)
+		_ = parseSecurityDescriptor(stub)
+		_ = parseBindAck(stub, 1)
+		// Batas keras: decoder tidak boleh melaporkan entri di atas cap.
+		if entries, _, err := parseShareEnumResponse(stub); err == nil && len(entries) > smbMaxShares {
+			t.Fatalf("entri %d melebihi cap %d", len(entries), smbMaxShares)
+		}
+	})
+}
+
+func mustFuzzHex(s string) []byte {
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
 }
