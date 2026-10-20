@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -46,7 +45,7 @@ func HTTPProbe() *registry.Tool {
 				Description: "Per-request timeout in milliseconds"},
 			{Name: "follow_redirects", Type: registry.ParamInt, Default: int64(3), Min: i64(0), Max: i64(5),
 				Description: "Redirect hops to follow"},
-			{Name: "concurrency", Type: registry.ParamInt, Default: int64(runtime.NumCPU() * 2), Min: i64(1), Max: i64(256),
+			{Name: "concurrency", Type: registry.ParamInt, Default: defaultConcurrency(2), Min: i64(1), Max: i64(256),
 				Description: "Parallel probes"},
 			{Name: "detect_framework", Type: registry.ParamBool, Default: true,
 				Description: "Fingerprint frameworks from headers/body"},
@@ -79,7 +78,7 @@ func runHTTPProbe(ctx context.Context, in registry.Input, ev registry.Emitter) (
 	httpsOnly := boolParam(in.Params, "https_only", false)
 	timeout := time.Duration(intParam(in.Params, "timeout_ms", 5000)) * time.Millisecond
 	follow := int(intParam(in.Params, "follow_redirects", 3))
-	conc := int(intParam(in.Params, "concurrency", int64(runtime.NumCPU()*2)))
+	conc := int(intParam(in.Params, "concurrency", defaultConcurrency(2)))
 	detect := boolParam(in.Params, "detect_framework", true)
 
 	client := &http.Client{

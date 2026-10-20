@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,7 +42,7 @@ func PortScan() *registry.Tool {
 				Description: "Port spec: top100, top1000, full, range like 1-1024, or comma list like 22,80,443"},
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(1500), Min: i64(100), Max: i64(10000),
 				Description: "Per-connection timeout in milliseconds"},
-			{Name: "concurrency", Type: registry.ParamInt, Default: int64(runtime.NumCPU() * 2), Min: i64(1), Max: i64(1024),
+			{Name: "concurrency", Type: registry.ParamInt, Default: defaultConcurrency(2), Min: i64(1), Max: i64(1024),
 				Description: "Parallel connections"},
 		},
 		Run: runPortScan,
@@ -118,7 +117,7 @@ func runPortScan(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 		return registry.Output{}, err
 	}
 	timeout := time.Duration(intParam(in.Params, "timeout_ms", 1500)) * time.Millisecond
-	conc := int(intParam(in.Params, "concurrency", int64(runtime.NumCPU()*2)))
+	conc := int(intParam(in.Params, "concurrency", defaultConcurrency(2)))
 	// mode "syn" (T4): butuh raw socket → MVP selalu degrade ke connect.
 	if strParam(in.Params, "mode", "connect") == "syn" {
 		ev.Log("warn", "syn scan needs raw socket privileges; degraded to connect scan")

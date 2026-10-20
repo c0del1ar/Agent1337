@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,7 +41,7 @@ func ServiceBanner() *registry.Tool {
 				Description: "Comma-separated ports known to speak a protocol"},
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(3000), Min: i64(200), Max: i64(15000),
 				Description: "Per-connection timeout in milliseconds"},
-			{Name: "concurrency", Type: registry.ParamInt, Default: int64(runtime.NumCPU() * 2), Min: i64(1), Max: i64(256),
+			{Name: "concurrency", Type: registry.ParamInt, Default: defaultConcurrency(2), Min: i64(1), Max: i64(256),
 				Description: "Parallel connections"},
 		},
 		Run: runServiceBanner,
@@ -63,7 +62,7 @@ func runServiceBanner(ctx context.Context, in registry.Input, ev registry.Emitte
 	targets, _ := in.Params["targets"].([]string)
 	ports := parsePortList(strParam(in.Params, "ports", defaultBannerPorts), 32)
 	timeout := time.Duration(intParam(in.Params, "timeout_ms", 3000)) * time.Millisecond
-	conc := int(intParam(in.Params, "concurrency", int64(runtime.NumCPU()*2)))
+	conc := int(intParam(in.Params, "concurrency", defaultConcurrency(2)))
 
 	total := int64(len(targets)) * int64(len(ports))
 	ev.Progress(0, total)

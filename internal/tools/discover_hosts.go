@@ -12,7 +12,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,7 +49,7 @@ func DiscoverHosts() *registry.Tool {
 				Description: "TCP port used for tcp ping"},
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(1000), Min: i64(100), Max: i64(10000),
 				Description: "Per-host probe timeout in milliseconds"},
-			{Name: "concurrency", Type: registry.ParamInt, Default: int64(runtime.NumCPU() * 2), Min: i64(1), Max: i64(512),
+			{Name: "concurrency", Type: registry.ParamInt, Default: defaultConcurrency(2), Min: i64(1), Max: i64(512),
 				Description: "Parallel probes"},
 		},
 		Run: runDiscoverHosts,
@@ -65,7 +64,7 @@ func runDiscoverHosts(ctx context.Context, in registry.Input, ev registry.Emitte
 	udpProbe := strParam(in.Params, "udp_probe", "auto")
 	probePort := int(intParam(in.Params, "probe_port", 44345))
 	timeout := time.Duration(intParam(in.Params, "timeout_ms", 1000)) * time.Millisecond
-	conc := int(intParam(in.Params, "concurrency", int64(runtime.NumCPU()*2)))
+	conc := int(intParam(in.Params, "concurrency", defaultConcurrency(2)))
 
 	// Perilaku privilege (PLAN/03 S1): tanpa capability raw socket,
 	// ICMP degrade ke TCP ping — dicatat di task log, bukan silent.
