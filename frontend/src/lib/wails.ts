@@ -454,6 +454,8 @@ export interface ProviderInfo {
   keyMask?: string;
   /** Key berasal dari env AGENT1337_API_KEY, bukan settings. */
   fromEnv?: boolean;
+  /** Daftar model yang ditawarkan gateway — untuk picker pilihan user. */
+  models?: string[];
 }
 
 export interface ProviderTestResult {
@@ -1397,6 +1399,25 @@ export async function providerActivate(key: string): Promise<ProviderInfo> {
 export async function providerBalance(): Promise<ProviderAccount | null> {
   if (!hasBackend()) return null;
   return callBinding<ProviderAccount | null>("ProviderBalance");
+}
+
+/**
+ * providerModels mengambil daftar model yang ditawarkan gateway untuk key
+ * aktif (GET /v1/models) — dipakai UI untuk membangun picker pilihan
+ * model, sehingga user bisa memilih model yang sesuai dengan pekerjaannya.
+ */
+export async function providerModels(): Promise<string[]> {
+  if (!hasBackend()) return [];
+  return callBinding<string[]>("ProviderModels");
+}
+
+/**
+ * providerSetModel menyimpan model yang dipilih user. Model harus ada
+ * dalam daftar gateway — dipakai sebagai model untuk percakapan baru.
+ */
+export async function providerSetModel(model: string): Promise<ProviderInfo> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<ProviderInfo>("ProviderSetModel", model);
 }
 
 export async function providerTest(): Promise<ProviderTestResult> {

@@ -214,6 +214,14 @@ export function ProviderGet() {
   return window['go']['main']['App']['ProviderGet']();
 }
 
+export function ProviderModels() {
+  return window['go']['main']['App']['ProviderModels']();
+}
+
+export function ProviderSetModel(arg1) {
+  return window['go']['main']['App']['ProviderSetModel'](arg1);
+}
+
 export function ProviderTest() {
   return window['go']['main']['App']['ProviderTest']();
 }

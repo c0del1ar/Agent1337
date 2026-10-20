@@ -59,6 +59,12 @@ type App struct {
 	// playbookWG menunggu goroutine run playbook (run produksi async
 	// di bawah a.ctx; test menunggu lewat ini).
 	playbookWG sync.WaitGroup
+	// modelsMu melindungi modelsCache: daftar model yang ditawarkan
+	// gateway, diisi saat aktivasi dan di-refresh lewat ProviderModels.
+	// Dipakai UI untuk menampilkan picker pilihan model (bukan lagi
+	// dipilih otomatis gateway saja).
+	modelsMu    sync.RWMutex
+	modelsCache []string
 }
 
 // Deps menyimpan layanan yang disiapkan main.go sebelum Wails berjalan,
@@ -629,6 +635,10 @@ type ProviderInfo struct {
 	HasKey  bool   `json:"hasKey"`
 	KeyMask string `json:"keyMask,omitempty"`
 	FromEnv bool   `json:"fromEnv,omitempty"` // key berasal dari env, bukan settings
+	// Models adalah daftar model yang ditawarkan gateway saat aktivasi
+	// (dan bisa di-refresh lewat ProviderModels). Kosong bila belum
+	// pernah aktivasi atau key tidak valid — UI menyembunyikan picker.
+	Models []string `json:"models,omitempty"`
 }
 
 // providerKey mengambil API key: settings DB → env AGENT1337_API_KEY.
@@ -667,12 +677,16 @@ func (a *App) ProviderGet() ProviderInfo {
 		os.Getenv("AGENT1337_API_KEY") != "" {
 		fromEnv = true
 	}
+	a.modelsMu.RLock()
+	cached := append([]string(nil), a.modelsCache...)
+	a.modelsMu.RUnlock()
 	return ProviderInfo{
 		BaseURL: providerapi.EffectiveBaseURL(),
 		Model:   unquoteSetting(settings[settingProviderModel]),
 		HasKey:  key != "",
 		KeyMask: maskKey(key),
 		FromEnv: fromEnv,
+		Models:  cached,
 	}
 }
 
@@ -700,9 +714,99 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 	}); err != nil {
 		return ProviderInfo{}, err
 	}
+	// Cache daftar model agar UI bisa menampilkan picker pilihan model
+	// (bukan lagi dipilih gateway diam-diam).
+	a.modelsMu.Lock()
+	a.modelsCache = providerapi.ModelIDs(models)
+	a.modelsMu.Unlock()
 	info := a.ProviderGet()
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys":  []string{settingProviderAPIKey, settingProviderModel},
+		"model": model,
+	}, audit.OutcomeOk)
+	return info, nil
+}
+
+// ProviderModels mengembalikan daftar model yang ditawarkan gateway untuk
+// key aktif (GET /v1/models). Dipakai UI untuk membangun picker pilihan
+// model; user memilih lewat ProviderSetModel, bukan lagi dipilih
+// otomatis. Bila key belum ada, error ramah.
+func (a *App) ProviderModels() ([]string, error) {
+	key, err := a.providerKey()
+	if key == "" {
+		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
+	}
+	if err != nil {
+		return nil, err
+	}
+	models, err := providerapi.ListModels(a.ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	ids := providerapi.ModelIDs(models)
+	a.modelsMu.Lock()
+	a.modelsCache = ids
+	a.modelsMu.Unlock()
+	// Sinkronkan model terpilih: bila settings belum punya (aktivasi
+	// lama) atau tidak lagi ada di daftar gateway, pilih default gateway.
+	current := unquoteSetting(a.currentModelSetting())
+	if current == "" || !providerapi.ContainsModel(models, current) {
+		def, derr := providerapi.PickModel(models)
+		if derr != nil {
+			return nil, derr
+		}
+		if _, serr := a.SettingsSave(map[string]string{
+			settingProviderModel: marshalSetting(def),
+		}); serr != nil {
+			return nil, serr
+		}
+	}
+	return ids, nil
+}
+
+// currentModelSetting membaca setting provider.model (JSON string).
+func (a *App) currentModelSetting() string {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return ""
+	}
+	return settings[settingProviderModel]
+}
+
+// ProviderSetModel menyimpan model yang dipilih user. Model harus ada
+// dalam daftar yang ditawarkan gateway (divalidasi ke GET /v1/models)
+// — key tidak pernah disentuh user sebagai input bebas. Setelah disimpan,
+// seluruh percakapan baru dijalankan dengan model ini.
+func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
+	model = strings.TrimSpace(model)
+	key, err := a.providerKey()
+	if key == "" {
+		return ProviderInfo{}, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
+	}
+	if err != nil {
+		return ProviderInfo{}, err
+	}
+	if model == "" {
+		return ProviderInfo{}, fmt.Errorf("model kosong")
+	}
+	models, err := providerapi.ListModels(a.ctx, key)
+	if err != nil {
+		return ProviderInfo{}, err
+	}
+	if !providerapi.ContainsModel(models, model) {
+		return ProviderInfo{}, fmt.Errorf("model %q tidak ditawarkan gateway", model)
+	}
+	if _, err := a.SettingsSave(map[string]string{
+		settingProviderModel: marshalSetting(model),
+	}); err != nil {
+		return ProviderInfo{}, err
+	}
+	a.modelsMu.Lock()
+	a.modelsCache = providerapi.ModelIDs(models)
+	a.modelsMu.Unlock()
+	info := a.ProviderGet()
+	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
+		"keys":  []string{settingProviderModel},
 		"model": model,
 	}, audit.OutcomeOk)
 	return info, nil

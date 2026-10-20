@@ -165,12 +165,37 @@ func GetAccount(ctx context.Context, key string) (*Account, error) {
 }
 
 // PickModel memilih model dari daftar gateway. Developer API menentukan
-// model — klien mengambil entri pertama; bila gateway kosong, error.
+// model — klien mengambil entri pertama sebagai default awal (sebelum
+// user memilih lewat UI); bila gateway kosong, error.
 func PickModel(models []ModelInfo) (string, error) {
 	if len(models) == 0 {
 		return "", errors.New("gateway tidak menawarkan model apa pun")
 	}
 	return models[0].ID, nil
+}
+
+// ModelIDs mengembalikan semua ID model dari daftar gateway, urut sesuai
+// respons server. Dipakai UI untuk menampilkan pilihan model.
+func ModelIDs(models []ModelInfo) []string {
+	ids := make([]string, 0, len(models))
+	for _, m := range models {
+		if m.ID != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
+// ContainsModel memeriksa apakah id ada dalam daftar gateway. Dipakai
+// untuk validasi pilihan user — model yang dipilih harus ditawarkan
+// oleh gateway, bukan bebas dimasukkan.
+func ContainsModel(models []ModelInfo, id string) bool {
+	for _, m := range models {
+		if m.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func truncate(s string, max int) string {

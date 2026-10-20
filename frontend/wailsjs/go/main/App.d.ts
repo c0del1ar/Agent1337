@@ -114,6 +114,10 @@ export function ProviderBalance():Promise<main.ProviderAccount>;
 
 export function ProviderGet():Promise<main.ProviderInfo>;
 
+export function ProviderModels():Promise<Array<string>>;
+
+export function ProviderSetModel(arg1:string):Promise<main.ProviderInfo>;
+
 export function ProviderTest():Promise<main.ProviderTestResult>;
 
 export function SettingsGet():Promise<Record<string, string>>;

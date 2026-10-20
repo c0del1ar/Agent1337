@@ -392,6 +392,7 @@ export namespace main {
 	    hasKey: boolean;
 	    keyMask?: string;
 	    fromEnv?: boolean;
+	    models?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ProviderInfo(source);
@@ -404,6 +405,7 @@ export namespace main {
 	        this.hasKey = source["hasKey"];
 	        this.keyMask = source["keyMask"];
 	        this.fromEnv = source["fromEnv"];
+	        this.models = source["models"];
 	    }
 	}
 	export class ProviderTestResult {

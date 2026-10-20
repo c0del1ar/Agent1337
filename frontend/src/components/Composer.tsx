@@ -12,6 +12,7 @@ import {
   LockIcon,
   PaperclipIcon,
   PlayIcon,
+  PlugIcon,
   SendIcon,
   ShieldIcon,
   XIcon,
@@ -27,6 +28,9 @@ import {
   chatSend,
   chatStop,
   conversationMentions,
+  providerGet,
+  providerModels,
+  providerSetModel,
   type AgentMode,
   type MentionInfo,
 } from "../lib/wails";
@@ -96,6 +100,16 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
   const modeSelectRef = useRef<HTMLDivElement>(null);
+
+  // Model picker (sama polanya dengan mode-select): daftar model dari
+  // gateway (ProviderModels) dan pilihan user yang tersimpan. Hanya
+  // ditampilkan bila key aktif — UI menyembunyikan trigger bila
+  // models kosong.
+  const [model, setModel] = useState<string>("");
+  const [models, setModels] = useState<string[]>([]);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modelSetting, setModelSetting] = useState(false);
+  const modelSelectRef = useRef<HTMLDivElement>(null);
 
   // Slash command (PLAN/13 §5 #5): menu hanya terbuka selagi yang diketik
   // masih satu token nama, jadi Enter selalu berarti "selesai nama" di
@@ -230,6 +244,44 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     agentModeGet(activeConvId).then(setMode).catch(() => undefined);
   }, [activeConvId]);
 
+  // Muat daftar model dari gateway + model terpilih saat komposer
+  // muncul; picker disembunyikan bila key belum aktif (models kosong).
+  useEffect(() => {
+    providerGet()
+      .then((info) => {
+        if (info?.model) setModel(info.model);
+        if (info?.models && info.models.length > 0) {
+          setModels(info.models);
+          return;
+        }
+        // models tidak ikut di ProviderGet bila cache kosong — tarik
+        // ulang dari gateway (no-op bila belum ada key).
+        return providerModels()
+          .then((ids) => setModels(ids))
+          .catch(() => undefined);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // Click outside + Escape untuk menu model.
+  useEffect(() => {
+    if (!modelMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (modelSelectRef.current && !modelSelectRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModelMenuOpen(false);
+    };
+    window.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [modelMenuOpen]);
+
   const applyMode = (next: AgentMode) => {
     setModeMenuOpen(false);
     setConfirmFull(false);
@@ -245,6 +297,27 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       return;
     }
     applyMode(m);
+  };
+
+  // Pilih model: simpan ke backend (divalidasi ke gateway), perbarui
+  // state lokal, lalu tutup menu. Bila gagal, biarkan menu terbuka
+  // agar user bisa mencoba model lain.
+  const selectModel = async (next: string) => {
+    if (next === model) {
+      setModelMenuOpen(false);
+      return;
+    }
+    setModelSetting(true);
+    try {
+      const info = await providerSetModel(next);
+      setModel(info.model || next);
+      if (info.models) setModels(info.models);
+      setModelMenuOpen(false);
+    } catch {
+      // Biarkan menu terbuka; pesan error tidak krusial untuk UX picker.
+    } finally {
+      setModelSetting(false);
+    }
   };
 
   // Arrow-key navigation inside the open menu (keyboard-first, per
@@ -620,6 +693,53 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           />
         </div>
         <div className="composer-controls">
+          {models.length > 0 && (
+            <div className="model-select" ref={modelSelectRef}>
+              <button
+                type="button"
+                className={"model-trigger" + (modelMenuOpen ? " is-open" : "")}
+                onClick={() => setModelMenuOpen((v) => !v)}
+                title={model ? "Model: " + model : "Choose a model"}
+                aria-label={"Model: " + (model || "choose")}
+                aria-haspopup="menu"
+                aria-expanded={modelMenuOpen}
+              >
+                <PlugIcon size={14} className="model-trigger-icon" />
+                <span className="model-trigger-label mono">{model || "Model"}</span>
+                <ChevronDownIcon size={13} className="model-trigger-chevron" />
+              </button>
+              {modelMenuOpen && (
+                <div className="model-menu" role="menu" aria-label="Model">
+                  <div className="model-menu-header">
+                    <span className="model-menu-title">Model</span>
+                    <span className="model-menu-sub">
+                      Pick the model that fits this task — applies to every new turn
+                    </span>
+                  </div>
+                  <div className="model-menu-list">
+                    {models.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={"model-item" + (m === model ? " is-active" : "")}
+                        role="menuitemradio"
+                        aria-checked={m === model}
+                        disabled={modelSetting}
+                        onClick={() => void selectModel(m)}
+                      >
+                        <span className="model-item-label mono">{m}</span>
+                        {m === model && (
+                          <span className="model-item-check" aria-hidden="true">
+                            <CheckIcon size={14} />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <div className="mode-select" ref={modeSelectRef}>
             <button
               type="button"

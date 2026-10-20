@@ -81,3 +81,59 @@ func TestProviderActivateFlow(t *testing.T) {
 		t.Errorf("provider.model tersimpan = %q (%v)", stored, err)
 	}
 }
+
+// TestProviderModelChoice memverifikasi user bisa memilih model sendiri
+// (bukan lagi dipilih gateway diam-diam): ProviderModels mengembalikan
+// daftar gateway, ProviderSetModel menyimpan pilihan yang divalidasi ke
+// daftar gateway, dan menolak model yang tidak ditawarkan.
+func TestProviderModelChoice(t *testing.T) {
+	app, _, _ := newLeakTestApp(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer dev-key-canary-42" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"gateway-model-7"},{"id":"big-reasoning"},{"id":"fast-cheap"}]}`))
+		case "/api/me":
+			_, _ = w.Write([]byte(`{"id":"acct-1","credit_balance":42.5}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("AGENT1337_API_BASE_URL", srv.URL)
+
+	if _, err := app.ProviderActivate("dev-key-canary-42"); err != nil {
+		t.Fatalf("ProviderActivate: %v", err)
+	}
+
+	// Daftar model dari gateway muncul di ProviderGet dan ProviderModels.
+	got, err := app.ProviderModels()
+	if err != nil {
+		t.Fatalf("ProviderModels: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("jumlah model = %d, ingin 3", len(got))
+	}
+	info := app.ProviderGet()
+	if len(info.Models) != 3 {
+		t.Fatalf("ProviderGet.Models = %v, ingin 3 entri", info.Models)
+	}
+
+	// User memilih model ketiga.
+	sel, err := app.ProviderSetModel("fast-cheap")
+	if err != nil {
+		t.Fatalf("ProviderSetModel: %v", err)
+	}
+	if sel.Model != "fast-cheap" {
+		t.Errorf("model terpilih = %q, ingin fast-cheap", sel.Model)
+	}
+
+	// Model yang tidak ditawarkan gateway ditolak.
+	if _, err := app.ProviderSetModel("rogue-model"); err == nil {
+		t.Fatal("ProviderSetModel dengan model ilegal harusnya error")
+	}
+}
