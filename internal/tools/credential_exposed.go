@@ -37,6 +37,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -75,11 +76,24 @@ const (
 type credPattern struct {
 	ID         string
 	Provider   string
-	Kind       string // api_key | secret_key | token | webhook | private_key
+	Kind       string // api_key | secret_key | token | webhook | dsn | private_key | connection_string
 	Severity   string // critical | high | medium
 	Confidence string // high | medium
-	Re         *regexp.Regexp
+	// Group memilih submatch yang dilaporkan (0 = seluruh match). Dipakai
+	// pola ber-prefiks seperti "Bearer <token>", di mana prefiksnya bukan
+	// bagian dari rahasia.
+	Group int
+	// Validate menunjuk submatch yang harus lolos credPlausible sebelum
+	// match dilaporkan (0 = tanpa validasi). Dipakai URI koneksi: yang
+	// divalidasi password-nya, tapi yang dilaporkan seluruh URI karena
+	// host/user juga bagian dari kredensial yang bocor.
+	Validate int
+	Re       *regexp.Regexp
 }
+
+// credJWTRe dipakai dua kali: pola `jwt` dan pengecualian agar token JWT
+// di header Authorization tidak dilaporkan dua kali.
+var credJWTRe = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b`)
 
 // credPatterns: urutan tetap (determinisme). Semua regex RE2 — linear,
 // tidak bisa dijadikan vector ReDoS oleh konten target.
@@ -132,6 +146,126 @@ var credPatterns = []credPattern{
 		Re: regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}\b`)},
 	{ID: "private_key", Provider: "Generic", Kind: "private_key", Severity: "critical", Confidence: "high",
 		Re: regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`)},
+
+	// --- Kode sumber / forge ---
+	{ID: "atlassian_api_token", Provider: "Atlassian", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bATATT3xFfGF0[A-Za-z0-9_-]{20,}\b`)},
+	{ID: "bitbucket_app_password", Provider: "Bitbucket", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bATBB[A-Za-z0-9]{20,}\b`)},
+	{ID: "gitlab_trigger_token", Provider: "GitLab", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bglptt-[0-9a-f]{40}\b`)},
+	{ID: "gitlab_runner_token", Provider: "GitLab", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bGR1348941[A-Za-z0-9_-]{20}\b`)},
+	{ID: "postman_api_key", Provider: "Postman", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}\b`)},
+
+	// --- Observability / SaaS ---
+	{ID: "grafana_service_token", Provider: "Grafana", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bglsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}\b`)},
+	{ID: "grafana_cloud_token", Provider: "Grafana", Kind: "token", Severity: "high", Confidence: "medium",
+		Re: regexp.MustCompile(`\bglc_[A-Za-z0-9+/]{32,}={0,2}`)},
+	{ID: "sentry_dsn", Provider: "Sentry", Kind: "dsn", Severity: "medium", Confidence: "high",
+		Re: regexp.MustCompile(`\bhttps://[a-f0-9]{32}@(?:o\d+\.ingest\.(?:us\.|de\.)?sentry\.io|sentry\.io)/\d+\b`)},
+	{ID: "sentry_auth_token", Provider: "Sentry", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bsntrys_[A-Za-z0-9_=-]{20,}`)},
+	{ID: "newrelic_user_key", Provider: "New Relic", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bNRAK-[A-Z0-9]{27}\b`)},
+	{ID: "datadog_api_key", Provider: "Datadog", Kind: "api_key", Severity: "high", Confidence: "medium",
+		Group: 1,
+		Re:    regexp.MustCompile(`\bdatadog[_-]?(?:api[_-]?key|app[_-]?key)[ \t]*[:=][ \t]*["']?([a-f0-9]{32,40})`)},
+
+	// --- Feature flags / config / secrets manager ---
+	{ID: "launchdarkly_token", Provider: "LaunchDarkly", Kind: "token", Severity: "high", Confidence: "medium",
+		Re: regexp.MustCompile(`\b(?:sdk|api)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b`)},
+	{ID: "hashicorp_vault_token", Provider: "HashiCorp Vault", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bhv[sb]\.[A-Za-z0-9_-]{20,}\b`)},
+	{ID: "terraform_cloud_token", Provider: "Terraform Cloud", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\b[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_-]{60,}\b`)},
+	{ID: "doppler_token", Provider: "Doppler", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bdp\.pt\.[A-Za-z0-9]{40,}\b`)},
+	{ID: "onepassword_service_token", Provider: "1Password", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bops_[A-Za-z0-9+/=-]{40,}`)},
+
+	// --- Platform / hosting ---
+	{ID: "netlify_token", Provider: "Netlify", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bnfp_[A-Za-z0-9]{40}\b`)},
+	{ID: "flyio_token", Provider: "Fly.io", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bfo1_[A-Za-z0-9_-]{40,}\b`)},
+	{ID: "render_token", Provider: "Render", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\brnd_[A-Za-z0-9]{30,}\b`)},
+	{ID: "planetscale_token", Provider: "PlanetScale", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bpscale_(?:tkn|pw)_[A-Za-z0-9_-]{40,}\b`)},
+	{ID: "buildkite_token", Provider: "Buildkite", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bbkua_[a-f0-9]{40}\b`)},
+
+	// --- AI / data ---
+	{ID: "groq_api_key", Provider: "Groq", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bgsk_[A-Za-z0-9]{52}\b`)},
+	{ID: "replicate_token", Provider: "Replicate", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\br8_[A-Za-z0-9]{37,}\b`)},
+	{ID: "perplexity_api_key", Provider: "Perplexity", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bpplx-[a-f0-9]{48}\b`)},
+	{ID: "openrouter_api_key", Provider: "OpenRouter", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bsk-or-v1-[a-f0-9]{64}\b`)},
+	{ID: "notion_token", Provider: "Notion", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\b(?:secret_[A-Za-z0-9]{43}|ntn_[A-Za-z0-9]{40,})\b`)},
+	{ID: "linear_api_key", Provider: "Linear", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\blin_api_[A-Za-z0-9]{40}\b`)},
+	{ID: "airtable_pat", Provider: "Airtable", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}\b`)},
+	{ID: "hubspot_token", Provider: "HubSpot", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bpat-(?:na1|eu1|ap1)-[a-f0-9-]{36}\b`)},
+	{ID: "contentful_token", Provider: "Contentful", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bCFPAT-[A-Za-z0-9_-]{43}\b`)},
+
+	// --- Social / messaging ---
+	{ID: "slack_app_token", Provider: "Slack", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bxapp-\d-[A-Z0-9]+-\d+-[a-z0-9]+\b`)},
+	{ID: "discord_bot_token", Provider: "Discord", Kind: "token", Severity: "critical", Confidence: "medium",
+		Re: regexp.MustCompile(`\b[MN][A-Za-z\d]{23}\.[\w-]{6}\.[\w-]{27}\b`)},
+	{ID: "facebook_access_token", Provider: "Facebook", Kind: "token", Severity: "high", Confidence: "medium",
+		Re: regexp.MustCompile(`\bEAA[A-Za-z0-9]{50,}\b`)},
+	{ID: "firebase_server_key", Provider: "Firebase", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bAAAA[A-Za-z0-9_-]{7}:[A-Za-z0-9_-]{140,}\b`)},
+
+	// --- Google / cloud ---
+	{ID: "google_oauth_refresh_token", Provider: "Google", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\b1//[A-Za-z0-9_-]{40,}\b`)},
+	{ID: "google_oauth_access_token", Provider: "Google", Kind: "token", Severity: "high", Confidence: "high",
+		Re: regexp.MustCompile(`\bya29\.[A-Za-z0-9_-]{20,}\b`)},
+	{ID: "azure_storage_key", Provider: "Azure Storage", Kind: "secret_key", Severity: "critical", Confidence: "high",
+		Group: 1, Validate: 1,
+		Re: regexp.MustCompile(`(?i)\bAccountKey=([A-Za-z0-9+/]{86}==)`)},
+	{ID: "cloudinary_url", Provider: "Cloudinary", Kind: "connection_string", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bcloudinary://\d+:[A-Za-z0-9_-]{20,}@[A-Za-z0-9_-]+`)},
+
+	// --- Payment ---
+	{ID: "braintree_access_token", Provider: "Braintree", Kind: "token", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\baccess_token\$(?:production|sandbox)\$[a-z0-9]{16}\$[a-f0-9]{32}\b`)},
+	{ID: "checkout_api_key", Provider: "Checkout.com", Kind: "api_key", Severity: "critical", Confidence: "high",
+		Re: regexp.MustCompile(`\bsk_sbox_[A-Za-z0-9_-]{20,}\b`)},
+	{ID: "adyen_api_key", Provider: "Adyen", Kind: "api_key", Severity: "high", Confidence: "medium",
+		Re: regexp.MustCompile(`\bAQE[A-Za-z0-9+/]{40,}={0,2}`)},
+
+	// --- Token generik yang bentuknya khas ---
+	{ID: "jwt", Provider: "Generic", Kind: "token", Severity: "high", Confidence: "high",
+		Re: credJWTRe},
+	// Prefiks `Authorization:` opsional: saat header dipindai, yang masuk
+	// scanner hanya nilainya ("Bearer eyJ…"), bukan baris header utuh.
+	{ID: "authorization_bearer", Provider: "Generic", Kind: "token", Severity: "high", Confidence: "high",
+		Group: 1, Validate: 1,
+		Re: regexp.MustCompile(`(?i)(?:Authorization["']?[ \t]*[:=][ \t]*["']?)?\bBearer[ \t]+([A-Za-z0-9._~+/=-]{16,})`)},
+	{ID: "authorization_basic", Provider: "Generic", Kind: "secret_key", Severity: "critical", Confidence: "high",
+		Group: 1,
+		Re:    regexp.MustCompile(`(?i)(?:Authorization["']?[ \t]*[:=][ \t]*["']?)?\bBasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})`)},
+
+	// --- URI koneksi dengan password tertanam ---
+	{ID: "database_connection_string", Provider: "Generic", Kind: "connection_string", Severity: "critical", Confidence: "high",
+		Validate: 1,
+		Re:       regexp.MustCompile(`\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps|mssql|sqlserver|clickhouse|neo4j|elasticsearch|couchdb|cassandra)://(?:[^\s:/@'"]{0,64}:)?([^\s/@'"]{1,128})@[^\s'"]{1,253}`)},
+	{ID: "http_basic_url", Provider: "Generic", Kind: "connection_string", Severity: "high", Confidence: "high",
+		Validate: 1,
+		Re:       regexp.MustCompile(`\bhttps?://[^\s:/@'"]{1,64}:([^\s/@'"]{1,128})@[^\s'"]{1,253}`)},
 }
 
 // credKVRe mem-parse pasangan key=value lintas format (env/YAML/JSON/
@@ -183,6 +317,14 @@ var credPlaceholderWords = map[string]bool{
 	"unset": true, "unknown": true, "notset": true, "disabled": true,
 	"enabled": true, "required": true, "optional": true, "yes": true,
 	"no": true, "off": true, "on": true,
+}
+
+// credStrongPlaceholderWords menandai nilai contoh tanpa perlu seluruh
+// token-nya placeholder. "your-access-token-here" bukan rahasia meski
+// "access" bukan kata placeholder.
+var credStrongPlaceholderWords = map[string]bool{
+	"your": true, "yours": true, "here": true, "placeholder": true,
+	"changeme": true, "redacted": true, "todo": true,
 }
 
 // credSensitiveParam: nama query param yang nilainya disamarkan di URL
@@ -240,7 +382,7 @@ var (
 func CredentialExposed() *registry.Tool {
 	return &registry.Tool{
 		Name:        "credential_exposed",
-		Version:     "1.1.0",
+		Version:     "1.2.0",
 		Category:    "web",
 		Kind:        registry.KindScanner,
 		RiskLevel:   registry.RiskMedium,
@@ -248,7 +390,7 @@ func CredentialExposed() *registry.Tool {
 		MitreID:     "T1552.001",
 		MitreName:   "Unsecured Credentials: Credentials In Files",
 		MaxTargets:  credMaxTargets,
-		Description: "Detect exposed credentials in an HTTP response or an attached file: known credential formats (AWS, GitHub, GitLab, Slack, Stripe, SendGrid, Google, DigitalOcean, npm, PyPI, Shopify, Square, OpenAI, private-key blocks, webhooks) plus key=value secrets (passwords, API keys, tokens, AWS secret keys, SMTP provider credential sets). Found credentials are reported in plaintext in the findings and artifacts so they can be rotated; set redact=true to mask them (prefix/suffix + SHA-256 fingerprint) for shareable output. Detection only: values are never used and never validated against the provider. One GET per URL, no crawling; Set-Cookie is skipped.",
+		Description: "Detect exposed credentials in an HTTP response or an attached file: known credential formats (AWS, GitHub/GitLab/Bitbucket, Slack/Discord/Telegram, Stripe/PayPal/Braintree/Adyen, SendGrid/Mailgun, Google/Azure/Cloudflare/Datadog/Sentry/New Relic/Grafana, OpenAI/Anthropic/Groq/OpenRouter/Hugging Face, npm/PyPI/Terraform/Vault/Doppler, JWT, HTTP Bearer/Basic, database and HTTP connection strings with embedded passwords, private-key blocks, webhooks) plus key=value secrets (passwords, API keys, tokens, AWS secret keys, SMTP/CPaaS/payment provider credential sets). Found credentials are reported in plaintext in the findings and artifacts so they can be rotated; set redact=true to mask them (prefix/suffix + SHA-256 fingerprint) for shareable output. Detection only: values are never used and never validated against the provider. One GET per URL, no crawling; Set-Cookie is skipped.",
 		Params: []registry.Param{
 			{Name: "targets", Type: registry.ParamURL, Required: false,
 				Description: "URL(s) whose response is scanned; may reference a previous task with task:<task_id>"},
@@ -549,20 +691,36 @@ func credScanText(source, where string, text []byte) []credRaw {
 	var out []credRaw
 
 	// Lapis 1: pola nilai yang menandai dirinya sendiri.
+	patternFingerprints := make(map[string]bool, len(out))
 	for _, r := range credPatterns {
 		for _, m := range r.Re.FindAllStringSubmatchIndex(s, credMaxMatchesPerRule) {
-			if m[0] < 0 || m[1] > len(s) {
+			start, end := m[0], m[1]
+			if r.Group > 0 && len(m) > 2*r.Group+1 {
+				start, end = m[2*r.Group], m[2*r.Group+1]
+			}
+			if start < 0 || end < 0 || end > len(s) {
 				continue
 			}
-			val := s[m[0]:m[1]]
-			if r.ID == "openai_api_key" && strings.HasPrefix(val, "sk-ant-") {
-				continue // sudah ditangani anthropic_api_key
+			val := s[start:end]
+			if r.Validate > 0 && len(m) > 2*r.Validate+1 {
+				// Bagian yang divalidasi berbeda dari yang dilaporkan pada
+				// URI koneksi: password harus plausible, tapi yang dicatat
+				// adalah seluruh URI (host + user + password).
+				if !credPlausible(s[m[2*r.Validate]:m[2*r.Validate+1]]) {
+					continue
+				}
+			}
+			if r.ID == "openai_api_key" && credOtherAIKey(val) {
+				continue // sudah ditangani pola penyedia yang lebih spesifik
+			}
+			if r.ID == "authorization_bearer" && credJWTRe.MatchString(val) {
+				continue // pola jwt sudah melaporkan nilai yang sama
 			}
 			raw := credRaw{
 				Rule: r.ID, Provider: r.Provider, Kind: r.Kind,
 				Severity: r.Severity, Confidence: r.Confidence,
 				Secret: val, Masked: credMaskSecret(val), Length: len(val),
-				Source: source, Where: where, Offset: m[0],
+				Source: source, Where: where, Offset: start,
 			}
 			if r.ID == "private_key" {
 				block := credPrivateKeyBlock(s, m[0])
@@ -575,18 +733,68 @@ func credScanText(source, where string, text []byte) []credRaw {
 				}
 				raw.Masked = "-----BEGIN … PRIVATE KEY-----"
 			}
+			if r.ID == "authorization_basic" {
+				user, pass, ok := credDecodeBasic(val)
+				if !ok {
+					continue // bukan base64 user:password yang masuk akal
+				}
+				// Yang bocor adalah pasangan user:password, bukan blob
+				// base64-nya — itu yang perlu dirotasi.
+				raw.Secret = user + ":" + pass
+				raw.Masked = user + ":" + credMaskSecret(pass)
+				raw.Length = len(raw.Secret)
+				raw.Detail = "HTTP Basic credentials (decoded from the Authorization header)"
+			}
 			raw.Fingerprint = credFingerprint(raw.Secret)
+			patternFingerprints[raw.Fingerprint] = true
 			out = append(out, raw)
 		}
 	}
 
 	// Lapis 2: nama key + nilai.
+	//
+	// Nilai yang sudah dikenali pola lapis 1 tidak dilaporkan lagi lewat
+	// nama key-nya (GITHUB_TOKEN=ghp_… bukan dua kebocoran). Lapis 1
+	// selalu lebih spesifik: ia tahu penyedianya tanpa bantuan nama key.
 	kvs := credScanKV(s, where)
 	for i := range kvs {
+		// aws_temporary_credentials memakai access key ID yang sama sebagai
+		// nilai, tapi temuannya fakta lain (session token ikut bocor), jadi
+		// tidak dibuang sebagai duplikat.
+		if kvs[i].Rule != "aws_temporary_credentials" && patternFingerprints[kvs[i].Fingerprint] {
+			continue
+		}
 		kvs[i].Source = source
+		out = append(out, kvs[i])
 	}
-	out = append(out, kvs...)
 	return out
+}
+
+// credOtherAIKey: token `sk-…` milik penyedia yang punya pola sendiri,
+// sehingga pola openai_api_key yang longgar tidak melaporkannya dua kali.
+func credOtherAIKey(v string) bool {
+	return strings.HasPrefix(v, "sk-ant-") || strings.HasPrefix(v, "sk-or-")
+}
+
+// credDecodeBasic membuka base64 `user:password` dari header Authorization.
+func credDecodeBasic(v string) (string, string, bool) {
+	var raw []byte
+	var err error
+	if raw, err = base64.StdEncoding.DecodeString(v); err != nil {
+		if raw, err = base64.RawStdEncoding.DecodeString(v); err != nil {
+			return "", "", false
+		}
+	}
+	decoded := string(raw)
+	i := strings.IndexByte(decoded, ':')
+	if i <= 0 {
+		return "", "", false
+	}
+	user, pass := decoded[:i], decoded[i+1:]
+	if user == "" || !credPlausible(pass) {
+		return "", "", false
+	}
+	return user, pass, true
 }
 
 // credKV satu pasangan key=value hasil parse.
@@ -688,6 +896,79 @@ var credKVSetRules = func() []credKVSetRule {
 		credKVSetRule{ID: "set:mailgun", Provider: "Mailgun", Kind: "api_key", Severity: "high",
 			Required: [][]string{{"MAILGUN_API_KEY", "MAILGUN_KEY"}},
 			Optional: [][]string{{"MAILGUN_DOMAIN"}}},
+
+		// VCS / CI. Nilai ber-prefiks khas sudah ditangkap pola nilai;
+		// aturan ini menangkap token format lama/self-hosted yang hanya
+		// bisa dikenali dari nama key-nya.
+		credKVSetRule{ID: "set:github", Provider: "GitHub", Kind: "token", Severity: "critical",
+			Required: [][]string{{"GITHUB_TOKEN", "GH_TOKEN", "GITHUB_ACCESS_TOKEN", "GITHUB_API_TOKEN"}}},
+		credKVSetRule{ID: "set:gitlab", Provider: "GitLab", Kind: "token", Severity: "critical",
+			Required: [][]string{{"GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "CI_JOB_TOKEN"}}},
+		credKVSetRule{ID: "set:bitbucket", Provider: "Bitbucket", Kind: "api_credentials", Severity: "critical",
+			Required: [][]string{{"BITBUCKET_USERNAME", "BITBUCKET_USER"},
+				{"BITBUCKET_APP_PASSWORD", "BITBUCKET_PASSWORD"}}},
+		credKVSetRule{ID: "set:buildkite", Provider: "Buildkite", Kind: "token", Severity: "critical",
+			Required: [][]string{{"BUILDKITE_API_TOKEN", "BUILDKITE_AGENT_TOKEN"}}},
+		credKVSetRule{ID: "set:circleci", Provider: "CircleCI", Kind: "token", Severity: "critical",
+			Required: [][]string{{"CIRCLECI_TOKEN", "CIRCLECI_API_TOKEN"}}},
+		credKVSetRule{ID: "set:terraform", Provider: "Terraform Cloud", Kind: "token", Severity: "critical",
+			Required: [][]string{{"TF_API_TOKEN", "TERRAFORM_TOKEN", "TFE_TOKEN"}}},
+
+		// Cloud / infra
+		credKVSetRule{ID: "set:azure_client", Provider: "Azure AD", Kind: "api_credentials", Severity: "critical",
+			Required: [][]string{{"AZURE_CLIENT_ID", "AZURE_AD_CLIENT_ID", "ARM_CLIENT_ID"},
+				{"AZURE_CLIENT_SECRET", "AZURE_AD_CLIENT_SECRET", "ARM_CLIENT_SECRET"}},
+			Optional: [][]string{{"AZURE_TENANT_ID", "AZURE_AD_TENANT_ID", "ARM_TENANT_ID"}}},
+		credKVSetRule{ID: "set:cloudflare", Provider: "Cloudflare", Kind: "api_key", Severity: "critical",
+			Required: [][]string{{"CLOUDFLARE_API_TOKEN", "CF_API_TOKEN", "CLOUDFLARE_API_KEY", "CF_API_KEY"}}},
+		credKVSetRule{ID: "set:datadog", Provider: "Datadog", Kind: "api_credentials", Severity: "critical",
+			Required: [][]string{{"DD_API_KEY", "DATADOG_API_KEY"},
+				{"DD_APP_KEY", "DATADOG_APP_KEY", "DD_APPLICATION_KEY"}}},
+		credKVSetRule{ID: "set:digitalocean", Provider: "DigitalOcean", Kind: "token", Severity: "critical",
+			Required: [][]string{{"DIGITALOCEAN_ACCESS_TOKEN", "DIGITALOCEAN_TOKEN", "DO_API_TOKEN"}}},
+		credKVSetRule{ID: "set:heroku", Provider: "Heroku", Kind: "api_key", Severity: "critical",
+			Required: [][]string{{"HEROKU_API_KEY"}}},
+		credKVSetRule{ID: "set:vercel", Provider: "Vercel", Kind: "token", Severity: "critical",
+			Required: [][]string{{"VERCEL_TOKEN", "ZEIT_TOKEN"}}},
+		credKVSetRule{ID: "set:netlify", Provider: "Netlify", Kind: "token", Severity: "critical",
+			Required: [][]string{{"NETLIFY_AUTH_TOKEN"}}},
+		credKVSetRule{ID: "set:vault", Provider: "HashiCorp Vault", Kind: "token", Severity: "critical",
+			Required: [][]string{{"VAULT_TOKEN"}}},
+		credKVSetRule{ID: "set:doppler", Provider: "Doppler", Kind: "token", Severity: "critical",
+			Required: [][]string{{"DOPPLER_TOKEN"}}},
+
+		// AI provider: nama key eksplisit untuk token yang tidak
+		// ber-prefiks khas (mis. kunci dari dashboard lama).
+		credKVSetRule{ID: "set:openai", Provider: "[OI]", Kind: "api_key", Severity: "critical",
+			Required: [][]string{{"OPENAI_API_KEY", "OPENAI_KEY", "AZURE_OPENAI_API_KEY"}}},
+		credKVSetRule{ID: "set:anthropic", Provider: "Anthropic", Kind: "api_key", Severity: "critical",
+			Required: [][]string{{"ANTHROPIC_API_KEY"}}},
+		credKVSetRule{ID: "set:huggingface", Provider: "Hugging Face", Kind: "token", Severity: "critical",
+			Required: [][]string{{"HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN"}}},
+
+		// Commerce / SaaS
+		credKVSetRule{ID: "set:stripe", Provider: "Stripe", Kind: "secret_key", Severity: "critical",
+			Required: [][]string{{"STRIPE_SECRET_KEY", "STRIPE_API_KEY", "STRIPE_SK"}}},
+		credKVSetRule{ID: "set:slack", Provider: "Slack", Kind: "token", Severity: "critical",
+			Required: [][]string{{"SLACK_BOT_TOKEN", "SLACK_TOKEN", "SLACK_USER_TOKEN"}}},
+		credKVSetRule{ID: "set:discord", Provider: "Discord", Kind: "token", Severity: "critical",
+			Required: [][]string{{"DISCORD_BOT_TOKEN", "DISCORD_TOKEN"}}},
+		credKVSetRule{ID: "set:telegram", Provider: "Telegram", Kind: "token", Severity: "critical",
+			Required: [][]string{{"TELEGRAM_BOT_TOKEN", "TELEGRAM_TOKEN"}}},
+		credKVSetRule{ID: "set:shopify", Provider: "Shopify", Kind: "token", Severity: "critical",
+			Required: [][]string{{"SHOPIFY_ACCESS_TOKEN", "SHOPIFY_ADMIN_API_TOKEN"}}},
+		credKVSetRule{ID: "set:algolia", Provider: "Algolia", Kind: "api_key", Severity: "critical",
+			Required: [][]string{{"ALGOLIA_ADMIN_KEY", "ALGOLIA_ADMIN_API_KEY"}}},
+		credKVSetRule{ID: "set:npm", Provider: "npm", Kind: "token", Severity: "critical",
+			Required: [][]string{{"NPM_TOKEN", "NPM_AUTH_TOKEN"}}},
+		credKVSetRule{ID: "set:pypi", Provider: "PyPI", Kind: "token", Severity: "critical",
+			Required: [][]string{{"PYPI_TOKEN", "TWINE_PASSWORD", "TWINE_PASSWORD_PYPI"}}},
+		credKVSetRule{ID: "set:notion", Provider: "Notion", Kind: "token", Severity: "critical",
+			Required: [][]string{{"NOTION_TOKEN", "NOTION_API_KEY"}}},
+		credKVSetRule{ID: "set:linear", Provider: "Linear", Kind: "api_key", Severity: "critical",
+			Required: [][]string{{"LINEAR_API_KEY"}}},
+		credKVSetRule{ID: "set:airtable", Provider: "Airtable", Kind: "token", Severity: "critical",
+			Required: [][]string{{"AIRTABLE_API_KEY", "AIRTABLE_PAT"}}},
 	)
 	return rules
 }()
@@ -994,9 +1275,11 @@ func credPlausible(v string) bool {
 	}
 	allPlaceholder := true
 	for _, t := range tokens {
+		if credStrongPlaceholderWords[t] {
+			return false
+		}
 		if !credPlaceholderWords[t] {
 			allPlaceholder = false
-			break
 		}
 	}
 	if allPlaceholder {

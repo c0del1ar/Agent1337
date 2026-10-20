@@ -77,15 +77,22 @@ would tackle them:
 - **Exposed-credential detection** — `credential_exposed` scans an HTTP
   response (one GET per URL, no crawling, `Set-Cookie` skipped) or a
   user-attached file for known credential formats (AWS, GitHub, GitLab,
-  Slack, Stripe, SendGrid, Google, DigitalOcean, npm, PyPI, Shopify,
-  Square, Razorpay, Paddle, Telegram, Anthropic, OpenAI, Hugging Face,
-  private-key blocks, webhooks) plus key=value secrets across env/YAML/
-  JSON/TOML/PHP, including provider credential sets that require a
-  complete tuple (SMTP per provider, Twilio, Vonage, Plivo, MessageBird,
-  Sinch, Telesign, ClickSend, Bandwidth, PayPal, Braintree, Adyen,
-  Checkout.com, Authorize.Net, 2Checkout, PayU, Mailgun) and the AWS
-  temporary-credential rule (`ASIA…` + session token). Detection only:
-  values are never used, validated against a provider, or chained
+  Bitbucket, Atlassian, Slack, Discord, Telegram, Stripe, PayPal,
+  Braintree, Adyen, SendGrid, Mailgun, Google, Azure Storage,
+  Cloudflare, Datadog, Sentry, New Relic, Grafana, DigitalOcean,
+  Netlify, Fly.io, Render, PlanetScale, Buildkite, npm, PyPI, Shopify,
+  Square, Razorpay, Paddle, Anthropic, OpenAI, Groq, OpenRouter,
+  Perplexity, Hugging Face, Notion, Linear, Airtable, HubSpot,
+  Contentful, Terraform Cloud, Vault, Doppler, 1Password, JWT,
+  HTTP Bearer/Basic, database and HTTP connection strings with embedded
+  passwords, private-key blocks, webhooks) plus key=value secrets across
+  env/YAML/JSON/TOML/PHP, including provider credential sets that
+  require a complete tuple (SMTP per provider, Twilio, Vonage, Plivo,
+  MessageBird, Sinch, Telesign, ClickSend, Bandwidth, PayPal, Braintree,
+  Adyen, Checkout.com, Authorize.Net, 2Checkout, PayU, Mailgun, GitHub,
+  GitLab, Bitbucket, Azure AD, Cloudflare, Datadog, Stripe, Vault) and
+  the AWS temporary-credential rule (`ASIA…` + session token). Detection
+  only: values are never used, validated against a provider, or chained
   onward (no `ChainStates`). Found credentials are reported in
   plaintext in rows, artifacts, and summaries so they can be rotated;
   `redact=true` masks them (prefix/suffix + SHA-256 fingerprint) for

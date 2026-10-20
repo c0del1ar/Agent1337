@@ -35,6 +35,10 @@ func TestCredentialPatternVectors(t *testing.T) {
 			"xoxb-123456789012-abcdefghijklmnop"},
 		{"slack_hook", "https://hooks.slack.com/services/T00000000/B00000000/abcdefghijklmnopqrstuvwx",
 			"slack_webhook", "https://hooks.slack.com/services/T00000000/B00000000/abcdefghijklmnopqrstuvwx"},
+		{"discord_hook", "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwx",
+			"discord_webhook", "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwx"},
+		{"pypi", "pypi-AgEIcHlwaS5vcmcCJGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6MDEyMzQ1Njc4OQ",
+			"pypi_token", "pypi-AgEIcHlwaS5vcmcCJGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6MDEyMzQ1Njc4OQ"},
 		{"stripe_live", "sk_live_abcdefghijklmnopqrstuvwx", "stripe_live_key",
 			"sk_live_abcdefghijklmnopqrstuvwx"},
 		{"stripe_test", "rk_test_abcdefghijklmnopqrstuvwx", "stripe_test_key",
@@ -67,6 +71,120 @@ func TestCredentialPatternVectors(t *testing.T) {
 			"hf_abcdefghijklmnopqrstuvwxyz012345"},
 		{"private_key", "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\n",
 			"private_key", "-----BEGIN RSA PRIVATE KEY-----"},
+
+		// Forge / source code
+		{"atlassian", "ATATT3xFfGF0abcdefghijklmnopqrstuv", "atlassian_api_token",
+			"ATATT3xFfGF0abcdefghijklmnopqrstuv"},
+		{"bitbucket", "ATBBabcdefghijklmnopqrstuvwx", "bitbucket_app_password",
+			"ATBBabcdefghijklmnopqrstuvwx"},
+		{"gitlab_trigger", "glptt-0123456789abcdef0123456789abcdef01234567",
+			"gitlab_trigger_token", "glptt-0123456789abcdef0123456789abcdef01234567"},
+		{"gitlab_runner", "GR1348941abcdefghij0123456789", "gitlab_runner_token",
+			"GR1348941abcdefghij0123456789"},
+		{"postman", "PMAK-0123456789abcdef01234567-0123456789abcdef0123456789abcdef01",
+			"postman_api_key", "PMAK-0123456789abcdef01234567-0123456789abcdef0123456789abcdef01"},
+
+		// Observability
+		{"grafana_service", "glsa_abcdefghijklmnopqrstuvwxyz012345_0123abcd",
+			"grafana_service_token", "glsa_abcdefghijklmnopqrstuvwxyz012345_0123abcd"},
+		{"grafana_cloud", "glc_abcdefghijklmnopqrstuvwxyz012345", "grafana_cloud_token",
+			"glc_abcdefghijklmnopqrstuvwxyz012345"},
+		{"sentry_dsn", "https://0123456789abcdef0123456789abcdef@o123456.ingest.sentry.io/1234567",
+			"sentry_dsn", "https://0123456789abcdef0123456789abcdef@o123456.ingest.sentry.io/1234567"},
+		{"sentry_auth", "sntrys_abcdefghijklmnopqrstuvwxyz012345", "sentry_auth_token",
+			"sntrys_abcdefghijklmnopqrstuvwxyz012345"},
+		{"newrelic", "NRAK-ABCDEFGHIJKLMNOPQRSTUVWXYZ0", "newrelic_user_key",
+			"NRAK-ABCDEFGHIJKLMNOPQRSTUVWXYZ0"},
+		{"datadog", "datadog_api_key=0123456789abcdef0123456789abcdef", "datadog_api_key",
+			"0123456789abcdef0123456789abcdef"},
+
+		// Config / secrets managers
+		{"launchdarkly", "sdk-01234567-89ab-cdef-0123-456789abcdef", "launchdarkly_token",
+			"sdk-01234567-89ab-cdef-0123-456789abcdef"},
+		{"vault", "hvs.CAESIJabcdefghijklmnopqrstuvwxyz012345", "hashicorp_vault_token",
+			"hvs.CAESIJabcdefghijklmnopqrstuvwxyz012345"},
+		{"terraform", "0123456789abcd.atlasv1." + strings.Repeat("abcdefghij", 6),
+			"terraform_cloud_token", "0123456789abcd.atlasv1." + strings.Repeat("abcdefghij", 6)},
+		{"doppler", "dp.pt.abcdefghijklmnopqrstuvwxyz0123456789ABCD", "doppler_token",
+			"dp.pt.abcdefghijklmnopqrstuvwxyz0123456789ABCD"},
+		{"onepassword", "ops_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG",
+			"onepassword_service_token", "ops_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"},
+
+		// Hosting / platform
+		{"netlify", "nfp_abcdefghijklmnopqrstuvwxyz0123456789ABCD", "netlify_token",
+			"nfp_abcdefghijklmnopqrstuvwxyz0123456789ABCD"},
+		{"flyio", "fo1_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ", "flyio_token",
+			"fo1_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ"},
+		{"render", "rnd_abcdefghijklmnopqrstuvwxyz0123", "render_token",
+			"rnd_abcdefghijklmnopqrstuvwxyz0123"},
+		{"planetscale", "pscale_tkn_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF",
+			"planetscale_token", "pscale_tkn_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF"},
+		{"buildkite", "bkua_0123456789abcdef0123456789abcdef01234567", "buildkite_token",
+			"bkua_0123456789abcdef0123456789abcdef01234567"},
+
+		// AI / data
+		{"groq", "gsk_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "groq_api_key",
+			"gsk_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"},
+		{"replicate", "r8_abcdefghijklmnopqrstuvwxyz0123456789ABC", "replicate_token",
+			"r8_abcdefghijklmnopqrstuvwxyz0123456789ABC"},
+		{"perplexity", "pplx-0123456789abcdef0123456789abcdef0123456789abcdef",
+			"perplexity_api_key", "pplx-0123456789abcdef0123456789abcdef0123456789abcdef"},
+		{"openrouter", "sk-or-v1-" + strings.Repeat("0123456789abcdef", 4), "openrouter_api_key",
+			"sk-or-v1-" + strings.Repeat("0123456789abcdef", 4)},
+		{"notion", "secret_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG", "notion_token",
+			"secret_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"},
+		{"linear", "lin_api_abcdefghijklmnopqrstuvwxyz0123456789ABCD", "linear_api_key",
+			"lin_api_abcdefghijklmnopqrstuvwxyz0123456789ABCD"},
+		{"airtable", "patabcdefghijklmn." + strings.Repeat("0123456789abcdef", 4), "airtable_pat",
+			"patabcdefghijklmn." + strings.Repeat("0123456789abcdef", 4)},
+		{"hubspot", "pat-na1-01234567-89ab-cdef-0123-456789abcdef", "hubspot_token",
+			"pat-na1-01234567-89ab-cdef-0123-456789abcdef"},
+		{"contentful", "CFPAT-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG", "contentful_token",
+			"CFPAT-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"},
+
+		// Messaging / social
+		{"slack_app", "xapp-1-A0123456789-9876543210987-0123456789abcdef", "slack_app_token",
+			"xapp-1-A0123456789-9876543210987-0123456789abcdef"},
+		{"discord_bot", "MTAxMDEwMTAxMDEwMTAxMDEw.abcdef.abcdefghijklmnopqrstuvwxyz0",
+			"discord_bot_token", "MTAxMDEwMTAxMDEwMTAxMDEw.abcdef.abcdefghijklmnopqrstuvwxyz0"},
+		{"facebook", "EAA" + strings.Repeat("Ab1", 17), "facebook_access_token",
+			"EAA" + strings.Repeat("Ab1", 17)},
+		{"firebase", "AAAAabcdefg:" + strings.Repeat("Ab1Cd2Ef3Gh4", 12), "firebase_server_key",
+			"AAAAabcdefg:" + strings.Repeat("Ab1Cd2Ef3Gh4", 12)},
+
+		// Google / cloud
+		{"google_refresh", "1//abcdefghijklmnopqrstuvwxyz0123456789ABCD", "google_oauth_refresh_token",
+			"1//abcdefghijklmnopqrstuvwxyz0123456789ABCD"},
+		{"google_access", "ya29.abcdefghijklmnopqrstuvwxyz012345", "google_oauth_access_token",
+			"ya29.abcdefghijklmnopqrstuvwxyz012345"},
+		{"azure_storage", "AccountKey=" + strings.Repeat("Ab1Cd2Ef3Gh4", 7) + "Ab==",
+			"azure_storage_key", strings.Repeat("Ab1Cd2Ef3Gh4", 7) + "Ab=="},
+		{"cloudinary", "cloudinary://123456789012345:abcdefghijklmnopqrstuvwx@my-cloud",
+			"cloudinary_url", "cloudinary://123456789012345:abcdefghijklmnopqrstuvwx@my-cloud"},
+
+		// Payment
+		{"braintree", "access_token$production$abcdefghijklmnop$0123456789abcdef0123456789abcdef",
+			"braintree_access_token",
+			"access_token$production$abcdefghijklmnop$0123456789abcdef0123456789abcdef"},
+		{"checkout", "sk_sbox_abcdefghijklmnopqrstuvwx", "checkout_api_key",
+			"sk_sbox_abcdefghijklmnopqrstuvwx"},
+		{"adyen", "AQEabcdefghijklmnopqrstuvwxyz0123456789ABCDEFG", "adyen_api_key",
+			"AQEabcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"},
+
+		// Generic shapes
+		{"jwt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+			"jwt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk"},
+		{"bearer", "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345", "authorization_bearer",
+			"abcdefghijklmnopqrstuvwxyz012345"},
+		{"basic", "Authorization: Basic YWRtaW46U3VwM3JTM2NyZXRQYXNzdzByZCE=", "authorization_basic",
+			"admin:Sup3rS3cretPassw0rd!"},
+		{"postgres_uri", "postgres://appuser:S3cr3tP4ssw0rd@db.internal:5432/appdb",
+			"database_connection_string", "postgres://appuser:S3cr3tP4ssw0rd@db.internal:5432/appdb"},
+		{"mongo_uri", "mongodb+srv://appuser:S3cr3tP4ssw0rd@cluster0.example.net/appdb",
+			"database_connection_string",
+			"mongodb+srv://appuser:S3cr3tP4ssw0rd@cluster0.example.net/appdb"},
+		{"http_basic_url", "https://deploy:S3cr3tP4ssw0rd@example.com/path", "http_basic_url",
+			"https://deploy:S3cr3tP4ssw0rd@example.com/path"},
 	}
 
 	for _, tc := range cases {
@@ -109,6 +227,21 @@ func TestCredentialNoFalsePositives(t *testing.T) {
 		"DB_PASSWORD=********",
 		"TOKEN=xxxxxxxxxxxxxxxx",
 		"password = 'changeme'",
+
+		// Placeholder dan bentuk yang mirip tapi bukan kredensial.
+		"postgres://user:password@localhost:5432/appdb",    // password placeholder
+		"postgres://localhost:5432/appdb",                  // tanpa kredensial
+		"https://example.com:8443/api",                     // port, bukan userinfo
+		"Authorization: Bearer ${API_TOKEN}",               // template
+		"Authorization: Bearer your-access-token-here",     // placeholder
+		"Authorization: Basic dXNlcjpwYXNz",                // user:pass, password terlalu lemah
+		"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0", // JWT tanpa signature
+		"xapp-1-A123",    // token Slack terpotong
+		"sk-or-v1-short", // token OpenRouter terpotong
+		"nfp_tooshort",   // token Netlify terpotong
+		"datadog_api_key=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", // placeholder hex
+		"mongodb://user:changeme@localhost:27017/db",       // password placeholder
+		"redis://:pass@localhost:6379",                     // password terlalu pendek
 	}
 	for _, text := range texts {
 		if got := credScanText("src", "body", []byte(text)); len(got) != 0 {
@@ -154,6 +287,149 @@ func TestCredentialRequiredSet(t *testing.T) {
 		if r.Rule == "set:braintree" {
 			t.Fatalf("set dengan placeholder dilaporkan: %+v", r)
 		}
+	}
+}
+
+// TestCredentialProviderSets: set penyedia tambahan (VCS/CI/cloud/AI).
+func TestCredentialProviderSets(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		rule string
+	}{
+		{"github", "GITHUB_TOKEN=0123456789abcdef0123456789abcdef01234567", "set:github"},
+		{"gitlab", "CI_JOB_TOKEN=0123456789abcdef0123456789abcdef", "set:gitlab"},
+		{"bitbucket", "BITBUCKET_USERNAME=deploy-bot\nBITBUCKET_APP_PASSWORD=Xk9mQ2vL7pR4tW1z", "set:bitbucket"},
+		{"azure", "AZURE_CLIENT_ID=01234567-89ab-cdef-0123-456789abcdef\n" +
+			"AZURE_CLIENT_SECRET=Xk9mQ2vL7pR4tW1zQ8yB3", "set:azure_client"},
+		{"cloudflare", "CLOUDFLARE_API_TOKEN=Xk9mQ2vL7pR4tW1zQ8yB3nC5", "set:cloudflare"},
+		{"datadog", "DD_API_KEY=0123456789abcdef0123456789abcdef\n" +
+			"DD_APP_KEY=abcdef0123456789abcdef0123456789", "set:datadog"},
+		{"stripe", "STRIPE_SECRET_KEY=Xk9mQ2vL7pR4tW1zQ8yB3", "set:stripe"},
+		{"openai", "OPENAI_API_KEY=Xk9mQ2vL7pR4tW1zQ8yB3nC5dF6g", "set:openai"},
+		{"slack", "SLACK_BOT_TOKEN=Xk9mQ2vL7pR4tW1zQ8yB3nC5", "set:slack"},
+		{"vercel", "VERCEL_TOKEN=Xk9mQ2vL7pR4tW1zQ8yB3nC5", "set:vercel"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raws := credScanText("src", "env", []byte(tc.text))
+			found := false
+			for _, r := range raws {
+				if r.Rule == tc.rule {
+					found = true
+					if r.Secret == "" || r.Fingerprint == "" {
+						t.Fatalf("temuan set tanpa secret/fingerprint: %+v", r)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("set %s tidak terdeteksi: %+v", tc.rule, raws)
+			}
+		})
+	}
+}
+
+// TestCredentialSetNeedsCompleteTuple: satu key saja bukan temuan set.
+func TestCredentialSetNeedsCompleteTuple(t *testing.T) {
+	partial := "AZURE_CLIENT_ID=01234567-89ab-cdef-0123-456789abcdef\n" +
+		"BITBUCKET_USERNAME=deploy-bot\n" +
+		"DD_API_KEY=0123456789abcdef0123456789abcdef\n"
+	for _, r := range credScanText("src", "env", []byte(partial)) {
+		if strings.HasPrefix(r.Rule, "set:") {
+			t.Fatalf("set dilaporkan tanpa tuple lengkap: %+v", r)
+		}
+	}
+}
+
+// TestCredentialConnectionStrings: URI dengan password tertanam dilaporkan
+// utuh, tapi hanya bila password-nya plausible.
+func TestCredentialConnectionStrings(t *testing.T) {
+	uri := "postgres://appuser:S3cr3tP4ssw0rd@db.internal:5432/appdb"
+	raws := credScanText("src", "body", []byte("DATABASE_URL="+uri))
+	var hit *credRaw
+	for i := range raws {
+		if raws[i].Rule == "database_connection_string" {
+			hit = &raws[i]
+		}
+	}
+	if hit == nil {
+		t.Fatalf("URI koneksi tidak terdeteksi: %+v", raws)
+	}
+	if hit.Secret != uri {
+		t.Fatalf("secret = %q, mau URI utuh %q", hit.Secret, uri)
+	}
+
+	// Password placeholder: URI tetap bukan temuan.
+	for _, r := range credScanText("src", "body",
+		[]byte("postgres://appuser:changeme@db.internal:5432/appdb")) {
+		if r.Rule == "database_connection_string" {
+			t.Fatalf("URI dengan password placeholder dilaporkan: %+v", r)
+		}
+	}
+}
+
+// TestCredentialAuthorizationHeader: Bearer dilaporkan tanpa prefiksnya,
+// Basic didekode, dan JWT tidak dilaporkan dua kali.
+func TestCredentialAuthorizationHeader(t *testing.T) {
+	token := "abcdefghijklmnopqrstuvwxyz012345"
+	raws := credScanText("src", "header:Authorization", []byte("Bearer "+token))
+	var hit *credRaw
+	for i := range raws {
+		if raws[i].Rule == "authorization_bearer" {
+			hit = &raws[i]
+		}
+	}
+	if hit == nil {
+		t.Fatalf("Bearer tidak terdeteksi: %+v", raws)
+	}
+	if hit.Secret != token {
+		t.Fatalf("secret = %q, mau tanpa prefiks %q", hit.Secret, token)
+	}
+
+	jwt := "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+	raws = credScanText("src", "header:Authorization", []byte("Bearer "+jwt))
+	bearer, jwtHits := 0, 0
+	for _, r := range raws {
+		switch r.Rule {
+		case "authorization_bearer":
+			bearer++
+		case "jwt":
+			jwtHits++
+		}
+	}
+	if bearer != 0 || jwtHits != 1 {
+		t.Fatalf("JWT bearer: bearer=%d jwt=%d, mau 0/1", bearer, jwtHits)
+	}
+
+	basic := "YWRtaW46U3VwM3JTM2NyZXRQYXNzdzByZCE="
+	raws = credScanText("src", "header:Authorization", []byte("Basic "+basic))
+	var basicHit *credRaw
+	for i := range raws {
+		if raws[i].Rule == "authorization_basic" {
+			basicHit = &raws[i]
+		}
+	}
+	if basicHit == nil {
+		t.Fatalf("Basic tidak terdeteksi: %+v", raws)
+	}
+	if basicHit.Secret != "admin:Sup3rS3cretPassw0rd!" {
+		t.Fatalf("Basic didekode = %q", basicHit.Secret)
+	}
+}
+
+// TestCredentialLayersDoNotDuplicate: nilai yang sudah dikenali pola nilai
+// tidak dilaporkan lagi lewat nama key-nya.
+func TestCredentialLayersDoNotDuplicate(t *testing.T) {
+	text := "GITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqrstuvwxyz\n"
+	raws := credScanText("src", "env", []byte(text))
+	count := 0
+	for _, r := range raws {
+		if strings.Contains(r.Secret, "ghp_") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("token GitHub dilaporkan %d kali, mau 1: %+v", count, raws)
 	}
 }
 
@@ -242,7 +518,7 @@ func TestCredentialAWSVariants(t *testing.T) {
 // TestCredentialKeyValueKinds: klasifikasi nama key generik.
 func TestCredentialKeyValueKinds(t *testing.T) {
 	text := "DB_PASSWORD=Xk9mQ2vL7pR4tW1z\n" +
-		"STRIPE_API_KEY=not-a-real-stripe-prefix-9f8e7d\n" +
+		"ACME_API_KEY=9f8e7d6c5b4a39281706f5e4d3c2b1a0\n" +
 		"JWT_SECRET=a8f5f167f44f4964e6c998dee827110c\n"
 	raws := credScanText("src", "yaml", []byte(text))
 	kinds := map[string]string{}
@@ -254,8 +530,8 @@ func TestCredentialKeyValueKinds(t *testing.T) {
 	if kinds["key:db_password"] != "password" {
 		t.Errorf("db_password → %q", kinds["key:db_password"])
 	}
-	if kinds["key:stripe_api_key"] != "api_key" {
-		t.Errorf("stripe_api_key → %q", kinds["key:stripe_api_key"])
+	if kinds["key:acme_api_key"] != "api_key" {
+		t.Errorf("acme_api_key → %q", kinds["key:acme_api_key"])
 	}
 	if kinds["key:jwt_secret"] != "secret_key" {
 		t.Errorf("jwt_secret → %q", kinds["key:jwt_secret"])

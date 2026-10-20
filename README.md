@@ -51,8 +51,9 @@ Feature surface:
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, `credential_exposed` (detects leaked credentials in a
-  response body or attached file — provider formats and key=value
-  secrets, reported in plaintext for rotation or masked with
+  response body or attached file — 70+ provider formats, JWT,
+  HTTP Bearer/Basic, database/HTTP connection strings, and key=value
+  secrets; reported in plaintext for rotation or masked with
   `redact=true`, never used or validated), and `detection_payloads`
   (validates the embedded
   sigma/yara rule sets against inert fixtures and exports the corpus

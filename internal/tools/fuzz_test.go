@@ -658,6 +658,11 @@ func FuzzCredentialScanText(f *testing.F) {
 	f.Add([]byte("MAILGUN_SMTP_SERVER=smtp.mailgun.org\nMAILGUN_SMTP_LOGIN=postmaster@mg.example.com\nMAILGUN_SMTP_PASSWORD=Sup3rS3cretMailgun\n"))
 	f.Add([]byte("-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\n"))
 	f.Add([]byte("token sk_live_abcdefghijklmnopqrstuvwx and ghp_1234567890abcdefghijklmnopqrstuvwxyz"))
+	f.Add([]byte("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+	f.Add([]byte("Authorization: Basic YWRtaW46U3VwM3JTM2NyZXRQYXNzdzByZCE="))
+	f.Add([]byte("DATABASE_URL=postgres://appuser:S3cr3tP4ssw0rd@db.internal:5432/appdb"))
+	f.Add([]byte("https://deploy:S3cr3tP4ssw0rd@example.com/path?api_key=Z3nB6cV1mQ8xL5pR"))
+	f.Add([]byte("AZURE_CLIENT_ID=01234567-89ab-cdef-0123-456789abcdef\nAZURE_CLIENT_SECRET=Xk9mQ2vL7pR4tW1zQ8yB3"))
 	f.Add([]byte{})
 	f.Add([]byte("=\x00\x00:::==="))
 
