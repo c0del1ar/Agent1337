@@ -74,13 +74,18 @@ would tackle them:
   fallback to `ListSharenames()` when the pipe is unavailable. Wire
   layout verified byte-for-byte against impacket's NDR encoder; new
   `FuzzSMBRPCResponse` target in CI.
+- **ARM64 disassembly** — `disasm_view` v1.1.0 decodes AArch64 in
+  addition to x86/x86-64, for ELF `EM_AARCH64` and PE machine `0xAA64`.
+  Fixed 4-byte instruction width with 4-byte resync on undecodable
+  words (a 1-byte resync would misalign everything after it), GNU
+  syntax output, and the linear sweep stops at `ret`, unconditional
+  `b`, and `br` while continuing through `bl`, `blr`, and `b.<cond>`.
+  Big-endian AArch64 is rejected with an explicit error.
 
 ## 1. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 
 New tools are now pure manifest work — see DESIGN/TOOLS.md §5 for the
 checklist. Candidates worth considering:
-- **ARM64 disassembly** — `x/arch` ships `arm64asm`; `disasm_view` is
-  x86-only today.
 - **SMB session/user enumeration** — NetrSessionEnum (opnum 12) and
   NetrConnectionEnum (opnum 9) would name who is connected and from
   where; same srvsvc transport, two more stubs.

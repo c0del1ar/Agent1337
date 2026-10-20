@@ -135,6 +135,7 @@ jobs:
             FuzzPCAPSummary \
             FuzzPEMetadata \
             FuzzSMBRPCResponse \
+            FuzzDisasmARM64Sweep \
             FuzzYaraRules \
             FuzzDecodeLayer \
             FuzzWebVulnInjectParam \

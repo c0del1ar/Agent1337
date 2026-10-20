@@ -630,3 +630,21 @@ func mustFuzzHex(s string) []byte {
 	}
 	return b
 }
+
+// FuzzDisasmARM64Sweep: byte .text acak/termutasi → sweep ARM64 harus
+// berhenti, tidak panic, dan tidak pernah melewati batas instruksi.
+func FuzzDisasmARM64Sweep(f *testing.F) {
+	f.Add([]byte{0x20, 0x00, 0x80, 0xd2, 0xc0, 0x03, 0x5f, 0xd6})
+	f.Add([]byte{0x00, 0x00, 0x00, 0x00})
+	f.Add([]byte{0xff, 0xff, 0xff, 0xff})
+	f.Add([]byte{0x40, 0x00, 0x00, 0x54, 0x02, 0x00, 0x00, 0x14})
+	f.Add([]byte{})
+
+	f.Fuzz(func(t *testing.T, code []byte) {
+		const maxInstr = 16
+		fn := disasmARM64Function("f", 0, code, maxInstr)
+		if len(fn.Instr) > maxInstr {
+			t.Fatalf("instruksi %d melebihi batas %d", len(fn.Instr), maxInstr)
+		}
+	})
+}
