@@ -224,20 +224,16 @@ type LedgerEntry struct {
 
 // TaskLedger mengambil ringkasan task percakapan untuk disuntik tiap
 // giliran — model bisa menjawab "berapa host tadi?" tanpa raw log.
-func TaskLedger(db *store.DB, convID string) []LedgerEntry {
-	tasks, err := db.ListTasksByConversation(context.Background(), convID, LedgerMaxTasks)
+// Satu panggilan store mengembalikan task + counter + artifact sekaligus:
+// ledger berjalan tiap giliran, jadi query per-task (1+2N) terlalu mahal.
+func TaskLedger(ctx context.Context, db *store.DB, convID string) []LedgerEntry {
+	rows, err := db.ListTaskLedger(ctx, convID, LedgerMaxTasks)
 	if err != nil {
 		return nil
 	}
-	out := make([]LedgerEntry, 0, len(tasks))
-	for _, t := range tasks {
-		counters, _ := db.GetCounters(context.Background(), t.ID)
-		arts, _ := db.ListArtifacts(context.Background(), t.ID)
-		var names []string
-		for _, a := range arts {
-			names = append(names, a.Name)
-		}
-		out = append(out, LedgerEntry{ID: t.ID, Tool: t.Tool, Status: t.Status, Counters: counters, Artifacts: names})
+	out := make([]LedgerEntry, 0, len(rows))
+	for _, t := range rows {
+		out = append(out, LedgerEntry{ID: t.ID, Tool: t.Tool, Status: t.Status, Counters: t.Counters, Artifacts: t.Artifacts})
 	}
 	return out
 }
@@ -253,17 +249,17 @@ type ContextOptions struct {
 
 // BuildContext merakit pesan protokol untuk satu giliran: system prompt +
 // task ledger + riwayat (dengan budget), lalu konteks giliran baru.
-func BuildContext(db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool) ([]llm.Message, error) {
-	return BuildContextWith(db, convID, userText, attachments, tools, ContextOptions{})
+func BuildContext(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool) ([]llm.Message, error) {
+	return BuildContextWith(ctx, db, convID, userText, attachments, tools, ContextOptions{})
 }
 
 // BuildContextWith sama dengan BuildContext, ditambah konteks workspace:
 // instruksi proyek dan index skill.
-func BuildContextWith(db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions) ([]llm.Message, error) {
+func BuildContextWith(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions) ([]llm.Message, error) {
 	sysContent := SystemPrompt(tools)
 	// Mode otonomi (PLAN/13) diberitahu ke model — plan mode yang tidak
 	// diketahui model hanya menghasilkan spam penolakan, bukan rencana.
-	mode := gateway.ModeFor(context.Background(), db, convID)
+	mode := gateway.ModeFor(ctx, db, convID)
 	if instr := mode.Instruction(); instr != "" {
 		sysContent += "\n\n" + instr
 	}
@@ -282,11 +278,11 @@ func BuildContextWith(db *store.DB, convID, userText string, attachments []store
 
 	// Daftar kerja percakapan ikut tiap giliran: rencana yang hanya hidup
 	// di riwayat akan hilang saat kompaksi, dan model mulai lagi dari nol.
-	if todo := todoContextBlock(db, convID); todo != "" {
+	if todo := todoContextBlock(ctx, db, convID); todo != "" {
 		msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: todo})
 	}
 
-	if ledger := TaskLedger(db, convID); len(ledger) > 0 {
+	if ledger := TaskLedger(ctx, db, convID); len(ledger) > 0 {
 		b, _ := json.MarshalIndent(ledger, "", "  ")
 		msgs = append(msgs, llm.Message{
 			Role: llm.RoleUser,
@@ -295,7 +291,7 @@ func BuildContextWith(db *store.DB, convID, userText string, attachments []store
 		})
 	}
 
-	history, err := db.ListMessages(context.Background(), convID)
+	history, err := db.ListMessages(ctx, convID)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +310,7 @@ func BuildContextWith(db *store.DB, convID, userText string, attachments []store
 	// Ringkasan kompaksi (PLAN/13 §5 #3) hidup DI LUAR budget riwayat,
 	// sama seperti ledger: ia menggantikan pesan-pesan yang dibuang,
 	// bukan menambah beban di sampingnya.
-	if comp, ok, err := db.GetCompaction(context.Background(), convID); err == nil && ok && comp.Summary != "" {
+	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok && comp.Summary != "" {
 		msgs = append(msgs, llm.Message{
 			Role: llm.RoleUser,
 			Content: fmt.Sprintf(

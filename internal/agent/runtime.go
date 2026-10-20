@@ -304,7 +304,7 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 	if err := r.compactIfNeeded(ctx, convID); err != nil {
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 	}
-	msgs, err := BuildContextWith(r.db, convID, text, attachments, r.turnToolsFiltered(ctx), r.contextOptions(convID))
+	msgs, err := BuildContextWith(ctx, r.db, convID, text, attachments, r.turnToolsFiltered(ctx), r.contextOptions(convID))
 	if err != nil {
 		return err
 	}
@@ -370,7 +370,7 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 	if err := r.compactIfNeeded(ctx, convID); err != nil {
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 	}
-	msgs, err := BuildContextWith(r.db, convID, continueInstruction, nil, r.turnToolsFiltered(ctx), r.contextOptions(convID))
+	msgs, err := BuildContextWith(ctx, r.db, convID, continueInstruction, nil, r.turnToolsFiltered(ctx), r.contextOptions(convID))
 	if err != nil {
 		return err
 	}
@@ -493,7 +493,7 @@ func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction string)
 	if err := r.compactIfNeeded(ctx, convID); err != nil {
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 	}
-	msgs, err := BuildContextWith(r.db, convID, instruction, nil, r.turnToolsFiltered(ctx), r.contextOptions(convID))
+	msgs, err := BuildContextWith(ctx, r.db, convID, instruction, nil, r.turnToolsFiltered(ctx), r.contextOptions(convID))
 	if err != nil {
 		return err
 	}

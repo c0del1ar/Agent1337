@@ -82,14 +82,14 @@ func (r *Runtime) askRegistry() (map[string]*pendingAsk, *sync.Mutex) {
 
 // TodoList membaca daftar kerja percakapan.
 func (r *Runtime) TodoList(convID string) ([]registry.TodoItem, error) {
-	return readTodoList(r.db, convID)
+	return readTodoList(context.Background(), r.db, convID)
 }
 
-func readTodoList(db *store.DB, convID string) ([]registry.TodoItem, error) {
+func readTodoList(ctx context.Context, db *store.DB, convID string) ([]registry.TodoItem, error) {
 	if convID == "" {
 		return nil, nil
 	}
-	raw, ok, err := db.GetSetting(context.Background(), settingTodoPrefix+convID)
+	raw, ok, err := db.GetSetting(ctx, settingTodoPrefix+convID)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -212,8 +212,8 @@ func (r *Runtime) isOrchestratorCall(ctx context.Context) bool {
 // ada. Dikirim tiap giliran supaya model tidak perlu memanggil todo_read
 // hanya untuk mengingat rencananya sendiri — tapi tool-nya tetap ada
 // untuk membaca ulang setelah kompaksi.
-func todoContextBlock(db *store.DB, convID string) string {
-	list, err := readTodoList(db, convID)
+func todoContextBlock(ctx context.Context, db *store.DB, convID string) string {
+	list, err := readTodoList(ctx, db, convID)
 	if err != nil || len(list) == 0 {
 		return ""
 	}

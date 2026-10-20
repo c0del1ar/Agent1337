@@ -64,7 +64,7 @@ func TestTodoContextBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
-	if block := todoContextBlock(db, conv.ID); block != "" {
+	if block := todoContextBlock(context.Background(), db, conv.ID); block != "" {
 		t.Fatalf("blok harus kosong, dapat %q", block)
 	}
 	if err := rt.TodoSave(conv.ID, []registry.TodoItem{
@@ -72,7 +72,7 @@ func TestTodoContextBlock(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("TodoSave: %v", err)
 	}
-	block := todoContextBlock(db, conv.ID)
+	block := todoContextBlock(context.Background(), db, conv.ID)
 	if !strings.Contains(block, "TASK LIST") || !strings.Contains(block, "enumerate hosts") {
 		t.Fatalf("blok = %q", block)
 	}

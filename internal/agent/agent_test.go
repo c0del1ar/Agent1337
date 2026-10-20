@@ -274,7 +274,7 @@ func TestBuildContextBudget(t *testing.T) {
 		})
 	}
 	tools := []*registry.Tool{}
-	msgs, err := BuildContext(db, conv.ID, "hello", nil, tools)
+	msgs, err := BuildContext(context.Background(), db, conv.ID, "hello", nil, tools)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}

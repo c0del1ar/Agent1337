@@ -164,7 +164,7 @@ func TestCompactTriggersAndInjects(t *testing.T) {
 	}
 
 	// BuildContext menyuntik ringkasan di depan riwayat tersisa.
-	msgs, err := BuildContext(db, conv.ID, "hello", nil, nil)
+	msgs, err := BuildContext(context.Background(), db, conv.ID, "hello", nil, nil)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestCompactFailureTolerated(t *testing.T) {
 	if _, ok, _ := db.GetCompaction(ctx, conv.ID); ok {
 		t.Error("tidak boleh ada baris kompaksi tersimpan")
 	}
-	if _, err := BuildContext(db, conv.ID, "hello", nil, nil); err != nil {
+	if _, err := BuildContext(context.Background(), db, conv.ID, "hello", nil, nil); err != nil {
 		t.Fatalf("BuildContext setelah kompaksi gagal: %v", err)
 	}
 }
@@ -298,7 +298,7 @@ func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
 	if _, err := rt.persistUserMessage(ctx, conv.ID, text, nil); err != nil {
 		t.Fatalf("persistUserMessage: %v", err)
 	}
-	msgs, err := BuildContext(db, conv.ID, text, nil, nil)
+	msgs, err := BuildContext(context.Background(), db, conv.ID, text, nil, nil)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}

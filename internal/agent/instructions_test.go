@@ -107,7 +107,7 @@ func TestBuildContextInjectsInstructionsAndSkills(t *testing.T) {
 		"---\ndescription: Audit a web app\n---\n\nSECRET BODY\n")
 
 	tools := []*registry.Tool{}
-	msgs, err := BuildContextWith(db, conv.ID, "hello", nil, tools, ContextOptions{Roots: []string{root}})
+	msgs, err := BuildContextWith(context.Background(), db, conv.ID, "hello", nil, tools, ContextOptions{Roots: []string{root}})
 	if err != nil {
 		t.Fatalf("BuildContextWith: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestBuildContextInjectsInstructionsAndSkills(t *testing.T) {
 	}
 
 	// Tanpa root: tidak ada blok tambahan.
-	msgs, err = BuildContext(db, conv.ID, "hello", nil, tools)
+	msgs, err = BuildContext(context.Background(), db, conv.ID, "hello", nil, tools)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
