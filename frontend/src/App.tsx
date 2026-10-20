@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
@@ -9,17 +9,33 @@ import { WhichKeyBar } from "./components/WhichKeyBar";
 import { ApprovalInboxModal } from "./components/ApprovalInboxModal";
 import { Tile } from "./components/Tile";
 import { Sidebar } from "./components/Sidebar";
-import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
 import { TaskSidebar } from "./components/TaskSidebar";
-import { SettingsPage } from "./components/SettingsPage";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ContextMenu } from "./components/ContextMenu";
 import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
-import { DevPanel } from "./features/dev/DevPanel";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { usePlaybookStore } from "./stores/playbookStore";
 import { useSettings } from "./features/settings/useSettings";
 import { createStreamBatcher } from "./lib/streamBatch";
+
+/**
+ * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
+ * MCPPanel + PlaybooksPanel), drawer detail task, dan DevPanel bersama-sama
+ * menyumbang sebagian besar bundle, tapi tidak satu pun terlihat saat app
+ * dibuka — memuatnya di awal hanya memperlambat start dan menambah memori.
+ * Drawer dan Settings sudah di-render kondisional, jadi chunk-nya baru
+ * diambil saat user membukanya.
+ */
+const SettingsPage = lazy(() =>
+  import("./components/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+const TaskDetailDrawer = lazy(() =>
+  import("./components/TaskDetailDrawer").then((m) => ({ default: m.TaskDetailDrawer })),
+);
+const DevPanel = lazy(() =>
+  import("./features/dev/DevPanel").then((m) => ({ default: m.DevPanel })),
+);
+
 import {
   Agent1337Logo,
   FileTextIcon,
@@ -75,6 +91,14 @@ export default function App() {
   useEffect(() => {
     showThinkingRef.current = settings.showThinking;
   }, [settings.showThinking]);
+
+  // Parser markdown ada di chunk terpisah supaya shell bisa tampil lebih
+  // dulu. Mulai ambil sekarang: riwayat percakapan baru tiba setelah
+  // pemanggilan async ke backend, jadi chunk-nya sudah siap sebelum pesan
+  // pertama dirender dan tidak ada kedipan teks polos.
+  useEffect(() => {
+    void import("./components/MarkdownBody");
+  }, []);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
@@ -1047,7 +1071,11 @@ export default function App() {
           onClose={toggleSidebar}
           onNewChat={newChat}
           onOpenTask={setDrawerTaskId}
-          devPanel={<DevPanel onSubmitted={(taskId) => taskId && setDrawerTaskId(taskId)} />}
+          devPanel={
+            <Suspense fallback={null}>
+              <DevPanel onSubmitted={(taskId) => taskId && setDrawerTaskId(taskId)} />
+            </Suspense>
+          }
         />
 
         <main className={`compositor-canvas ${canvasSwitching ? "compositor-canvas--switching" : ""}`}>
@@ -1087,7 +1115,9 @@ export default function App() {
       />
 
       {drawerTaskId && (
-        <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
+        <Suspense fallback={null}>
+          <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
+        </Suspense>
       )}
 
       <CommandPalette
@@ -1101,22 +1131,29 @@ export default function App() {
         onOpenPalette={() => setPaletteOpen(true)}
       />
 
-      <SettingsPage
-        open={settingsOpen}
-        theme={settings.theme}
-        fontScale={settings.fontScale}
-        nativeBypass={settings.nativeBypass}
-        showThinking={settings.showThinking}
-        smartAgent={settings.smartAgent}
-        onClose={() => setSettingsOpen(false)}
-        onToggleTheme={() =>
-          settings.setTheme(settings.theme === "dark" ? "light" : "dark")
-        }
-        onSetFontScale={settings.setFontScale}
-        onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
-        onToggleShowThinking={() => settings.setShowThinking(!settings.showThinking)}
-        onToggleSmartAgent={() => settings.setSmartAgent(!settings.smartAgent)}
-      />
+      {/* Dirender hanya saat dibuka: lazy + conditional membuat chunk
+          Settings (termasuk MCPPanel/PlaybooksPanel) tidak pernah diunduh
+          untuk user yang tidak membuka Settings. */}
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsPage
+            open={settingsOpen}
+            theme={settings.theme}
+            fontScale={settings.fontScale}
+            nativeBypass={settings.nativeBypass}
+            showThinking={settings.showThinking}
+            smartAgent={settings.smartAgent}
+            onClose={() => setSettingsOpen(false)}
+            onToggleTheme={() =>
+              settings.setTheme(settings.theme === "dark" ? "light" : "dark")
+            }
+            onSetFontScale={settings.setFontScale}
+            onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
+            onToggleShowThinking={() => settings.setShowThinking(!settings.showThinking)}
+            onToggleSmartAgent={() => settings.setSmartAgent(!settings.smartAgent)}
+          />
+        </Suspense>
+      )}
 
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>

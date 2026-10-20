@@ -1,6 +1,4 @@
-import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Component, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDownIcon,
   CheckIcon,
@@ -690,53 +688,19 @@ class MessageErrorBoundary extends Component<MessageErrorBoundaryProps, MessageE
   }
 }
 
-function CodeBlock({ language, code }: { language?: string; code: string }) {
-  const [copied, setCopied] = useState(false);
+/**
+ * MarkdownBody memuat parser markdown (react-markdown + remark, chunk
+ * terbesar di bundle) saat jawaban pertama dirender. Fallback-nya teks apa
+ * adanya: chunk disajikan dari aset lokal, jadi jedanya praktis tidak
+ * terlihat, dan kalau pun terlihat isi jawaban tetap terbaca.
+ */
+const MarkdownBody = lazy(() =>
+  import("./MarkdownBody").then((m) => ({ default: m.MarkdownBody })),
+);
 
-  const lines = useMemo(() => code.split("\n"), [code]);
-  const lineCount = lines.length;
-
-  const handleCopy = useCallback(() => {
-    navigator.clipboard?.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }, [code]);
-
-  const displayLang = (language || "code").toLowerCase();
-
-  return (
-    <div className="chat-code-block" data-language={displayLang}>
-      <div className="chat-code-header">
-        <span className="chat-code-lang mono">{displayLang}</span>
-        <span className="chat-code-meta mono">
-          {lineCount} {lineCount === 1 ? "line" : "lines"}
-        </span>
-        <button
-          type="button"
-          className={`chat-code-copy-btn ${copied ? "is-copied" : ""}`}
-          onClick={handleCopy}
-          title="Copy code to clipboard"
-          aria-label="Copy code to clipboard"
-        >
-          {copied ? (
-            <>
-              <CheckIcon size={12} className="text-ok" />
-              <span>Copied!</span>
-            </>
-          ) : (
-            <>
-              <CopyIcon size={12} />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
-      </div>
-      <pre className="chat-code-pre mono">
-        <code>{code}</code>
-      </pre>
-    </div>
-  );
+/** PlainTextBody — fallback sebelum chunk markdown siap. */
+function PlainTextBody({ text }: { text: string }) {
+  return <div style={{ whiteSpace: "pre-wrap" }}>{text}</div>;
 }
 
 /**
@@ -1072,29 +1036,9 @@ const MessageView = memo(function MessageView({
       {timeline.map((seg, idx) =>
         seg.kind === "text" ? (
           <div className="zcode-msg-body md" key={`seg-text-${idx}`}>
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                pre({ children }) {
-                  return <>{children}</>;
-                },
-                code({ className, children, ...props }) {
-                  const match = /language-([a-zA-Z0-9_-]+)/.exec(className || "");
-                  const codeStr = String(children).replace(/\n$/, "");
-                  const isBlock = Boolean(match) || String(children).includes("\n");
-                  if (isBlock) {
-                    return <CodeBlock language={match ? match[1] : undefined} code={codeStr} />;
-                  }
-                  return (
-                    <code className="zcode-inline-code" {...props}>
-                      {children}
-                    </code>
-                  );
-                },
-              }}
-            >
-              {seg.text}
-            </ReactMarkdown>
+            <Suspense fallback={<PlainTextBody text={seg.text} />}>
+              <MarkdownBody text={seg.text} />
+            </Suspense>
           </div>
         ) : (
           <ZCodeToolRow

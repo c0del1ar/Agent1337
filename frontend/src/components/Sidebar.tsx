@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Agent1337Logo,
   ChevronDownIcon,
@@ -13,7 +13,15 @@ import {
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
-import { ReportCompareModal } from "./ReportCompareModal";
+
+/**
+ * Modal perbandingan report hanya dipakai dari menu konteks proyek, jadi
+ * dimuat saat user benar-benar membukanya — bukan ikut bundle awal sidebar
+ * yang selalu ter-mount.
+ */
+const ReportCompareModal = lazy(() =>
+  import("./ReportCompareModal").then((m) => ({ default: m.ReportCompareModal })),
+);
 import {
   conversationCreate,
   conversationDelete,
@@ -791,14 +799,18 @@ export function Sidebar({
         </div>
       )}
 
-      <ReportCompareModal
-        open={compareProject !== null}
-        projectName={compareProject?.name ?? ""}
-        comparison={comparison}
-        loading={comparing}
-        error={compareError}
-        onClose={closeCompare}
-      />
+      {compareProject !== null && (
+        <Suspense fallback={null}>
+          <ReportCompareModal
+            open
+            projectName={compareProject?.name ?? ""}
+            comparison={comparison}
+            loading={comparing}
+            error={compareError}
+            onClose={closeCompare}
+          />
+        </Suspense>
+      )}
     </aside>
   );
 
