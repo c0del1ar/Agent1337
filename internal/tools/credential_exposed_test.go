@@ -1,0 +1,549 @@
+package tools
+
+// credential_exposed: pola nilai, aturan set (required/conditional),
+// filter placeholder, masking, pemindaian URL/file, dan invarian bahwa
+// nilai rahasia tidak pernah muncul di row/artifact/summary.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"agent1337/internal/registry"
+)
+
+// TestCredentialPatternVectors: satu vektor valid per pola nilai.
+func TestCredentialPatternVectors(t *testing.T) {
+	cases := []struct {
+		name   string
+		text   string
+		rule   string
+		secret string
+	}{
+		{"aws", "creds AKIAIOSFODNN7EXAMPLE end", "aws_access_key_id", "AKIAIOSFODNN7EXAMPLE"},
+		{"github", "token ghp_1234567890abcdefghijklmnopqrstuvwxyz done", "github_token",
+			"ghp_1234567890abcdefghijklmnopqrstuvwxyz"},
+		{"github_pat", "github_pat_11ABCDEFG0123456789_abcdefghijklmnop", "github_token",
+			"github_pat_11ABCDEFG0123456789_abcdefghijklmnop"},
+		{"gitlab", "glpat-abcdefghij0123456789", "gitlab_token", "glpat-abcdefghij0123456789"},
+		{"slack", "xoxb-123456789012-abcdefghijklmnop", "slack_token",
+			"xoxb-123456789012-abcdefghijklmnop"},
+		{"slack_hook", "https://hooks.slack.com/services/T00000000/B00000000/abcdefghijklmnopqrstuvwx",
+			"slack_webhook", "https://hooks.slack.com/services/T00000000/B00000000/abcdefghijklmnopqrstuvwx"},
+		{"stripe_live", "sk_live_abcdefghijklmnopqrstuvwx", "stripe_live_key",
+			"sk_live_abcdefghijklmnopqrstuvwx"},
+		{"stripe_test", "rk_test_abcdefghijklmnopqrstuvwx", "stripe_test_key",
+			"rk_test_abcdefghijklmnopqrstuvwx"},
+		{"sendgrid", "SG.abcdefghijklmnop.qrstuvwxyz012345", "sendgrid_api_key",
+			"SG.abcdefghijklmnop.qrstuvwxyz012345"},
+		{"mailgun", "key-0123456789abcdef0123456789abcdef", "mailgun_key",
+			"key-0123456789abcdef0123456789abcdef"},
+		{"google", "AIzaSyA1234567890abcdefghijklmnopqrstuv", "google_api_key",
+			"AIzaSyA1234567890abcdefghijklmnopqrstuv"},
+		{"google_oauth", "GOCSPX-abcdefghijklmnopqrstuvwxyz12", "google_oauth_client_secret",
+			"GOCSPX-abcdefghijklmnopqrstuvwxyz12"},
+		{"digitalocean", "dop_v1_" + strings.Repeat("a", 64), "digitalocean_token",
+			"dop_v1_" + strings.Repeat("a", 64)},
+		{"npm", "npm_abcdefghijklmnopqrstuvwxyz0123456789", "npm_token",
+			"npm_abcdefghijklmnopqrstuvwxyz0123456789"},
+		{"shopify", "shpat_" + strings.Repeat("0f", 16), "shopify_token",
+			"shpat_" + strings.Repeat("0f", 16)},
+		{"square", "sq0atp-abcdefghijklmnopqrstuv", "square_token", "sq0atp-abcdefghijklmnopqrstuv"},
+		{"razorpay", "rzp_live_abcdefghijklmn", "razorpay_key", "rzp_live_abcdefghijklmn"},
+		{"paddle", "pdl_live_apikey_abcdefghijklmnopqrst", "paddle_key",
+			"pdl_live_apikey_abcdefghijklmnopqrst"},
+		{"telegram", "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi", "telegram_bot_token",
+			"123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi"},
+		{"anthropic", "sk-ant-api03-abcdefghijklmnopqrstuvwx", "anthropic_api_key",
+			"sk-ant-api03-abcdefghijklmnopqrstuvwx"},
+		{"openai", "sk-proj-abcdefghijklmnopqrstuvwxyz012345", "openai_api_key",
+			"sk-proj-abcdefghijklmnopqrstuvwxyz012345"},
+		{"huggingface", "hf_abcdefghijklmnopqrstuvwxyz012345", "huggingface_token",
+			"hf_abcdefghijklmnopqrstuvwxyz012345"},
+		{"private_key", "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\n",
+			"private_key", "-----BEGIN RSA PRIVATE KEY-----"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raws := credScanText("src", "body", []byte(tc.text))
+			var hit *credRaw
+			for i := range raws {
+				if raws[i].Rule == tc.rule {
+					hit = &raws[i]
+					break
+				}
+			}
+			if hit == nil {
+				t.Fatalf("pola %s tidak cocok untuk %q", tc.rule, tc.text)
+			}
+			if !strings.HasPrefix(hit.Secret, tc.secret) && hit.Secret != tc.secret {
+				t.Fatalf("secret = %q, mau %q", hit.Secret, tc.secret)
+			}
+			if hit.Fingerprint == "" || !strings.HasPrefix(hit.Fingerprint, "sha256:") {
+				t.Fatalf("fingerprint kosong: %+v", hit)
+			}
+		})
+	}
+}
+
+// TestCredentialNoFalsePositives: teks jinak tidak boleh menghasilkan temuan.
+func TestCredentialNoFalsePositives(t *testing.T) {
+	texts := []string{
+		"<html><body>Welcome to the dashboard</body></html>",
+		"",
+		"{\"items\":[{\"id\":1,\"name\":\"widget\"}]}",
+		"the quick brown fox jumps over the lazy dog",
+		"AKIAIOSFODNN7EXAMPL",               // 17 char, kurang satu
+		"sk_live_short",                     // terlalu pendek
+		"https://example.com/not-a-webhook", // bukan webhook Slack/Discord
+		"user:password",                     // placeholder
+		"PASSWORD=changeme",
+		"API_KEY=<your-api-key-here>",
+		"SECRET_KEY=${SECRET_KEY}",
+		"DB_PASSWORD=********",
+		"TOKEN=xxxxxxxxxxxxxxxx",
+		"password = 'changeme'",
+	}
+	for _, text := range texts {
+		if got := credScanText("src", "body", []byte(text)); len(got) != 0 {
+			t.Errorf("false positive untuk %q: %+v", text, got)
+		}
+	}
+}
+
+// TestCredentialRequiredSet: set penyedia hanya dilaporkan bila lengkap.
+func TestCredentialRequiredSet(t *testing.T) {
+	complete := "TWILIO_ACCOUNT_SID=AC0123456789abcdef0123456789abcdef\n" +
+		"TWILIO_AUTH_TOKEN=0123456789abcdef0123456789abcdef\n"
+	raws := credScanText("src", "env", []byte(complete))
+	found := false
+	for _, r := range raws {
+		if r.Rule == "set:twilio" {
+			found = true
+			if r.Secret != "0123456789abcdef0123456789abcdef" {
+				t.Fatalf("secret set Twilio = %q (harus auth token, bukan SID)", r.Secret)
+			}
+			if !strings.Contains(r.Detail, "TWILIO_ACCOUNT_SID=") {
+				t.Fatalf("detail harus menyebut key SID: %q", r.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("set Twilio lengkap tidak terdeteksi: %+v", raws)
+	}
+
+	// Hanya SID tanpa token → bukan temuan set.
+	partial := "TWILIO_ACCOUNT_SID=AC0123456789abcdef0123456789abcdef\n"
+	for _, r := range credScanText("src", "env", []byte(partial)) {
+		if r.Rule == "set:twilio" {
+			t.Fatalf("set Twilio dilaporkan tanpa auth token: %+v", r)
+		}
+	}
+
+	// Placeholder di salah satu slot membatalkan seluruh set.
+	placeholder := "BRAINTREE_MERCHANT_ID=merchant123\n" +
+		"BRAINTREE_PUBLIC_KEY=public1234\n" +
+		"BRAINTREE_PRIVATE_KEY=changeme\n"
+	for _, r := range credScanText("src", "env", []byte(placeholder)) {
+		if r.Rule == "set:braintree" {
+			t.Fatalf("set dengan placeholder dilaporkan: %+v", r)
+		}
+	}
+}
+
+// TestCredentialSMTPSet: set SMTP per penyedia + generik.
+func TestCredentialSMTPSet(t *testing.T) {
+	cfg := "MAILGUN_SMTP_SERVER=smtp.mailgun.org\n" +
+		"MAILGUN_SMTP_LOGIN=postmaster@mg.example.com\n" +
+		"MAILGUN_SMTP_PASSWORD=Sup3rS3cretMailgun\n"
+	raws := credScanText("src", "env", []byte(cfg))
+	var hit *credRaw
+	for i := range raws {
+		if strings.HasPrefix(raws[i].Rule, "smtp_set:") {
+			hit = &raws[i]
+			break
+		}
+	}
+	if hit == nil {
+		t.Fatalf("set SMTP Mailgun tidak terdeteksi: %+v", raws)
+	}
+	if hit.Provider != "Mailgun" {
+		t.Fatalf("provider = %q", hit.Provider)
+	}
+	if hit.Secret != "Sup3rS3cretMailgun" {
+		t.Fatalf("secret = %q", hit.Secret)
+	}
+	// Host boleh tampil; user disamarkan.
+	if !strings.Contains(hit.Detail, "smtp.mailgun.org") {
+		t.Fatalf("detail harus memuat host: %q", hit.Detail)
+	}
+	if strings.Contains(hit.Detail, "postmaster@mg.example.com") {
+		t.Fatalf("email user tidak boleh utuh di detail: %q", hit.Detail)
+	}
+	if !strings.Contains(hit.Detail, "@mg.example.com") {
+		t.Fatalf("domain email harus dipertahankan: %q", hit.Detail)
+	}
+}
+
+// TestCredentialAWSVariants: secret key eksplisit + set sementara ASIA.
+func TestCredentialAWSVariants(t *testing.T) {
+	secret := "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+	text := "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\nAWS_SECRET_ACCESS_KEY=" + secret + "\n"
+	raws := credScanText("src", "env", []byte(text))
+	var haveSecret bool
+	for _, r := range raws {
+		if r.Rule == "aws_secret_access_key" {
+			haveSecret = true
+			if r.Secret != secret {
+				t.Fatalf("secret = %q", r.Secret)
+			}
+		}
+	}
+	if !haveSecret {
+		t.Fatalf("AWS secret key tidak terdeteksi: %+v", raws)
+	}
+
+	session := "AWS_ACCESS_KEY_ID=ASIAIOSFODNN7EXAMPLE\n" +
+		"AWS_SECRET_ACCESS_KEY=" + secret + "\n" +
+		"AWS_SESSION_TOKEN=" + "FwoGZXIvYXdzEJr//////////wEaDK9mZ2hqazEyMzQ1NQ==" + "\n"
+	var haveTemp bool
+	for _, r := range credScanText("src", "env", []byte(session)) {
+		if r.Rule == "aws_temporary_credentials" {
+			haveTemp = true
+			if r.Secret != "ASIAIOSFODNN7EXAMPLE" {
+				t.Fatalf("mask set sementara harus access key id, dapat %q", r.Secret)
+			}
+		}
+	}
+	if !haveTemp {
+		t.Fatalf("set sementara ASIA tidak terdeteksi")
+	}
+}
+
+// TestCredentialKeyValueKinds: klasifikasi nama key generik.
+func TestCredentialKeyValueKinds(t *testing.T) {
+	text := "DB_PASSWORD=Xk9mQ2vL7pR4tW1z\n" +
+		"STRIPE_API_KEY=not-a-real-stripe-prefix-9f8e7d\n" +
+		"JWT_SECRET=a8f5f167f44f4964e6c998dee827110c\n"
+	raws := credScanText("src", "yaml", []byte(text))
+	kinds := map[string]string{}
+	for _, r := range raws {
+		if strings.HasPrefix(r.Rule, "key:") {
+			kinds[r.Rule] = r.Kind
+		}
+	}
+	if kinds["key:db_password"] != "password" {
+		t.Errorf("db_password → %q", kinds["key:db_password"])
+	}
+	if kinds["key:stripe_api_key"] != "api_key" {
+		t.Errorf("stripe_api_key → %q", kinds["key:stripe_api_key"])
+	}
+	if kinds["key:jwt_secret"] != "secret_key" {
+		t.Errorf("jwt_secret → %q", kinds["key:jwt_secret"])
+	}
+}
+
+// TestCredentialJSONAndYAMLFormats: nilai berkutip di JSON/YAML.
+func TestCredentialJSONAndYAMLFormats(t *testing.T) {
+	jsonText := `{"database":{"password":"Q7vL2mR9xT4wZ8kP"},"api_key":"Z3nB6cV1mQ8xL5pR"}`
+	raws := credScanText("src", "body", []byte(jsonText))
+	secrets := map[string]bool{}
+	for _, r := range raws {
+		secrets[r.Secret] = true
+	}
+	if !secrets["Q7vL2mR9xT4wZ8kP"] {
+		t.Fatalf("password JSON tidak terdeteksi: %+v", raws)
+	}
+	if !secrets["Z3nB6cV1mQ8xL5pR"] {
+		t.Fatalf("api_key JSON tidak terdeteksi: %+v", raws)
+	}
+
+	yamlText := "database:\n  password: \"Q7vL2mR9xT4wZ8kP\"\n"
+	raws = credScanText("src", "body", []byte(yamlText))
+	if len(raws) == 0 {
+		t.Fatalf("password YAML tidak terdeteksi")
+	}
+	if raws[0].Secret != "Q7vL2mR9xT4wZ8kP" {
+		t.Fatalf("kutip tidak dibersihkan: %q", raws[0].Secret)
+	}
+}
+
+// TestCredentialMasking: nilai utuh tidak boleh muncul di output mana pun.
+func TestCredentialMasking(t *testing.T) {
+	secret := "sk_live_abcdefghijklmnopqrstuvwx"
+	if got := credMaskSecret(secret); got != "sk_l…uvwx" {
+		t.Fatalf("mask = %q", got)
+	}
+	if got := credMaskSecret("abcd"); got != "****" {
+		t.Fatalf("mask pendek = %q", got)
+	}
+	if got := credMaskSecret("abcdefghij"); got != "a********j" {
+		t.Fatalf("mask sedang = %q", got)
+	}
+
+	// URL: userinfo dan param sensitif disamarkan.
+	got := credMaskURL("https://user:hunter2@example.com/p?api_key=abcdef1234567890&q=ok")
+	if strings.Contains(got, "hunter2") || strings.Contains(got, "abcdef1234567890") {
+		t.Fatalf("URL tidak disamarkan: %q", got)
+	}
+	if !strings.Contains(got, "q=ok") {
+		t.Fatalf("param non-sensitif harus utuh: %q", got)
+	}
+
+	// Nilai yang cocok pola juga disamarkan meski nama param tak dikenal.
+	got = credMaskURL("https://example.com/cb?x=sk_live_abcdefghijklmnopqrstuvwx")
+	if strings.Contains(got, "abcdefghijklmnopqrstuvwx") {
+		t.Fatalf("nilai berpola kredensial tidak disamarkan: %q", got)
+	}
+}
+
+// TestCredentialArtifactsNeverContainRawSecret: jalur penuh tool, lalu
+// periksa row, log, summary, dan artifact.
+func TestCredentialArtifactsNeverContainRawSecret(t *testing.T) {
+	const awsID = "AKIAIOSFODNN7EXAMPLE"
+	const stripeKey = "sk_live_0123456789abcdefghijklmn"
+	const dbPass = "Xk9mQ2vL7pR4tW1zQ8"
+
+	body := "AWS_ACCESS_KEY_ID=" + awsID + "\n" +
+		"STRIPE_SECRET=" + stripeKey + "\n" +
+		"DB_PASSWORD=" + dbPass + "\n"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Debug-Token", stripeKey)
+		w.Header().Set("Set-Cookie", "session="+stripeKey)
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	ev := &collectEmitter{}
+	out, err := runCredentialExposed(context.Background(), registry.Input{
+		Params:  map[string]any{"targets": []string{srv.URL + "/config?api_key=" + stripeKey}},
+		Workdir: dir,
+	}, ev)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	// Set-Cookie dilewati; header lain dipindai. Lokasi header bisa
+	// bukan lokasi pertama (URL juga memuat kunci yang sama), jadi
+	// periksa daftar lokasi di Extra.
+	var headerHits, setCookieHits int
+	for _, r := range ev.rows {
+		var f credFinding
+		if err := json.Unmarshal([]byte(r.Extra), &f); err != nil {
+			t.Fatalf("Extra bukan JSON: %v", err)
+		}
+		for _, loc := range f.Locations {
+			if strings.Contains(loc.Where, "Set-Cookie") {
+				setCookieHits++
+			}
+			if strings.Contains(loc.Where, "X-Debug-Token") {
+				headerHits++
+			}
+		}
+	}
+	if setCookieHits != 0 {
+		t.Errorf("Set-Cookie tidak boleh dipindai (%d lokasi)", setCookieHits)
+	}
+	if headerHits == 0 {
+		t.Errorf("header X-Debug-Token tidak dipindai")
+	}
+
+	blob := strings.Join(ev.logs, "\n") + "\n"
+	for _, r := range ev.rows {
+		blob += r.Target + "\n" + r.Detail + "\n" + r.Extra + "\n"
+	}
+	for _, s := range out.Summary.Samples {
+		blob += s + "\n"
+	}
+	for _, s := range out.Summary.Notes {
+		blob += s + "\n"
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		blob += string(b)
+	}
+
+	for _, secret := range []string{stripeKey, dbPass} {
+		if strings.Contains(blob, secret) {
+			t.Fatalf("nilai rahasia bocor ke output: %q", secret)
+		}
+	}
+	// AWS access key ID bukan rahasia (ia identitas), tapi tetap harus
+	// disamarkan karena pola nilai menganggapnya kredensial.
+	if strings.Contains(blob, awsID) {
+		t.Fatalf("AWS access key id tampil utuh di output")
+	}
+	// Fingerprint tetap ada supaya temuan bisa dikorelasikan.
+	if !strings.Contains(blob, "sha256:") {
+		t.Fatalf("fingerprint hilang dari output")
+	}
+
+	// Artifact terdaftar.
+	names := map[string]bool{}
+	for _, a := range out.Artifacts {
+		names[a.Name] = true
+	}
+	if !names["credentials.txt"] || !names["credentials.jsonl"] {
+		t.Fatalf("artifact tidak lengkap: %+v", out.Artifacts)
+	}
+}
+
+// TestCredentialFileSource: file lampiran dipindai; biner dilewati.
+func TestCredentialFileSource(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.env")
+	if err := os.WriteFile(path, []byte("API_KEY=Z3nB6cV1mQ8xL5pR\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ev := &collectEmitter{}
+	out, err := runCredentialExposed(context.Background(), registry.Input{
+		Params:  map[string]any{"sample": path},
+		Workdir: dir,
+	}, ev)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if out.Summary.Counters["findings"] == 0 {
+		t.Fatalf("file .env tidak menghasilkan temuan: %+v", out.Summary)
+	}
+
+	// Biner: NUL byte → dilewati, tidak ada temuan.
+	binPath := filepath.Join(dir, "blob.bin")
+	if err := os.WriteFile(binPath, append([]byte{0, 1, 2, 3}, []byte("AKIAIOSFODNN7EXAMPLE")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ev = &collectEmitter{}
+	out, err = runCredentialExposed(context.Background(), registry.Input{
+		Params:  map[string]any{"sample": binPath},
+		Workdir: dir,
+	}, ev)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if out.Summary.Counters["skipped_binary"] != 1 {
+		t.Fatalf("biner tidak dilewati: %+v", out.Summary.Counters)
+	}
+	if out.Summary.Counters["findings"] != 0 {
+		t.Fatalf("biner menghasilkan temuan: %+v", out.Summary)
+	}
+}
+
+// TestCredentialMinConfidenceHigh: mode high membuang temuan medium.
+func TestCredentialMinConfidenceHigh(t *testing.T) {
+	// `..._TOKEN` ber-confidence medium.
+	text := "REFRESH_TOKEN=Xk9mQ2vL7pR4tW1zQ8"
+	all := credScanText("src", "env", []byte(text))
+	if len(all) == 0 {
+		t.Fatalf("temuan medium hilang")
+	}
+	if all[0].Confidence != "medium" {
+		t.Fatalf("confidence = %q", all[0].Confidence)
+	}
+	if got := credAggregate(all, "high"); len(got) != 0 {
+		t.Fatalf("min_confidence=high masih melaporkan medium: %+v", got)
+	}
+	if got := credAggregate(all, "medium"); len(got) != 1 {
+		t.Fatalf("min_confidence=medium = %d temuan", len(got))
+	}
+}
+
+// TestCredentialDedupeAndLocations: nilai sama di dua tempat → satu
+// temuan dengan dua lokasi.
+func TestCredentialDedupeAndLocations(t *testing.T) {
+	raws := credScanText("a", "body", []byte("AKIAIOSFODNN7EXAMPLE"))
+	raws = append(raws, credScanText("b", "header:X-Amz", []byte("AKIAIOSFODNN7EXAMPLE"))...)
+	got := credAggregate(raws, "medium")
+	var aws []credFinding
+	for _, f := range got {
+		if f.Rule == "aws_access_key_id" {
+			aws = append(aws, f)
+		}
+	}
+	if len(aws) != 1 {
+		t.Fatalf("temuan AWS = %d, mau 1 (dedupe fingerprint)", len(aws))
+	}
+	if len(aws[0].Locations) != 2 {
+		t.Fatalf("lokasi = %d, mau 2: %+v", len(aws[0].Locations), aws[0].Locations)
+	}
+}
+
+// TestCredentialRequiresSource: tanpa targets dan sample → error.
+func TestCredentialRequiresSource(t *testing.T) {
+	_, err := runCredentialExposed(context.Background(), registry.Input{
+		Params: map[string]any{}, Workdir: t.TempDir(),
+	}, &collectEmitter{})
+	if err == nil {
+		t.Fatalf("harus error tanpa sumber")
+	}
+}
+
+// TestCredentialErrorDoesNotLeakURLSecret: kegagalan koneksi tidak boleh
+// membocorkan kredensial yang ada di query string.
+func TestCredentialErrorDoesNotLeakURLSecret(t *testing.T) {
+	const secret = "sk_live_0123456789abcdefghijklmn"
+	// Server dinyalakan lalu dimatikan: koneksi gagal, dan pesan error
+	// net/http memuat URL lengkap.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	target := srv.URL + "/x?api_key=" + secret
+	srv.Close()
+
+	ev := &collectEmitter{}
+	if _, err := runCredentialExposed(context.Background(), registry.Input{
+		Params:  map[string]any{"targets": []string{target}},
+		Workdir: t.TempDir(),
+	}, ev); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if len(ev.rows) != 1 || ev.rows[0].State != "error" {
+		t.Fatalf("mau satu row error: %+v", ev.rows)
+	}
+	blob := ev.rows[0].Target + "\n" + ev.rows[0].Detail
+	for _, l := range ev.logs {
+		blob += "\n" + l
+	}
+	if strings.Contains(blob, secret) {
+		t.Fatalf("kredensial URL bocor lewat pesan error: %q", blob)
+	}
+	if !strings.Contains(ev.rows[0].Detail, "api_key=") {
+		t.Fatalf("detail error harus tetap informatif: %q", ev.rows[0].Detail)
+	}
+}
+
+// TestCredentialSummaryIsValidJSON: Extra row harus JSON valid.
+func TestCredentialSummaryIsValidJSON(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("token AKIAIOSFODNN7EXAMPLE\n"))
+	}))
+	defer srv.Close()
+
+	ev := &collectEmitter{}
+	if _, err := runCredentialExposed(context.Background(), registry.Input{
+		Params:  map[string]any{"targets": []string{srv.URL}},
+		Workdir: t.TempDir(),
+	}, ev); err != nil {
+		t.Fatal(err)
+	}
+	if len(ev.rows) == 0 {
+		t.Fatalf("tidak ada row")
+	}
+	var v map[string]any
+	if err := json.Unmarshal([]byte(ev.rows[0].Extra), &v); err != nil {
+		t.Fatalf("Extra bukan JSON: %v (%q)", err, ev.rows[0].Extra)
+	}
+}

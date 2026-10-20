@@ -17,7 +17,7 @@ Feature surface:
   `AGENTS.md` (or `CLAUDE.md`) and a `.skills/` folder in the workspace or
   project folder to give the agent team conventions and loadable
   playbooks; only the skill index is in context until one is loaded.
-- **Toolkit** — 113+ deterministic tools across discovery, OSINT
+- **Toolkit** — 114+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -50,7 +50,10 @@ Feature surface:
   path injection — raw tokens are never stored in findings. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
-  probing, and `detection_payloads` (validates the embedded
+  probing, `credential_exposed` (detects leaked credentials in a
+  response body or attached file — provider formats and key=value
+  secrets, with values masked and fingerprinted, never used or
+  validated), and `detection_payloads` (validates the embedded
   sigma/yara rule sets against inert fixtures and exports the corpus
   for testing your own SIEM/EDR stack).
 - **Autonomy modes** — plan / cautious / standard / full per conversation,

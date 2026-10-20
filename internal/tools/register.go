@@ -180,6 +180,11 @@ func RegisterAll() {
 	registry.Register(CookieAudit())
 	registry.Register(TLSFingerprint())
 	registry.Register(DetectionPayloads())
+	// credential_exposed: deteksi kredensial terbuka di respons HTTP atau
+	// file lampiran user. Deteksi saja — nilai disamarkan + fingerprint,
+	// tidak pernah dipakai/diuji ke penyedia, dan tidak mendeklarasikan
+	// ChainStates supaya temuan tidak dirantai ke tool yang memakainya.
+	registry.Register(CredentialExposed())
 	// Eksploitasi native (T1–T5, permintaan user): konfirmasi + eksploitasi
 	// BOUNDED langsung ke target user — korpus payload/query/file/endpoint
 	// dibangun tool, tanpa relay input arbitrer dari model, cap request

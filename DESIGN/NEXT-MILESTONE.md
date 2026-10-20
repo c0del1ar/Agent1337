@@ -74,6 +74,21 @@ would tackle them:
   fallback to `ListSharenames()` when the pipe is unavailable. Wire
   layout verified byte-for-byte against impacket's NDR encoder; new
   `FuzzSMBRPCResponse` target in CI.
+- **Exposed-credential detection** — `credential_exposed` scans an HTTP
+  response (one GET per URL, no crawling, `Set-Cookie` skipped) or a
+  user-attached file for known credential formats (AWS, GitHub, GitLab,
+  Slack, Stripe, SendGrid, Google, DigitalOcean, npm, PyPI, Shopify,
+  Square, Razorpay, Paddle, Telegram, Anthropic, OpenAI, Hugging Face,
+  private-key blocks, webhooks) plus key=value secrets across env/YAML/
+  JSON/TOML/PHP, including provider credential sets that require a
+  complete tuple (SMTP per provider, Twilio, Vonage, Plivo, MessageBird,
+  Sinch, Telesign, ClickSend, Bandwidth, PayPal, Braintree, Adyen,
+  Checkout.com, Authorize.Net, 2Checkout, PayU, Mailgun) and the AWS
+  temporary-credential rule (`ASIA…` + session token). Detection only:
+  values are masked and SHA-256 fingerprinted in rows, artifacts, logs,
+  and summaries — never used, validated, or chained onward. Placeholder
+  and low-entropy values are filtered. New `FuzzCredentialScanText`
+  target in CI.
 - **ARM64 disassembly** — `disasm_view` v1.1.0 decodes AArch64 in
   addition to x86/x86-64, for ELF `EM_AARCH64` and PE machine `0xAA64`.
   Fixed 4-byte instruction width with 4-byte resync on undecodable

@@ -13,13 +13,14 @@ import (
 // xxe_verify, nosql_inject, ldap_inject, jwt_audit; 108 → 109 oleh
 // web_search — pencarian web terbuka untuk profiling berbasis nama;
 // 109 → 112 oleh harness interaktif: todo_read, todo_write, ask_user;
-// 112 → 113 oleh skill_load — playbook proyek yang dimuat on demand).
+// 112 → 113 oleh skill_load — playbook proyek yang dimuat on demand;
+// 113 → 114 oleh credential_exposed — deteksi kredensial terbuka).
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 113 {
-		t.Fatalf("jumlah tool = %d, ingin 113", n)
+	if n := len(registry.All()); n != 114 {
+		t.Fatalf("jumlah tool = %d, ingin 114", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",
@@ -38,6 +39,8 @@ func TestToolCountS16(t *testing.T) {
 		"todo_read", "todo_write", "ask_user",
 		// Playbook proyek (progressive disclosure).
 		"skill_load",
+		// Deteksi kredensial terbuka (respons HTTP / file lampiran).
+		"credential_exposed",
 	} {
 		if _, ok := registry.Get(name); !ok {
 			t.Errorf("tool %s tidak terdaftar", name)

@@ -648,3 +648,37 @@ func FuzzDisasmARM64Sweep(f *testing.F) {
 		}
 	})
 }
+
+// FuzzCredentialScanText: teks acak/termutasi (body respons, config,
+// bundle JS) → pemindai kredensial tidak boleh panic/hang dan tidak
+// boleh melaporkan temuan melebihi cap per rule.
+func FuzzCredentialScanText(f *testing.F) {
+	f.Add([]byte("AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\nAWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n"))
+	f.Add([]byte(`{"database":{"password":"Q7vL2mR9xT4wZ8kP"},"api_key":"Z3nB6cV1mQ8xL5pR"}`))
+	f.Add([]byte("MAILGUN_SMTP_SERVER=smtp.mailgun.org\nMAILGUN_SMTP_LOGIN=postmaster@mg.example.com\nMAILGUN_SMTP_PASSWORD=Sup3rS3cretMailgun\n"))
+	f.Add([]byte("-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\n"))
+	f.Add([]byte("token sk_live_abcdefghijklmnopqrstuvwx and ghp_1234567890abcdefghijklmnopqrstuvwxyz"))
+	f.Add([]byte{})
+	f.Add([]byte("=\x00\x00:::==="))
+
+	f.Fuzz(func(t *testing.T, text []byte) {
+		raws := credScanText("fuzz", "body", text)
+		if len(raws) > len(credPatterns)*credMaxMatchesPerRule+credMaxMatchesPerRule*4 {
+			t.Fatalf("temuan %d melebihi batas", len(raws))
+		}
+		for _, r := range raws {
+			// Mask tidak boleh sama dengan nilai asli untuk secret
+			// panjang: itu berarti masking gagal.
+			if len(r.Secret) > 12 && r.Masked == r.Secret {
+				t.Fatalf("mask gagal untuk %q", r.Secret)
+			}
+			if r.Fingerprint == "" {
+				t.Fatalf("fingerprint kosong untuk rule %s", r.Rule)
+			}
+		}
+		// Agregasi juga harus tahan input apa pun.
+		_ = credAggregate(raws, "medium")
+		_ = credLooksText(text)
+		_ = credParseKV(string(text))
+	})
+}
