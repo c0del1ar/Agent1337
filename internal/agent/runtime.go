@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
+	"agent1337/internal/perf"
 	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
@@ -121,8 +123,9 @@ func (r *Runtime) contextOptions(convID string) ContextOptions {
 
 var ErrTurnInProgress = errors.New("agent: giliran lain sedang berjalan")
 
-// payload event chat.
-type deltaPayload struct {
+// streamFragmentPayload adalah bentuk JSON bersama chat:delta dan
+// chat:thought: keduanya fragmen teks untuk pesan giliran yang sama.
+type streamFragmentPayload struct {
 	ConvID string `json:"convId"`
 	MsgID  string `json:"msgId"`
 	Delta  string `json:"delta"`
@@ -130,10 +133,36 @@ type deltaPayload struct {
 
 // thoughtPayload membawa fragmen thinking model (reasoning_content) —
 // ditampilkan terpisah dari konten jawaban, bukan dicampur ke chat:delta.
-type thoughtPayload struct {
-	ConvID string `json:"convId"`
-	MsgID  string `json:"msgId"`
-	Delta  string `json:"delta"`
+type thoughtPayload = streamFragmentPayload
+
+// SettingShowThinking mengatur apakah reasoning model dialirkan ke UI
+// sebagai chat:thought. Default ON (perilaku lama). Mematikannya
+// menghentikan seluruh lintasan bridge + render blok "Thought process" —
+// jalur yang membuat UI membeku saat model mengalirkan reasoning panjang.
+// Reasoning tetap dipersist di kolom messages.reasoning, jadi menyalakan
+// kembali tidak menghilangkan riwayat.
+const SettingShowThinking = "ui.show_thinking"
+
+// showThinkingEnabled membaca setting ui.show_thinking. Gagal baca
+// diperlakukan fail-open (ON), sama seperti kebijakan settings lain:
+// settings rusak tidak boleh diam-diam menyembunyikan thinking.
+func showThinkingEnabled(ctx context.Context, db *store.DB) bool {
+	raw, ok, err := db.GetSetting(ctx, SettingShowThinking)
+	if err != nil || !ok {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(unquote(raw))) {
+	case "false", "0", "off", "no":
+		return false
+	}
+	return true
+}
+
+// perfStreamInterval adalah jeda flush fragmen stream ke UI. Smart Agent
+// memperpanjangnya; mode normal memakai default coalescer.
+func perfStreamInterval(ctx context.Context, db *store.DB) time.Duration {
+	ms := perf.StreamFlushInterval(ctx, db, int(streamFlushInterval/time.Millisecond))
+	return time.Duration(ms) * time.Millisecond
 }
 
 type toolPayload struct {
@@ -557,6 +586,12 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 		attachments: attachments,
 		emit:        true,
 		agentID:     orchID,
+		// Dibaca sekali per giliran: setting berubah di tengah giliran
+		// berlaku pada giliran berikutnya, bukan memotong stream yang
+		// sedang berjalan.
+		showThoughts:      showThinkingEnabled(ctx, r.db),
+		streamInterval:    perfStreamInterval(ctx, r.db),
+		parallelToolCalls: perf.ParallelToolLimit(ctx, r.db, MaxParallelToolCalls),
 	}
 	if orchID != "" {
 		// Orchestrator ikut membaca mailbox-nya (M-3): worker bisa bertanya

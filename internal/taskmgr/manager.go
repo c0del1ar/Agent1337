@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/oklog/ulid/v2"
 
+	"agent1337/internal/perf"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 )
@@ -22,6 +24,17 @@ import (
 type EventSink interface {
 	Emit(event string, payload any)
 }
+
+// smartAgentLimit adalah jumlah task yang boleh berjalan bersamaan saat
+// mode Smart Agent aktif. Satu task sudah paralel di dalamnya (tiap tool
+// punya goroutine per target), jadi satu task aktif adalah titik terendah
+// yang masih membuat scan berjalan.
+const smartAgentLimit = 1
+
+// smartAgentRefresh adalah seberapa sering setting dibaca ulang. Toggle di
+// Settings harus berlaku dalam hitungan detik tanpa restart, tapi membaca
+// SQLite tiap tick batching juga tidak ada gunanya.
+const smartAgentRefresh = time.Second
 
 // Manager adalah pemilik tunggal eksekusi pekerjaan (PLAN/04 §1).
 type Manager struct {
@@ -37,6 +50,20 @@ type Manager struct {
 	tasks   map[string]*Task
 	queue   chan *Task
 	workers int
+
+	// limMu/limCond menahan task agar jumlah yang BENAR-BENAR berjalan
+	// mengikuti limit saat ini. Goroutine worker sendiri boleh lebih
+	// banyak: mereka murah (blocked di channel), sedangkan yang mahal
+	// adalah task yang sedang menembak jaringan.
+	limMu   sync.Mutex
+	limCond *sync.Cond
+	running int
+	// limStopped membangunkan worker yang menunggu slot saat Stop; tanpa
+	// ini wg.Wait() menggantung selamanya ketika semua slot terpakai.
+	limStopped bool
+	// smartAgent di-refresh berkala dari settings (lihat batchLoop), jadi
+	// perubahan toggle berlaku tanpa restart.
+	smartAgent atomic.Bool
 
 	sink   atomicSink
 	wg     sync.WaitGroup
@@ -164,7 +191,7 @@ func New(db *store.DB, workspace string, logger *slog.Logger) *Manager {
 	if workers < 2 {
 		workers = 2
 	}
-	return &Manager{
+	m := &Manager{
 		db:        db,
 		workspace: workspace,
 		logger:    logger,
@@ -172,6 +199,64 @@ func New(db *store.DB, workspace string, logger *slog.Logger) *Manager {
 		queue:     make(chan *Task, 128),
 		workers:   workers,
 		batchStop: make(chan struct{}),
+	}
+	m.limCond = sync.NewCond(&m.limMu)
+	return m
+}
+
+// taskLimit adalah jumlah task yang boleh berjalan bersamaan sekarang.
+func (m *Manager) taskLimit() int {
+	if m.smartAgent.Load() {
+		return smartAgentLimit
+	}
+	return m.workers
+}
+
+// acquire menunggu sampai ada slot eksekusi. Limit dibaca setiap kali
+// menunggu, jadi menurunkan limit (mode Smart Agent dinyalakan) langsung
+// menahan task berikutnya tanpa memotong task yang sedang jalan.
+//
+// false berarti manager sedang berhenti: pemanggil tidak boleh menjalankan
+// task dan tidak boleh melepas slot (tidak ada yang dipegang).
+func (m *Manager) acquire() bool {
+	m.limMu.Lock()
+	defer m.limMu.Unlock()
+	for m.running >= m.taskLimit() {
+		if m.limStopped {
+			return false
+		}
+		m.limCond.Wait()
+	}
+	if m.limStopped {
+		return false
+	}
+	m.running++
+	return true
+}
+
+func (m *Manager) release() {
+	m.limMu.Lock()
+	m.running--
+	m.limMu.Unlock()
+	m.limCond.Broadcast()
+}
+
+// refreshSmartAgent membaca ulang setting dan membangunkan worker bila
+// limitnya berubah. Task yang sudah berjalan tidak dihentikan — hanya
+// gelombang berikutnya yang mengikuti angka baru.
+//
+// Store dilakukan DI BAWAH limMu: worker mengevaluasi predicate dan
+// memanggil Wait di bawah lock yang sama, jadi tanpa ini ada jendela di
+// mana perubahan nilai dan Broadcast jatuh sebelum worker sempat tidur —
+// wakeup-nya hilang.
+func (m *Manager) refreshSmartAgent() {
+	next := perf.Enabled(context.Background(), m.db)
+	m.limMu.Lock()
+	prev := m.smartAgent.Load()
+	m.smartAgent.Store(next)
+	m.limMu.Unlock()
+	if prev != next {
+		m.limCond.Broadcast()
 	}
 }
 
@@ -190,6 +275,10 @@ func (m *Manager) SetWorkspaceResolver(fn func(convID string) (string, bool)) {
 // menghentikan worker tanpa bergantung pada pemanggil men-cancel ctx.
 func (m *Manager) Start(ctx context.Context) {
 	m.ctx, m.cancel = context.WithCancel(ctx)
+	// Baca sekali di awal: tanpa ini, mode yang sudah tersimpan baru
+	// berlaku setelah tick refresh pertama, dan task pertama startup
+	// berjalan dengan limit penuh.
+	m.smartAgent.Store(perf.Enabled(context.Background(), m.db))
 	for i := 0; i < m.workers; i++ {
 		m.wg.Add(1)
 		go m.workerLoop()
@@ -222,6 +311,13 @@ func (m *Manager) Stop() {
 			}
 		}
 		m.mu.Unlock()
+		// Worker yang tertahan menunggu slot eksekusi (limit Smart Agent)
+		// tidak pernah melihat ctx.Done karena mereka menunggu di Cond,
+		// bukan di channel — bangunkan supaya wg.Wait() tidak menggantung.
+		m.limMu.Lock()
+		m.limStopped = true
+		m.limMu.Unlock()
+		m.limCond.Broadcast()
 		m.wg.Wait()
 		// Sweep: semua worker sudah keluar, tidak ada yang mengubah
 		// status lagi — apa pun yang masih non-terminal sekarang pasti
@@ -575,7 +671,17 @@ func (m *Manager) workerLoop() {
 			if !ok {
 				return
 			}
-			m.runTask(t)
+			// Task yang di-cancel saat menunggu slot tidak boleh menahan
+			// slot setelah didapat: cek lagi setelah acquire.
+			if !m.acquire() {
+				return
+			}
+			func() {
+				// release di defer: panic di runTask tidak boleh menahan
+				// slot selamanya.
+				defer m.release()
+				m.runTask(t)
+			}()
 		}
 	}
 }
@@ -731,16 +837,37 @@ func (m *Manager) finalizeDir(t *Task) string {
 }
 
 // batchLoop meng-flush buffer emitter tiap 200ms (PLAN/01 §7: batching
-// 150–250ms; ≤5 event/s per task).
+// 150–250ms; ≤5 event/s per task). Mode Smart Agent memperpanjang jedanya
+// dan menurunkan jumlah task yang berjalan — keduanya di-refresh dari
+// settings di tick yang sama supaya toggle berlaku tanpa restart.
 func (m *Manager) batchLoop() {
 	defer m.wg.Done()
-	ticker := time.NewTicker(200 * time.Millisecond)
+	const tick = 200 * time.Millisecond
+	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
+	var (
+		sinceRefresh time.Duration
+		sinceFlush   time.Duration
+	)
 	for {
 		select {
 		case <-m.batchStop:
 			return
 		case <-ticker.C:
+			sinceRefresh += tick
+			sinceFlush += tick
+			if sinceRefresh >= smartAgentRefresh {
+				sinceRefresh = 0
+				m.refreshSmartAgent()
+			}
+			flushEvery := 200 * time.Millisecond
+			if m.smartAgent.Load() {
+				flushEvery = perf.TaskBatchIntervalMS * time.Millisecond
+			}
+			if sinceFlush < flushEvery {
+				continue
+			}
+			sinceFlush = 0
 			m.mu.Lock()
 			tasks := make([]*Task, 0, len(m.tasks))
 			for _, t := range m.tasks {

@@ -23,6 +23,7 @@ import (
 
 	"agent1337/internal/audit"
 	"agent1337/internal/nativefirst"
+	"agent1337/internal/perf"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -241,6 +242,16 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: err.Error()}
 	}
 
+	// Smart Agent (settings perf.smart_agent): batas atas konkurensi
+	// diterapkan SETELAH validasi supaya model tetap terikat manifest, dan
+	// SEBELUM audit/finalize supaya angka yang tercatat adalah angka yang
+	// benar-benar dipakai. Diterapkan di sini — bukan di tiap tool —
+	// karena gateway adalah satu-satunya jalur eksekusi: tool baru yang
+	// menambah param "concurrency" otomatis ikut, tanpa perlu diingat.
+	if perf.Enabled(ctx, g.db) {
+		clampConcurrency(tool, clean)
+	}
+
 	// Ekspansi target final (att:<id> file, task:<id> chaining, bentuk).
 	if err := g.finalizeTargets(ctx, tool, clean, attachments); err != nil {
 		g.reject(toolName, args, err.Error())
@@ -364,6 +375,29 @@ func approvalRequiredEvent(tool *registry.Tool) audit.Event {
 		return audit.EventShellApprovalRequired
 	}
 	return audit.EventToolApprovalRequired
+}
+
+// clampConcurrency menurunkan param "concurrency" ke batas Smart Agent bila
+// tool memilikinya. Param yang tidak ada di manifest tidak disentuh: manifest
+// tetap satu-satunya sumber kebenaran tentang parameter apa yang dikenal.
+//
+// Nilai yang diminta model bisa lebih kecil dari batas (mis. model meminta 1)
+// — itu dihormati, karena tujuan mode ini adalah memakai LEBIH SEDIKIT
+// resource, dan menaikkannya ke batas justru melawan permintaan.
+func clampConcurrency(tool *registry.Tool, clean map[string]any) {
+	for _, p := range tool.Params {
+		if p.Name != "concurrency" || p.Type != registry.ParamInt {
+			continue
+		}
+		n, ok := clean[p.Name].(int64)
+		if !ok {
+			return
+		}
+		if n > int64(perf.ToolConcurrency) {
+			clean[p.Name] = int64(perf.ToolConcurrency)
+		}
+		return
+	}
 }
 
 // gateSubject merangkum pemanggilan untuk modal persetujuan: param string

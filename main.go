@@ -23,6 +23,7 @@ import (
 	"agent1337/internal/gateway"
 	"agent1337/internal/logging"
 	"agent1337/internal/mcp"
+	"agent1337/internal/memlimit"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
@@ -104,6 +105,12 @@ func main() {
 	}
 	defer closeLog()
 	slog.SetDefault(logger)
+
+	// Batas memori lunak: heap yang tumbuh tanpa kendali menekan seluruh
+	// mesin (swap, cache OS), dan itu tidak terlihat di profil CPU.
+	if limit := memlimit.Apply(); limit > 0 {
+		logger.Info("runtime: soft memory limit", "limit_mb", limit>>20)
+	}
 
 	db, err := store.Open(filepath.Join(workspace, "app.db"), logger)
 	if err != nil {

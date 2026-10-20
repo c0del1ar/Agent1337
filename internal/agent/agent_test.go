@@ -41,6 +41,20 @@ func (c *collectEmitter) count(event string) int {
 	return len(c.events[event])
 }
 
+// deltaText menggabungkan seluruh fragmen chat:delta — setelah coalescing,
+// jumlah event tidak lagi sama dengan jumlah token provider.
+func (c *collectEmitter) deltaText() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var b strings.Builder
+	for _, raw := range c.events["chat:delta"] {
+		if p, ok := raw.(streamFragmentPayload); ok {
+			b.WriteString(p.Delta)
+		}
+	}
+	return b.String()
+}
+
 // mockLLM mensimulasikan provider: respons pertama tool call
 // discover_hosts, respons kedua jawaban final.
 func mockLLM(t *testing.T, port int) *httptest.Server {
@@ -191,9 +205,14 @@ func TestSendFullFlow(t *testing.T) {
 		t.Fatal("Send timeout")
 	}
 
-	// Event streaming: delta + done.
-	if emit.count("chat:delta") < 3 {
-		t.Fatalf("delta events = %d", emit.count("chat:delta"))
+	// Event streaming: delta + done. Fragmen digabung per ambang
+	// (streamCoalescer), jadi yang diuji adalah ISI yang tersampaikan,
+	// bukan jumlah event per token.
+	if got := emit.count("chat:delta"); got == 0 {
+		t.Fatal("tidak ada event chat:delta")
+	}
+	if text := emit.deltaText(); !strings.Contains(text, "1 live host") {
+		t.Fatalf("teks delta = %q, want memuat %q", text, "1 live host")
 	}
 	if emit.count("chat:done") != 1 {
 		t.Fatalf("done events = %d", emit.count("chat:done"))
