@@ -82,6 +82,11 @@ compacted-history summaries, vision images the user explicitly
 attached. Never sent: attachment contents (except explicitly attached
 images), raw logs, absolute paths, MCP env values, API keys.
 
+One documented exception: `credential_exposed` summaries carry found
+credential values in plaintext (see §7's note in the tool paragraph
+above). Running it therefore sends those values to the configured
+provider. Set `redact=true` when the provider must not see them.
+
 ## 8. Hard exclusions — what this app does not build, ever
 
 These are product invariants, not configuration. No tool, playbook,
@@ -123,3 +128,12 @@ user's own token, and never writes raw tokens into findings. They
 never relay arbitrary queries,
 commands, files, or URLs from the model, and never build persistence,
 C2, or self-propagation.
+
+`credential_exposed` is the deliberate exception on secret output: it
+reports found credentials **in plaintext** in rows, artifacts, and
+summaries, because a masked finding cannot be rotated. It stays within
+this section's rules by never using or validating a value — no provider
+API is contacted, no credential is replayed, and no `ChainStates` are
+declared, so a finding can never be auto-wired into a tool that would
+consume it. `redact=true` switches to masked output (prefix/suffix +
+SHA-256 fingerprint) for artifacts meant to be shared.

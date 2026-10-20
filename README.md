@@ -52,8 +52,9 @@ Feature surface:
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, `credential_exposed` (detects leaked credentials in a
   response body or attached file — provider formats and key=value
-  secrets, with values masked and fingerprinted, never used or
-  validated), and `detection_payloads` (validates the embedded
+  secrets, reported in plaintext for rotation or masked with
+  `redact=true`, never used or validated), and `detection_payloads`
+  (validates the embedded
   sigma/yara rule sets against inert fixtures and exports the corpus
   for testing your own SIEM/EDR stack).
 - **Autonomy modes** — plan / cautious / standard / full per conversation,

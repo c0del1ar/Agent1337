@@ -179,15 +179,28 @@ func TestCredentialSMTPSet(t *testing.T) {
 	if hit.Secret != "Sup3rS3cretMailgun" {
 		t.Fatalf("secret = %q", hit.Secret)
 	}
-	// Host boleh tampil; user disamarkan.
+	// Detail plaintext: host, user, dan password semuanya terbaca.
 	if !strings.Contains(hit.Detail, "smtp.mailgun.org") {
 		t.Fatalf("detail harus memuat host: %q", hit.Detail)
 	}
-	if strings.Contains(hit.Detail, "postmaster@mg.example.com") {
-		t.Fatalf("email user tidak boleh utuh di detail: %q", hit.Detail)
+	if !strings.Contains(hit.Detail, "postmaster@mg.example.com") {
+		t.Fatalf("detail plaintext harus memuat user: %q", hit.Detail)
 	}
-	if !strings.Contains(hit.Detail, "@mg.example.com") {
-		t.Fatalf("domain email harus dipertahankan: %q", hit.Detail)
+	if !strings.Contains(hit.Detail, "Sup3rS3cretMailgun") {
+		t.Fatalf("detail plaintext harus memuat password: %q", hit.Detail)
+	}
+	// Detail masked: host tetap, identitas disamarkan.
+	if !strings.Contains(hit.DetailMasked, "smtp.mailgun.org") {
+		t.Fatalf("detail masked harus memuat host: %q", hit.DetailMasked)
+	}
+	if strings.Contains(hit.DetailMasked, "postmaster@mg.example.com") {
+		t.Fatalf("email user tidak boleh utuh di detail masked: %q", hit.DetailMasked)
+	}
+	if !strings.Contains(hit.DetailMasked, "@mg.example.com") {
+		t.Fatalf("domain email harus dipertahankan: %q", hit.DetailMasked)
+	}
+	if strings.Contains(hit.DetailMasked, "Sup3rS3cretMailgun") {
+		t.Fatalf("password tidak boleh utuh di detail masked: %q", hit.DetailMasked)
 	}
 }
 
@@ -303,9 +316,11 @@ func TestCredentialMasking(t *testing.T) {
 	}
 }
 
-// TestCredentialArtifactsNeverContainRawSecret: jalur penuh tool, lalu
-// periksa row, log, summary, dan artifact.
-func TestCredentialArtifactsNeverContainRawSecret(t *testing.T) {
+// credRunFixture menjalankan tool terhadap satu server uji yang
+// mengembalikan tiga kredensial di body, satu di header, satu di
+// Set-Cookie (harus dilewati), dan satu di query URL.
+func credRunFixture(t *testing.T, redact bool) (*collectEmitter, registry.Output, string) {
+	t.Helper()
 	const awsID = "AKIAIOSFODNN7EXAMPLE"
 	const stripeKey = "sk_live_0123456789abcdefghijklmn"
 	const dbPass = "Xk9mQ2vL7pR4tW1zQ8"
@@ -324,38 +339,21 @@ func TestCredentialArtifactsNeverContainRawSecret(t *testing.T) {
 	dir := t.TempDir()
 	ev := &collectEmitter{}
 	out, err := runCredentialExposed(context.Background(), registry.Input{
-		Params:  map[string]any{"targets": []string{srv.URL + "/config?api_key=" + stripeKey}},
+		Params: map[string]any{
+			"targets": []string{srv.URL + "/config?api_key=" + stripeKey},
+			"redact":  redact,
+		},
 		Workdir: dir,
 	}, ev)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
+	return ev, out, dir
+}
 
-	// Set-Cookie dilewati; header lain dipindai. Lokasi header bisa
-	// bukan lokasi pertama (URL juga memuat kunci yang sama), jadi
-	// periksa daftar lokasi di Extra.
-	var headerHits, setCookieHits int
-	for _, r := range ev.rows {
-		var f credFinding
-		if err := json.Unmarshal([]byte(r.Extra), &f); err != nil {
-			t.Fatalf("Extra bukan JSON: %v", err)
-		}
-		for _, loc := range f.Locations {
-			if strings.Contains(loc.Where, "Set-Cookie") {
-				setCookieHits++
-			}
-			if strings.Contains(loc.Where, "X-Debug-Token") {
-				headerHits++
-			}
-		}
-	}
-	if setCookieHits != 0 {
-		t.Errorf("Set-Cookie tidak boleh dipindai (%d lokasi)", setCookieHits)
-	}
-	if headerHits == 0 {
-		t.Errorf("header X-Debug-Token tidak dipindai")
-	}
-
+// credOutputBlob menggabungkan semua permukaan keluaran tool.
+func credOutputBlob(t *testing.T, ev *collectEmitter, out registry.Output, dir string) string {
+	t.Helper()
 	blob := strings.Join(ev.logs, "\n") + "\n"
 	for _, r := range ev.rows {
 		blob += r.Target + "\n" + r.Detail + "\n" + r.Extra + "\n"
@@ -377,23 +375,87 @@ func TestCredentialArtifactsNeverContainRawSecret(t *testing.T) {
 		}
 		blob += string(b)
 	}
+	return blob
+}
 
-	for _, secret := range []string{stripeKey, dbPass} {
-		if strings.Contains(blob, secret) {
-			t.Fatalf("nilai rahasia bocor ke output: %q", secret)
+// TestCredentialPlaintextByDefault: mode default melaporkan nilai utuh
+// supaya kredensial bisa langsung dirotasi.
+func TestCredentialPlaintextByDefault(t *testing.T) {
+	const awsID = "AKIAIOSFODNN7EXAMPLE"
+	const stripeKey = "sk_live_0123456789abcdefghijklmn"
+	const dbPass = "Xk9mQ2vL7pR4tW1zQ8"
+
+	ev, out, dir := credRunFixture(t, false)
+	blob := credOutputBlob(t, ev, out, dir)
+
+	for _, secret := range []string{awsID, stripeKey, dbPass} {
+		if !strings.Contains(blob, secret) {
+			t.Fatalf("nilai kredensial tidak dilaporkan utuh: %q", secret)
 		}
 	}
-	// AWS access key ID bukan rahasia (ia identitas), tapi tetap harus
-	// disamarkan karena pola nilai menganggapnya kredensial.
-	if strings.Contains(blob, awsID) {
-		t.Fatalf("AWS access key id tampil utuh di output")
-	}
-	// Fingerprint tetap ada supaya temuan bisa dikorelasikan.
+	// Mask/fingerprint tetap tersedia untuk korelasi.
 	if !strings.Contains(blob, "sha256:") {
 		t.Fatalf("fingerprint hilang dari output")
 	}
+	if !strings.Contains(blob, "value=") {
+		t.Fatalf("artifact plaintext harus memakai label value=: %q", blob[:200])
+	}
+}
 
-	// Artifact terdaftar.
+// TestCredentialRedactMode: redact=true mengembalikan mode samar.
+func TestCredentialRedactMode(t *testing.T) {
+	const awsID = "AKIAIOSFODNN7EXAMPLE"
+	const stripeKey = "sk_live_0123456789abcdefghijklmn"
+	const dbPass = "Xk9mQ2vL7pR4tW1zQ8"
+
+	ev, out, dir := credRunFixture(t, true)
+	blob := credOutputBlob(t, ev, out, dir)
+
+	for _, secret := range []string{awsID, stripeKey, dbPass} {
+		if strings.Contains(blob, secret) {
+			t.Fatalf("nilai rahasia bocor di mode redact: %q", secret)
+		}
+	}
+	if !strings.Contains(blob, "sha256:") {
+		t.Fatalf("fingerprint hilang dari output")
+	}
+	if !strings.Contains(blob, "mask=") {
+		t.Fatalf("artifact redact harus memakai label mask=: %q", blob[:200])
+	}
+}
+
+// TestCredentialScanSurfaces: header dipindai, Set-Cookie dilewati.
+func TestCredentialScanSurfaces(t *testing.T) {
+	ev, _, _ := credRunFixture(t, false)
+
+	// Lokasi header bisa bukan lokasi pertama (URL memuat kunci yang
+	// sama), jadi periksa daftar lokasi di Extra.
+	var headerHits, setCookieHits int
+	for _, r := range ev.rows {
+		var f credFinding
+		if err := json.Unmarshal([]byte(r.Extra), &f); err != nil {
+			t.Fatalf("Extra bukan JSON: %v", err)
+		}
+		for _, loc := range f.Locations {
+			if strings.Contains(loc.Where, "Set-Cookie") {
+				setCookieHits++
+			}
+			if strings.Contains(loc.Where, "X-Debug-Token") {
+				headerHits++
+			}
+		}
+	}
+	if setCookieHits != 0 {
+		t.Errorf("Set-Cookie tidak boleh dipindai (%d lokasi)", setCookieHits)
+	}
+	if headerHits == 0 {
+		t.Errorf("header X-Debug-Token tidak dipindai")
+	}
+}
+
+// TestCredentialArtifactsDeclared: kedua artifact terdaftar.
+func TestCredentialArtifactsDeclared(t *testing.T) {
+	_, out, _ := credRunFixture(t, false)
 	names := map[string]bool{}
 	for _, a := range out.Artifacts {
 		names[a.Name] = true

@@ -7,12 +7,12 @@ package tools
 //   - Tool tidak pernah memakai, menguji, atau memvalidasi kredensial ke
 //     penyedianya. Tidak ada request ke API AWS/GitHub/Stripe/dst —
 //     satu-satunya koneksi adalah GET ke target yang user tentukan.
-//   - Nilai kredensial TIDAK PERNAH ditulis utuh: row, artifact, log, dan
-//     summary hanya memuat mask (prefix/suffix) + fingerprint SHA-256.
-//     Preseden yang sama dipakai jwt_audit ("token mentah tidak pernah
-//     ditulis") dan cookie_audit ("nilai cookie tidak pernah disimpan").
-//     Alasan tambahan: summary tool masuk konteks model, jadi nilai utuh
-//     di sini = kredensial hidup bocor ke provider LLM.
+//   - Nilai kredensial DILAPORKAN APA ADANYA di findings (row, artifact,
+//     summary) supaya operator bisa langsung merotasi/memakainya. Ini
+//     keputusan produk yang disengaja: tool ini dipakai pada target yang
+//     user tentukan sendiri, dan temuan tanpa nilai utuh tidak berguna.
+//     `redact=true` mengembalikan mode samar (prefix/suffix + SHA-256)
+//     untuk artifact yang akan dibagikan.
 //   - Row memakai state exposed/suspected dan tool TIDAK mendeklarasikan
 //     ChainStates: temuan kredensial tidak boleh dirantai otomatis ke
 //     tool lain (itu akan berarti memakai kredensial).
@@ -240,7 +240,7 @@ var (
 func CredentialExposed() *registry.Tool {
 	return &registry.Tool{
 		Name:        "credential_exposed",
-		Version:     "1.0.0",
+		Version:     "1.1.0",
 		Category:    "web",
 		Kind:        registry.KindScanner,
 		RiskLevel:   registry.RiskMedium,
@@ -248,7 +248,7 @@ func CredentialExposed() *registry.Tool {
 		MitreID:     "T1552.001",
 		MitreName:   "Unsecured Credentials: Credentials In Files",
 		MaxTargets:  credMaxTargets,
-		Description: "Detect exposed credentials in an HTTP response or an attached file: known credential formats (AWS, GitHub, GitLab, Slack, Stripe, SendGrid, Google, DigitalOcean, npm, PyPI, Shopify, Square, OpenAI, private-key blocks, webhooks) plus key=value secrets (passwords, API keys, tokens, AWS secret keys, SMTP provider credential sets). Detection only: found values are masked and SHA-256 fingerprinted — never used, never validated against the provider, never written in full. One GET per URL, no crawling; Set-Cookie is skipped.",
+		Description: "Detect exposed credentials in an HTTP response or an attached file: known credential formats (AWS, GitHub, GitLab, Slack, Stripe, SendGrid, Google, DigitalOcean, npm, PyPI, Shopify, Square, OpenAI, private-key blocks, webhooks) plus key=value secrets (passwords, API keys, tokens, AWS secret keys, SMTP provider credential sets). Found credentials are reported in plaintext in the findings and artifacts so they can be rotated; set redact=true to mask them (prefix/suffix + SHA-256 fingerprint) for shareable output. Detection only: values are never used and never validated against the provider. One GET per URL, no crawling; Set-Cookie is skipped.",
 		Params: []registry.Param{
 			{Name: "targets", Type: registry.ParamURL, Required: false,
 				Description: "URL(s) whose response is scanned; may reference a previous task with task:<task_id>"},
@@ -265,6 +265,8 @@ func CredentialExposed() *registry.Tool {
 			{Name: "min_confidence", Type: registry.ParamEnum, Default: "medium",
 				Enum:        []string{"medium", "high"},
 				Description: "high = only self-identifying token formats; medium also reports key=value context matches"},
+			{Name: "redact", Type: registry.ParamBool, Default: false,
+				Description: "Mask credential values (prefix/suffix + SHA-256 fingerprint) instead of reporting them in plaintext"},
 		},
 		Run: runCredentialExposed,
 	}
@@ -273,19 +275,20 @@ func CredentialExposed() *registry.Tool {
 // credRaw satu kecocokan sebelum diagregasi. Secret TIDAK PERNAH keluar
 // dari file ini: hanya Masked/Fingerprint yang dipakai di output.
 type credRaw struct {
-	Rule        string
-	Provider    string
-	Kind        string
-	Severity    string
-	Confidence  string
-	Secret      string
-	Masked      string
-	Fingerprint string
-	Length      int
-	Detail      string
-	Source      string
-	Where       string
-	Offset      int
+	Rule         string
+	Provider     string
+	Kind         string
+	Severity     string
+	Confidence   string
+	Secret       string
+	Masked       string
+	Fingerprint  string
+	Length       int
+	Detail       string
+	DetailMasked string
+	Source       string
+	Where        string
+	Offset       int
 }
 
 // credLocation lokasi satu kemunculan (sumber sudah disamarkan).
@@ -297,16 +300,18 @@ type credLocation struct {
 
 // credFinding satu temuan teragregasi (semua nilai sudah disamarkan).
 type credFinding struct {
-	Rule        string         `json:"rule"`
-	Provider    string         `json:"provider"`
-	Kind        string         `json:"kind"`
-	Severity    string         `json:"severity"`
-	Confidence  string         `json:"confidence"`
-	Masked      string         `json:"masked"`
-	Fingerprint string         `json:"fingerprint"`
-	Length      int            `json:"length"`
-	Detail      string         `json:"detail,omitempty"`
-	Locations   []credLocation `json:"locations"`
+	Rule         string         `json:"rule"`
+	Provider     string         `json:"provider"`
+	Kind         string         `json:"kind"`
+	Severity     string         `json:"severity"`
+	Confidence   string         `json:"confidence"`
+	Value        string         `json:"value,omitempty"`
+	Masked       string         `json:"masked"`
+	Fingerprint  string         `json:"fingerprint"`
+	Length       int            `json:"length"`
+	Detail       string         `json:"detail,omitempty"`
+	DetailMasked string         `json:"detail_masked,omitempty"`
+	Locations    []credLocation `json:"locations"`
 }
 
 func runCredentialExposed(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
@@ -332,6 +337,7 @@ func runCredentialExposed(ctx context.Context, in registry.Input, ev registry.Em
 	if minConf != "high" {
 		minConf = "medium"
 	}
+	redact := boolParam(in.Params, "redact", false)
 
 	var raws []credRaw
 	var sources, errs, skippedBinary, truncated int64
@@ -403,11 +409,7 @@ func runCredentialExposed(ctx context.Context, in registry.Input, ev registry.Em
 	for _, f := range findings {
 		counters["findings"]++
 		counters[f.Severity]++
-		detail := fmt.Sprintf("%s %s exposed (mask %s, %d chars, %s)",
-			f.Provider, f.Kind, f.Masked, f.Length, f.Fingerprint)
-		if f.Detail != "" {
-			detail = f.Detail
-		}
+		detail := credDetailFor(f, redact)
 		if len(f.Locations) > 0 {
 			detail += fmt.Sprintf(" at %s (%s@%d)", f.Locations[0].Source,
 				f.Locations[0].Where, f.Locations[0].Offset)
@@ -419,7 +421,7 @@ func runCredentialExposed(ctx context.Context, in registry.Input, ev registry.Em
 		if emitted < credMaxRows {
 			ev.Row(registry.Row{
 				Target: f.Locations[0].Source, State: state,
-				Detail: sanitizeDetail(detail), Extra: marshalAny(f),
+				Detail: sanitizeDetail(detail), Extra: marshalAny(credForOutput(f, redact)),
 			})
 			emitted++
 		}
@@ -432,7 +434,7 @@ func runCredentialExposed(ctx context.Context, in registry.Input, ev registry.Em
 		ev.Counter(k, v)
 	}
 
-	refs, err := writeCredentialArtifacts(in.Workdir, findings)
+	refs, err := writeCredentialArtifacts(in.Workdir, findings, redact)
 	if err != nil {
 		return registry.Output{}, err
 	}
@@ -446,13 +448,17 @@ func runCredentialExposed(ctx context.Context, in registry.Input, ev registry.Em
 		if len(f.Locations) > 0 {
 			loc = " at " + f.Locations[0].Source
 		}
+		shown := f.Value
+		if redact {
+			shown = f.Masked
+		}
 		samples = append(samples, fmt.Sprintf("[%s] %s %s %s (%d chars)%s",
-			f.Severity, f.Provider, f.Kind, f.Masked, f.Length, loc))
+			f.Severity, f.Provider, f.Kind, shown, f.Length, loc))
 	}
 
 	notes := []string{
 		"deteksi saja: kredensial TIDAK dipakai, tidak diuji, dan tidak divalidasi ke API penyedia",
-		"nilai disamarkan (prefix/suffix + fingerprint SHA-256); nilai utuh tidak pernah masuk row/artifact/log/summary",
+		"nilai kredensial dilaporkan APA ADANYA di row/artifact/summary (redact=true untuk menyamarkannya)",
 		"satu GET per URL, tanpa crawl; Set-Cookie dilewati (nilai sesi bukan cakupan)",
 		"temuan = indikasi kebocoran, bukan bukti kredensial masih valid",
 		"pola berbasis nama key memakai filter placeholder + entropy minimum; false positive masih mungkin pada nilai acak pendek",
@@ -793,34 +799,52 @@ func credMatchSetRule(rule credKVSetRule, first map[string]credKV, where string)
 		vals = append(vals, kv)
 	}
 
-	var extras []string
+	var extrasPlain, extrasMasked []string
 	for _, group := range rule.Optional {
 		kv, key, ok := credFindKey(first, group)
 		if !ok {
 			continue
 		}
 		keys = append(keys, key)
-		extras = append(extras, key+"="+credShowValue(key, credCleanValue(kv.Value)))
+		v := credCleanValue(kv.Value)
+		extrasPlain = append(extrasPlain, key+"="+credShowValue(key, v, false))
+		extrasMasked = append(extrasMasked, key+"="+credShowValue(key, v, true))
 	}
 
 	// Nilai rahasia = grup Required terakhir.
 	secretKV := vals[len(vals)-1]
 	secret := credCleanValue(secretKV.Value)
 
-	var ident []string
+	var identPlain, identMasked []string
 	for i, kv := range vals[:len(vals)-1] {
-		ident = append(ident, keys[i]+"="+credShowValue(keys[i], credCleanValue(kv.Value)))
-	}
-	detail := fmt.Sprintf("%s credentials: keys %s", rule.Provider, strings.Join(keys, ", "))
-	if len(ident) > 0 {
-		detail += "; " + strings.Join(ident, ", ")
-	}
-	if len(extras) > 0 {
-		detail += "; " + strings.Join(extras, ", ")
+		v := credCleanValue(kv.Value)
+		identPlain = append(identPlain, keys[i]+"="+credShowValue(keys[i], v, false))
+		identMasked = append(identMasked, keys[i]+"="+credShowValue(keys[i], v, true))
 	}
 
-	return credKVFinding(rule.ID, rule.Provider, rule.Kind, rule.Severity, "high",
-		secret, detail, where, secretKV.Offset), keys, true
+	head := fmt.Sprintf("%s credentials: keys %s", rule.Provider, strings.Join(keys, ", "))
+	plain := head
+	if len(identPlain) > 0 {
+		plain += "; " + strings.Join(identPlain, ", ")
+	}
+	if len(extrasPlain) > 0 {
+		plain += "; " + strings.Join(extrasPlain, ", ")
+	}
+	// Nilai rahasia (grup Required terakhir) ikut di detail plaintext:
+	// satu baris temuan sudah cukup untuk merotasi kredensial.
+	plain += "; value " + secret
+	masked := head
+	if len(identMasked) > 0 {
+		masked += "; " + strings.Join(identMasked, ", ")
+	}
+	if len(extrasMasked) > 0 {
+		masked += "; " + strings.Join(extrasMasked, ", ")
+	}
+
+	raw := credKVFinding(rule.ID, rule.Provider, rule.Kind, rule.Severity, "high",
+		secret, plain, where, secretKV.Offset)
+	raw.DetailMasked = masked
+	return raw, keys, true
 }
 
 // credFindKey mengembalikan kemunculan pertama dari salah satu nama key.
@@ -836,7 +860,10 @@ func credFindKey(first map[string]credKV, names []string) (credKV, string, bool)
 // credShowValue menampilkan nilai pendamping set. Host/domain/region
 // bukan rahasia; identitas (user/email) disamarkan sebagian; sisanya
 // (SID, public key, merchant id) disamarkan penuh seperti secret.
-func credShowValue(key, value string) string {
+func credShowValue(key, value string, redact bool) string {
+	if !redact {
+		return value
+	}
 	k := strings.ToUpper(key)
 	switch {
 	case strings.Contains(k, "HOST"), strings.Contains(k, "SERVER"),
@@ -1178,8 +1205,9 @@ func credAggregate(raws []credRaw, minConf string) []credFinding {
 		out = append(out, credFinding{
 			Rule: r.Rule, Provider: r.Provider, Kind: r.Kind,
 			Severity: r.Severity, Confidence: r.Confidence,
-			Masked: r.Masked, Fingerprint: r.Fingerprint, Length: r.Length,
-			Detail: r.Detail,
+			Value: r.Secret, Masked: r.Masked,
+			Fingerprint: r.Fingerprint, Length: r.Length,
+			Detail: r.Detail, DetailMasked: r.DetailMasked,
 			Locations: []credLocation{{
 				Source: r.Source, Where: r.Where, Offset: r.Offset,
 			}},
@@ -1203,6 +1231,42 @@ func credAggregate(raws []credRaw, minConf string) []credFinding {
 	return out
 }
 
+// credDetailFor mengembalikan detail temuan sesuai mode keluaran.
+// Detail plaintext memuat nilai kredensial; versi masked menggantinya
+// dengan mask (host/domain tetap ditampilkan karena bukan rahasia).
+func credDetailFor(f credFinding, redact bool) string {
+	if redact {
+		if f.DetailMasked != "" {
+			return f.DetailMasked
+		}
+		return fmt.Sprintf("%s %s exposed (mask %s, %d chars, %s)",
+			f.Provider, f.Kind, f.Masked, f.Length, f.Fingerprint)
+	}
+	if f.Detail != "" {
+		// Detail set menyebut key dan identitas; nilai rahasianya
+		// sendiri ditambahkan supaya satu baris sudah cukup untuk
+		// merotasi kredensial.
+		if !strings.Contains(f.Detail, f.Value) {
+			return f.Detail + "; value " + f.Value
+		}
+		return f.Detail
+	}
+	return fmt.Sprintf("%s %s exposed (value %s, %d chars, %s)",
+		f.Provider, f.Kind, f.Value, f.Length, f.Fingerprint)
+}
+
+// credForOutput menyiapkan salinan temuan untuk row/artifact: mode
+// plaintext tidak membawa field mask/fingerprint yang sudah tidak
+// relevan, mode redact membuang nilai mentah sepenuhnya.
+func credForOutput(f credFinding, redact bool) credFinding {
+	if redact {
+		f.Value = ""
+		f.Detail = ""
+		return f
+	}
+	return f
+}
+
 // credHasLocation: dedupe lokasi identik.
 func credHasLocation(locs []credLocation, want credLocation) bool {
 	for _, l := range locs {
@@ -1215,18 +1279,31 @@ func credHasLocation(locs []credLocation, want credLocation) bool {
 
 // writeCredentialArtifacts menulis credentials.jsonl + credentials.txt.
 // Keduanya hanya memuat nilai yang sudah disamarkan.
-func writeCredentialArtifacts(workdir string, findings []credFinding) ([]registry.ArtifactRef, error) {
+func writeCredentialArtifacts(workdir string, findings []credFinding, redact bool) ([]registry.ArtifactRef, error) {
 	var txt strings.Builder
+	rows := make([]credFinding, 0, len(findings))
 	for _, f := range findings {
+		f = credForOutput(f, redact)
+		rows = append(rows, f)
 		loc := ""
 		if len(f.Locations) > 0 {
 			loc = fmt.Sprintf("%s (%s@%d)", f.Locations[0].Source,
 				f.Locations[0].Where, f.Locations[0].Offset)
 		}
-		fmt.Fprintf(&txt, "[%s/%s] %s %s mask=%s len=%d fp=%s at %s",
-			f.Severity, f.Confidence, f.Provider, f.Kind, f.Masked, f.Length, f.Fingerprint, loc)
-		if f.Detail != "" {
-			fmt.Fprintf(&txt, " — %s", f.Detail)
+		shown := f.Value
+		label := "value"
+		if redact {
+			shown = f.Masked
+			label = "mask"
+		}
+		fmt.Fprintf(&txt, "[%s/%s] %s %s %s=%s len=%d fp=%s at %s",
+			f.Severity, f.Confidence, f.Provider, f.Kind, label, shown, f.Length, f.Fingerprint, loc)
+		detail := f.Detail
+		if redact {
+			detail = f.DetailMasked
+		}
+		if detail != "" {
+			fmt.Fprintf(&txt, " — %s", detail)
 		}
 		txt.WriteString("\n")
 	}
@@ -1235,7 +1312,7 @@ func writeCredentialArtifacts(workdir string, findings []credFinding) ([]registr
 		return nil, err
 	}
 	jsonlPath := filepath.Join(workdir, "credentials.jsonl")
-	if err := writeJSONL(jsonlPath, findings); err != nil {
+	if err := writeJSONL(jsonlPath, rows); err != nil {
 		return nil, err
 	}
 	infoTxt, _ := os.Stat(txtPath)

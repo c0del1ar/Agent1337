@@ -85,10 +85,12 @@ would tackle them:
   Sinch, Telesign, ClickSend, Bandwidth, PayPal, Braintree, Adyen,
   Checkout.com, Authorize.Net, 2Checkout, PayU, Mailgun) and the AWS
   temporary-credential rule (`ASIA…` + session token). Detection only:
-  values are masked and SHA-256 fingerprinted in rows, artifacts, logs,
-  and summaries — never used, validated, or chained onward. Placeholder
-  and low-entropy values are filtered. New `FuzzCredentialScanText`
-  target in CI.
+  values are never used, validated against a provider, or chained
+  onward (no `ChainStates`). Found credentials are reported in
+  plaintext in rows, artifacts, and summaries so they can be rotated;
+  `redact=true` masks them (prefix/suffix + SHA-256 fingerprint) for
+  shareable output. Placeholder and low-entropy values are filtered.
+  New `FuzzCredentialScanText` target in CI.
 - **ARM64 disassembly** — `disasm_view` v1.1.0 decodes AArch64 in
   addition to x86/x86-64, for ELF `EM_AARCH64` and PE machine `0xAA64`.
   Fixed 4-byte instruction width with 4-byte resync on undecodable
