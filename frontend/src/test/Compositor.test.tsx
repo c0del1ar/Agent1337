@@ -894,6 +894,8 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       const onToggleTheme = vi.fn();
       const onSetFontScale = vi.fn();
       const onToggleNativeBypass = vi.fn();
+      const onToggleShowThinking = vi.fn();
+      const onToggleSmartAgent = vi.fn();
 
       const { container } = render(
         React.createElement(SettingsPage, {
@@ -901,10 +903,14 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
           theme: "dark",
           fontScale: "normal",
           nativeBypass: false,
+          showThinking: true,
+          smartAgent: false,
           onClose,
           onToggleTheme,
           onSetFontScale,
           onToggleNativeBypass,
+          onToggleShowThinking,
+          onToggleSmartAgent,
         })
       );
 
@@ -933,12 +939,15 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       const basicTab = screen.getByRole("button", { name: /Basic Settings/i });
       expect(basicTab.classList.contains("is-active")).toBe(true);
       expect(screen.getByRole("button", { name: /API & Provider/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /Performance/i })).toBeTruthy();
       expect(screen.getByRole("button", { name: /Shell & Security/i })).toBeTruthy();
       expect(screen.getByRole("button", { name: /MCP Servers/i })).toBeTruthy();
       expect(screen.getByRole("button", { name: /Privacy & Audit/i })).toBeTruthy();
 
       // Basic Settings carries the appearance basics (theme + font scale)
       expect(screen.getByText("UI Font Size Scale")).toBeTruthy();
+      // …and the model-thinking performance switch.
+      expect(screen.getByText("Show thought process")).toBeTruthy();
 
       // Switching category shows only that category's settings
       const privacyTab = screen.getByRole("button", { name: /Privacy & Audit/i });
@@ -956,10 +965,14 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
           theme: "dark",
           fontScale: "normal",
           nativeBypass: false,
+          showThinking: true,
+          smartAgent: false,
           onClose: vi.fn(),
           onToggleTheme: vi.fn(),
           onSetFontScale: vi.fn(),
           onToggleNativeBypass: vi.fn(),
+          onToggleShowThinking: vi.fn(),
+          onToggleSmartAgent: vi.fn(),
         })
       );
       expect(container.firstChild).toBeNull();

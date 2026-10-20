@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -740,6 +740,15 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
 }
 
 /**
+ * Batas teks live yang dirender. Reasoning model bisa puluhan ribu
+ * karakter, dan div `pre-wrap` sebesar itu di-layout ulang setiap frame —
+ * biaya yang tumbuh seiring panjang pikirannya. Blok live memang hanya
+ * jendela ekor (yang sedang dipikirkan sekarang); teks lengkap ada di
+ * riwayat setelah giliran selesai.
+ */
+const LIVE_THOUGHT_TAIL = 4000;
+
+/**
  * LiveThoughtBody — teks thought yang sedang mengalir (chat:thought).
  * Terpisah dari MessageView supaya auto-scroll pin-to-bottom berdiri
  * sendiri dan tidak memicu render ulang seluruh daftar pesan.
@@ -748,11 +757,19 @@ function LiveThoughtBody({ text }: { text: string }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
 
+  const shown = useMemo(() => {
+    if (text.length <= LIVE_THOUGHT_TAIL) return { tail: text, elided: false };
+    // Potong di batas baris supaya tidak memotong kata di tengah.
+    const cut = text.slice(text.length - LIVE_THOUGHT_TAIL);
+    const nl = cut.indexOf("\n");
+    return { tail: nl >= 0 && nl < 200 ? cut.slice(nl + 1) : cut, elided: true };
+  }, [text]);
+
   useEffect(() => {
     const el = bodyRef.current;
     if (!el || !pinnedRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [text]);
+  }, [shown.tail]);
 
   const onScroll = useCallback(() => {
     const el = bodyRef.current;
@@ -762,12 +779,115 @@ function LiveThoughtBody({ text }: { text: string }) {
 
   return (
     <div className="zcode-thoughts-body mono zcode-thoughts-body--live" ref={bodyRef} onScroll={onScroll}>
-      {text}
+      {shown.elided && (
+        <span className="zcode-thoughts-elided">… earlier reasoning elided while streaming …{"\n"}</span>
+      )}
+      {shown.tail}
     </div>
   );
 }
 
-function MessageView({ m }: { m: ChatMessageRow }) {
+/**
+ * LiveTurn — blok jawaban yang sedang mengalir.
+ *
+ * Langganan turnSegments/turnThoughts/turnTools/turnRetrying sengaja
+ * diletakkan DI SINI, bukan di ChatArea. streamBatch menulis state itu tiap
+ * frame (~60x/detik); selama langganannya ada di ChatArea, setiap frame
+ * merender ulang seluruh daftar pesan beserta error boundary-nya. Dipindah
+ * ke leaf yang di-memo, per frame hanya blok live ini yang dirender.
+ */
+const LiveTurn = memo(function LiveTurn({
+  showThinking,
+  onActivity,
+}: {
+  showThinking: boolean;
+  onActivity: () => void;
+}) {
+  const turnSegments = useChatStore((s) => s.turnSegments);
+  const turnThoughts = useChatStore((s) => s.turnThoughts);
+  const turnTools = useChatStore((s) => s.turnTools);
+  const turnRetrying = useChatStore((s) => s.turnRetrying);
+  const openTask = useChatStore((s) => s.onOpenTask);
+
+  // Scroll dikerjakan lewat callback imperatif supaya ChatArea tidak perlu
+  // berlangganan state stream hanya demi menjaga pin-to-bottom.
+  useEffect(() => {
+    onActivity();
+  }, [turnSegments, turnThoughts, onActivity]);
+
+  return (
+    <div className="zcode-msg zcode-msg--assistant">
+      <div className="zcode-assistant-head">
+        <span className="zcode-assistant-badge">
+          <HexagonIcon size={14} className="logo-mark" />
+          Agent1337
+        </span>
+      </div>
+      {showThinking && turnThoughts && (
+        <div className="zcode-thinking">
+          <LiveThoughtBody text={turnThoughts} />
+        </div>
+      )}
+      {/* Timeline live terjalin: teks dan tool row bergantian
+          persis urutan kejadian — status tool mengikuti event
+          chat:tool dan taskStore (task ber-gate tampil dengan
+          tombol approve/deny di tempat). */}
+      {turnSegments.map((seg, i) =>
+        seg.kind === "text" ? (
+          <div className="zcode-msg-body md" key={`live-text-${i}`}>
+            {seg.text}
+          </div>
+        ) : (
+          <ZCodeToolRow
+            key={`live-tool-${i}`}
+            call={{ id: `live-${i}`, name: seg.tool, args: seg.args }}
+            result={{
+              id: `live-${i}`,
+              status: seg.status ?? "running",
+              taskId: seg.taskId,
+            }}
+            onOpenTask={openTask}
+          />
+        ),
+      )}
+      <div className="zcode-thinking">
+        <div className="zcode-thinking-row">
+          <span className="zcode-thinking-spin" />
+          <span className="zcode-thinking-label">
+            {turnRetrying
+              ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})…`
+              : turnTools.length > 0
+              ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
+              : // Tanpa aliran thought, label "& Reasoning" akan
+                // menjanjikan sesuatu yang sengaja tidak ditampilkan.
+                showThinking && !turnThoughts
+              ? "Thinking & Reasoning"
+              : "Thinking"}
+          </span>
+          <span className="zcode-thinking-dots" aria-label="Working">
+            <span className="dot" />
+            <span className="dot" />
+            <span className="dot" />
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+/**
+ * MessageView di-memo: pesan yang sudah selesai tidak boleh ikut render
+ * ulang tiap fragmen stream. Tanpa memo, setiap delta merender ulang
+ * SELURUH riwayat — termasuk ReactMarkdown untuk tiap jawaban lama — dan
+ * biaya itu tumbuh linear terhadap panjang percakapan.
+ */
+const MessageView = memo(function MessageView({
+  m,
+  showThinking,
+}: {
+  m: ChatMessageRow;
+  showThinking: boolean;
+}) {
   const openTask = useChatStore((s) => s.onOpenTask);
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
@@ -931,7 +1051,7 @@ function MessageView({ m }: { m: ChatMessageRow }) {
         </div>
       </div>
 
-      {m.reasoning && (
+      {showThinking && m.reasoning && (
         <div className="zcode-thoughts">
           <button
             type="button"
@@ -987,7 +1107,7 @@ function MessageView({ m }: { m: ChatMessageRow }) {
       )}
     </div>
   );
-}
+});
 
 /**
  * ElicitForm — form pertanyaan server MCP di tengah call. Call server
@@ -1194,24 +1314,25 @@ export interface ChatAreaProps {
   busy: boolean;
   onRetry: (text: string) => void;
   onContinue: () => void;
+  /**
+   * Tampilkan blok "Thought process" (live dan di riwayat). Dimatikan lewat
+   * Settings: reasoning model yang mengalir terus adalah beban render
+   * terbesar saat giliran berjalan.
+   */
+  showThinking?: boolean;
 }
 
-export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
+export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: ChatAreaProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const loadingConv = useChatStore((s) => s.loadingConv);
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
-  const turnTools = useChatStore((s) => s.turnTools);
-  const turnThoughts = useChatStore((s) => s.turnThoughts);
   const sendError = useChatStore((s) => s.sendError);
   const turnCapped = useChatStore((s) => s.turnCapped);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
   const asks = useChatStore((s) => s.asks);
-  const turnSegments = useChatStore((s) => s.turnSegments);
-  const turnRetrying = useChatStore((s) => s.turnRetrying);
   const turnFailed = useChatStore((s) => s.turnFailed);
-  const openTask = useChatStore((s) => s.onOpenTask);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevConvIdRef = useRef<string | null>(activeConvId);
@@ -1248,9 +1369,23 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
     }
   }, [activeConvId, messages.length]);
 
-  // When messages or streaming deltas arrive:
+  // When messages or live stream content arrives:
   // If user is pinned to bottom: smoothly maintain bottom scroll
   // If user scrolled up to read earlier messages: NEVER hijack scroll, flag hasNewMessages
+  //
+  // Teks live TIDAK menambah messages (baris DB baru ditulis saat
+  // chat:done), jadi LiveTurn melapor lewat onActivity tiap fragmen
+  // terkumpul. Callback-nya imperatif: tidak ada state yang ditulis di sini,
+  // sehingga langganan state stream tetap terkunci di leaf LiveTurn.
+  const followStream = useCallback(() => {
+    if (isPinnedRef.current) {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    } else {
+      setHasNewMessages(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (prevConvIdRef.current !== activeConvId) return;
 
@@ -1328,7 +1463,11 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
         id="chat-messages-scroll"
         className="chat-scroll"
         role="log"
-        aria-live="polite"
+        // Saat streaming, aria-live membuat screen reader (dan accessibility
+        // tree browser) memproses ulang seluruh pane untuk tiap fragmen.
+        // Announcement dikembalikan begitu giliran selesai — pesan final
+        // tetap terbaca, tapi token-token antar tidak.
+        aria-live={streaming ? "off" : "polite"}
         tabIndex={0}
         aria-label="Chat messages history"
         ref={scrollRef}
@@ -1338,65 +1477,10 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
         <div className="chat-inner">
           {messages.filter(Boolean).map((m, idx) => (
             <MessageErrorBoundary key={m.id || `msg-${m.role}-${m.createdAt || idx}-${idx}`}>
-              <MessageView m={m} />
+              <MessageView m={m} showThinking={showThinking} />
             </MessageErrorBoundary>
           ))}
-          {streaming && (
-            <div className="zcode-msg zcode-msg--assistant">
-              <div className="zcode-assistant-head">
-                <span className="zcode-assistant-badge">
-                  <HexagonIcon size={14} className="logo-mark" />
-                  Agent1337
-                </span>
-              </div>
-              {turnThoughts && (
-                <div className="zcode-thinking">
-                  <LiveThoughtBody text={turnThoughts} />
-                </div>
-              )}
-              {/* Timeline live terjalin: teks dan tool row bergantian
-                  persis urutan kejadian — status tool mengikuti event
-                  chat:tool dan taskStore (task ber-gate tampil dengan
-                  tombol approve/deny di tempat). */}
-              {turnSegments.map((seg, i) =>
-                seg.kind === "text" ? (
-                  <div className="zcode-msg-body md" key={`live-text-${i}`}>
-                    {seg.text}
-                  </div>
-                ) : (
-                  <ZCodeToolRow
-                    key={`live-tool-${i}`}
-                    call={{ id: `live-${i}`, name: seg.tool, args: seg.args }}
-                    result={{
-                      id: `live-${i}`,
-                      status: seg.status ?? "running",
-                      taskId: seg.taskId,
-                    }}
-                    onOpenTask={openTask}
-                  />
-                ),
-              )}
-              <div className="zcode-thinking">
-                <div className="zcode-thinking-row">
-                  <span className="zcode-thinking-spin" />
-                  <span className="zcode-thinking-label">
-                    {turnRetrying
-                      ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})…`
-                      : turnTools.length > 0
-                      ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
-                      : turnThoughts
-                      ? "Thinking"
-                      : "Thinking & Reasoning"}
-                  </span>
-                  <span className="zcode-thinking-dots" aria-label="Working">
-                    <span className="dot" />
-                    <span className="dot" />
-                    <span className="dot" />
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
+          {streaming && <LiveTurn showThinking={showThinking} onActivity={followStream} />}
           {sendError && (
             <div className="chat-send-error-wrap">
               <ChatErrorCard

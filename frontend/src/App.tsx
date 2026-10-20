@@ -19,6 +19,7 @@ import { DevPanel } from "./features/dev/DevPanel";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { usePlaybookStore } from "./stores/playbookStore";
 import { useSettings } from "./features/settings/useSettings";
+import { createStreamBatcher } from "./lib/streamBatch";
 import {
   Agent1337Logo,
   FileTextIcon,
@@ -67,6 +68,13 @@ import { useTaskStore } from "./stores/taskStore";
 
 export default function App() {
   const settings = useSettings();
+  // Ref, bukan state: event bus di bawah didaftarkan sekali. Membaca setting
+  // lewat ref menjaga handler tetap stabil tanpa melepas-pasang listener
+  // tiap toggle.
+  const showThinkingRef = useRef(settings.showThinking);
+  useEffect(() => {
+    showThinkingRef.current = settings.showThinking;
+  }, [settings.showThinking]);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
@@ -257,6 +265,16 @@ export default function App() {
 
   // Event bus + hydrate awal (PLAN/01 §6).
   useEffect(() => {
+    // Streaming digabung per frame: provider mengirim delta per token, dan
+    // satu render per token membuat tombol tidak responsif. Event non-stream
+    // (tool/done/reset) selalu mendahului flush supaya urutan timeline
+    // tetap benar.
+    const batcher = createStreamBatcher({
+      onDelta: applyDelta,
+      onThought: (e) => {
+        if (showThinkingRef.current) applyThought(e);
+      },
+    });
     const offs = [
       onEvent<TaskCreatedEvent>("task:created", applyCreated),
       onEvent<TaskStatusEvent>("task:status", applyStatus),
@@ -265,15 +283,32 @@ export default function App() {
       onEvent<TaskLogEvent>("task:log", applyLog),
       onEvent<TaskGateDecisionEvent>("task:gate_decision", applyGateDecision),
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
-      onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
-      onEvent<ChatThoughtEvent>("chat:thought", applyThought),
-      onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
-      onEvent<ChatToolEvent>("chat:tool", applyToolEvent),
-      onEvent<ChatResetEvent>("chat:reset", applyReset),
+      onEvent<ChatDeltaEvent>("chat:delta", batcher.pushDelta),
+      onEvent<ChatThoughtEvent>("chat:thought", batcher.pushThought),
+      onEvent<ChatDoneEvent>("chat:done", (e) => {
+        batcher.flush();
+        void applyDone(e);
+      }),
+      onEvent<ChatToolEvent>("chat:tool", (e) => {
+        batcher.flush();
+        applyToolEvent(e);
+      }),
+      onEvent<ChatResetEvent>("chat:reset", (e) => {
+        // Attempt baru meregenerasi dari awal: fragmen attempt yang putus
+        // dibuang, bukan dikirim lalu ditimpa.
+        batcher.drop(e.convId);
+        applyReset(e);
+      }),
       onEvent<ChatRetryEvent>("chat:retry", applyRetry),
-      onEvent<MCPElicitEvent>("mcp:elicit", applyElicit),
+      onEvent<MCPElicitEvent>("mcp:elicit", (e) => {
+        batcher.flush();
+        applyElicit(e);
+      }),
       onEvent<{ id: string }>("mcp:elicit_closed", applyElicitClosed),
-      onEvent<AskUserEvent>("chat:ask", applyAsk),
+      onEvent<AskUserEvent>("chat:ask", (e) => {
+        batcher.flush();
+        applyAsk(e);
+      }),
       onEvent<{ id: string }>("chat:ask_closed", applyAskClosed),
       onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
@@ -286,7 +321,10 @@ export default function App() {
     conversationList()
       .then(setConversations)
       .catch(() => undefined);
-    return () => offs.forEach((off) => off());
+    return () => {
+      batcher.flush();
+      offs.forEach((off) => off());
+    };
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
     applyGateDecision,
@@ -854,7 +892,12 @@ export default function App() {
           </button>
         </div>
       )}
-      <ChatArea busy={false} onRetry={resendLast} onContinue={continueCappedTurn} />
+      <ChatArea
+        busy={false}
+        onRetry={resendLast}
+        onContinue={continueCappedTurn}
+        showThinking={settings.showThinking}
+      />
       <Composer disabled={false} onEnsureConversation={ensureConversation} />
     </>
   );
@@ -1063,12 +1106,16 @@ export default function App() {
         theme={settings.theme}
         fontScale={settings.fontScale}
         nativeBypass={settings.nativeBypass}
+        showThinking={settings.showThinking}
+        smartAgent={settings.smartAgent}
         onClose={() => setSettingsOpen(false)}
         onToggleTheme={() =>
           settings.setTheme(settings.theme === "dark" ? "light" : "dark")
         }
         onSetFontScale={settings.setFontScale}
         onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
+        onToggleShowThinking={() => settings.setShowThinking(!settings.showThinking)}
+        onToggleSmartAgent={() => settings.setSmartAgent(!settings.smartAgent)}
       />
 
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

@@ -1744,6 +1744,15 @@
   animation: fade-in var(--dur-fast) var(--ease-compositor);
 }
 
+/* Penanda bahwa blok live hanya menampilkan ekor reasoning; teks lengkap
+   tetap tersimpan dan tampil di riwayat setelah giliran selesai. */
+.zcode-thoughts-elided {
+  display: block;
+  opacity: 0.55;
+  font-style: italic;
+  margin-bottom: 4px;
+}
+
 .zcode-thoughts {
   border: 1px solid var(--border-subtle);
   border-left: 3px solid rgba(139, 92, 246, 0.5);

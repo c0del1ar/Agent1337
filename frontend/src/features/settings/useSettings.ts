@@ -29,19 +29,61 @@ const FONT_SCALE_KEY = "ui.font_scale";
  */
 const NATIVE_BYPASS_KEY = "shell.force_native_bypass";
 
+/**
+ * SHOW_THINKING_KEY mengatur apakah blok "Thought process" dirender.
+ *
+ * Model thinking mengalirkan reasoning sebagai fragmen terus-menerus, dan
+ * tiap fragmen memperbarui chat pane. Pada percakapan panjang itu cukup
+ * untuk membuat UI tersendat, jadi user boleh mematikannya. Reasoning
+ * tetap dipersist backend — mematikan hanya menyembunyikan tampilan.
+ */
+const SHOW_THINKING_KEY = "ui.show_thinking";
+
+/**
+ * SMART_AGENT_KEY mengaktifkan mode hemat resource: tool berjalan dengan
+ * konkurensi lebih rendah, lebih sedikit worker multi-agent, dan event
+ * stream/task di-flush lebih jarang. Backend membaca kunci ini per
+ * keputusan (internal/perf), jadi toggle berlaku pada giliran berikutnya
+ * tanpa restart.
+ *
+ * Seperti kunci kebijakan lain, hanya jalur user yang boleh menulisnya —
+ * tidak ada tool yang dapat menyalakannya.
+ */
+const SMART_AGENT_KEY = "perf.smart_agent";
+
 export interface Settings {
   theme: Theme;
   fontScale: FontScale;
   /** true = shell_run boleh menjalankan perintah yang punya padanan native. */
   nativeBypass: boolean;
+  /** true = thinking/reasoning model ditampilkan (live dan di riwayat). */
+  showThinking: boolean;
+  /** true = batas konkurensi/worker diturunkan untuk menghemat resource. */
+  smartAgent: boolean;
   loaded: boolean;
   setTheme: (theme: Theme) => void;
   setFontScale: (scale: FontScale) => void;
   setNativeBypass: (on: boolean) => void;
+  setShowThinking: (on: boolean) => void;
+  setSmartAgent: (on: boolean) => void;
 }
 
 function applyTheme(theme: Theme): void {
   document.documentElement.setAttribute("data-theme", theme);
+}
+
+/**
+ * applySmartAgent menandai root document supaya CSS bisa mematikan efek
+ * yang mahal saat mode hemat aktif.
+ *
+ * Backend sudah membatasi konkurensi; atribut ini menangani sisi render:
+ * backdrop-filter memaksa compositing blur setiap frame, dan animasi
+ * infinite (pulse/spin) terus membangunkan compositor meski tidak ada
+ * data baru. Keduanya murni kosmetik, jadi mematikannya tidak mengubah
+ * hasil pekerjaan.
+ */
+function applySmartAgent(on: boolean): void {
+  document.documentElement.setAttribute("data-smart-agent", on ? "on" : "off");
 }
 
 const SCALE_FACTORS: Record<FontScale, string> = {
@@ -68,6 +110,19 @@ function readBypass(map: SettingsMap): boolean {
   return raw === "true" || raw === "1" || raw === "on" || raw === "yes";
 }
 
+/** Default ON: perilaku lama (thinking terlihat) dipertahankan. */
+function readShowThinking(map: SettingsMap): boolean {
+  const raw = parseSetting(map[SHOW_THINKING_KEY]);
+  if (raw === undefined) return true;
+  return !(raw === "false" || raw === "0" || raw === "off" || raw === "no");
+}
+
+/** Default MATI: kecepatan penuh adalah perilaku lama. */
+function readSmartAgent(map: SettingsMap): boolean {
+  const raw = parseSetting(map[SMART_AGENT_KEY]);
+  return raw === "true" || raw === "1" || raw === "on" || raw === "yes";
+}
+
 function initialFontScale(): FontScale {
   try {
     const saved = localStorage.getItem("agent1337.font_scale");
@@ -85,6 +140,10 @@ export function useSettings(): Settings {
   const [fontScale, setFontScaleState] = useState<FontScale>(initialFontScale);
   // Default MATI: agent yang tidak disiplin tetap diarahkan ke tool native.
   const [nativeBypass, setNativeBypassState] = useState(false);
+  // Default NYALA: thinking tetap tampil sampai user mematikannya.
+  const [showThinking, setShowThinkingState] = useState(true);
+  // Default MATI: mode hemat resource harus dipilih sadar oleh user.
+  const [smartAgent, setSmartAgentState] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -108,6 +167,10 @@ export function useSettings(): Settings {
         }
 
         setNativeBypassState(readBypass(map));
+        setShowThinkingState(readShowThinking(map));
+        const storedSmart = readSmartAgent(map);
+        applySmartAgent(storedSmart);
+        setSmartAgentState(storedSmart);
       })
       .catch(() => {
         if (!cancelled) applyTheme("dark");
@@ -146,5 +209,35 @@ export function useSettings(): Settings {
     });
   }, []);
 
-  return { theme, fontScale, nativeBypass, loaded, setTheme, setFontScale, setNativeBypass };
+  const setShowThinking = useCallback((on: boolean) => {
+    setShowThinkingState(on);
+    saveSettings({ [SHOW_THINKING_KEY]: on ? "true" : "false" }).catch((err) => {
+      console.error("settings: save show thinking failed", err);
+      setShowThinkingState(!on); // rollback kalau gagal disimpan
+    });
+  }, []);
+
+  const setSmartAgent = useCallback((on: boolean) => {
+    applySmartAgent(on);
+    setSmartAgentState(on);
+    saveSettings({ [SMART_AGENT_KEY]: on ? "true" : "false" }).catch((err) => {
+      console.error("settings: save smart agent failed", err);
+      applySmartAgent(!on);
+      setSmartAgentState(!on); // rollback kalau gagal disimpan
+    });
+  }, []);
+
+  return {
+    theme,
+    fontScale,
+    nativeBypass,
+    showThinking,
+    smartAgent,
+    loaded,
+    setTheme,
+    setFontScale,
+    setNativeBypass,
+    setShowThinking,
+    setSmartAgent,
+  };
 }

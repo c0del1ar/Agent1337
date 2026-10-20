@@ -39,6 +39,12 @@ export type TurnSegment =
       args?: Record<string, unknown>;
     };
 
+/**
+ * Batas buffer thought live. Cukup untuk beberapa layar ekor reasoning;
+ * teks penuh tetap tersimpan di DB dan tampil dari riwayat.
+ */
+const LIVE_THOUGHT_BUFFER_MAX = 20000;
+
 interface ChatState {
   conversations: Conversation[];
   activeConvId: string | null;
@@ -400,7 +406,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
   applyThought: (e) =>
     set((state) => {
       if (e.convId !== state.activeConvId) return state;
-      return { ...state, turnThoughts: state.turnThoughts + e.delta };
+      const next = state.turnThoughts + e.delta;
+      // Buffer live hanya untuk tampilan; teks lengkap dipersist backend
+      // dan dibaca dari riwayat setelah giliran selesai. Menyimpan
+      // puluhan ribu karakter berarti konkatenasi O(n) tiap fragmen dan
+      // string besar yang dipertahankan sampai chat:done — jadi simpan
+      // ekornya saja.
+      if (next.length > LIVE_THOUGHT_BUFFER_MAX) {
+        return { ...state, turnThoughts: next.slice(next.length - LIVE_THOUGHT_BUFFER_MAX) };
+      }
+      return { ...state, turnThoughts: next };
     }),
 
   applyToolEvent: (e) =>

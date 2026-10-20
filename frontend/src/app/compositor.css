@@ -4,6 +4,42 @@
  * Tiles with gaps, focus as a first-class visual, cheap motion, keyboard-first.
  */
 
+/* ============ Smart Agent: cheap rendering ============ */
+
+/*
+ * Mode hemat resource (Settings → Performance). Atribut dipasang di <html>
+ * oleh useSettings, jadi nilainya sudah benar sebelum pane pertama dirender.
+ *
+ * Backend membatasi konkurensi tool; di sisi render, biaya terbesarnya
+ * adalah backdrop-filter (blur yang harus dikomposit ulang tiap frame) dan
+ * animasi infinite (membangunkan compositor terus meski tidak ada data
+ * baru). Keduanya kosmetik — mematikannya tidak mengubah hasil scan.
+ *
+ * Transisi warna/opacity tetap hidup: itu murah dan menjaga UI tidak
+ * terasa mati.
+ */
+[data-smart-agent="on"] *,
+[data-smart-agent="on"] *::before,
+[data-smart-agent="on"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation-duration: 0s !important;
+  animation-iteration-count: 1 !important;
+}
+
+/* Spinner tetap harus terlihat bergerak — itu satu-satunya indikator
+   bahwa pekerjaan masih berjalan. Semuanya transform/opacity pada elemen
+   kecil, jadi biayanya jauh di bawah blur atau pulse di seluruh layar. */
+[data-smart-agent="on"] .zcode-thinking-spin,
+[data-smart-agent="on"] .zcode-spin,
+[data-smart-agent="on"] .zcode-thinking-dots .dot,
+[data-smart-agent="on"] .spinner,
+[data-smart-agent="on"] .steps-row--info .steps-icon,
+[data-smart-agent="on"] .progress-track--indeterminate .progress-fill {
+  animation-duration: 1.2s !important;
+  animation-iteration-count: infinite !important;
+}
+
 /* ============ Compositor Root & Canvas ============ */
 
 .compositor-root {
@@ -2025,6 +2061,35 @@
   color: var(--text-secondary);
   line-height: 1.55;
   margin-bottom: var(--space-4);
+}
+
+/* Performance tab: budget read-out. Rows of label + current value, so the
+   toggle's effect is visible without a tooltip. */
+.settings-card-desc--tight {
+  margin-top: var(--space-3);
+  margin-bottom: 0;
+}
+.settings-kv-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-subtle);
+}
+.settings-kv {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+}
+.settings-kv-key {
+  color: var(--text-secondary);
+}
+.settings-kv-val {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: right;
 }
 
 /* Settings page: premium controls (page-scoped; no global ripple) */

@@ -266,6 +266,14 @@ export const ClockIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const GaugeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 21a9 9 0 1 1 9-9" />
+    <path d="m12 12 4.5-4.5" />
+    <circle cx="12" cy="12" r="1.5" />
+  </Icon>
+);
+
 export const ArrowLeftIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="m12 19-7-7 7-7M19 12H5" />

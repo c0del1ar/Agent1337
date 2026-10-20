@@ -42,6 +42,7 @@ import {
 } from "../lib/wails";
 import { useAgentStore } from "../stores/agentStore";
 import { appendLiveLogs, resetLiveLogs, useTaskStore } from "../stores/taskStore";
+import { useDocumentVisible } from "../lib/visibility";
 
 type Tab = "overview" | "results" | "logs" | "files" | "detection" | "workers";
 
@@ -1030,6 +1031,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
   const [wrapLines, setWrapLines] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const visible = useDocumentVisible();
 
   const parentRef = useRef<HTMLDivElement>(null);
   const startedRef = useRef(false);
@@ -1045,8 +1047,11 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
   }, [taskId]);
 
   // Task aktif: poll DB sebagai jaring pengaman di luar event batching.
+  // Saat jendela tersembunyi, poll berhenti — tidak ada yang membaca log,
+  // dan event batching tetap mengisi buffer sehingga catch-up saat kembali
+  // cukup satu panggilan.
   useEffect(() => {
-    if (!active) return;
+    if (!active || !visible) return;
     const t = setInterval(() => {
       const buf = useTaskStore.getState().liveLogs[taskId] ?? [];
       const lastSeq = buf.length > 0 ? buf[buf.length - 1].seq : 0;
@@ -1055,7 +1060,7 @@ function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
         .catch(() => undefined);
     }, 1000);
     return () => clearInterval(t);
-  }, [taskId, active]);
+  }, [taskId, active, visible]);
 
   // Handle user manual scroll: pause auto-follow when scrolling up, resume near bottom
   const handleScroll = useCallback(() => {
@@ -1657,11 +1662,14 @@ function WorkersTab({ conversationId }: { conversationId?: string }) {
   const agents = useAgentStore((s) => s.agents);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const [filter, setFilter] = useState<"all" | "active" | "finished" | "failed">("all");
+  const visible = useDocumentVisible();
 
   useEffect(() => {
+    if (!visible) return;
+    setNow(Math.floor(Date.now() / 1000));
     const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [visible]);
 
   const convAgents = useMemo(() => {
     if (!conversationId) return [];
