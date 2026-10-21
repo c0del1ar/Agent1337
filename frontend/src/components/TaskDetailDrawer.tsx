@@ -49,6 +49,7 @@ import { appendLiveLogs, resetLiveLogs, resetLiveResults, seedLiveResults, useTa
 import { useDocumentVisible } from "../lib/visibility";
 import { extraFacts, groupByTarget, parseExtra } from "../lib/resultExtra";
 import { clusterLabel, clusterPoints, countryTallies, formatCoord, geoPoints } from "../lib/geo";
+import { useFocusTrap } from "../lib/focusTrap";
 
 /** Tool yang menulis latitude/longitude ke kolom `extra`. */
 const GEO_TOOLS = new Set(["ip_geo"]);
@@ -81,6 +82,10 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   }, [taskId]);
 
   const [closing, setClosing] = useState(false);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  // Drawer punya tombol Close sendiri dan menutupi sisi kanan workspace;
+  // tanpa trap, Tab dari dalam drawer berjalan ke UI yang tertutup.
+  useFocusTrap(drawerRef, !closing);
 
   const handleClose = useCallback(() => {
     if (closing) return;
@@ -134,7 +139,15 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   if (!task) {
     return (
       <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
-        <aside className={`drawer task-drawer ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()} aria-label="Task detail">
+        <aside
+          ref={drawerRef}
+          className={`drawer task-drawer ${closing ? "is-closing" : ""}`}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Task detail"
+          tabIndex={-1}
+        >
           <div className="drawer-head">
             <div className="drawer-title">
               <span className="drawer-emblem is-loading" aria-hidden="true">
@@ -165,10 +178,14 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   return (
     <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
       <aside
+        ref={drawerRef}
         className={`drawer task-drawer ${closing ? "is-closing" : ""}`}
         data-status={task.status}
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
         aria-label={`Task detail ${task.tool}`}
+        tabIndex={-1}
       >
         <div className="drawer-head">
           <div className="drawer-title">

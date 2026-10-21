@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import { KeyboardIcon, XIcon } from "./icons";
+import { useFocusTrap } from "../lib/focusTrap";
 
 export interface ShortcutsModalProps {
   open: boolean;
@@ -66,15 +68,21 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
 ];
 
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(panelRef, open);
+
   if (!open) return null;
 
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <div
+        ref={panelRef}
         className="shortcuts-modal"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label="Keyboard Shortcuts"
+        tabIndex={-1}
       >
         <div className="drawer-head">
           <div className="drawer-title">

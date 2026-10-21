@@ -11,9 +11,10 @@
  * tidak punya tujuan sehingga tidak bisa diklik.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangleIcon, RotateCcwIcon, ShieldIcon, XIcon } from "./icons";
 import { toolList, type TaskDTO, type ToolInfo } from "../lib/wails";
+import { useFocusTrap } from "../lib/focusTrap";
 import {
   STATE_LABEL,
   buildAttackMatrix,
@@ -33,6 +34,8 @@ export function AttackMatrix({ open, onClose, tasks, onOpenTask }: AttackMatrixP
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [active, setActive] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(panelRef, open);
 
   // Manifest tool hanya diambil saat panel dibuka: daftar ini statis per
   // build dan tidak perlu ikut di muatan awal aplikasi.
@@ -86,10 +89,13 @@ export function AttackMatrix({ open, onClose, tasks, onOpenTask }: AttackMatrixP
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <div
+        ref={panelRef}
         className="attack-modal"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label="MITRE ATT&CK coverage"
+        tabIndex={-1}
       >
         <div className="drawer-head">
           <div className="drawer-title">

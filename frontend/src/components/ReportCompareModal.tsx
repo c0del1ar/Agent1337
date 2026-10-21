@@ -1,10 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type {
   ReportComparison,
   ReportCoverage,
   ReportTechnique,
 } from "../lib/wails";
+import { useFocusTrap } from "../lib/focusTrap";
 import { AlertTriangleIcon, ChevronRightIcon, XIcon } from "./icons";
 
 export interface ReportCompareModalProps {
@@ -117,6 +118,9 @@ export function ReportCompareModal({
   error,
   onClose,
 }: ReportCompareModalProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(panelRef, open);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -141,11 +145,15 @@ export function ReportCompareModal({
     0;
 
   return createPortal(
-    <div className="approval-modal-overlay" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="approval-modal-overlay" onClick={onClose}>
       <div
+        ref={panelRef}
         className="report-compare-modal"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
         aria-label="Report comparison"
+        tabIndex={-1}
       >
         <div className="report-compare-head">
           <div className="report-compare-title">

@@ -16,6 +16,7 @@ import {
   type WorkspaceInfo,
 } from "../lib/wails";
 import type { FontScale } from "../features/settings/useSettings";
+import { useFocusTrap } from "../lib/focusTrap";
 import { MCPPanel } from "./MCPPanel";
 import { PlaybooksPanel } from "./PlaybooksPanel";
 import {
@@ -119,6 +120,10 @@ export function SettingsPage({
 
   const paneRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  // Settings menutupi seluruh layar, jadi Tab tidak boleh lolos ke
+  // workspace di belakangnya.
+  useFocusTrap(pageRef, open);
 
   // A category switch starts at the top — the pane must not keep the
   // previous category's scroll position.
@@ -265,7 +270,14 @@ export function SettingsPage({
       : null;
 
   return (
-    <div className="settings-page" role="dialog" aria-label="Settings Page">
+    <div
+      ref={pageRef}
+      className="settings-page"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings Page"
+      tabIndex={-1}
+    >
       {/* Top Header Bar */}
       <header className="settings-page-header">
         <div className="settings-page-header-left">

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RiskLevel, TaskDTO } from "../lib/wails";
 import { toolDisplayName } from "./TaskCard";
+import { useFocusTrap } from "../lib/focusTrap";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -189,6 +190,10 @@ export function ApprovalInboxModal({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [expandedParams, setExpandedParams] = useState<Record<string, boolean>>({});
   const listRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // Inbox ini modal: persetujuan keamanan tidak boleh bisa dilewati
+  // dengan Tab ke UI di belakangnya.
+  useFocusTrap(panelRef, open);
 
   useEffect(() => {
     if (selectedIndex >= pendingTasks.length && pendingTasks.length > 0) {
@@ -280,11 +285,15 @@ export function ApprovalInboxModal({
   if (!open) return null;
 
   return (
-    <div className="approval-modal-overlay" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="approval-modal-overlay" onClick={onClose}>
       <div
+        ref={panelRef}
         className="approval-inbox-modal"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
         aria-label="Pending security approvals"
+        tabIndex={-1}
       >
         <div className="approval-inbox-head">
           <div className="approval-inbox-title">
