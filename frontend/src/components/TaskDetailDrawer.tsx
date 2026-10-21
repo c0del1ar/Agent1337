@@ -43,7 +43,7 @@ import {
   type TaskDTO,
 } from "../lib/wails";
 import { useAgentStore } from "../stores/agentStore";
-import { appendLiveLogs, resetLiveLogs, useTaskStore } from "../stores/taskStore";
+import { appendLiveLogs, resetLiveLogs, resetLiveResults, seedLiveResults, useTaskStore } from "../stores/taskStore";
 import { useDocumentVisible } from "../lib/visibility";
 import { extraFacts, groupByTarget, parseExtra } from "../lib/resultExtra";
 
@@ -248,7 +248,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
               }}
             />
           )}
-          {tab === "results" && <ResultsTab taskId={taskId} />}
+          {tab === "results" && <ResultsTab taskId={taskId} active={active} />}
           {tab === "logs" && <LogsTab taskId={taskId} active={active} />}
           {tab === "files" && <FilesTab taskId={taskId} />}
           {tab === "detection" && (
@@ -806,6 +806,13 @@ function OverviewTab({
 const RESULT_PAGE = 50;
 
 /**
+ * LIVE_RESULT_MAX: jumlah baris live yang ditahan drawer saat run berjalan.
+ * Sama dengan batas buffer store — keduanya harus sepakat, kalau tidak
+ * seed awal akan langsung terpotong.
+ */
+const LIVE_RESULT_MAX = 500;
+
+/**
  * GROUP_LIMIT: tampilan per-host tidak dipaginasi seperti tabel datar —
  * memotong per halaman akan memecah satu host jadi dua grup. Jadi mode
  * ini memuat satu blok besar dan menambahkannya bertahap lewat
@@ -910,7 +917,7 @@ function ResultDetailRow({
   );
 }
 
-function ResultsTab({ taskId }: { taskId: string }) {
+function ResultsTab({ taskId, active }: { taskId: string; active: boolean }) {
   const [rows, setRows] = useState<ResultRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -945,6 +952,80 @@ function ResultsTab({ taskId }: { taskId: string }) {
 
   useEffect(load, [load]);
 
+  // ---- live feed ---------------------------------------------------------
+  // Selama run berjalan, baris datang lewat event task:results dan
+  // ditampilkan langsung. Begitu run selesai, buffer live dibuang dan DB
+  // menjadi satu-satunya sumber: hitungan total dan paginasi hanya akurat
+  // setelah semua baris tertulis.
+  const liveRows = useTaskStore((s) => s.liveResults[taskId] ?? EMPTY_RESULTS);
+  const live = active;
+  // Seq ditugaskan berurutan per task mulai dari 1, jadi seq tertinggi
+  // adalah jumlah baris yang sudah dipancarkan — total yang benar tanpa
+  // perlu query COUNT pada setiap event.
+  const liveTotal = useMemo(
+    () => liveRows.reduce((max, r) => (r.seq > max ? r.seq : max), 0),
+    [liveRows],
+  );
+
+  // Seed sekali saat drawer dibuka untuk task yang sudah berjalan: tanpa
+  // ini, baris yang dipancarkan sebelum drawer dibuka tidak pernah muncul
+  // sampai run selesai.
+  const seededRef = useRef(false);
+  useEffect(() => {
+    if (!live) {
+      seededRef.current = false;
+      return;
+    }
+    if (seededRef.current) return;
+    seededRef.current = true;
+    taskResults(taskId, 0, LIVE_RESULT_MAX, { sortBy: "seq", sortDir: "desc" })
+      .then((r) => seedLiveResults(taskId, r.rows))
+      .catch(() => undefined);
+  }, [taskId, live]);
+
+  // Transisi running → selesai: buang buffer live, muat dari DB.
+  const wasLiveRef = useRef(live);
+  useEffect(() => {
+    if (wasLiveRef.current && !live) {
+      resetLiveResults(taskId);
+      load();
+    }
+    wasLiveRef.current = live;
+  }, [live, taskId, load]);
+
+  // Tampilan live menyaring dan mengurutkan di klien: buffer sudah dibatasi
+  // LIVE_RESULT_MAX, dan menembak query per ketikan pada run yang sedang
+  // menulis justru menambah beban DB tanpa manfaat.
+  const displayed = useMemo(() => {
+    if (!live) return rows;
+    const q = search.trim().toLowerCase();
+    const filtered = liveRows.filter((r) => {
+      if (state && r.state !== state) return false;
+      if (!q) return true;
+      return (
+        r.target.toLowerCase().includes(q) ||
+        (r.detail ?? "").toLowerCase().includes(q)
+      );
+    });
+    const dir = sortDir === "desc" ? -1 : 1;
+    const key = (r: ResultRow) =>
+      sortBy === "target"
+        ? r.target
+        : sortBy === "port"
+          ? r.port ?? 0
+          : sortBy === "state"
+            ? r.state
+            : sortBy === "dur_ms"
+              ? r.durMs ?? 0
+              : r.seq;
+    return [...filtered].sort((a, b) => {
+      const ka = key(a);
+      const kb = key(b);
+      if (ka === kb) return a.seq - b.seq;
+      return (ka < kb ? -1 : 1) * dir;
+    });
+  }, [live, rows, liveRows, state, search, sortBy, sortDir]);
+
   // Ganti mode/filter = kembali ke halaman pertama supaya offset lama
   // tidak menunjuk ke baris yang sudah tidak ada.
   const resetView = () => {
@@ -955,17 +1036,20 @@ function ResultsTab({ taskId }: { taskId: string }) {
 
   const pages = Math.max(1, Math.ceil(total / RESULT_PAGE));
   const filtering = Boolean(state || search.trim());
-  const groups = useMemo(() => groupByTarget(rows), [rows]);
+  // Saat live, semua angka dan baris berasal dari buffer; sesudah selesai
+  // dari halaman DB. Satu variabel supaya kedua jalur tidak bercampur.
+  const shownTotal = live ? liveTotal : total;
+  const groups = useMemo(() => groupByTarget(displayed), [displayed]);
   // Parse sekali per halaman: baris dipakai dua kali (cek tombol buka +
   // isi panel), dan JSON.parse di setiap render untuk 500 baris terasa.
   const extraBySeq = useMemo(() => {
     const map = new Map<number, Record<string, unknown>>();
-    for (const r of rows) {
+    for (const r of displayed) {
       const parsed = parseExtra(r.extra);
       if (parsed) map.set(r.seq, parsed);
     }
     return map;
-  }, [rows]);
+  }, [displayed]);
   const COLS = 6;
 
   const toggleRow = (seq: number) =>
@@ -998,10 +1082,17 @@ function ResultsTab({ taskId }: { taskId: string }) {
       <div className="drawer-panel">
         <div className="drawer-panel-head">
           <span className="section-label">What this run found</span>
+          {live && (
+            <span className="results-live mono" title="Rows appear as the tool records them">
+              <span className="signal-led is-live" />
+              live
+            </span>
+          )}
           <span className="drawer-rule" />
           <span className="drawer-block-meta mono">
-            {total.toLocaleString()} {total === 1 ? "row" : "rows"}
+            {shownTotal.toLocaleString()} {shownTotal === 1 ? "row" : "rows"}
             {mode === "hosts" && groups.length > 0 ? ` · ${groups.length} hosts` : ""}
+            {live && liveRows.length < liveTotal ? ` · showing latest ${liveRows.length}` : ""}
           </span>
         </div>
         <div className="results-toolbar">
@@ -1080,7 +1171,17 @@ function ResultsTab({ taskId }: { taskId: string }) {
               By host
             </button>
           </div>
-          {mode === "flat" ? (
+          {live ? (
+            // Paginasi tidak berlaku selama run berjalan: offset halaman
+            // akan menunjuk ke baris yang bergeser setiap flush, dan
+            // "load more" pada data yang masih tumbuh tidak stabil.
+            <>
+              <span className="text-muted drawer-page-meta mono">
+                streaming · newest {liveRows.length}
+              </span>
+              <div className="spacer" />
+            </>
+          ) : mode === "flat" ? (
             <>
               <span className="text-muted drawer-page-meta mono">
                 page {page + 1} of {pages}
@@ -1113,8 +1214,7 @@ function ResultsTab({ taskId }: { taskId: string }) {
                 >
                   Load more
                 </button>
-              )}
-            </>
+              )}            </>
           )}
         </div>
         <div className="result-table-wrap">
@@ -1148,7 +1248,7 @@ function ResultsTab({ taskId }: { taskId: string }) {
             </thead>
             <tbody>
               {mode === "flat"
-                ? rows.map((r) => {
+                ? displayed.map((r) => {
                     const hasExtra = extraBySeq.has(r.seq);
                     return (
                       <Fragment key={r.seq}>
@@ -1259,11 +1359,29 @@ function ResultsTab({ taskId }: { taskId: string }) {
                       </Fragment>
                     );
                   })}
-              {rows.length === 0 && (
+              {displayed.length === 0 && (
                 <tr>
                   <td colSpan={COLS}>
                     <div className="result-empty">
-                      {loaded ? (
+                      {live ? (
+                        filtering ? (
+                          <>
+                            <strong>No rows match this filter</strong>
+                            <span>
+                              The run is still going; rows that match will appear here as they
+                              arrive.
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <strong>Waiting for the first result…</strong>
+                            <span>
+                              Rows appear here the moment the tool records them. Logs are on the
+                              Logs tab.
+                            </span>
+                          </>
+                        )
+                      ) : loaded ? (
                         <>
                           <strong>
                             {filtering ? "No rows match this filter" : "This run did not record any rows"}
@@ -1303,6 +1421,7 @@ function ResultsTab({ taskId }: { taskId: string }) {
 }
 
 const EMPTY_LOGS: LogRow[] = [];
+const EMPTY_RESULTS: ResultRow[] = [];
 
 function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
   const liveLogs = useTaskStore((s) => s.liveLogs[taskId] ?? EMPTY_LOGS);

@@ -45,6 +45,12 @@ const (
 	RingCapacity   = 10_000
 	RowBatchSize   = 500    // batch insert DB
 	RowInFlightMax = 50_000 // backpressure di atas ini
+
+	// LiveRowBatchMax membatasi baris yang ikut event task:results. DB
+	// tetap menerima seluruh batch; event hanya membawa ekor terbaru
+	// supaya satu flush besar (mis. 50k baris in-flight) tidak mengirim
+	// payload raksasa ke UI dan membekukan render.
+	LiveRowBatchMax = 100
 )
 
 // Task adalah satu eksekusi tool yang sedang/ telah dikelola manager.

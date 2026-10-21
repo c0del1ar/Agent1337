@@ -75,6 +75,7 @@ import {
   type TaskGateDecisionEvent,
   type TaskLogEvent,
   type TaskProgressEvent,
+  type TaskResultsEvent,
   type TaskStatusEvent,
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
@@ -263,6 +264,7 @@ export default function App() {
   const applyProgress = useTaskStore((s) => s.applyProgress);
   const applyCounters = useTaskStore((s) => s.applyCounters);
   const applyLog = useTaskStore((s) => s.applyLog);
+  const applyResults = useTaskStore((s) => s.applyResults);
   const applyGateDecision = useTaskStore((s) => s.applyGateDecision);
   const applyRecovered = useTaskStore((s) => s.applyRecovered);
   const hydrateTasks = useTaskStore((s) => s.hydrate);
@@ -307,6 +309,7 @@ export default function App() {
       onEvent<TaskProgressEvent>("task:progress", applyProgress),
       onEvent<TaskCountersEvent>("task:counters", applyCounters),
       onEvent<TaskLogEvent>("task:log", applyLog),
+      onEvent<TaskResultsEvent>("task:results", applyResults),
       onEvent<TaskGateDecisionEvent>("task:gate_decision", applyGateDecision),
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
       onEvent<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
@@ -354,6 +357,7 @@ export default function App() {
     };
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
+    applyResults,
     applyGateDecision,
     applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyTurnStart, applyRetry, applyElicit, applyElicitClosed, applyAsk, applyAskClosed, applyProviderStatus,
     setConversations, hydrateTasks,

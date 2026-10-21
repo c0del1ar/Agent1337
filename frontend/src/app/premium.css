@@ -4084,6 +4084,21 @@ pre,
   color: var(--accent-hover);
 }
 
+/* Penanda feed live: satu-satunya sinyal bahwa tabel sedang tumbuh sendiri,
+   bukan menampilkan halaman hasil yang sudah selesai. */
+.results-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--info-bg);
+  color: var(--info);
+  font-size: calc(9px * var(--font-scale, 1));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .state {
   display: inline-flex;
   align-items: center;

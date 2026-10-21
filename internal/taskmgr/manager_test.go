@@ -38,6 +38,14 @@ func (c *collectorSink) count(event string) int {
 	return len(c.events[event])
 }
 
+// snapshot menyalin payload satu jenis event. Collector dipakai dari
+// beberapa goroutine, jadi pembacaan langsung ke map akan race.
+func (c *collectorSink) snapshot(event string) []any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]any(nil), c.events[event]...)
+}
+
 func newTestManager(t *testing.T) (*Manager, *store.DB) {
 	t.Helper()
 	dir := t.TempDir()
@@ -148,6 +156,76 @@ func TestTaskLifecycle(t *testing.T) {
 	if sink.count("task:created") < 1 || sink.count("task:status") < 2 {
 		t.Fatalf("events kurang: created=%d status=%d",
 			sink.count("task:created"), sink.count("task:status"))
+	}
+
+	// Feed live: setiap flush yang membawa baris juga mengirim task:results,
+	// dan total baris yang dikirim event sama dengan yang masuk DB.
+	var streamed int
+	for _, raw := range sink.snapshot("task:results") {
+		p, ok := raw.(resultsPayload)
+		if !ok {
+			t.Fatalf("payload task:results bertipe %T", raw)
+		}
+		streamed += len(p.Rows)
+	}
+	if streamed != n {
+		t.Fatalf("baris lewat task:results = %d, ingin %d (sama dengan DB)", streamed, n)
+	}
+}
+
+func TestLiveResultsEventIsCapped(t *testing.T) {
+	// Satu batch besar tidak boleh mengirim seluruh barisnya ke UI: DB
+	// tetap menerima semuanya, event hanya membawa ekor terbaru.
+	m, db := newTestManager(t)
+	sink := newCollector()
+	m.SetSink(sink)
+	m.Recover()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+
+	const rows = LiveRowBatchMax + 50
+	tool := fakeTool("burst_scan", 0)
+	tool.Run = func(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+		for i := 0; i < rows; i++ {
+			ev.Row(registry.Row{Target: fmt.Sprintf("10.0.0.%d", i), State: "live"})
+		}
+		return registry.Output{}, nil
+	}
+	registry.Register(tool)
+	task, err := m.Submit(tool, map[string]any{}, "")
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+
+	deadline := time.After(5 * time.Second)
+	for {
+		got, err := db.GetTask(context.Background(), task.ID)
+		if err != nil {
+			t.Fatalf("GetTask: %v", err)
+		}
+		if got.Status == "completed" {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("task tidak selesai, status=%s", got.Status)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+
+	n, err := db.CountResults(context.Background(), task.ID, "")
+	if err != nil {
+		t.Fatalf("CountResults: %v", err)
+	}
+	if n != rows {
+		t.Fatalf("DB menyimpan %d baris, ingin %d (pemotongan hanya untuk event)", n, rows)
+	}
+	for _, raw := range sink.snapshot("task:results") {
+		p := raw.(resultsPayload)
+		if len(p.Rows) > LiveRowBatchMax {
+			t.Fatalf("event membawa %d baris, batas %d", len(p.Rows), LiveRowBatchMax)
+		}
 	}
 }
 

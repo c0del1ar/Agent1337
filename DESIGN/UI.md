@@ -106,6 +106,13 @@ The "smooth" of a compositor is mostly never needing the mouse.
   inventory; the canvas behind dims to ~60%.
 - **Streaming output**: no entrance animation on log lines (perf);
   virtualized as today. Only the card containing it may animate once.
+- **Live results**: while a task runs, the Results tab is a feed, not a
+  page. Rows arrive on the same 200 ms batch as logs, filtered and
+  sorted in the client, newest last. Pagination is hidden in that state
+  because offsets shift under every flush; when the run ends the live
+  buffer is dropped and the table goes back to DB pages. The event
+  carries only the tail of each batch — the database still receives
+  every row.
 - **Engagement tile**: the top of the Tasks sidebar summarises the whole
   session — hosts touched, distinct open ports, findings by severity,
   and the top targets. Its numbers come from an aggregate over

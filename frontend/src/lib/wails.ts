@@ -162,6 +162,16 @@ export interface TaskLogEvent {
   lines: LogRow[];
 }
 
+/**
+ * TaskResultsEvent membawa baris hasil yang baru di-flush saat task masih
+ * berjalan. Ini feed live, bukan sumber kebenaran: isinya ekor batch
+ * terbaru, dan pembaca yang butuh seluruh hasil tetap query TaskResultsPage.
+ */
+export interface TaskResultsEvent {
+  taskId: string;
+  rows: ResultRow[];
+}
+
 export interface WorkspaceRecoveredEvent {
   taskIds: string[];
 }

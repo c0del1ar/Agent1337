@@ -8,18 +8,28 @@
 import { create } from "zustand";
 import type {
   LogRow,
+  ResultRow,
   TaskCountersEvent,
   TaskCreatedEvent,
   TaskDTO,
   TaskGateDecisionEvent,
   TaskLogEvent,
   TaskProgressEvent,
+  TaskResultsEvent,
   TaskStatusEvent,
   WorkspaceRecoveredEvent,
 } from "../lib/wails";
 
 const ACTIVITY_MAX = 3;
 const LIVE_LOG_MAX = 2000;
+
+/**
+ * LIVE_RESULT_MAX membatasi baris hasil live yang disimpan per task.
+ * Drawer menampilkan ekor terbaru saja selama run berjalan; angka total
+ * dan riwayat lengkap tetap dari DB. Tanpa batas ini, scan 50k baris akan
+ * menahan seluruh hasil di memori renderer hanya untuk feed sementara.
+ */
+const LIVE_RESULT_MAX = 500;
 
 /**
  * appendBounded menghasilkan array baru berisi paling banyak `max` baris
@@ -43,11 +53,32 @@ function appendBounded(
   return out;
 }
 
+/**
+ * appendRowsBounded adalah versi appendBounded untuk ResultRow. Dipisah
+ * karena ResultRow dan LogRow bertipe berbeda, bukan karena logikanya
+ * berbeda — keduanya memotong dari depan dan memakai satu alokasi.
+ */
+function appendRowsBounded(
+  prev: ResultRow[] | undefined,
+  rows: ResultRow[],
+  max: number,
+): ResultRow[] {
+  const base = prev ?? [];
+  const total = base.length + rows.length;
+  const start = Math.max(0, total - max);
+  const out = new Array<ResultRow>(total - start);
+  for (let i = start; i < total; i++) {
+    out[i - start] = i < base.length ? base[i] : rows[i - base.length];
+  }
+  return out;
+}
+
 interface TaskState {
   tasks: Record<string, TaskDTO>;
   order: string[]; // newest first
   activity: Record<string, LogRow[]>;
   liveLogs: Record<string, LogRow[]>;
+  liveResults: Record<string, ResultRow[]>;
   recovered: string[] | null;
   hydrated: boolean;
 
@@ -57,6 +88,7 @@ interface TaskState {
   applyProgress: (e: TaskProgressEvent) => void;
   applyCounters: (e: TaskCountersEvent) => void;
   applyLog: (e: TaskLogEvent) => void;
+  applyResults: (e: TaskResultsEvent) => void;
   applyGateDecision: (e: TaskGateDecisionEvent) => void;
   applyRecovered: (e: WorkspaceRecoveredEvent) => void;
   dismissRecovered: () => void;
@@ -85,6 +117,7 @@ export const useTaskStore = create<TaskState>((set) => ({
   order: [],
   activity: {},
   liveLogs: {},
+  liveResults: {},
   recovered: null,
   hydrated: false,
 
@@ -188,6 +221,21 @@ export const useTaskStore = create<TaskState>((set) => ({
       };
     }),
 
+  applyResults: (e) =>
+    set((state) => {
+      if (!state.tasks[e.taskId] || e.rows.length === 0) return state;
+      return {
+        liveResults: {
+          ...state.liveResults,
+          [e.taskId]: appendRowsBounded(
+            state.liveResults[e.taskId],
+            e.rows,
+            LIVE_RESULT_MAX,
+          ),
+        },
+      };
+    }),
+
   applyRecovered: (e) => set({ recovered: e.taskIds }),
 
   dismissRecovered: () => set({ recovered: null }),
@@ -212,6 +260,42 @@ export function appendLiveLogs(taskId: string, lines: LogRow[]): void {
       [taskId]: appendBounded(state.liveLogs[taskId], lines, LIVE_LOG_MAX),
     },
   }));
+}
+
+/**
+ * seedLiveResults mengisi buffer hasil live dari query DB. Dipakai saat
+ * drawer dibuka untuk task yang sudah berjalan: baris yang dipancarkan
+ * sebelum drawer dibuka tidak pernah terkirim lewat event.
+ *
+ * Urutan dibalik karena pemanggil meminta halaman terbaru (seq desc) —
+ * buffer selalu disimpan urut naik seperti append biasa.
+ */
+export function seedLiveResults(taskId: string, rows: ResultRow[]): void {
+  if (rows.length === 0) return;
+  useTaskStore.setState((state) => ({
+    liveResults: {
+      ...state.liveResults,
+      [taskId]: appendRowsBounded(
+        state.liveResults[taskId],
+        [...rows].reverse(),
+        LIVE_RESULT_MAX,
+      ),
+    },
+  }));
+}
+
+/**
+ * resetLiveResults membuang buffer hasil live suatu task. Dipakai drawer
+ * saat run berakhir: sesudah itu tabel dibaca dari DB, dan menyisakan
+ * buffer live hanya membuat dua sumber baris yang bisa tidak sinkron.
+ */
+export function resetLiveResults(taskId: string): void {
+  useTaskStore.setState((state) => {
+    if (!state.liveResults[taskId]) return state;
+    const next = { ...state.liveResults };
+    delete next[taskId];
+    return { liveResults: next };
+  });
 }
 
 // Debug handle khusus build dev (inspeksi state dari devtools/e2e),
