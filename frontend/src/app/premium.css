@@ -51,10 +51,6 @@ pre,
   scrollbar-width: thin;
   scrollbar-color: rgba(140, 150, 175, 0.28) transparent;
 }
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
 ::-webkit-scrollbar-thumb {
   background: rgba(140, 150, 175, 0.22);
   border-radius: 999px;
@@ -149,11 +145,6 @@ pre,
     background var(--dur-fast) var(--ease-compositor),
     color var(--dur-fast) var(--ease-compositor),
     box-shadow var(--dur-fast) var(--ease-compositor);
-}
-
-.rail-btn:hover:not(:disabled) {
-  background: var(--bg-raised);
-  color: var(--text-primary);
 }
 
 .rail-btn.is-active {
@@ -434,10 +425,7 @@ pre,
     0 0 46px -16px rgba(139, 92, 246, 0.42) !important;
 }
 
-.compositor-tile--inactive {
-  opacity: var(--tile-dim);
-}
-
+/* Opacity dasar dari compositor.css; premium hanya menaikkan nilai hover. */
 .compositor-tile--inactive:hover {
   opacity: 1;
 }
@@ -2054,10 +2042,6 @@ pre,
 
 .zcode-tool.zcode-tool--done::before {
   background: color-mix(in srgb, var(--ok) 60%, transparent);
-}
-
-.zcode-tool:hover {
-  border-color: var(--border-strong);
 }
 
 .zcode-tool.is-expanded {

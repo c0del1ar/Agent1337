@@ -3,6 +3,11 @@ import { createRoot } from 'react-dom/client'
 // Self-hosted variable fonts — production CSP is font-src 'self' (no CDN).
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
+// Urutan muat adalah lapisan, bukan daftar: base → shell → compositor →
+// premium. Selector yang muncul di lebih dari satu file biasanya memang
+// override yang disengaja (premium adalah skin di atas shell), jadi file
+// berikutnya harus menang. Jangan mengubah urutan ini tanpa memeriksa
+// tampilan; menukarnya membuat override premium kalah oleh shell.
 import './design/tokens.css'
 import './design/base.css'
 import './app/shell.css'
