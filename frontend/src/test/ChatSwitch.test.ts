@@ -5,7 +5,8 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import * as wails from "../lib/wails";
 import { toolDisplayName, statusLabel } from "../components/TaskCard";
-import { ZCodeToolRow, formatShortArgs } from "../components/ChatArea";
+import { ZCodeToolRow } from "../components/ChatArea";
+import { buildInvocation } from "../lib/toolInvocation";
 
 describe("Conversation switching & resilience", () => {
   beforeEach(() => {
@@ -258,13 +259,15 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
     });
   });
 
-  it("formats short argument summaries cleanly", () => {
-    expect(formatShortArgs(undefined)).toBe("");
-    expect(formatShortArgs({})).toBe("");
-    expect(formatShortArgs({ command: "whoami" })).toBe("whoami");
-    expect(formatShortArgs({ targets: ["192.168.1.1", "192.168.1.2"] })).toBe("2 targets");
-    expect(formatShortArgs({ target: "10.0.0.1", ports: "80,443" })).toBe("10.0.0.1 · ports: 80,443");
-    expect(formatShortArgs({ url: "https://example.com" })).toBe("https://example.com");
+  it("formats arguments as a CLI invocation", () => {
+    expect(buildInvocation("port_scan").plain).toBe("port_scan");
+    expect(buildInvocation("shell_run", { command: "whoami" }).plain).toBe("$ whoami");
+    expect(
+      buildInvocation("port_scan", { target: "10.0.0.1", ports: "80,443" }).plain
+    ).toBe("port_scan --target 10.0.0.1 --ports 80,443");
+    expect(
+      buildInvocation("discover_hosts", { targets: ["192.168.1.1", "192.168.1.2"] }).plain
+    ).toBe("discover_hosts --targets 192.168.1.1 --targets 192.168.1.2");
   });
 
   it("renders collapsed initially and expands when clicked", () => {
@@ -289,9 +292,13 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
     const foldout = container.querySelector(".zcode-tool-foldout");
     expect(foldout).toBeTruthy();
 
-    // Foldout displays arguments JSON
-    expect(foldout?.textContent).toContain('"target": "127.0.0.1"');
-    expect(foldout?.textContent).toContain('"ports": "80,443"');
+    // Foldout shows the invocation as a command line, not JSON
+    const invocation = foldout?.querySelector(".zcode-inv-block");
+    expect(invocation?.textContent).toContain("port_scan");
+    expect(invocation?.textContent).toContain("--target");
+    expect(invocation?.textContent).toContain("127.0.0.1");
+    expect(invocation?.textContent).toContain("--ports");
+    expect(invocation?.textContent).toContain("80,443");
 
     // Click again to collapse
     fireEvent.click(header!);
@@ -357,7 +364,11 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
 
     // Check progress metric
     expect(foldout?.textContent).toContain("45 / 100 (45%)");
-    expect(foldout?.textContent).toContain("open: 4");
+    const openCounter = [...(foldout?.querySelectorAll(".zcode-counter-badge") ?? [])].find(
+      (el) => el.textContent?.includes("open"),
+    );
+    expect(openCounter?.textContent).toContain("4");
+    expect(openCounter?.querySelector(".zcode-counter-key")?.textContent).toBe("open");
 
     // Check live terminal logs
     expect(foldout?.textContent).toContain("Discovered open port 22/tcp");

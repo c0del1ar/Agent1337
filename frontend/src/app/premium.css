@@ -2355,7 +2355,9 @@ pre,
   font-family: var(--font-mono);
   font-size: 8.5px;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
+  /* Huruf kecil: label ini keterangan, bukan judul kolom. Huruf besar
+     dengan titik dua membuat strip metrik terbaca seperti formulir. */
+  text-transform: lowercase;
 }
 
 .zcode-metric-val {
@@ -2371,6 +2373,9 @@ pre,
 }
 
 .zcode-counter-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
   padding: 2px 7px;
   border-radius: 999px;
   border-color: rgba(167, 139, 250, 0.22);
@@ -2378,6 +2383,16 @@ pre,
   color: var(--violet-300);
   font-size: 9.5px;
   font-variant-numeric: tabular-nums;
+}
+
+/* Nama counter redup, angkanya menyala: yang dicari mata saat memindai
+   adalah besarnya, bukan labelnya. */
+.zcode-counter-key {
+  color: var(--text-muted);
+}
+
+.zcode-counter-val {
+  font-weight: 600;
 }
 
 .zcode-foldout-code {
@@ -2485,6 +2500,14 @@ pre,
 
   .zcode-tool-main {
     flex-basis: 100%;
+  }
+
+  /* Di tile sesempit ini sisa ruang setelah nama tool hanya cukup untuk
+     satu potongan flag — lebih baik tidak ada daripada elipsis yang
+     menyembunyikan justru nilainya. Detail lengkap ada satu klik di
+     foldout. */
+  .zcode-inv--inline {
+    display: none;
   }
 
   .zcode-tool-actions {

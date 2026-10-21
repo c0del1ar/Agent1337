@@ -1370,6 +1370,152 @@
   flex-shrink: 0;
 }
 
+/* ============ invocation (CLI form of tool arguments) ============
+
+   Argumen tool dirender sebagai baris perintah, bukan JSON. Warna dipakai
+   untuk memisahkan peran, bukan hiasan: flag redup, nilai terang, perintah
+   shell netral. Semuanya satu keluarga mono supaya kolomnya rata. */
+
+.zcode-inv--inline {
+  /* inline-block, bukan inline: hanya kotak sebaris yang bisa memotong
+     dirinya dengan elipsis. Sebagai `inline` biasa, baris ringkas yang
+     kepanjangan ter-clip di tengah flag — terbaca seperti bug render.
+     Spasi antar-token tetap ditulis eksplisit oleh komponen, jadi tidak
+     perlu gap flex. */
+  display: inline-block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.zcode-inv-prompt {
+  /* Penanda, bukan isi: `$` tidak membawa informasi, jadi ia tidak boleh
+     menarik perhatian lebih dari flag dan nilainya. */
+  color: var(--text-muted);
+  font-weight: 700;
+  user-select: none;
+}
+
+.zcode-inv-program {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.zcode-inv-command {
+  color: var(--text-primary);
+  /* Perintah multi-baris tetap satu baris di header; foldout yang
+     membungkusnya. */
+  white-space: pre;
+}
+
+.zcode-inv-flag {
+  /* --accent-hover, bukan --accent atau --violet-400: token violet hanya
+     didefinisikan untuk tema gelap (di tema terang flag jatuh ke ungu pucat
+     di atas putih), dan --accent mentah hanya mencapai ~4.4:1 di latar
+     gelap — di bawah ambang teks 11px. Varian hover-nya lebih terang di
+     tema gelap dan lebih gelap di tema terang, jadi lolos di keduanya. */
+  color: var(--accent-hover);
+}
+
+.zcode-inv-value {
+  color: var(--text-primary);
+}
+
+.zcode-inv-more {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 0.92em;
+}
+
+.zcode-inv-block {
+  display: block;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.6;
+  /* Baris perintah panjang membungkus; menggulir horizontal di blok
+     sependek ini menyembunyikan justru bagian yang dicari. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.zcode-inv-block .zcode-inv-command {
+  white-space: pre-wrap;
+}
+
+.zcode-inv-section .zcode-foldout-section-title {
+  align-items: center;
+}
+
+.zcode-inv-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.zcode-inv-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease),
+              background var(--dur-fast) var(--ease);
+}
+
+.zcode-inv-tool:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.zcode-inv-tool.is-on {
+  color: var(--accent);
+  border-color: rgba(139, 92, 246, 0.4);
+  background: var(--accent-subtle);
+}
+
+.zcode-inv-tool.is-copied {
+  color: var(--ok);
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.zcode-inv-tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.zcode-inv-note {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.zcode-foldout-count {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: none;
+}
+
 .zcode-status-tag {
   font-size: 11px;
   font-weight: 600;

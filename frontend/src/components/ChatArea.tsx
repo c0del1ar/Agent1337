@@ -31,6 +31,8 @@ import { ElapsedTimer } from "./ElapsedTimer";
 import { Agent1337Logo } from "./Agent1337Logo";
 import { ChatErrorCard, ERROR_KIND_TITLES } from "./ChatErrorCard";
 import { MessageNavRail, type MessageNavItem } from "./MessageNavRail";
+import { InvocationLine, ToolInvocationBlock } from "./ToolInvocation";
+import { buildInvocation } from "../lib/toolInvocation";
 
 interface QuickPreset {
   label: string;
@@ -219,39 +221,6 @@ function EmptyState() {
   );
 }
 
-export function formatShortArgs(args?: Record<string, unknown>): string {
-  if (!args || typeof args !== "object") return "";
-  const parts: string[] = [];
-  if (args.command) {
-    // Baris pertama saja, terpotong terukur: perintah shell bisa ratusan
-    // karakter multi-baris — memutarnya penuh di baris ringkas
-    // menggulung container chat ke samping. Teks lengkap selalu ada di
-    // foldout (Arguments) yang wrap dengan benar.
-    const firstLine = String(args.command).split("\n", 1)[0] ?? "";
-    return clipInline(firstLine, 96);
-  }
-  if (args.targets) {
-    if (Array.isArray(args.targets)) parts.push(`${args.targets.length} targets`);
-    else parts.push(String(args.targets));
-  }
-  if (args.target) parts.push(String(args.target));
-  if (args.url) parts.push(String(args.url));
-  if (args.path) parts.push(String(args.path));
-  if (args.domain) parts.push(String(args.domain));
-  if (args.ports) parts.push(`ports: ${args.ports}`);
-  if (parts.length === 0) {
-    const keys = Object.keys(args).slice(0, 2);
-    parts.push(...keys.map((k) => `${k}: ${String(args[k])}`));
-  }
-  return clipInline(parts.join(" · "), 120);
-}
-
-/** clipInline memotong satu baris ringkas ke n karakter terukur. */
-function clipInline(s: string, n: number): string {
-  const oneLine = s.replace(/\s+/g, " ").trim();
-  return oneLine.length > n ? oneLine.slice(0, n) + "…" : oneLine;
-}
-
 export function ZCodeToolRow({
   call,
   result,
@@ -329,7 +298,10 @@ export function ZCodeToolRow({
       task?.gateDecision === "approved" ||
       !result);
 
-  const argsText = formatShortArgs(call.args);
+  const invocation = useMemo(
+    () => buildInvocation(call.name, call.args),
+    [call.name, call.args],
+  );
   const isBackgroundTask = Boolean(taskId);
 
   const handleAllow = useCallback(
@@ -442,7 +414,7 @@ export function ZCodeToolRow({
             {isBackgroundTask ? "Task" : "Tool"}
           </span>
           <span className="zcode-tool-name">{toolDisplayName(call.name)}</span>
-          {argsText && <span className="zcode-tool-param mono">{argsText}</span>}
+          <InvocationLine invocation={invocation} />
         </div>
         <div className="zcode-tool-actions" onClick={(e) => e.stopPropagation()}>
           {isBackgroundTask && (
@@ -534,14 +506,18 @@ export function ZCodeToolRow({
             />
           )}
 
+          {call.args && Object.keys(call.args).length > 0 && (
+            <ToolInvocationBlock invocation={invocation} args={call.args} />
+          )}
+
           {task && (
             <div className="zcode-foldout-metrics">
               <div className="zcode-metric-item">
-                <span className="zcode-metric-label">Status:</span>
+                <span className="zcode-metric-label">status</span>
                 <span className="mono zcode-metric-val">{task.status}</span>
               </div>
               <div className="zcode-metric-item">
-                <span className="zcode-metric-label">{isRunning ? "Elapsed:" : "Duration:"}</span>
+                <span className="zcode-metric-label">{isRunning ? "elapsed" : "duration"}</span>
                 <span className="mono zcode-metric-val">
                   <ElapsedTimer
                     startedAt={task.startedAt}
@@ -553,7 +529,7 @@ export function ZCodeToolRow({
               </div>
               {typeof task.done === "number" && typeof task.total === "number" && task.total > 0 && (
                 <div className="zcode-metric-item">
-                  <span className="zcode-metric-label">Progress:</span>
+                  <span className="zcode-metric-label">progress</span>
                   <span className="mono zcode-metric-val">
                     {task.done} / {task.total} ({Math.round((task.done / task.total) * 100)}%)
                   </span>
@@ -561,7 +537,7 @@ export function ZCodeToolRow({
               )}
               {task.startedAt ? (
                 <div className="zcode-metric-item">
-                  <span className="zcode-metric-label">Started:</span>
+                  <span className="zcode-metric-label">started</span>
                   <span className="mono zcode-metric-val">
                     {new Date(
                       task.startedAt > 1e11 ? task.startedAt : task.startedAt * 1000
@@ -573,7 +549,8 @@ export function ZCodeToolRow({
                 <div className="zcode-metric-counters">
                   {Object.entries(task.counters).map(([key, val]) => (
                     <span key={key} className="zcode-counter-badge mono">
-                      {key}: {val}
+                      <span className="zcode-counter-key">{key}</span>{" "}
+                      <span className="zcode-counter-val">{val}</span>
                     </span>
                   ))}
                 </div>
@@ -581,16 +558,10 @@ export function ZCodeToolRow({
             </div>
           )}
 
-          {call.args && Object.keys(call.args).length > 0 && (
-            <div className="zcode-foldout-section">
-              <div className="zcode-foldout-section-title">Arguments</div>
-              <pre className="zcode-foldout-code mono">{JSON.stringify(call.args, null, 2)}</pre>
-            </div>
-          )}
-
           <div className="zcode-foldout-section">
             <div className="zcode-foldout-section-title">
-              Live Output {logs.length > 0 ? `(${logs.length} lines)` : ""}
+              <span>Live Output</span>
+              {logs.length > 0 && <span className="zcode-foldout-count">{logs.length} lines</span>}
             </div>
             {logs.length > 0 ? (
               <div className="zcode-foldout-terminal mono">
