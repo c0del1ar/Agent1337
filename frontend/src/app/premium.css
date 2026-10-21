@@ -6758,6 +6758,47 @@ pre,
   color: var(--text-secondary);
 }
 
+/* Kegagalan memuat manifest: pesan + tombol coba lagi. Tanpa ini panel
+   hanya bisa menampilkan "Loading…" selamanya. */
+.attack-empty.attack-error {
+  align-items: center;
+}
+
+.attack-empty.attack-error strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--error);
+}
+
+.attack-error-msg {
+  max-width: 60ch;
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.attack-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 4px 10px;
+  font-size: calc(11px * var(--font-scale, 1));
+  font-weight: 500;
+  color: var(--text-primary);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--dur-fast) var(--ease);
+}
+
+.attack-retry:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
 .attack-lede {
   margin: 0;
   font-size: calc(11px * var(--font-scale, 1));

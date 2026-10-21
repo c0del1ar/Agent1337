@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { ShieldIcon, XIcon } from "./icons";
+import { AlertTriangleIcon, RotateCcwIcon, ShieldIcon, XIcon } from "./icons";
 import { toolList, type TaskDTO, type ToolInfo } from "../lib/wails";
 import {
   STATE_LABEL,
@@ -30,22 +30,38 @@ export interface AttackMatrixProps {
 
 export function AttackMatrix({ open, onClose, tasks, onOpenTask }: AttackMatrixProps) {
   const [tools, setTools] = useState<ToolInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [active, setActive] = useState<string | null>(null);
 
   // Manifest tool hanya diambil saat panel dibuka: daftar ini statis per
   // build dan tidak perlu ikut di muatan awal aplikasi.
+  //
+  // Kegagalan disimpan sebagai error, bukan ditelan: tanpa itu panel tetap
+  // menampilkan "Loading tool manifests…" selamanya dan user tidak bisa
+  // membedakan lambat dari mati. `attempt` memaksa efek jalan ulang.
   useEffect(() => {
     if (!open || tools) return;
     let cancelled = false;
+    setError(null);
     toolList()
       .then((list) => {
         if (!cancelled) setTools(list);
       })
-      .catch(() => undefined);
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : String(err));
+      });
     return () => {
       cancelled = true;
     };
-  }, [open, tools]);
+  }, [open, tools, attempt]);
+
+  const retry = () => {
+    setTools(null);
+    setError(null);
+    setAttempt((n) => n + 1);
+  };
 
   useEffect(() => {
     if (!open) setActive(null);
@@ -81,14 +97,24 @@ export function AttackMatrix({ open, onClose, tasks, onOpenTask }: AttackMatrixP
             <span className="drawer-name">ATT&CK coverage</span>
           </div>
           <span className="attack-head-meta mono">
-            {matrix ? coverageText(matrix) : "loading…"}
+            {matrix ? coverageText(matrix) : error ? "unavailable" : "loading…"}
           </span>
           <button className="icon-btn" onClick={onClose} aria-label="Close coverage matrix">
             <XIcon size={14} />
           </button>
         </div>
 
-        {!matrix ? (
+        {!matrix && error ? (
+          <div className="attack-empty attack-error" role="alert">
+            <strong>
+              <AlertTriangleIcon size={14} /> Could not load tool manifests
+            </strong>
+            <span className="attack-error-msg mono">{error}</span>
+            <button type="button" className="attack-retry" onClick={retry}>
+              <RotateCcwIcon size={12} /> Retry
+            </button>
+          </div>
+        ) : !matrix ? (
           <div className="attack-loading mono">Loading tool manifests…</div>
         ) : matrix.techniques === 0 ? (
           <div className="attack-empty">

@@ -246,3 +246,47 @@ describe("AttackMatrix component", () => {
     expect(container.querySelectorAll(".attack-cell")).toHaveLength(0);
   });
 });
+
+// Kegagalan memuat manifest tidak boleh tampil sebagai "loading" selamanya:
+// user harus bisa membedakan lambat dari mati, dan bisa mencoba lagi.
+describe("AttackMatrix load failure", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows the error and a retry button instead of spinning forever", async () => {
+    vi.spyOn(wails, "toolList").mockRejectedValue(new Error("binding tidak tersedia"));
+    const { container } = render(
+      <AttackMatrix open onClose={() => {}} tasks={[]} onOpenTask={() => {}} />,
+    );
+
+    await waitFor(() => expect(container.querySelector(".attack-error")).not.toBeNull());
+    expect(container.querySelector(".attack-loading")).toBeNull();
+    expect(container.querySelector(".attack-error-msg")?.textContent).toContain(
+      "binding tidak tersedia",
+    );
+    expect(container.querySelector(".attack-head-meta")?.textContent).toBe("unavailable");
+  });
+
+  it("recovers when the retry succeeds", async () => {
+    const retryTools: ToolInfo[] = [
+      tool("port_scan", "T1046", "Network Service Discovery", "Discovery", 8),
+      tool("dns_enum", "T1590.002", "DNS", "Reconnaissance", 0),
+      tool("shell_run", "T1059.004", "Unix Shell", "Execution", 3),
+    ];
+    const spy = vi
+      .spyOn(wails, "toolList")
+      .mockRejectedValueOnce(new Error("gagal sekali"))
+      .mockResolvedValue(retryTools);
+    const { container } = render(
+      <AttackMatrix open onClose={() => {}} tasks={[]} onOpenTask={() => {}} />,
+    );
+
+    await waitFor(() => expect(container.querySelector(".attack-retry")).not.toBeNull());
+    fireEvent.click(container.querySelector(".attack-retry")!);
+
+    await waitFor(() => expect(container.querySelectorAll(".attack-cell")).toHaveLength(3));
+    expect(container.querySelector(".attack-error")).toBeNull();
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
