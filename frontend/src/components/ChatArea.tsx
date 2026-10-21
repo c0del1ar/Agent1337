@@ -17,12 +17,13 @@ import {
   taskApprove,
   taskDeny,
   taskGet,
+  taskLogTail,
   type ChatMessageRow,
   type ToolCallRecord,
   type ToolResultRecord,
 } from "../lib/wails";
 import { useChatStore, type ChatError } from "../stores/chatStore";
-import { useTaskStore } from "../stores/taskStore";
+import { resetLiveLogs, useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
 import { mcpElicitRespond, parseElicitFields, type MCPElicitEvent } from "../lib/wails";
 import { askUserRespond, type AskUserEvent } from "../lib/wails";
@@ -33,6 +34,20 @@ import { ChatErrorCard, ERROR_KIND_TITLES } from "./ChatErrorCard";
 import { MessageNavRail, type MessageNavItem } from "./MessageNavRail";
 import { InvocationLine, ToolInvocationBlock } from "./ToolInvocation";
 import { buildInvocation } from "../lib/toolInvocation";
+
+/**
+ * Baris log yang diminta saat foldout dibuka untuk task dari riwayat.
+ * Sama dengan tail yang dipakai drawer task; cukup untuk melihat akhir
+ * eksekusi tanpa menarik seluruh log.
+ */
+const LOG_TAIL_LINES = 300;
+
+/**
+ * Baris log yang dirender di foldout. Terminal-nya bertinggi tetap dan
+ * bisa digulir, tapi merender ribuan baris DOM untuk satu tool row membuat
+ * percakapan panjang tersendat — yang terlihat hanya bagian akhirnya.
+ */
+const LOG_RENDER_MAX = 200;
 
 interface QuickPreset {
   label: string;
@@ -256,11 +271,51 @@ export function ZCodeToolRow({
   }, [taskId, task]);
 
   const logs = useMemo(() => {
+    // liveLogs diisi event task:log, jadi hanya ada selama task berjalan di
+    // sesi ini. Untuk task yang dibaca ulang dari riwayat, buffer kosong —
+    // tail-nya diambil dari DB saat foldout dibuka (lihat efek di bawah).
     if (liveLogs && liveLogs.length > 0) {
-      return liveLogs.slice(-5);
+      return liveLogs;
     }
     return activity ?? [];
   }, [liveLogs, activity]);
+
+  // Muat tail log dari DB saat foldout pertama kali dibuka.
+  //
+  // Tanpa ini, tool row dari riwayat selalu tampil "completed without
+  // additional stdout" padahal task-nya menulis ratusan baris: event
+  // task:log hanya mengisi buffer selama proses berjalan, dan baris DB
+  // tidak pernah dibaca oleh komponen ini. Drawer task sudah memuat tail
+  // dengan cara yang sama; di sini fetch-nya ditunda sampai user benar-benar
+  // membuka foldout supaya percakapan panjang tidak memicu N query.
+  const [logsLoading, setLogsLoading] = useState(false);
+
+  useEffect(() => {
+    if (!expanded || !taskId) return;
+    // Buffer live sudah otoritatif kalau ada isinya: menimpanya dengan tail
+    // DB bisa menghapus baris yang lebih baru dari waktu fetch.
+    const current = useTaskStore.getState().liveLogs[taskId];
+    if (current && current.length > 0) return;
+    // Tanpa penanda ini, foldout sempat menampilkan "completed without
+    // additional stdout" sebelum baris DB tiba — pesan yang salah, bukan
+    // sekadar kosong.
+    setLogsLoading(true);
+    taskLogTail(taskId, LOG_TAIL_LINES)
+      .then((lines) => {
+        if (lines.length === 0) return;
+        // Sumber lain (event live) bisa mengisi buffer selama fetch
+        // berlangsung; jangan menimpanya.
+        const now = useTaskStore.getState().liveLogs[taskId];
+        if (now && now.length > 0) return;
+        resetLiveLogs(taskId, lines);
+      })
+      .catch(() => undefined)
+      .finally(() => setLogsLoading(false));
+  }, [expanded, taskId]);
+
+  // Terminal di foldout punya tinggi tetap dan scroll sendiri; tampilkan
+  // ekor yang muat di layar, bukan seluruh buffer 2000 baris.
+  const visibleLogs = logs.length > LOG_RENDER_MAX ? logs.slice(-LOG_RENDER_MAX) : logs;
 
   const isError =
     result?.status === "error" ||
@@ -561,11 +616,17 @@ export function ZCodeToolRow({
           <div className="zcode-foldout-section">
             <div className="zcode-foldout-section-title">
               <span>Live Output</span>
-              {logs.length > 0 && <span className="zcode-foldout-count">{logs.length} lines</span>}
+              {logs.length > 0 && (
+                <span className="zcode-foldout-count">
+                  {logs.length > visibleLogs.length
+                    ? `last ${visibleLogs.length} of ${logs.length}`
+                    : `${logs.length} lines`}
+                </span>
+              )}
             </div>
-            {logs.length > 0 ? (
+            {visibleLogs.length > 0 ? (
               <div className="zcode-foldout-terminal mono">
-                {logs.map((l) => (
+                {visibleLogs.map((l) => (
                   <div key={l.seq} className={`zcode-terminal-line zcode-log--${l.level}`}>
                     <span className="zcode-term-ts">
                       {new Date(
@@ -579,7 +640,9 @@ export function ZCodeToolRow({
               </div>
             ) : (
               <div className="zcode-foldout-empty mono">
-                {isRunning
+                {logsLoading
+                  ? "Loading output…"
+                  : isRunning
                   ? "Waiting for output logs…"
                   : isDone
                   ? "Completed without additional stdout."
