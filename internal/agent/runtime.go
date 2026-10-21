@@ -191,6 +191,14 @@ type donePayload struct {
 	Error string `json:"error,omitempty"`
 }
 
+// turnStartPayload → event chat:turn_start: giliran benar-benar mulai,
+// apa pun pemicunya (composer, Continue, resume gate, antrean). UI
+// memakai ini untuk menampilkan indikator "thinking" tanpa menunggu
+// token pertama.
+type turnStartPayload struct {
+	ConvID string `json:"convId"`
+}
+
 // resetPayload → event chat:reset: attempt baru meregenerasi jawaban
 // dari awal setelah stream putus — UI membuang teks in-flight agar
 // tidak menggandakan.
@@ -348,6 +356,14 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 // valid untuk perakitan konteks. Sebelumnya setiap giliran membaca dan
 // meng-unmarshal seluruh riwayat dua kali (kompaksi lalu BuildContext).
 func (r *Runtime) contextForTurn(ctx context.Context, convID, userText string, attachments []store.Attachment) ([]llm.Message, error) {
+	// Giliran bisa dimulai tanpa aksi user di composer (Continue, resume
+	// gate, antrean). Sinyal ini dikirim SEBELUM kompaksi: kompaksi bisa
+	// memanggil model untuk meringkas, dan tanpa indikator UI diam
+	// belasan detik lalu terlihat seperti membeku.
+	if r.emit != nil {
+		r.emit.Emit("chat:turn_start", turnStartPayload{ConvID: convID})
+	}
+
 	history, err := r.db.ListMessages(ctx, convID)
 	if err != nil {
 		return nil, err

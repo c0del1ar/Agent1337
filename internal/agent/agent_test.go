@@ -25,6 +25,7 @@ import (
 type collectEmitter struct {
 	mu     sync.Mutex
 	events map[string][]any
+	order  []string
 }
 
 func newCollector() *collectEmitter { return &collectEmitter{events: map[string][]any{}} }
@@ -33,6 +34,21 @@ func (c *collectEmitter) Emit(event string, payload any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.events[event] = append(c.events[event], payload)
+	c.order = append(c.order, event)
+}
+
+// indexOf mengembalikan posisi pengiriman pertama sebuah event (-1 bila
+// tidak pernah dikirim). events mengelompokkan per nama, jadi urutan
+// antar-jenis hanya terbaca dari order.
+func (c *collectEmitter) indexOf(event string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, e := range c.order {
+		if e == event {
+			return i
+		}
+	}
+	return -1
 }
 
 func (c *collectEmitter) count(event string) int {

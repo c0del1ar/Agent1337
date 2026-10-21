@@ -773,6 +773,7 @@ const LiveTurn = memo(function LiveTurn({
   const turnThoughts = useChatStore((s) => s.turnThoughts);
   const turnTools = useChatStore((s) => s.turnTools);
   const turnRetrying = useChatStore((s) => s.turnRetrying);
+  const finalizing = useChatStore((s) => s.finalizing);
   const openTask = useChatStore((s) => s.onOpenTask);
 
   // Scroll dikerjakan lewat callback imperatif supaya ChatArea tidak perlu
@@ -816,27 +817,31 @@ const LiveTurn = memo(function LiveTurn({
           />
         ),
       )}
-      <div className="zcode-thinking">
-        <div className="zcode-thinking-row">
-          <span className="zcode-thinking-spin" />
-          <span className="zcode-thinking-label">
-            {turnRetrying
-              ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})…`
-              : turnTools.length > 0
-              ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
-              : // Tanpa aliran thought, label "& Reasoning" akan
-                // menjanjikan sesuatu yang sengaja tidak ditampilkan.
-                showThinking && !turnThoughts
-              ? "Thinking & Reasoning"
-              : "Thinking"}
-          </span>
-          <span className="zcode-thinking-dots" aria-label="Working">
-            <span className="dot" />
-            <span className="dot" />
-            <span className="dot" />
-          </span>
+      {/* Giliran sudah selesai tapi riwayat DB belum tiba: teks di atas
+          adalah jawaban final, jadi indikator kerja justru salah. */}
+      {!finalizing && (
+        <div className="zcode-thinking">
+          <div className="zcode-thinking-row">
+            <span className="zcode-thinking-spin" />
+            <span className="zcode-thinking-label">
+              {turnRetrying
+                ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})…`
+                : turnTools.length > 0
+                ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
+                : // Tanpa aliran thought, label "& Reasoning" akan
+                  // menjanjikan sesuatu yang sengaja tidak ditampilkan.
+                  showThinking && !turnThoughts
+                ? "Thinking & Reasoning"
+                : "Thinking"}
+            </span>
+            <span className="zcode-thinking-dots" aria-label="Working">
+              <span className="dot" />
+              <span className="dot" />
+              <span className="dot" />
+            </span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 });
@@ -1332,6 +1337,7 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
   const loadingConv = useChatStore((s) => s.loadingConv);
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
+  const finalizing = useChatStore((s) => s.finalizing);
   const chatError = useChatStore((s) => s.chatError);
   const dismissChatError = useChatStore((s) => s.dismissChatError);
   const turnCapped = useChatStore((s) => s.turnCapped);
@@ -1448,7 +1454,11 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
     );
   }
 
-  if (messages.length === 0 && !busy) {
+  // Giliran yang sudah berjalan tanpa satu pun pesan tersimpan (mis.
+  // Continue pada percakapan yang baru dikompaksi) tetap butuh timeline
+  // live — bukan layar kosong. finalizing juga: jawaban sudah dialirkan
+  // tapi baris DB-nya belum tiba.
+  if (messages.length === 0 && !busy && !streaming && !finalizing) {
     return (
       <div className="chat-area-wrapper">
         <div className="chat-scroll" ref={scrollRef} key={activeConvId || "empty"}>
@@ -1493,7 +1503,10 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
                   <MessageView m={m} showThinking={showThinking} />
                 </MessageErrorBoundary>
               ))}
-            {streaming && <LiveTurn showThinking={showThinking} onActivity={followStream} />}
+            {/* finalizing = giliran sudah selesai, riwayat DB belum tiba:
+                timeline live tetap tampil (tanpa spinner) sampai baris
+                final menggantikannya dalam satu update. */}
+            {(streaming || finalizing) && <LiveTurn showThinking={showThinking} onActivity={followStream} />}
             {elicitations.map((e) => (
               <MessageErrorBoundary key={e.id}>
                 <ElicitForm e={e} />

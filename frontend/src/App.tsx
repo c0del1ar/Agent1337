@@ -66,6 +66,7 @@ import {
   type AskUserEvent,
   type ChatThoughtEvent,
   type ChatToolEvent,
+  type ChatTurnStartEvent,
   type ProviderStatusEvent,
   type QueuedMessage,
   type TaskCountersEvent,
@@ -271,6 +272,7 @@ export default function App() {
   const applyDone = useChatStore((s) => s.applyDone);
   const applyToolEvent = useChatStore((s) => s.applyToolEvent);
   const applyReset = useChatStore((s) => s.applyReset);
+  const applyTurnStart = useChatStore((s) => s.applyTurnStart);
   const applyRetry = useChatStore((s) => s.applyRetry);
   const applyElicit = useChatStore((s) => s.applyElicit);
   const applyElicitClosed = useChatStore((s) => s.applyElicitClosed);
@@ -307,6 +309,7 @@ export default function App() {
       onEvent<TaskLogEvent>("task:log", applyLog),
       onEvent<TaskGateDecisionEvent>("task:gate_decision", applyGateDecision),
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
+      onEvent<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
       onEvent<ChatDeltaEvent>("chat:delta", batcher.pushDelta),
       onEvent<ChatThoughtEvent>("chat:thought", batcher.pushThought),
       onEvent<ChatDoneEvent>("chat:done", (e) => {
@@ -352,7 +355,7 @@ export default function App() {
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
     applyGateDecision,
-    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyRetry, applyElicit, applyElicitClosed, applyAsk, applyAskClosed, applyProviderStatus,
+    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyTurnStart, applyRetry, applyElicit, applyElicitClosed, applyAsk, applyAskClosed, applyProviderStatus,
     setConversations, hydrateTasks,
     applyAgentUpdate,
   ]);
@@ -689,11 +692,18 @@ export default function App() {
     toggleTasks,
   ]);
 
-  // Melanjutkan giliran yang berhenti karena iteration cap
+  // Melanjutkan giliran yang berhenti karena iteration cap.
+  //
+  // beginTurn dipanggil SINKRON di klik: backend baru mengirim
+  // chat:turn_start setelah menyusun konteks (dan kadang menjalankan
+  // kompaksi), dan selama itu UI tanpa indikator apa pun terlihat
+  // seperti membeku — lalu jawabannya muncul sekaligus.
   const continueCappedTurn = useCallback(() => {
     const convId = useChatStore.getState().activeConvId;
     if (!convId) return;
+    useChatStore.getState().beginTurn(convId);
     chatContinue(convId).catch((err) => {
+      useChatStore.getState().cancelPendingTurn();
       useChatStore.getState().setChatError(String(err));
     });
   }, []);
@@ -809,9 +819,13 @@ export default function App() {
   const resendLast = useCallback(async (text: string) => {
     const convId = await ensureConversationRef.current?.();
     if (!convId) return;
+    // Sama seperti Continue: indikator giliran muncul seketika, bukan
+    // menunggu token pertama dari provider.
+    useChatStore.getState().beginTurn(convId);
     try {
       await chatSendRef.current?.(convId, text, []);
     } catch (err) {
+      useChatStore.getState().cancelPendingTurn();
       useChatStore.getState().setChatError(String(err));
     }
   }, []);

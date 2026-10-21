@@ -503,6 +503,16 @@ export interface AgentUpdateEvent {
 
 // ---- chat events ----
 
+/**
+ * Giliran benar-benar mulai di backend — apa pun pemicunya (composer,
+ * Continue, resume gate, antrean). Datang SEBELUM delta pertama, jadi UI
+ * bisa menampilkan indikator "thinking" tanpa menunggu token, dan
+ * mengosongkan buffer giliran sebelumnya dengan aman.
+ */
+export interface ChatTurnStartEvent {
+  convId: string;
+}
+
 export interface ChatDeltaEvent {
   convId: string;
   msgId: string;
