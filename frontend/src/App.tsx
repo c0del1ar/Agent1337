@@ -963,7 +963,7 @@ export default function App() {
           title="Tasks & Agents"
           badge={
             runningTasksCount + activeAgentsCount > 0 ? (
-              <span className="pill pill--info mono" style={{ fontSize: 10 }}>
+              <span className="pill pill--info mono" style={{ fontSize: "calc(10px * var(--font-scale, 1))" }}>
                 {runningTasksCount + activeAgentsCount} running
               </span>
             ) : undefined
@@ -1035,7 +1035,7 @@ export default function App() {
             title="Tasks & Agents"
             badge={
               runningTasksCount + activeAgentsCount > 0 ? (
-                <span className="pill pill--info mono" style={{ fontSize: 10 }}>
+                <span className="pill pill--info mono" style={{ fontSize: "calc(10px * var(--font-scale, 1))" }}>
                   {runningTasksCount + activeAgentsCount} running
                 </span>
               ) : undefined

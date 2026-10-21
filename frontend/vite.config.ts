@@ -53,6 +53,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Diperlukan DesignTokens.test.ts untuk membaca stylesheet sebagai teks.
+    css: true,
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',

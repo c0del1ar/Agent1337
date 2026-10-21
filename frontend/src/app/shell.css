@@ -363,7 +363,7 @@
 }
 
 .task-running-pill {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   padding: 1px 7px;
 }
 
@@ -453,7 +453,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -508,7 +508,7 @@
 
 .sidebar-gate-pill {
   margin-left: auto;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 6px;
   border-radius: var(--radius-sm);
@@ -527,7 +527,7 @@
   color: var(--warn);
   border: 1px solid var(--warn);
   font-weight: 700;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   animation: pulse 1.2s var(--ease) infinite;
   margin: var(--space-2) 0;
 }
@@ -593,13 +593,13 @@
 
 .chat-scroll-bottom-btn--unread {
   background: var(--accent);
-  color: #0d1117;
+  color: var(--accent-fg);
   border-color: var(--accent);
 }
 
 .chat-scroll-bottom-btn--unread:hover {
   background: var(--accent-hover);
-  color: #0d1117;
+  color: var(--accent-fg);
 }
 
 @keyframes scroll-btn-fade-in {
@@ -812,7 +812,7 @@
 }
 
 .quick-tag {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -853,7 +853,7 @@
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-family: var(--font-mono);
   padding: 3px 8px;
   border-radius: 4px;
@@ -883,7 +883,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: 3px;
   padding: 1px 5px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-secondary);
 }
 
@@ -962,7 +962,7 @@
 }
 
 .zcode-msg-time {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   user-select: none;
   -webkit-user-select: none;
@@ -1007,7 +1007,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--text-muted);
   background: transparent;
@@ -1033,13 +1033,13 @@
 }
 
 .zcode-copy-btn.is-copied {
-  color: var(--ok, #4ade80);
+  color: var(--ok);
   background: rgba(74, 222, 128, 0.1);
   border-color: rgba(74, 222, 128, 0.3);
 }
 
 .zcode-copy-btn .text-ok {
-  color: var(--ok, #4ade80);
+  color: var(--ok);
 }
 
 .chat-area-wrapper,
@@ -1114,7 +1114,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -1130,7 +1130,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--text-muted);
   background: transparent;
@@ -1179,7 +1179,7 @@
   background: var(--bg-surface);
   border: 1.5px solid var(--border-strong);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -1196,14 +1196,14 @@
 }
 
 .zcode-pipeline-step-badge.badge--done {
-  border-color: var(--ok, #4ade80);
-  color: var(--ok, #4ade80);
+  border-color: var(--ok);
+  color: var(--ok);
   background: rgba(74, 222, 128, 0.12);
 }
 
 .zcode-pipeline-step-badge.badge--error {
-  border-color: var(--error, #ef4444);
-  color: var(--error, #ef4444);
+  border-color: var(--error);
+  color: var(--error);
   background: rgba(239, 68, 68, 0.12);
 }
 
@@ -1301,7 +1301,7 @@
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .zcode-spin {
@@ -1311,7 +1311,7 @@
 }
 
 .zcode-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   letter-spacing: 0.05em;
   padding: 1px 5px;
@@ -1436,7 +1436,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   line-height: 1.6;
   /* Baris perintah panjang membungkus; menggulir horizontal di blok
      sependek ini menyembunyikan justru bagian yang dicari. */
@@ -1472,7 +1472,7 @@
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: calc(9px * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.06em;
   cursor: pointer;
@@ -1504,20 +1504,20 @@
 
 .zcode-inv-note {
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--font-scale, 1));
   line-height: 1.5;
 }
 
 .zcode-foldout-count {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: calc(9px * var(--font-scale, 1));
   letter-spacing: 0.06em;
   text-transform: none;
 }
 
 .zcode-status-tag {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1551,7 +1551,7 @@
   gap: 3px;
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--accent);
   background: transparent;
@@ -1574,7 +1574,7 @@
 .zcode-btn-sm {
   padding: 2px 10px !important;
   min-height: 24px !important;
-  font-size: 12px !important;
+  font-size: calc(12px * var(--font-scale, 1)) !important;
   font-weight: 600 !important;
 }
 
@@ -1744,12 +1744,12 @@
 
 .zcode-metric-label {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .zcode-metric-val {
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
 }
 
@@ -1761,7 +1761,7 @@
 }
 
 .zcode-counter-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   padding: 1px 6px;
   border-radius: 3px;
   background: var(--bg-raised);
@@ -1776,7 +1776,7 @@
 }
 
 .zcode-foldout-section-title {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -1789,7 +1789,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   line-height: 1.45;
   margin: 0;
   max-height: 160px;
@@ -1806,7 +1806,7 @@
   border-radius: var(--radius-sm);
   background: #0d1117;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   line-height: 1.45;
   max-height: 160px;
   overflow-y: auto;
@@ -1821,12 +1821,12 @@
 
 .zcode-term-ts {
   color: rgba(255, 255, 255, 0.35);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
 .zcode-term-level {
-  font-size: 9px;
+  font-size: calc(9px * var(--font-scale, 1));
   font-weight: 700;
   padding: 0 4px;
   border-radius: 2px;
@@ -1864,7 +1864,7 @@
 
 .zcode-foldout-empty {
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   font-style: italic;
   background: var(--bg-surface);
@@ -1881,7 +1881,7 @@
 }
 
 .zcode-foldout-action-btn {
-  font-size: 11px !important;
+  font-size: calc(11px * var(--font-scale, 1)) !important;
   min-height: 24px !important;
   padding: 2px 8px !important;
   display: inline-flex;
@@ -2016,7 +2016,7 @@
 
 .zcode-thoughts-meta {
   opacity: 0.55;
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 400;
 }
 
@@ -2171,7 +2171,7 @@
   border-radius: var(--radius-sm);
   background: var(--error);
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1;
   transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
   flex-shrink: 0;
@@ -2300,12 +2300,12 @@
 .agent-branch-connector {
   color: var(--border-muted, rgba(139, 92, 246, 0.4));
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
 .agent-role-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
@@ -2325,7 +2325,7 @@
 }
 
 .agent-short-id {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--text-muted);
   flex-shrink: 0;
 }
@@ -2341,13 +2341,13 @@
 }
 
 .agent-elapsed {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   flex-shrink: 0;
 }
 
 .agent-status-pill {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
@@ -2391,7 +2391,7 @@
   border: none;
   background: transparent;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   cursor: pointer;
   flex-shrink: 0;
   transition: all var(--dur-fast) var(--ease);
@@ -2403,7 +2403,7 @@
 }
 
 .agent-caret {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--text-muted);
   flex-shrink: 0;
 }
@@ -2424,7 +2424,7 @@
 }
 
 .agent-detail-label {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -2445,7 +2445,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   padding: 1px 6px;
   border-radius: 3px;
   cursor: pointer;
@@ -2463,7 +2463,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-secondary);
   max-height: 120px;
   overflow-y: auto;
@@ -2476,7 +2476,7 @@
   background: var(--error-bg);
   border: 1px solid var(--error-border);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--error);
   line-height: 1.4;
 }
@@ -2485,7 +2485,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--text-muted);
   margin-top: 2px;
 }
@@ -2630,7 +2630,7 @@
   height: 20px;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
@@ -2786,7 +2786,7 @@
 }
 
 .steps-icon {
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   width: 18px;
   text-align: center;
   flex-shrink: 0;
@@ -3533,14 +3533,14 @@ button.tool-result-chip:hover {
   height: 22px;
   border-radius: var(--radius-sm);
   background: rgba(239, 68, 68, 0.16);
-  color: var(--error, #ef4444);
+  color: var(--error);
   flex-shrink: 0;
 }
 
 .chat-error-title {
   font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--error, #ef4444);
+  color: var(--error);
   letter-spacing: 0.01em;
 }
 
@@ -3555,7 +3555,7 @@ button.tool-result-chip:hover {
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -3572,7 +3572,7 @@ button.tool-result-chip:hover {
 
 .chat-error-btn--retry:hover {
   background: rgba(239, 68, 68, 0.3);
-  border-color: var(--error, #ef4444);
+  border-color: var(--error);
 }
 
 .chat-error-btn--copy {
@@ -3588,7 +3588,7 @@ button.tool-result-chip:hover {
 }
 
 .chat-error-btn--copy.is-copied {
-  color: var(--ok, #4ade80);
+  color: var(--ok);
   border-color: rgba(74, 222, 128, 0.4);
   background: rgba(74, 222, 128, 0.1);
 }
@@ -3976,7 +3976,7 @@ button.tool-result-chip:hover {
 
 .queue-pos {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
@@ -4498,7 +4498,7 @@ input.input {
 
 .chat-code-meta {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .chat-code-copy-btn {
@@ -4511,7 +4511,7 @@ input.input {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   cursor: pointer;
   user-select: none;
@@ -4527,8 +4527,8 @@ input.input {
 
 .chat-code-copy-btn.is-copied {
   background: rgba(139, 92, 246, 0.15);
-  border-color: var(--ok, #4ade80);
-  color: var(--ok, #4ade80);
+  border-color: var(--ok);
+  color: var(--ok);
 }
 
 .chat-code-pre {
@@ -4538,7 +4538,7 @@ input.input {
   border: none !important;
   border-radius: 0 !important;
   overflow-x: auto;
-  font-size: 13px !important;
+  font-size: calc(13px * var(--font-scale, 1)) !important;
   line-height: 1.6;
 }
 
@@ -4659,7 +4659,7 @@ input.input {
 .hex-row {
   display: flex;
   gap: var(--space-2);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   line-height: 1.5;
   white-space: pre;
 }
@@ -4824,7 +4824,7 @@ input.input {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1;
   padding: 2px 7px;
@@ -4868,7 +4868,7 @@ input.input {
 
 .task-timer--compact {
   padding: 1px 5px;
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
 }
 
 /* ============ Keyboard Shortcuts Modal (Option 3) ============ */
@@ -4903,7 +4903,7 @@ input.input {
 }
 
 .shortcuts-group-title {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 700;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -4952,7 +4952,7 @@ input.input {
   justify-content: center;
   min-width: 22px;
   padding: 2px 6px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   border-radius: 4px;
   background: var(--bg-raised);
@@ -5034,7 +5034,7 @@ input.input {
 }
 
 .playbook-stepper-step {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -5049,7 +5049,7 @@ input.input {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 4px;
@@ -5082,7 +5082,7 @@ input.input {
 }
 
 .playbook-task-btn {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid var(--border-subtle);
@@ -5127,7 +5127,7 @@ input.input {
 }
 
 .playbook-error-banner {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--error);
   padding: 2px 4px;
 }
@@ -5177,7 +5177,7 @@ input.input {
 }
 
 .pb-card-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   padding: 1px 6px;
   border-radius: 4px;
   background: rgba(139, 92, 246, 0.15);
@@ -5211,7 +5211,7 @@ input.input {
 }
 
 .pb-tool-chip {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   padding: 2px 7px;
   border-radius: 4px;
   background: var(--bg-canvas);
@@ -5221,7 +5221,7 @@ input.input {
 
 .pb-flow-arrow {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
 }
 
 /* ============ Storage & Database Metrics in Settings ============ */
@@ -5245,7 +5245,7 @@ input.input {
 }
 
 .storage-metric-label {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -5260,13 +5260,13 @@ input.input {
 }
 
 .storage-metric-sub {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   margin-top: 2px;
 }
 
 .storage-metric-path {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5290,10 +5290,10 @@ input.input {
 }
 
 .privacy-bullet {
-  color: var(--ok, #34d399);
+  color: var(--ok);
   font-weight: 700;
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 
@@ -5374,7 +5374,7 @@ input.input {
 }
 
 .project-report-meta {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -5391,7 +5391,7 @@ input.input {
   border-radius: 999px;
   background: var(--accent-subtle);
   color: var(--accent-hover);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   cursor: pointer;
 }

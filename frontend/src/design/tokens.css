@@ -185,14 +185,23 @@
   --accent-subtle: rgba(124, 58, 237, 0.1);
   --accent-ring: rgba(124, 58, 237, 0.28);
 
-  --ok: #0e9f6e;
-  --warn: #b7791f;
-  --error: #dc5a5a;
+  /* Primitif violet dipakai sebagai warna teks (badge/pill/step), jadi di
+     atas porcelain nilainya harus lebih gelap: nilai gelap (#c4b5fd,
+     #a78bfa) hanya 1.58:1 dan 2.33:1 — gagal WCAG AA. Ini 4.87:1 / 6.07:1. */
+  --violet-300: #7c3aed;
+  --violet-400: #6d28d9;
+
+  /* Status juga dipakai sebagai warna teks (log level, .text-ok, pill).
+     Nilai sebelumnya (#0e9f6e / #b7791f / #dc5a5a) hanya 2.89–3.45:1 di
+     atas porcelain; ini 4.57 / 5.05 / 5.01:1. */
+  --ok: #0b7a55;
+  --warn: #8a5a12;
+  --error: #b23b3b;
   --info: #5b5bd6;
 
-  --ok-bg: rgba(14, 159, 110, 0.1);
-  --warn-bg: rgba(183, 121, 31, 0.1);
-  --error-bg: rgba(220, 90, 90, 0.1);
+  --ok-bg: rgba(11, 122, 85, 0.1);
+  --warn-bg: rgba(138, 90, 18, 0.1);
+  --error-bg: rgba(178, 59, 59, 0.1);
   --info-bg: rgba(91, 91, 214, 0.1);
 
   --surface-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 120px);
@@ -203,7 +212,7 @@
   --shadow-tile: inset 0 1px 0 rgba(255, 255, 255, 0.9),
     0 12px 32px -20px rgba(46, 29, 82, 0.24);
   --surface-hover: rgba(22, 20, 31, 0.045);
-  --error-border: rgba(220, 90, 90, 0.35);
+  --error-border: rgba(178, 59, 59, 0.35);
 }
 
 /* prefers-reduced-motion: transisi ke 0 kecuali opacity (PLAN 05 §2.5 / DESIGN/UI.md §2) */
