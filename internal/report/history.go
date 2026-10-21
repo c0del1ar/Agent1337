@@ -123,60 +123,100 @@ type StateDelta struct {
 // BuildSnapshot merangkum grup percakapan proyek menjadi snapshot yang
 // bisa disimpan dan dibandingkan.
 func BuildSnapshot(groups []ConvGroup) Snapshot {
+	var b SnapshotBuilder
+	for _, g := range groups {
+		for _, tr := range g.Tasks {
+			b.Add(tr)
+		}
+	}
+	return b.Snapshot()
+}
+
+// SnapshotBuilder mengakumulasi snapshot satu task pada satu waktu.
+//
+// Ekspor proyek besar memakainya untuk menghitung snapshot dari ringkasan
+// task (yang membawa RowStates hasil GROUP BY), tanpa pernah memuat baris
+// hasil ke memori. BuildSnapshot adalah bentuk ringkasnya untuk pemanggil
+// yang memang sudah punya semua task di tangan.
+type SnapshotBuilder struct {
+	stateCounts map[string]int
+	tasks       []TaskSnapshot
+	techs       map[string]*techAcc
+}
+
+type techAcc struct {
+	name      string
+	tools     map[string]bool
+	detection string
+	tasks     int
+}
+
+// Add memasukkan satu task ke snapshot.
+func (b *SnapshotBuilder) Add(tr TaskReport) {
+	if b.stateCounts == nil {
+		b.stateCounts = map[string]int{}
+		b.techs = map[string]*techAcc{}
+	}
+
+	ts := TaskSnapshot{
+		ID:        tr.Task.ID,
+		Tool:      tr.Task.Tool,
+		MitreID:   tr.MitreID,
+		MitreName: tr.MitreName,
+		Detection: tr.Task.Detection,
+		Status:    tr.Task.Status,
+		CreatedAt: tr.Task.CreatedAt,
+	}
+	if len(tr.Counters) > 0 {
+		ts.Counters = make(map[string]int64, len(tr.Counters))
+		for k, v := range tr.Counters {
+			ts.Counters[k] = v
+		}
+	}
+	// RowStates lebih dipercaya daripada Rows: exporter mengisinya dari
+	// GROUP BY, jadi baris yang dipotong dari laporan tetap terhitung.
+	states := tr.RowStates
+	if len(states) == 0 && len(tr.Rows) > 0 {
+		states = make(map[string]int, 8)
+		for _, row := range tr.Rows {
+			states[row.State]++
+		}
+	}
+	if len(states) > 0 {
+		ts.RowStates = make(map[string]int, len(states))
+		for state, n := range states {
+			ts.RowStates[state] = n
+			b.stateCounts[state] += n
+		}
+	}
+	b.tasks = append(b.tasks, ts)
+
+	if tr.MitreID == "" {
+		return
+	}
+	acc := b.techs[tr.MitreID]
+	if acc == nil {
+		acc = &techAcc{tools: map[string]bool{}}
+		b.techs[tr.MitreID] = acc
+	}
+	acc.tasks++
+	acc.tools[tr.Task.Tool] = true
+	if acc.name == "" {
+		acc.name = tr.MitreName
+	}
+	acc.detection = strongerDetection(acc.detection, tr.Task.Detection)
+}
+
+// Snapshot menyelesaikan akumulasi. Builder tidak boleh dipakai lagi
+// sesudahnya.
+func (b *SnapshotBuilder) Snapshot() Snapshot {
 	snap := Snapshot{
 		GeneratedAt: time.Now().Unix(),
 		StateCounts: map[string]int{},
+		Tasks:       b.tasks,
 	}
-
-	type techAcc struct {
-		name      string
-		tools     map[string]bool
-		detection string
-		tasks     int
-	}
-	techs := map[string]*techAcc{}
-
-	for _, g := range groups {
-		for _, tr := range g.Tasks {
-			ts := TaskSnapshot{
-				ID:        tr.Task.ID,
-				Tool:      tr.Task.Tool,
-				MitreID:   tr.MitreID,
-				MitreName: tr.MitreName,
-				Detection: tr.Task.Detection,
-				Status:    tr.Task.Status,
-				CreatedAt: tr.Task.CreatedAt,
-			}
-			if len(tr.Counters) > 0 {
-				ts.Counters = make(map[string]int64, len(tr.Counters))
-				for k, v := range tr.Counters {
-					ts.Counters[k] = v
-				}
-			}
-			if len(tr.Rows) > 0 {
-				ts.RowStates = make(map[string]int, 8)
-				for _, row := range tr.Rows {
-					ts.RowStates[row.State]++
-					snap.StateCounts[row.State]++
-				}
-			}
-			snap.Tasks = append(snap.Tasks, ts)
-
-			if tr.MitreID == "" {
-				continue
-			}
-			acc := techs[tr.MitreID]
-			if acc == nil {
-				acc = &techAcc{tools: map[string]bool{}}
-				techs[tr.MitreID] = acc
-			}
-			acc.tasks++
-			acc.tools[tr.Task.Tool] = true
-			if acc.name == "" {
-				acc.name = tr.MitreName
-			}
-			acc.detection = strongerDetection(acc.detection, tr.Task.Detection)
-		}
+	for k, v := range b.stateCounts {
+		snap.StateCounts[k] = v
 	}
 
 	sort.Slice(snap.Tasks, func(i, j int) bool {
@@ -185,7 +225,7 @@ func BuildSnapshot(groups []ConvGroup) Snapshot {
 		}
 		return snap.Tasks[i].ID < snap.Tasks[j].ID
 	})
-	for id, acc := range techs {
+	for id, acc := range b.techs {
 		tech := TechniqueSnapshot{
 			ID:        id,
 			Name:      acc.name,
@@ -205,15 +245,22 @@ func BuildSnapshot(groups []ConvGroup) Snapshot {
 	return snap
 }
 
-// detectionRank memberi urutan agregasi: detected > not_detected >
-// unknown > belum dinilai.
+// detectionRank memberi urutan agregasi: detected > unknown >
+// not_detected > belum dinilai.
+//
+// Urutan ini sama dengan matriks ATT&CK di aplikasi (DESIGN/UI.md):
+// "detected" menang karena satu run yang terdeteksi membuktikan defender
+// punya jalur melihat teknik itu; "unknown" menang atas "not_detected"
+// karena ketidaktahuan tidak boleh menyamar sebagai keamanan. Kalau kedua
+// tempat berbeda urutan, laporan dan aplikasi memberi verdict berbeda
+// untuk data yang sama.
 func detectionRank(d string) int {
 	switch d {
 	case "detected":
 		return 3
-	case "not_detected":
-		return 2
 	case "unknown":
+		return 2
+	case "not_detected":
 		return 1
 	default:
 		return 0

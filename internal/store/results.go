@@ -80,6 +80,30 @@ func (d *DB) CountResults(ctx context.Context, taskID, state string) (int, error
 	return n, nil
 }
 
+// ResultStateCounts mengembalikan jumlah baris per state untuk satu task.
+// Laporan memakai ini untuk snapshot dan ringkasan: menghitung di SQL
+// membuat ekspor tidak perlu memuat baris hasil hanya untuk menghitungnya.
+func (d *DB) ResultStateCounts(ctx context.Context, taskID string) (map[string]int, error) {
+	rows, err := d.QueryContext(ctx,
+		`SELECT state, COUNT(*) FROM task_results WHERE task_id = ? GROUP BY state`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("store: result state counts: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]int, 8)
+	for rows.Next() {
+		var (
+			state string
+			n     int
+		)
+		if err := rows.Scan(&state, &n); err != nil {
+			return nil, err
+		}
+		out[state] = n
+	}
+	return out, rows.Err()
+}
+
 // ResultQuery filter + sort tabel Results (PLAN/05 §4.2).
 type ResultQuery struct {
 	State   string

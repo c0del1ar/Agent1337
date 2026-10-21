@@ -289,8 +289,9 @@ func TestShellTraceFallbackWithoutMeta(t *testing.T) {
 // ---- M-A: coverage score + hardening checklist ----
 
 // TestCoverageScoreInMatrix: matriks ATT&CK membawa skor coverage —
-// berapa task yang SUDAH dinilai deteksinya. Tanpa skor, matriks dengan 1
-// dari 3 task dinilai tampak sama "hijau"-nya dengan engagement yang penuh.
+// berapa teknik yang SUDAH dinilai deteksinya. Tanpa skor, matriks dengan 1
+// dari 3 teknik dinilai tampak sama "hijau"-nya dengan engagement yang
+// dinilai penuh.
 func TestCoverageScoreInMatrix(t *testing.T) {
 	rated := nativeTask("t_1")
 	rated.Detection = "detected"
@@ -301,15 +302,75 @@ func TestCoverageScoreInMatrix(t *testing.T) {
 
 	dst := filepath.Join(t.TempDir(), "conv.html")
 	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{
-		{Task: rated}, {Task: unrated}, {Task: missed},
+		{Task: rated, MitreID: "T1018"},
+		{Task: unrated, MitreID: "T1046"},
+		{Task: missed, MitreID: "T1190"},
 	}); err != nil {
 		t.Fatalf("RenderConversation: %v", err)
 	}
 	b, _ := os.ReadFile(dst)
 	out := string(b)
 
-	if !strings.Contains(out, "Coverage: <strong>2/3</strong> rated · <strong>1</strong> detected") {
-		t.Errorf("skor coverage tidak benar: cari 'Coverage: 2/3 rated · 1 detected'")
+	if !strings.Contains(out, "Coverage: <strong>2/3</strong> techniques rated · <strong>1</strong> detected") {
+		t.Errorf("skor coverage tidak benar: cari 'Coverage: 2/3 techniques rated · 1 detected'")
+	}
+}
+
+// TestAttackMatrixOneRowPerTechnique: teknik yang dijalankan dua kali dengan
+// verdict berlawanan harus jadi SATU baris dengan verdict agregat. Tabel
+// yang menampilkan T1046 dua kali — sekali hijau, sekali merah — tidak
+// menjawab pertanyaan yang membuat tabel itu ada.
+func TestAttackMatrixOneRowPerTechnique(t *testing.T) {
+	det := nativeTask("t_det")
+	det.Detection = "detected"
+	det.DetectionRule = "ET SCAN"
+	miss := nativeTask("t_miss")
+	miss.Detection = "not_detected"
+	miss.DetectionRule = "none"
+
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{
+		{Task: det, MitreID: "T1046", MitreName: "Network Service Discovery"},
+		{Task: miss, MitreID: "T1046", MitreName: "Network Service Discovery"},
+	}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	b, _ := os.ReadFile(dst)
+	out := string(b)
+
+	if got := strings.Count(out, "T1046"); got != 1 {
+		t.Errorf("T1046 muncul %d kali, ingin 1 baris agregat", got)
+	}
+	if strings.Contains(out, "NOT detected") {
+		t.Error("verdict agregat harus detected — detected menang atas not_detected")
+	}
+	if !strings.Contains(out, `<td>2</td>`) {
+		t.Error("baris teknik harus menyebut jumlah run (2)")
+	}
+	if !strings.Contains(out, "Coverage: <strong>1/1</strong> techniques rated") {
+		t.Error("coverage dihitung per teknik, bukan per task")
+	}
+	// Kedua aturan deteksi ikut terbawa, supaya pembaca tahu run mana
+	// yang terdeteksi.
+	for _, want := range []string{"ET SCAN", "none"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("aturan deteksi %q hilang dari baris agregat", want)
+		}
+	}
+}
+
+// TestAttackMatrixReportsUnmappedTools: tool tanpa MitreID tidak boleh
+// hilang diam-diam dari tabel — pembaca perlu tahu cakupannya tidak penuh.
+func TestAttackMatrixReportsUnmappedTools(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{
+		{Task: nativeTask("t_u")},
+	}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	b, _ := os.ReadFile(dst)
+	if !strings.Contains(string(b), "have no technique mapping") {
+		t.Error("tool tanpa teknik harus disebut di catatan")
 	}
 }
 
@@ -399,4 +460,232 @@ func TestRenderProjectEmpty(t *testing.T) {
 	if !strings.Contains(string(raw), "No tasks in this project yet") {
 		t.Error("laporan kosong harus menyebut belum ada task")
 	}
+}
+
+// --- Ekspor streaming (audit #2) ---------------------------------------
+//
+// Laporan proyek besar tidak boleh memuat semua baris hasil ke memori.
+// Test di bawah menegakkan tiga janji jalur exporter: tabel yang dipotong
+// menyebut pemotongannya, jalur streaming menghasilkan HTML yang sama
+// dengan jalur in-memory, dan ekspor yang gagal tidak meninggalkan file
+// setengah jadi.
+
+// TestResultsTruncationNote: judul Results menyebut jumlah baris TOTAL dan
+// catatan menyebut berapa yang tidak ikut, supaya tabel yang dipotong
+// tidak terbaca sebagai tabel lengkap.
+func TestResultsTruncationNote(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "truncated.html")
+	tr := TaskReport{
+		Task: nativeTask("t_cut"),
+		Rows: []store.ResultRow{{Target: "10.0.0.1", Port: 22, State: "open"}},
+		// 5.500 baris di database, 1 yang dirender.
+		RowsTotal: MaxRowsPerTask + 500,
+	}
+	if err := RenderTaskReport(dst, tr); err != nil {
+		t.Fatalf("RenderTaskReport: %v", err)
+	}
+	raw, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+	for _, want := range []string{
+		"<h2>Results (5500)</h2>",
+		"Showing the first 1 of 5500 rows",
+		"The remaining 5499",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("laporan tidak memuat %q", want)
+		}
+	}
+}
+
+// TestResultsNoTruncationNoteWhenComplete: task yang barisnya utuh tidak
+// mendapat catatan pemotongan — catatan itu hanya jujur kalau memang ada
+// yang dipotong.
+func TestResultsNoTruncationNoteWhenComplete(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "complete.html")
+	tr := TaskReport{
+		Task: nativeTask("t_full"),
+		Rows: []store.ResultRow{{Target: "10.0.0.1", State: "open"}},
+	}
+	if err := RenderTaskReport(dst, tr); err != nil {
+		t.Fatalf("RenderTaskReport: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+	if !strings.Contains(doc, "<h2>Results (1)</h2>") {
+		t.Error("judul Results harus menyebut jumlah baris")
+	}
+	if strings.Contains(doc, "Showing the first") {
+		t.Error("tabel lengkap tidak boleh menyebut pemotongan")
+	}
+}
+
+// fakeProvider memasok summary tanpa baris, lalu melengkapi tiap task saat
+// diminta — persis kontrak exporter.
+type fakeProvider struct {
+	full     map[string]TaskReport
+	summary  map[string][]TaskReport
+	sumCalls []string
+	details  []string
+	err      error
+}
+
+func (p *fakeProvider) Summary(convID string) ([]TaskReport, error) {
+	p.sumCalls = append(p.sumCalls, convID)
+	if p.err != nil {
+		return nil, p.err
+	}
+	return p.summary[convID], nil
+}
+
+func (p *fakeProvider) Detail(tr TaskReport) (TaskReport, error) {
+	if p.err != nil {
+		return tr, p.err
+	}
+	p.details = append(p.details, tr.Task.ID)
+	if full, ok := p.full[tr.Task.ID]; ok {
+		return full, nil
+	}
+	return tr, nil
+}
+
+// TestRenderConversationFromMatchesInMemory: jalur streaming harus
+// menghasilkan dokumen yang sama dengan jalur in-memory untuk data yang
+// sama. Kalau keduanya berbeda, exporter diam-diam mengubah deliverable.
+func TestRenderConversationFromMatchesInMemory(t *testing.T) {
+	conv := store.Conversation{ID: "c1", Title: "Engagement", CreatedAt: 1000}
+	full := []TaskReport{
+		{
+			Task:     store.Task{ID: "t1", Tool: "port_scan", Status: "completed"},
+			Counters: map[string]int64{"open": 2},
+			Rows: []store.ResultRow{
+				{Target: "10.0.0.1", Port: 22, State: "open"},
+				{Target: "10.0.0.2", Port: 443, State: "closed"},
+			},
+		},
+		{
+			Task:     store.Task{ID: "t2", Tool: "discover_hosts", Status: "completed"},
+			Counters: map[string]int64{"live": 1},
+			Rows:     []store.ResultRow{{Target: "10.0.0.3", State: "responded"}},
+		},
+	}
+
+	dir := t.TempDir()
+	memPath := filepath.Join(dir, "memory.html")
+	if err := RenderConversation(memPath, conv, full); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+
+	p := &fakeProvider{
+		full: map[string]TaskReport{"t1": full[0], "t2": full[1]},
+		summary: map[string][]TaskReport{"c1": {
+			{Task: full[0].Task, Counters: full[0].Counters},
+			{Task: full[1].Task, Counters: full[1].Counters},
+		}},
+	}
+	streamPath := filepath.Join(dir, "stream.html")
+	summaries, err := RenderConversationFrom(streamPath, conv, p)
+	if err != nil {
+		t.Fatalf("RenderConversationFrom: %v", err)
+	}
+
+	if len(summaries) != 2 {
+		t.Fatalf("summary = %d task, ingin 2", len(summaries))
+	}
+	if len(p.sumCalls) != 1 || p.sumCalls[0] != "c1" {
+		t.Errorf("Summary dipanggil %v, ingin sekali untuk c1", p.sumCalls)
+	}
+	// Detail dipanggil sekali per task, berurutan — bukan di muka.
+	if strings.Join(p.details, ",") != "t1,t2" {
+		t.Errorf("Detail dipanggil %v, ingin [t1 t2]", p.details)
+	}
+
+	memDoc := stripFooter(t, memPath)
+	streamDoc := stripFooter(t, streamPath)
+	if memDoc != streamDoc {
+		t.Errorf("HTML streaming berbeda dari in-memory\n--- memory ---\n%s\n--- stream ---\n%s",
+			memDoc, streamDoc)
+	}
+}
+
+// TestRenderProjectFromStreamsAndReturnsSummaries: proyek besar memakai
+// jalur yang sama, dan groups yang dikembalikan sudah berisi summary —
+// itu yang dipakai menyusun snapshot tanpa query ulang.
+func TestRenderProjectFromStreamsAndReturnsSummaries(t *testing.T) {
+	convA := store.Conversation{ID: "c_a", Title: "A", CreatedAt: 1}
+	convB := store.Conversation{ID: "c_b", Title: "B", CreatedAt: 2}
+	p := &fakeProvider{
+		full: map[string]TaskReport{
+			"t1": {Task: store.Task{ID: "t1", Tool: "port_scan", Status: "completed"},
+				Rows: []store.ResultRow{{Target: "10.0.0.1", State: "open"}}},
+			"t2": {Task: store.Task{ID: "t2", Tool: "discover_hosts", Status: "completed"},
+				Rows: []store.ResultRow{{Target: "10.0.0.2", State: "responded"}}},
+		},
+		summary: map[string][]TaskReport{
+			"c_a": {{Task: store.Task{ID: "t1", Tool: "port_scan", Status: "completed"}}},
+			"c_b": {{Task: store.Task{ID: "t2", Tool: "discover_hosts", Status: "completed"}}},
+		},
+	}
+
+	dst := filepath.Join(t.TempDir(), "project.html")
+	filled, err := RenderProjectFrom(dst, "clientA", []ConvGroup{{Conv: convA}, {Conv: convB}}, p)
+	if err != nil {
+		t.Fatalf("RenderProjectFrom: %v", err)
+	}
+	if len(filled) != 2 || len(filled[0].Tasks) != 1 || len(filled[1].Tasks) != 1 {
+		t.Fatalf("groups terisi = %+v", filled)
+	}
+	if strings.Join(p.sumCalls, ",") != "c_a,c_b" {
+		t.Errorf("Summary dipanggil %v", p.sumCalls)
+	}
+	if strings.Join(p.details, ",") != "t1,t2" {
+		t.Errorf("Detail dipanggil %v", p.details)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+	for _, want := range []string{"Project: clientA", "10.0.0.1", "10.0.0.2"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("laporan tidak memuat %q", want)
+		}
+	}
+}
+
+// TestRenderProjectFromFailureLeavesNoFile: ekspor yang gagal di tengah
+// jalan tidak boleh meninggalkan file setengah jadi yang terlihat seperti
+// deliverable valid.
+func TestRenderProjectFromFailureLeavesNoFile(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "broken.html")
+	conv := store.Conversation{ID: "c1", Title: "x"}
+	p := &fakeProvider{
+		summary: map[string][]TaskReport{"c1": {
+			{Task: store.Task{ID: "t1", Tool: "port_scan", Status: "completed"}},
+		}},
+		err: fmt.Errorf("db hilang"),
+	}
+	if _, err := RenderProjectFrom(dst, "p", []ConvGroup{{Conv: conv}}, p); err == nil {
+		t.Fatal("ekspor gagal harus mengembalikan error")
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Errorf("file tujuan ada setelah kegagalan: %v", err)
+	}
+	if _, err := os.Stat(dst + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf("file sementara tertinggal: %v", err)
+	}
+}
+
+// stripFooter membaca laporan tanpa footer, karena footer memuat waktu
+// render dan kedua jalur dirender pada detik yang bisa berbeda.
+func stripFooter(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+	if i := strings.Index(doc, "<footer>"); i >= 0 {
+		return doc[:i]
+	}
+	return doc
 }

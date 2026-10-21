@@ -165,3 +165,62 @@ func TestCompareSnapshotsEmpty(t *testing.T) {
 		t.Fatalf("coverage kosong = %+v → %+v", cmp.FromCoverage, cmp.ToCoverage)
 	}
 }
+
+// TestSnapshotBuilderCountsTruncatedRows: exporter memotong baris hasil di
+// laporan, tapi snapshot coverage harus tetap menghitung semuanya. RowStates
+// (hasil GROUP BY) lebih dipercaya daripada Rows yang sudah dipotong.
+func TestSnapshotBuilderCountsTruncatedRows(t *testing.T) {
+	tr := TaskReport{
+		Task: store.Task{ID: "t_big", Tool: "port_scan", Status: "completed"},
+		// Hanya dua baris yang dirender...
+		Rows: []store.ResultRow{{State: "open"}, {State: "closed"}},
+		// ...tapi database berisi 10.000 baris.
+		RowsTotal: 10000,
+		RowStates: map[string]int{"open": 9000, "closed": 1000},
+	}
+
+	var b SnapshotBuilder
+	b.Add(tr)
+	snap := b.Snapshot()
+
+	if snap.StateCounts["open"] != 9000 || snap.StateCounts["closed"] != 1000 {
+		t.Errorf("StateCounts = %+v, ingin open=9000 closed=1000", snap.StateCounts)
+	}
+	if got := snap.Tasks[0].RowStates["open"]; got != 9000 {
+		t.Errorf("RowStates task = %+v", snap.Tasks[0].RowStates)
+	}
+}
+
+// TestBuildSnapshotFallsBackToRows: pemanggil in-memory (tanpa RowStates)
+// tetap mendapat hitungan dari baris yang ia bawa.
+func TestBuildSnapshotFallsBackToRows(t *testing.T) {
+	snap := BuildSnapshot([]ConvGroup{{Tasks: []TaskReport{
+		historyTask("t1", "port_scan", "", "", nil,
+			[]store.ResultRow{{State: "open"}, {State: "open"}, {State: "filtered"}}),
+	}}})
+	if snap.StateCounts["open"] != 2 || snap.StateCounts["filtered"] != 1 {
+		t.Errorf("StateCounts = %+v", snap.StateCounts)
+	}
+}
+
+// TestDetectionPrecedenceMatchesApp: urutan agregasi verdict harus sama
+// dengan matriks ATT&CK di aplikasi (DESIGN/UI.md). Dua tempat dengan
+// urutan berbeda memberi verdict berbeda untuk data yang sama.
+func TestDetectionPrecedenceMatchesApp(t *testing.T) {
+	cases := []struct{ a, b, want string }{
+		{"detected", "not_detected", "detected"},
+		{"not_detected", "detected", "detected"},
+		// Ketidaktahuan tidak boleh menyamar sebagai keamanan.
+		{"not_detected", "unknown", "unknown"},
+		{"unknown", "not_detected", "unknown"},
+		{"unknown", "detected", "detected"},
+		{"", "not_detected", "not_detected"},
+		{"not_detected", "", "not_detected"},
+		{"", "", ""},
+	}
+	for _, c := range cases {
+		if got := strongerDetection(c.a, c.b); got != c.want {
+			t.Errorf("strongerDetection(%q, %q) = %q, ingin %q", c.a, c.b, got, c.want)
+		}
+	}
+}
