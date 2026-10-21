@@ -689,3 +689,117 @@ func stripFooter(t *testing.T, path string) string {
 	}
 	return doc
 }
+
+// --- Screenshot embed cap (audit #6) -----------------------------------
+//
+// Screenshot di-embed supaya laporan tetap satu file, tapi satu task
+// web_crawl bisa menyimpan PNG untuk ratusan halaman. Tanpa batas, file
+// deliverable menjadi ratusan MB dan tidak bisa dibuka atau dikirim.
+
+// pngArtifact menulis file PNG kecil dan mengembalikan Artifact-nya.
+func pngArtifact(t *testing.T, dir, name string, size int) store.Artifact {
+	t.Helper()
+	data := make([]byte, size)
+	copy(data, []byte("\x89PNG\r\n\x1a\n"))
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+	return store.Artifact{Name: name, Path: p, Kind: "image", SizeBytes: int64(size)}
+}
+
+// TestScreenshotEmbedCapByCount: hanya MaxEmbeddedShots gambar pertama yang
+// di-embed, sisanya disebut namanya.
+func TestScreenshotEmbedCapByCount(t *testing.T) {
+	dir := t.TempDir()
+	var arts []store.Artifact
+	for i := 0; i < MaxEmbeddedShots+3; i++ {
+		arts = append(arts, pngArtifact(t, dir, fmt.Sprintf("page-%02d.png", i), 64))
+	}
+
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{
+		{Task: nativeTask("t_shots"), Arts: arts},
+	}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+
+	if got := strings.Count(doc, "data:image/png;base64,"); got != MaxEmbeddedShots {
+		t.Errorf("gambar ter-embed = %d, ingin %d", got, MaxEmbeddedShots)
+	}
+	if !strings.Contains(doc, fmt.Sprintf("Embedded %d of %d screenshots", MaxEmbeddedShots, len(arts))) {
+		t.Error("laporan harus menyebut berapa screenshot yang di-embed")
+	}
+	// Yang dilewati tetap bisa ditemukan pembaca.
+	if !strings.Contains(doc, fmt.Sprintf("page-%02d.png", MaxEmbeddedShots)) {
+		t.Error("screenshot yang dilewati harus disebut namanya")
+	}
+}
+
+// TestScreenshotEmbedCapBySize: file yang lebih besar dari sisa anggaran
+// dilewati utuh, bukan dipotong — PNG terpotong tidak bisa dirender.
+func TestScreenshotEmbedCapBySize(t *testing.T) {
+	dir := t.TempDir()
+	big := pngArtifact(t, dir, "huge.png", MaxEmbeddedShotBytes+1)
+	small := pngArtifact(t, dir, "small.png", 128)
+
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{
+		{Task: nativeTask("t_big_shot"), Arts: []store.Artifact{big, small}},
+	}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+
+	if got := strings.Count(doc, "data:image/png;base64,"); got != 1 {
+		t.Errorf("gambar ter-embed = %d, ingin 1 (hanya yang kecil)", got)
+	}
+	if !strings.Contains(doc, "huge.png") {
+		t.Error("file yang terlalu besar harus tetap disebut namanya")
+	}
+}
+
+// TestScreenshotEmbedNoNoteUnderCap: di bawah batas tidak ada catatan —
+// catatan pemotongan hanya jujur kalau memang ada yang dipotong.
+func TestScreenshotEmbedNoNoteUnderCap(t *testing.T) {
+	dir := t.TempDir()
+	arts := []store.Artifact{
+		pngArtifact(t, dir, "a.png", 64),
+		pngArtifact(t, dir, "b.png", 64),
+	}
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{
+		{Task: nativeTask("t_few_shots"), Arts: arts},
+	}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	if strings.Contains(string(raw), "Embedded") {
+		t.Error("tanpa pemotongan tidak boleh ada catatan embed")
+	}
+}
+
+// TestSectionsBalanced: setiap <section> harus ditutup tepat sekali. HTML
+// yang tidak seimbang masih "jalan" di browser, tapi rusak begitu ada yang
+// mem-parse-nya (konversi PDF, ekstraksi data).
+func TestSectionsBalanced(t *testing.T) {
+	dir := t.TempDir()
+	tr := TaskReport{
+		Task:     shellTask("t_bal", "id"),
+		Counters: shellCounters(0),
+		Arts:     writeShellFixtures(t, dir, strings.ReplaceAll(metaFixture, "PLACEHOLDER", "id"), "uid=0\n", ""),
+		Rows:     []store.ResultRow{{Target: "x", State: "ok"}},
+	}
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{}, []TaskReport{tr}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+	if open, closed := strings.Count(doc, "<section>"), strings.Count(doc, "</section>"); open != closed {
+		t.Errorf("section tidak seimbang: %d buka, %d tutup", open, closed)
+	}
+}

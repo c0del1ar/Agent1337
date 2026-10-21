@@ -25,6 +25,16 @@ import (
 // laporan, jadi pembaca tahu tabelnya tidak lengkap.
 const MaxRowsPerTask = 5000
 
+// Batas embed screenshot per task. Screenshot membuat laporan tetap satu
+// file, tapi satu task web_crawl bisa menyimpan PNG 1280x800 untuk sampai
+// 200 halaman — sekitar 150-200 MB base64 di satu dokumen. File sebesar itu
+// tidak bisa dibuka atau dikirim lewat email, jadi yang tidak muat
+// dirujuk dengan nama saja.
+const (
+	MaxEmbeddedShots     = 12
+	MaxEmbeddedShotBytes = 8 << 20
+)
+
 // htmlWriter adalah bagian *strings.Builder yang dipakai renderer. Lewat
 // interface ini kode yang sama bisa menulis langsung ke file, sehingga
 // laporan sebesar apa pun tidak harus pernah utuh di memori.
@@ -945,17 +955,50 @@ func writeTaskSection(b htmlWriter, tr TaskReport, withShots bool) {
 
 	if len(shots) > 0 && withShots {
 		b.WriteString(`<section><h2>Screenshots</h2>`)
+		// Screenshot di-embed supaya laporan tetap satu file, tapi tanpa
+		// batas satu task crawl (200 halaman) bisa menyuntik ratusan MB
+		// base64 ke satu HTML yang lalu dibangun di memori. Yang tidak
+		// ikut tetap disebut namanya — file-nya ada di workspace.
+		var (
+			embedded      int
+			embeddedBytes int64
+			skipped       []string
+		)
 		for _, a := range shots {
-			if data, err := os.ReadFile(a.Path); err == nil {
-				fmt.Fprintf(b, `<figure><img alt="%s" src="data:image/png;base64,%s"><figcaption>%s</figcaption></figure>`,
-					html.EscapeString(a.Name),
-					base64.StdEncoding.EncodeToString(data),
-					html.EscapeString(a.Name))
+			if embedded >= MaxEmbeddedShots || embeddedBytes >= MaxEmbeddedShotBytes {
+				skipped = append(skipped, a.Name)
+				continue
 			}
+			// Ukuran diperiksa dari disk, bukan dari kolom artifact: file
+			// bisa sudah berubah sejak task selesai.
+			st, err := os.Stat(a.Path)
+			if err != nil || st.Size() > MaxEmbeddedShotBytes-embeddedBytes {
+				skipped = append(skipped, a.Name)
+				continue
+			}
+			data, err := os.ReadFile(a.Path)
+			if err != nil {
+				skipped = append(skipped, a.Name)
+				continue
+			}
+			embedded++
+			embeddedBytes += int64(len(data))
+			fmt.Fprintf(b, `<figure><img alt="%s" src="data:image/png;base64,%s"><figcaption>%s</figcaption></figure>`,
+				html.EscapeString(a.Name),
+				base64.StdEncoding.EncodeToString(data),
+				html.EscapeString(a.Name))
+		}
+		if len(skipped) > 0 {
+			names := make([]string, 0, len(skipped))
+			for _, name := range skipped {
+				names = append(names, "<code>"+html.EscapeString(name)+"</code>")
+			}
+			fmt.Fprintf(b, `<p class="note">Embedded %d of %d screenshots to keep this file openable. `+
+				`The rest are in the task workspace: %s.</p>`,
+				embedded, len(shots), strings.Join(names, ", "))
 		}
 		b.WriteString(`</section>`)
 	}
-	b.WriteString(`</section>`)
 }
 
 const style = `<style>

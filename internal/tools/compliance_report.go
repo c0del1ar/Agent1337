@@ -184,7 +184,14 @@ h1{font-size:20px}h2{font-size:14px;color:#52616f;text-transform:uppercase}</sty
 	for _, c := range cats {
 		find := "—"
 		if len(c.TopFindings) > 0 {
-			find = html.EscapeString(strings.Join(c.TopFindings, "<br>"))
+			// Escape per temuan, lalu gabung dengan <br>. Meng-escape hasil
+			// gabungan ikut meng-escape pemisahnya, sehingga sel berisi teks
+			// "&lt;br&gt;" alih-alih baris baru.
+			escaped := make([]string, 0, len(c.TopFindings))
+			for _, f := range c.TopFindings {
+				escaped = append(escaped, html.EscapeString(f))
+			}
+			find = strings.Join(escaped, "<br>")
 		}
 		fmt.Fprintf(&b, `<tr><td>%s</td><td>%d</td><td><span class="pill ok">%d</span></td><td><span class="pill miss">%d</span></td><td><span class="pill warn">%d</span></td><td>%d/%d</td><td>%s</td></tr>`,
 			html.EscapeString(c.Category), c.Tasks, c.Pass, c.Fail, c.Warn, c.Detected, c.Rated, find)
