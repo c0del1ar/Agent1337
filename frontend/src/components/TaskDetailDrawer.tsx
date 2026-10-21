@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlertTriangleIcon,
   CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   ClockIcon,
   CopyIcon,
   DownloadIcon,
@@ -43,6 +45,7 @@ import {
 import { useAgentStore } from "../stores/agentStore";
 import { appendLiveLogs, resetLiveLogs, useTaskStore } from "../stores/taskStore";
 import { useDocumentVisible } from "../lib/visibility";
+import { extraFacts, groupByTarget, parseExtra } from "../lib/resultExtra";
 
 type Tab = "overview" | "results" | "logs" | "files" | "detection" | "workers";
 
@@ -90,6 +93,30 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [handleClose]);
 
+  // Hook ini harus dipanggil SEBELUM cabang "Loading task…" di bawah:
+  // task yang belum ada di store (semua task dari riwayat) membuat render
+  // pertama melewati cabang itu, dan hook yang baru muncul di render
+  // berikutnya mengubah jumlah hook di tengah umur komponen.
+  const agentsMap = useAgentStore((s) => s.agents);
+  const convAgents = useMemo(() => {
+    if (!task?.conversationId) return [];
+    return Object.values(agentsMap).filter((a) => a.conversationId === task.conversationId);
+  }, [agentsMap, task?.conversationId]);
+
+  const tabsList = useMemo(() => {
+    const list: [Tab, string, typeof ListIcon][] = [
+      ["overview", "Overview", ListIcon],
+      ["results", "Results", ListIcon],
+      ["logs", "Logs", TerminalIcon],
+      ["files", "Files", FolderIcon],
+      ["detection", "Detection", ShieldIcon],
+    ];
+    if (convAgents.length > 0) {
+      list.push(["workers", `Agents (${convAgents.length})`, UsersIcon]);
+    }
+    return list;
+  }, [convAgents.length]);
+
   if (!task) {
     return (
       <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
@@ -113,12 +140,6 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
     );
   }
 
-  const agentsMap = useAgentStore((s) => s.agents);
-  const convAgents = useMemo(() => {
-    if (!task?.conversationId) return [];
-    return Object.values(agentsMap).filter((a) => a.conversationId === task.conversationId);
-  }, [agentsMap, task?.conversationId]);
-
   const statusText =
     statusLabel(task.status) +
     (task.status === "completed_with_errors" && task.counters?.["errors"]
@@ -126,19 +147,6 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
       : "") +
     (task.status === "failed" && task.failReason ? ` (${task.failReason})` : "");
 
-  const tabsList = useMemo(() => {
-    const list: [Tab, string, typeof ListIcon][] = [
-      ["overview", "Overview", ListIcon],
-      ["results", "Results", ListIcon],
-      ["logs", "Logs", TerminalIcon],
-      ["files", "Files", FolderIcon],
-      ["detection", "Detection", ShieldIcon],
-    ];
-    if (convAgents.length > 0) {
-      list.push(["workers", `Agents (${convAgents.length})`, UsersIcon]);
-    }
-    return list;
-  }, [convAgents.length]);
 
   return (
     <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
@@ -797,6 +805,14 @@ function OverviewTab({
 
 const RESULT_PAGE = 50;
 
+/**
+ * GROUP_LIMIT: tampilan per-host tidak dipaginasi seperti tabel datar —
+ * memotong per halaman akan memecah satu host jadi dua grup. Jadi mode
+ * ini memuat satu blok besar dan menambahkannya bertahap lewat
+ * "Load more".
+ */
+const GROUP_LIMIT = 500;
+
 type SortDir = "asc" | "desc";
 
 /** Machine state values → plain language for the filter and pills. */
@@ -831,6 +847,69 @@ function resultStateLabel(state: string): string {
   return RESULT_STATE_LABELS[state] ?? state.replace(/_/g, " ");
 }
 
+/**
+ * ResultDetailRow — isi kolom `extra` untuk satu baris hasil.
+ *
+ * Tool menulis JSON yang berbeda-beda ke kolom ini; fakta yang dikenal
+ * ditampilkan sebagai pasangan label/nilai, dan JSON mentahnya tetap
+ * tersedia supaya tidak ada data yang tersembunyi dari user.
+ */
+function ResultDetailRow({
+  row,
+  parsed,
+  colSpan,
+  expanded,
+}: {
+  row: ResultRow;
+  parsed: Record<string, unknown> | null;
+  colSpan: number;
+  expanded: boolean;
+}) {
+  const facts = useMemo(() => (parsed ? extraFacts(parsed) : []), [parsed]);
+  const [showRaw, setShowRaw] = useState(false);
+
+  if (!expanded) return null;
+
+  return (
+    <tr className="result-detail-row">
+      <td colSpan={colSpan}>
+        <div className="result-detail-body">
+          {facts.length > 0 && (
+            <dl className="result-facts">
+              {facts.map((f) => (
+                <div key={f.label} className="result-fact">
+                  <dt>{f.label}</dt>
+                  <dd className={`result-fact-value${f.tone ? ` is-${f.tone}` : ""}`}>{f.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {parsed ? (
+            <>
+              <button
+                type="button"
+                className="result-raw-toggle"
+                aria-expanded={showRaw}
+                onClick={() => setShowRaw((v) => !v)}
+              >
+                {showRaw ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+                {showRaw ? "Hide raw JSON" : "Show raw JSON"}
+              </button>
+              {showRaw && <pre className="result-raw mono">{JSON.stringify(parsed, null, 2)}</pre>}
+            </>
+          ) : (
+            <span className="text-muted">
+              {row.extra
+                ? "This row's extra data is not valid JSON."
+                : "This tool recorded no extra data for this row."}
+            </span>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 function ResultsTab({ taskId }: { taskId: string }) {
   const [rows, setRows] = useState<ResultRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -840,21 +919,79 @@ function ResultsTab({ taskId }: { taskId: string }) {
   const [sortBy, setSortBy] = useState<"target" | "port" | "state" | "dur_ms" | "seq">("seq");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [loaded, setLoaded] = useState(false);
+  // "flat" = tabel per baris; "hosts" = pohon host → port/layanan.
+  const [mode, setMode] = useState<"flat" | "hosts">("flat");
+  const [groupLimit, setGroupLimit] = useState(GROUP_LIMIT);
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
+  const [collapsedHosts, setCollapsedHosts] = useState<ReadonlySet<string>>(new Set());
 
   const load = useCallback(() => {
-    taskResults(taskId, page * RESULT_PAGE, RESULT_PAGE, { state, search, sortBy, sortDir })
+    // Mode per-host selalu urut target: baris satu host harus bersebelahan,
+    // kalau tidak grupnya terpecah dan pohonnya berbohong.
+    const query =
+      mode === "hosts"
+        ? { state, search, sortBy: "target" as const, sortDir: "asc" as const }
+        : { state, search, sortBy, sortDir };
+    const offset = mode === "hosts" ? 0 : page * RESULT_PAGE;
+    const limit = mode === "hosts" ? groupLimit : RESULT_PAGE;
+    taskResults(taskId, offset, limit, query)
       .then((r) => {
         setRows(r.rows);
         setTotal(r.total);
       })
       .catch(() => undefined)
       .finally(() => setLoaded(true));
-  }, [taskId, page, state, search, sortBy, sortDir]);
+  }, [taskId, page, state, search, sortBy, sortDir, mode, groupLimit]);
 
   useEffect(load, [load]);
 
+  // Ganti mode/filter = kembali ke halaman pertama supaya offset lama
+  // tidak menunjuk ke baris yang sudah tidak ada.
+  const resetView = () => {
+    setPage(0);
+    setExpanded(new Set());
+    setCollapsedHosts(new Set());
+  };
+
   const pages = Math.max(1, Math.ceil(total / RESULT_PAGE));
   const filtering = Boolean(state || search.trim());
+  const groups = useMemo(() => groupByTarget(rows), [rows]);
+  // Parse sekali per halaman: baris dipakai dua kali (cek tombol buka +
+  // isi panel), dan JSON.parse di setiap render untuk 500 baris terasa.
+  const extraBySeq = useMemo(() => {
+    const map = new Map<number, Record<string, unknown>>();
+    for (const r of rows) {
+      const parsed = parseExtra(r.extra);
+      if (parsed) map.set(r.seq, parsed);
+    }
+    return map;
+  }, [rows]);
+  const COLS = 6;
+
+  const toggleRow = (seq: number) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(seq)) next.delete(seq);
+      else next.add(seq);
+      return next;
+    });
+
+  const toggleHost = (host: string) =>
+    setCollapsedHosts((prev) => {
+      const next = new Set(prev);
+      if (next.has(host)) next.delete(host);
+      else next.add(host);
+      return next;
+    });
+
+  const sortable = mode === "flat";
+  const columns = [
+    ["target", "Target", "What was scanned or checked"],
+    ["port", "Port", "Network port, when the tool reports one"],
+    ["state", "Outcome", "The result for this row"],
+    ["seq", "Detail", "What the tool observed"],
+    ["dur_ms", "Time", "How long this row took, in milliseconds"],
+  ] as const;
 
   return (
     <div className="drawer-section drawer-section--results">
@@ -864,6 +1001,7 @@ function ResultsTab({ taskId }: { taskId: string }) {
           <span className="drawer-rule" />
           <span className="drawer-block-meta mono">
             {total.toLocaleString()} {total === 1 ? "row" : "rows"}
+            {mode === "hosts" && groups.length > 0 ? ` · ${groups.length} hosts` : ""}
           </span>
         </div>
         <div className="results-toolbar">
@@ -874,7 +1012,7 @@ function ResultsTab({ taskId }: { taskId: string }) {
               placeholder="search a host, domain, or URL…"
               value={search}
               onChange={(e) => {
-                setPage(0);
+                resetView();
                 setSearch(e.target.value);
               }}
               aria-label="Search results"
@@ -884,7 +1022,7 @@ function ResultsTab({ taskId }: { taskId: string }) {
             className="select"
             value={state}
             onChange={(e) => {
-              setPage(0);
+              resetView();
               setState(e.target.value);
             }}
             aria-label="Filter state"
@@ -916,70 +1054,214 @@ function ResultsTab({ taskId }: { taskId: string }) {
               <option value="rejected">rejected</option>
             </optgroup>
           </select>
-          <span className="text-muted drawer-page-meta mono">
-            page {page + 1} of {pages}
-          </span>
-          <div className="spacer" />
-          <div className="drawer-pager">
-            <button className="btn btn--ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>
-              ‹ Prev
+          <div className="results-mode" role="group" aria-label="Result layout">
+            <button
+              type="button"
+              className={`btn btn--ghost${mode === "flat" ? " is-selected" : ""}`}
+              aria-pressed={mode === "flat"}
+              onClick={() => {
+                resetView();
+                setMode("flat");
+              }}
+              title="One row per result"
+            >
+              Rows
             </button>
             <button
-              className="btn btn--ghost"
-              disabled={page + 1 >= pages}
-              onClick={() => setPage(page + 1)}
+              type="button"
+              className={`btn btn--ghost${mode === "hosts" ? " is-selected" : ""}`}
+              aria-pressed={mode === "hosts"}
+              onClick={() => {
+                resetView();
+                setMode("hosts");
+              }}
+              title="Group results under their host"
             >
-              Next ›
+              By host
             </button>
           </div>
+          {mode === "flat" ? (
+            <>
+              <span className="text-muted drawer-page-meta mono">
+                page {page + 1} of {pages}
+              </span>
+              <div className="spacer" />
+              <div className="drawer-pager">
+                <button className="btn btn--ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                  ‹ Prev
+                </button>
+                <button
+                  className="btn btn--ghost"
+                  disabled={page + 1 >= pages}
+                  onClick={() => setPage(page + 1)}
+                >
+                  Next ›
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="text-muted drawer-page-meta mono">
+                grouped by host
+              </span>
+              <div className="spacer" />
+              {rows.length < total && (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() => setGroupLimit((n) => n + GROUP_LIMIT)}
+                >
+                  Load more
+                </button>
+              )}
+            </>
+          )}
         </div>
         <div className="result-table-wrap">
           <table className="result-table mono">
             <thead>
               <tr>
-                {(
-                  [
-                    ["target", "Target", "What was scanned or checked"],
-                    ["port", "Port", "Network port, when the tool reports one"],
-                    ["state", "Outcome", "The result for this row"],
-                    ["seq", "Detail", "What the tool observed"],
-                    ["dur_ms", "Time", "How long this row took, in milliseconds"],
-                  ] as const
-                ).map(([key, label, hint]) => (
+                <th className="result-expand-col" aria-label="Details" />
+                {columns.map(([key, label, hint]) => (
                   <th
                     key={key}
-                    className="th-sort"
-                    title={hint}
-                    onClick={() => {
-                      if (sortBy === key) setSortDir(sortDir === "asc" ? "desc" : "asc");
-                      else {
-                        setSortBy(key as typeof sortBy);
-                        setSortDir("asc");
-                      }
-                      setPage(0);
-                    }}
+                    className={sortable ? "th-sort" : undefined}
+                    title={sortable ? hint : undefined}
+                    onClick={
+                      sortable
+                        ? () => {
+                            if (sortBy === key) setSortDir(sortDir === "asc" ? "desc" : "asc");
+                            else {
+                              setSortBy(key as typeof sortBy);
+                              setSortDir("asc");
+                            }
+                            setPage(0);
+                          }
+                        : undefined
+                    }
                   >
                     {label}
-                    {sortBy === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
+                    {sortable && sortBy === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.seq}>
-                  <td>{r.target}</td>
-                  <td>{r.port || "—"}</td>
-                  <td>
-                    <span className={`state state--${r.state}`}>{resultStateLabel(r.state)}</span>
-                  </td>
-                  <td className="result-detail">{r.detail}</td>
-                  <td>{r.durMs || ""}</td>
-                </tr>
-              ))}
+              {mode === "flat"
+                ? rows.map((r) => {
+                    const hasExtra = extraBySeq.has(r.seq);
+                    return (
+                      <Fragment key={r.seq}>
+                        <tr>
+                          <td className="result-expand-col">
+                            {hasExtra && (
+                              <button
+                                type="button"
+                                className="result-expand-btn"
+                                aria-expanded={expanded.has(r.seq)}
+                                aria-label={`${expanded.has(r.seq) ? "Hide" : "Show"} details for ${r.target}${
+                                  r.port ? `:${r.port}` : ""
+                                }`}
+                                onClick={() => toggleRow(r.seq)}
+                              >
+                                {expanded.has(r.seq) ? (
+                                  <ChevronDownIcon size={11} />
+                                ) : (
+                                  <ChevronRightIcon size={11} />
+                                )}
+                              </button>
+                            )}
+                          </td>
+                          <td>{r.target}</td>
+                          <td>{r.port || "—"}</td>
+                          <td>
+                            <span className={`state state--${r.state}`}>{resultStateLabel(r.state)}</span>
+                          </td>
+                          <td className="result-detail">{r.detail}</td>
+                          <td>{r.durMs || ""}</td>
+                        </tr>
+                        <ResultDetailRow
+                          row={r}
+                          parsed={extraBySeq.get(r.seq) ?? null}
+                          colSpan={COLS}
+                          expanded={expanded.has(r.seq)}
+                        />
+                      </Fragment>
+                    );
+                  })
+                : groups.map((g) => {
+                    const open = !collapsedHosts.has(g.target);
+                    return (
+                      <Fragment key={g.target}>
+                        <tr className="result-group-head">
+                          <td className="result-expand-col">
+                            <button
+                              type="button"
+                              className="result-expand-btn"
+                              aria-expanded={open}
+                              aria-label={`${open ? "Collapse" : "Expand"} ${g.target}`}
+                              onClick={() => toggleHost(g.target)}
+                            >
+                              {open ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+                            </button>
+                          </td>
+                          <td colSpan={COLS - 1}>
+                            <span className="result-group-host">{g.target}</span>
+                            <span className="result-group-count">
+                              {g.rows.length} {g.rows.length === 1 ? "result" : "results"}
+                            </span>
+                          </td>
+                        </tr>
+                        {open &&
+                          g.rows.map((r) => {
+                            const hasExtra = extraBySeq.has(r.seq);
+                            return (
+                              <Fragment key={r.seq}>
+                                <tr className="result-child">
+                                  <td className="result-expand-col">
+                                    {hasExtra && (
+                                      <button
+                                        type="button"
+                                        className="result-expand-btn"
+                                        aria-expanded={expanded.has(r.seq)}
+                                        aria-label={`${
+                                          expanded.has(r.seq) ? "Hide" : "Show"
+                                        } details for ${r.target}${r.port ? `:${r.port}` : ""}`}
+                                        onClick={() => toggleRow(r.seq)}
+                                      >
+                                        {expanded.has(r.seq) ? (
+                                          <ChevronDownIcon size={11} />
+                                        ) : (
+                                          <ChevronRightIcon size={11} />
+                                        )}
+                                      </button>
+                                    )}
+                                  </td>
+                                  <td className="result-child-target">{r.target}</td>
+                                  <td>{r.port || "—"}</td>
+                                  <td>
+                                    <span className={`state state--${r.state}`}>
+                                      {resultStateLabel(r.state)}
+                                    </span>
+                                  </td>
+                                  <td className="result-detail">{r.detail}</td>
+                                  <td>{r.durMs || ""}</td>
+                                </tr>
+                                <ResultDetailRow
+                                  row={r}
+                                  parsed={extraBySeq.get(r.seq) ?? null}
+                                  colSpan={COLS}
+                                  expanded={expanded.has(r.seq)}
+                                />
+                              </Fragment>
+                            );
+                          })}
+                      </Fragment>
+                    );
+                  })}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={5}>
+                  <td colSpan={COLS}>
                     <div className="result-empty">
                       {loaded ? (
                         <>
@@ -996,9 +1278,9 @@ function ResultsTab({ taskId }: { taskId: string }) {
                               type="button"
                               className="btn btn--ghost"
                               onClick={() => {
+                                resetView();
                                 setSearch("");
                                 setState("");
-                                setPage(0);
                               }}
                             >
                               Clear filters

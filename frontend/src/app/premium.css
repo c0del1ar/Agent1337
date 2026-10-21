@@ -3903,6 +3903,187 @@ pre,
   border-bottom: 0;
 }
 
+/* --- baris hasil yang bisa dibuka: extra + pohon host --- */
+
+.result-expand-col {
+  width: 26px;
+  padding-right: 0 !important;
+}
+
+.result-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-compositor),
+    background var(--dur-fast) var(--ease-compositor);
+}
+
+.result-expand-btn:hover {
+  color: var(--accent-hover);
+  background: var(--accent-subtle);
+}
+
+.result-expand-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Baris detail memakai latar inset supaya terbaca sebagai anak dari
+   baris di atasnya, bukan baris data baru. */
+.result-detail-row > td {
+  padding: 0 !important;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+}
+
+.result-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px 34px;
+}
+
+.result-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 6px 18px;
+  margin: 0;
+}
+
+.result-fact {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.result-fact dt {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: calc(9.5px * var(--font-scale, 1));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.result-fact-value {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: calc(10.5px * var(--font-scale, 1));
+  color: var(--text-primary);
+}
+
+.result-fact-value.is-error { color: var(--error); font-weight: 600; }
+.result-fact-value.is-warn { color: var(--warn); font-weight: 600; }
+.result-fact-value.is-info { color: var(--info); }
+.result-fact-value.is-ok { color: var(--ok); font-weight: 600; }
+
+.result-raw-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: calc(9.5px * var(--font-scale, 1));
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.result-raw-toggle:hover {
+  color: var(--accent-hover);
+  border-color: var(--border-subtle);
+}
+
+.result-raw-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.result-raw {
+  margin: 0;
+  padding: 9px 11px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  font-size: calc(10px * var(--font-scale, 1));
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre;
+}
+
+/* Header grup host: satu baris yang menamai host, diikuti baris anak
+   yang di-indent supaya hierarkinya terbaca tanpa garis tambahan. */
+.result-table-wrap .result-table tbody tr.result-group-head td {
+  padding-top: 9px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-raised) 70%, var(--bg-surface));
+}
+
+.result-table-wrap .result-table tbody tr.result-group-head:hover {
+  background: color-mix(in srgb, var(--bg-raised) 70%, var(--bg-surface));
+}
+
+.result-group-host {
+  font-size: calc(11px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.result-group-count {
+  margin-left: 10px;
+  font-family: var(--font-sans);
+  font-size: calc(9.5px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.result-table-wrap .result-table tbody tr.result-child td {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.result-child-target {
+  padding-left: 20px !important;
+  color: var(--text-muted);
+}
+
+.results-mode {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-inset);
+}
+
+.results-mode .btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 0;
+  font-size: calc(10px * var(--font-scale, 1));
+}
+
+.results-mode .btn.is-selected {
+  background: var(--accent-subtle);
+  color: var(--accent-hover);
+}
+
 .state {
   display: inline-flex;
   align-items: center;
