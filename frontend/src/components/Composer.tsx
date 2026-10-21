@@ -84,7 +84,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const addAttachment = useChatStore((s) => s.addAttachment);
   const removeAttachment = useChatStore((s) => s.removeAttachment);
   const streaming = useChatStore((s) => s.streaming);
-  const setSendError = useChatStore((s) => s.setSendError);
+  const setChatError = useChatStore((s) => s.setChatError);
   const activeConvId = useChatStore((s) => s.activeConvId);
   const queue = useChatStore((s) => s.queue);
   const setQueue = useChatStore((s) => s.setQueue);
@@ -419,7 +419,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       }
       if (outcome.kind === "error") {
         setValue("");
-        setSendError(outcome.text);
+        setChatError(outcome.text);
         return;
       }
       text = outcome.text;
@@ -427,7 +427,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
 
     const convId = await onEnsureConversation();
     if (!convId) {
-      setSendError("Gagal membuat percakapan");
+      setChatError("Gagal membuat percakapan");
       return;
     }
     if (mode) {
@@ -448,7 +448,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       attachments.forEach((a) => removeAttachment(a.id));
     } catch (err) {
       useChatStore.getState().cancelPendingTurn();
-      setSendError(String(err));
+      setChatError(String(err));
     }
   };
 

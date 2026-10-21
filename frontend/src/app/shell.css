@@ -3383,9 +3383,46 @@ button.tool-result-chip:hover {
   cursor: text;
 }
 
-.chat-send-error-wrap {
+/* Panel error sticky tepat di atas composer: satu-satunya permukaan
+   kegagalan giliran. Ia berada di luar .chat-scroll, jadi tetap terlihat
+   saat user membaca riwayat lama — dan karena itu tidak perlu diduplikasi
+   sebagai kartu di dalam timeline. */
+.chat-error-dock {
+  flex-shrink: 0;
   width: 100%;
-  margin-top: var(--space-2);
+  max-width: var(--composer-max-w);
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-5) 0;
+  animation: error-card-in var(--dur-fast) var(--ease);
+}
+
+/* Pembungkus area scroll: jangkar untuk tombol "scroll to bottom".
+   Dengan pembungkus ini tombol tetap di dasar AREA SCROLL, bukan dasar
+   wrapper — jadi panel error yang menempati dasar wrapper tidak
+   tertutupi, berapa pun tinggi pesannya. */
+.chat-scroll-region {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-error-dock .chat-error-card {
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.18);
+}
+
+.chat-error-btn--dismiss {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  padding: 3px 6px;
+}
+
+.chat-error-btn--dismiss:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  border-color: rgba(239, 68, 68, 0.3);
 }
 
 .zcode-tool-error-card {

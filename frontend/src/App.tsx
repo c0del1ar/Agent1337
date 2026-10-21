@@ -694,7 +694,7 @@ export default function App() {
     const convId = useChatStore.getState().activeConvId;
     if (!convId) return;
     chatContinue(convId).catch((err) => {
-      useChatStore.getState().setSendError(String(err));
+      useChatStore.getState().setChatError(String(err));
     });
   }, []);
 
@@ -812,7 +812,7 @@ export default function App() {
     try {
       await chatSendRef.current?.(convId, text, []);
     } catch (err) {
-      useChatStore.getState().setSendError(String(err));
+      useChatStore.getState().setChatError(String(err));
     }
   }, []);
 

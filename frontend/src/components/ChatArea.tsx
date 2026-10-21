@@ -8,8 +8,10 @@ import {
   CopyIcon,
   GlobeIcon,
   HexagonIcon,
+  PlayIcon,
   PlugIcon,
   RadioIcon,
+  RotateCcwIcon,
 } from "./icons";
 import {
   taskApprove,
@@ -19,7 +21,7 @@ import {
   type ToolCallRecord,
   type ToolResultRecord,
 } from "../lib/wails";
-import { useChatStore } from "../stores/chatStore";
+import { useChatStore, type ChatError } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
 import { mcpElicitRespond, parseElicitFields, type MCPElicitEvent } from "../lib/wails";
@@ -27,7 +29,7 @@ import { askUserRespond, type AskUserEvent } from "../lib/wails";
 import { toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
 import { Agent1337Logo } from "./Agent1337Logo";
-import { ChatErrorCard } from "./ChatErrorCard";
+import { ChatErrorCard, ERROR_KIND_TITLES } from "./ChatErrorCard";
 
 interface QuickPreset {
   label: string;
@@ -1266,17 +1268,76 @@ export interface ChatAreaProps {
   showThinking?: boolean;
 }
 
+/**
+ * ChatErrorPanel — SATU kartu error untuk seluruh kegagalan yang terlihat
+ * user. Sebelumnya kegagalan yang sama muncul dua kali dengan judul
+ * berbeda (kartu "Message Delivery Failed" dari sendError, banner
+ * "Network / Connection Error" dari turnFailed, plus baris system_error
+ * hasil persist). Judul diambil dari klasifikasi backend, aksi lanjutan
+ * dari `canContinue`.
+ */
+function ChatErrorPanel({
+  error,
+  onDismiss,
+  onContinue,
+  onRetry,
+  hasUserMessage,
+}: {
+  error: ChatError;
+  onDismiss: () => void;
+  onContinue: () => void;
+  onRetry: (text: string) => void;
+  hasUserMessage: boolean;
+}) {
+  const title = ERROR_KIND_TITLES[error.kind ?? "unknown"] ?? ERROR_KIND_TITLES.unknown;
+  // Giliran yang putus mid-work sudah menyimpan partial work: Continue
+  // melanjutkan dari titik terakhir. Kegagalan sebelum giliran berjalan
+  // (kirim/muat gagal) tidak punya titik lanjut — tawarkan kirim ulang.
+  const extraActions = error.canContinue ? (
+    <button
+      type="button"
+      className="chat-error-btn chat-error-btn--retry"
+      onClick={onContinue}
+      title="Continue where it stopped"
+      aria-label="Continue where it stopped"
+    >
+      <PlayIcon size={12} />
+      <span>Continue</span>
+    </button>
+  ) : hasUserMessage ? (
+    <button
+      type="button"
+      className="chat-error-btn chat-error-btn--retry"
+      onClick={() => {
+        const lastUser = [...useChatStore.getState().messages].reverse().find((m) => m.role === "user");
+        if (lastUser) onRetry(lastUser.content);
+      }}
+      title="Retry last message"
+      aria-label="Retry last message"
+    >
+      <RotateCcwIcon size={12} />
+      <span>Retry</span>
+    </button>
+  ) : undefined;
+
+  return (
+    <div className="chat-error-dock">
+      <ChatErrorCard title={title} message={error.message} extraActions={extraActions} onDismiss={onDismiss} />
+    </div>
+  );
+}
+
 export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: ChatAreaProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const loadingConv = useChatStore((s) => s.loadingConv);
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
-  const sendError = useChatStore((s) => s.sendError);
+  const chatError = useChatStore((s) => s.chatError);
+  const dismissChatError = useChatStore((s) => s.dismissChatError);
   const turnCapped = useChatStore((s) => s.turnCapped);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
   const asks = useChatStore((s) => s.asks);
-  const turnFailed = useChatStore((s) => s.turnFailed);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevConvIdRef = useRef<string | null>(activeConvId);
@@ -1359,6 +1420,18 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
     setHasNewMessages(false);
   }, []);
 
+  // Panel sticky dirender di SEMUA jalur (percakapan kosong, memuat,
+  // normal) supaya satu kegagalan tidak berpindah tempat atau hilang.
+  const stickyError = chatError ? (
+    <ChatErrorPanel
+      error={chatError}
+      onDismiss={dismissChatError}
+      onContinue={onContinue}
+      onRetry={onRetry}
+      hasUserMessage={messages.some((m) => m.role === "user")}
+    />
+  ) : null;
+
   if (loadingConv) {
     return (
       <div className="chat-area-wrapper">
@@ -1370,6 +1443,7 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
             </div>
           </div>
         </div>
+        {stickyError}
       </div>
     );
   }
@@ -1379,117 +1453,92 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
       <div className="chat-area-wrapper">
         <div className="chat-scroll" ref={scrollRef} key={activeConvId || "empty"}>
           <div className="chat-inner">
-            {sendError && (
-              <div className="banner banner--error">
-                {sendError}
-                <button
-                  className="btn btn--ghost"
-                  onClick={() => {
-                    const lastUser = [...messages].reverse().find((m) => m.role === "user");
-                    if (lastUser) onRetry(lastUser.content);
-                  }}
-                >
-                  Retry last message
-                </button>
-              </div>
-            )}
             <StepIndicator />
             <EmptyState />
           </div>
         </div>
+        {stickyError}
       </div>
     );
   }
 
   return (
     <div className="chat-area-wrapper">
-      <div
-        id="chat-messages-scroll"
-        className="chat-scroll"
-        role="log"
-        // Saat streaming, aria-live membuat screen reader (dan accessibility
-        // tree browser) memproses ulang seluruh pane untuk tiap fragmen.
-        // Announcement dikembalikan begitu giliran selesai — pesan final
-        // tetap terbaca, tapi token-token antar tidak.
-        aria-live={streaming ? "off" : "polite"}
-        tabIndex={0}
-        aria-label="Chat messages history"
-        ref={scrollRef}
-        onScroll={handleScroll}
-        key={activeConvId || "active"}
-      >
-        <div className="chat-inner">
-          {messages.filter(Boolean).map((m, idx) => (
-            <MessageErrorBoundary key={m.id || `msg-${m.role}-${m.createdAt || idx}-${idx}`}>
-              <MessageView m={m} showThinking={showThinking} />
-            </MessageErrorBoundary>
-          ))}
-          {streaming && <LiveTurn showThinking={showThinking} onActivity={followStream} />}
-          {sendError && (
-            <div className="chat-send-error-wrap">
-              <ChatErrorCard
-                title="Message Delivery Failed"
-                message={sendError}
-                onRetry={() => {
-                  const lastUser = [...messages].reverse().find((m) => m.role === "user");
-                  if (lastUser) onRetry(lastUser.content);
-                }}
-                retryLabel="Retry message"
-              />
-            </div>
-          )}
-          {elicitations.map((e) => (
-            <MessageErrorBoundary key={e.id}>
-              <ElicitForm e={e} />
-            </MessageErrorBoundary>
-          ))}
-          {asks.map((e) => (
-            <MessageErrorBoundary key={e.id}>
-              <AskUserCard e={e} />
-            </MessageErrorBoundary>
-          ))}
-          {turnCapped && !streaming && (
-            <div className="banner banner--info" role="status">
-              The agent hit the iteration cap and stopped mid-task. Its partial
-              work is kept in this conversation.
-              <button className="btn btn--ghost" onClick={onContinue}>
-                Continue
-              </button>
-            </div>
-          )}
-          {turnAwaitingGate && !streaming && (
-            <div className="banner banner--info" role="status">
-              The agent is waiting for your approval — use Allow / Deny on the
-              tool row above, or open the approval inbox (Ctrl+G). It resumes
-              automatically once you decide.
-            </div>
-          )}
-          {turnFailed && !streaming && (
-            <div className="banner banner--error" role="alert">
-              The turn stopped mid-work — the connection to the AI provider
-              dropped longer than the retries could wait. Everything up to
-              that point is saved.
-              <button className="btn btn--ghost" onClick={onContinue}>
-                Continue where it stopped
-              </button>
-            </div>
-          )}
-          <div ref={bottomRef} />
+      <div className="chat-scroll-region">
+        <div
+          id="chat-messages-scroll"
+          className="chat-scroll"
+          role="log"
+          // Saat streaming, aria-live membuat screen reader (dan accessibility
+          // tree browser) memproses ulang seluruh pane untuk tiap fragmen.
+          // Announcement dikembalikan begitu giliran selesai — pesan final
+          // tetap terbaca, tapi token-token antar tidak.
+          aria-live={streaming ? "off" : "polite"}
+          tabIndex={0}
+          aria-label="Chat messages history"
+          ref={scrollRef}
+          onScroll={handleScroll}
+          key={activeConvId || "active"}
+        >
+          <div className="chat-inner">
+            {messages
+              .filter(Boolean)
+              // Baris system_error yang SAMA dengan error aktif tidak
+              // dirender lagi di timeline: panel sticky sudah
+              // menampilkannya. Baris error lama (giliran sebelumnya)
+              // tetap tampil sebagai riwayat.
+              .filter((m) => !(m.role === "system_error" && chatError && m.content === chatError.message))
+              .map((m, idx) => (
+                <MessageErrorBoundary key={m.id || `msg-${m.role}-${m.createdAt || idx}-${idx}`}>
+                  <MessageView m={m} showThinking={showThinking} />
+                </MessageErrorBoundary>
+              ))}
+            {streaming && <LiveTurn showThinking={showThinking} onActivity={followStream} />}
+            {elicitations.map((e) => (
+              <MessageErrorBoundary key={e.id}>
+                <ElicitForm e={e} />
+              </MessageErrorBoundary>
+            ))}
+            {asks.map((e) => (
+              <MessageErrorBoundary key={e.id}>
+                <AskUserCard e={e} />
+              </MessageErrorBoundary>
+            ))}
+            {turnCapped && !streaming && (
+              <div className="banner banner--info" role="status">
+                The agent hit the iteration cap and stopped mid-task. Its partial
+                work is kept in this conversation.
+                <button className="btn btn--ghost" onClick={onContinue}>
+                  Continue
+                </button>
+              </div>
+            )}
+            {turnAwaitingGate && !streaming && (
+              <div className="banner banner--info" role="status">
+                The agent is waiting for your approval — use Allow / Deny on the
+                tool row above, or open the approval inbox (Ctrl+G). It resumes
+                automatically once you decide.
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
         </div>
+
+        {!isPinned && (
+          <button
+            type="button"
+            className={`chat-scroll-bottom-btn ${hasNewMessages ? "chat-scroll-bottom-btn--unread" : ""}`}
+            onClick={scrollToBottom}
+            title="Scroll to bottom"
+            aria-label="Scroll to latest messages"
+          >
+            <ArrowDownIcon size={14} />
+            <span>{hasNewMessages ? "New messages ↓" : "Scroll to bottom"}</span>
+          </button>
+        )}
       </div>
 
-      {!isPinned && (
-        <button
-          type="button"
-          className={`chat-scroll-bottom-btn ${hasNewMessages ? "chat-scroll-bottom-btn--unread" : ""}`}
-          onClick={scrollToBottom}
-          title="Scroll to bottom"
-          aria-label="Scroll to latest messages"
-        >
-          <ArrowDownIcon size={14} />
-          <span>{hasNewMessages ? "New messages ↓" : "Scroll to bottom"}</span>
-        </button>
-      )}
+      {stickyError}
     </div>
   );
 }
