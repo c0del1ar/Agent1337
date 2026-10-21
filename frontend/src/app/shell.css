@@ -18,57 +18,11 @@
   min-width: 0;
 }
 
-/* ============ topbar ============ */
-
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  height: var(--header-h);
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-app);
-  flex-shrink: 0;
-}
-
-.topbar-left,
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
+/* ============ logo ============ */
 
 .logo-mark {
   color: var(--accent);
   flex-shrink: 0;
-}
-
-.app-name {
-  font-weight: 700;
-  font-size: var(--text-lg);
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.workspace-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  max-width: 400px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 3px var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-
-.workspace-db {
-  color: var(--text-muted);
 }
 
 /* ============ tombol umum ============ */
@@ -93,21 +47,6 @@
 .icon-btn.is-active {
   background: var(--bg-raised);
   color: var(--accent);
-}
-
-.header-tasks-btn {
-  position: relative;
-}
-
-.header-badge-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
 }
 
 /* ============ sidebar ============ */
@@ -2655,12 +2594,6 @@
 }
 
 /* ============ responsif ============ */
-
-@media (max-width: 900px) {
-  .workspace-chip {
-    display: none;
-  }
-}
 
 @media (max-width: 640px) {
   .sidebar {
