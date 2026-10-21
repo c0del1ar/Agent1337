@@ -32,6 +32,9 @@ const SettingsPage = lazy(() =>
 const TaskDetailDrawer = lazy(() =>
   import("./components/TaskDetailDrawer").then((m) => ({ default: m.TaskDetailDrawer })),
 );
+const AttackMatrix = lazy(() =>
+  import("./components/AttackMatrix").then((m) => ({ default: m.AttackMatrix })),
+);
 const DevPanel = lazy(() =>
   import("./features/dev/DevPanel").then((m) => ({ default: m.DevPanel })),
 );
@@ -106,6 +109,7 @@ export default function App() {
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [attackOpen, setAttackOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [whichKeyVisible, setWhichKeyVisible] = useState(false);
@@ -217,6 +221,13 @@ export default function App() {
             (t) => t.conversationId === activeConvId && (t.status === "running" || t.status === "queued"),
           ).length
         : 0,
+    [tasks, activeConvId],
+  );
+
+  // Matriks ATT&CK hanya berbicara tentang percakapan aktif: teknik yang
+  // dijalankan di chat lain bukan bagian dari engagement ini.
+  const convTasks = useMemo(
+    () => (activeConvId ? Object.values(tasks).filter((t) => t.conversationId === activeConvId) : []),
     [tasks, activeConvId],
   );
 
@@ -528,6 +539,11 @@ export default function App() {
           setShortcutsOpen(false);
           return;
         }
+        if (attackOpen) {
+          e.preventDefault();
+          setAttackOpen(false);
+          return;
+        }
         if (drawerTaskId) {
           e.preventDefault();
           setDrawerTaskId(null);
@@ -659,6 +675,13 @@ export default function App() {
         return;
       }
 
+      // Ctrl/Cmd + Shift + A: ATT&CK coverage matrix
+      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setAttackOpen((prev) => !prev);
+        return;
+      }
+
       // Ctrl/Cmd + Shift + C: Cancel focused/active running task
       if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
@@ -700,6 +723,7 @@ export default function App() {
   }, [
     activeWorkspace,
     approvalsOpen,
+    attackOpen,
     drawerTaskId,
     focusComposer,
     focusedTile,
@@ -756,6 +780,7 @@ export default function App() {
       { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: toggleSidebar },
       { id: "open-settings", label: "Open settings", section: "Actions", run: () => setSettingsOpen(true) },
       { id: "shortcuts", label: "Keyboard shortcuts & cheatsheet", hint: "Ctrl+/", section: "Actions", run: () => setShortcutsOpen(true) },
+      { id: "attack-matrix", label: "ATT&CK coverage matrix", hint: "Ctrl+Shift+A", section: "Actions", run: () => setAttackOpen(true) },
       {
         id: "export-report",
         label: "Export conversation report (HTML)",
@@ -1195,6 +1220,20 @@ export default function App() {
       )}
 
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      {/* Sama seperti Settings: dirender kondisional supaya chunk-nya tidak
+          pernah diunduh oleh user yang tidak membuka matriks. */}
+      {attackOpen && (
+        <Suspense fallback={null}>
+          <AttackMatrix
+            open={attackOpen}
+            onClose={() => setAttackOpen(false)}
+            tasks={convTasks}
+            onOpenTask={setDrawerTaskId}
+          />
+        </Suspense>
+      )}
+
     </div>
   );
 }

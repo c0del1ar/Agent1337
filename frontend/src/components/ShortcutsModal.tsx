@@ -50,6 +50,7 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
     title: "Execution & Control",
     items: [
       { keys: ["Ctrl/⌘", "Shift", "C"], desc: "Cancel active or focused running task" },
+      { keys: ["Ctrl/⌘", "Shift", "A"], desc: "ATT&CK coverage matrix for this conversation" },
     ],
   },
   {

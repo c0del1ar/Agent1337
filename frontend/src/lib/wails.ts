@@ -295,6 +295,10 @@ export interface ToolInfo {
   maxTargets: number;
   mitreId?: string;
   mitreName?: string;
+  /** Kolom ATT&CK, diturunkan backend dari mitreId. */
+  tactic?: string;
+  /** Urutan kolom ATT&CK; -1 bila tekniknya tidak dikenal. */
+  tacticRank: number;
 }
 
 export interface GatewayResult {

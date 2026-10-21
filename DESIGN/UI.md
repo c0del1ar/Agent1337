@@ -130,6 +130,19 @@ The "smooth" of a compositor is mostly never needing the mouse.
   inventing one would be a false claim. Hosts sharing a city merge into
   one marker labelled with the count. The tab only exists for tools that
   record coordinates.
+- **ATT&CK coverage matrix** (`Ctrl/⌘+Shift+A`): one column per tactic in
+  ATT&CK Enterprise order, one cell per technique the build can emulate.
+  A cell's colour answers one question — "if this technique was tried in
+  this engagement, did defenders see it?" — so `detected` wins over
+  `not_detected` when a technique ran twice with different verdicts, and
+  `unknown` outranks `not_detected` so ignorance never reads as safety.
+  Techniques that never ran stay visible as dashed, colourless cells: a
+  gap in coverage is information, and hiding it would make the matrix
+  look complete. Tactic membership is derived in the backend from
+  `MitreID` (`internal/registry/attack.go`) rather than repeated in 65
+  tool manifests, and an id with no known tactic is listed as "unmapped"
+  instead of being guessed into a column. Cells open the tasks that ran
+  them.
 
 ## 5. Implementation phases
 

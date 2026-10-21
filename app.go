@@ -192,6 +192,7 @@ func (a *App) ToolList() []ToolInfo {
 			Kind: string(t.Kind), Description: t.Description,
 			Params: t.Params, MaxTargets: t.MaxTargets,
 			MitreID: t.MitreID, MitreName: t.MitreName,
+			Tactic: string(registry.TacticFor(t.MitreID)), TacticRank: registry.TacticRankOf(t.MitreID),
 		})
 	}
 	return out
@@ -208,6 +209,13 @@ type ToolInfo struct {
 	MaxTargets  int              `json:"maxTargets"`
 	MitreID     string           `json:"mitreId,omitempty"`
 	MitreName   string           `json:"mitreName,omitempty"`
+	// Tactic dan TacticRank berasal dari registry, bukan dari manifest tool:
+	// taktik diturunkan dari MitreID sehingga tidak ada 65 salinan yang
+	// bisa salah ketik. TacticRank adalah urutan kolom ATT&CK (-1 bila
+	// tekniknya tidak dikenal), supaya UI tidak menyimpan daftar urutan
+	// sendiri lalu menyimpang dari backend.
+	Tactic     string `json:"tactic,omitempty"`
+	TacticRank int    `json:"tacticRank"`
 }
 
 // DevRunTool adalah "direct mode" dev (PLAN/08 Phase 1): menjalankan tool

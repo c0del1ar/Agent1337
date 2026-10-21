@@ -6710,6 +6710,316 @@ pre,
   margin-bottom: 2px;
 }
 
+/* ============ ATT&CK coverage matrix ============ */
+
+.attack-modal {
+  width: min(980px, 94vw);
+  max-height: 88vh;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-app);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+}
+
+.attack-head-meta {
+  margin-left: auto;
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.attack-body {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow-y: auto;
+}
+
+.attack-loading,
+.attack-empty {
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.attack-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attack-empty strong {
+  color: var(--text-secondary);
+}
+
+.attack-lede {
+  margin: 0;
+  font-size: calc(11px * var(--font-scale, 1));
+  line-height: 1.6;
+  color: var(--text-muted);
+  max-width: 74ch;
+}
+
+.attack-grid-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.attack-grid {
+  display: grid;
+  gap: 6px;
+  align-items: start;
+  min-width: 100%;
+}
+
+.attack-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.attack-col-name {
+  font-size: calc(9px * var(--font-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.attack-col-count {
+  font-size: calc(9px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.attack-col-cells {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Satu sel = satu teknik. Latar memakai warna status pada alpha rendah dan
+   teks memakai warna status penuh, pola yang sama dengan .pill — jadi
+   kontrasnya sudah terjamin oleh token, tanpa token baru per keadaan. */
+.attack-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: calc(10px * var(--font-scale, 1));
+  line-height: 1.4;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.attack-cell:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-raised);
+}
+
+.attack-cell.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-ring);
+}
+
+.attack-cell-id {
+  font-size: calc(9px * var(--font-scale, 1));
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attack-cell-runs {
+  font-size: calc(9px * var(--font-scale, 1));
+  opacity: 0.75;
+  flex: none;
+}
+
+.attack-cell--detected {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: color-mix(in srgb, var(--ok) 30%, transparent);
+}
+
+.attack-cell--not_detected {
+  color: var(--error);
+  background: var(--error-bg);
+  border-color: color-mix(in srgb, var(--error) 30%, transparent);
+}
+
+.attack-cell--unknown {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+}
+
+.attack-cell--unrated {
+  color: var(--info);
+  background: var(--info-bg);
+  border-color: color-mix(in srgb, var(--info) 26%, transparent);
+}
+
+/* not_run sengaja tidak berwarna: teknik yang belum dicoba bukan temuan,
+   dan memberinya warna akan membuatnya bersaing dengan hasil nyata. */
+.attack-cell--not_run {
+  color: var(--text-muted);
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border-subtle);
+}
+
+.attack-cell--not_run .attack-cell-id {
+  opacity: 0.72;
+}
+
+.attack-unmapped {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attack-unmapped-label {
+  font-size: calc(9px * var(--font-scale, 1));
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.attack-unmapped-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.attack-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: calc(9px * var(--font-scale, 1));
+  cursor: pointer;
+}
+
+.attack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.attack-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--text-secondary);
+}
+
+.attack-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+}
+
+.attack-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.attack-detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.attack-detail-id {
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.attack-pill {
+  margin-left: auto;
+}
+
+.attack-detail-head .icon-btn {
+  margin-left: 0;
+}
+
+.attack-detail-name {
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-secondary);
+}
+
+.attack-detail-meta {
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.attack-detail-tools,
+.attack-detail-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.attack-tool {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  font-size: calc(9px * var(--font-scale, 1));
+  color: var(--text-secondary);
+}
+
+.attack-task-link {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--accent);
+  font-size: calc(9px * var(--font-scale, 1));
+  cursor: pointer;
+}
+
+.attack-task-link:hover {
+  border-color: var(--accent);
+}
+
+.attack-detail-hint {
+  margin: 2px 0 0;
+  font-size: calc(10px * var(--font-scale, 1));
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
 /* ============ reduced motion: kill decorative loops ============ */
 
 @media (prefers-reduced-motion: reduce) {

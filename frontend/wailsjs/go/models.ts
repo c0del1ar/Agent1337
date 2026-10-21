@@ -489,6 +489,8 @@ export namespace main {
 	    maxTargets: number;
 	    mitreId?: string;
 	    mitreName?: string;
+	    tactic?: string;
+	    tacticRank: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ToolInfo(source);
@@ -505,6 +507,8 @@ export namespace main {
 	        this.maxTargets = source["maxTargets"];
 	        this.mitreId = source["mitreId"];
 	        this.mitreName = source["mitreName"];
+	        this.tactic = source["tactic"];
+	        this.tacticRank = source["tacticRank"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
