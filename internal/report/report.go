@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -488,7 +489,7 @@ func writeAttackMatrix(b htmlWriter, tasks []TaskReport) {
 	if len(aggs) == 0 && len(unmapped) == 0 {
 		return
 	}
-	sortStrings(order)
+	sort.Strings(order)
 
 	b.WriteString(`<section><h2>Detection coverage (MITRE ATT&CK)</h2>`)
 	b.WriteString(`<table><thead><tr><th>Technique</th><th>Runs</th><th>Tools</th><th>Detected</th><th>Detection rule</th></tr></thead><tbody>`)
@@ -502,14 +503,14 @@ func writeAttackMatrix(b htmlWriter, tasks []TaskReport) {
 		for tool := range agg.tools {
 			tools = append(tools, displayName(tool))
 		}
-		sortStrings(tools)
+		sort.Strings(tools)
 		// Aturan deteksi di-escape per entri lalu digabung: meng-escape
 		// string gabungan akan ikut meng-escape pemisahnya.
 		rules := make([]string, 0, len(agg.rules))
 		for rule := range agg.rules {
 			rules = append(rules, html.EscapeString(rule))
 		}
-		sortStrings(rules)
+		sort.Strings(rules)
 		rule := "—"
 		if len(rules) > 0 {
 			rule = strings.Join(rules, "<br>")
@@ -539,7 +540,7 @@ func writeAttackMatrix(b htmlWriter, tasks []TaskReport) {
 	b.WriteString(`<div class="meta coverage">Coverage: <strong>` + fmt.Sprint(rated) + `/` + fmt.Sprint(len(order)) +
 		`</strong> techniques rated · <strong>` + fmt.Sprint(detected) + `</strong> detected</div>`)
 	if len(unmapped) > 0 {
-		sortStrings(unmapped)
+		sort.Strings(unmapped)
 		names := make([]string, 0, len(unmapped))
 		for _, tool := range unmapped {
 			names = append(names, html.EscapeString(displayName(tool)))
@@ -951,7 +952,7 @@ func writeTaskSection(b htmlWriter, tr TaskReport, withShots bool) {
 	for k := range counters {
 		keys = append(keys, k)
 	}
-	sortStrings(keys)
+	sort.Strings(keys)
 	for _, k := range keys {
 		fmt.Fprintf(b, `<div class="counter"><span class="n">%d</span><span class="k">%s</span></div>`,
 			counters[k], html.EscapeString(strings.ReplaceAll(k, "_", " ")))
@@ -1162,12 +1163,4 @@ func displayName(tool string) string {
 		}
 	}
 	return strings.Join(parts, " ")
-}
-
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
 }
