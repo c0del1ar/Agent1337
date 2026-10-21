@@ -330,14 +330,28 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 	// ringkasannya ikut di BuildContext yang sama. Kegagalannya tidak
 	// boleh menggagalkan giliran: pemotongan diam adalah fallback yang
 	// sudah terbukti, ringkasan adalah peningkatannya.
-	if err := r.compactIfNeeded(ctx, convID); err != nil {
-		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
-	}
-	msgs, err := BuildContextWith(ctx, r.db, convID, text, attachments, r.turnToolsFiltered(ctx), r.contextOptions(convID))
+	msgs, err := r.contextForTurn(ctx, convID, text, attachments)
 	if err != nil {
 		return err
 	}
 	return r.runTurn(ctx, convID, msgs, attachments)
+}
+
+// contextForTurn memuat riwayat SEKALI, menjalankan kompaksi, lalu
+// merakit konteks dari riwayat yang sama. Kompaksi hanya menulis tabel
+// compactions — bukan messages — jadi baris yang sudah dimuat tetap
+// valid untuk perakitan konteks. Sebelumnya setiap giliran membaca dan
+// meng-unmarshal seluruh riwayat dua kali (kompaksi lalu BuildContext).
+func (r *Runtime) contextForTurn(ctx context.Context, convID, userText string, attachments []store.Attachment) ([]llm.Message, error) {
+	history, err := r.db.ListMessages(ctx, convID)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.compactHistory(ctx, convID, history); err != nil {
+		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
+	}
+	return buildContextWithHistory(ctx, r.db, convID, userText, attachments,
+		r.turnToolsFiltered(ctx), r.contextOptions(convID), history)
 }
 
 // turnToolsFiltered adalah turnTools ditambah deny list kebijakan user
@@ -396,10 +410,7 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 
 	// Kompaksi juga relevan di Continue: giliran yang kena iteration cap
 	// adalah giliran yang paling banyak menulis riwayat.
-	if err := r.compactIfNeeded(ctx, convID); err != nil {
-		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
-	}
-	msgs, err := BuildContextWith(ctx, r.db, convID, continueInstruction, nil, r.turnToolsFiltered(ctx), r.contextOptions(convID))
+	msgs, err := r.contextForTurn(ctx, convID, continueInstruction, nil)
 	if err != nil {
 		return err
 	}
@@ -519,10 +530,7 @@ func (r *Runtime) gateInstruction(taskID, tool string, approved bool, denyReason
 // (tidak dipersist sebagai pesan user — user tidak mengetiknya, pola
 // yang sama dengan Continue pasca-iteration cap).
 func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction string) error {
-	if err := r.compactIfNeeded(ctx, convID); err != nil {
-		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
-	}
-	msgs, err := BuildContextWith(ctx, r.db, convID, instruction, nil, r.turnToolsFiltered(ctx), r.contextOptions(convID))
+	msgs, err := r.contextForTurn(ctx, convID, instruction, nil)
 	if err != nil {
 		return err
 	}

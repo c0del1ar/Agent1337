@@ -256,6 +256,18 @@ func BuildContext(ctx context.Context, db *store.DB, convID, userText string, at
 // BuildContextWith sama dengan BuildContext, ditambah konteks workspace:
 // instruksi proyek dan index skill.
 func BuildContextWith(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions) ([]llm.Message, error) {
+	history, err := db.ListMessages(ctx, convID)
+	if err != nil {
+		return nil, err
+	}
+	return buildContextWithHistory(ctx, db, convID, userText, attachments, tools, opts, history)
+}
+
+// buildContextWithHistory merakit konteks dari riwayat yang SUDAH dimuat.
+// Jalur giliran memakai ini supaya kompaksi dan perakitan konteks berbagi
+// satu pembacaan riwayat, bukan dua. Riwayat tidak berubah di antara
+// keduanya: kompaksi hanya menulis tabel compactions.
+func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions, history []store.Message) ([]llm.Message, error) {
 	sysContent := SystemPrompt(tools)
 	// Mode otonomi (PLAN/13) diberitahu ke model — plan mode yang tidak
 	// diketahui model hanya menghasilkan spam penolakan, bukan rencana.
@@ -291,10 +303,6 @@ func BuildContextWith(ctx context.Context, db *store.DB, convID, userText string
 		})
 	}
 
-	history, err := db.ListMessages(ctx, convID)
-	if err != nil {
-		return nil, err
-	}
 	// Riwayat SEBELUM giliran ini. Pesan user giliran ini SUDAH terekam
 	// sebelum BuildContext dipanggil (persistUserMessage di sendLocked),
 	// jadi baris terakhir yang isinya sama persis dengan userText adalah
