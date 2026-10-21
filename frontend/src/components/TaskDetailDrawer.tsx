@@ -245,12 +245,41 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
           </div>
         </div>
 
-        <div className="drawer-tabs" role="tablist">
+        <div
+          className="drawer-tabs"
+          role="tablist"
+          aria-label="Task detail sections"
+          onKeyDown={(e) => {
+            // Tablist mengikuti pola ARIA: satu tab saja yang masuk urutan
+            // Tab, dan panah berpindah antar tab. Tanpa ini tujuh tab
+            // berarti tujuh kali Tab sebelum sampai ke isi drawer.
+            const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+            if (!keys.includes(e.key)) return;
+            const buttons = Array.from(
+              e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+            );
+            const cur = buttons.findIndex((b) => b === document.activeElement);
+            if (cur === -1) return;
+            e.preventDefault();
+            const next =
+              e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? buttons.length - 1
+                  : (cur + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) %
+                    buttons.length;
+            buttons[next].focus();
+            setTab(tabsList[next][0]);
+          }}
+        >
           {tabsList.map(([id, label, Icon]) => (
             <button
               key={id}
               role="tab"
+              id={`task-tab-${id}`}
               aria-selected={tab === id}
+              aria-controls={`task-panel-${id}`}
+              tabIndex={tab === id ? 0 : -1}
               className={`drawer-tab ${tab === id ? "drawer-tab--active" : ""}`}
               onClick={() => setTab(id)}
             >
@@ -260,7 +289,13 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
           ))}
         </div>
 
-        <div className="drawer-body">
+        <div
+          className="drawer-body"
+          role="tabpanel"
+          id={`task-panel-${tab}`}
+          aria-labelledby={`task-tab-${tab}`}
+          tabIndex={0}
+        >
           {tab === "overview" && (
             <OverviewTab
               task={task}

@@ -62,7 +62,14 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
 
     trapStack.push(ref);
     if (!root.contains(document.activeElement)) {
-      root.focus();
+      // Kontainer overlay (tabIndex=-1) yang difokus, bukan kontrol
+      // pertama: screen reader lalu mengumumkan label dialog dan
+      // pembacaan dimulai dari judul, bukan dari tombol Close.
+      if (root.tabIndex === -1) {
+        root.focus();
+      } else {
+        (focusableWithin(root)[0] ?? root).focus();
+      }
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -81,7 +88,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
 
       // Fokus di kontainer (atau sudah keluar dari overlay): arahkan ke
       // ujung yang sesuai arah Tab. Tanpa ini Shift+Tab dari kontainer
-      // akan berjalan mundur keluar overlay.
+      // berjalan mundur keluar overlay.
       if (current === root || !root.contains(current)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
