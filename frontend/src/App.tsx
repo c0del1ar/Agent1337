@@ -11,6 +11,8 @@ import { Tile } from "./components/Tile";
 import { Sidebar } from "./components/Sidebar";
 import { TaskSidebar } from "./components/TaskSidebar";
 import { ShortcutsModal } from "./components/ShortcutsModal";
+import { ToastHost } from "./components/ToastHost";
+import { errorText, toast } from "./stores/toastStore";
 import { ContextMenu } from "./components/ContextMenu";
 import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { PlaybookStepper } from "./components/PlaybookStepper";
@@ -757,6 +759,24 @@ export default function App() {
     });
   }, []);
 
+  // Export laporan percakapan dengan umpan balik yang terlihat.
+  //
+  // Dialog "Save as" Wails mengembalikan string kosong kalau user
+  // membatalkan — itu bukan kegagalan dan tidak perlu pesan. Selain itu
+  // hasilnya selalu diberitahukan: tanpa ini export yang berhasil dan yang
+  // gagal tampak identik, karena di build terpaket console tidak terlihat.
+  const exportConversationReport = useCallback((convId: string) => {
+    conversationExportReport(convId)
+      .then((path) => {
+        if (path) {
+          toast.success("Conversation report exported", path);
+        }
+      })
+      .catch((err: unknown) => {
+        toast.error("Could not export conversation report", errorText(err));
+      });
+  }, []);
+
   // Perintah palette
   const paletteCommands = useMemo<Command[]>(() => {
     const cancelActiveTask = () => {
@@ -788,9 +808,7 @@ export default function App() {
         run: () => {
           const convId = useChatStore.getState().activeConvId;
           if (!convId) return;
-          conversationExportReport(convId)
-            .then((path) => path && console.info("report:", path))
-            .catch((err) => console.error("export failed:", err));
+          exportConversationReport(convId);
         },
       },
       { id: "cancel-task", label: "Cancel active task", hint: "Ctrl+Shift+C", section: "Actions", run: cancelActiveTask },
@@ -851,6 +869,7 @@ export default function App() {
     return [...actions, ...convCommands, ...projectCommands, ...taskCommands];
   }, [
     conversations,
+    exportConversationReport,
     focusComposer,
     focusedTile,
     newChat,
@@ -929,9 +948,7 @@ export default function App() {
         className="tile-action-btn"
         onClick={() => {
           if (!activeConvId) return;
-          conversationExportReport(activeConvId)
-            .then((path) => path && console.info("report:", path))
-            .catch((err) => console.error("export failed:", err));
+          exportConversationReport(activeConvId);
         }}
         disabled={!activeConvId}
         title="Export conversation report (HTML)"
@@ -1234,6 +1251,7 @@ export default function App() {
         </Suspense>
       )}
 
+      <ToastHost />
     </div>
   );
 }

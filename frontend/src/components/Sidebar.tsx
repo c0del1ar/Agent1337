@@ -13,6 +13,7 @@ import {
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
+import { errorText, toast } from "../stores/toastStore";
 
 /**
  * Modal perbandingan report hanya dipakai dari menu konteks proyek, jadi
@@ -172,7 +173,7 @@ export function Sidebar({
       await playbookRun(pbId, conv.id);
       // Progres mengalir lewat event playbook:step + task sidebar.
     } catch (err) {
-      alert(String(err).replace(/^Error:\s*/, ""));
+      toast.error("Could not run playbook", errorText(err));
     } finally {
       setRunning(null);
     }
@@ -189,7 +190,7 @@ export function Sidebar({
         setExpanded((e) => ({ ...e, [entry.id]: true }));
       }
     } catch (err) {
-      alert(String(err).replace(/^Error:\s*/, ""));
+      toast.error("Could not add project", errorText(err));
     } finally {
       setAddingProject(false);
     }
@@ -218,7 +219,7 @@ export function Sidebar({
         return next;
       });
     } catch (err) {
-      alert(String(err).replace(/^Error:\s*/, ""));
+      toast.error("Could not remove project", errorText(err));
     }
   };
 
@@ -244,12 +245,13 @@ export function Sidebar({
     setExporting(ws.id);
     try {
       const path = await projectExportReport(ws.id);
-      // Backend sudah membuka report di browser; path dicatat di title.
-      console.info("project report exported:", path);
+      // Backend sudah membuka report di browser; path tetap ditampilkan
+      // supaya user tahu file mana yang barusan dibuat.
+      toast.success("Project report exported", path);
       // Report baru langsung muncul di riwayat proyek.
       await loadReports(ws.id);
     } catch (err) {
-      alert(String(err).replace(/^Error:\s*/, ""));
+      toast.error("Could not export project report", errorText(err));
     } finally {
       setExporting(null);
     }
@@ -311,9 +313,9 @@ export function Sidebar({
       const path = await projectExportStix(ws.id);
       // File ditulis ke <proyek>/Reports/; beri tahu lokasinya supaya
       // user bisa langsung mengunggah ke MISP/OpenCTI.
-      alert(`STIX 2.1 bundle exported:\n${path}`);
+      toast.success("STIX 2.1 bundle exported", path);
     } catch (err) {
-      alert(String(err).replace(/^Error:\s*/, ""));
+      toast.error("Could not export STIX bundle", errorText(err));
     } finally {
       setExportingStix(null);
     }
@@ -630,7 +632,7 @@ export function Sidebar({
                           onClick={(e) => {
                             e.stopPropagation();
                             void workspaceOpenRoot(ws.id).catch((err) =>
-                              alert(String(err).replace(/^Error:\s*/, "")),
+                              toast.error("Could not open project folder", errorText(err)),
                             );
                           }}
                         >
@@ -741,7 +743,7 @@ export function Sidebar({
                                         className="project-report-open"
                                         onClick={() => {
                                           void projectReportOpen(ws.id, r.id).catch((err) =>
-                                            alert(String(err).replace(/^Error:\s*/, "")),
+                                            toast.error("Could not open report", errorText(err)),
                                           );
                                         }}
                                         title={`Open ${r.path}`}
