@@ -21,6 +21,28 @@ import type {
 const ACTIVITY_MAX = 3;
 const LIVE_LOG_MAX = 2000;
 
+/**
+ * appendBounded menghasilkan array baru berisi paling banyak `max` baris
+ * terakhir dari `prev + lines`. Satu alokasi, satu salinan: pola lama
+ * `[...prev, ...lines].slice(-max)` menyalin seluruh buffer dua kali, dan
+ * pada buffer 2000 baris dengan event log yang datang deras itu menjadi
+ * churn alokasi dominan di jalur streaming.
+ */
+function appendBounded(
+  prev: LogRow[] | undefined,
+  lines: LogRow[],
+  max: number,
+): LogRow[] {
+  const base = prev ?? [];
+  const total = base.length + lines.length;
+  const start = Math.max(0, total - max);
+  const out = new Array<LogRow>(total - start);
+  for (let i = start; i < total; i++) {
+    out[i - start] = i < base.length ? base[i] : lines[i - base.length];
+  }
+  return out;
+}
+
 interface TaskState {
   tasks: Record<string, TaskDTO>;
   order: string[]; // newest first
@@ -41,11 +63,19 @@ interface TaskState {
 }
 
 function touchTask(state: TaskState, t: TaskDTO): TaskState {
+  const prev = state.tasks[t.id];
   const tasks = { ...state.tasks, [t.id]: t };
-  let order = state.order;
-  if (!state.order.includes(t.id)) {
-    order = [t.id, ...state.order];
+  // Urutan hanya bergantung pada createdAt. Task yang sudah dikenal dengan
+  // createdAt yang sama tidak bisa menggeser urutan, jadi event
+  // status/progress/counters tidak perlu menyalin dan mengurutkan ulang
+  // daftar pada setiap event. createdAt bisa berubah pada satu kasus:
+  // placeholder dari applyGateDecision digantikan TaskDTO asli.
+  if (prev && prev.createdAt === t.createdAt) {
+    return { ...state, tasks };
   }
+  const order = state.order.includes(t.id)
+    ? state.order.slice()
+    : [t.id, ...state.order];
   order.sort((a, b) => (tasks[b]?.createdAt ?? 0) - (tasks[a]?.createdAt ?? 0));
   return { ...state, tasks, order };
 }
@@ -137,16 +167,25 @@ export const useTaskStore = create<TaskState>((set) => ({
   applyLog: (e) =>
     set((state) => {
       const cur = state.tasks[e.taskId];
-      if (!cur) return state;
-      const activity = { ...state.activity };
-      activity[e.taskId] = [...(activity[e.taskId] ?? []), ...e.lines].slice(
-        -ACTIVITY_MAX,
-      );
-      const liveLogs = { ...state.liveLogs };
-      liveLogs[e.taskId] = [...(liveLogs[e.taskId] ?? []), ...e.lines].slice(
-        -LIVE_LOG_MAX,
-      );
-      return { ...state, activity, liveLogs };
+      if (!cur || e.lines.length === 0) return state;
+      return {
+        activity: {
+          ...state.activity,
+          [e.taskId]: appendBounded(
+            state.activity[e.taskId],
+            e.lines,
+            ACTIVITY_MAX,
+          ),
+        },
+        liveLogs: {
+          ...state.liveLogs,
+          [e.taskId]: appendBounded(
+            state.liveLogs[e.taskId],
+            e.lines,
+            LIVE_LOG_MAX,
+          ),
+        },
+      };
     }),
 
   applyRecovered: (e) => set({ recovered: e.taskIds }),
@@ -156,22 +195,23 @@ export const useTaskStore = create<TaskState>((set) => ({
 
 /** Reset buffer log live suatu task (dipakai drawer saat memuat DB). */
 export function resetLiveLogs(taskId: string, initial: LogRow[]): void {
-  useTaskStore.setState((state) => {
-    const liveLogs = { ...state.liveLogs, [taskId]: initial };
-    return { ...state, liveLogs };
-  });
+  useTaskStore.setState((state) => ({
+    liveLogs: {
+      ...state.liveLogs,
+      [taskId]: appendBounded([], initial, LIVE_LOG_MAX),
+    },
+  }));
 }
 
 /** Append log live (dipakai drawer yang mem-poll DB). */
 export function appendLiveLogs(taskId: string, lines: LogRow[]): void {
   if (lines.length === 0) return;
-  useTaskStore.setState((state) => {
-    const liveLogs = { ...state.liveLogs };
-    liveLogs[taskId] = [...(liveLogs[taskId] ?? []), ...lines].slice(
-      -LIVE_LOG_MAX,
-    );
-    return { ...state, liveLogs };
-  });
+  useTaskStore.setState((state) => ({
+    liveLogs: {
+      ...state.liveLogs,
+      [taskId]: appendBounded(state.liveLogs[taskId], lines, LIVE_LOG_MAX),
+    },
+  }));
 }
 
 // Debug handle khusus build dev (inspeksi state dari devtools/e2e),
