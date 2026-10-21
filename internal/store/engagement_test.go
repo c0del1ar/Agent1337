@@ -194,3 +194,56 @@ func TestEngagementSummarySkipsRowsWithoutTarget(t *testing.T) {
 		t.Errorf("baris tanpa target ikut terhitung: %+v", got)
 	}
 }
+
+// TestResultSeverityCountsNormalizesAndIgnoresJunk: hitungan per severity
+// harus memakai skala yang sama dengan UI, membaca dua kunci yang dipakai
+// tool, dan tidak gagal pada payload yang bukan JSON.
+func TestResultSeverityCountsNormalizesAndIgnoresJunk(t *testing.T) {
+	db, ctx := openEngagementDB(t)
+	if err := db.CreateTask(ctx, Task{
+		ID: "t_sev", Tool: "osv_query", ToolVersion: "1", Status: "completed",
+		Params: "{}", Workdir: "/tmp", CreatedAt: 1,
+	}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if err := db.InsertResults(ctx, "t_sev", []ResultRow{
+		{Seq: 1, Target: "a", State: "vulnerable", Extra: `{"severity":"critical"}`},
+		{Seq: 2, Target: "b", State: "vulnerable", Extra: `{"severity":"HIGH"}`},
+		{Seq: 3, Target: "c", State: "vulnerable", Extra: `{"severity":"Moderate"}`},
+		{Seq: 4, Target: "d", State: "vulnerable", Extra: `{"cvss_severity":"low"}`},
+		{Seq: 5, Target: "e", State: "unknown", Extra: `{"cvss_severity":"unknown"}`},
+		{Seq: 6, Target: "f", State: "vulnerable", Extra: `{"severity":""}`},
+		{Seq: 7, Target: "g", State: "vulnerable", Extra: `{"severity":"high"}`},
+		{Seq: 8, Target: "h", State: "ok", Extra: `not json at all`},
+		{Seq: 9, Target: "i", State: "ok"},
+	}); err != nil {
+		t.Fatalf("InsertResults: %v", err)
+	}
+
+	got, err := db.ResultSeverityCounts(ctx, "t_sev")
+	if err != nil {
+		t.Fatalf("ResultSeverityCounts: %v", err)
+	}
+	want := map[string]int{"critical": 1, "high": 2, "medium": 1, "low": 1}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, ingin %v", got, want)
+	}
+	for level, n := range want {
+		if got[level] != n {
+			t.Errorf("Severity[%s] = %d, ingin %d (semua: %v)", level, got[level], n, got)
+		}
+	}
+}
+
+// TestResultSeverityCountsEmptyTask: task tanpa baris hasil mengembalikan
+// map kosong, bukan error — laporan harus tetap bisa diekspor.
+func TestResultSeverityCountsEmptyTask(t *testing.T) {
+	db, ctx := openEngagementDB(t)
+	got, err := db.ResultSeverityCounts(ctx, "tidak-ada")
+	if err != nil {
+		t.Fatalf("ResultSeverityCounts: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("ingin map kosong, dapat %v", got)
+	}
+}

@@ -1333,7 +1333,12 @@ func (a *App) TaskExportReport(taskID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tr := report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts, RowsTotal: rowsTotal}
+	severity, err := a.db.ResultSeverityCounts(a.ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	tr := report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts,
+		RowsTotal: rowsTotal, Severity: severity}
 	if err := report.RenderTaskReport(dst, tr); err != nil {
 		return "", err
 	}
@@ -1428,6 +1433,15 @@ func (e *reportExporter) Summary(convID string) ([]report.TaskReport, error) {
 			for _, n := range states {
 				tr.RowsTotal += n
 			}
+		}
+		// Temuan per severity juga dihitung di SQL, dengan alasan yang
+		// sama: rollup di laporan harus utuh walau tabel task dipotong.
+		severity, err := e.app.db.ResultSeverityCounts(e.app.ctx, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(severity) > 0 {
+			tr.Severity = severity
 		}
 		rows, total, err := e.summaryRowsFor(tr.Category, t.ID)
 		if err != nil {

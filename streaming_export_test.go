@@ -208,3 +208,71 @@ func TestExportLeavesNoTempFile(t *testing.T) {
 		}
 	}
 }
+
+// TestExportSeverityRollupSurvivesTruncation: rollup severity dihitung
+// dengan GROUP BY, jadi angka di laporan harus tetap sama dengan jumlah
+// baris database walau tabel task dipotong. Kalau rollup dihitung dari
+// baris yang dirender, engagement besar akan tampak jauh lebih ringan
+// daripada kenyataannya.
+func TestExportSeverityRollupSurvivesTruncation(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	ctx := context.Background()
+
+	entry, err := app.workspaceAddPath(filepath.Join(t.TempDir(), "clientSev"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := app.db.CreateConversation(ctx, "Sev scan", entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedProjectTask(t, app, conv.ID, "t_sev_big", "osv_query", "not_detected")
+
+	// Lebih banyak baris daripada batas render, dengan severity campuran.
+	total := report.MaxRowsPerTask + 250
+	rows := make([]store.ResultRow, 0, total)
+	wantCritical, wantHigh := 0, 0
+	for i := 0; i < total; i++ {
+		sev := "low"
+		switch {
+		case i%50 == 0:
+			sev = "critical"
+			wantCritical++
+		case i%10 == 0:
+			sev = "high"
+			wantHigh++
+		}
+		rows = append(rows, store.ResultRow{
+			Seq:    int64(i + 1),
+			Target: fmt.Sprintf("pkg:npm/mod-%d", i),
+			State:  "vulnerable",
+			Extra:  fmt.Sprintf(`{"severity":%q}`, sev),
+		})
+	}
+	if err := app.db.InsertResults(ctx, "t_sev_big", rows); err != nil {
+		t.Fatalf("InsertResults: %v", err)
+	}
+
+	dst, err := app.ProjectExportReport(entry.ID)
+	if err != nil {
+		t.Fatalf("ProjectExportReport: %v", err)
+	}
+	raw, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+
+	if !strings.Contains(doc, fmt.Sprintf("Showing the first %d of %d rows", report.MaxRowsPerTask, total)) {
+		t.Fatal("laporan harus menyebut tabelnya dipotong")
+	}
+	for level, want := range map[string]int{"critical": wantCritical, "high": wantHigh} {
+		needle := fmt.Sprintf(`<div class="counter sev-%s"><span class="n">%d</span>`, level, want)
+		if !strings.Contains(doc, needle) {
+			t.Errorf("severity %s harus %d (seluruh database), tidak ditemukan %q", level, want, needle)
+		}
+	}
+	if !strings.Contains(doc, fmt.Sprintf("<strong>%d</strong> findings rated by severity", total)) {
+		t.Errorf("total temuan harus %d", total)
+	}
+}

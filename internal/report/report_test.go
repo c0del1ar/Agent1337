@@ -803,3 +803,116 @@ func TestSectionsBalanced(t *testing.T) {
 		t.Errorf("section tidak seimbang: %d buka, %d tutup", open, closed)
 	}
 }
+
+// TestSeveritySummaryFromRowExtras: jalur in-memory menghitung rollup dari
+// payload tool. Rating di luar skala ("unknown", "info") tidak boleh ikut —
+// memasukkannya membuat "temuan" berarti "ada baris".
+func TestSeveritySummaryFromRowExtras(t *testing.T) {
+	rows := []store.ResultRow{
+		{Target: "pkg:npm/lodash@4", State: "vulnerable", Extra: `{"severity":"critical"}`},
+		{Target: "pkg:npm/lodash@4", State: "vulnerable", Extra: `{"severity":"HIGH"}`},
+		{Target: "pkg:npm/minimist@1", State: "vulnerable", Extra: `{"severity":"Moderate"}`},
+		{Target: "CVE-2030-0001", State: "known", Extra: `{"cvss_severity":"low"}`},
+		{Target: "CVE-2030-0002", State: "unknown", Extra: `{"cvss_severity":"unknown"}`},
+		{Target: "plain", State: "ok"},
+	}
+	dst := filepath.Join(t.TempDir(), "task.html")
+	tr := TaskReport{Task: store.Task{ID: "t_sev", Tool: "osv_query", Status: "completed"}, Rows: rows}
+	if err := RenderTaskReport(dst, tr); err != nil {
+		t.Fatalf("RenderTaskReport: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+
+	if !strings.Contains(doc, "<h2>Findings by severity</h2>") {
+		t.Fatal("laporan satu task harus punya rollup severity")
+	}
+	for level, want := range map[string]int{"critical": 1, "high": 1, "medium": 1, "low": 1} {
+		needle := fmt.Sprintf(`<div class="counter sev-%s"><span class="n">%d</span>`, level, want)
+		if !strings.Contains(doc, needle) {
+			t.Errorf("severity %s: ingin %d, tidak ditemukan %q", level, want, needle)
+		}
+	}
+	if !strings.Contains(doc, "<strong>4</strong> findings rated by severity") {
+		t.Error("total temuan harus 4; rating di luar skala tidak dihitung")
+	}
+}
+
+// TestSeveritySummaryPrefersSQLCounts: angka dari GROUP BY menang atas baris
+// yang dipegang. Inilah yang menjaga rollup tetap benar ketika tabel task
+// dipotong ke MaxRowsPerTask.
+func TestSeveritySummaryPrefersSQLCounts(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	tr := TaskReport{
+		Task: store.Task{ID: "t_cut", Tool: "osv_query", Status: "completed"},
+		// Hanya dua baris yang ikut dirender...
+		Rows: []store.ResultRow{
+			{Target: "a", State: "vulnerable", Extra: `{"severity":"high"}`},
+			{Target: "b", State: "vulnerable", Extra: `{"severity":"high"}`},
+		},
+		RowsTotal: 900,
+		// ...tapi seluruh database berisi 900 temuan.
+		Severity: map[string]int{"critical": 12, "high": 888},
+	}
+	if err := RenderConversation(dst, store.Conversation{Title: "cut"}, []TaskReport{tr}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+
+	if !strings.Contains(doc, `<div class="counter sev-critical"><span class="n">12</span>`) {
+		t.Error("critical harus 12 dari GROUP BY, bukan 0 dari baris yang dipotong")
+	}
+	if !strings.Contains(doc, `<div class="counter sev-high"><span class="n">888</span>`) {
+		t.Error("high harus 888 dari GROUP BY, bukan 2 dari baris yang dipotong")
+	}
+	if !strings.Contains(doc, "<strong>900</strong> findings rated by severity") {
+		t.Error("total harus 900")
+	}
+}
+
+// TestSeveritySummaryOmittedWhenNothingRated: engagement tanpa rating tidak
+// boleh menampilkan "0 findings", yang akan terbaca sebagai "bersih".
+func TestSeveritySummaryOmittedWhenNothingRated(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	tr := TaskReport{
+		Task: store.Task{ID: "t_plain", Tool: "port_scan", Status: "completed"},
+		Rows: []store.ResultRow{{Target: "10.0.0.1", Port: 80, State: "open"}},
+	}
+	if err := RenderConversation(dst, store.Conversation{Title: "plain"}, []TaskReport{tr}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	if strings.Contains(string(raw), "Findings by severity") {
+		t.Error("tanpa rating, section severity harus tidak muncul")
+	}
+}
+
+// TestSeveritySummaryAggregatesAcrossTasks: rollup percakapan menjumlahkan
+// semua task, dan urutannya mengikuti skala (critical lebih dulu).
+func TestSeveritySummaryAggregatesAcrossTasks(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	tasks := []TaskReport{
+		{Task: store.Task{ID: "a", Tool: "osv_query", Status: "completed"},
+			Severity: map[string]int{"high": 2}},
+		{Task: store.Task{ID: "b", Tool: "credential_exposed", Status: "completed"},
+			Severity: map[string]int{"critical": 1, "high": 1}},
+	}
+	if err := RenderConversation(dst, store.Conversation{Title: "multi"}, tasks); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+
+	if !strings.Contains(doc, `<div class="counter sev-critical"><span class="n">1</span>`) {
+		t.Error("critical harus 1")
+	}
+	if !strings.Contains(doc, `<div class="counter sev-high"><span class="n">3</span>`) {
+		t.Error("high harus 3 (2+1)")
+	}
+	crit := strings.Index(doc, "sev-critical")
+	high := strings.Index(doc, "sev-high")
+	if crit == -1 || high == -1 || crit > high {
+		t.Error("critical harus dirender sebelum high")
+	}
+}

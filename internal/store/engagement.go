@@ -129,6 +129,17 @@ func (a *engagementAcc) finish() EngagementSummary {
 	return out
 }
 
+// SeverityLevels adalah tingkat severity yang diakui, dari paling berat.
+// Dipakai histogram laporan supaya urutannya sama dengan tile engagement
+// di UI (frontend/src/lib/engagement.ts SEVERITY_ORDER).
+var SeverityLevels = []string{"critical", "high", "medium", "low"}
+
+// SeverityOfExtra mengembalikan tingkat severity dari payload tool, atau
+// string kosong kalau payload tidak membawa rating yang masuk skala.
+// Diekspor supaya jalur laporan yang membaca baris di memori memakai
+// pemetaan yang sama dengan agregat di SQL.
+func SeverityOfExtra(raw string) string { return extraSeverity(raw) }
+
 // extraSeverity mengambil severity dari payload tool. Hanya dua kunci tingkat
 // atas yang dipakai: `severity` (osv_query, vuln_fingerprint,
 // credential_exposed) dan `cvss_severity` (cve_lookup). Payload yang bukan
