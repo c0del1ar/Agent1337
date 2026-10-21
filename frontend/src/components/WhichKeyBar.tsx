@@ -11,6 +11,7 @@ const HINTS = [
   { key: "I", label: "Composer" },
   { key: "N", label: "New chat" },
   { key: "B", label: "Sidebar" },
+  { key: "+/-", label: "Font size" },
   { key: "/", label: "Cheatsheet" },
 ];
 

@@ -55,6 +55,9 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
     title: "General & Help",
     items: [
+      { keys: ["Ctrl/⌘", "+"], desc: "Increase UI font size one step" },
+      { keys: ["Ctrl/⌘", "-"], desc: "Decrease UI font size one step" },
+      { keys: ["Ctrl/⌘", "0"], desc: "Reset UI font size to standard (100%)" },
       { keys: ["Ctrl/⌘", "/"], desc: "Open this keyboard shortcuts cheatsheet" },
       { keys: ["?"], desc: "Show shortcuts (when not typing)" },
     ],

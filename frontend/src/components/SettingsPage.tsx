@@ -485,6 +485,13 @@ export function SettingsPage({
                       </button>
                     ))}
                   </div>
+                  <p className="settings-note text-muted">
+                    Tip: <kbd className="shortcut-kbd mono">Ctrl</kbd>{" "}
+                    <kbd className="shortcut-kbd mono">+</kbd> /{" "}
+                    <kbd className="shortcut-kbd mono">-</kbd> steps through these levels from
+                    anywhere, and <kbd className="shortcut-kbd mono">Ctrl</kbd>{" "}
+                    <kbd className="shortcut-kbd mono">0</kbd> resets to Standard.
+                  </p>
 
                   <div className="settings-sublabel">Model Thinking Output</div>
                   <div className="settings-row">

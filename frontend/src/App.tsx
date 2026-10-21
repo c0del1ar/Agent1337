@@ -15,7 +15,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { usePlaybookStore } from "./stores/playbookStore";
-import { useSettings } from "./features/settings/useSettings";
+import { stepFontScale, useSettings, type FontScale } from "./features/settings/useSettings";
 import { createStreamBatcher } from "./lib/streamBatch";
 
 /**
@@ -561,6 +561,26 @@ export default function App() {
 
       const ctrlOrMeta = e.ctrlKey || e.metaKey;
 
+      // Ctrl/Cmd + '+' / '-' / '0': UI font scale, seperti zoom browser.
+      // '=' dan '_' ikut ditangani karena layout US mengirim karakter
+      // bergeser itu untuk Ctrl+Shift+= dan Ctrl+Shift+-. Berlaku juga saat
+      // fokus di input: mengubah ukuran teks tidak boleh menuntut klik dulu.
+      if (ctrlOrMeta && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_" || e.key === "0")) {
+        e.preventDefault();
+        if (e.key === "0") {
+          settings.setFontScale("normal");
+        } else {
+          // Baca skala yang sedang terpasang, bukan dari closure: menahan
+          // tombol mengirim keydown lebih cepat daripada React me-render
+          // ulang, dan nilai basi akan membuat sebagian langkah hilang.
+          const current =
+            (document.documentElement.getAttribute("data-font-scale") as FontScale | null) ?? "normal";
+          const up = e.key === "+" || e.key === "=";
+          settings.setFontScale(stepFontScale(current, up ? 1 : -1));
+        }
+        return;
+      }
+
       // Ctrl/Cmd + P or K: Command palette (DESIGN/UI.md §3)
       if (ctrlOrMeta && (e.key.toLowerCase() === "p" || e.key.toLowerCase() === "k")) {
         e.preventDefault();
@@ -686,6 +706,7 @@ export default function App() {
     shortcutsOpen,
     sidebarOpen,
     sidebarPinned,
+    settings.setFontScale,
     soloTile,
     switchTileFocus,
     toggleSidebar,

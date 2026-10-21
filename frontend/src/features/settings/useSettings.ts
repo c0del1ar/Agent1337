@@ -93,6 +93,20 @@ const SCALE_FACTORS: Record<FontScale, string> = {
   large: "1.18",
 };
 
+/** Urutan tingkat skala; dipakai Ctrl +/- untuk naik/turun satu tingkat. */
+const SCALE_ORDER: FontScale[] = ["compact", "normal", "comfortable", "large"];
+
+/**
+ * stepFontScale menggeser skala satu tingkat dan berhenti di ujung — tidak
+ * memutar balik, supaya Ctrl+ berturut-turut tidak melompat dari terbesar
+ * ke terkecil tanpa disadari.
+ */
+export function stepFontScale(scale: FontScale, direction: 1 | -1): FontScale {
+  const i = SCALE_ORDER.indexOf(scale);
+  const next = Math.min(SCALE_ORDER.length - 1, Math.max(0, i + direction));
+  return SCALE_ORDER[next];
+}
+
 function applyFontScale(scale: FontScale): void {
   const factor = SCALE_FACTORS[scale] || "1";
   document.documentElement.style.setProperty("--font-scale", factor);

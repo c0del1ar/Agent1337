@@ -84,6 +84,7 @@ The "smooth" of a compositor is mostly never needing the mouse.
 | `Ctrl+W` | Collapse/solo the focused tile. |
 | `Ctrl+G` | Approval inbox; `a` approve / `d` deny on the focused item. |
 | `Ctrl+N` | New chat (exists). |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | UI font scale up / down / reset, stepping the same levels as Settings. |
 
 - **Which-key hint bar**: while `Ctrl` is held, a small bottom-right
   overlay lists available continuations (Hyprland cheatsheet energy).
