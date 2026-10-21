@@ -299,6 +299,12 @@ type ResultPage struct {
 	Total int               `json:"total"`
 }
 
+// EngagementSummary mengembalikan agregat hasil seluruh task milik satu
+// percakapan: target, port terbuka, dan temuan per severity. Read-only.
+func (a *App) EngagementSummary(conversationID string) (store.EngagementSummary, error) {
+	return a.db.EngagementSummary(a.ctx, conversationID)
+}
+
 // TaskLogs mengembalikan baris log setelah seq tertentu. Untuk task
 // aktif memakai ring buffer (re-attach cepat), sisanya DB.
 func (a *App) TaskLogs(taskID string, afterSeq int64, limit int) ([]store.LogRow, error) {

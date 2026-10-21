@@ -6219,6 +6219,261 @@ pre,
   color: var(--text-muted);
 }
 
+/* ============ engagement tile (sidebar overview) ============ */
+
+/* Tile ini menjawab "sejauh mana sesi ini sudah jalan" tanpa membuka drawer.
+   Angkanya berasal dari agregat backend, jadi yang ditampilkan adalah jumlah
+   host/port unik, bukan penjumlahan counter per run. */
+.engagement-tile {
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 56px),
+    var(--bg-surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  overflow: hidden;
+}
+
+/* Satu critical sudah cukup untuk membuat tile ini terbaca sebagai "ada
+   yang harus dilihat" — aksennya ikut naik tanpa mengubah isi. */
+.engagement-tile--critical {
+  border-color: var(--error-border);
+}
+
+.engagement-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 9px 10px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.engagement-head:hover {
+  background: var(--accent-subtle);
+}
+
+.engagement-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.engagement-emblem {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.engagement-tile--critical .engagement-emblem {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.engagement-headline {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.engagement-title {
+  font-size: calc(8.5px * var(--font-scale, 1));
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.engagement-sub {
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.engagement-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--info);
+}
+
+.engagement-caret {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.engagement-body {
+  padding: 0 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.engagement-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.engagement-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  background: var(--bg-inset);
+  border: 1px solid transparent;
+}
+
+.engagement-metric.is-finding {
+  border-color: var(--border-strong);
+}
+
+.engagement-metric-value {
+  font-size: calc(15px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.engagement-metric.is-finding .engagement-metric-value {
+  color: var(--warn);
+}
+
+.engagement-metric-label {
+  font-size: calc(8.5px * var(--font-scale, 1));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.engagement-bar {
+  display: flex;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-inset);
+}
+
+.engagement-bar-seg {
+  height: 100%;
+}
+
+.engagement-bar-seg.is-critical {
+  background: var(--error);
+}
+
+.engagement-bar-seg.is-high {
+  background: var(--error);
+  opacity: 0.62;
+}
+
+.engagement-bar-seg.is-medium {
+  background: var(--warn);
+}
+
+.engagement-bar-seg.is-low {
+  background: var(--info);
+  opacity: 0.75;
+}
+
+.engagement-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.engagement-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.engagement-legend-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.engagement-legend-item.is-critical {
+  color: var(--error);
+}
+
+.engagement-legend-item.is-high {
+  color: var(--error);
+  opacity: 0.75;
+}
+
+.engagement-legend-item.is-medium {
+  color: var(--warn);
+}
+
+.engagement-legend-item.is-low {
+  color: var(--info);
+}
+
+.engagement-targets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.engagement-target {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 3px 0;
+  border-top: 1px dashed var(--border-subtle);
+  font-size: calc(10.5px * var(--font-scale, 1));
+}
+
+.engagement-target:first-child {
+  border-top: 0;
+}
+
+.engagement-target-name {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.engagement-target-meta {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.engagement-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(10.5px * var(--font-scale, 1));
+  color: var(--warn);
+}
+
 /* ============ reduced motion: kill decorative loops ============ */
 
 @media (prefers-reduced-motion: reduce) {

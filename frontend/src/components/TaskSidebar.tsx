@@ -3,6 +3,7 @@ import { CompassIcon, GlobeIcon, PlugIcon, RadioIcon, XIcon } from "./icons";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { AgentTree } from "./AgentTree";
+import { EngagementTile } from "./EngagementTile";
 import { statusLabel, statusPillClass, toolDisplayName, trafficDotClass, TaskTrafficLights } from "./TaskCard";
 import { taskCancel, type TaskDTO } from "../lib/wails";
 
@@ -126,6 +127,7 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
 
   const body = (
     <div className="task-sidebar-body" style={embedded ? { height: "100%", padding: "var(--space-3)" } : undefined}>
+      <EngagementTile conversationId={activeConvId} />
       <AgentTree />
 
       {chatTasks.length === 0 ? (

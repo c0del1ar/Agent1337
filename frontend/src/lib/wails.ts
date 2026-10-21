@@ -92,6 +92,31 @@ export interface ResultRow {
   durMs?: number;
 }
 
+export interface EngagementTarget {
+  target: string;
+  open: number;
+  findings: number;
+}
+
+/**
+ * EngagementSummary adalah agregat seluruh task dalam satu percakapan.
+ * Dihitung di backend dari baris hasil (bukan counter per task), jadi
+ * target yang dipindai dua kali tidak menggandakan angka.
+ */
+export interface EngagementSummary {
+  tasks: number;
+  failed: number;
+  running: number;
+  targets: number;
+  openPorts: number;
+  rows: number;
+  findings: number;
+  severity: Record<string, number>;
+  topTargets: EngagementTarget[];
+  firstAt: number;
+  lastAt: number;
+}
+
 export interface ArtifactInfo {
   id: string;
   taskId: string;
@@ -997,6 +1022,23 @@ export async function taskResults(
     limit,
   );
   return { rows: asArray(page?.rows), total: page?.total ?? 0 };
+}
+
+/**
+ * engagementSummary membaca agregat seluruh task percakapan. Backend
+ * menghitungnya dari baris hasil, jadi biayanya sebanding jumlah baris —
+ * dipanggil saat sidebar dibuka dan saat task selesai, bukan tiap event.
+ */
+export async function engagementSummary(
+  conversationId: string,
+): Promise<EngagementSummary | null> {
+  if (!hasBackend() || !conversationId) return null;
+  try {
+    return await callBinding<EngagementSummary>("EngagementSummary", conversationId);
+  } catch {
+    // Tile ini pelengkap; kegagalannya tidak boleh mengosongkan sidebar.
+    return null;
+  }
 }
 
 export async function taskLogTail(

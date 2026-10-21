@@ -1275,6 +1275,72 @@ export namespace store {
 		    return a;
 		}
 	}
+	export class EngagementTarget {
+	    target: string;
+	    open: number;
+	    findings: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new EngagementTarget(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.target = source["target"];
+	        this.open = source["open"];
+	        this.findings = source["findings"];
+	    }
+	}
+	export class EngagementSummary {
+	    tasks: number;
+	    failed: number;
+	    running: number;
+	    targets: number;
+	    openPorts: number;
+	    rows: number;
+	    findings: number;
+	    severity: Record<string, number>;
+	    topTargets: EngagementTarget[];
+	    firstAt: number;
+	    lastAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new EngagementSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tasks = source["tasks"];
+	        this.failed = source["failed"];
+	        this.running = source["running"];
+	        this.targets = source["targets"];
+	        this.openPorts = source["openPorts"];
+	        this.rows = source["rows"];
+	        this.findings = source["findings"];
+	        this.severity = source["severity"];
+	        this.topTargets = this.convertValues(source["topTargets"], EngagementTarget);
+	        this.firstAt = source["firstAt"];
+	        this.lastAt = source["lastAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ResultRow {
 	    seq: number;
 	    target: string;

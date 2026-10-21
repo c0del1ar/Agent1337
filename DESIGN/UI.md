@@ -106,6 +106,13 @@ The "smooth" of a compositor is mostly never needing the mouse.
   inventory; the canvas behind dims to ~60%.
 - **Streaming output**: no entrance animation on log lines (perf);
   virtualized as today. Only the card containing it may animate once.
+- **Engagement tile**: the top of the Tasks sidebar summarises the whole
+  session — hosts touched, distinct open ports, findings by severity,
+  and the top targets. Its numbers come from an aggregate over
+  `task_results`, never from summing per-task counters: re-scanning a
+  host must not double-count the same open port. It hides itself when
+  the conversation has recorded nothing, so it never reads as an empty
+  placeholder.
 
 ## 5. Implementation phases
 

@@ -54,6 +54,8 @@ export function ConversationMentions(arg1:string,arg2:string,arg3:Array<string>)
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
+export function EngagementSummary(arg1:string):Promise<store.EngagementSummary>;
+
 export function MCPElicitRespond(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;
 
 export function MCPImportParse(arg1:string):Promise<mcp.ImportResult>;

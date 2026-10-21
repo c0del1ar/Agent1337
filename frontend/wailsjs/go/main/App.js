@@ -94,6 +94,10 @@ export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
+export function EngagementSummary(arg1) {
+  return window['go']['main']['App']['EngagementSummary'](arg1);
+}
+
 export function MCPElicitRespond(arg1, arg2, arg3) {
   return window['go']['main']['App']['MCPElicitRespond'](arg1, arg2, arg3);
 }
