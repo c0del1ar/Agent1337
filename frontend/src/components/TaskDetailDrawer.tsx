@@ -48,7 +48,7 @@ import { useAgentStore } from "../stores/agentStore";
 import { appendLiveLogs, resetLiveLogs, resetLiveResults, seedLiveResults, useTaskStore } from "../stores/taskStore";
 import { useDocumentVisible } from "../lib/visibility";
 import { extraFacts, groupByTarget, parseExtra } from "../lib/resultExtra";
-import { countryTallies, formatCoord, geoPoints, placeLabel } from "../lib/geo";
+import { clusterLabel, clusterPoints, countryTallies, formatCoord, geoPoints } from "../lib/geo";
 
 /** Tool yang menulis latitude/longitude ke kolom `extra`. */
 const GEO_TOOLS = new Set(["ip_geo"]);
@@ -1482,6 +1482,11 @@ function MapTab({ taskId, active }: { taskId: string; active: boolean }) {
   }, [active, rows, liveRows]);
   const points = useMemo(() => geoPoints(source), [source]);
   const countries = useMemo(() => countryTallies(points), [points]);
+  // Penanda digabung per jarak layar, bukan per kota: San Francisco dan
+  // Mountain View berjarak di bawah satu piksel pada skala dunia, jadi
+  // menggambarnya terpisah hanya menghasilkan satu bercak yang labelnya
+  // milik salah satu host.
+  const clusters = useMemo(() => clusterPoints(points), [points]);
   const hostCount = useMemo(
     () => points.reduce((n, p) => n + p.targets.length, 0),
     [points],
@@ -1496,15 +1501,15 @@ function MapTab({ taskId, active }: { taskId: string; active: boolean }) {
           <span className="drawer-block-meta mono">
             {points.length === 0
               ? "no coordinates"
-              : `${hostCount} ${hostCount === 1 ? "host" : "hosts"} · ${points.length} ${
-                  points.length === 1 ? "location" : "locations"
+              : `${hostCount} ${hostCount === 1 ? "host" : "hosts"} · ${clusters.length} ${
+                  clusters.length === 1 ? "marker" : "markers"
                 }`}
           </span>
         </div>
 
         {points.length > 0 ? (
           <div className="geo-body">
-            <GeoMap points={points} maxWidth={520} />
+            <GeoMap clusters={clusters} maxWidth={520} />
 
             {countries.length > 0 && (
               <div className="geo-countries">
@@ -1518,14 +1523,14 @@ function MapTab({ taskId, active }: { taskId: string; active: boolean }) {
             )}
 
             <ul className="geo-list">
-              {points.map((p) => (
-                <li key={p.key} className="geo-list-row">
+              {clusters.map((c) => (
+                <li key={c.key} className="geo-list-row">
                   <span className="geo-list-place">
-                    {placeLabel(p) || "Unknown location"}
+                    {clusterLabel(c) || "Unknown location"}
                   </span>
-                  <span className="geo-list-coord mono">{formatCoord(p.lat, p.lon)}</span>
-                  <span className="geo-list-target mono" title={p.targets.join(", ")}>
-                    {p.targets.length === 1 ? p.targets[0] : `${p.targets.length} hosts`}
+                  <span className="geo-list-coord mono">{formatCoord(c.lat, c.lon)}</span>
+                  <span className="geo-list-target mono" title={c.targets.join(", ")}>
+                    {c.targets.length === 1 ? c.targets[0] : `${c.targets.length} hosts`}
                   </span>
                 </li>
               ))}

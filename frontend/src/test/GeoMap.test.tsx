@@ -5,7 +5,7 @@ import { GeoMap } from "../components/GeoMap";
 import { TaskDetailDrawer } from "../components/TaskDetailDrawer";
 import { useTaskStore } from "../stores/taskStore";
 import * as wails from "../lib/wails";
-import { geoPoints } from "../lib/geo";
+import { clusterPoints, geoPoints } from "../lib/geo";
 import type { ResultRow, TaskDTO } from "../lib/wails";
 
 function row(partial: Partial<ResultRow>): ResultRow {
@@ -31,7 +31,7 @@ describe("GeoMap", () => {
       row({ seq: 1, target: "a.example", extra: LONDON }),
       row({ seq: 2, target: "b.example", extra: TOKYO }),
     ]);
-    const { container } = render(<GeoMap points={points} />);
+    const { container } = render(<GeoMap clusters={clusterPoints(points)} />);
 
     expect(container.querySelectorAll(".geo-point")).toHaveLength(2);
     expect(container.querySelector(".geo-land")).not.toBeNull();
@@ -40,7 +40,7 @@ describe("GeoMap", () => {
 
   it("shows the place, coordinates and host on hover", async () => {
     const points = geoPoints([row({ target: "a.example", extra: LONDON })]);
-    const { container } = render(<GeoMap points={points} />);
+    const { container } = render(<GeoMap clusters={clusterPoints(points)} />);
 
     expect(container.querySelector(".geo-readout")?.textContent).toContain("Hover a point");
 
@@ -60,7 +60,7 @@ describe("GeoMap", () => {
       row({ seq: 1, target: "a.example", extra: LONDON }),
       row({ seq: 2, target: "b.example", extra: LONDON }),
     ]);
-    const { container } = render(<GeoMap points={points} />);
+    const { container } = render(<GeoMap clusters={clusterPoints(points)} />);
 
     expect(container.querySelectorAll(".geo-point")).toHaveLength(1);
     expect(container.querySelector(".geo-point-count")?.textContent).toBe("2");
@@ -73,7 +73,7 @@ describe("GeoMap", () => {
       row({ seq: 2, target: "b", extra: LONDON }),
       row({ seq: 3, target: "c", extra: TOKYO }),
     ]);
-    const { container } = render(<GeoMap points={points} />);
+    const { container } = render(<GeoMap clusters={clusterPoints(points)} />);
     const radii = Array.from(container.querySelectorAll(".geo-point-core")).map((el) =>
       Number(el.getAttribute("r")),
     );
@@ -82,8 +82,36 @@ describe("GeoMap", () => {
     expect(radii[0]).toBeLessThan(radii[1]);
   });
 
+  it("merges markers that would land on the same pixel", () => {
+    // San Francisco dan Mountain View berjarak <1 px pada skala dunia.
+    const SF = {
+      latitude: 37.7749,
+      longitude: -122.4194,
+      city: "San Francisco",
+      country: "United States",
+    };
+    const MV = {
+      latitude: 37.386,
+      longitude: -122.0838,
+      city: "Mountain View",
+      country: "United States",
+    };
+    const points = geoPoints([
+      row({ seq: 1, target: "sf.example", extra: JSON.stringify(SF) }),
+      row({ seq: 2, target: "mv.example", extra: JSON.stringify(MV) }),
+    ]);
+    const { container } = render(<GeoMap clusters={clusterPoints(points)} />);
+
+    expect(container.querySelectorAll(".geo-point")).toHaveLength(1);
+    expect(container.querySelector(".geo-point-count")?.textContent).toBe("2");
+    // Klaster menyebut kedua kota, bukan hanya yang jadi jangkar.
+    expect(container.querySelector(".geo-point")?.getAttribute("aria-label")).toContain(
+      "San Francisco, United States +1 more",
+    );
+  });
+
   it("renders an empty map without throwing", () => {
-    const { container } = render(<GeoMap points={[]} />);
+    const { container } = render(<GeoMap clusters={[]} />);
     expect(container.querySelectorAll(".geo-point")).toHaveLength(0);
     expect(container.querySelector(".geo-land")).not.toBeNull();
   });
@@ -139,7 +167,7 @@ describe("TaskDetailDrawer map tab", () => {
 
     await waitFor(() => expect(container.querySelector(".geo-map")).not.toBeNull());
     expect(container.querySelectorAll(".geo-point")).toHaveLength(2);
-    expect(container.textContent).toContain("2 hosts · 2 locations");
+    expect(container.textContent).toContain("2 hosts · 2 markers");
     // Ringkasan negara mengikuti urutan kemunculan poin: London dulu.
     expect(container.textContent).toContain("United Kingdom");
     expect(container.textContent).toContain("Japan");
@@ -212,7 +240,7 @@ describe("TaskDetailDrawer map tab", () => {
 
     // Peta menampilkan keduanya, bukan hanya yang datang lewat event.
     await waitFor(() => expect(container.querySelectorAll(".geo-point")).toHaveLength(2));
-    expect(container.textContent).toContain("2 hosts · 2 locations");
+    expect(container.textContent).toContain("2 hosts · 2 markers");
   });
 
   it("streams live coordinates while the run is still going", async () => {

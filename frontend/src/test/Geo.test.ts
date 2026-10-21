@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
+  CLUSTER_RADIUS,
+  clusterLabel,
+  clusterPoints,
   countryTallies,
   formatCoord,
   geoPoints,
@@ -101,8 +104,8 @@ describe("geoPoints", () => {
     ]);
     expect(points).toHaveLength(2);
     const london = points.find((p) => p.city === "London")!;
-    expect(london.count).toBe(3);
-    // Target yang sama tidak dicatat dua kali walau muncul di dua baris.
+    // Tiga baris, dua host: satu host yang muncul dua kali tetap satu.
+    expect(london.count).toBe(2);
     expect(london.targets).toEqual(["a.example", "b.example"]);
   });
 
@@ -169,6 +172,99 @@ describe("labels", () => {
   it("formats coordinates with a hemisphere", () => {
     expect(formatCoord(51.5072, -0.1276)).toBe("51.51°N 0.13°W");
     expect(formatCoord(-33.8688, 151.2093)).toBe("33.87°S 151.21°E");
+  });
+});
+
+describe("clusterPoints", () => {
+  // San Francisco dan Mountain View berjarak ~0.3 derajat: di peta 720 px
+  // itu di bawah satu piksel, jadi keduanya harus jadi satu penanda.
+  const SF = { latitude: 37.7749, longitude: -122.4194, city: "San Francisco", country: "United States" };
+  const MV = { latitude: 37.386, longitude: -122.0838, city: "Mountain View", country: "United States" };
+
+  it("merges markers that would overlap on screen", () => {
+    const points = geoPoints([
+      row({ seq: 1, target: "a", extra: JSON.stringify(SF) }),
+      row({ seq: 2, target: "b", extra: JSON.stringify(MV) }),
+    ]);
+    expect(points).toHaveLength(2);
+
+    const clusters = clusterPoints(points);
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0].count).toBe(2);
+    expect(clusters[0].targets).toEqual(["a", "b"]);
+    expect(clusters[0].places).toEqual(["San Francisco, United States", "Mountain View, United States"]);
+  });
+
+  it("anchors a cluster on a real host location, not an average", () => {
+    const points = geoPoints([
+      row({ seq: 1, target: "a", extra: JSON.stringify(SF) }),
+      row({ seq: 2, target: "b", extra: JSON.stringify(MV) }),
+    ]);
+    const [cluster] = clusterPoints(points);
+    const anchor = points.find((p) => p.x === cluster.x && p.y === cluster.y);
+    expect(anchor).toBeDefined();
+    expect([SF.latitude, MV.latitude]).toContain(anchor!.lat);
+  });
+
+  it("keeps distant markers separate", () => {
+    const points = geoPoints([
+      row({ seq: 1, target: "a", extra: LONDON }),
+      row({
+        seq: 2,
+        target: "b",
+        extra: JSON.stringify({ latitude: 35.6762, longitude: 139.6503, city: "Tokyo" }),
+      }),
+    ]);
+    expect(clusterPoints(points)).toHaveLength(2);
+  });
+
+  it("respects the radius boundary", () => {
+    // 12 satuan viewBox = 6 derajat bujur; di atas radius 10.
+    const near = { latitude: 0, longitude: 0, city: "A" };
+    const inside = { latitude: 0, longitude: 3, city: "B" }; // 6 satuan
+    const outside = { latitude: 0, longitude: 7, city: "C" }; // 14 satuan
+    const points = geoPoints([
+      row({ seq: 1, target: "a", extra: JSON.stringify(near) }),
+      row({ seq: 2, target: "b", extra: JSON.stringify(inside) }),
+      row({ seq: 3, target: "c", extra: JSON.stringify(outside) }),
+    ]);
+    const clusters = clusterPoints(points);
+    expect(clusters).toHaveLength(2);
+    const merged = clusters.find((c) => c.count === 2)!;
+    expect(merged.places).toEqual(["A", "B"]);
+    expect(CLUSTER_RADIUS).toBe(10);
+  });
+
+  it("counts hosts, not rows, when a city repeats", () => {
+    const points = geoPoints([
+      row({ seq: 1, target: "a", extra: LONDON }),
+      row({ seq: 2, target: "a", extra: LONDON }),
+      row({ seq: 3, target: "b", extra: LONDON }),
+    ]);
+    const [cluster] = clusterPoints(points);
+    expect(cluster.count).toBe(2);
+    expect(cluster.targets).toEqual(["a", "b"]);
+    expect(cluster.places).toEqual(["London, United Kingdom"]);
+  });
+
+  it("labels one place plainly and several places with a remainder", () => {
+    const single = clusterPoints(geoPoints([row({ target: "a", extra: LONDON })]));
+    expect(clusterLabel(single[0])).toBe("London, United Kingdom");
+
+    const multi = clusterPoints(
+      geoPoints([
+        row({ seq: 1, target: "a", extra: JSON.stringify(SF) }),
+        row({ seq: 2, target: "b", extra: JSON.stringify(MV) }),
+      ]),
+    );
+    expect(clusterLabel(multi[0])).toBe("San Francisco, United States +1 more");
+  });
+
+  it("returns no label for markers with no place name", () => {
+    const clusters = clusterPoints(
+      geoPoints([row({ target: "a", extra: JSON.stringify({ latitude: 1, longitude: 1 }) })]),
+    );
+    expect(clusterLabel(clusters[0])).toBe("");
   });
 });
 

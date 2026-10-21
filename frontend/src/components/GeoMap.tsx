@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { formatCoord, placeLabel, type GeoPoint } from "../lib/geo";
+import { clusterLabel, formatCoord, type GeoCluster } from "../lib/geo";
 import { WORLD_H, WORLD_LAND_PATH, WORLD_W } from "../lib/worldLand";
 
 export interface GeoMapProps {
-  points: GeoPoint[];
+  /** Penanda siap gambar — sudah digabung oleh `clusterPoints`. */
+  clusters: GeoCluster[];
   /** Lebar maksimum peta; tingginya mengikuti rasio viewBox. */
   maxWidth?: number;
 }
@@ -20,17 +21,20 @@ const GRATICULE_LAT = Array.from({ length: 5 }, (_, i) => -60 + i * 30);
  * pemetaan. Titik dan garis pantai memakai rumus proyeksi yang sama
  * (equirectangular), sehingga titik tidak melayang di lepas pantai.
  */
-export function GeoMap({ points, maxWidth = 520 }: GeoMapProps) {
+export function GeoMap({ clusters, maxWidth = 520 }: GeoMapProps) {
   const [active, setActive] = useState<string | null>(null);
 
-  // Titik dengan banyak target digambar lebih besar: satu titik yang
-  // menampung sepuluh host lebih penting daripada satu host sendirian.
-  const sorted = useMemo(
-    () => [...points].sort((a, b) => a.count - b.count),
-    [points],
-  );
-  const activePoint = active ? sorted.find((p) => p.key === active) : undefined;
-  const maxCount = sorted.reduce((m, p) => Math.max(m, p.count), 1);
+  // Kecil ke besar: penanda terpadat digambar terakhir, jadi ia yang
+  // terlihat saat dua klaster berdekatan. Penanda yang sedang disorot
+  // dinaikkan ke paling atas supaya yang dibaca cocok dengan yang ditunjuk.
+  const ordered = useMemo(() => {
+    const byCount = [...clusters].sort((a, b) => a.count - b.count);
+    if (!active) return byCount;
+    return [...byCount.filter((c) => c.key !== active), ...byCount.filter((c) => c.key === active)];
+  }, [clusters, active]);
+  const activeCluster = active ? clusters.find((c) => c.key === active) : undefined;
+  const maxCount = clusters.reduce((m, c) => Math.max(m, c.count), 1);
+  const hostTotal = clusters.reduce((n, c) => n + c.count, 0);
 
   return (
     <div className="geo-map" style={{ maxWidth }}>
@@ -39,7 +43,7 @@ export function GeoMap({ points, maxWidth = 520 }: GeoMapProps) {
           className="geo-map-svg"
           viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}
           role="img"
-          aria-label={`World map with ${points.length} geolocated ${points.length === 1 ? "host" : "hosts"}`}
+          aria-label={`World map with ${hostTotal} geolocated ${hostTotal === 1 ? "host" : "hosts"}`}
           onMouseLeave={() => setActive(null)}
         >
           <g className="geo-graticule" aria-hidden="true">
@@ -74,32 +78,28 @@ export function GeoMap({ points, maxWidth = 520 }: GeoMapProps) {
           <path className="geo-land" d={WORLD_LAND_PATH} aria-hidden="true" />
 
           <g className="geo-points">
-            {sorted.map((p) => {
-              const isActive = p.key === active;
+            {ordered.map((c) => {
+              const isActive = c.key === active;
               // Radius inti 2.4–4.6 px: cukup terlihat di 720 px, tidak
               // menutupi kota tetangga di Eropa.
-              const r = 2.4 + (p.count / maxCount) * 2.2;
+              const r = 2.4 + (c.count / maxCount) * 2.2;
+              const place = clusterLabel(c);
               return (
                 <g
-                  key={p.key}
+                  key={c.key}
                   className={`geo-point${isActive ? " is-active" : ""}`}
                   tabIndex={0}
                   role="img"
-                  aria-label={`${p.target} — ${placeLabel(p) || formatCoord(p.lat, p.lon)}`}
-                  onMouseEnter={() => setActive(p.key)}
-                  onFocus={() => setActive(p.key)}
+                  aria-label={`${c.targets[0]}${c.targets.length > 1 ? ` and ${c.targets.length - 1} more` : ""} — ${place || formatCoord(c.lat, c.lon)}`}
+                  onMouseEnter={() => setActive(c.key)}
+                  onFocus={() => setActive(c.key)}
                   onBlur={() => setActive(null)}
                 >
-                  <circle className="geo-point-halo" cx={p.x} cy={p.y} r={r * 3.4} />
-                  <circle className="geo-point-core" cx={p.x} cy={p.y} r={r} />
-                  {p.count > 1 && (
-                    <text
-                      className="geo-point-count"
-                      x={p.x}
-                      y={p.y - r - 3}
-                      textAnchor="middle"
-                    >
-                      {p.count}
+                  <circle className="geo-point-halo" cx={c.x} cy={c.y} r={r * 3.4} />
+                  <circle className="geo-point-core" cx={c.x} cy={c.y} r={r} />
+                  {c.count > 1 && (
+                    <text className="geo-point-count" x={c.x} y={c.y - r - 3} textAnchor="middle">
+                      {c.count}
                     </text>
                   )}
                 </g>
@@ -110,18 +110,21 @@ export function GeoMap({ points, maxWidth = 520 }: GeoMapProps) {
       </div>
 
       <div className="geo-readout" aria-live="polite">
-        {activePoint ? (
+        {activeCluster ? (
           <>
             <span className="geo-readout-place">
-              {placeLabel(activePoint) || "Unknown location"}
+              {clusterLabel(activeCluster) || "Unknown location"}
             </span>
             <span className="geo-readout-coord mono">
-              {formatCoord(activePoint.lat, activePoint.lon)}
+              {formatCoord(activeCluster.lat, activeCluster.lon)}
             </span>
-            <span className="geo-readout-target mono" title={activePoint.targets.join(", ")}>
-              {activePoint.targets.length === 1
-                ? activePoint.targets[0]
-                : `${activePoint.targets.length} hosts`}
+            <span
+              className="geo-readout-target mono"
+              title={activeCluster.targets.join(", ")}
+            >
+              {activeCluster.targets.length === 1
+                ? activeCluster.targets[0]
+                : `${activeCluster.targets.length} hosts`}
             </span>
           </>
         ) : (

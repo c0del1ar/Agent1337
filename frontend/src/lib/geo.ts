@@ -84,9 +84,12 @@ export function geoPoints(rows: ResultRow[]): GeoPoint[] {
     if (seen) {
       // Dua host di kota yang sama berbagi satu titik: menggambar dua
       // lingkaran identik hanya membuat titiknya tampak lebih besar
-      // tanpa memberi tahu apa pun.
-      seen.count++;
-      if (!seen.targets.includes(row.target)) seen.targets.push(row.target);
+      // tanpa memberi tahu apa pun. `count` mengikuti jumlah host unik,
+      // bukan jumlah baris — satu host yang dipindai dua kali tetap satu.
+      if (!seen.targets.includes(row.target)) {
+        seen.targets.push(row.target);
+        seen.count = seen.targets.length;
+      }
       continue;
     }
     const { x, y } = project(lon, lat);
@@ -116,10 +119,11 @@ export function placeLabel(p: GeoPoint): string {
 /**
  * countryTallies menghitung host per negara, terbanyak dulu.
  *
- * Satuannya host, bukan titik: dua host di kota yang sama digambar sebagai
- * satu titik, tetapi negara yang menampung dua host tetap harus terbaca
- * "2" — sama dengan angka di kepala panel. Titik tanpa country dihitung
- * sebagai "Unknown" supaya totalnya cocok dengan jumlah host.
+ * Satuannya host, bukan penanda: klaster dunia menggabungkan beberapa kota
+ * menjadi satu titik, tetapi negara yang menampung dua host tetap harus
+ * terbaca "2" — sama dengan angka di kepala panel. Karena itu fungsi ini
+ * membaca titik (yang masih membawa country), bukan klaster. Titik tanpa
+ * country dihitung sebagai "Unknown" supaya totalnya cocok.
  */
 export function countryTallies(points: GeoPoint[], max = 5): CountryTally[] {
   const counts = new Map<string, number>();
@@ -138,4 +142,96 @@ export function formatCoord(lat: number, lon: number): string {
   const ns = lat >= 0 ? "N" : "S";
   const ew = lon >= 0 ? "E" : "W";
   return `${Math.abs(lat).toFixed(2)}°${ns} ${Math.abs(lon).toFixed(2)}°${ew}`;
+}
+
+/**
+ * Satu penanda di peta: satu titik, atau beberapa titik yang saling
+ * menimpa pada skala dunia.
+ */
+export interface GeoCluster {
+  key: string;
+  x: number;
+  y: number;
+  lat: number;
+  lon: number;
+  /** Jumlah host di dalam klaster. */
+  count: number;
+  targets: string[];
+  /** Label tempat yang berbeda di dalam klaster, urut sesuai kemunculan. */
+  places: string[];
+}
+
+/**
+ * CLUSTER_RADIUS adalah jarak (dalam satuan viewBox 720x360) di bawah mana
+ * dua penanda akan saling menutupi. Inti penanda terbesar berjari-jari 4.6,
+ * jadi dua inti bertabrakan saat jaraknya kurang dari ~9.2; 10 memberi
+ * sedikit ruang. Pada lebar render 518 px, 10 satuan ≈ 7 px.
+ */
+export const CLUSTER_RADIUS = 10;
+
+/**
+ * clusterPoints menggabungkan penanda yang saling menimpa.
+ *
+ * Tanpa ini, dua host di kota yang sama (San Francisco dan Mountain View
+ * berjarak <1 px pada skala dunia) tampil sebagai satu bercak dengan label
+ * hitungan milik salah satunya — angka di peta lalu tidak cocok dengan
+ * jumlah host yang sebenarnya. Klaster berjangkar pada anggota dengan host
+ * terbanyak dan tidak digeser: posisinya selalu koordinat nyata salah satu
+ * host, bukan rata-rata yang tidak dimiliki host mana pun.
+ */
+export function clusterPoints(
+  points: GeoPoint[],
+  radius = CLUSTER_RADIUS,
+): GeoCluster[] {
+  // Urutan asli dipertahankan sebagai pemecah seri supaya daftar host di
+  // klaster mengikuti urutan baris (seq), bukan urutan hash.
+  const firstSeen = new Map<string, number>();
+  points.forEach((p, i) => {
+    for (const t of p.targets) if (!firstSeen.has(t)) firstSeen.set(t, i);
+  });
+  const rank = (p: GeoPoint) => firstSeen.get(p.targets[0]) ?? 0;
+
+  // Terpadat dulu supaya klaster berjangkar di lokasi dengan host
+  // terbanyak; seri diselesaikan dengan urutan asli agar deterministik.
+  const sorted = [...points].sort(
+    (a, b) => b.count - a.count || rank(a) - rank(b),
+  );
+  const clusters: GeoCluster[] = [];
+  for (const p of sorted) {
+    const host = clusters.find((c) => Math.hypot(c.x - p.x, c.y - p.y) < radius);
+    if (!host) {
+      clusters.push({
+        key: p.key,
+        x: p.x,
+        y: p.y,
+        lat: p.lat,
+        lon: p.lon,
+        count: p.count,
+        targets: [...p.targets],
+        places: placeLabel(p) ? [placeLabel(p)] : [],
+      });
+      continue;
+    }
+    host.count += p.count;
+    for (const t of p.targets) if (!host.targets.includes(t)) host.targets.push(t);
+    const place = placeLabel(p);
+    if (place && !host.places.includes(place)) host.places.push(place);
+  }
+  // Anggota digabung dalam urutan kepadatan, jadi targets perlu diurutkan
+  // ulang ke urutan baris supaya tooltip tidak melompat-lompat.
+  for (const c of clusters) {
+    c.targets.sort(
+      (a, b) =>
+        (firstSeen.get(a) ?? Number.MAX_SAFE_INTEGER) -
+        (firstSeen.get(b) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+  return clusters;
+}
+
+/** clusterLabel merangkum tempat satu klaster untuk tooltip dan daftar. */
+export function clusterLabel(c: GeoCluster): string {
+  if (c.places.length === 0) return "";
+  if (c.places.length === 1) return c.places[0];
+  return `${c.places[0]} +${c.places.length - 1} more`;
 }
