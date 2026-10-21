@@ -109,8 +109,13 @@ var streamOuterBackoff = []time.Duration{5 * time.Second, 10 * time.Second, 20 *
 // transientLLMErr melaporkan apakah error layak dicoba ulang di lapisan
 // loop: semuanya KECUALI auth, 4xx non-429, dan pembatalan ctx. 5xx,
 // connection refused/reset, TLS, dan timeout dianggap sesaat.
+//
+// context.DeadlineExceeded ikut dianggap sesaat: http.Client.Timeout saat
+// membaca body stream muncul sebagai deadline exceeded, dan itu bukan
+// pembatalan giliran. Pembatalan sungguhan terdeteksi dari ctx.Err() di
+// pemanggil (loop memeriksanya sebelum dan sesudah retry).
 func transientLLMErr(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
 	var auth *llm.ErrAuth

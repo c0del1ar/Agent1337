@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -183,7 +184,11 @@ type donePayload struct {
 	// bukan kondisi selesai, dan giliran lanjutan akan datang otomatis
 	// dari ResumeAfterGate setelah user memutuskan.
 	Reason string `json:"reason"`
-	Error  string `json:"error,omitempty"`
+	// Kind mengklasifikasikan error untuk UI (auth|quota|rate_limit|
+	// network|interrupted|provider|unknown). UI memakai ini untuk judul
+	// kartu error supaya tidak perlu menebak dari teks pesan.
+	Kind  string `json:"kind,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // resetPayload → event chat:reset: attempt baru meregenerasi jawaban
@@ -546,7 +551,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	client, err := r.client(ctx)
 	if err != nil {
 		r.emitProviderStatus(false, 0, err.Error())
-		r.failTurn(ctx, convID, "", err.Error())
+		r.failTurn(ctx, convID, "", errorKind(err), friendlyTurnError(err))
 		return nil
 	}
 
@@ -620,12 +625,12 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	//    berhenti.
 	if out.err != nil {
 		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
-		r.failTurn(context.WithoutCancel(ctx), convID, msgID, friendlyTurnError(out.err))
+		r.failTurn(context.WithoutCancel(ctx), convID, msgID, errorKind(out.err), friendlyTurnError(out.err))
 		return nil
 	}
 	if out.interrupted {
 		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
-		r.failTurn(context.WithoutCancel(ctx), convID, msgID, "giliran dihentikan")
+		r.failTurn(context.WithoutCancel(ctx), convID, msgID, "interrupted", "giliran dihentikan")
 		return nil
 	}
 
@@ -687,16 +692,24 @@ func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, content, re
 
 // failTurn menyimpan pesan error dan memberi tahu UI — tool yang sudah
 // jalan tetap berjalan (prinsip "kegagalan LLM tidak membatalkan kerja").
-func (r *Runtime) failTurn(ctx context.Context, convID, msgID, errMsg string) {
+//
+// Pesan yang dipersist adalah teksnya saja, tanpa prefiks "Terjadi
+// kesalahan: ". Prefiks itu dulu ditambahkan di sini sekaligus muncul
+// sebagai judul kartu di UI, sehingga satu kegagalan tampil sebagai dua
+// kalimat berbeda tentang hal yang sama. Judul kartu kini datang dari
+// kind, dan isi kartu adalah pesannya apa adanya.
+func (r *Runtime) failTurn(ctx context.Context, convID, msgID, kind, errMsg string) {
 	msg := store.Message{
 		ConversationID: convID,
 		Role:           "system_error",
-		Content:        "Terjadi kesalahan: " + errMsg,
+		Content:        errMsg,
 	}
 	if err := r.db.InsertMessage(ctx, msg); err != nil {
 		r.log.Error("agent: persist error message", "err", err)
 	}
-	r.emit.Emit("chat:done", donePayload{ConvID: convID, MsgID: msgID, Reason: "error", Error: errMsg})
+	r.emit.Emit("chat:done", donePayload{
+		ConvID: convID, MsgID: msgID, Reason: "error", Kind: kind, Error: errMsg,
+	})
 }
 
 func (r *Runtime) rejectTool(callID, reason, convID, msgID, tool string, args map[string]any) store.ToolResultRecord {
@@ -759,11 +772,55 @@ func friendlyTurnError(err error) string {
 	// ke provider yang tumbang lebih lama dari kesabaran loop. Pesannya
 	// menenangkan sekaligus menawarkan jalan keluar — pekerjaan parsial
 	// sudah dipersist dan tombol Continue melanjutkan dari titik itu.
-	if transientLLMErr(err) {
+	//
+	// timeoutErr ikut di sini walau transientLLMErr menolaknya: http.Client
+	// Timeout saat membaca body stream muncul sebagai context deadline
+	// exceeded, dan itu BUKAN pembatalan giliran (Stop memakai cancel).
+	// Tanpa cabang ini user melihat teks mentah "llm: gagal setelah
+	// retry: llm: stream read: context deadline exceeded".
+	if transientLLMErr(err) || timeoutErr(err) {
 		return "Koneksi ke provider AI terputus lebih lama dari yang bisa ditunggu. " +
 			"Pekerjaan sampai titik ini tersimpan — lanjutkan giliran dari titik terakhir."
 	}
 	return err.Error()
+}
+
+// timeoutErr melaporkan apakah rantai error berakhir pada timeout baca
+// (net.Error timeout atau context deadline), termasuk pembungkusan
+// "gagal setelah retry" dan "stream read" dari client LLM.
+func timeoutErr(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// errorKind mengklasifikasikan error giliran untuk judul kartu di UI.
+// Nilainya stabil dan dipakai frontend; jangan ganti tanpa memperbarui
+// pemetaan di ChatErrorCard.
+func errorKind(err error) string {
+	var auth *llm.ErrAuth
+	if errors.As(err, &auth) {
+		return "auth"
+	}
+	var st *llm.ErrStatus
+	if errors.As(err, &st) {
+		switch st.Status {
+		case 402:
+			return "quota"
+		case 429:
+			return "rate_limit"
+		}
+		return "provider"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "interrupted"
+	}
+	if timeoutErr(err) || transientLLMErr(err) {
+		return "network"
+	}
+	return "unknown"
 }
 
 func unquote(s string) string {
