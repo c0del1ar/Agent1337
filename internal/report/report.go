@@ -1102,6 +1102,25 @@ td.shell-cmd{background:#1a2430;color:#d7e2ec}
 .tail-label{margin:10px 0 4px;color:#52616f;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
 .coverage{margin-top:8px;font-size:13px}
 .pill.warn{background:#f7ecd4;color:#8a6a1f}
+a{color:#1f5f9e;text-decoration:none}
+a:hover{text-decoration:underline}
+.toc{margin:8px 0 0;padding-left:20px}
+.toc li{margin:3px 0;font-size:13px}
+/* Laporan ini deliverable: sering dicetak atau disimpan sebagai PDF.
+   Aturan di bawah hanya berlaku saat dicetak, supaya layar tetap nyaman
+   dibaca tapi hasil cetak tidak memotong baris tabel di tengah dan tidak
+   menghabiskan tinta untuk latar abu-abu. */
+@media print{
+  @page{margin:16mm}
+  body{max-width:none;padding:0;background:#fff;color:#000}
+  a{color:#000;text-decoration:underline}
+  h1,h2{break-after:avoid}
+  figure,pre,tr{break-inside:avoid}
+  thead{display:table-header-group}
+  .note{background:#fff;border-color:#999}
+  .pill{border:1px solid #999;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  footer{display:none}
+}
 </style>`
 
 func statusClass(s string) string {

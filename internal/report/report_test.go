@@ -916,3 +916,50 @@ func TestSeveritySummaryAggregatesAcrossTasks(t *testing.T) {
 		t.Error("critical harus dirender sebelum high")
 	}
 }
+
+// TestReportHasPrintStyles: laporan ini deliverable yang sering dicetak
+// atau disimpan sebagai PDF. Tanpa aturan cetak, tabel terpotong di tengah
+// baris dan latar abu-abu menghabiskan tinta.
+func TestReportHasPrintStyles(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{Title: "print"},
+		[]TaskReport{{Task: store.Task{ID: "a", Tool: "port_scan", Status: "completed"}}}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+
+	for _, needle := range []string{
+		"@media print",
+		"@page{margin:16mm}",
+		"break-inside:avoid",
+		"thead{display:table-header-group}",
+		"body{max-width:none;padding:0;background:#fff;color:#000}",
+	} {
+		if !strings.Contains(doc, needle) {
+			t.Errorf("style cetak tidak memuat %q", needle)
+		}
+	}
+}
+
+// TestReportStylesTocAndLinks: daftar isi dan anchor sebelumnya memakai
+// gaya default browser (biru, bergaris bawah) yang tidak cocok dengan
+// laporan. Keduanya harus punya aturan sendiri.
+func TestReportStylesTocAndLinks(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "conv.html")
+	if err := RenderConversation(dst, store.Conversation{Title: "toc"},
+		[]TaskReport{{Task: store.Task{ID: "a", Tool: "port_scan", Status: "completed"}}}); err != nil {
+		t.Fatalf("RenderConversation: %v", err)
+	}
+	raw, _ := os.ReadFile(dst)
+	doc := string(raw)
+
+	if !strings.Contains(doc, `<ol class="toc">`) {
+		t.Fatal("laporan percakapan harus punya daftar isi")
+	}
+	for _, needle := range []string{".toc{margin", ".toc li{margin", "a{color:#1f5f9e"} {
+		if !strings.Contains(doc, needle) {
+			t.Errorf("style daftar isi/link tidak memuat %q", needle)
+		}
+	}
+}
