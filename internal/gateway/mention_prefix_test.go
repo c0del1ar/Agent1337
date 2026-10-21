@@ -90,7 +90,7 @@ func TestExpandAttRefsMentionPrefix(t *testing.T) {
 	att := store.Attachment{ID: "a_t", Filename: "targets.txt", Path: list, Kind: "targets", CreatedAt: 1}
 
 	// "@targets.txt" di hostlist → isi file (whole-token, prefiks ikut).
-	got, err := g.expandAttRefs("@targets.txt", []store.Attachment{att})
+	got, err := g.expandAttRefs(context.Background(), "", "@targets.txt", []store.Attachment{att})
 	if err != nil {
 		t.Fatalf("expand @filename: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestExpandAttRefsMentionPrefix(t *testing.T) {
 
 	// Token yang cuma MENGANDUNG nama file (atau @ di tengah) tidak
 	// boleh ikut terganti.
-	got, err = g.expandAttRefs("user@targets.txt.example.com, 1.2.3.4", []store.Attachment{att})
+	got, err = g.expandAttRefs(context.Background(), "", "user@targets.txt.example.com, 1.2.3.4", []store.Attachment{att})
 	if err != nil {
 		t.Fatalf("expand substring-safe: %v", err)
 	}

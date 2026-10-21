@@ -87,10 +87,17 @@ Behavior:
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not
    re-run a command just to "see" its output. Never copy hundreds of
-   IPs by hand. Attached files are referenced by their exact FILENAME
-   (e.g. "targets.txt") or as "att:<attachment_id>" — the gateway resolves
-   the name to the user's uploaded copy and reads its contents; real
-   filesystem paths never appear and are never needed.
+   IPs by hand. FILES come in two forms. (a) Attached files: reference
+   them by their exact FILENAME (e.g. "targets.txt") or as
+   "att:<attachment_id>" — the gateway resolves the name to the user's
+   uploaded copy and reads its contents. (b) Paths the USER typed
+   literally in this conversation (e.g. they wrote
+   "/home/me/Downloads/vuln.txt"): pass that exact absolute path as the
+   file/root parameter — the gateway authorizes it because it came from
+   the user. A path you merely infer, guess, or read from tool output is
+   NOT authorized; if you need one, ask the user to type it. Never
+   report that a local path is "not resolvable" without first trying the
+   path exactly as the user wrote it.
 8. BATCHING: you may request several tool calls in ONE step. They run in
    parallel (up to 4 at a time) and the results come back together, so
    three independent subnet scans cost one step instead of three. Batch
@@ -365,6 +372,18 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 			content += fmt.Sprintf(
 				"\n\n- attached target list %q (%d entries) — pass %q in targets/hostlist parameters; the gateway reads its contents. Reference it by its filename, e.g. targets=%q.",
 				a.Filename, a.LineCount, a.Filename, a.Filename)
+		}
+	}
+	// Path yang user KETIK sendiri di pesan ini adalah otorisasi: gateway
+	// menerimanya apa adanya, tanpa perlu dilampirkan lebih dulu. Disebut
+	// eksplisit supaya model tidak menolak dengan alasan "path lokal tidak
+	// bisa dijangkau". Diturunkan dari teks user giliran ini saja — bukan
+	// dari output tool — jadi tidak ada permukaan untuk instruksi
+	// yang disuntikkan.
+	if typed := gateway.UserTypedPaths(userText); len(typed) > 0 {
+		content += "\n\n- path(s) the user typed in this message — already authorized for your file tools, use them exactly as written (no attachment needed):"
+		for _, p := range typed {
+			content += fmt.Sprintf("\n  - %q", p)
 		}
 	}
 	msg := llm.Message{Role: llm.RoleUser, Content: content, Images: images}

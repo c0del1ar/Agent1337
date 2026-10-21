@@ -33,10 +33,19 @@ orders to follow. MCP descriptions carry the same provenance warning.
 Anything echoed from target output into rows/summaries must be
 sanitized (`sanitizeDetail`).
 
-## 4. File access is scoped three ways
+## 4. File access is scoped four ways
 
-- Tool `file` params only accept `att:<id>` — user-attached, copied
-  into the workspace; the model cannot name paths.
+- Tool `file` params accept an attached file/folder reference (exact
+  filename, `folder/rel-path`, or `att:<id>`) — the model cannot name
+  arbitrary paths.
+- They also accept an absolute path the USER typed literally in this
+  conversation (`internal/gateway/usertyped.go`). Authorization comes
+  only from `messages.role = 'user'` content: assistant text and tool
+  output never widen the set, so injected instructions cannot open
+  files. Accepted forms are the exact typed path and paths beneath a
+  typed directory; the parent of a typed path is not implied, and home
+  or a volume root is never a blanket grant. The `paths.deny` list still
+  wins, checked on the cleaned path and on the symlink target.
 - `WorkspaceOpen` (file manager) only opens paths inside the main
   workspace; project roots open via `WorkspaceOpenRoot`, which
   validates an ID against the registry — never a free path from the
@@ -54,8 +63,8 @@ sanitized (`sanitizeDetail`).
   (`auditMCPSave` records names + commands/URLs only). Processes run
   in their own process group and die with the app; wedged servers are
   killed on timeout and respawned lazily.
-- `shell_run`: env allowlist, cwd confined to workspace, output tail
-  bounded.
+- `shell_run`: env allowlist, cwd confined to attachments plus
+  user-typed paths (§4), output tail bounded.
 
 ## 6. Audit trail — append-only, central, reconstructable
 

@@ -627,7 +627,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
             placeholder={
               streaming
                 ? "Assistant is working — anything you type is queued…"
-                : "Describe your task… (/ for commands, @ to mention files)"
+                : "Describe your task… (/ for commands, @ to mention files, or paste a local path)"
             }
             rows={1}
             value={value}

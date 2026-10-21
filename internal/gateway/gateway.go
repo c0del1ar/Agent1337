@@ -253,7 +253,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	}
 
 	// Ekspansi target final (att:<id> file, task:<id> chaining, bentuk).
-	if err := g.finalizeTargets(ctx, tool, clean, attachments); err != nil {
+	if err := g.finalizeTargets(ctx, convID, tool, clean, attachments); err != nil {
 		g.reject(toolName, args, err.Error())
 		return Result{Status: "rejected", Error: err.Error()}
 	}

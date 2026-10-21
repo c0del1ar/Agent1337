@@ -118,6 +118,32 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 	return out, rows.Err()
 }
 
+// ListUserMessageContents mengembalikan isi pesan user percakapan ini,
+// terurut naik. Hanya kolom content yang dibaca: dipakai gateway untuk
+// memeriksa apakah sebuah path pernah DIKETIK user (sumber otoritas path
+// di luar lampiran), jadi memuat tool_calls/attachments tidak perlu.
+func (d *DB) ListUserMessageContents(ctx context.Context, conversationID string) ([]string, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT content FROM messages
+		WHERE conversation_id = ? AND role = 'user'
+		ORDER BY created_at ASC, id ASC`, conversationID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list user messages: %w", err)
+	}
+	defer rows.Close()
+	out := make([]string, 0, 16)
+	for rows.Next() {
+		var content string
+		if err := rows.Scan(&content); err != nil {
+			return nil, err
+		}
+		if content != "" {
+			out = append(out, content)
+		}
+	}
+	return out, rows.Err()
+}
+
 // DeleteMessage menghapus satu pesan. Dipakai saat user membatalkan
 // giliran yang masih antre: pesannya sudah masuk riwayat sejak antrean
 // dibuat, jadi pembatalan antrean harus menghapusnya juga — kalau tidak,

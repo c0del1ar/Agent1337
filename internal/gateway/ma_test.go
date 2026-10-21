@@ -140,10 +140,12 @@ func TestSampleParamResolution(t *testing.T) {
 	}
 
 	// Path literal dari model HARUS ditolak — nama file hanya cocok kalau
-	// persis sama dengan nama lampiran giliran ini, bukan path sembarang.
+	// persis sama dengan nama lampiran giliran ini, atau path yang user
+	// ketik sendiri di chat. Tanpa percakapan (convID "") tidak ada
+	// otorisasi, jadi model tidak bisa memilih file sendiri.
 	res = g.Execute(context.Background(), "ma_high_probe",
 		map[string]any{"sample": "/etc/shadow"}, "", []store.Attachment{att})
-	if res.Status != "rejected" || !strings.Contains(res.Error, "tidak ada lampiran bernama") {
+	if res.Status != "rejected" || !strings.Contains(res.Error, "tidak disebut user") {
 		t.Errorf("path literal diterima: status=%s err=%s — model tidak boleh memilih file sendiri", res.Status, res.Error)
 	}
 

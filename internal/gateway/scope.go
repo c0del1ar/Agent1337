@@ -38,7 +38,8 @@ var taskRefPattern = regexp.MustCompile(`task:t_[0-9A-Za-z]+`)
 // finalizeTargets mengubah param hostlist/url (masih string mentah hasil
 // ValidateParams) menjadi []string final: att/task-ref expansion → parse.
 // attachments = file yang dilampirkan user pada giliran ini (untuk att:).
-func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clean map[string]any, attachments []store.Attachment) error {
+// convID dipakai untuk jalur kedua file: path yang DIKETIK user sendiri.
+func (g *Gateway) finalizeTargets(ctx context.Context, convID string, tool *registry.Tool, clean map[string]any, attachments []store.Attachment) error {
 	for _, p := range tool.Params {
 		raw, ok := clean[p.Name].(string)
 		if !ok {
@@ -49,7 +50,7 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 			// Ekspansi final (nama file lampiran / att:<id>, task:<id>
 			// chaining) dilakukan gateway di finalizeTargets — di sini
 			// cukup validasi bentuknya.
-			expanded, err := g.expandAttRefs(raw, attachments)
+			expanded, err := g.expandAttRefs(ctx, convID, raw, attachments)
 			if err != nil {
 				return err
 			}
@@ -73,12 +74,13 @@ func (g *Gateway) finalizeTargets(ctx context.Context, tool *registry.Tool, clea
 		case registry.ParamFile:
 			// Sampel file (M-A, PLAN/10 §3): nama file lampiran atau
 			// "att:<id>" → path absolut. Hanya file yang dilampirkan
-			// USER pada giliran ini yang sah — model tidak pernah punya
-			// jalur memilih file sembarang.
+			// USER pada giliran ini — atau path absolut yang USER
+			// ketik sendiri di chat — yang sah; model tidak pernah
+			// punya jalur memilih file sembarang.
 			if strings.TrimSpace(raw) == "" {
 				continue // param opsional yang tidak diisi
 			}
-			path, err := g.resolveSampleRef(ctx, raw, attachments)
+			path, err := g.resolveFileRef(ctx, convID, raw, attachments)
 			if err != nil {
 				return err
 			}
@@ -257,7 +259,9 @@ func (g *Gateway) finalizeURLs(ctx context.Context, raw string, max int) ([]stri
 // expandAttRefs mengganti tiap referensi file (nama yang persis ATAU
 // att:<id>) dengan isi file target user (satu entri per baris, '#' =
 // komentar) — digabung koma. Nilai tanpa referensi kembali apa adanya.
-func (g *Gateway) expandAttRefs(value string, attachments []store.Attachment) (string, error) {
+// Setelah lampiran, path yang diketik user sendiri ikut diekspansi
+// (expandUserTypedPathRefs) dengan semantik yang sama.
+func (g *Gateway) expandAttRefs(ctx context.Context, convID, value string, attachments []store.Attachment) (string, error) {
 	out := normalizeFilenameRefs(value, attachments)
 	for _, ref := range attRefPattern.FindAllString(out, -1) {
 		id := strings.TrimPrefix(strings.TrimPrefix(ref, "@"), "att:")
@@ -280,7 +284,7 @@ func (g *Gateway) expandAttRefs(value string, attachments []store.Attachment) (s
 		}
 		out = strings.ReplaceAll(out, ref, strings.Join(hosts, ","))
 	}
-	return out, nil
+	return g.expandUserTypedPathRefs(ctx, convID, out), nil
 }
 
 // normalizeFilenameRefs mengubah token yang persis nama sebuah lampiran
