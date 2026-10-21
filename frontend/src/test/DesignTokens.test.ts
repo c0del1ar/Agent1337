@@ -76,3 +76,27 @@ describe("penskalaan font", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("peta geo", () => {
+  // Benua harus terbaca di atas laut. Ambang 1.25:1 cukup untuk bentuk,
+  // bukan untuk teks: peta ini dekorasi orientasi, bukan alat ukur.
+  const tokens = read("design/tokens.css");
+  const base = themeBlock(tokens, ":root {");
+  const dark = themeBlock(tokens, ':root[data-theme="dark"]');
+  const light = themeBlock(tokens, ':root[data-theme="light"]');
+
+  for (const [theme, block] of [
+    ["dark", `${base}\n${dark}`],
+    ["light", `${base}\n${dark}\n${light}`],
+  ] as const) {
+    it(`darat dan laut bisa dibedakan di tema ${theme}`, () => {
+      const ratio = contrast(token(block, "geo-land"), token(block, "geo-sea"));
+      expect(ratio, `geo-land vs geo-sea (${theme})`).toBeGreaterThanOrEqual(1.25);
+    });
+
+    it(`garis pantai terbaca di atas darat pada tema ${theme}`, () => {
+      const ratio = contrast(token(block, "geo-land-line"), token(block, "geo-land"));
+      expect(ratio, `geo-land-line vs geo-land (${theme})`).toBeGreaterThanOrEqual(1.25);
+    });
+  }
+});

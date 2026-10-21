@@ -120,6 +120,16 @@ The "smooth" of a compositor is mostly never needing the mouse.
   host must not double-count the same open port. It hides itself when
   the conversation has recorded nothing, so it never reads as an empty
   placeholder.
+- **Geo map**: the Map tab plots the `latitude`/`longitude` that
+  `ip_geo` writes into `extra`. The coastline is a constant path
+  (`lib/worldLand.ts`) projected once at build time, so the map needs no
+  tiles, network, or mapping library, and the markers use the same
+  equirectangular formula as the coastline — a point can never drift off
+  its own city. Rows without coordinates are skipped rather than drawn
+  at 0,0: private and reserved addresses genuinely have no location, and
+  inventing one would be a false claim. Hosts sharing a city merge into
+  one marker labelled with the count. The tab only exists for tools that
+  record coordinates.
 
 ## 5. Implementation phases
 

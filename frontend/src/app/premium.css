@@ -6489,6 +6489,227 @@ pre,
   color: var(--warn);
 }
 
+/* ============ geo map (drawer → Map) ============ */
+
+/* Peta ini dekorasi orientasi, bukan alat ukur: garis pantai sudah
+   diproyeksikan sebagai konstanta, jadi tidak ada tile atau jaringan.
+   Warna memakai token supaya tema terang tidak menampilkan benua gelap
+   di atas laut terang. */
+.geo-body {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+}
+
+.geo-map {
+  width: 100%;
+  margin-inline: auto;
+}
+
+.geo-map-frame {
+  position: relative;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--accent-subtle), transparent 62%),
+    var(--geo-sea);
+  overflow: hidden;
+}
+
+.geo-map-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.geo-graticule line {
+  stroke: var(--border-subtle);
+  stroke-width: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.geo-graticule line.is-prime {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 4;
+}
+
+.geo-land {
+  fill: var(--geo-land);
+  stroke: var(--geo-land-line);
+  stroke-width: 0.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.geo-point {
+  cursor: default;
+  outline: none;
+}
+
+.geo-point-halo {
+  fill: var(--accent);
+  opacity: 0.14;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.geo-point-core {
+  fill: var(--accent);
+  stroke: var(--geo-sea);
+  stroke-width: 0.8;
+  transition: fill var(--dur-fast) var(--ease);
+}
+
+.geo-point.is-active .geo-point-halo {
+  opacity: 0.34;
+}
+
+.geo-point.is-active .geo-point-core {
+  fill: var(--accent-hover);
+}
+
+.geo-point:focus-visible .geo-point-halo {
+  opacity: 0.4;
+}
+
+.geo-point-count {
+  fill: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: calc(9px * var(--font-scale, 1));
+  pointer-events: none;
+}
+
+.geo-readout {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 20px;
+  margin-top: 6px;
+  font-size: calc(10.5px * var(--font-scale, 1));
+  color: var(--text-secondary);
+}
+
+.geo-readout-place {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.geo-readout-coord,
+.geo-readout-target {
+  color: var(--text-muted);
+}
+
+.geo-readout-target {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 45%;
+}
+
+.geo-readout-hint {
+  color: var(--text-muted);
+}
+
+.geo-countries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: var(--space-3);
+}
+
+.geo-country {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--text-secondary);
+}
+
+.geo-country-count {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.geo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--space-3);
+  list-style: none;
+}
+
+.geo-list-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px var(--space-3);
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+.geo-list-row:nth-child(odd) {
+  background: var(--surface-hover);
+}
+
+.geo-list-place {
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.geo-list-coord {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.geo-list-target {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.geo-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  font-size: calc(11.5px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.geo-empty strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.geo-empty code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--accent);
+}
+
+.geo-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--accent-subtle);
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+
 /* ============ reduced motion: kill decorative loops ============ */
 
 @media (prefers-reduced-motion: reduce) {

@@ -150,6 +150,12 @@
   --hero-glow-b: rgba(99, 102, 241, 0.12);
   --hero-grid-line: rgba(255, 255, 255, 0.035);
   --hairline: rgba(255, 255, 255, 0.06);
+  /* Peta geo: laut dan darat butuh pasangan yang sengaja dibuat. Memakai
+     bg-inset/bg-raised tidak cukup — selisih keduanya terlalu kecil
+     sehingga benua nyaris tidak terlihat. */
+  --geo-sea: #0b0d12;
+  --geo-land: #262c3d;
+  --geo-land-line: #3d4557;
   --shadow-tile: inset 0 1px 0 rgba(255, 255, 255, 0.03),
     0 14px 36px -22px rgba(0, 0, 0, 0.75);
 }
@@ -213,6 +219,11 @@
     0 12px 32px -20px rgba(46, 29, 82, 0.24);
   --surface-hover: rgba(22, 20, 31, 0.045);
   --error-border: rgba(178, 59, 59, 0.35);
+  /* Peta geo terang: laut lebih gelap dari darat supaya garis pantai
+     terbaca; titik aksen violet tetap kontras di atas keduanya. */
+  --geo-sea: #ded9ec;
+  --geo-land: #fbfafe;
+  --geo-land-line: #c9c3dd;
 }
 
 /* prefers-reduced-motion: transisi ke 0 kecuali opacity (PLAN 05 §2.5 / DESIGN/UI.md §2) */

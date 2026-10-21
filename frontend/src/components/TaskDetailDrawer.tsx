@@ -9,6 +9,7 @@ import {
   CopyIcon,
   DownloadIcon,
   FolderIcon,
+  GlobeIcon,
   ListIcon,
   PlayIcon,
   SearchIcon,
@@ -19,6 +20,7 @@ import {
 } from "./icons";
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
+import { GeoMap } from "./GeoMap";
 import {
   agentCancel,
   taskApprove,
@@ -46,8 +48,12 @@ import { useAgentStore } from "../stores/agentStore";
 import { appendLiveLogs, resetLiveLogs, resetLiveResults, seedLiveResults, useTaskStore } from "../stores/taskStore";
 import { useDocumentVisible } from "../lib/visibility";
 import { extraFacts, groupByTarget, parseExtra } from "../lib/resultExtra";
+import { countryTallies, formatCoord, geoPoints, placeLabel } from "../lib/geo";
 
-type Tab = "overview" | "results" | "logs" | "files" | "detection" | "workers";
+/** Tool yang menulis latitude/longitude ke kolom `extra`. */
+const GEO_TOOLS = new Set(["ip_geo"]);
+
+type Tab = "overview" | "results" | "map" | "logs" | "files" | "detection" | "workers";
 
 const LOG_TAIL = 300;
 
@@ -114,8 +120,16 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
     if (convAgents.length > 0) {
       list.push(["workers", `Agents (${convAgents.length})`, UsersIcon]);
     }
+    // Tab peta hanya muncul untuk tool yang menulis koordinat. Menampilkannya
+    // di setiap task berarti tab kosong di hampir semua run; menyembunyikannya
+    // untuk tool lain menghindari janji yang tidak bisa ditepati. Daftar ini
+    // tidak bisa diturunkan dari hasil tanpa query tambahan, jadi tool baru
+    // yang mulai menulis latitude/longitude harus ditambahkan di sini.
+    if (task && GEO_TOOLS.has(task.tool)) {
+      list.splice(2, 0, ["map", "Map", GlobeIcon]);
+    }
     return list;
-  }, [convAgents.length]);
+  }, [convAgents.length, task?.tool]);
 
   if (!task) {
     return (
@@ -249,6 +263,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
             />
           )}
           {tab === "results" && <ResultsTab taskId={taskId} active={active} />}
+          {tab === "map" && <MapTab taskId={taskId} active={active} />}
           {tab === "logs" && <LogsTab taskId={taskId} active={active} />}
           {tab === "files" && <FilesTab taskId={taskId} />}
           {tab === "detection" && (
@@ -1422,6 +1437,121 @@ function ResultsTab({ taskId, active }: { taskId: string; active: boolean }) {
 
 const EMPTY_LOGS: LogRow[] = [];
 const EMPTY_RESULTS: ResultRow[] = [];
+
+/** Batas baris yang dipindai untuk koordinat. ip_geo dibatasi 64 target. */
+const GEO_ROW_LIMIT = 500;
+
+/**
+ * MapTab menaruh host yang punya koordinat di atas peta dunia.
+ *
+ * Sumbernya kolom `extra`: `ip_geo` menulis latitude/longitude di sana.
+ * Baris tanpa koordinat (host privat, lookup gagal) tidak digambar sama
+ * sekali — menaruhnya di (0,0) akan menjadi klaim lokasi yang salah.
+ */
+function MapTab({ taskId, active }: { taskId: string; active: boolean }) {
+  const [rows, setRows] = useState<ResultRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const liveRows = useTaskStore((s) => s.liveResults[taskId] ?? EMPTY_RESULTS);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(false);
+    taskResults(taskId, 0, GEO_ROW_LIMIT, {})
+      .then((r) => {
+        if (!cancelled) setRows(r.rows);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId, active]);
+
+  // Selama run berjalan buffer live lebih baru daripada hasil query yang
+  // diambil saat tab dibuka, tetapi query itu tetap memuat baris yang
+  // dipancarkan sebelum drawer dibuka. Keduanya digabung per seq supaya
+  // peta tidak kehilangan titik hanya karena urutan pembukaan tab.
+  const source = useMemo(() => {
+    if (!active || liveRows.length === 0) return rows;
+    const bySeq = new Map<number, ResultRow>();
+    for (const r of rows) bySeq.set(r.seq, r);
+    for (const r of liveRows) bySeq.set(r.seq, r);
+    return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+  }, [active, rows, liveRows]);
+  const points = useMemo(() => geoPoints(source), [source]);
+  const countries = useMemo(() => countryTallies(points), [points]);
+  const hostCount = useMemo(
+    () => points.reduce((n, p) => n + p.targets.length, 0),
+    [points],
+  );
+
+  return (
+    <div className="drawer-section">
+      <div className="drawer-panel">
+        <div className="drawer-panel-head">
+          <span className="section-label">Where these hosts are</span>
+          <span className="drawer-rule" />
+          <span className="drawer-block-meta mono">
+            {points.length === 0
+              ? "no coordinates"
+              : `${hostCount} ${hostCount === 1 ? "host" : "hosts"} · ${points.length} ${
+                  points.length === 1 ? "location" : "locations"
+                }`}
+          </span>
+        </div>
+
+        {points.length > 0 ? (
+          <div className="geo-body">
+            <GeoMap points={points} maxWidth={520} />
+
+            {countries.length > 0 && (
+              <div className="geo-countries">
+                {countries.map((c) => (
+                  <span key={c.country} className="geo-country mono">
+                    {c.country}
+                    <span className="geo-country-count">{c.count}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <ul className="geo-list">
+              {points.map((p) => (
+                <li key={p.key} className="geo-list-row">
+                  <span className="geo-list-place">
+                    {placeLabel(p) || "Unknown location"}
+                  </span>
+                  <span className="geo-list-coord mono">{formatCoord(p.lat, p.lon)}</span>
+                  <span className="geo-list-target mono" title={p.targets.join(", ")}>
+                    {p.targets.length === 1 ? p.targets[0] : `${p.targets.length} hosts`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div className="geo-empty">
+            <span className="geo-empty-icon" aria-hidden="true">
+              <GlobeIcon size={20} />
+            </span>
+            <strong>
+              {loaded ? "No coordinates in this run" : "Looking for coordinates…"}
+            </strong>
+            {loaded && (
+              <span>
+                Run <code className="mono">ip_geo</code> on the hosts from this engagement
+                to place them on the map. Private and reserved addresses are classified
+                offline and have no location.
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function LogsTab({ taskId, active }: { taskId: string; active: boolean }) {
   const liveLogs = useTaskStore((s) => s.liveLogs[taskId] ?? EMPTY_LOGS);
