@@ -30,6 +30,7 @@ import { toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
 import { Agent1337Logo } from "./Agent1337Logo";
 import { ChatErrorCard, ERROR_KIND_TITLES } from "./ChatErrorCard";
+import { MessageNavRail, type MessageNavItem } from "./MessageNavRail";
 
 interface QuickPreset {
   label: string;
@@ -847,6 +848,15 @@ const LiveTurn = memo(function LiveTurn({
 });
 
 /**
+ * Kunci render satu baris pesan. Dipakai juga sebagai kunci anchor rail
+ * riwayat, jadi bentuknya harus stabil antar-render (id DB bila ada,
+ * kombinasi role/waktu/indeks untuk baris optimis).
+ */
+function messageKey(m: ChatMessageRow, idx: number): string {
+  return m.id || `msg-${m.role}-${m.createdAt || idx}-${idx}`;
+}
+
+/**
  * MessageView di-memo: pesan yang sudah selesai tidak boleh ikut render
  * ulang tiap fragmen stream. Tanpa memo, setiap delta merender ulang
  * SELURUH riwayat — termasuk ReactMarkdown untuk tiap jawaban lama — dan
@@ -1348,6 +1358,8 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevConvIdRef = useRef<string | null>(activeConvId);
   const prevMsgCountRef = useRef<number>(messages.length);
+  // Kunci pesan → elemen di timeline, untuk lompatan dari rail riwayat.
+  const anchorsRef = useRef(new Map<string, HTMLElement>());
 
   const [isPinned, setIsPinned] = useState(true);
   const [hasNewMessages, setHasNewMessages] = useState(false);
@@ -1426,6 +1438,17 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
     setHasNewMessages(false);
   }, []);
 
+  // Satu tanda per pesan user di rail riwayat. Teksnya dirapatkan supaya
+  // tooltip tetap satu baris walau pesannya multi-baris.
+  const navItems = useMemo<MessageNavItem[]>(
+    () =>
+      messages
+        .map((m, idx) => ({ m, key: messageKey(m, idx) }))
+        .filter(({ m }) => m && m.role === "user")
+        .map(({ m, key }) => ({ key, text: (m.content || "").trim().replace(/\s+/g, " ") })),
+    [messages],
+  );
+
   // Panel sticky dirender di SEMUA jalur (percakapan kosong, memuat,
   // normal) supaya satu kegagalan tidak berpindah tempat atau hilang.
   const stickyError = chatError ? (
@@ -1498,11 +1521,26 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
               // menampilkannya. Baris error lama (giliran sebelumnya)
               // tetap tampil sebagai riwayat.
               .filter((m) => !(m.role === "system_error" && chatError && m.content === chatError.message))
-              .map((m, idx) => (
-                <MessageErrorBoundary key={m.id || `msg-${m.role}-${m.createdAt || idx}-${idx}`}>
-                  <MessageView m={m} showThinking={showThinking} />
-                </MessageErrorBoundary>
-              ))}
+              .map((m, idx) => {
+                const key = messageKey(m, idx);
+                return (
+                  // Anchor rail riwayat: pembungkus ini satu-satunya
+                  // penanda posisi pesan di DOM. Dibersihkan saat elemen
+                  // dilepas supaya peta tidak menahan node mati.
+                  <div
+                    key={key}
+                    data-nav-anchor={key}
+                    ref={(el) => {
+                      if (el) anchorsRef.current.set(key, el);
+                      else anchorsRef.current.delete(key);
+                    }}
+                  >
+                    <MessageErrorBoundary>
+                      <MessageView m={m} showThinking={showThinking} />
+                    </MessageErrorBoundary>
+                  </div>
+                );
+              })}
             {/* finalizing = giliran sudah selesai, riwayat DB belum tiba:
                 timeline live tetap tampil (tanpa spinner) sampai baris
                 final menggantikannya dalam satu update. */}
@@ -1536,6 +1574,8 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
             <div ref={bottomRef} />
           </div>
         </div>
+
+        <MessageNavRail items={navItems} scrollRef={scrollRef} anchors={anchorsRef} />
 
         {!isPinned && (
           <button

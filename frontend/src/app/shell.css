@@ -613,6 +613,66 @@
   }
 }
 
+/* Rail riwayat: satu tanda per pesan user, mengambang di tepi kanan area
+   scroll. Garisnya putus-putus supaya terbaca sebagai penanda posisi,
+   bukan sebagai kontrol yang menuntut perhatian; opacity rendah sampai
+   di-hover/fokus, jadi riwayat panjang tidak terasa "dipenuhi UI". */
+.chat-nav-rail {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 8px 6px;
+  border-radius: 9999px;
+  background: var(--overlay-glass-bg);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(10px);
+  opacity: 0.55;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.chat-nav-rail:hover,
+.chat-nav-rail:focus-within {
+  opacity: 1;
+}
+
+.chat-nav-mark {
+  width: 14px;
+  height: 3px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  /* Tanda putus-putus: garis terpisah, bukan batang penuh. Terbaca
+     sebagai penanda posisi, bukan kontrol yang menuntut perhatian. */
+  background: repeating-linear-gradient(
+    to right,
+    var(--border-strong) 0 3px,
+    transparent 3px 6px
+  );
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease);
+}
+
+.chat-nav-mark:hover {
+  background: var(--accent-hover);
+  width: 20px;
+}
+
+.chat-nav-mark--active {
+  background: var(--accent);
+  width: 20px;
+}
+
+.chat-nav-mark:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .chat-inner {
   max-width: var(--chat-max-w);
   margin: 0 auto;
