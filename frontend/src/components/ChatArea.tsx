@@ -1575,7 +1575,17 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
           </div>
         </div>
 
-        <MessageNavRail items={navItems} scrollRef={scrollRef} anchors={anchorsRef} />
+        {/* Rail di-remount per percakapan: .chat-scroll punya key
+            activeConvId dan ikut dilepas saat ganti percakapan, sedangkan
+            effect rail hanya bergantung pada `visible`. Tanpa key, listener
+            scroll dan ResizeObserver tetap menempel ke node lama yang sudah
+            tidak di DOM — tanda aktif berhenti mengikuti scroll. */}
+        <MessageNavRail
+          key={activeConvId || "active"}
+          items={navItems}
+          scrollRef={scrollRef}
+          anchors={anchorsRef}
+        />
 
         {!isPinned && (
           <button

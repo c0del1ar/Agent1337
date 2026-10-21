@@ -20,13 +20,15 @@ interface MessageNavRailProps {
  * terlihat seluruhnya, dan tanda yang menunjuk ke pesan yang sama-sama
  * ada di layar tidak menolong siapa pun.
  */
-const MIN_ITEMS = 3;
+const MIN_ITEMS = 2;
 
 /**
  * Di bawah lebar ini rail disembunyikan: ia mengambang di tepi kanan,
  * dan pada tile chat yang sempit tanda-tandanya akan menimpa teks.
+ * Ambangnya di bawah lebar tile split-view (sekitar 560px) supaya rail
+ * tetap ada di sana — konten chat di tile itu masih menyisakan gutter.
  */
-const MIN_WIDTH = 620;
+const MIN_WIDTH = 460;
 
 /**
  * MessageNavRail — peta riwayat percakapan yang mengambang di tepi kanan:
