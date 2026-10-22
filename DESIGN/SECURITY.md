@@ -102,9 +102,10 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T13 tools: sql_inject,
+Exploitation is native and bounded (the T1–T14 tools: sql_inject,
 command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
-xxe_verify, nosql_inject, ldap_inject, jwt_audit, php_session_uaf):
+xxe_verify, nosql_inject, ldap_inject, jwt_audit, php_session_uaf,
+forminator_upload):
 they confirm and demonstrate vulnerabilities on user-designated
 targets with fixed payload corpora, bounded extraction (metadata, a
 fixed file list, fixed recon commands, fixed internal endpoints),
@@ -121,6 +122,16 @@ fixed session-path/LFI-parameter corpus; its deliberate upload stall
 can crash the target, so a 5xx or reset during the upload is reported
 only as a crash indicator — the UAF is never claimed as proven
 black-box, and confirmation requires the canary plus command output.
+forminator_upload reproduces CVE-2026-15748 on a user-supplied
+WordPress page: it submits the form with one tool-built forged field
+record and one file from a fixed MIME-bypass corpus, locates the stored
+file through the public media REST endpoint using a per-run canary
+(no path guessing, no directory listing), and reports `confirmed` only
+when the fixed recon commands actually executed and a second
+independent canary reproduced the chain. A located-but-inert file
+(served as source, or neutralised by .htaccess) is reported as
+`write_confirmed` — never as RCE. The uploaded filename and payload are
+tool-built; the model chooses only the page URL.
 They never relay arbitrary queries,
 commands, files, or URLs from the model, and never build persistence,
 C2, or self-propagation.

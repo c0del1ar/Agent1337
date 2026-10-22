@@ -170,8 +170,9 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | ldap_inject | `confirmed` |
 | jwt_audit | `confirmed` |
 | php_session_uaf | `confirmed`, `cmd_output` |
+| forminator_upload | `confirmed`, `write_confirmed`, `cmd_output` |
 
-The twelve exploitation tools are also consumers: they take full URLs
+The thirteen exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -185,7 +186,15 @@ endpoint plus the user's own token — it audits, never cracks beyond its
 fixed 30-entry dictionary. php_session_uaf takes the page URL plus an
 optional list of LFI parameter names; its payload and session-path
 corpus are fixed, and a 5xx during the paced upload is only a crash
-indicator, never a confirmation.
+indicator, never a confirmation. forminator_upload takes a WordPress
+page URL and reproduces CVE-2026-15748 (Forminator Forms <= 1.56.1):
+one tool-built forged field record, one file from a fixed MIME-bypass
+corpus, then the file is located through the public media REST endpoint
+by its per-run canary. Its states are mutually exclusive — `confirmed`
+plus `cmd_output` when the fixed recon commands executed and a second
+canary verified the chain, `write_confirmed` when the file was located
+but is inert (served as source or neutralised by .htaccess), and
+`unlocated` when nothing appeared in the media library.
 
 Consumer kinds differ:
 

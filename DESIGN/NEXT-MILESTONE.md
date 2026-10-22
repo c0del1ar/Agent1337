@@ -25,8 +25,13 @@ jwt_tool/jwt-cracker), and the php2shell tranche (php_session_uaf —
 CVE-2026-109618 / CVE-2026-109619 session-poison + LFI chain with a
 fixed payload, fixed session-path/LFI-parameter corpora, a paced
 upload stall, and canary re-verification; 5xx/reset during the stall
-is reported only as a crash indicator) are shipped. What remains, in
-the order I would tackle them:
+is reported only as a crash indicator), and the Forminator tranche
+(forminator_upload — CVE-2026-15748 on Forminator Forms <= 1.56.1: one
+tool-built forged field record with a fixed MIME-bypass corpus, the
+stored file located through the public media REST endpoint by its
+per-run canary, second-canary verification, and an honest
+`write_confirmed` state when the file is located but inert) are
+shipped. What remains, in the order I would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)
 

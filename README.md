@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 109+ deterministic tools across discovery, OSINT
+- **Toolkit** — 110+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -27,7 +27,7 @@ Feature surface:
   mapping and full IPv6 support. Offensive depth: native exploitation
   tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
   rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
-  php_session_uaf)
+  php_session_uaf, forminator_upload)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -48,7 +48,14 @@ Feature surface:
   upload-progress multipart and including it via a fixed LFI parameter
   corpus, proving execution with a per-run canary plus id/ver output
   (a 5xx during the stall is reported only as a crash indicator, never
-  as confirmation). Defensive
+  as confirmation); forminator_upload reproduces CVE-2026-15748
+  (Forminator <= 1.56.1) by forging a Select record that Forminator
+  stores unsanitised, carrying a fixed MIME-bypass config that lets a
+  canary PHP file through, then locating the written file through the
+  public WordPress media REST endpoint instead of guessing the random
+  path — proof requires the canary plus id/ver output and is re-verified
+  with a second canary, while a file that is only served as source is
+  reported as a confirmed write, never as RCE. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, and `detection_payloads` (validates the embedded
