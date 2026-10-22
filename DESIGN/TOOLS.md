@@ -171,8 +171,9 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | jwt_audit | `confirmed` |
 | php_session_uaf | `confirmed`, `cmd_output` |
 | forminator_upload | `confirmed`, `write_confirmed`, `cmd_output` |
+| mainwp_register | `confirmed`, `admin_session` |
 
-The thirteen exploitation tools are also consumers: they take full URLs
+The fourteen exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -194,7 +195,14 @@ by its per-run canary. Its states are mutually exclusive — `confirmed`
 plus `cmd_output` when the fixed recon commands executed and a second
 canary verified the chain, `write_confirmed` when the file was located
 but is inert (served as source or neutralised by .htaccess), and
-`unlocated` when nothing appeared in the media library.
+`unlocated` when nothing appeared in the media library. mainwp_register
+takes a WordPress site URL plus ONE administrator login name (never a
+wordlist) and reproduces the MainWP Child < 6.1.2 passwordless
+registration bypass: it POSTs `function=register` with a public key it
+generates and whose private half it discards, and reports `confirmed`
+plus `admin_session` only when the site issued authentication cookies
+AND those cookies opened administrator-only pages that stay closed
+without them. Cookie values are never stored or quoted.
 
 Consumer kinds differ:
 

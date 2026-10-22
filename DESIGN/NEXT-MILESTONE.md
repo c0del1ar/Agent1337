@@ -30,8 +30,12 @@ is reported only as a crash indicator), and the Forminator tranche
 tool-built forged field record with a fixed MIME-bypass corpus, the
 stored file located through the public media REST endpoint by its
 per-run canary, second-canary verification, and an honest
-`write_confirmed` state when the file is located but inert) are
-shipped. What remains, in the order I would tackle them:
+`write_confirmed` state when the file is located but inert), and the
+MainWP tranche (mainwp_register — the MainWP Child < 6.1.2 unauthenticated
+administrator bypass: one register POST with a tool-generated public key
+whose private half is discarded, confirmed only when cookies are issued
+AND they open administrator-only pages that stay closed without them,
+with cookie values never stored) are shipped. What remains, in the order I would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)
 

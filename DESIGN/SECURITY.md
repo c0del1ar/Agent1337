@@ -102,10 +102,10 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T14 tools: sql_inject,
+Exploitation is native and bounded (the T1–T15 tools: sql_inject,
 command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
 xxe_verify, nosql_inject, ldap_inject, jwt_audit, php_session_uaf,
-forminator_upload):
+forminator_upload, mainwp_register):
 they confirm and demonstrate vulnerabilities on user-designated
 targets with fixed payload corpora, bounded extraction (metadata, a
 fixed file list, fixed recon commands, fixed internal endpoints),
@@ -131,7 +131,19 @@ when the fixed recon commands actually executed and a second
 independent canary reproduced the chain. A located-but-inert file
 (served as source, or neutralised by .htaccess) is reported as
 `write_confirmed` — never as RCE. The uploaded filename and payload are
-tool-built; the model chooses only the page URL.
+tool-built; the model chooses only the page URL. mainwp_register
+reproduces the MainWP Child < 6.1.2 passwordless-registration bypass
+with a single tool-built register POST: the RSA key pair is generated in
+memory and only the public half is sent, the private half is never
+returned or stored, and the `server` field (dashboard URL) is deliberately
+omitted because the chain does not need it and it would leave a bogus URL
+in the target's options. The login name comes from the user (one name,
+not a wordlist — no credential guessing). Confirmation requires the
+plugin's own register=OK response, authentication cookies actually issued,
+those cookies opening administrator-only pages, and the same pages NOT
+being open without them. Cookie values are never persisted or quoted in
+findings (names only), and the tool performs no post-exploitation and no
+cleanup of the target.
 They never relay arbitrary queries,
 commands, files, or URLs from the model, and never build persistence,
 C2, or self-propagation.

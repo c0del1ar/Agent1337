@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 110+ deterministic tools across discovery, OSINT
+- **Toolkit** — 111+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -27,7 +27,7 @@ Feature surface:
   mapping and full IPv6 support. Offensive depth: native exploitation
   tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
   rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
-  php_session_uaf, forminator_upload)
+  php_session_uaf, forminator_upload, mainwp_register)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -55,7 +55,12 @@ Feature surface:
   public WordPress media REST endpoint instead of guessing the random
   path — proof requires the canary plus id/ver output and is re-verified
   with a second canary, while a file that is only served as source is
-  reported as a confirmed write, never as RCE. Defensive
+  reported as a confirmed write, never as RCE; mainwp_register
+  reproduces the MainWP Child < 6.1.2 unauthenticated administrator
+  bypass with one register POST carrying a tool-generated public key
+  whose private half is discarded, confirming only when the site issues
+  authentication cookies that open administrator-only pages staying
+  closed without them (cookie values are never stored). Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, and `detection_payloads` (validates the embedded
