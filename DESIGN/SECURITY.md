@@ -102,11 +102,11 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T18 tools: sql_inject,
+Exploitation is native and bounded (the T1–T19 tools: sql_inject,
 command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
 xxe_verify, nosql_inject, ldap_inject, jwt_audit, php_session_uaf,
 forminator_upload, mainwp_register, nextjs_middleware_bypass,
-vite_fs_bypass, n8n_form_file_read):
+vite_fs_bypass, n8n_form_file_read, grafana_path_traversal):
 they confirm and demonstrate vulnerabilities on user-designated
 targets with fixed payload corpora, bounded extraction (metadata, a
 fixed file list, fixed recon commands, fixed internal endpoints),

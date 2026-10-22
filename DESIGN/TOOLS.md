@@ -175,8 +175,9 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | nextjs_middleware_bypass | `confirmed`, `bypass` |
 | vite_fs_bypass | `confirmed`, `file_read` |
 | n8n_form_file_read | `confirmed`, `file_read` |
+| grafana_path_traversal | `confirmed`, `file_read` |
 
-The seventeen exploitation tools are also consumers: they take full URLs
+The eighteen exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -212,6 +213,20 @@ generates and whose private half it discards, and reports `confirmed`
 plus `admin_session` only when the site issued authentication cookies
 AND those cookies opened administrator-only pages that stay closed
 without them. Cookie values are never stored or quoted.
+grafana_path_traversal takes a Grafana base URL and reproduces
+CVE-2021-43798: a fixed thirteen-level `../` sequence under
+`/public/plugins/<id>/` walks out of the plugin directory, because
+that static route never normalises dot segments. Both corpora are
+fixed — the bundled plugin ids and the same well-known system files —
+so the model chooses only the target. Confirmation is differential:
+`plugin.json` must return 200 carrying that plugin's own id (which
+also proves the route exists and the target is Grafana), a control
+traversal to a per-run random nonexistent path must return no file
+signature, the real traversal must return 200 content matching the
+file's signature, and a second plugin id must return byte-identical
+content while the repeated control stays closed. If the control leaks
+a signature the response does not depend on the path, so nothing is
+claimed; if the plugin route is absent the target is never claimed.
 nextjs_middleware_bypass takes a Next.js application URL and reproduces
 CVE-2025-29927: it sends one fixed `x-middleware-subrequest` value — the
 middleware file name repeated five times, which is Next.js's internal

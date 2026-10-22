@@ -192,7 +192,10 @@ jobs:
             FuzzViteOrigin \
             FuzzN8NFormBody \
             FuzzN8NFileContent \
-            FuzzN8NEndpoint
+            FuzzN8NEndpoint \
+            FuzzGrafanaOrigin \
+            FuzzGrafanaTraversalURL \
+            FuzzGrafanaFileContent
           do
             echo "::group::$target"
             go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s

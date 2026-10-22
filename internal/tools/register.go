@@ -271,6 +271,19 @@ func RegisterAll() {
 	// diulang. Kontrol yang sudah ber-signature = isi respons tidak
 	// terpercaya, tidak diklaim. RiskLevel HIGH → gate M-A.
 	registry.Register(N8NFormFileRead())
+	// Eksploitasi native lanjutan (T19, permintaan user): grafana_path_traversal
+	// mereproduksi CVE-2021-43798 — rute plugin statis
+	// /public/plugins/<id>/ tidak menormalkan `../`, sehingga deretan
+	// traversal TETAP (13 level) membaca file di luar folder plugin tanpa
+	// autentikasi. Dua korpus TETAP: id plugin bawaan Grafana dan
+	// well-known system files; model hanya memilih target, tidak pernah
+	// memilih file. Konfirmasi diferensial: plugin.json harus 200 dengan
+	// id plugin itu, kontrol path-tidak-ada harus tanpa isi file,
+	// traversal harus 200 + signature, dan id plugin KEDUA harus
+	// mengembalikan isi identik dengan kontrol ulang tetap tertutup.
+	// Rute plugin yang tidak ada = bukan target ini, tidak diklaim.
+	// RiskLevel HIGH → gate M-A.
+	registry.Register(GrafanaPathTraversal())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

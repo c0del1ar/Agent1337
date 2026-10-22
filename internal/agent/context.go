@@ -73,13 +73,15 @@ Behavior:
 	   cmd_output), forminator_upload (confirmed, write_confirmed,
 	   cmd_output), mainwp_register (confirmed, admin_session),
 	   nextjs_middleware_bypass (confirmed, bypass), vite_fs_bypass
-	   (confirmed, file_read), n8n_form_file_read (confirmed, file_read).
+	   (confirmed, file_read), n8n_form_file_read (confirmed, file_read),
+	   grafana_path_traversal (confirmed, file_read).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
 	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
 	   forminator_upload, mainwp_register, nextjs_middleware_bypass,
-	   vite_fs_bypass and n8n_form_file_read, require user approval
+	   vite_fs_bypass, n8n_form_file_read and grafana_path_traversal,
+	   require user approval
 	   before they run. ssti_eval's engine/confirmed
 	   output feeds rce_exec (same URL + param); read CVE ids from
 	   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
@@ -145,6 +147,20 @@ Behavior:
 	   already returns a signature, the response does not depend on the
 	   path we sent: that is reported and never claimed. Version is not
 	   claimed (affected >= 1.65.0 < 1.121.0).
+	   grafana_path_traversal reproduces CVE-2021-43798 on a Grafana
+	   instance: the static plugin route /public/plugins/<id>/ does not
+	   normalise "..", so a fixed thirteen-level traversal reads files
+	   outside the plugin directory without authentication. There is no
+	   payload and no credential, and you cannot name a file or a plugin
+	   id — both corpora are fixed (bundled plugin ids, and the same
+	   well-known system files), so only the target URL is yours to
+	   choose. confirmed + file_read mean /public/plugins/<id>/plugin.json
+	   returned 200 with that plugin's own id, a control traversal to a
+	   random nonexistent path returned no file signature, the real
+	   traversal returned 200 content matching that file's signature, and
+	   a second plugin id returned byte-identical content with the control
+	   still closed. A target whose plugin route is absent is never
+	   claimed. Version is not claimed from traversal behaviour.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not

@@ -55,7 +55,15 @@ differential confirmation that includes a per-run negative control
 (a nonexistent path must yield no signature), a signature-checked real
 read, and a repeated read plus repeated control; a control that already
 yields a signature means the response does not depend on the path sent
-and nothing is claimed) are shipped. What remains, in the order I would tackle them:
+and nothing is claimed), and the Grafana tranche (grafana_path_traversal
+— CVE-2021-43798: a fixed thirteen-level `../` under
+`/public/plugins/<id>/`, a fixed plugin-id corpus plus the same
+well-known-file corpus so the model names neither, and a differential
+confirmation requiring a plugin.json baseline carrying that plugin's own
+id, a negative control that yields no signature, a signature-checked
+real read, a byte-identical second read through another plugin id, and a
+repeated control; a target without the plugin route is never claimed)
+are shipped. What remains, in the order I would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)
 

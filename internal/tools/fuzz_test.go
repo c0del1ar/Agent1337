@@ -1288,3 +1288,97 @@ func jsonUTF8(s string) string {
 	}
 	return b.String()
 }
+
+// FuzzGrafanaOrigin: URL target acak → parser tidak boleh panic, hasil
+// yang valid selalu http/https dengan host.
+func FuzzGrafanaOrigin(f *testing.F) {
+	f.Add("http://h:3000")
+	f.Add("https://h")
+	f.Add("HTTP://H:3000/dashboard")
+	f.Add("http://[::1]:3000")
+	f.Add("not a url")
+	f.Add("")
+	f.Add("ftp://h/x")
+	f.Add("http://")
+	f.Add("//h")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := grafanaOrigin(raw)
+		if _, err2 := grafanaOrigin(raw); (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			return
+		}
+		u, perr := url.Parse(got)
+		if perr != nil || u.Host == "" {
+			t.Fatalf("origin tidak valid: %q", got)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			t.Fatalf("skema %q lolos: %q", u.Scheme, got)
+		}
+		if u.Path != "" || u.RawQuery != "" {
+			t.Fatalf("origin memuat path/query: %q", got)
+		}
+	})
+}
+
+// FuzzGrafanaTraversalURL: id plugin dan path file acak → URL yang
+// dibangun selalu berprefix rute plugin dengan kedalaman traversal TETAP,
+// dan tidak pernah panic.
+func FuzzGrafanaTraversalURL(f *testing.F) {
+	f.Add("alertlist", "/etc/passwd")
+	f.Add("graph", "/etc/os-release")
+	f.Add("", "")
+	f.Add("../../etc", "../../../etc/passwd")
+	f.Add("a b", "/etc/hosts")
+	f.Add("x", "no-leading-slash")
+
+	f.Fuzz(func(t *testing.T, plugin, file string) {
+		got := grafanaTraversalURL("http://h:3000", plugin, file)
+		if !strings.HasPrefix(got, "http://h:3000/public/plugins/") {
+			t.Fatalf("URL tidak berprefix rute plugin: %q", got)
+		}
+		if !strings.Contains(got, strings.Repeat("../", grafanaTraversalDepth)) {
+			t.Fatalf("kedalaman traversal hilang: %q", got)
+		}
+		// File selalu di-join sebagai path relatif: awalan "/" dibuang
+		// supaya tidak menjadi path absolut di sisi klien.
+		tail := got[strings.Index(got, strings.Repeat("../", grafanaTraversalDepth))+len(strings.Repeat("../", grafanaTraversalDepth)):]
+		if strings.HasPrefix(tail, "/") && !strings.HasPrefix(file, "/") {
+			t.Fatalf("file relatif menjadi absolut: %q", got)
+		}
+	})
+}
+
+// FuzzGrafanaFileContent: body respons acak → gate konten tidak boleh
+// panic, dan setiap hasil positif harus lolos signature file itu.
+func FuzzGrafanaFileContent(f *testing.F) {
+	f.Add("root:x:0:0:root:/root:/bin/ash\n")
+	f.Add("PRETTY_NAME=\"Alpine Linux\"\n")
+	f.Add("127.0.0.1\tlocalhost\n")
+	f.Add("197a8dfe4c58\n")
+	f.Add("<html><body>login</body></html>")
+	f.Add(`{"message":"Plugin file not found"}`)
+	f.Add("")
+	f.Add("\x00\x01\x02")
+	f.Add(strings.Repeat("a", 9000))
+
+	f.Fuzz(func(t *testing.T, body string) {
+		for _, fdef := range grafanaFiles {
+			content, ok := grafanaFileContent(body, fdef)
+			if !ok {
+				continue
+			}
+			if !fdef.sig(content) {
+				t.Fatalf("hasil positif gagal signature %s: %q", fdef.path, content)
+			}
+			if len(content) > grafanaMaxContentBytes {
+				t.Fatalf("konten %d > %d", len(content), grafanaMaxContentBytes)
+			}
+			if strings.HasPrefix(content, "<") || strings.HasPrefix(content, "{") {
+				t.Fatalf("HTML/JSON lolos sebagai isi file: %q", content)
+			}
+		}
+	})
+}

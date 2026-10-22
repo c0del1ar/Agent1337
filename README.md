@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 114+ deterministic tools across discovery, OSINT
+- **Toolkit** — 115+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -28,7 +28,8 @@ Feature surface:
   tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
   rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
   php_session_uaf, forminator_upload, mainwp_register,
-  nextjs_middleware_bypass, vite_fs_bypass, n8n_form_file_read)
+  nextjs_middleware_bypass, vite_fs_bypass, n8n_form_file_read,
+  grafana_path_traversal)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -94,7 +95,18 @@ Feature surface:
   return 2xx content matching that file's signature, and a second read
   plus a repeated control must reproduce it with identical content. If
   the negative control already yields a signature the response does not
-  depend on the path sent, so nothing is claimed. Defensive
+  depend on the path sent, so nothing is claimed; grafana_path_traversal
+  reproduces CVE-2021-43798 — the December 2021 Grafana 8.x 0day — by
+  placing a fixed thirteen-level `../` sequence under
+  `/public/plugins/<id>/`, a static route that never normalises dot
+  segments. Both corpora are fixed (bundled plugin ids and the same
+  well-known system files), so only the target URL is the model's to
+  choose. Proof is differential: `plugin.json` must return 200 with
+  that plugin's own id, a control traversal to a random nonexistent
+  path must return no file signature, the real traversal must return
+  200 content matching the file's signature, and a second plugin id
+  must return byte-identical content with the control still closed. A
+  target without the plugin route is never claimed. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, and `detection_payloads` (validates the embedded
