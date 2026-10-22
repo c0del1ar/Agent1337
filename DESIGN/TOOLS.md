@@ -172,8 +172,9 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | php_session_uaf | `confirmed`, `cmd_output` |
 | forminator_upload | `confirmed`, `write_confirmed`, `cmd_output` |
 | mainwp_register | `confirmed`, `admin_session` |
+| nextjs_middleware_bypass | `confirmed`, `bypass` |
 
-The fourteen exploitation tools are also consumers: they take full URLs
+The fifteen exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -203,6 +204,20 @@ generates and whose private half it discards, and reports `confirmed`
 plus `admin_session` only when the site issued authentication cookies
 AND those cookies opened administrator-only pages that stay closed
 without them. Cookie values are never stored or quoted.
+nextjs_middleware_bypass takes a Next.js application URL and reproduces
+CVE-2025-29927: it sends one fixed `x-middleware-subrequest` value — the
+middleware file name repeated five times, which is Next.js's internal
+recursion depth — to protected paths. There is no payload and no
+credential: the model may name paths (each starting with `/`) but never
+a host or a full URL, and a value carrying a scheme, `..`, or a control
+character is rejected outright rather than cleaned. Confirmation is a
+three-way differential per path: the baseline must be protected
+(401/403 or a redirect to a login page), a depth-one control value must
+stay protected, and the depth-five value must return 200 content that is
+neither a login form nor a soft-404 page, then the hit is re-verified.
+A site that opens for any header value is reported as a different
+mechanism and never claimed as this CVE; the Next.js version is not
+claimed because fingerprinting is unreliable.
 
 Consumer kinds differ:
 

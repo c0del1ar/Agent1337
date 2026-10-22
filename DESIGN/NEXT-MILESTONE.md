@@ -35,7 +35,14 @@ MainWP tranche (mainwp_register — the MainWP Child < 6.1.2 unauthenticated
 administrator bypass: one register POST with a tool-generated public key
 whose private half is discarded, confirmed only when cookies are issued
 AND they open administrator-only pages that stay closed without them,
-with cookie values never stored) are shipped. What remains, in the order I would tackle them:
+with cookie values never stored), and the Next.js tranche
+(nextjs_middleware_bypass — CVE-2025-29927: one fixed
+`x-middleware-subrequest` value carrying the middleware file name five
+times, no payload and no credential, model-supplied paths only, and a
+three-way differential (protected baseline, protected depth-one control,
+real content at depth five) with re-verification; a site that opens for
+any header value is a different mechanism and is never claimed) are
+shipped. What remains, in the order I would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)
 

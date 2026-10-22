@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 111+ deterministic tools across discovery, OSINT
+- **Toolkit** — 112+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -27,7 +27,8 @@ Feature surface:
   mapping and full IPv6 support. Offensive depth: native exploitation
   tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
   rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
-  php_session_uaf, forminator_upload, mainwp_register)
+  php_session_uaf, forminator_upload, mainwp_register,
+  nextjs_middleware_bypass)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -60,7 +61,18 @@ Feature surface:
   bypass with one register POST carrying a tool-generated public key
   whose private half is discarded, confirming only when the site issues
   authentication cookies that open administrator-only pages staying
-  closed without them (cookie values are never stored). Defensive
+  closed without them (cookie values are never stored);
+  nextjs_middleware_bypass reproduces CVE-2025-29927 by sending one
+  fixed `x-middleware-subrequest` value (the middleware file name
+  repeated five times, matching Next.js's internal recursion depth) to
+  a fixed set of protected paths — it carries no payload and no
+  credential, and the model may name paths but never hosts. Proof is a
+  three-way differential per path: the baseline must be protected, a
+  depth-one control value must stay protected, and the depth-five value
+  must return real protected content that is neither a login form nor a
+  catch-all page, reproduced on a second attempt. A site that opens for
+  any header value is a different mechanism and is never claimed as
+  this CVE; the Next.js version is not claimed. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, and `detection_payloads` (validates the embedded

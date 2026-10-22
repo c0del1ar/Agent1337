@@ -102,10 +102,10 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T15 tools: sql_inject,
+Exploitation is native and bounded (the T1–T16 tools: sql_inject,
 command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
 xxe_verify, nosql_inject, ldap_inject, jwt_audit, php_session_uaf,
-forminator_upload, mainwp_register):
+forminator_upload, mainwp_register, nextjs_middleware_bypass):
 they confirm and demonstrate vulnerabilities on user-designated
 targets with fixed payload corpora, bounded extraction (metadata, a
 fixed file list, fixed recon commands, fixed internal endpoints),
@@ -143,7 +143,19 @@ plugin's own register=OK response, authentication cookies actually issued,
 those cookies opening administrator-only pages, and the same pages NOT
 being open without them. Cookie values are never persisted or quoted in
 findings (names only), and the tool performs no post-exploitation and no
-cleanup of the target.
+cleanup of the target. nextjs_middleware_bypass reproduces
+CVE-2025-29927 with a single fixed header value — the middleware file
+name repeated five times, the recursion depth Next.js itself uses — and
+no payload at all: it never sends a command, a file, or a credential,
+and never POSTs. The only model-supplied value is a list of paths; each
+must start with `/`, and a value carrying a scheme, `..`, or a control
+character is rejected rather than sanitised, so the host can never come
+from the model. Confirmation is differential and three-way: the baseline
+must be protected, a depth-one control value must stay protected, and
+the depth-five value must return real protected content that is neither
+a login form nor a catch-all page, reproduced on a second attempt. A
+site that opens for any header value is reported as a different
+mechanism, never as this CVE, and the version is not claimed.
 They never relay arbitrary queries,
 commands, files, or URLs from the model, and never build persistence,
 C2, or self-propagation.
