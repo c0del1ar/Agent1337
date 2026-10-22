@@ -71,18 +71,98 @@ Behavior:
 	   (confirmed, engine), ssrf_fetch (confirmed, redirect_only),
 	   rce_exec (confirmed, cmd_output), cve_poc (confirmed), xxe_verify
 	   (confirmed, file_read), nosql_inject (confirmed), ldap_inject
-	   (confirmed), jwt_audit (confirmed).
+	   (confirmed), jwt_audit (confirmed), php_session_uaf (confirmed,
+	   cmd_output), forminator_upload (confirmed, write_confirmed,
+	   cmd_output), mainwp_register (confirmed, admin_session),
+	   nextjs_middleware_bypass (confirmed, bypass), vite_fs_bypass
+	   (confirmed, file_read), n8n_form_file_read (confirmed, file_read),
+	   grafana_path_traversal (confirmed, file_read).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
-	   them, plus rce_exec, cve_poc and jwt_audit, require user approval
-	   before they run. ssti_eval's engine/confirmed output feeds
-	   rce_exec (same URL + param); read CVE ids from cve_lookup /
-	   exploit_intel results into cve_poc's "cves" filter. cve_poc's and
-	   xxe_verify's "callback" must be a literal IP:port the TARGET can
-	   reach (the transient OOB listener binds it for the task only).
-	   jwt_audit takes one endpoint URL plus the user's own JWT in
-	   "token" — never another party's token.
+	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
+	   forminator_upload, mainwp_register, nextjs_middleware_bypass,
+	   vite_fs_bypass, n8n_form_file_read and grafana_path_traversal,
+	   require user approval
+	   before they run. ssti_eval's engine/confirmed
+	   output feeds rce_exec (same URL + param); read CVE ids from
+	   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
+	   cve_poc's and xxe_verify's "callback" must be a literal IP:port the
+	   TARGET can reach (the transient OOB listener binds it for the task
+	   only). jwt_audit takes one endpoint URL plus the user's own JWT in
+	   "token" — never another party's token. php_session_uaf reproduces
+	   the php2shell chain (CVE-2026-109618 / CVE-2026-109619) on a PHP
+	   URL: it takes the page URL and an optional "params" list of LFI
+	   parameter names, and its upload carries only the fixed recon
+	   commands id/ver — a 5xx during the paced upload is a crash
+	   indicator, never a confirmation. forminator_upload reproduces
+	   CVE-2026-15748 (Forminator Forms <= 1.56.1) on a WordPress page
+	   URL: it submits the form with one forged field record (fixed
+	   return/upload keys) and one fixed MIME-bypass file, then locates
+	   the stored file through the public media REST endpoint using a
+	   per-run canary; confirmed + cmd_output mean the fixed recon
+	   commands actually executed, write_confirmed means the file was
+	   located but served as source or neutralised by .htaccess.
+	   mainwp_register reproduces the MainWP Child < 6.1.2
+	   unauthenticated administrator bypass on a WordPress site: it
+	   sends one register POST with a single login name you choose (not
+	   a wordlist) and a tool-generated public key whose private half is
+	   discarded. confirmed + admin_session mean the site issued
+	   authentication cookies AND those cookies opened administrator-only
+	   pages that stay closed without them. Cookie values are never
+	   stored or quoted. nextjs_middleware_bypass reproduces
+	   CVE-2025-29927 on a Next.js app: it sends one fixed header
+	   (x-middleware-subrequest carrying the middleware file name
+	   repeated five times) to a set of protected paths. It has no
+	   payload and no credential; you may name paths (each starting with
+	   "/") but never a host or URL — the host always comes from
+	   targets. confirmed + bypass mean the baseline request was
+	   protected, a depth-one control value stayed protected, and the
+	   depth-five value returned real protected content that is neither
+	   a login form nor a catch-all page, reproduced on a second try.
+	   Version is not claimed. A site that opens for any header value is
+	   reported as a different mechanism and never claimed as this CVE.
+	   vite_fs_bypass reproduces CVE-2025-30208 on a Vite dev server: it
+	   appends one fixed query suffix (?raw?? or ?import&raw??) to an
+	   @fs URL. There is no payload and no credential, and you cannot
+	   name a file — the corpus is a fixed list of well-known system
+	   files (/etc/passwd, /etc/os-release, /etc/hosts, /etc/hostname),
+	   so only the target URL is yours to choose. confirmed + file_read
+	   mean the plain @fs URL was blocked with 403, the bypass returned
+	   real file content matching that file's signature, and a second
+	   suffix syntax plus a repeated baseline reproduced it. A server
+	   whose plain @fs URL already serves the file has no gate at all:
+	   that is reported as ungated, never as this CVE. Version is not
+	   claimed. n8n_form_file_read reproduces CVE-2026-21858 ("Ni8mare")
+	   on an n8n Form Webhook endpoint: n8n calls copyBinaryFile() on
+	   req.body.files without checking that the request is really
+	   multipart/form-data, so one fixed JSON body with a files.filepath
+	   makes the server read that path unauthenticated. There is no
+	   payload, no command and no credential, and you cannot name a file
+	   or a body field — the file corpus is the same fixed list of
+	   well-known system files, so only the endpoint URL is yours to
+	   choose. confirmed + file_read mean a negative control (a
+	   definitely-nonexistent path generated per run) returned no file
+	   signature, a real corpus path returned 2xx content matching that
+	   file's signature, and a second read plus a repeated control
+	   reproduced it with identical content. If the negative control
+	   already returns a signature, the response does not depend on the
+	   path we sent: that is reported and never claimed. Version is not
+	   claimed (affected >= 1.65.0 < 1.121.0).
+	   grafana_path_traversal reproduces CVE-2021-43798 on a Grafana
+	   instance: the static plugin route /public/plugins/<id>/ does not
+	   normalise "..", so a fixed thirteen-level traversal reads files
+	   outside the plugin directory without authentication. There is no
+	   payload and no credential, and you cannot name a file or a plugin
+	   id — both corpora are fixed (bundled plugin ids, and the same
+	   well-known system files), so only the target URL is yours to
+	   choose. confirmed + file_read mean /public/plugins/<id>/plugin.json
+	   returned 200 with that plugin's own id, a control traversal to a
+	   random nonexistent path returned no file signature, the real
+	   traversal returned 200 content matching that file's signature, and
+	   a second plugin id returned byte-identical content with the control
+	   still closed. A target whose plugin route is absent is never
+	   claimed. Version is not claimed from traversal behaviour.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not

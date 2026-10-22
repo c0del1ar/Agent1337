@@ -170,8 +170,15 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | nosql_inject | `confirmed` |
 | ldap_inject | `confirmed` |
 | jwt_audit | `confirmed` |
+| php_session_uaf | `confirmed`, `cmd_output` |
+| forminator_upload | `confirmed`, `write_confirmed`, `cmd_output` |
+| mainwp_register | `confirmed`, `admin_session` |
+| nextjs_middleware_bypass | `confirmed`, `bypass` |
+| vite_fs_bypass | `confirmed`, `file_read` |
+| n8n_form_file_read | `confirmed`, `file_read` |
+| grafana_path_traversal | `confirmed`, `file_read` |
 
-The eleven exploitation tools are also consumers: they take full URLs
+The eighteen exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -182,7 +189,87 @@ supply cve_poc's named-CVE filter. xxe_verify's blind-OOB mode shares
 cve_poc's callback semantics (a literal target-reachable IP:port the
 transient listener binds for the task only); jwt_audit takes a single
 endpoint plus the user's own token — it audits, never cracks beyond its
-fixed 30-entry dictionary.
+fixed 30-entry dictionary. php_session_uaf takes the page URL plus an
+optional list of LFI parameter names; its payload and session-path
+corpus are fixed, and a 5xx during the paced upload is only a crash
+indicator, never a confirmation. forminator_upload takes a WordPress
+page URL and reproduces CVE-2026-15748 (Forminator Forms <= 1.56.1):
+one tool-built forged field record, one file from a fixed MIME-bypass
+corpus, then the file is located through the public media REST endpoint
+by its per-run canary. Its states are mutually exclusive — `confirmed`
+plus `cmd_output` when the fixed recon commands executed and a second
+canary verified the chain, `write_confirmed` when the file was located
+but is inert (served as source or neutralised by .htaccess), and
+`unlocated` when nothing appeared in the media library. The located
+file is only fetched from the target's own host: if WordPress reports a
+`source_url` on a different host (a site configured with another
+hostname than the one you scanned), the write is still reported as
+`write_confirmed` with that reason, and the URL is not fetched. Re-run
+against the host the site is configured for to get the execution
+evidence. mainwp_register
+takes a WordPress site URL plus ONE administrator login name (never a
+wordlist) and reproduces the MainWP Child < 6.1.2 passwordless
+registration bypass: it POSTs `function=register` with a public key it
+generates and whose private half it discards, and reports `confirmed`
+plus `admin_session` only when the site issued authentication cookies
+AND those cookies opened administrator-only pages that stay closed
+without them. Cookie values are never stored or quoted.
+grafana_path_traversal takes a Grafana base URL and reproduces
+CVE-2021-43798: a fixed thirteen-level `../` sequence under
+`/public/plugins/<id>/` walks out of the plugin directory, because
+that static route never normalises dot segments. Both corpora are
+fixed — the bundled plugin ids and the same well-known system files —
+so the model chooses only the target. Confirmation is differential:
+`plugin.json` must return 200 carrying that plugin's own id (which
+also proves the route exists and the target is Grafana), a control
+traversal to a per-run random nonexistent path must return no file
+signature, the real traversal must return 200 content matching the
+file's signature, and a second plugin id must return byte-identical
+content while the repeated control stays closed. If the control leaks
+a signature the response does not depend on the path, so nothing is
+claimed; if the plugin route is absent the target is never claimed.
+nextjs_middleware_bypass takes a Next.js application URL and reproduces
+CVE-2025-29927: it sends one fixed `x-middleware-subrequest` value — the
+middleware file name repeated five times, which is Next.js's internal
+recursion depth — to protected paths. There is no payload and no
+credential: the model may name paths (each starting with `/`) but never
+a host or a full URL, and a value carrying a scheme, `..`, or a control
+character is rejected outright rather than cleaned. Confirmation is a
+three-way differential per path: the baseline must be protected
+(401/403 or a redirect to a login page), a depth-one control value must
+stay protected, and the depth-five value must return 200 content that is
+neither a login form nor a soft-404 page, then the hit is re-verified.
+A site that opens for any header value is reported as a different
+mechanism and never claimed as this CVE; the Next.js version is not
+claimed because fingerprinting is unreliable.
+vite_fs_bypass takes a Vite dev server URL and reproduces CVE-2025-30208
+by appending one fixed query suffix (`?raw??` or `?import&raw??`) to an
+`@fs` URL. It carries no payload and no credential, and the model cannot
+name a file: the corpus is a fixed list of well-known system files
+(`/etc/passwd`, `/etc/os-release`, `/etc/hosts`, `/etc/hostname`), so
+only the target is user-chosen. Confirmation is differential — the plain
+`@fs` URL must be blocked with 403, the bypass must return 200 content
+matching that file's signature, and a second suffix syntax plus a
+repeated baseline must reproduce it. A server whose plain `@fs` URL
+already serves the file has no gate at all and is reported as `ungated`,
+never as this CVE.
+n8n_form_file_read takes an n8n Form Webhook endpoint URL and reproduces
+CVE-2026-21858 ("Ni8mare"): n8n's form webhook calls
+`prepareFormReturnItem()`/`copyBinaryFile()` on `req.body.files` without
+first checking that the request is `multipart/form-data`, so a JSON body
+carrying a client-controlled `filepath` makes the server read and return
+that file unauthenticated. The tool sends one fixed JSON body and reads
+the same fixed corpus of well-known system files as vite_fs_bypass —
+there is no payload, no command, no credential, and no way for the model
+to name a file or a body field; the endpoint is the only thing it
+chooses. Confirmation is differential: a negative control naming a
+per-run-random nonexistent path must return no file signature (proving
+the body drives the read), a real corpus path must return 2xx content
+matching that file's signature, and a second read plus a repeated
+control must reproduce it with identical content. A control that already
+yields a signature means the response does not depend on the path sent,
+so nothing is claimed. The n8n version is not claimed; the affected
+range is `>= 1.65.0 < 1.121.0`.
 
 Consumer kinds differ:
 

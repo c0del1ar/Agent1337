@@ -220,6 +220,83 @@ func RegisterAll() {
 	registry.Register(NoSQLInject())
 	registry.Register(LDAPInject())
 	registry.Register(JWTAudit())
+	// Eksploitasi native lanjutan (T13, permintaan user): php_session_uaf
+	// mereproduksi rantai php2shell (CVE-2026-109618 / CVE-2026-109619).
+	// Upload multipart PHP_SESSION_UPLOAD_PROGRESS berisi payload TETAP
+	// (canary + id/ver) dipadu sapuan path file sesi + nama param LFI
+	// TETAP; bukti = canary + output perintah, diverifikasi canary KEDUA
+	// pada SID baru. 5xx/reset selama upload bertahap hanya indikator
+	// crash — tidak pernah menjadi konfirmasi. RiskLevel HIGH → gate M-A.
+	registry.Register(PHPSessionUAF())
+	// Eksploitasi native lanjutan (T14, permintaan user): forminator_upload
+	// mereproduksi CVE-2026-15748 (Forminator <= 1.56.1, upload file
+	// arbitrer tanpa autentikasi → RCE). Record select palsu ([return]=1)
+	// membawa field_type=upload + additional-type=ph(p) sehingga file PHP
+	// lolos blocklist MIME; path dipulihkan lewat REST media WordPress
+	// (use_library + canary di nama file) tanpa menebak wp_hash. Bukti =
+	// canary + output id/ver, diverifikasi canary KEDUA; file yang hanya
+	// tersaji sebagai source dilaporkan write_confirmed, bukan RCE.
+	// RiskLevel HIGH → gate M-A.
+	registry.Register(ForminatorUpload())
+	// Eksploitasi native lanjutan (T15, permintaan user): mainwp_register
+	// mereproduksi bypass autentikasi MainWP Child < 6.1.2 (registrasi
+	// situs tanpa password → sesi administrator tanpa autentikasi). Satu
+	// POST `function=register` dengan kunci publik RSA-2048 yang dibangun
+	// tool (kunci privat dibuang, field `server` tidak dikirim) membuat
+	// child site menerbitkan cookie autentikasi; konfirmasi berlapis =
+	// register=OK + cookie terbit + halaman admin terbuka dengan cookie +
+	// halaman yang sama tertutup tanpa cookie. Nilai cookie tidak pernah
+	// disimpan; tidak ada post-exploitation. RiskLevel HIGH → gate M-A.
+	registry.Register(MainWPRegister())
+	// Eksploitasi native lanjutan (T16, permintaan user):
+	// nextjs_middleware_bypass mereproduksi CVE-2025-29927. Next.js
+	// memakai header x-middleware-subrequest untuk mendeteksi subrequest
+	// internal; versi rentan tidak memvalidasinya dari klien luar,
+	// sehingga nilai TETAP (nama file middleware diulang 5× =
+	// MAX_RECURSION_DEPTH) melewati middleware beserta pemeriksaan
+	// otorisasinya. Konfirmasi diferensial 3 arah per path: baseline
+	// tanpa header harus terlindungi, kontrol depth-1 harus TETAP
+	// terlindungi, bypass depth-5 harus 200 berisi konten non-login dan
+	// bukan soft-404; hit diulang. Kontrol yang ikut terbuka = mekanisme
+	// lain, tidak diklaim. Model hanya boleh menyebut path (host dari
+	// targets); tidak ada payload, kredensial, atau POST. RiskLevel HIGH
+	// → gate M-A.
+	registry.Register(NextJSMiddlewareBypass())
+	// Eksploitasi native lanjutan (T17, permintaan user): vite_fs_bypass
+	// mereproduksi CVE-2025-30208 — suffix query TETAP (?raw?? /
+	// ?import&raw??) pada URL @fs melewati server.fs.deny Vite dan
+	// menyajikan file di luar allow list. Korpus file TETAP (well-known
+	// system files); model hanya memilih target, tidak pernah memilih
+	// file. Konfirmasi diferensial: baseline @fs harus 403, bypass harus
+	// 200 + signature file, verifikasi memakai suffix kedua + baseline
+	// ulang. Baseline yang sudah menyajikan file = gate tidak ada
+	// (ungated), bukan CVE ini. RiskLevel HIGH → gate M-A.
+	registry.Register(ViteFSBypass())
+	// Eksploitasi native lanjutan (T18, permintaan user): n8n_form_file_read
+	// mereproduksi CVE-2026-21858 ("Ni8mare") — formWebhook memanggil
+	// prepareFormReturnItem()/copyBinaryFile() pada req.body.files tanpa
+	// memastikan Content-Type multipart/form-data, sehingga body JSON
+	// dengan filepath yang dikendalikan klien membuat server membaca file
+	// itu tanpa autentikasi. Body JSON TETAP; korpus file TETAP (well-known
+	// system files), model hanya memilih endpoint. Konfirmasi diferensial:
+	// kontrol negatif (filepath tidak ada) tidak boleh menghasilkan
+	// signature, pembacaan file nyata harus 2xx + signature, keduanya
+	// diulang. Kontrol yang sudah ber-signature = isi respons tidak
+	// terpercaya, tidak diklaim. RiskLevel HIGH → gate M-A.
+	registry.Register(N8NFormFileRead())
+	// Eksploitasi native lanjutan (T19, permintaan user): grafana_path_traversal
+	// mereproduksi CVE-2021-43798 — rute plugin statis
+	// /public/plugins/<id>/ tidak menormalkan `../`, sehingga deretan
+	// traversal TETAP (13 level) membaca file di luar folder plugin tanpa
+	// autentikasi. Dua korpus TETAP: id plugin bawaan Grafana dan
+	// well-known system files; model hanya memilih target, tidak pernah
+	// memilih file. Konfirmasi diferensial: plugin.json harus 200 dengan
+	// id plugin itu, kontrol path-tidak-ada harus tanpa isi file,
+	// traversal harus 200 + signature, dan id plugin KEDUA harus
+	// mengembalikan isi identik dengan kontrol ulang tetap tertutup.
+	// Rute plugin yang tidak ada = bukan target ini, tidak diklaim.
+	// RiskLevel HIGH → gate M-A.
+	registry.Register(GrafanaPathTraversal())
 	// Harness interaktif: todo_read/todo_write memberi rencana kerja yang
 	// persisten per percakapan (bertahan lintas giliran dan iteration cap),
 	// ask_user memblokir giliran sampai user menjawab keputusan yang memang

@@ -10,14 +10,8 @@ Feature surface:
 
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
-  workers with per-agent cancel, context compaction. A persistent
-  per-conversation task list (`todo_read`/`todo_write`) keeps multi-step
-  plans visible across turns and compaction, and `ask_user` pauses the
-  turn for a structured clarification instead of guessing. Drop an
-  `AGENTS.md` (or `CLAUDE.md`) and a `.skills/` folder in the workspace or
-  project folder to give the agent team conventions and loadable
-  playbooks; only the skill index is in context until one is loaded.
-- **Toolkit** — 114+ deterministic tools across discovery, OSINT
+  workers with per-agent cancel, context compaction.
+- **Toolkit** — 115+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -32,7 +26,10 @@ Feature surface:
   binary/RE, hardening, and threat-analysis domains, with MITRE ATT&CK
   mapping and full IPv6 support. Offensive depth: native exploitation
   tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
-  rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit)
+  rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
+  php_session_uaf, forminator_upload, mainwp_register,
+  nextjs_middleware_bypass, vite_fs_bypass, n8n_form_file_read,
+  grafana_path_traversal)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -47,7 +44,69 @@ Feature surface:
   three encodings); ldap_inject confirms filter injection
   (wildcard/bypass/error); jwt_audit audits the user's own token for
   alg-none acceptance, a fixed 30-entry weak-secret dictionary, and kid
-  path injection — raw tokens are never stored in findings. Defensive
+  path injection — raw tokens are never stored in findings;
+  php_session_uaf reproduces the php2shell chain (CVE-2026-109618 /
+  CVE-2026-109619) by poisoning the PHP session file through a paced
+  upload-progress multipart and including it via a fixed LFI parameter
+  corpus, proving execution with a per-run canary plus id/ver output
+  (a 5xx during the stall is reported only as a crash indicator, never
+  as confirmation); forminator_upload reproduces CVE-2026-15748
+  (Forminator <= 1.56.1) by forging a Select record that Forminator
+  stores unsanitised, carrying a fixed MIME-bypass config that lets a
+  canary PHP file through, then locating the written file through the
+  public WordPress media REST endpoint instead of guessing the random
+  path — proof requires the canary plus id/ver output and is re-verified
+  with a second canary, while a file that is only served as source is
+  reported as a confirmed write, never as RCE; mainwp_register
+  reproduces the MainWP Child < 6.1.2 unauthenticated administrator
+  bypass with one register POST carrying a tool-generated public key
+  whose private half is discarded, confirming only when the site issues
+  authentication cookies that open administrator-only pages staying
+  closed without them (cookie values are never stored);
+  nextjs_middleware_bypass reproduces CVE-2025-29927 by sending one
+  fixed `x-middleware-subrequest` value (the middleware file name
+  repeated five times, matching Next.js's internal recursion depth) to
+  a fixed set of protected paths — it carries no payload and no
+  credential, and the model may name paths but never hosts. Proof is a
+  three-way differential per path: the baseline must be protected, a
+  depth-one control value must stay protected, and the depth-five value
+  must return real protected content that is neither a login form nor a
+  catch-all page, reproduced on a second attempt. A site that opens for
+  any header value is a different mechanism and is never claimed as
+  this CVE; the Next.js version is not claimed; vite_fs_bypass
+  reproduces CVE-2025-30208 by appending one fixed query suffix
+  (`?raw??` or `?import&raw??`) to an `@fs` URL on a Vite dev server.
+  It reads only a fixed corpus of well-known system files — the model
+  chooses the target, never a file — and confirms differentially: the
+  plain `@fs` URL must be blocked with 403, the bypass must return real
+  content matching that file's signature, and a second suffix syntax
+  plus a repeated baseline must reproduce it. A server whose plain
+  `@fs` URL already serves the file has no gate at all and is reported
+  as ungated, never as this CVE; n8n_form_file_read reproduces
+  CVE-2026-21858 ("Ni8mare") by POSTing one fixed JSON body to an n8n
+  Form Webhook endpoint — n8n calls `copyBinaryFile()` on
+  `req.body.files` without checking that the request is really
+  `multipart/form-data`, so a client-controlled `filepath` is read and
+  returned. It carries no payload, no command and no credential, and
+  reads only the same fixed corpus of well-known system files, so the
+  endpoint is the only thing the model chooses. Proof is differential:
+  a negative control naming a definitely-nonexistent path (generated
+  per run) must return no file signature, a real corpus path must
+  return 2xx content matching that file's signature, and a second read
+  plus a repeated control must reproduce it with identical content. If
+  the negative control already yields a signature the response does not
+  depend on the path sent, so nothing is claimed; grafana_path_traversal
+  reproduces CVE-2021-43798 — the December 2021 Grafana 8.x 0day — by
+  placing a fixed thirteen-level `../` sequence under
+  `/public/plugins/<id>/`, a static route that never normalises dot
+  segments. Both corpora are fixed (bundled plugin ids and the same
+  well-known system files), so only the target URL is the model's to
+  choose. Proof is differential: `plugin.json` must return 200 with
+  that plugin's own id, a control traversal to a random nonexistent
+  path must return no file signature, the real traversal must return
+  200 content matching the file's signature, and a second plugin id
+  must return byte-identical content with the control still closed. A
+  target without the plugin route is never claimed. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, `credential_exposed` (detects leaked credentials in a

@@ -12,9 +12,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"agent1337/internal/registry"
 )
@@ -598,6 +600,809 @@ func FuzzJWTParse(f *testing.F) {
 	})
 }
 
+// FuzzPHPSessionBody: canary acak → body multipart yang dibangun tool harus
+// deterministik, memuat progress field LEBIH DULU, dan chunk-split harus
+// merekonstruksi body utuh tanpa kehilangan byte. Batas: jumlah chunk
+// selalu ≤ phpSessionUploadChunks dan tiap chunk non-kosong.
+func FuzzPHPSessionBody(f *testing.F) {
+	f.Add("zz0123456789zz")
+	f.Add("")
+	f.Add("x<?php ?>")
+	f.Add(strings.Repeat("A", 4096))
+
+	f.Fuzz(func(t *testing.T, canary string) {
+		b1 := phpSessionBody(canary)
+		b2 := phpSessionBody(canary)
+		if !bytes.Equal(b1, b2) {
+			t.Fatal("body multipart tidak deterministik")
+		}
+		// Progress field harus muncul sebelum part file (PHP membaca nama
+		// itu dari part pertama).
+		iProgress := bytes.Index(b1, []byte(`name="PHP_SESSION_UPLOAD_PROGRESS"`))
+		iFile := bytes.Index(b1, []byte(`name="file"`))
+		if iProgress < 0 || iFile < 0 || iProgress > iFile {
+			t.Fatalf("urutan part salah: progress=%d file=%d", iProgress, iFile)
+		}
+		chunks := phpSessionChunkSplit(b1)
+		if len(chunks) > phpSessionUploadChunks {
+			t.Fatalf("chunk = %d, maksimum %d", len(chunks), phpSessionUploadChunks)
+		}
+		var joined []byte
+		for i, ch := range chunks {
+			if len(ch) == 0 {
+				t.Fatalf("chunk %d kosong", i)
+			}
+			joined = append(joined, ch...)
+		}
+		if !bytes.Equal(joined, b1) {
+			t.Fatalf("rekonstruksi chunk berbeda: %d vs %d byte", len(joined), len(b1))
+		}
+	})
+}
+
+// FuzzForminatorParseForm: HTML target acak/termutasi → parser tidak boleh
+// panic, deterministik, dan field pembawa (`carrier`) tidak boleh ikut
+// terisi skalar — PHP akan meruntuhkan array record palsu menjadi string
+// dan seluruh rantai eksploitasi gagal. Nama upload selalu tanpa akhiran
+// `[]` karena $_FILES memakai nama dasarnya.
+func FuzzForminatorParseForm(f *testing.F) {
+	f.Add(`<form><input type="hidden" name="form_id" value="12">` +
+		`<input type="hidden" name="forminator_nonce" value="abc123">` +
+		`<select name="select-1"><option value="">-</option><option value="a">A</option></select>` +
+		`<input type="text" name="name-1"><input type="file" name="upload-1[]"></form>`)
+	f.Add(`<input type="file" name="upload-2">`)
+	f.Add(`<select name="select-2"></select>`)
+	f.Add(`<link rel="https://api.w.org/" href="https://example.com/wp-json/">`)
+	f.Add(``)
+
+	f.Fuzz(func(t *testing.T, html string) {
+		f1 := forminatorParseForm(html)
+		f2 := forminatorParseForm(html)
+		if f1.formID != f2.formID || f1.nonce != f2.nonce ||
+			f1.pageID != f2.pageID || f1.upload != f2.upload || f1.carrier != f2.carrier {
+			t.Fatal("parse form tidak deterministik")
+		}
+		if f1.fields == nil {
+			t.Fatal("fields nil")
+		}
+		if len(f1.fields) != len(f2.fields) {
+			t.Fatalf("jumlah field berbeda: %d vs %d", len(f1.fields), len(f2.fields))
+		}
+		for k, v := range f1.fields {
+			if v != f2.fields[k] {
+				t.Fatalf("nilai field %q berbeda", k)
+			}
+			if k == f1.carrier {
+				t.Fatalf("field pembawa %q terisi skalar", k)
+			}
+			if k == "" {
+				t.Fatal("nama field kosong ikut terisi")
+			}
+			if forminatorSkipField(k) {
+				t.Fatalf("field terlarang ikut terisi: %q", k)
+			}
+		}
+		if strings.HasSuffix(f1.upload, "[]") {
+			t.Fatalf("nama upload masih berakhiran []: %q", f1.upload)
+		}
+	})
+}
+
+// FuzzForminatorBuildBody: canary/nama field acak → body multipart harus
+// deterministik, memuat record `[return]` (gerbang set_field_data), dan
+// TIDAK pernah memuat field pembawa sebagai skalar. Part file harus memakai
+// nama field upload asli (satu part memenuhi gate has_upload sekaligus
+// record palsu) dan body ditutup boundary.
+func FuzzForminatorBuildBody(f *testing.F) {
+	f.Add("zz0123456789zz", "12", "upload-1", "select-1", "abc123")
+	f.Add("", "", "", "", "")
+	f.Add("zzffffffffffffzz", "9", "upload-2[]", "select-2", "nonce")
+
+	f.Fuzz(func(t *testing.T, canary, formID, upload, carrier, nonce string) {
+		form := forminatorForm{
+			formID:  formID,
+			nonce:   nonce,
+			pageID:  "0",
+			upload:  strings.TrimSuffix(upload, "[]"),
+			carrier: carrier,
+			fields:  map[string]string{"name-1": "agent1337"},
+		}
+		b1 := forminatorBuildBody(canary, form, "https://example.com/form/", forminatorBypasses[0])
+		b2 := forminatorBuildBody(canary, form, "https://example.com/form/", forminatorBypasses[0])
+		if !bytes.Equal(b1, b2) {
+			t.Fatal("body multipart tidak deterministik")
+		}
+		if !bytes.HasSuffix(b1, []byte("\r\n--"+forminatorBoundary+"--\r\n")) {
+			t.Fatal("body tidak ditutup boundary")
+		}
+		if !bytes.Contains(b1, []byte(fmt.Sprintf("name=%q", carrier+"[return]"))) {
+			t.Fatalf("record pembawa tanpa [return]: %q", carrier)
+		}
+		// Skalar pembawa + array record palsu membuat PHP meruntuhkan array
+		// menjadi string. Bandingkan hanya bila nama upload berbeda.
+		if carrier != form.upload && bytes.Contains(b1, []byte(fmt.Sprintf("name=%q\r\n\r\n", carrier))) {
+			t.Fatalf("field pembawa terkirim sebagai skalar: %q", carrier)
+		}
+		if form.upload != "" && !bytes.Contains(b1, []byte(fmt.Sprintf("name=%q; filename=", form.upload))) {
+			t.Fatalf("part file tidak memakai nama upload asli: %q", form.upload)
+		}
+	})
+}
+
+// FuzzMainWPParseRegister: body respons acak → parser pembungkus
+// `<mainwp>base64(json)</mainwp>` tidak boleh panic dan deterministik.
+// Pembungkus tanpa base64/JSON valid harus DITOLAK, bukan menghasilkan
+// register=OK palsu.
+func FuzzMainWPParseRegister(f *testing.F) {
+	okRaw, _ := json.Marshal(map[string]any{"register": "OK", "user": "admin", "version": "6.1.1"})
+	f.Add("<mainwp>" + base64.StdEncoding.EncodeToString(okRaw) + "</mainwp>")
+	f.Add("<mainwp></mainwp>")
+	f.Add("<mainwp>!!!!</mainwp>")
+	f.Add("<mainwp>aGVsbG8=</mainwp>")
+	f.Add("")
+	f.Add(`<html><mainwp>eyJhIjoxfQ==</mainwp></html>`)
+
+	f.Fuzz(func(t *testing.T, body string) {
+		r1, ok1 := mainwpParseRegister(body)
+		r2, ok2 := mainwpParseRegister(body)
+		if ok1 != ok2 || r1 != r2 {
+			t.Fatalf("tidak deterministik: %+v/%v vs %+v/%v", r1, ok1, r2, ok2)
+		}
+		if !ok1 {
+			return
+		}
+		// Parser tidak boleh MENGARANG nilai: setiap field yang dilaporkan
+		// harus ada di JSON sumber dengan nilai yang sama. Nilai register
+		// arbitrer aman — pemanggil hanya menerima "OK" sebagai sukses.
+		m := mainwpWrapRe.FindStringSubmatch(body)
+		if m == nil {
+			t.Fatal("parse berhasil tanpa pembungkus")
+		}
+		raw, err := base64.StdEncoding.DecodeString(m[1])
+		if err != nil {
+			t.Fatalf("parse berhasil atas base64 rusak: %v", err)
+		}
+		var src map[string]any
+		if err := json.Unmarshal(raw, &src); err != nil {
+			t.Fatalf("parse berhasil atas JSON rusak: %v", err)
+		}
+		for _, got := range []struct{ key, val string }{
+			{"register", r1.register},
+			{"user", r1.user},
+			{"uniqueId", r1.uniqueID},
+			{"version", r1.version},
+			{"wpversion", r1.wpVersion},
+			{"error", r1.errMsg},
+			{"error_code", r1.errCode},
+		} {
+			want, _ := src[got.key].(string)
+			if got.val != want {
+				t.Fatalf("%s = %q, sumber %q (parser mengarang)", got.key, got.val, want)
+			}
+		}
+	})
+}
+
+// FuzzMainWPVersionFromBody: readme/HTML acak → fingerprint versi tidak
+// boleh panic, deterministik, dan versi yang dilaporkan harus konsisten
+// dengan gerbang affected (< 6.1.2).
+func FuzzMainWPVersionFromBody(f *testing.F) {
+	f.Add("Stable tag: 6.1.1\n")
+	f.Add(`<link href="/wp-content/plugins/mainwp-child/x.css?ver=6.1.2">`)
+	f.Add("Stable tag: 999999999999999999999999\n")
+	f.Add("")
+	f.Add("Stable tag: 6.1\n")
+
+	f.Fuzz(func(t *testing.T, body string) {
+		v1, ok1 := mainwpVersionFromBody(body)
+		v2, ok2 := mainwpVersionFromBody(body)
+		if ok1 != ok2 || v1 != v2 {
+			t.Fatalf("tidak deterministik: %+v/%v vs %+v/%v", v1, ok1, v2, ok2)
+		}
+		if !ok1 {
+			return
+		}
+		if v1.major < 0 || v1.minor < 0 || v1.patch < 0 {
+			t.Fatalf("versi negatif: %+v", v1)
+		}
+		// Batas tetap: 6.1.2 dan sesudahnya tidak boleh dianggap rentan.
+		fixed := mainwpVersion{major: 6, minor: 1, patch: 2}
+		if mainwpVersionAffected(fixed) {
+			t.Fatal("6.1.2 (fixed) dianggap rentan")
+		}
+		if !mainwpVersionAffected(mainwpVersion{major: 6, minor: 1, patch: 1}) {
+			t.Fatal("6.1.1 (rentan) dianggap fixed")
+		}
+	})
+}
+
+// FuzzMainWPUserValidation: nama login acak → validator harus menolak
+// karakter di luar charset dan tidak pernah menerima string kosong.
+func FuzzMainWPUserValidation(f *testing.F) {
+	f.Add("admin")
+	f.Add("admin")
+	f.Add("a.b_c-d@e")
+	f.Add("")
+	f.Add("ad min")
+	f.Add("admin;id")
+	f.Add(strings.Repeat("a", 61))
+
+	f.Fuzz(func(t *testing.T, user string) {
+		got := mainwpUserRe.MatchString(user)
+		again := mainwpUserRe.MatchString(user)
+		if got != again {
+			t.Fatal("validasi tidak deterministik")
+		}
+		if got {
+			if user == "" {
+				t.Fatal("string kosong lolos validasi")
+			}
+			if len(user) > 60 {
+				t.Fatalf("panjang %d lolos validasi", len(user))
+			}
+			for _, r := range user {
+				ok := r == '.' || r == '_' || r == '@' || r == '-' ||
+					(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+				if !ok {
+					t.Fatalf("karakter %q lolos validasi", r)
+				}
+			}
+		}
+	})
+}
+
+// FuzzPHPVersionFind: string acak → phpVersionFind tidak boleh panic,
+// deterministik, dan versi yang dilaporkan phpVersionAffected harus sesuai
+// batas advisory (8.2.35, 8.3.36, 8.4.27, 8.5.12 = fixed).
+func FuzzPHPVersionFind(f *testing.F) {
+	f.Add("PHP/8.4.4")
+	f.Add("PHP 8.2.35")
+	f.Add("X-Powered-By: PHP/5.6.40")
+	f.Add("php/9.0.0")
+	f.Add("")
+	f.Add("PHP/8.4")
+	f.Add("PHP/8.4.26.1")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		v1, ok1 := phpVersionFind(s)
+		v2, ok2 := phpVersionFind(s)
+		if ok1 != ok2 || v1 != v2 {
+			t.Fatalf("tidak deterministik: %+v/%v vs %+v/%v", v1, ok1, v2, ok2)
+		}
+		if !ok1 {
+			return
+		}
+		if v1.major < 0 || v1.minor < 0 || v1.patch < 0 {
+			t.Fatalf("versi negatif: %+v", v1)
+		}
+		// Batas tetap: versi fixed TIDAK boleh dilaporkan rentan, dan
+		// versi tepat di bawahnya harus rentan.
+		fixed := phpVersion{major: 8, minor: v1.minor, patch: v1.patch}
+		switch fixed.minor {
+		case 2:
+			if fixed.patch >= 35 && phpVersionAffected(fixed) {
+				t.Errorf("8.2.%d (fixed) dianggap rentan", fixed.patch)
+			}
+		case 3:
+			if fixed.patch >= 36 && phpVersionAffected(fixed) {
+				t.Errorf("8.3.%d (fixed) dianggap rentan", fixed.patch)
+			}
+		case 4:
+			if fixed.patch >= 27 && phpVersionAffected(fixed) {
+				t.Errorf("8.4.%d (fixed) dianggap rentan", fixed.patch)
+			}
+		case 5:
+			if fixed.patch >= 12 && phpVersionAffected(fixed) {
+				t.Errorf("8.5.%d (fixed) dianggap rentan", fixed.patch)
+			}
+		}
+	})
+}
+
+// FuzzNextJSNormalizePaths: input path dari model → normalizer tidak
+// boleh panic, dan SETIAP path yang lolos harus aman untuk dirangkai ke
+// host: diawali '/', tanpa skema, tanpa '..', tanpa karakter kontrol,
+// tanpa duplikat, dan jumlahnya dibatasi nextjsMaxPaths. Input kosong
+// harus menghasilkan korpus TETAP (bukan daftar kosong).
+func FuzzNextJSNormalizePaths(f *testing.F) {
+	f.Add("")
+	f.Add("/admin")
+	f.Add("/admin,/dashboard")
+	f.Add("/admin,/admin")
+	f.Add("https://evil.example/admin")
+	f.Add("admin")
+	f.Add("/a/../b")
+	f.Add("/a b")
+	f.Add("/a\x00b")
+	f.Add("/a\r\nHost: evil")
+	f.Add("/,")
+	f.Add("/" + strings.Repeat("a", 300))
+	f.Add("/a,/b,/c,/d,/e,/f,/g,/h")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := nextjsNormalizePaths(raw)
+		again, err2 := nextjsNormalizePaths(raw)
+		if (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			if got != nil {
+				t.Fatalf("error tetapi hasil tidak nil: %v", got)
+			}
+			return
+		}
+		if len(got) == 0 {
+			t.Fatal("hasil kosong tanpa error")
+		}
+		if len(got) > nextjsMaxPaths {
+			t.Fatalf("jumlah path %d melebihi batas %d", len(got), nextjsMaxPaths)
+		}
+		if len(got) != len(again) {
+			t.Fatalf("panjang tidak deterministik: %d vs %d", len(got), len(again))
+		}
+		seen := map[string]bool{}
+		for i, p := range got {
+			if p != again[i] {
+				t.Fatalf("urutan tidak deterministik: %v vs %v", got, again)
+			}
+			if !strings.HasPrefix(p, "/") {
+				t.Fatalf("path %q tidak diawali '/'", p)
+			}
+			if strings.Contains(p, "://") {
+				t.Fatalf("path %q memuat skema", p)
+			}
+			if strings.Contains(p, "..") {
+				t.Fatalf("path %q memuat '..'", p)
+			}
+			if strings.HasPrefix(p, "//") {
+				t.Fatalf("path %q dimulai '//'", p)
+			}
+			if u, err := url.PathUnescape(p); err == nil && strings.Contains(u, "..") {
+				t.Fatalf("path %q memuat '..' setelah unescape", p)
+			}
+			if len(p) > 200 {
+				t.Fatalf("path %q panjang %d > 200", p, len(p))
+			}
+			for _, r := range p {
+				if r < 0x20 || r == 0x7f {
+					t.Fatalf("path %q memuat karakter kontrol %q", p, r)
+				}
+			}
+			if seen[p] {
+				t.Fatalf("path duplikat %q di %v", p, got)
+			}
+			seen[p] = true
+		}
+		if strings.TrimSpace(raw) == "" && len(got) != len(nextjsPaths) {
+			t.Fatalf("input kosong menghasilkan %v, ingin korpus tetap %v", got, nextjsPaths)
+		}
+	})
+}
+
+// FuzzNextJSExposed: predikat konfirmasi → deterministik, dan TIDAK
+// PERNAH bernilai true kecuali baseline benar-benar terlindungi, respons
+// bypass berstatus 200, dan panjangnya memenuhi ambang minimum. Ini
+// properti anti-false-positive: gerbang tidak boleh meloloskan sinyal
+// yang lebih lemah dari yang didokumentasikan.
+func FuzzNextJSExposed(f *testing.F) {
+	f.Add(307, "/login", 200, 400, "protected content")
+	f.Add(401, "", 200, 400, "protected content")
+	f.Add(200, "", 200, 400, "open baseline")
+	f.Add(307, "/login", 200, 10, "ok")
+	f.Add(307, "/login", 403, 400, "forbidden")
+	f.Add(307, "/login", 200, 400, "type=\"password\"")
+	f.Add(302, "/home", 200, 400, "redirect non-login")
+
+	f.Fuzz(func(t *testing.T, bStatus int, bLoc string, yStatus, yLen int, body string) {
+		base := nextjsProbe{status: bStatus, location: bLoc}
+		bypass := nextjsProbe{status: yStatus, length: yLen, body: body}
+		soft := nextjsProbe{status: 404}
+		got := nextjsExposed(base, bypass, soft)
+		if got != nextjsExposed(base, bypass, soft) {
+			t.Fatal("predikat tidak deterministik")
+		}
+		if !got {
+			return
+		}
+		if !nextjsProtected(base) {
+			t.Fatal("exposed true padahal baseline tidak terlindungi")
+		}
+		if yStatus != 200 {
+			t.Fatalf("exposed true padahal status bypass %d", yStatus)
+		}
+		if yLen < nextjsMinBody {
+			t.Fatalf("exposed true padahal panjang body %d < %d", yLen, nextjsMinBody)
+		}
+		if nextjsLoginFormRe.MatchString(body) {
+			t.Fatal("exposed true padahal body adalah form login")
+		}
+	})
+}
+
+// FuzzNextJSBaseURL: URL target acak → parser tidak boleh panic, dan
+// hasil yang valid tidak boleh membawa query/fragment/trailing slash
+// (path probe dirangkai langsung setelahnya).
+func FuzzNextJSBaseURL(f *testing.F) {
+	f.Add("https://h.example")
+	f.Add("https://h.example/")
+	f.Add("https://h.example/app")
+	f.Add("https://h.example/app/")
+	f.Add("http://[::1]:3000/app")
+	f.Add("https://h.example/app?x=1#frag")
+	f.Add("not a url")
+	f.Add("")
+	f.Add("ftp://h.example")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := nextjsBaseURL(raw)
+		if _, err2 := nextjsBaseURL(raw); (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			return
+		}
+		if got == "" {
+			t.Fatal("URL valid menghasilkan string kosong")
+		}
+		if strings.HasSuffix(got, "/") {
+			t.Fatalf("base URL berakhir '/' : %q", got)
+		}
+		if strings.ContainsAny(got, "?#") {
+			t.Fatalf("base URL memuat query/fragment: %q", got)
+		}
+		u, perr := url.Parse(got)
+		if perr != nil || u.Host == "" {
+			t.Fatalf("base URL tidak valid: %q", got)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			t.Fatalf("skema %q lolos (hanya http/https): %q", u.Scheme, got)
+		}
+	})
+}
+
+// FuzzViteRawContent: body respons modul Vite → extractor tidak boleh
+// panic, dan TIDAK PERNAH mengembalikan HTML/penanda penolakan sebagai
+// isi file. Ini properti anti-false-positive: halaman error, SPA shell,
+// dan halaman 403 tidak boleh lolos sebagai "file terbaca".
+func FuzzViteRawContent(f *testing.F) {
+	f.Add(`export default "root:x:0:0:root:/root:/bin/bash\n"`)
+	f.Add(`export default "a\"b\\c"`)
+	f.Add(`export default "tab\there"`)
+	f.Add(`export default "uni\u0041"`)
+	f.Add(`export default "unterminated`)
+	f.Add(`export default 42`)
+	f.Add(`<html><body>not found</body></html>`)
+	f.Add(`<!DOCTYPE html><p>spa</p>`)
+	f.Add(`root:x:0:0:root:/root:/bin/bash`)
+	f.Add(``)
+	f.Add(`export default "` + strings.Repeat("A", 9000) + `"`)
+
+	f.Fuzz(func(t *testing.T, body string) {
+		got, ok := viteRawContent(body)
+		again, ok2 := viteRawContent(body)
+		if ok != ok2 || got != again {
+			t.Fatal("extractor tidak deterministik")
+		}
+		if !ok {
+			return
+		}
+		low := strings.ToLower(got)
+		if strings.Contains(low, "<html") || strings.Contains(low, "<!doctype") ||
+			strings.Contains(low, "<body") {
+			t.Fatalf("HTML lolos sebagai isi file: %q", got)
+		}
+		if strings.Contains(got, viteDenyMarker) {
+			t.Fatalf("halaman penolakan lolos sebagai isi file: %q", got)
+		}
+	})
+}
+
+// FuzzViteFileContent: gerbang signature → deterministik, dan hasil yang
+// diterima SELALU lolos signature file tersebut serta tidak memuat
+// penanda penolakan. Dijalankan untuk setiap file di korpus tetap.
+func FuzzViteFileContent(f *testing.F) {
+	f.Add(`export default "root:x:0:0:root:/root:/bin/bash\n"`)
+	f.Add(`export default "PRETTY_NAME=\"Debian\"\n"`)
+	f.Add(`export default "127.0.0.1 localhost\n"`)
+	f.Add(`export default "web01.example.test\n"`)
+	f.Add(`export default "<html>403 Restricted</html>"`)
+	f.Add(`export default "outside of Vite serving allow list"`)
+	f.Add(`export default ""`)
+	f.Add(``)
+	f.Add(`<html><body>error</body></html>`)
+
+	f.Fuzz(func(t *testing.T, body string) {
+		for _, file := range viteFiles {
+			content, ok := viteFileContent(body, file)
+			content2, ok2 := viteFileContent(body, file)
+			if ok != ok2 || content != content2 {
+				t.Fatalf("%s: gerbang tidak deterministik", file.label)
+			}
+			if !ok {
+				continue
+			}
+			if !file.sig(content) {
+				t.Fatalf("%s: konten diterima tanpa lolos signature", file.label)
+			}
+			if strings.Contains(content, viteDenyMarker) {
+				t.Fatalf("%s: konten diterima padahal memuat penanda penolakan", file.label)
+			}
+			if len(content) > viteMaxContentBytes {
+				t.Fatalf("%s: konten %d byte melebihi batas %d", file.label, len(content), viteMaxContentBytes)
+			}
+		}
+	})
+}
+
+// FuzzViteOrigin: URL target acak → parser tidak boleh panic, dan hasil
+// yang valid selalu http/https dengan host, tanpa path/query/fragment
+// (path `@fs` dirangkai langsung setelahnya).
+func FuzzViteOrigin(f *testing.F) {
+	f.Add("https://h.example")
+	f.Add("https://h.example/app/")
+	f.Add("http://[::1]:5173/x")
+	f.Add("HTTPS://h.example:8443/y")
+	f.Add("https://h.example/app?x=1#f")
+	f.Add("not a url")
+	f.Add("")
+	f.Add("ftp://h.example")
+	f.Add("file:///etc/passwd")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := viteOrigin(raw)
+		if _, err2 := viteOrigin(raw); (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			return
+		}
+		if got == "" {
+			t.Fatal("URL valid menghasilkan string kosong")
+		}
+		if strings.HasSuffix(got, "/") {
+			t.Fatalf("origin berakhir '/' : %q", got)
+		}
+		if strings.ContainsAny(got, "?#") {
+			t.Fatalf("origin memuat query/fragment: %q", got)
+		}
+		u, perr := url.Parse(got)
+		if perr != nil || u.Host == "" {
+			t.Fatalf("origin tidak valid: %q", got)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			t.Fatalf("skema %q lolos (hanya http/https): %q", u.Scheme, got)
+		}
+	})
+}
+
+// FuzzN8NFormBody: filepath acak → body selalu JSON valid dengan tepat
+// satu objek files.file1 dan properti tetap. Body TIDAK boleh memuat
+// kunci tambahan (tidak ada jalur relay field dari model).
+func FuzzN8NFormBody(f *testing.F) {
+	f.Add("/etc/passwd")
+	f.Add("/etc/hostname")
+	f.Add("")
+	f.Add("/agent1337-abc.nope")
+	f.Add("../../etc/shadow")
+	f.Add("\x00\n\r")
+	f.Add(strings.Repeat("a", 4096))
+
+	f.Fuzz(func(t *testing.T, filepathValue string) {
+		raw := n8nFormBody(filepathValue)
+		var parsed struct {
+			Data  map[string]any `json:"data"`
+			Files map[string]struct {
+				Filepath         string `json:"filepath"`
+				OriginalFilename string `json:"originalFilename"`
+				Mimetype         string `json:"mimetype"`
+				Size             int    `json:"size"`
+			} `json:"files"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			t.Fatalf("body bukan JSON valid: %v", err)
+		}
+		if len(parsed.Files) != 1 {
+			t.Fatalf("files = %d entri, ingin 1", len(parsed.Files))
+		}
+		if len(parsed.Data) != 0 {
+			t.Fatalf("data = %d entri, ingin 0", len(parsed.Data))
+		}
+		got, ok := parsed.Files["file1"]
+		if !ok {
+			t.Fatal("key file1 tidak ada")
+		}
+		// encoding/json mengganti SETIAP byte UTF-8 tidak valid dengan
+		// U+FFFD; selain itu filepath harus utuh (tidak ada transformasi
+		// lain). ToValidUTF8 tidak bisa dipakai: ia menggabungkan byte
+		// rusak berurutan menjadi satu pengganti.
+		if want := jsonUTF8(filepathValue); got.Filepath != want {
+			t.Fatalf("filepath berubah: %q → %q (ingin %q)", filepathValue, got.Filepath, want)
+		}
+		if got.OriginalFilename != "probe.bin" || got.Mimetype != "application/octet-stream" || got.Size != 1 {
+			t.Fatalf("properti tidak tetap: %+v", got)
+		}
+	})
+}
+
+// FuzzN8NFileContent: body acak → gerbang signature tidak boleh panic,
+// hasil deterministik, dan konten yang diterima SELALU lolos signature
+// file itu (tidak ada jalur "true" yang longgar).
+func FuzzN8NFileContent(f *testing.F) {
+	f.Add("root:x:0:0:root:/root:/bin/bash\n")
+	f.Add(`{"data":{"content":"root:x:0:0:root:\/root:\/bin\/bash\n"}}`)
+	f.Add(`{"message":"ENOENT: no such file or directory"}`)
+	f.Add(`{"message":"Unsupported Media Type"}`)
+	f.Add("<html><body>403 Forbidden</body></html>")
+	f.Add("")
+	f.Add("Forbidden")
+	f.Add("a1b2c3d4e5f6\n")
+	f.Add(`{"a":{"b":{"c":["root:x:0:0:"]}}}`)
+
+	f.Fuzz(func(t *testing.T, body string) {
+		for _, file := range n8nFiles {
+			content, ok := n8nFileContent(body, file)
+			content2, ok2 := n8nFileContent(body, file)
+			if ok != ok2 || content != content2 {
+				t.Fatalf("%s: gerbang tidak deterministik", file.label)
+			}
+			if !ok {
+				continue
+			}
+			if !file.sig(content) {
+				t.Fatalf("%s: konten diterima tanpa lolos signature", file.label)
+			}
+			if len(content) > n8nMaxContentBytes {
+				t.Fatalf("%s: konten %d byte melebihi batas %d", file.label, len(content), n8nMaxContentBytes)
+			}
+		}
+	})
+}
+
+// FuzzN8NEndpoint: URL target acak → parser tidak boleh panic, hasil yang
+// valid selalu http/https dengan host, tanpa fragment.
+func FuzzN8NEndpoint(f *testing.F) {
+	f.Add("http://h:5678/form/vulnerable-form")
+	f.Add("https://h/form/x")
+	f.Add("http://[::1]:5678/form/x")
+	f.Add("HTTP://H:5678/form/x#frag")
+	f.Add("not a url")
+	f.Add("")
+	f.Add("ftp://h/x")
+	f.Add("/form/x")
+	f.Add("http://")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := n8nEndpoint(raw)
+		if _, err2 := n8nEndpoint(raw); (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			return
+		}
+		if got == "" {
+			t.Fatal("URL valid menghasilkan string kosong")
+		}
+		if strings.Contains(got, "#") {
+			t.Fatalf("endpoint memuat fragment: %q", got)
+		}
+		u, perr := url.Parse(got)
+		if perr != nil || u.Host == "" {
+			t.Fatalf("endpoint tidak valid: %q", got)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			t.Fatalf("skema %q lolos (hanya http/https): %q", u.Scheme, got)
+		}
+	})
+}
+
+// jsonUTF8 meniru normalisasi encoding/json: setiap byte yang bukan
+// bagian dari rune UTF-8 valid diganti satu U+FFFD.
+func jsonUTF8(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			b.WriteString("\uFFFD")
+			i++
+			continue
+		}
+		b.WriteString(s[i : i+size])
+		i += size
+	}
+	return b.String()
+}
+
+// FuzzGrafanaOrigin: URL target acak → parser tidak boleh panic, hasil
+// yang valid selalu http/https dengan host.
+func FuzzGrafanaOrigin(f *testing.F) {
+	f.Add("http://h:3000")
+	f.Add("https://h")
+	f.Add("HTTP://H:3000/dashboard")
+	f.Add("http://[::1]:3000")
+	f.Add("not a url")
+	f.Add("")
+	f.Add("ftp://h/x")
+	f.Add("http://")
+	f.Add("//h")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := grafanaOrigin(raw)
+		if _, err2 := grafanaOrigin(raw); (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			return
+		}
+		u, perr := url.Parse(got)
+		if perr != nil || u.Host == "" {
+			t.Fatalf("origin tidak valid: %q", got)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			t.Fatalf("skema %q lolos: %q", u.Scheme, got)
+		}
+		if u.Path != "" || u.RawQuery != "" {
+			t.Fatalf("origin memuat path/query: %q", got)
+		}
+	})
+}
+
+// FuzzGrafanaTraversalURL: id plugin dan path file acak → URL yang
+// dibangun selalu berprefix rute plugin dengan kedalaman traversal TETAP,
+// dan tidak pernah panic.
+func FuzzGrafanaTraversalURL(f *testing.F) {
+	f.Add("alertlist", "/etc/passwd")
+	f.Add("graph", "/etc/os-release")
+	f.Add("", "")
+	f.Add("../../etc", "../../../etc/passwd")
+	f.Add("a b", "/etc/hosts")
+	f.Add("x", "no-leading-slash")
+
+	f.Fuzz(func(t *testing.T, plugin, file string) {
+		got := grafanaTraversalURL("http://h:3000", plugin, file)
+		if !strings.HasPrefix(got, "http://h:3000/public/plugins/") {
+			t.Fatalf("URL tidak berprefix rute plugin: %q", got)
+		}
+		if !strings.Contains(got, strings.Repeat("../", grafanaTraversalDepth)) {
+			t.Fatalf("kedalaman traversal hilang: %q", got)
+		}
+		// File selalu di-join sebagai path relatif: awalan "/" dibuang
+		// supaya tidak menjadi path absolut di sisi klien.
+		tail := got[strings.Index(got, strings.Repeat("../", grafanaTraversalDepth))+len(strings.Repeat("../", grafanaTraversalDepth)):]
+		if strings.HasPrefix(tail, "/") && !strings.HasPrefix(file, "/") {
+			t.Fatalf("file relatif menjadi absolut: %q", got)
+		}
+	})
+}
+
+// FuzzGrafanaFileContent: body respons acak → gate konten tidak boleh
+// panic, dan setiap hasil positif harus lolos signature file itu.
+func FuzzGrafanaFileContent(f *testing.F) {
+	f.Add("root:x:0:0:root:/root:/bin/ash\n")
+	f.Add("PRETTY_NAME=\"Alpine Linux\"\n")
+	f.Add("127.0.0.1\tlocalhost\n")
+	f.Add("197a8dfe4c58\n")
+	f.Add("<html><body>login</body></html>")
+	f.Add(`{"message":"Plugin file not found"}`)
+	f.Add("")
+	f.Add("\x00\x01\x02")
+	f.Add(strings.Repeat("a", 9000))
+
+	f.Fuzz(func(t *testing.T, body string) {
+		for _, fdef := range grafanaFiles {
+			content, ok := grafanaFileContent(body, fdef)
+			if !ok {
+				continue
+			}
+			if !fdef.sig(content) {
+				t.Fatalf("hasil positif gagal signature %s: %q", fdef.path, content)
+			}
+			if len(content) > grafanaMaxContentBytes {
+				t.Fatalf("konten %d > %d", len(content), grafanaMaxContentBytes)
+			}
+			if strings.HasPrefix(content, "<") || strings.HasPrefix(content, "{") {
+				t.Fatalf("HTML/JSON lolos sebagai isi file: %q", content)
+			}
+		}
 // FuzzSMBRPCResponse: stub srvsvc acak/termutasi → decoder MSRPC tidak
 // boleh panic atau mengalokasikan memori tak terbatas. Seed-nya stub
 // valid hasil encoder impacket plus varian level lain.
