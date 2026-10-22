@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"agent1337/internal/registry"
 )
@@ -1149,4 +1150,141 @@ func FuzzViteOrigin(f *testing.F) {
 			t.Fatalf("skema %q lolos (hanya http/https): %q", u.Scheme, got)
 		}
 	})
+}
+
+// FuzzN8NFormBody: filepath acak → body selalu JSON valid dengan tepat
+// satu objek files.file1 dan properti tetap. Body TIDAK boleh memuat
+// kunci tambahan (tidak ada jalur relay field dari model).
+func FuzzN8NFormBody(f *testing.F) {
+	f.Add("/etc/passwd")
+	f.Add("/etc/hostname")
+	f.Add("")
+	f.Add("/agent1337-abc.nope")
+	f.Add("../../etc/shadow")
+	f.Add("\x00\n\r")
+	f.Add(strings.Repeat("a", 4096))
+
+	f.Fuzz(func(t *testing.T, filepathValue string) {
+		raw := n8nFormBody(filepathValue)
+		var parsed struct {
+			Data  map[string]any `json:"data"`
+			Files map[string]struct {
+				Filepath         string `json:"filepath"`
+				OriginalFilename string `json:"originalFilename"`
+				Mimetype         string `json:"mimetype"`
+				Size             int    `json:"size"`
+			} `json:"files"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			t.Fatalf("body bukan JSON valid: %v", err)
+		}
+		if len(parsed.Files) != 1 {
+			t.Fatalf("files = %d entri, ingin 1", len(parsed.Files))
+		}
+		if len(parsed.Data) != 0 {
+			t.Fatalf("data = %d entri, ingin 0", len(parsed.Data))
+		}
+		got, ok := parsed.Files["file1"]
+		if !ok {
+			t.Fatal("key file1 tidak ada")
+		}
+		// encoding/json mengganti SETIAP byte UTF-8 tidak valid dengan
+		// U+FFFD; selain itu filepath harus utuh (tidak ada transformasi
+		// lain). ToValidUTF8 tidak bisa dipakai: ia menggabungkan byte
+		// rusak berurutan menjadi satu pengganti.
+		if want := jsonUTF8(filepathValue); got.Filepath != want {
+			t.Fatalf("filepath berubah: %q → %q (ingin %q)", filepathValue, got.Filepath, want)
+		}
+		if got.OriginalFilename != "probe.bin" || got.Mimetype != "application/octet-stream" || got.Size != 1 {
+			t.Fatalf("properti tidak tetap: %+v", got)
+		}
+	})
+}
+
+// FuzzN8NFileContent: body acak → gerbang signature tidak boleh panic,
+// hasil deterministik, dan konten yang diterima SELALU lolos signature
+// file itu (tidak ada jalur "true" yang longgar).
+func FuzzN8NFileContent(f *testing.F) {
+	f.Add("root:x:0:0:root:/root:/bin/bash\n")
+	f.Add(`{"data":{"content":"root:x:0:0:root:\/root:\/bin\/bash\n"}}`)
+	f.Add(`{"message":"ENOENT: no such file or directory"}`)
+	f.Add(`{"message":"Unsupported Media Type"}`)
+	f.Add("<html><body>403 Forbidden</body></html>")
+	f.Add("")
+	f.Add("Forbidden")
+	f.Add("a1b2c3d4e5f6\n")
+	f.Add(`{"a":{"b":{"c":["root:x:0:0:"]}}}`)
+
+	f.Fuzz(func(t *testing.T, body string) {
+		for _, file := range n8nFiles {
+			content, ok := n8nFileContent(body, file)
+			content2, ok2 := n8nFileContent(body, file)
+			if ok != ok2 || content != content2 {
+				t.Fatalf("%s: gerbang tidak deterministik", file.label)
+			}
+			if !ok {
+				continue
+			}
+			if !file.sig(content) {
+				t.Fatalf("%s: konten diterima tanpa lolos signature", file.label)
+			}
+			if len(content) > n8nMaxContentBytes {
+				t.Fatalf("%s: konten %d byte melebihi batas %d", file.label, len(content), n8nMaxContentBytes)
+			}
+		}
+	})
+}
+
+// FuzzN8NEndpoint: URL target acak → parser tidak boleh panic, hasil yang
+// valid selalu http/https dengan host, tanpa fragment.
+func FuzzN8NEndpoint(f *testing.F) {
+	f.Add("http://h:5678/form/vulnerable-form")
+	f.Add("https://h/form/x")
+	f.Add("http://[::1]:5678/form/x")
+	f.Add("HTTP://H:5678/form/x#frag")
+	f.Add("not a url")
+	f.Add("")
+	f.Add("ftp://h/x")
+	f.Add("/form/x")
+	f.Add("http://")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := n8nEndpoint(raw)
+		if _, err2 := n8nEndpoint(raw); (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			return
+		}
+		if got == "" {
+			t.Fatal("URL valid menghasilkan string kosong")
+		}
+		if strings.Contains(got, "#") {
+			t.Fatalf("endpoint memuat fragment: %q", got)
+		}
+		u, perr := url.Parse(got)
+		if perr != nil || u.Host == "" {
+			t.Fatalf("endpoint tidak valid: %q", got)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			t.Fatalf("skema %q lolos (hanya http/https): %q", u.Scheme, got)
+		}
+	})
+}
+
+// jsonUTF8 meniru normalisasi encoding/json: setiap byte yang bukan
+// bagian dari rune UTF-8 valid diganti satu U+FFFD.
+func jsonUTF8(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			b.WriteString("\uFFFD")
+			i++
+			continue
+		}
+		b.WriteString(s[i : i+size])
+		i += size
+	}
+	return b.String()
 }

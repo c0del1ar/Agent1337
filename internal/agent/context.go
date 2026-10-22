@@ -73,13 +73,13 @@ Behavior:
 	   cmd_output), forminator_upload (confirmed, write_confirmed,
 	   cmd_output), mainwp_register (confirmed, admin_session),
 	   nextjs_middleware_bypass (confirmed, bypass), vite_fs_bypass
-	   (confirmed, file_read).
+	   (confirmed, file_read), n8n_form_file_read (confirmed, file_read).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
 	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
-	   forminator_upload, mainwp_register, nextjs_middleware_bypass and
-	   vite_fs_bypass, require user approval
+	   forminator_upload, mainwp_register, nextjs_middleware_bypass,
+	   vite_fs_bypass and n8n_form_file_read, require user approval
 	   before they run. ssti_eval's engine/confirmed
 	   output feeds rce_exec (same URL + param); read CVE ids from
 	   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
@@ -129,7 +129,22 @@ Behavior:
 	   suffix syntax plus a repeated baseline reproduced it. A server
 	   whose plain @fs URL already serves the file has no gate at all:
 	   that is reported as ungated, never as this CVE. Version is not
-	   claimed.
+	   claimed. n8n_form_file_read reproduces CVE-2026-21858 ("Ni8mare")
+	   on an n8n Form Webhook endpoint: n8n calls copyBinaryFile() on
+	   req.body.files without checking that the request is really
+	   multipart/form-data, so one fixed JSON body with a files.filepath
+	   makes the server read that path unauthenticated. There is no
+	   payload, no command and no credential, and you cannot name a file
+	   or a body field — the file corpus is the same fixed list of
+	   well-known system files, so only the endpoint URL is yours to
+	   choose. confirmed + file_read mean a negative control (a
+	   definitely-nonexistent path generated per run) returned no file
+	   signature, a real corpus path returned 2xx content matching that
+	   file's signature, and a second read plus a repeated control
+	   reproduced it with identical content. If the negative control
+	   already returns a signature, the response does not depend on the
+	   path we sent: that is reported and never claimed. Version is not
+	   claimed (affected >= 1.65.0 < 1.121.0).
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not

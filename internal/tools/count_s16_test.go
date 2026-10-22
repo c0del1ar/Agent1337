@@ -7,19 +7,20 @@ import (
 )
 
 // TestToolCountS16 memastikan batch S16 terdaftar lengkap dan total katalog
-// tepat 113 (sanity angka README "113+"; 97 → 102 oleh lima tool eksploitasi
+// tepat 114 (sanity angka README "114+"; 97 → 102 oleh lima tool eksploitasi
 // native T1–T5: sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch;
 // 102 → 104 oleh T6–T7: rce_exec, cve_poc; 104 → 108 oleh T8–T11:
 // xxe_verify, nosql_inject, ldap_inject, jwt_audit; 108 → 109 oleh T13:
 // php_session_uaf; 109 → 110 oleh T14: forminator_upload; 110 → 111 oleh
 // T15: mainwp_register; 111 → 112 oleh T16: nextjs_middleware_bypass;
-// 112 → 113 oleh T17: vite_fs_bypass).
+// 112 → 113 oleh T17: vite_fs_bypass; 113 → 114 oleh T18:
+// n8n_form_file_read).
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 113 {
-		t.Fatalf("jumlah tool = %d, ingin 113", n)
+	if n := len(registry.All()); n != 114 {
+		t.Fatalf("jumlah tool = %d, ingin 114", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",
@@ -32,9 +33,9 @@ func TestToolCountS16(t *testing.T) {
 		"rce_exec", "cve_poc",
 		// Eksploitasi native lanjutan (T8–T11).
 		"xxe_verify", "nosql_inject", "ldap_inject", "jwt_audit",
-		// Eksploitasi native lanjutan (T13–T17).
+		// Eksploitasi native lanjutan (T13–T18).
 		"php_session_uaf", "forminator_upload", "mainwp_register",
-		"nextjs_middleware_bypass", "vite_fs_bypass",
+		"nextjs_middleware_bypass", "vite_fs_bypass", "n8n_form_file_read",
 	} {
 		if _, ok := registry.Get(name); !ok {
 			t.Errorf("tool %s tidak terdaftar", name)

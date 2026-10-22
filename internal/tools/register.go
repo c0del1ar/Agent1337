@@ -259,6 +259,18 @@ func RegisterAll() {
 	// ulang. Baseline yang sudah menyajikan file = gate tidak ada
 	// (ungated), bukan CVE ini. RiskLevel HIGH → gate M-A.
 	registry.Register(ViteFSBypass())
+	// Eksploitasi native lanjutan (T18, permintaan user): n8n_form_file_read
+	// mereproduksi CVE-2026-21858 ("Ni8mare") — formWebhook memanggil
+	// prepareFormReturnItem()/copyBinaryFile() pada req.body.files tanpa
+	// memastikan Content-Type multipart/form-data, sehingga body JSON
+	// dengan filepath yang dikendalikan klien membuat server membaca file
+	// itu tanpa autentikasi. Body JSON TETAP; korpus file TETAP (well-known
+	// system files), model hanya memilih endpoint. Konfirmasi diferensial:
+	// kontrol negatif (filepath tidak ada) tidak boleh menghasilkan
+	// signature, pembacaan file nyata harus 2xx + signature, keduanya
+	// diulang. Kontrol yang sudah ber-signature = isi respons tidak
+	// terpercaya, tidak diklaim. RiskLevel HIGH → gate M-A.
+	registry.Register(N8NFormFileRead())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())
