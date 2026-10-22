@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -263,6 +264,11 @@ func TestUDPProbeOnceResponder(t *testing.T) {
 func TestPingUDPClosedLoopbackPortIsLive(t *testing.T) {
 	// Port 53 di loopback hampir pasti tidak listening; host tetap
 	// menjawab dengan ICMP port-unreachable — itulah sinyal liveness.
+	// Windows tidak menerbitkan ICMP unreachable untuk lalu lintas
+	// loopback, jadi sinyal ini hanya bisa diuji di Unix.
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows tidak mengirim ICMP port-unreachable untuk UDP loopback")
+	}
 	state, _ := pingUDP(context.Background(), "127.0.0.1", "dns", 800*time.Millisecond)
 	if state != "live" {
 		t.Fatalf("state = %q, want live (ICMP unreachable = host alive)", state)
@@ -284,8 +290,16 @@ func TestDiscoverHostsUDPMethodLabelsEffective(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if out.Summary.Counters["live"] != 1 {
-		t.Fatalf("live = %d, want 1 (loopback answers ICMP unreachable)", out.Summary.Counters["live"])
+	// Tes ini soal LABEL baris (method/udp), bukan soal sinyal ICMP —
+	// yang diuji terpisah di atas. Windows tidak mengirim ICMP
+	// port-unreachable untuk loopback, jadi di sana targetnya memang
+	// no_response; bentuk baris tetap harus benar.
+	wantLive := int64(1)
+	if runtime.GOOS == "windows" {
+		wantLive = 0
+	}
+	if got := out.Summary.Counters["live"]; got != wantLive {
+		t.Fatalf("live = %d, want %d (loopback answers ICMP unreachable on Unix)", got, wantLive)
 	}
 	if len(em.rows) != 1 {
 		t.Fatalf("rows = %d, want 1", len(em.rows))

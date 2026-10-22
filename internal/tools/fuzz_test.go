@@ -1403,6 +1403,9 @@ func FuzzGrafanaFileContent(f *testing.F) {
 				t.Fatalf("HTML/JSON lolos sebagai isi file: %q", content)
 			}
 		}
+	})
+}
+
 // FuzzSMBRPCResponse: stub srvsvc acak/termutasi → decoder MSRPC tidak
 // boleh panic atau mengalokasikan memori tak terbatas. Seed-nya stub
 // valid hasil encoder impacket plus varian level lain.

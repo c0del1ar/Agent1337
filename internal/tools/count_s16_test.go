@@ -7,20 +7,22 @@ import (
 )
 
 // TestToolCountS16 memastikan batch S16 terdaftar lengkap dan total katalog
-// tepat 115 (sanity angka README "115+"; 97 → 102 oleh lima tool eksploitasi
+// tepat 121 (sanity angka README "121+"; 97 → 102 oleh lima tool eksploitasi
 // native T1–T5: sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch;
 // 102 → 104 oleh T6–T7: rce_exec, cve_poc; 104 → 108 oleh T8–T11:
 // xxe_verify, nosql_inject, ldap_inject, jwt_audit; 108 → 109 oleh T13:
 // php_session_uaf; 109 → 110 oleh T14: forminator_upload; 110 → 111 oleh
 // T15: mainwp_register; 111 → 112 oleh T16: nextjs_middleware_bypass;
 // 112 → 113 oleh T17: vite_fs_bypass; 113 → 114 oleh T18:
-// n8n_form_file_read; 114 → 115 oleh T19: grafana_path_traversal).
+// n8n_form_file_read; 114 → 115 oleh T19: grafana_path_traversal; 115 → 121
+// oleh enam tool dari main: web_search, todo_read, todo_write, ask_user,
+// skill_load, credential_exposed).
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 115 {
-		t.Fatalf("jumlah tool = %d, ingin 115", n)
+	if n := len(registry.All()); n != 121 {
+		t.Fatalf("jumlah tool = %d, ingin 121", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",

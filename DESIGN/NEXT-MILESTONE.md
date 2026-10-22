@@ -149,7 +149,7 @@ are shipped. What remains, in the order I would tackle them:
 
 ## 1. Discovery / tool breadth ideas (per-tool, use DESIGN/TOOLS.md)
 
-New tools are now pure manifest work — see DESIGN/TOOLS.md §5 for the
+New tools are now pure manifest work — see DESIGN/TOOLS.md §6 for the
 checklist. Candidates worth considering:
 - **SMB session/user enumeration** — NetrSessionEnum (opnum 12) and
   NetrConnectionEnum (opnum 9) would name who is connected and from
