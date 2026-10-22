@@ -30,7 +30,10 @@ package tools
 //   - Tidak ada post-exploitation: tool tidak mengubah apa pun, tidak
 //     membaca file, dan tidak menyimpan nilai cookie (hanya namanya).
 //     Efek samping yang jujur: opsi `mainwp_child_pubkey` target terisi,
-//     jadi percobaan berikutnya mendapat REG_ERROR2 sampai plugin di-reset.
+//     jadi percobaan berikutnya ditolak — REG_ERROR2 bila Password
+//     Authentication aktif, REG_ERROR10 bila nonaktif — sampai plugin
+//     di-reset. Keduanya dilaporkan sebagai "child sudah terhubung", bukan
+//     sebagai kegagalan konfirmasi.
 //   - Cap request keras per target; preview ≤ 500 karakter.
 
 import (
