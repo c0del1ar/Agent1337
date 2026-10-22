@@ -18,7 +18,9 @@ package tools
 //     palsu di opsi target.
 //   - Konfirmasi berlapis, bukan satu sinyal:
 //     1. respons `<mainwp>base64(json)</mainwp>` dengan `register=OK`;
-//     2. Set-Cookie `wordpress_logged_in_*` / `wordpress_sec_*` terbit;
+//     2. Set-Cookie cookie autentikasi WordPress terbit
+//        (`wordpress_logged_in_*`, ditambah `wordpress_<hash>` pada situs
+//        non-SSL atau `wordpress_sec_*` pada situs SSL);
 //     3. cookie itu membuka halaman KHUSUS admin (users.php,
 //        options-general.php) dengan marker UI admin;
 //     4. kontrol: halaman yang sama TANPA cookie tidak memberi marker itu
@@ -220,6 +222,23 @@ func mainwpAdminSession(status int, body string) bool {
 	return exploitIndexFold(body, "not allowed to access") < 0
 }
 
+// mainwpAuthCookieName melaporkan apakah nama cookie adalah cookie
+// autentikasi WordPress. Bentuknya bergantung pada skema situs:
+//
+//	wordpress_logged_in_<hash>  selalu diterbitkan
+//	wordpress_<hash>            AUTH_COOKIE — situs non-SSL
+//	wordpress_sec_<hash>        SECURE_AUTH_COOKIE — situs SSL
+//
+// `wordpress_test_cookie` (path /wp-admin, isi "WP Cookie check") bukan
+// kredensial dan harus ditolak; tanpa pengecualian ini, situs mana pun
+// akan tampak menerbitkan "cookie autentikasi".
+func mainwpAuthCookieName(name string) bool {
+	if strings.HasPrefix(name, "wordpress_test_cookie") {
+		return false
+	}
+	return strings.HasPrefix(name, "wordpress_")
+}
+
 // mainwpCookieNames: nama cookie autentikasi WordPress (nilai TIDAK
 // pernah disimpan atau dikutip — itu kredensial).
 func mainwpCookieNames(cookies []*http.Cookie) []string {
@@ -230,7 +249,7 @@ func mainwpCookieNames(cookies []*http.Cookie) []string {
 			continue
 		}
 		n := c.Name
-		if !strings.HasPrefix(n, "wordpress_logged_in") && !strings.HasPrefix(n, "wordpress_sec") {
+		if !mainwpAuthCookieName(n) {
 			continue
 		}
 		if seen[n] {
@@ -250,7 +269,7 @@ func mainwpCookieHeader(cookies []*http.Cookie) string {
 		if c == nil || c.Value == "" {
 			continue
 		}
-		if !strings.HasPrefix(c.Name, "wordpress_logged_in") && !strings.HasPrefix(c.Name, "wordpress_sec") {
+		if !mainwpAuthCookieName(c.Name) {
 			continue
 		}
 		parts = append(parts, c.Name+"="+c.Value)

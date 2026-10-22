@@ -43,6 +43,8 @@ type mainwpTestConfig struct {
 	unknownUser    bool   // login tidak ada → REG_ERROR8
 	notAdmin       bool   // user ada tetapi bukan admin → REG_ERROR9
 	noWrapper      bool   // respons bukan pembungkus <mainwp>
+	ssl            bool   // situs HTTPS: wordpress_sec_* (bukan wordpress_*)
+	testCookieOnly bool   // hanya wordpress_test_cookie (bukan kredensial)
 	version        string // default "6.1.1"
 	user           string // default "admin"
 }
@@ -72,8 +74,7 @@ func mainwpTestHandler(cfg mainwpTestConfig, st *mainwpTestState) http.Handler {
 
 	hasCookie := func(r *http.Request) bool {
 		for _, c := range r.Cookies() {
-			if (strings.HasPrefix(c.Name, "wordpress_logged_in") ||
-				strings.HasPrefix(c.Name, "wordpress_sec")) && c.Value == token {
+			if mainwpAuthCookieName(c.Name) && c.Value == token {
 				return true
 			}
 		}
@@ -167,10 +168,19 @@ func mainwpTestHandler(cfg mainwpTestConfig, st *mainwpTestState) http.Handler {
 			}
 
 			if !cfg.noCookies {
-				for _, name := range []string{
-					"wordpress_logged_in_" + strings.Repeat("a", 32),
-					"wordpress_sec_" + strings.Repeat("b", 32),
-				} {
+				// WordPress menerbitkan AUTH_COOKIE bernama wordpress_<hash>
+				// pada situs non-SSL dan SECURE_AUTH_COOKIE wordpress_sec_*
+				// pada situs SSL; wordpress_logged_in_* selalu ikut.
+				names := []string{"wordpress_logged_in_" + strings.Repeat("a", 32)}
+				if cfg.ssl {
+					names = append(names, "wordpress_sec_"+strings.Repeat("b", 32))
+				} else {
+					names = append(names, "wordpress_"+strings.Repeat("c", 32))
+				}
+				if cfg.testCookieOnly {
+					names = []string{"wordpress_test_cookie"}
+				}
+				for _, name := range names {
 					http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: "/"})
 					st.mu.Lock()
 					st.issued = append(st.issued, name)
@@ -313,6 +323,57 @@ func TestMainWPNoCookiesNotConfirmed(t *testing.T) {
 	}
 	if n := mainwpRows(em, "confirmed"); n != 0 {
 		t.Fatalf("row confirmed = %d, ingin 0", n)
+	}
+}
+
+func TestMainWPSecureAuthCookieConfirmed(t *testing.T) {
+	// Situs SSL: WordPress menamai cookie autentikasinya wordpress_sec_*.
+	// Kedua bentuk harus dikenali, bukan hanya yang satu.
+	srv, _ := newMainWPTestServer(t, mainwpTestConfig{ssl: true})
+	out, _, _ := exploitRun(t, MainWPRegister(), map[string]any{"targets": srv.URL + "/"})
+
+	c := mainwpCounters(out)
+	if c["confirmed"] != 1 || c["cookies_issued"] != 1 {
+		t.Fatalf("confirmed=%d cookies_issued=%d, ingin 1/1 (counters=%v)", c["confirmed"], c["cookies_issued"], c)
+	}
+}
+
+func TestMainWPTestCookieIsNotCredentials(t *testing.T) {
+	// wordpress_test_cookie juga berprefix "wordpress_" tetapi bukan
+	// kredensial: ia hanya penanda uji cookie. Situs yang hanya
+	// mengirimkannya tidak menerbitkan sesi apa pun.
+	srv, _ := newMainWPTestServer(t, mainwpTestConfig{testCookieOnly: true})
+	out, _, em := exploitRun(t, MainWPRegister(), map[string]any{"targets": srv.URL + "/"})
+
+	c := mainwpCounters(out)
+	if c["confirmed"] != 0 || c["cookies_issued"] != 0 {
+		t.Fatalf("confirmed=%d cookies_issued=%d, ingin 0/0 (test cookie bukan kredensial)", c["confirmed"], c["cookies_issued"])
+	}
+	if c["unverified_sessions"] != 1 {
+		t.Fatalf("unverified_sessions = %d, ingin 1", c["unverified_sessions"])
+	}
+	if n := mainwpRows(em, "confirmed"); n != 0 {
+		t.Fatalf("row confirmed = %d, ingin 0", n)
+	}
+}
+
+func TestMainWPAuthCookieName(t *testing.T) {
+	cases := []struct {
+		name string
+		want bool
+	}{
+		{"wordpress_logged_in_8dec71ede39ad9ff3b3fbc03311bdc45", true},
+		{"wordpress_8dec71ede39ad9ff3b3fbc03311bdc45", true},
+		{"wordpress_sec_8dec71ede39ad9ff3b3fbc03311bdc45", true},
+		{"wordpress_test_cookie", false},
+		{"PHPSESSID", false},
+		{"mainwp_child_nonce", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := mainwpAuthCookieName(tc.name); got != tc.want {
+			t.Errorf("mainwpAuthCookieName(%q) = %v, ingin %v", tc.name, got, tc.want)
+		}
 	}
 }
 
