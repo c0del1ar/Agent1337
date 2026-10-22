@@ -102,9 +102,9 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T11 tools: sql_inject,
+Exploitation is native and bounded (the T1–T13 tools: sql_inject,
 command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
-xxe_verify, nosql_inject, ldap_inject, jwt_audit):
+xxe_verify, nosql_inject, ldap_inject, jwt_audit, php_session_uaf):
 they confirm and demonstrate vulnerabilities on user-designated
 targets with fixed payload corpora, bounded extraction (metadata, a
 fixed file list, fixed recon commands, fixed internal endpoints),
@@ -115,7 +115,12 @@ never model-relayed URLs. The PAN-OS check (CVE-2024-3400) proves the
 file-write step only (one canary-named file in the webroot; the cron
 RCE step is out-of-band and not attempted). jwt_audit never cracks
 beyond its fixed 30-entry weak-secret dictionary, audits only the
-user's own token, and never writes raw tokens into findings. They
-never relay arbitrary queries,
+user's own token, and never writes raw tokens into findings.
+php_session_uaf reproduces php2shell with a tool-built payload and a
+fixed session-path/LFI-parameter corpus; its deliberate upload stall
+can crash the target, so a 5xx or reset during the upload is reported
+only as a crash indicator — the UAF is never claimed as proven
+black-box, and confirmation requires the canary plus command output.
+They never relay arbitrary queries,
 commands, files, or URLs from the model, and never build persistence,
 C2, or self-propagation.

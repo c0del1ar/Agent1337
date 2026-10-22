@@ -169,8 +169,9 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | nosql_inject | `confirmed` |
 | ldap_inject | `confirmed` |
 | jwt_audit | `confirmed` |
+| php_session_uaf | `confirmed`, `cmd_output` |
 
-The eleven exploitation tools are also consumers: they take full URLs
+The twelve exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -181,7 +182,10 @@ supply cve_poc's named-CVE filter. xxe_verify's blind-OOB mode shares
 cve_poc's callback semantics (a literal target-reachable IP:port the
 transient listener binds for the task only); jwt_audit takes a single
 endpoint plus the user's own token — it audits, never cracks beyond its
-fixed 30-entry dictionary.
+fixed 30-entry dictionary. php_session_uaf takes the page URL plus an
+optional list of LFI parameter names; its payload and session-path
+corpus are fixed, and a 5xx during the paced upload is only a crash
+indicator, never a confirmation.
 
 Consumer kinds differ:
 

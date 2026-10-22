@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 108+ deterministic tools across discovery, OSINT
+- **Toolkit** — 109+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -26,7 +26,8 @@ Feature surface:
   binary/RE, hardening, and threat-analysis domains, with MITRE ATT&CK
   mapping and full IPv6 support. Offensive depth: native exploitation
   tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
-  rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit)
+  rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
+  php_session_uaf)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -41,7 +42,13 @@ Feature surface:
   three encodings); ldap_inject confirms filter injection
   (wildcard/bypass/error); jwt_audit audits the user's own token for
   alg-none acceptance, a fixed 30-entry weak-secret dictionary, and kid
-  path injection — raw tokens are never stored in findings. Defensive
+  path injection — raw tokens are never stored in findings;
+  php_session_uaf reproduces the php2shell chain (CVE-2026-109618 /
+  CVE-2026-109619) by poisoning the PHP session file through a paced
+  upload-progress multipart and including it via a fixed LFI parameter
+  corpus, proving execution with a per-run canary plus id/ver output
+  (a 5xx during the stall is reported only as a crash indicator, never
+  as confirmation). Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, and `detection_payloads` (validates the embedded
