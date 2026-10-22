@@ -179,9 +179,7 @@ func parseCaptureClientHello(b []byte) (captureClientHello, bool) {
 			ch.Groups = append(ch.Groups, parseU16Vector(data)...)
 		case 0x000b: // ec_point_formats
 			if len(data) >= 1 && 1+int(data[0]) <= len(data) {
-				for _, f := range data[1 : 1+int(data[0])] {
-					ch.PointFormats = append(ch.PointFormats, f)
-				}
+				ch.PointFormats = append(ch.PointFormats, data[1:1+int(data[0])]...)
 			}
 		}
 		off += l

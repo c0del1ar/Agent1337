@@ -418,16 +418,6 @@ func (c *ndrCursor) u32() uint32 {
 	return v
 }
 
-func (c *ndrCursor) align4() {
-	if c.bad {
-		return
-	}
-	c.off = align4(c.off)
-	if c.off > len(c.b) {
-		c.bad = true
-	}
-}
-
 // wstr membaca referent WSTR yang didefer. ref == 0 berarti pointer null
 // dan tidak ada data yang dikonsumsi.
 func (c *ndrCursor) wstr(ref uint32) string {

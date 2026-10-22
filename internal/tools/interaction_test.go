@@ -13,7 +13,6 @@ import (
 // closure todo_list/todo_save di atas slice lokal, plus ask_user palsu.
 type interactionState struct {
 	items []registry.TodoItem
-	asks  []registry.AskRequest
 }
 
 func (s *interactionState) extra(ask registry.AskFunc) map[string]any {
