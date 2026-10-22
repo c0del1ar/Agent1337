@@ -37,6 +37,14 @@ func TestToolCountS16(t *testing.T) {
 		"php_session_uaf", "forminator_upload", "mainwp_register",
 		"nextjs_middleware_bypass", "vite_fs_bypass", "n8n_form_file_read",
 		"grafana_path_traversal",
+		// Pencarian web terbuka (profiling berbasis nama).
+		"web_search",
+		// Harness interaktif (rencana kerja + klarifikasi).
+		"todo_read", "todo_write", "ask_user",
+		// Playbook proyek (progressive disclosure).
+		"skill_load",
+		// Deteksi kredensial terbuka (respons HTTP / file lampiran).
+		"credential_exposed",
 	} {
 		if _, ok := registry.Get(name); !ok {
 			t.Errorf("tool %s tidak terdaftar", name)

@@ -26,6 +26,10 @@ export function ArtifactPreview(arg1) {
   return window['go']['main']['App']['ArtifactPreview'](arg1);
 }
 
+export function AskUserRespond(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AskUserRespond'](arg1, arg2, arg3);
+}
+
 export function AttachmentPick(arg1, arg2) {
   return window['go']['main']['App']['AttachmentPick'](arg1, arg2);
 }
@@ -82,8 +86,16 @@ export function ConversationList() {
   return window['go']['main']['App']['ConversationList']();
 }
 
+export function ConversationMentions(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ConversationMentions'](arg1, arg2, arg3);
+}
+
 export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
+}
+
+export function EngagementSummary(arg1) {
+  return window['go']['main']['App']['EngagementSummary'](arg1);
 }
 
 export function MCPElicitRespond(arg1, arg2, arg3) {
@@ -174,8 +186,24 @@ export function PlaybookSave(arg1) {
   return window['go']['main']['App']['PlaybookSave'](arg1);
 }
 
+export function ProjectCompareReports(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ProjectCompareReports'](arg1, arg2, arg3);
+}
+
 export function ProjectExportReport(arg1) {
   return window['go']['main']['App']['ProjectExportReport'](arg1);
+}
+
+export function ProjectExportStix(arg1) {
+  return window['go']['main']['App']['ProjectExportStix'](arg1);
+}
+
+export function ProjectReportOpen(arg1, arg2) {
+  return window['go']['main']['App']['ProjectReportOpen'](arg1, arg2);
+}
+
+export function ProjectReports(arg1) {
+  return window['go']['main']['App']['ProjectReports'](arg1);
 }
 
 export function ProviderActivate(arg1) {
@@ -188,6 +216,14 @@ export function ProviderBalance() {
 
 export function ProviderGet() {
   return window['go']['main']['App']['ProviderGet']();
+}
+
+export function ProviderModels() {
+  return window['go']['main']['App']['ProviderModels']();
+}
+
+export function ProviderSetModel(arg1) {
+  return window['go']['main']['App']['ProviderSetModel'](arg1);
 }
 
 export function ProviderTest() {

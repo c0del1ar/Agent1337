@@ -23,6 +23,7 @@ import (
 
 	"agent1337/internal/audit"
 	"agent1337/internal/nativefirst"
+	"agent1337/internal/perf"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -48,6 +49,27 @@ type Result struct {
 type ContextProvider struct {
 	WorkspacePath string
 	DBSizeBytes   func() int64
+	// ProjectRoot mengembalikan folder root proyek untuk satu percakapan
+	// (multi-workspace). ok=false berarti percakapan umum — hanya
+	// WorkspacePath yang dipakai.
+	ProjectRoot func(convID string) (string, bool)
+}
+
+// RootsFor mengembalikan folder yang dipakai untuk mencari instruksi
+// proyek (AGENTS.md/CLAUDE.md) dan skill, berurutan prioritas: folder
+// proyek dulu, workspace utama belakangan (root pertama menang untuk nama
+// skill yang sama). Selalu berisi WorkspacePath bila terisi.
+func (g *Gateway) RootsFor(convID string) []string {
+	var out []string
+	if g.context.ProjectRoot != nil && convID != "" {
+		if root, ok := g.context.ProjectRoot(convID); ok && root != "" {
+			out = append(out, root)
+		}
+	}
+	if ws := g.context.WorkspacePath; ws != "" {
+		out = append(out, ws)
+	}
+	return out
 }
 
 // AgentOp adalah satu operasi runtime multi-agent (PLAN/11 §3.5):
@@ -62,6 +84,23 @@ type AgentOp interface {
 	Op(ctx context.Context, op string, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error)
 	// Tools mengembalikan manifest operasi yang boleh dipanggil model.
 	Tools() []*registry.Tool
+}
+
+// Interaction adalah kapabilitas harness interaktif yang dimiliki
+// runtime agent: daftar kerja per percakapan dan pertanyaan ke user.
+//
+// Sama seperti AgentOp, gateway hanya melihat interface ini — package
+// agent yang mengimplementasikannya (agent → gateway, bukan sebaliknya).
+// Tool tidak pernah memanggil store atau UI langsung: gateway menyuntikkan
+// closure yang sudah terikat percakapan lewat Input.Extra.
+type Interaction interface {
+	// TodoList membaca daftar kerja percakapan (kosong bila belum ada).
+	TodoList(convID string) ([]registry.TodoItem, error)
+	// TodoSave mengganti seluruh daftar kerja percakapan.
+	TodoSave(convID string, items []registry.TodoItem) error
+	// AskUser menampilkan pertanyaan dan MEMBLOKIR sampai user menjawab,
+	// menolak, atau ctx/timeout habis.
+	AskUser(ctx context.Context, req registry.AskRequest) (registry.AskResult, error)
 }
 
 // MCPProvider adalah sumber tool Model Context Protocol (PLAN/12).
@@ -96,6 +135,10 @@ type Gateway struct {
 	context ContextProvider
 	agents  AgentOp
 	mcp     MCPProvider
+	// interact menyediakan todo + ask_user. Nil berarti kedua tool itu
+	// menolak dengan pesan "tidak tersedia" — build tanpa runtime agent
+	// (dev/test) tidak boleh membuat model mengira pertanyaannya terkirim.
+	interact Interaction
 }
 
 func New(db *store.DB, aud *audit.Recorder, tasks *taskmgr.Manager, logger *slog.Logger) *Gateway {
@@ -115,6 +158,10 @@ func (g *Gateway) SetAgentOps(ops AgentOp) { g.agents = ops }
 // SetMCPProvider memasang provider tool MCP. Dipanggil setelah Manager MCP
 // dibuat; gateway tidak pernah mengimpor package internal/mcp.
 func (g *Gateway) SetMCPProvider(m MCPProvider) { g.mcp = m }
+
+// SetInteraction memasang kapabilitas todo/ask_user. Dipanggil dari main
+// setelah runtime agent dibuat.
+func (g *Gateway) SetInteraction(i Interaction) { g.interact = i }
 
 // IsAgentOp adalah bentuk exported dari isAgentOp: package agent tidak bisa
 // diimpor gateway (lingkaran), tapi test-nya butuh memastikan semua nama
@@ -195,8 +242,18 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: err.Error()}
 	}
 
+	// Smart Agent (settings perf.smart_agent): batas atas konkurensi
+	// diterapkan SETELAH validasi supaya model tetap terikat manifest, dan
+	// SEBELUM audit/finalize supaya angka yang tercatat adalah angka yang
+	// benar-benar dipakai. Diterapkan di sini — bukan di tiap tool —
+	// karena gateway adalah satu-satunya jalur eksekusi: tool baru yang
+	// menambah param "concurrency" otomatis ikut, tanpa perlu diingat.
+	if perf.Enabled(ctx, g.db) {
+		clampConcurrency(tool, clean)
+	}
+
 	// Ekspansi target final (att:<id> file, task:<id> chaining, bentuk).
-	if err := g.finalizeTargets(ctx, tool, clean, attachments); err != nil {
+	if err := g.finalizeTargets(ctx, convID, tool, clean, attachments); err != nil {
 		g.reject(toolName, args, err.Error())
 		return Result{Status: "rejected", Error: err.Error()}
 	}
@@ -318,6 +375,29 @@ func approvalRequiredEvent(tool *registry.Tool) audit.Event {
 		return audit.EventShellApprovalRequired
 	}
 	return audit.EventToolApprovalRequired
+}
+
+// clampConcurrency menurunkan param "concurrency" ke batas Smart Agent bila
+// tool memilikinya. Param yang tidak ada di manifest tidak disentuh: manifest
+// tetap satu-satunya sumber kebenaran tentang parameter apa yang dikenal.
+//
+// Nilai yang diminta model bisa lebih kecil dari batas (mis. model meminta 1)
+// — itu dihormati, karena tujuan mode ini adalah memakai LEBIH SEDIKIT
+// resource, dan menaikkannya ke batas justru melawan permintaan.
+func clampConcurrency(tool *registry.Tool, clean map[string]any) {
+	for _, p := range tool.Params {
+		if p.Name != "concurrency" || p.Type != registry.ParamInt {
+			continue
+		}
+		n, ok := clean[p.Name].(int64)
+		if !ok {
+			return
+		}
+		if n > int64(perf.ToolConcurrency) {
+			clean[p.Name] = int64(perf.ToolConcurrency)
+		}
+		return
+	}
 }
 
 // gateSubject merangkum pemanggilan untuk modal persetujuan: param string
@@ -459,6 +539,9 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	extra := map[string]any{
 		"workspace_path": g.context.WorkspacePath,
 		"db_size_bytes":  int64(0),
+		// Root pencarian skill (proyek → workspace). Tool hanya menerima
+		// daftar folder, tidak pernah path dari model.
+		"skill_roots": g.RootsFor(convID),
 		// Path deny list: tool traversal (grep_files, list_files) melewati
 		// entri di bawah prefix ini — root yang diizinkan tidak boleh
 		// menjadi jalan pintas ke subtree yang dilarang.
@@ -471,6 +554,21 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	}
 	if convID != "" {
 		extra["results"] = g.conversationResults(convID)
+	}
+	// Harness interaktif: closure terikat percakapan, supaya tool tidak
+	// perlu tahu store/UI. Tool tetap utility murni — efek sampingnya
+	// hidup di implementasi yang disuntikkan.
+	if g.interact != nil && convID != "" {
+		extra["todo_list"] = registry.TodoListFunc(func() ([]registry.TodoItem, error) {
+			return g.interact.TodoList(convID)
+		})
+		extra["todo_save"] = registry.TodoSaveFunc(func(items []registry.TodoItem) error {
+			return g.interact.TodoSave(convID, items)
+		})
+		extra["ask_user"] = registry.AskFunc(func(ctx context.Context, req registry.AskRequest) (registry.AskResult, error) {
+			req.ConvID = convID
+			return g.interact.AskUser(ctx, req)
+		})
 	}
 	return extra
 }

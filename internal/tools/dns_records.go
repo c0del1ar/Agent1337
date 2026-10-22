@@ -113,7 +113,7 @@ func runDNSRecords(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	for _, target := range targets {
 		target := target
 		g.Go(func() error {
-			res := resolveNameRecords(gctx, client, server, target, types, timeout)
+			res := resolveNameRecords(gctx, client, server, target, types, timeout, conc)
 			mu.Lock()
 			results = append(results, res)
 			done++
@@ -244,7 +244,12 @@ func dnsRecordsServer(resolver string) (string, error) {
 }
 
 // resolveNameRecords menjalankan semua query untuk satu target.
-func resolveNameRecords(ctx context.Context, client *dns.Client, server, target string, types []uint16, timeout time.Duration) dnsNameResult {
+//
+// typeConc membatasi query tipe yang berjalan bersamaan untuk SATU target.
+// Sebelumnya angka ini hardcoded 8 — artinya batas konkurensi user (dan
+// Smart Agent) hanya berlaku antar-target, sementara tiap target tetap
+// menembak 8 query sekaligus; dengan 2 target paralel itu 16 koneksi.
+func resolveNameRecords(ctx context.Context, client *dns.Client, server, target string, types []uint16, timeout time.Duration, typeConc int) dnsNameResult {
 	res := dnsNameResult{Target: target, Kind: "name", Extra: map[string]bool{}}
 	fqdn := dns.Fqdn(target)
 
@@ -275,7 +280,13 @@ func resolveNameRecords(ctx context.Context, client *dns.Client, server, target 
 
 	var mu sync.Mutex
 	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(8)
+	if typeConc < 1 {
+		typeConc = 1
+	}
+	if typeConc > 8 {
+		typeConc = 8
+	}
+	g.SetLimit(typeConc)
 	for _, qtype := range types {
 		qtype := qtype
 		g.Go(func() error {

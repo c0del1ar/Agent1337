@@ -364,3 +364,48 @@ func TestComplianceReportEmptyConversation(t *testing.T) {
 		t.Error("percakapan kosong harus dijelaskan, bukan laporan kosong")
 	}
 }
+
+// TestComplianceReportFindingsSeparatedByLineBreak: beberapa temuan dalam
+// satu sel harus jadi baris terpisah. Meng-escape hasil join ikut
+// meng-escape pemisahnya, sehingga klien melihat teks "&lt;br&gt;".
+func TestComplianceReportFindingsSeparatedByLineBreak(t *testing.T) {
+	ws := t.TempDir()
+	in := registry.Input{
+		Extra: map[string]any{
+			"workspace_path": ws,
+			"results": []registry.ConversationResults{
+				{TaskID: "t1", Tool: "web_vuln_probe", Status: "completed", Category: "web",
+					Counters: map[string]int64{"candidates_total": 3}},
+				{TaskID: "t2", Tool: "web_vuln_probe", Status: "completed", Category: "web",
+					Counters: map[string]int64{"candidates_total": 2}},
+			},
+		},
+	}
+	if _, err := ComplianceReport().Run(testCtx(), in, nopEmitter{}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(ws, "Reports"))
+	if err != nil {
+		t.Fatalf("read Reports: %v", err)
+	}
+	var htmlPath string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".html") {
+			htmlPath = filepath.Join(ws, "Reports", e.Name())
+		}
+	}
+	if htmlPath == "" {
+		t.Fatal("laporan HTML tidak ditulis")
+	}
+	raw, err := os.ReadFile(htmlPath)
+	if err != nil {
+		t.Fatalf("read html: %v", err)
+	}
+	doc := string(raw)
+	if strings.Contains(doc, "&lt;br&gt;") {
+		t.Error("pemisah <br> ikut ter-escape di sel Top findings")
+	}
+	if !strings.Contains(doc, "t1: 3 kandidat web<br>t2: 2 kandidat web") {
+		t.Errorf("temuan tidak dipisah baris baru: %s", doc)
+	}
+}

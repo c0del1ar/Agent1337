@@ -149,6 +149,15 @@ func (e *taskEmitter) flush() {
 		if err := e.m.db.InsertResults(ctx, e.t.ID, rows); err != nil {
 			e.m.logger.Error("taskmgr: insert results", "err", err)
 		}
+		// UI mengikuti baris yang masuk selama run berjalan. Yang dikirim
+		// ekor batch, bukan seluruhnya: DB sudah menyimpan semuanya, dan
+		// event ini hanya untuk feed live — payload 50k baris akan lebih
+		// lambat dirender daripada gunanya.
+		live := rows
+		if len(live) > LiveRowBatchMax {
+			live = live[len(live)-LiveRowBatchMax:]
+		}
+		e.m.emit("task:results", resultsPayload{TaskID: e.t.ID, Rows: live})
 	}
 	if sendProgress {
 		done, total := e.t.DoneTotal()
@@ -171,6 +180,14 @@ func (e *taskEmitter) close() {
 type logPayload struct {
 	TaskID string         `json:"taskId"`
 	Lines  []store.LogRow `json:"lines"`
+}
+
+// resultsPayload membawa baris hasil yang baru di-flush, untuk feed live
+// di drawer. Bukan sumber kebenaran: pembaca yang butuh seluruh hasil
+// tetap query task_results.
+type resultsPayload struct {
+	TaskID string            `json:"taskId"`
+	Rows   []store.ResultRow `json:"rows"`
 }
 
 type progressPayload struct {

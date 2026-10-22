@@ -109,7 +109,12 @@ Feature surface:
   target without the plugin route is never claimed. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
-  probing, and `detection_payloads` (validates the embedded
+  probing, `credential_exposed` (detects leaked credentials in a
+  response body or attached file — 70+ provider formats, JWT,
+  HTTP Bearer/Basic, database/HTTP connection strings, and key=value
+  secrets; reported in plaintext for rotation or masked with
+  `redact=true`, never used or validated), and `detection_payloads`
+  (validates the embedded
   sigma/yara rule sets against inert fixtures and exports the corpus
   for testing your own SIEM/EDR stack).
 - **Autonomy modes** — plan / cautious / standard / full per conversation,
@@ -122,7 +127,8 @@ Feature surface:
   through the same gateway as model calls.
 - **Projects (multi-workspace)** — group chats per client/engagement; task
   results and attachments land in the project's folder, with per-project
-  HTML engagement reports.
+  HTML engagement reports, a report history per project, and a compare
+  view (techniques gained/lost, detection transitions, finding deltas).
 - **Purple reporting** — per-task / per-chat / per-project HTML reports
   with ATT&CK coverage matrix, hardening checklists, and shell traces.
 

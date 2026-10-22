@@ -25,6 +25,7 @@ import (
 type collectEmitter struct {
 	mu     sync.Mutex
 	events map[string][]any
+	order  []string
 }
 
 func newCollector() *collectEmitter { return &collectEmitter{events: map[string][]any{}} }
@@ -33,12 +34,41 @@ func (c *collectEmitter) Emit(event string, payload any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.events[event] = append(c.events[event], payload)
+	c.order = append(c.order, event)
+}
+
+// indexOf mengembalikan posisi pengiriman pertama sebuah event (-1 bila
+// tidak pernah dikirim). events mengelompokkan per nama, jadi urutan
+// antar-jenis hanya terbaca dari order.
+func (c *collectEmitter) indexOf(event string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, e := range c.order {
+		if e == event {
+			return i
+		}
+	}
+	return -1
 }
 
 func (c *collectEmitter) count(event string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.events[event])
+}
+
+// deltaText menggabungkan seluruh fragmen chat:delta — setelah coalescing,
+// jumlah event tidak lagi sama dengan jumlah token provider.
+func (c *collectEmitter) deltaText() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var b strings.Builder
+	for _, raw := range c.events["chat:delta"] {
+		if p, ok := raw.(streamFragmentPayload); ok {
+			b.WriteString(p.Delta)
+		}
+	}
+	return b.String()
 }
 
 // mockLLM mensimulasikan provider: respons pertama tool call
@@ -191,9 +221,14 @@ func TestSendFullFlow(t *testing.T) {
 		t.Fatal("Send timeout")
 	}
 
-	// Event streaming: delta + done.
-	if emit.count("chat:delta") < 3 {
-		t.Fatalf("delta events = %d", emit.count("chat:delta"))
+	// Event streaming: delta + done. Fragmen digabung per ambang
+	// (streamCoalescer), jadi yang diuji adalah ISI yang tersampaikan,
+	// bukan jumlah event per token.
+	if got := emit.count("chat:delta"); got == 0 {
+		t.Fatal("tidak ada event chat:delta")
+	}
+	if text := emit.deltaText(); !strings.Contains(text, "1 live host") {
+		t.Fatalf("teks delta = %q, want memuat %q", text, "1 live host")
 	}
 	if emit.count("chat:done") != 1 {
 		t.Fatalf("done events = %d", emit.count("chat:done"))
@@ -274,7 +309,7 @@ func TestBuildContextBudget(t *testing.T) {
 		})
 	}
 	tools := []*registry.Tool{}
-	msgs, err := BuildContext(db, conv.ID, "hello", nil, tools)
+	msgs, err := BuildContext(context.Background(), db, conv.ID, "hello", nil, tools)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}

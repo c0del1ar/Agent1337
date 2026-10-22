@@ -3,8 +3,12 @@ package tools
 // disasm_view — disassembly ringkas per-fungsi (M-B, PLAN/10 §2.2).
 // READ-ONLY: mendekode byte instruksi, TIDAK pernah menjalankannya.
 //
-// Engine: golang.org/x/arch (x86/x86-64 untuk M-B; ARM64 menyusul bila
-// diperlukan) — mesin Go matang, mitigasi risiko PLAN/10 §5.
+// Engine: golang.org/x/arch — x86/x86-64 lewat x86asm, ARM64 lewat
+// arm64asm. Mesin Go matang, mitigasi risiko PLAN/10 §5.
+//
+// ARM64 memakai lebar instruksi tetap 4 byte: resync setelah word yang
+// tidak bisa didekode juga 4 byte (bukan 1), supaya instruksi berikutnya
+// tidak ikut bergeser. Mnemonic ditampilkan dalam sintaks GNU.
 //
 // Sumber "fungsi":
 //   - ELF non-stripped: simbol STT_FUNC dari symtab/dynsym.
@@ -27,6 +31,7 @@ import (
 	"strings"
 
 	"agent1337/internal/registry"
+	"golang.org/x/arch/arm64/arm64asm"
 	"golang.org/x/arch/x86/x86asm"
 )
 
@@ -41,12 +46,12 @@ const (
 func DisasmView() *registry.Tool {
 	return &registry.Tool{
 		Name:        "disasm_view",
-		Version:     "1.0.0",
+		Version:     "1.1.0",
 		Category:    "binary",
 		Kind:        registry.KindScanner,
 		RiskLevel:   registry.RiskInfo,
 		InputKind:   registry.InputFile,
-		Description: "Compact per-function disassembly of an x86/x86-64 ELF or PE sample (decode only, never executed). Lists functions from the symbol table (or entry point when stripped) with their first instructions. Read-only. Pass the sample as \"att:<attachment_id>\".",
+		Description: "Compact per-function disassembly of an x86/x86-64 or ARM64 ELF or PE sample (decode only, never executed). Lists functions from the symbol table (or entry point when stripped) with their first instructions. ARM64 uses fixed 4-byte instructions and GNU syntax. Read-only. Pass the sample as \"att:<attachment_id>\".",
 		Params: []registry.Param{
 			{Name: "sample", Type: registry.ParamFile, Required: true,
 				Description: "Sample file reference, \"att:<attachment_id>\""},
@@ -68,7 +73,7 @@ type disasmFunc struct {
 
 type disasmReport struct {
 	Filename string       `json:"filename"`
-	Mode     string       `json:"mode"`   // x86-64 | x86-32
+	Mode     string       `json:"mode"`   // x86-64 | x86-32 | arm64
 	Source   string       `json:"source"` // symtab | entrypoint
 	Funcs    []disasmFunc `json:"functions"`
 }
@@ -105,7 +110,7 @@ func runDisasmView(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	// ELF dulu, lalu PE.
 	if ef, err := elf.NewFile(f); err == nil {
 		defer ef.Close()
-		mode, merr := x86ModeFromELF(ef)
+		mode, merr := modeFromELF(ef)
 		if merr != nil {
 			return registry.Output{}, merr
 		}
@@ -131,7 +136,7 @@ func runDisasmView(ctx context.Context, in registry.Input, ev registry.Emitter) 
 		}
 	} else if pf, perr := pe.NewFile(f); perr == nil {
 		defer pf.Close()
-		mode, merr := x86ModeFromPE(pf)
+		mode, merr := modeFromPE(pf)
 		if merr != nil {
 			return registry.Output{}, merr
 		}
@@ -167,6 +172,9 @@ func runDisasmView(ctx context.Context, in registry.Input, ev registry.Emitter) 
 	notes := []string{
 		"decode-only: instruksi DIDEKODE, tidak pernah dieksekusi",
 		"linear sweep dari awal fungsi — jump mid-instruction bisa menggeser dekode (bukan analisis data-flow)",
+	}
+	if rep.Mode == "arm64" {
+		notes = append(notes, "ARM64: lebar instruksi tetap 4 byte, sintaks GNU; sweep berhenti di ret/b/br")
 	}
 	// Counter lewat emitter: finalize menimpa Summary.Counters dengan snapshot
 	// emitter (taskmgr), jadi nilai Summary saja hilang di produksi.
@@ -222,8 +230,16 @@ func elfFunctions(ef *elf.File, filter *regexp.Regexp) ([]fnRef, string) {
 	return nil, ""
 }
 
-// disasmFunction mendekode instruksi dari code sampai max instr atau ret.
+// disasmFunction mendekode instruksi dari code sampai max instr atau
+// instruksi terminal (ret / lompat tak bersyarat).
 func disasmFunction(name string, addr uint64, code []byte, mode string, maxInstr int) disasmFunc {
+	if mode == "arm64" {
+		return disasmARM64Function(name, addr, code, maxInstr)
+	}
+	return disasmX86Function(name, addr, code, mode, maxInstr)
+}
+
+func disasmX86Function(name string, addr uint64, code []byte, mode string, maxInstr int) disasmFunc {
 	fn := disasmFunc{Name: name, Addr: addr, Instr: []string{}}
 	pos := 0
 	for len(fn.Instr) < maxInstr && pos < len(code) {
@@ -242,25 +258,72 @@ func disasmFunction(name string, addr uint64, code []byte, mode string, maxInstr
 	return fn
 }
 
-func x86ModeFromELF(ef *elf.File) (string, error) {
-	switch ef.Machine {
+// disasmARM64Function melakukan linear sweep dengan lebar tetap 4 byte.
+// Word yang gagal didekode dilewati 4 byte: resync 1 byte akan membuat
+// semua instruksi sesudahnya salah batas.
+func disasmARM64Function(name string, addr uint64, code []byte, maxInstr int) disasmFunc {
+	fn := disasmFunc{Name: name, Addr: addr, Instr: []string{}}
+	for pos := 0; len(fn.Instr) < maxInstr && pos+4 <= len(code); pos += 4 {
+		inst, err := arm64asm.Decode(code[pos:])
+		if err != nil {
+			continue
+		}
+		fn.Instr = append(fn.Instr, fmt.Sprintf("0x%x: %s", addr+uint64(pos), arm64asm.GNUSyntax(inst)))
+		if arm64Terminal(inst) {
+			break
+		}
+	}
+	return fn
+}
+
+// arm64Terminal melaporkan instruksi yang mengakhiri alur linear.
+// bl/blr dan b.<cond> TIDAK mengakhiri: eksekusi berlanjut.
+func arm64Terminal(inst arm64asm.Inst) bool {
+	switch inst.Op {
+	case arm64asm.RET, arm64asm.BR, arm64asm.ERET:
+		return true
+	case arm64asm.B:
+		_, conditional := inst.Args[0].(arm64asm.Cond)
+		return !conditional
+	}
+	return false
+}
+
+func modeFromELF(ef *elf.File) (string, error) {
+	return modeFromELFMachine(ef.Machine, ef.Data)
+}
+
+func modeFromELFMachine(machine elf.Machine, data elf.Data) (string, error) {
+	switch machine {
 	case elf.EM_X86_64:
 		return "x86-64", nil
 	case elf.EM_386:
 		return "x86-32", nil
+	case elf.EM_AARCH64:
+		// arm64asm hanya mendekode little-endian.
+		if data != elf.ELFDATA2LSB {
+			return "", fmt.Errorf("disasm_view: AArch64 big-endian belum didukung")
+		}
+		return "arm64", nil
 	default:
-		return "", fmt.Errorf("disasm_view M-B hanya x86/x86-64 (machine=%s)", ef.Machine)
+		return "", fmt.Errorf("disasm_view hanya x86/x86-64/arm64 (machine=%s)", machine)
 	}
 }
 
-func x86ModeFromPE(pf *pe.File) (string, error) {
-	switch pf.FileHeader.Machine {
+func modeFromPE(pf *pe.File) (string, error) {
+	return modeFromPEMachine(pf.FileHeader.Machine)
+}
+
+func modeFromPEMachine(machine uint16) (string, error) {
+	switch machine {
 	case 0x8664:
 		return "x86-64", nil
 	case 0x014c:
 		return "x86-32", nil
+	case 0xaa64:
+		return "arm64", nil
 	default:
-		return "", fmt.Errorf("disasm_view M-B hanya x86/x86-64 (machine=0x%04x)", pf.FileHeader.Machine)
+		return "", fmt.Errorf("disasm_view hanya x86/x86-64/arm64 (machine=0x%04x)", machine)
 	}
 }
 

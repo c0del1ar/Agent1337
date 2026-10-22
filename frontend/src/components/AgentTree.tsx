@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { agentCancel, type AgentInfo, type AgentStatus } from "../lib/wails";
+import { useDocumentVisible } from "../lib/visibility";
 import { useAgentStore } from "../stores/agentStore";
 
 const STATUS_CLASS: Record<AgentStatus, string> = {
@@ -228,12 +229,16 @@ export function AgentTree() {
   const order = useAgentStore((s) => s.order);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const [collapsed, setCollapsed] = useState(false);
+  const visible = useDocumentVisible();
 
-  // 1 Hz ticker for elapsed timers
+  // 1 Hz ticker for elapsed timers — hanya saat jendela terlihat: ticker
+  // yang tidak ada yang lihat hanya membangunkan main thread.
   useEffect(() => {
+    if (!visible) return;
+    setNow(Math.floor(Date.now() / 1000));
     const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [visible]);
 
   const list = order.map((id) => agents[id]).filter(Boolean);
   if (list.length === 0) return null;

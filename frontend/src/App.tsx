@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
@@ -9,16 +9,38 @@ import { WhichKeyBar } from "./components/WhichKeyBar";
 import { ApprovalInboxModal } from "./components/ApprovalInboxModal";
 import { Tile } from "./components/Tile";
 import { Sidebar } from "./components/Sidebar";
-import { TaskDetailDrawer } from "./components/TaskDetailDrawer";
 import { TaskSidebar } from "./components/TaskSidebar";
-import { SettingsPage } from "./components/SettingsPage";
 import { ShortcutsModal } from "./components/ShortcutsModal";
+import { ToastHost } from "./components/ToastHost";
+import { errorText, toast } from "./stores/toastStore";
 import { ContextMenu } from "./components/ContextMenu";
 import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
-import { DevPanel } from "./features/dev/DevPanel";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { usePlaybookStore } from "./stores/playbookStore";
-import { useSettings } from "./features/settings/useSettings";
+import { stepFontScale, useSettings, type FontScale } from "./features/settings/useSettings";
+import { createStreamBatcher } from "./lib/streamBatch";
+
+/**
+ * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
+ * MCPPanel + PlaybooksPanel), drawer detail task, dan DevPanel bersama-sama
+ * menyumbang sebagian besar bundle, tapi tidak satu pun terlihat saat app
+ * dibuka — memuatnya di awal hanya memperlambat start dan menambah memori.
+ * Drawer dan Settings sudah di-render kondisional, jadi chunk-nya baru
+ * diambil saat user membukanya.
+ */
+const SettingsPage = lazy(() =>
+  import("./components/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+const TaskDetailDrawer = lazy(() =>
+  import("./components/TaskDetailDrawer").then((m) => ({ default: m.TaskDetailDrawer })),
+);
+const AttackMatrix = lazy(() =>
+  import("./components/AttackMatrix").then((m) => ({ default: m.AttackMatrix })),
+);
+const DevPanel = lazy(() =>
+  import("./features/dev/DevPanel").then((m) => ({ default: m.DevPanel })),
+);
+
 import {
   Agent1337Logo,
   FileTextIcon,
@@ -46,8 +68,10 @@ import {
   type ChatResetEvent,
   type ChatRetryEvent,
   type MCPElicitEvent,
+  type AskUserEvent,
   type ChatThoughtEvent,
   type ChatToolEvent,
+  type ChatTurnStartEvent,
   type ProviderStatusEvent,
   type QueuedMessage,
   type TaskCountersEvent,
@@ -56,6 +80,7 @@ import {
   type TaskGateDecisionEvent,
   type TaskLogEvent,
   type TaskProgressEvent,
+  type TaskResultsEvent,
   type TaskStatusEvent,
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
@@ -66,11 +91,27 @@ import { useTaskStore } from "./stores/taskStore";
 
 export default function App() {
   const settings = useSettings();
+  // Ref, bukan state: event bus di bawah didaftarkan sekali. Membaca setting
+  // lewat ref menjaga handler tetap stabil tanpa melepas-pasang listener
+  // tiap toggle.
+  const showThinkingRef = useRef(settings.showThinking);
+  useEffect(() => {
+    showThinkingRef.current = settings.showThinking;
+  }, [settings.showThinking]);
+
+  // Parser markdown ada di chunk terpisah supaya shell bisa tampil lebih
+  // dulu. Mulai ambil sekarang: riwayat percakapan baru tiba setelah
+  // pemanggilan async ke backend, jadi chunk-nya sudah siap sebelum pesan
+  // pertama dirender dan tidak ada kedipan teks polos.
+  useEffect(() => {
+    void import("./components/MarkdownBody");
+  }, []);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [attackOpen, setAttackOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [whichKeyVisible, setWhichKeyVisible] = useState(false);
@@ -185,6 +226,13 @@ export default function App() {
     [tasks, activeConvId],
   );
 
+  // Matriks ATT&CK hanya berbicara tentang percakapan aktif: teknik yang
+  // dijalankan di chat lain bukan bagian dari engagement ini.
+  const convTasks = useMemo(
+    () => (activeConvId ? Object.values(tasks).filter((t) => t.conversationId === activeConvId) : []),
+    [tasks, activeConvId],
+  );
+
   const agents = useAgentStore((s) => s.agents);
   const activeAgentsCount = useMemo(
     () =>
@@ -229,6 +277,7 @@ export default function App() {
   const applyProgress = useTaskStore((s) => s.applyProgress);
   const applyCounters = useTaskStore((s) => s.applyCounters);
   const applyLog = useTaskStore((s) => s.applyLog);
+  const applyResults = useTaskStore((s) => s.applyResults);
   const applyGateDecision = useTaskStore((s) => s.applyGateDecision);
   const applyRecovered = useTaskStore((s) => s.applyRecovered);
   const hydrateTasks = useTaskStore((s) => s.hydrate);
@@ -238,12 +287,16 @@ export default function App() {
   const applyDone = useChatStore((s) => s.applyDone);
   const applyToolEvent = useChatStore((s) => s.applyToolEvent);
   const applyReset = useChatStore((s) => s.applyReset);
+  const applyTurnStart = useChatStore((s) => s.applyTurnStart);
   const applyRetry = useChatStore((s) => s.applyRetry);
   const applyElicit = useChatStore((s) => s.applyElicit);
   const applyElicitClosed = useChatStore((s) => s.applyElicitClosed);
+  const applyAsk = useChatStore((s) => s.applyAsk);
+  const applyAskClosed = useChatStore((s) => s.applyAskClosed);
   const applyProviderStatus = useChatStore((s) => s.applyProviderStatus);
   const applyQueueEvent = useChatStore((s) => s.applyQueueEvent);
   const providerStatus = useChatStore((s) => s.providerStatus);
+  const chatStreaming = useChatStore((s) => s.streaming);
   const setConversations = useChatStore((s) => s.setConversations);
   const resetChat = useChatStore((s) => s.reset);
   const openConversation = useChatStore((s) => s.openConversation);
@@ -253,22 +306,53 @@ export default function App() {
 
   // Event bus + hydrate awal (PLAN/01 §6).
   useEffect(() => {
+    // Streaming digabung per frame: provider mengirim delta per token, dan
+    // satu render per token membuat tombol tidak responsif. Event non-stream
+    // (tool/done/reset) selalu mendahului flush supaya urutan timeline
+    // tetap benar.
+    const batcher = createStreamBatcher({
+      onDelta: applyDelta,
+      onThought: (e) => {
+        if (showThinkingRef.current) applyThought(e);
+      },
+    });
     const offs = [
       onEvent<TaskCreatedEvent>("task:created", applyCreated),
       onEvent<TaskStatusEvent>("task:status", applyStatus),
       onEvent<TaskProgressEvent>("task:progress", applyProgress),
       onEvent<TaskCountersEvent>("task:counters", applyCounters),
       onEvent<TaskLogEvent>("task:log", applyLog),
+      onEvent<TaskResultsEvent>("task:results", applyResults),
       onEvent<TaskGateDecisionEvent>("task:gate_decision", applyGateDecision),
       onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
-      onEvent<ChatDeltaEvent>("chat:delta", applyDelta),
-      onEvent<ChatThoughtEvent>("chat:thought", applyThought),
-      onEvent<ChatDoneEvent>("chat:done", (e) => void applyDone(e)),
-      onEvent<ChatToolEvent>("chat:tool", applyToolEvent),
-      onEvent<ChatResetEvent>("chat:reset", applyReset),
+      onEvent<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
+      onEvent<ChatDeltaEvent>("chat:delta", batcher.pushDelta),
+      onEvent<ChatThoughtEvent>("chat:thought", batcher.pushThought),
+      onEvent<ChatDoneEvent>("chat:done", (e) => {
+        batcher.flush();
+        void applyDone(e);
+      }),
+      onEvent<ChatToolEvent>("chat:tool", (e) => {
+        batcher.flush();
+        applyToolEvent(e);
+      }),
+      onEvent<ChatResetEvent>("chat:reset", (e) => {
+        // Attempt baru meregenerasi dari awal: fragmen attempt yang putus
+        // dibuang, bukan dikirim lalu ditimpa.
+        batcher.drop(e.convId);
+        applyReset(e);
+      }),
       onEvent<ChatRetryEvent>("chat:retry", applyRetry),
-      onEvent<MCPElicitEvent>("mcp:elicit", applyElicit),
+      onEvent<MCPElicitEvent>("mcp:elicit", (e) => {
+        batcher.flush();
+        applyElicit(e);
+      }),
       onEvent<{ id: string }>("mcp:elicit_closed", applyElicitClosed),
+      onEvent<AskUserEvent>("chat:ask", (e) => {
+        batcher.flush();
+        applyAsk(e);
+      }),
+      onEvent<{ id: string }>("chat:ask_closed", applyAskClosed),
       onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
       onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
@@ -280,11 +364,15 @@ export default function App() {
     conversationList()
       .then(setConversations)
       .catch(() => undefined);
-    return () => offs.forEach((off) => off());
+    return () => {
+      batcher.flush();
+      offs.forEach((off) => off());
+    };
   }, [
     applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
+    applyResults,
     applyGateDecision,
-    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyRetry, applyElicit, applyElicitClosed, applyProviderStatus,
+    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyTurnStart, applyRetry, applyElicit, applyElicitClosed, applyAsk, applyAskClosed, applyProviderStatus,
     setConversations, hydrateTasks,
     applyAgentUpdate,
   ]);
@@ -453,6 +541,11 @@ export default function App() {
           setShortcutsOpen(false);
           return;
         }
+        if (attackOpen) {
+          e.preventDefault();
+          setAttackOpen(false);
+          return;
+        }
         if (drawerTaskId) {
           e.preventDefault();
           setDrawerTaskId(null);
@@ -489,6 +582,26 @@ export default function App() {
       }
 
       const ctrlOrMeta = e.ctrlKey || e.metaKey;
+
+      // Ctrl/Cmd + '+' / '-' / '0': UI font scale, seperti zoom browser.
+      // '=' dan '_' ikut ditangani karena layout US mengirim karakter
+      // bergeser itu untuk Ctrl+Shift+= dan Ctrl+Shift+-. Berlaku juga saat
+      // fokus di input: mengubah ukuran teks tidak boleh menuntut klik dulu.
+      if (ctrlOrMeta && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_" || e.key === "0")) {
+        e.preventDefault();
+        if (e.key === "0") {
+          settings.setFontScale("normal");
+        } else {
+          // Baca skala yang sedang terpasang, bukan dari closure: menahan
+          // tombol mengirim keydown lebih cepat daripada React me-render
+          // ulang, dan nilai basi akan membuat sebagian langkah hilang.
+          const current =
+            (document.documentElement.getAttribute("data-font-scale") as FontScale | null) ?? "normal";
+          const up = e.key === "+" || e.key === "=";
+          settings.setFontScale(stepFontScale(current, up ? 1 : -1));
+        }
+        return;
+      }
 
       // Ctrl/Cmd + P or K: Command palette (DESIGN/UI.md §3)
       if (ctrlOrMeta && (e.key.toLowerCase() === "p" || e.key.toLowerCase() === "k")) {
@@ -564,6 +677,13 @@ export default function App() {
         return;
       }
 
+      // Ctrl/Cmd + Shift + A: ATT&CK coverage matrix
+      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setAttackOpen((prev) => !prev);
+        return;
+      }
+
       // Ctrl/Cmd + Shift + C: Cancel focused/active running task
       if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
@@ -605,6 +725,7 @@ export default function App() {
   }, [
     activeWorkspace,
     approvalsOpen,
+    attackOpen,
     drawerTaskId,
     focusComposer,
     focusedTile,
@@ -615,19 +736,45 @@ export default function App() {
     shortcutsOpen,
     sidebarOpen,
     sidebarPinned,
+    settings.setFontScale,
     soloTile,
     switchTileFocus,
     toggleSidebar,
     toggleTasks,
   ]);
 
-  // Melanjutkan giliran yang berhenti karena iteration cap
+  // Melanjutkan giliran yang berhenti karena iteration cap.
+  //
+  // beginTurn dipanggil SINKRON di klik: backend baru mengirim
+  // chat:turn_start setelah menyusun konteks (dan kadang menjalankan
+  // kompaksi), dan selama itu UI tanpa indikator apa pun terlihat
+  // seperti membeku — lalu jawabannya muncul sekaligus.
   const continueCappedTurn = useCallback(() => {
     const convId = useChatStore.getState().activeConvId;
     if (!convId) return;
+    useChatStore.getState().beginTurn(convId);
     chatContinue(convId).catch((err) => {
-      useChatStore.getState().setSendError(String(err));
+      useChatStore.getState().cancelPendingTurn();
+      useChatStore.getState().setChatError(String(err));
     });
+  }, []);
+
+  // Export laporan percakapan dengan umpan balik yang terlihat.
+  //
+  // Dialog "Save as" Wails mengembalikan string kosong kalau user
+  // membatalkan — itu bukan kegagalan dan tidak perlu pesan. Selain itu
+  // hasilnya selalu diberitahukan: tanpa ini export yang berhasil dan yang
+  // gagal tampak identik, karena di build terpaket console tidak terlihat.
+  const exportConversationReport = useCallback((convId: string) => {
+    conversationExportReport(convId)
+      .then((path) => {
+        if (path) {
+          toast.success("Conversation report exported", path);
+        }
+      })
+      .catch((err: unknown) => {
+        toast.error("Could not export conversation report", errorText(err));
+      });
   }, []);
 
   // Perintah palette
@@ -653,6 +800,7 @@ export default function App() {
       { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: toggleSidebar },
       { id: "open-settings", label: "Open settings", section: "Actions", run: () => setSettingsOpen(true) },
       { id: "shortcuts", label: "Keyboard shortcuts & cheatsheet", hint: "Ctrl+/", section: "Actions", run: () => setShortcutsOpen(true) },
+      { id: "attack-matrix", label: "ATT&CK coverage matrix", hint: "Ctrl+Shift+A", section: "Actions", run: () => setAttackOpen(true) },
       {
         id: "export-report",
         label: "Export conversation report (HTML)",
@@ -660,9 +808,7 @@ export default function App() {
         run: () => {
           const convId = useChatStore.getState().activeConvId;
           if (!convId) return;
-          conversationExportReport(convId)
-            .then((path) => path && console.info("report:", path))
-            .catch((err) => console.error("export failed:", err));
+          exportConversationReport(convId);
         },
       },
       { id: "cancel-task", label: "Cancel active task", hint: "Ctrl+Shift+C", section: "Actions", run: cancelActiveTask },
@@ -723,6 +869,7 @@ export default function App() {
     return [...actions, ...convCommands, ...projectCommands, ...taskCommands];
   }, [
     conversations,
+    exportConversationReport,
     focusComposer,
     focusedTile,
     newChat,
@@ -741,10 +888,14 @@ export default function App() {
   const resendLast = useCallback(async (text: string) => {
     const convId = await ensureConversationRef.current?.();
     if (!convId) return;
+    // Sama seperti Continue: indikator giliran muncul seketika, bukan
+    // menunggu token pertama dari provider.
+    useChatStore.getState().beginTurn(convId);
     try {
       await chatSendRef.current?.(convId, text, []);
     } catch (err) {
-      useChatStore.getState().setSendError(String(err));
+      useChatStore.getState().cancelPendingTurn();
+      useChatStore.getState().setChatError(String(err));
     }
   }, []);
 
@@ -797,9 +948,7 @@ export default function App() {
         className="tile-action-btn"
         onClick={() => {
           if (!activeConvId) return;
-          conversationExportReport(activeConvId)
-            .then((path) => path && console.info("report:", path))
-            .catch((err) => console.error("export failed:", err));
+          exportConversationReport(activeConvId);
         }}
         disabled={!activeConvId}
         title="Export conversation report (HTML)"
@@ -848,7 +997,12 @@ export default function App() {
           </button>
         </div>
       )}
-      <ChatArea busy={false} onRetry={resendLast} onContinue={continueCappedTurn} />
+      <ChatArea
+        busy={false}
+        onRetry={resendLast}
+        onContinue={continueCappedTurn}
+        showThinking={settings.showThinking}
+      />
       <Composer disabled={false} onEnsureConversation={ensureConversation} />
     </>
   );
@@ -876,7 +1030,7 @@ export default function App() {
           title="Tasks & Agents"
           badge={
             runningTasksCount + activeAgentsCount > 0 ? (
-              <span className="pill pill--info mono" style={{ fontSize: 10 }}>
+              <span className="pill pill--info mono" style={{ fontSize: "calc(10px * var(--font-scale, 1))" }}>
                 {runningTasksCount + activeAgentsCount} running
               </span>
             ) : undefined
@@ -898,11 +1052,13 @@ export default function App() {
           id="chat"
           title={activeConvTitle}
           icon={<Agent1337Logo size={16} className="logo-mark" />}
+          badge={chatStreaming ? <span className="tile-live-badge"><span className="tile-live-dot" />LIVE</span> : undefined}
           focused={focusedTile === "chat"}
           onFocus={() => switchTileFocus("chat", false)}
           soloed={soloTile === "chat"}
           onToggleSolo={() => toggleSolo("chat")}
           actions={chatTileActions}
+          className={chatStreaming ? "compositor-tile--streaming" : ""}
         >
           {chatTileContent}
         </Tile>
@@ -926,11 +1082,13 @@ export default function App() {
             id="chat"
             title={activeConvTitle}
             icon={<Agent1337Logo size={16} className="logo-mark" />}
+            badge={chatStreaming ? <span className="tile-live-badge"><span className="tile-live-dot" />LIVE</span> : undefined}
             focused={focusedTile === "chat"}
             onFocus={() => switchTileFocus("chat", false)}
             soloed={false}
             onToggleSolo={() => toggleSolo("chat")}
             actions={chatTileActions}
+            className={chatStreaming ? "compositor-tile--streaming" : ""}
           >
             {chatTileContent}
           </Tile>
@@ -944,7 +1102,7 @@ export default function App() {
             title="Tasks & Agents"
             badge={
               runningTasksCount + activeAgentsCount > 0 ? (
-                <span className="pill pill--info mono" style={{ fontSize: 10 }}>
+                <span className="pill pill--info mono" style={{ fontSize: "calc(10px * var(--font-scale, 1))" }}>
                   {runningTasksCount + activeAgentsCount} running
                 </span>
               ) : undefined
@@ -994,7 +1152,11 @@ export default function App() {
           onClose={toggleSidebar}
           onNewChat={newChat}
           onOpenTask={setDrawerTaskId}
-          devPanel={<DevPanel onSubmitted={(taskId) => taskId && setDrawerTaskId(taskId)} />}
+          devPanel={
+            <Suspense fallback={null}>
+              <DevPanel onSubmitted={(taskId) => taskId && setDrawerTaskId(taskId)} />
+            </Suspense>
+          }
         />
 
         <main className={`compositor-canvas ${canvasSwitching ? "compositor-canvas--switching" : ""}`}>
@@ -1034,7 +1196,9 @@ export default function App() {
       />
 
       {drawerTaskId && (
-        <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
+        <Suspense fallback={null}>
+          <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
+        </Suspense>
       )}
 
       <CommandPalette
@@ -1048,20 +1212,46 @@ export default function App() {
         onOpenPalette={() => setPaletteOpen(true)}
       />
 
-      <SettingsPage
-        open={settingsOpen}
-        theme={settings.theme}
-        fontScale={settings.fontScale}
-        nativeBypass={settings.nativeBypass}
-        onClose={() => setSettingsOpen(false)}
-        onToggleTheme={() =>
-          settings.setTheme(settings.theme === "dark" ? "light" : "dark")
-        }
-        onSetFontScale={settings.setFontScale}
-        onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
-      />
+      {/* Dirender hanya saat dibuka: lazy + conditional membuat chunk
+          Settings (termasuk MCPPanel/PlaybooksPanel) tidak pernah diunduh
+          untuk user yang tidak membuka Settings. */}
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsPage
+            open={settingsOpen}
+            theme={settings.theme}
+            fontScale={settings.fontScale}
+            nativeBypass={settings.nativeBypass}
+            showThinking={settings.showThinking}
+            smartAgent={settings.smartAgent}
+            onClose={() => setSettingsOpen(false)}
+            onToggleTheme={() =>
+              settings.setTheme(settings.theme === "dark" ? "light" : "dark")
+            }
+            onSetFontScale={settings.setFontScale}
+            onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
+            onToggleShowThinking={() => settings.setShowThinking(!settings.showThinking)}
+            onToggleSmartAgent={() => settings.setSmartAgent(!settings.smartAgent)}
+          />
+        </Suspense>
+      )}
 
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      {/* Sama seperti Settings: dirender kondisional supaya chunk-nya tidak
+          pernah diunduh oleh user yang tidak membuka matriks. */}
+      {attackOpen && (
+        <Suspense fallback={null}>
+          <AttackMatrix
+            open={attackOpen}
+            onClose={() => setAttackOpen(false)}
+            tasks={convTasks}
+            onOpenTask={setDrawerTaskId}
+          />
+        </Suspense>
+      )}
+
+      <ToastHost />
     </div>
   );
 }

@@ -5,9 +5,9 @@ package tools
 // mesin Go matang — mitigasi risiko "RE engine" PLAN/10 §5).
 //
 // Yang dilaporkan: header (machine, timestamp, characteristics), section
-// table, import table (fungsi + library), TLS callbacks bila ada. Ekspor
-// dan resource directory menyusul bila diperlukan (dibatasi di sini demi
-// scope M-B).
+// table, import table (fungsi + library), TLS callbacks, export table
+// (nama + forwarder), version resource (RT_VERSION), dan debug directory
+// (path PDB). Resource lain tidak diinventarisasi.
 
 import (
 	"context"
@@ -32,12 +32,12 @@ const PEMaxImports = 2000
 func PEAnalyze() *registry.Tool {
 	return &registry.Tool{
 		Name:        "pe_analyze",
-		Version:     "1.0.0",
+		Version:     "1.1.0",
 		Category:    "binary",
 		Kind:        registry.KindScanner,
 		RiskLevel:   registry.RiskInfo,
 		InputKind:   registry.InputFile,
-		Description: "Statically analyze a Windows PE sample: headers, machine, timestamp, sections, import table (functions + libraries), TLS callbacks, integrity flags. Read-only; the sample is never executed. Pass it as \"att:<attachment_id>\".",
+		Description: "Statically analyze a Windows PE sample: headers, machine, timestamp, sections, imports (functions + libraries), exports (names, ordinals, forwarders), version resource (company/product/file version/original filename), debug directory (PDB path, GUID, age), TLS callbacks, and integrity flags. Read-only; the sample is never executed. Pass it as \"att:<attachment_id>\".",
 		Params: []registry.Param{
 			{Name: "sample", Type: registry.ParamFile, Required: true,
 				Description: "Sample file reference, \"att:<attachment_id>\""},
@@ -58,6 +58,9 @@ type peReport struct {
 	ImportLibs      []string        `json:"importLibraries,omitempty"`
 	ImportCount     int             `json:"importCount"`
 	Imports         []string        `json:"imports,omitempty"` // lib!function, capped
+	Exports         *peExportJSON   `json:"exports,omitempty"`
+	VersionInfo     *peVersionJSON  `json:"versionInfo,omitempty"`
+	Debug           []peDebugJSON   `json:"debug,omitempty"`
 	TLSCallbacks    []string        `json:"tlsCallbacks,omitempty"`
 	Notes           []string        `json:"notes,omitempty"`
 }
@@ -149,6 +152,21 @@ func runPEAnalyze(ctx context.Context, in registry.Input, ev registry.Emitter) (
 	// data directory (OptionalHeader64/32 punya DataDirectory).
 	rep.TLSCallbacks = peTLSCallbacks(pf, f)
 
+	img := &peImage{pf: pf, f: f}
+	if dir := peDataDirectory(pf, 0); dir.VirtualAddress != 0 {
+		rep.Exports = parseExportDirectory(img, dir)
+	}
+	if dir := peDataDirectory(pf, 6); dir.VirtualAddress != 0 {
+		rep.Debug = parseDebugDirectory(img, dir)
+	}
+	if resDir := peDataDirectory(pf, 2); resDir.VirtualAddress != 0 {
+		if rva, size, ok := img.findVersionBlob(resDir.VirtualAddress); ok {
+			if blob, ok := img.readRVA(rva, size); ok {
+				rep.VersionInfo = parseVersionInfo(blob)
+			}
+		}
+	}
+
 	if b, err := json.MarshalIndent(rep, "", "  "); err == nil {
 		if err := os.WriteFile(filepath.Join(in.Workdir, "pe.json"), append(b, '\n'), 0o644); err != nil {
 			return registry.Output{}, err
@@ -158,6 +176,9 @@ func runPEAnalyze(ctx context.Context, in registry.Input, ev registry.Emitter) (
 	ev.Progress(1, 1)
 	ev.Counter("sections", int64(len(rep.Sections)))
 	ev.Counter("imports", int64(rep.ImportCount))
+	if rep.Exports != nil {
+		ev.Counter("exports", int64(len(rep.Exports.Names)+len(rep.Exports.Forwarders)))
+	}
 
 	ev.Row(registry.Row{Target: name, State: rep.Format, Detail: fmt.Sprintf("machine=%s entry_rva=0x%x", rep.Machine, rep.EntryRVA)})
 	wx := []string{}
@@ -174,6 +195,26 @@ func runPEAnalyze(ctx context.Context, in registry.Input, ev registry.Emitter) (
 		ev.Row(registry.Row{Target: name, State: "imports",
 			Detail: fmt.Sprintf("%d libraries, %d functions", len(rep.ImportLibs), rep.ImportCount)})
 	}
+	if rep.Exports != nil {
+		ev.Row(registry.Row{Target: name, State: "exports",
+			Detail: fmt.Sprintf("dll=%s base=%d count=%d named=%d forwarders=%d",
+				rep.Exports.DLLName, rep.Exports.Base, rep.Exports.Count,
+				len(rep.Exports.Names), len(rep.Exports.Forwarders))})
+		for _, fwd := range rep.Exports.Forwarders {
+			ev.Row(registry.Row{Target: name, State: "export_forwarder", Detail: fwd})
+		}
+	}
+	if rep.VersionInfo != nil {
+		ev.Row(registry.Row{Target: name, State: "version_info",
+			Detail: fmt.Sprintf("company=%s product=%s version=%s",
+				orDash(rep.VersionInfo.CompanyName), orDash(rep.VersionInfo.ProductName),
+				orDash(rep.VersionInfo.FileVersion))})
+	}
+	for _, d := range rep.Debug {
+		if d.PDB != "" {
+			ev.Row(registry.Row{Target: name, State: "pdb", Detail: d.PDB})
+		}
+	}
 	for _, cb := range rep.TLSCallbacks {
 		ev.Row(registry.Row{Target: name, State: "tls_callback", Detail: cb})
 	}
@@ -182,15 +223,56 @@ func runPEAnalyze(ctx context.Context, in registry.Input, ev registry.Emitter) (
 	if rep.ImportCount > PEMaxImports {
 		notes = append(notes, fmt.Sprintf("import list dipotong pada %d entri", PEMaxImports))
 	}
+	if rep.Exports != nil && rep.Exports.Capped {
+		notes = append(notes, fmt.Sprintf("export list dipotong pada %d entri", PEMaxExports))
+	}
 	return registry.Output{
 		Summary: registry.SummarySpec{
 			Tool: "pe_analyze", Status: "ok",
-			Counters: map[string]int64{"sections": int64(len(rep.Sections)), "imports": int64(rep.ImportCount)},
-			Samples:  []string{fmt.Sprintf("%s: %s %s, %d section, %d import dari %d library", name, rep.Format, rep.Machine, len(rep.Sections), rep.ImportCount, len(rep.ImportLibs))},
-			Notes:    notes,
+			Counters: map[string]int64{
+				"sections": int64(len(rep.Sections)), "imports": int64(rep.ImportCount),
+				"exports": exportCount(rep.Exports),
+			},
+			Samples: peSamples(name, rep),
+			Notes:   notes,
 		},
 		Artifacts: []registry.ArtifactRef{{Name: "pe.json", Kind: "json"}},
 	}, nil
+}
+
+func exportCount(e *peExportJSON) int64 {
+	if e == nil {
+		return 0
+	}
+	return int64(len(e.Names) + len(e.Forwarders))
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// peSamples merangkum hasil dalam urutan tetap supaya deterministik.
+func peSamples(name string, rep peReport) []string {
+	out := []string{fmt.Sprintf("%s: %s %s, %d section, %d import dari %d library",
+		name, rep.Format, rep.Machine, len(rep.Sections), rep.ImportCount, len(rep.ImportLibs))}
+	if rep.Exports != nil {
+		out = append(out, fmt.Sprintf("exports: %d named, %d forwarder (base %d)",
+			len(rep.Exports.Names), len(rep.Exports.Forwarders), rep.Exports.Base))
+	}
+	if v := rep.VersionInfo; v != nil {
+		out = append(out, fmt.Sprintf("version: %s / %s %s",
+			orDash(v.CompanyName), orDash(v.ProductName), orDash(v.FileVersion)))
+	}
+	for _, d := range rep.Debug {
+		if d.PDB != "" {
+			out = append(out, "pdb: "+d.PDB)
+			break
+		}
+	}
+	return out
 }
 
 // peTLSCallbacks membaca alamat callback TLS bila data directory TLS ada.

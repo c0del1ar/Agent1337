@@ -1,26 +1,76 @@
 import React, { useState } from "react";
-import { AlertTriangleIcon, CheckIcon, CopyIcon, RotateCcwIcon } from "./icons";
+import {
+  AlertTriangleIcon,
+  CheckIcon,
+  CopyIcon,
+  RotateCcwIcon,
+  XIcon,
+} from "./icons";
 
 export interface ChatErrorCardProps {
   title?: string;
   message: string;
   onRetry?: () => void;
   retryLabel?: string;
+  /** Tombol tambahan (mis. Continue) yang dirender sebelum Retry. */
+  extraActions?: React.ReactNode;
+  /** Menampilkan tombol tutup; tanpa ini kartu bersifat permanen. */
+  onDismiss?: () => void;
   className?: string;
 }
 
-function detectErrorCategory(msg: string): string {
+/**
+ * ERROR_KIND_TITLES memetakan klasifikasi error dari backend (donePayload
+ * kind) ke judul kartu. Backend sudah tahu penyebabnya, jadi UI tidak
+ * perlu menebak dari potongan teks pesan — dua jalur tebak-menebak
+ * menghasilkan judul berbeda untuk kegagalan yang sama.
+ */
+export const ERROR_KIND_TITLES: Record<string, string> = {
+  auth: "API Key Rejected",
+  quota: "Credits Exhausted",
+  rate_limit: "Rate Limited",
+  network: "Connection Lost",
+  interrupted: "Turn Stopped",
+  provider: "Provider Error",
+  unknown: "Turn Failed",
+};
+
+export function detectErrorCategory(msg: string): string {
   const lower = (msg || "").toLowerCase();
-  if (lower.includes("provider") || lower.includes("model") || lower.includes("api key") || lower.includes("quota") || lower.includes("rate limit") || lower.includes("unauthorized")) {
+  if (
+    lower.includes("provider") ||
+    lower.includes("model") ||
+    lower.includes("api key") ||
+    lower.includes("quota") ||
+    lower.includes("rate limit") ||
+    lower.includes("unauthorized")
+  ) {
     return "Provider API Error";
   }
-  if (lower.includes("network") || lower.includes("timeout") || lower.includes("connection") || lower.includes("econnrefused") || lower.includes("offline")) {
+  if (
+    lower.includes("network") ||
+    lower.includes("timeout") ||
+    lower.includes("connection") ||
+    lower.includes("econnrefused") ||
+    lower.includes("offline") ||
+    lower.includes("terputus")
+  ) {
     return "Network / Connection Error";
   }
-  if (lower.includes("denied") || lower.includes("permission") || lower.includes("forbidden") || lower.includes("unapproved")) {
+  if (
+    lower.includes("denied") ||
+    lower.includes("permission") ||
+    lower.includes("forbidden") ||
+    lower.includes("unapproved")
+  ) {
     return "Permission / Access Denied";
   }
-  if (lower.includes("task") || lower.includes("tool") || lower.includes("command") || lower.includes("exit status")) {
+  if (
+    lower.includes("task") ||
+    lower.includes("tool") ||
+    lower.includes("command") ||
+    lower.includes("exit status")
+  ) {
     return "Tool Execution Error";
   }
   return "System Error";
@@ -31,6 +81,8 @@ export function ChatErrorCard({
   message,
   onRetry,
   retryLabel = "Retry",
+  extraActions,
+  onDismiss,
   className = "",
 }: ChatErrorCardProps) {
   const [copied, setCopied] = useState(false);
@@ -61,6 +113,7 @@ export function ChatErrorCard({
           <span className="chat-error-title">{displayTitle}</span>
         </div>
         <div className="chat-error-actions">
+          {extraActions}
           {onRetry && (
             <button
               type="button"
@@ -92,6 +145,17 @@ export function ChatErrorCard({
               </>
             )}
           </button>
+          {onDismiss && (
+            <button
+              type="button"
+              className="chat-error-btn chat-error-btn--dismiss"
+              onClick={onDismiss}
+              title="Dismiss"
+              aria-label="Dismiss error"
+            >
+              <XIcon size={12} />
+            </button>
+          )}
         </div>
       </div>
       <div className="chat-error-body mono">{message}</div>

@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -43,7 +42,7 @@ func DNSEnum() *registry.Tool {
 				Description: "Optional DNS server IP:port (must be inside scope); default: system resolver"},
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(3000), Min: i64(200), Max: i64(15000),
 				Description: "Per-lookup timeout in milliseconds"},
-			{Name: "concurrency", Type: registry.ParamInt, Default: int64(runtime.NumCPU() * 4), Min: i64(1), Max: i64(512),
+			{Name: "concurrency", Type: registry.ParamInt, Default: defaultConcurrency(4), Min: i64(1), Max: i64(512),
 				Description: "Parallel lookups"},
 		},
 		Run: runDNSEnum,
@@ -69,7 +68,7 @@ func runDNSEnum(ctx context.Context, in registry.Input, ev registry.Emitter) (re
 		return registry.Output{}, err
 	}
 	timeout := time.Duration(intParam(in.Params, "timeout_ms", 3000)) * time.Millisecond
-	conc := int(intParam(in.Params, "concurrency", int64(runtime.NumCPU()*4)))
+	conc := int(intParam(in.Params, "concurrency", defaultConcurrency(4)))
 
 	resolver := net.DefaultResolver
 	if r := strParam(in.Params, "resolver", ""); r != "" {

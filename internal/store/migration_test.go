@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-const latestMigrationVersion = 8
+const latestMigrationVersion = 9
 
 func openAtPath(t *testing.T, path string) *DB {
 	t.Helper()
@@ -38,7 +38,7 @@ func TestMigrationFreshOpenAppliesEverything(t *testing.T) {
 	}
 
 	// Tabel inti hasil migrasi harus benar-benar ada.
-	for _, table := range []string{"tasks", "messages", "agents", "task_logs", "artifacts", "task_results", "compaction"} {
+	for _, table := range []string{"tasks", "messages", "agents", "task_logs", "artifacts", "task_results", "compaction", "reports"} {
 		var n int
 		err := db.QueryRow(
 			`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n)
@@ -126,7 +126,7 @@ func TestPendingMigrationsOrderingAndNames(t *testing.T) {
 	if len(all) != latestMigrationVersion {
 		t.Fatalf("jumlah migrasi = %d, ingin %d", len(all), latestMigrationVersion)
 	}
-	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction", "workspaces", "reasoning"}
+	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction", "workspaces", "reasoning", "reports"}
 	for i, m := range all {
 		if m.version != i+1 {
 			t.Errorf("migrasi[%d].version = %d, ingin %d (harus terurut naik)", i, m.version, i+1)
@@ -145,8 +145,13 @@ func TestPendingMigrationsFromMidpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 5 || got[0].version != 4 || got[1].version != 5 || got[2].version != 6 || got[3].version != 7 || got[4].version != 8 {
-		t.Fatalf("pendingMigrations(3) = %+v, ingin versi 4..8", got)
+	if len(got) != latestMigrationVersion-3 {
+		t.Fatalf("pendingMigrations(3) = %d migrasi, ingin %d", len(got), latestMigrationVersion-3)
+	}
+	for i, m := range got {
+		if m.version != i+4 {
+			t.Fatalf("pendingMigrations(3)[%d].version = %d, ingin %d", i, m.version, i+4)
+		}
 	}
 	none, err := pendingMigrations(latestMigrationVersion)
 	if err != nil {

@@ -16,10 +16,22 @@ import {
   type ChatRetryEvent,
   type ChatThoughtEvent,
   type ChatToolEvent,
+  type ChatTurnStartEvent,
+  type AskUserEvent,
   type Conversation,
   type ProviderStatusEvent,
   type QueuedMessage,
 } from "../lib/wails";
+
+/**
+ * Satu kegagalan giliran, sudah diklasifikasikan backend (`kind`) supaya
+ * judul kartu dan aksi lanjutan konsisten di seluruh UI.
+ */
+export interface ChatError {
+  message: string;
+  kind?: string;
+  canContinue: boolean;
+}
 
 /**
  * Satu potongan timeline giliran berjalan (chatflow terjalin ala agent
@@ -37,6 +49,12 @@ export type TurnSegment =
       status?: string;
       args?: Record<string, unknown>;
     };
+
+/**
+ * Batas buffer thought live. Cukup untuk beberapa layar ekor reasoning;
+ * teks penuh tetap tersimpan di DB dan tampil dari riwayat.
+ */
+const LIVE_THOUGHT_BUFFER_MAX = 20000;
 
 interface ChatState {
   conversations: Conversation[];
@@ -58,13 +76,23 @@ interface ChatState {
    */
   turnSegments: TurnSegment[];
   /**
+   * Giliran sudah selesai (chat:done) tapi riwayat DB-nya belum tiba.
+   * Selama ini timeline live tetap dirender TANPA indikator kerja, jadi
+   * jawaban tidak hilang sekejap lalu muncul lagi ("pesan hantu").
+   */
+  finalizing: boolean;
+  /**
    * Koneksi provider terputus dan loop sedang menunggu backoff
    * (chat:retry). Ditampilkan sebagai status "reconnecting", bukan
    * error — delta berikutnya otomatis membersihkannya.
    */
   turnRetrying: { attempt: number; max: number; error?: string } | null;
-  /** Giliran terakhir gagal mid-work (error) — tawarkan Continue. */
-  turnFailed: boolean;
+  /**
+   * Error giliran terakhir, ditampilkan SEKALI di panel sticky di atas
+   * composer. Baris `system_error` yang sama tidak dirender lagi di
+   * timeline; error lama (dari giliran sebelumnya) tetap jadi riwayat.
+   */
+  chatError: ChatError | null;
   /**
    * Form elicitation MCP yang menunggu jawaban user (mcp:elicit).
    * Kartu form tampil di timeline chat; call server MEMBLOKIR sampai
@@ -72,14 +100,20 @@ interface ChatState {
    */
   elicitations: MCPElicitEvent[];
   /**
+   * Pertanyaan `ask_user` yang menunggu jawaban (chat:ask). Giliran
+   * MEMBLOKIR selama ini — kartu pilihan tampil di timeline, dan
+   * jawabannya menjadi tool result giliran yang sama.
+   */
+  asks: AskUserEvent[];
+  /**
    * Thinking model: akumulasi fragmen thought (chat:thought) giliran
    * berjalan — tampil live di blok thinking. Setelah done, teks thought
    * dibaca dari kolom reasoning baris pesan (DB), bukan dari buffer ini.
    */
   turnThoughts: string;
-  sendError: string | null;
   /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
-  turnCapped: boolean;  /**
+  turnCapped: boolean;
+  /**
    * Giliran terakhir berakhir dengan task masih diparkir di confirmation
    * gate — tampilkan "menunggu persetujuan", bukan kondisi selesai.
    * Giliran lanjutan datang otomatis dari backend setelah user memutuskan
@@ -111,12 +145,24 @@ interface ChatState {
   applyElicit: (e: MCPElicitEvent) => void;
   /** Form elicitation ditutup tanpa jawaban (mcp:elicit_closed). */
   applyElicitClosed: (e: { id: string }) => void;
+  /** Pertanyaan ask_user baru (chat:ask). */
+  applyAsk: (e: AskUserEvent) => void;
+  /** Pertanyaan ditutup tanpa jawaban (chat:ask_closed). */
+  applyAskClosed: (e: { id: string }) => void;
   /** Optimis: tandai giliran mulai SEKETIKA saat submit, sebelum delta pertama. */
   beginTurn: (convId: string) => void;
+  /**
+   * Backend mengonfirmasi giliran mulai (chat:turn_start). Dipakai untuk
+   * giliran yang tidak dipicu composer — Continue, resume gate, antrean —
+   * supaya UI menampilkan indikator alih-alih diam sampai token pertama.
+   */
+  applyTurnStart: (e: ChatTurnStartEvent) => void;
   /** Rollback beginTurn kalau chatSend gagal sebelum satu delta pun tiba. */
   cancelPendingTurn: () => void;
   applyProviderStatus: (e: ProviderStatusEvent) => void;
-  setSendError: (msg: string | null) => void;
+  setChatError: (msg: string | null) => void;
+  /** Tutup panel error tanpa menyentuh riwayat pesan. */
+  dismissChatError: () => void;
   addAttachment: (a: AttachmentInfo) => void;
   removeAttachment: (id: string) => void;
   setComposerText: (text: string) => void;
@@ -136,6 +182,27 @@ interface ChatState {
 
 let loadToken = 0;
 
+/**
+ * startTurnState — keadaan live yang bersih untuk giliran baru. Semua
+ * pemicu giliran (composer, Continue, resume gate, antrean) memakai
+ * bentuk yang sama: streaming menyala, timeline/thought/tool lama
+ * dibuang, dan banner hasil giliran sebelumnya hilang.
+ */
+function startTurnState() {
+  return {
+    streaming: true,
+    streamingMsgId: null,
+    turnSegments: [] as TurnSegment[],
+    turnThoughts: "",
+    turnTools: [] as { tool: string; taskId?: string }[],
+    turnRetrying: null,
+    chatError: null,
+    turnCapped: false,
+    turnAwaitingGate: false,
+    finalizing: false,
+  };
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   conversations: [],
   activeConvId: null,
@@ -145,11 +212,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streamingMsgId: null,
   turnTools: [],
   turnSegments: [],
+  finalizing: false,
   turnRetrying: null,
-  turnFailed: false,
+  chatError: null,
   elicitations: [],
+  asks: [],
   turnThoughts: "",
-  sendError: null,
   turnCapped: false,
   turnAwaitingGate: false,
   providerStatus: null,
@@ -188,13 +256,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingMsgId: null,
       turnTools: [],
       turnSegments: [],
+      finalizing: false,
       turnRetrying: null,
-      turnFailed: false,
+      chatError: null,
       turnThoughts: "",
-      sendError: null,
       turnCapped: false,
       turnAwaitingGate: false,
       attachments: [],
+      asks: [],
     });
   },
 
@@ -212,13 +281,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingMsgId: null,
       turnTools: [],
       turnSegments: [],
+      finalizing: false,
       turnRetrying: null,
-      turnFailed: false,
+      chatError: null,
       turnThoughts: "",
-      sendError: null,
       turnCapped: false,
       turnAwaitingGate: false,
       attachments: [],
+      asks: [],
       // Percakapan lain dibuka → rencana "chat baru di proyek X" batal.
       pendingWorkspaceId: null,
     });
@@ -233,19 +303,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
           activeConvId: detail.id,
           messages: Array.isArray(detail.messages) ? detail.messages : [],
           loadingConv: false,
-          sendError: null,
+          chatError: null,
         });
       } else {
         set({
           loadingConv: false,
-          sendError: "Conversation not found or failed to load.",
+          chatError: { message: "Conversation not found or failed to load.", canContinue: false },
         });
       }
     } catch (err) {
       if (token !== loadToken) return;
       set({
         loadingConv: false,
-        sendError: `Failed to load conversation: ${String(err)}`,
+        chatError: { message: `Failed to load conversation: ${String(err)}`, canContinue: false },
       });
     }
   },
@@ -260,13 +330,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingMsgId: null,
       turnTools: [],
       turnSegments: [],
+      finalizing: false,
       turnRetrying: null,
-      turnFailed: false,
+      chatError: null,
       turnThoughts: "",
-      sendError: null,
       turnCapped: false,
       turnAwaitingGate: false,
       attachments: [],
+      asks: [],
     });
   },
 
@@ -334,9 +405,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
       elicitations: state.elicitations.filter((x) => x.id !== e.id),
     })),
 
+  applyAsk: (e) =>
+    set((state) => {
+      if (e.convId && e.convId !== state.activeConvId) return state;
+      if (state.asks.some((x) => x.id === e.id)) return state;
+      return { ...state, asks: [...state.asks, e] };
+    }),
+
+  applyAskClosed: (e) =>
+    set((state) => ({
+      ...state,
+      asks: state.asks.filter((x) => x.id !== e.id),
+    })),
+
   applyDone: async (e) => {
     if (e.convId !== get().activeConvId) {
-      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], turnRetrying: null, turnFailed: false, turnThoughts: "" });
+      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], finalizing: false, turnRetrying: null, turnThoughts: "", asks: [] });
       return;
     }
     set((state) => ({
@@ -344,33 +428,58 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streaming: false,
       streamingMsgId: null,
       turnTools: [],
-      turnSegments: [],
       turnRetrying: null,
-      // Thought final kini tersimpan di kolom reasoning baris pesan (reload
-      // di bawah) — buffer live tidak dipakai lagi.
-      turnThoughts: "",
-      sendError: e.reason === "error" ? e.error ?? "unknown error" : null,
+      // Giliran selesai = tidak ada pertanyaan yang masih bisa dijawab.
+      asks: [],
+      // Timeline live TETAP tampil sampai riwayat DB tiba (finalizing):
+      // kalau dibuang sekarang, jawaban yang sudah terbaca menghilang
+      // sekejap lalu muncul lagi — terlihat seperti pesan hantu.
+      finalizing: state.turnSegments.length > 0 || state.turnThoughts !== "",
+      // Satu kegagalan = satu kartu. `kind` datang dari backend, jadi
+      // judul kartu tidak lagi ditebak dari teks pesan; `canContinue`
+      // menandai partial work sudah tersimpan dan bisa dilanjutkan.
+      chatError:
+        e.reason === "error"
+          ? { message: e.error ?? "unknown error", kind: e.kind, canContinue: true }
+          : null,
       // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
       turnCapped: e.reason === "iteration_cap",
       // waiting_approval = giliran berakhir menunggu keputusan gate;
       // lanjutannya otomatis dari backend setelah user memutuskan.
       turnAwaitingGate: e.reason === "waiting_approval",
-      // error = giliran gagal mid-work (koneksi/provider) — partial
-      // work tersimpan; banner menawarkan Continue dari titik terakhir.
-      turnFailed: e.reason === "error",
     }));
     // Muat ulang pesan dari DB agar tool call/result chips tampil.
     const detail = await conversationGet(e.convId);
     // Verifikasi kembali activeConvId tetap cocok setelah await
     if (detail && get().activeConvId === e.convId) {
-      set({ messages: Array.isArray(detail.messages) ? detail.messages : [] });
+      // Riwayat DB dan pembuangan buffer live terjadi dalam SATU update,
+      // jadi tidak ada frame kosong di antara keduanya.
+      set({
+        messages: Array.isArray(detail.messages) ? detail.messages : [],
+        turnSegments: [],
+        turnThoughts: "",
+        finalizing: false,
+      });
+    } else if (get().activeConvId === e.convId) {
+      // Reload gagal: jangan biarkan buffer live selamanya di layar
+      // seolah giliran masih berjalan.
+      set({ turnSegments: [], turnThoughts: "", finalizing: false });
     }
   },
 
   applyThought: (e) =>
     set((state) => {
       if (e.convId !== state.activeConvId) return state;
-      return { ...state, turnThoughts: state.turnThoughts + e.delta };
+      const next = state.turnThoughts + e.delta;
+      // Buffer live hanya untuk tampilan; teks lengkap dipersist backend
+      // dan dibaca dari riwayat setelah giliran selesai. Menyimpan
+      // puluhan ribu karakter berarti konkatenasi O(n) tiap fragmen dan
+      // string besar yang dipertahankan sampai chat:done — jadi simpan
+      // ekornya saja.
+      if (next.length > LIVE_THOUGHT_BUFFER_MAX) {
+        return { ...state, turnThoughts: next.slice(next.length - LIVE_THOUGHT_BUFFER_MAX) };
+      }
+      return { ...state, turnThoughts: next };
     }),
 
   applyToolEvent: (e) =>
@@ -432,8 +541,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
   beginTurn: (convId) =>
     set((state) => {
       if (state.activeConvId !== convId) return state;
-      // Giliran baru = timeline baru, apa pun sisa giliran sebelumnya.
-      return { streaming: true, sendError: null, turnSegments: [], turnRetrying: null, turnFailed: false };
+      return startTurnState();
+    }),
+
+  applyTurnStart: (e) =>
+    set((state) => {
+      if (e.convId !== state.activeConvId) return state;
+      // Sama dengan beginTurn: giliran baru selalu mulai dari buffer
+      // kosong. Ini juga membersihkan banner iteration cap / gate dan
+      // kartu error dari giliran sebelumnya, yang tanpa sinyal ini tetap
+      // terlihat seolah giliran belum berjalan.
+      return startTurnState();
     }),
 
   cancelPendingTurn: () =>
@@ -443,7 +561,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return { streaming: false };
     }),
 
-  setSendError: (msg) => set({ sendError: msg }),
+  setChatError: (msg) =>
+    set({ chatError: msg ? { message: msg, canContinue: false } : null }),
+
+  dismissChatError: () => set({ chatError: null }),
 
   applyProviderStatus: (e) => set({ providerStatus: { ...e, at: Date.now() } }),
 

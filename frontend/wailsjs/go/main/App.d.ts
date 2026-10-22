@@ -5,6 +5,7 @@ import {main} from '../models';
 import {agent} from '../models';
 import {gateway} from '../models';
 import {mcp} from '../models';
+import {report} from '../models';
 import {taskmgr} from '../models';
 
 export function AgentCancel(arg1:string):Promise<void>;
@@ -18,6 +19,8 @@ export function AgentModeSet(arg1:string,arg2:string):Promise<string>;
 export function ArtifactHex(arg1:string,arg2:number,arg3:number):Promise<main.HexDump>;
 
 export function ArtifactPreview(arg1:string):Promise<string>;
+
+export function AskUserRespond(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
 
 export function AttachmentPick(arg1:string,arg2:string):Promise<main.AttachmentInfo>;
 
@@ -47,7 +50,11 @@ export function ConversationGet(arg1:string):Promise<main.ConversationDetail>;
 
 export function ConversationList():Promise<Array<store.Conversation>>;
 
+export function ConversationMentions(arg1:string,arg2:string,arg3:Array<string>):Promise<Array<main.MentionInfo>>;
+
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
+
+export function EngagementSummary(arg1:string):Promise<store.EngagementSummary>;
 
 export function MCPElicitRespond(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;
 
@@ -93,13 +100,25 @@ export function PlaybookRun(arg1:string,arg2:string):Promise<main.PlaybookRunVie
 
 export function PlaybookSave(arg1:main.Playbook):Promise<main.Playbook>;
 
+export function ProjectCompareReports(arg1:string,arg2:string,arg3:string):Promise<report.Comparison>;
+
 export function ProjectExportReport(arg1:string):Promise<string>;
+
+export function ProjectExportStix(arg1:string):Promise<string>;
+
+export function ProjectReportOpen(arg1:string,arg2:string):Promise<void>;
+
+export function ProjectReports(arg1:string):Promise<Array<main.ReportListItem>>;
 
 export function ProviderActivate(arg1:string):Promise<main.ProviderInfo>;
 
 export function ProviderBalance():Promise<main.ProviderAccount>;
 
 export function ProviderGet():Promise<main.ProviderInfo>;
+
+export function ProviderModels():Promise<Array<string>>;
+
+export function ProviderSetModel(arg1:string):Promise<main.ProviderInfo>;
 
 export function ProviderTest():Promise<main.ProviderTestResult>;
 

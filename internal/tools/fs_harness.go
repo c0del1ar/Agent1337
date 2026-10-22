@@ -99,7 +99,8 @@ func GrepFiles() *registry.Tool {
 		RiskLevel: registry.RiskInfo,
 		InputKind: registry.InputFile,
 		Description: "Search file contents under an attached folder (or a single attached file) with a regular expression (RE2). " +
-			"Returns path:line snippets. Binary files are skipped. Reference root by filename, e.g. root=\"chal\".",
+			"Returns path:line snippets. Binary files are skipped. Reference root by attachment filename (e.g. root=\"chal\") " +
+			"or by an absolute path the user typed themselves in the chat.",
 		Params: []registry.Param{
 			{Name: "root", Type: registry.ParamFile, Required: true,
 				Description: "Attached folder or file reference by filename, e.g. \"chal\""},
@@ -283,8 +284,9 @@ func ListFiles() *registry.Tool {
 		Kind:      registry.KindUtility,
 		RiskLevel: registry.RiskInfo,
 		InputKind: registry.InputFile,
-		Description: "List files under an attached folder (or the folder containing an attached file), recursively, up to 500 entries. " +
-			"Pass the attachment filename as root, e.g. root=\"chal\" for an attached folder \"chal\"; optional glob filters by relative path (e.g. \"*.txt\").",
+		Description: "List files under a folder, recursively, up to 500 entries. " +
+			"Pass the attachment filename as root (e.g. root=\"chal\" for an attached folder \"chal\"), or an absolute path the user typed themselves in the chat; " +
+			"optional glob filters by relative path (e.g. \"*.txt\").",
 		Params: []registry.Param{
 			{Name: "root", Type: registry.ParamFile, Required: true,
 				Description: "Attached folder (or file) reference by filename, e.g. \"chal\""},
@@ -414,8 +416,9 @@ func ReadFile() *registry.Tool {
 		Kind:      registry.KindUtility,
 		RiskLevel: registry.RiskInfo,
 		InputKind: registry.InputFile,
-		Description: "Read a user-attached file (or a file inside an attached folder) and return its text content, up to max_bytes. " +
-			"Reference by filename: file=\"chal/src/main.c\" for a file inside the attached folder \"chal\". " +
+		Description: "Read a file and return its text content, up to max_bytes. " +
+			"Reference by attachment filename (file=\"chal/src/main.c\" for a file inside the attached folder \"chal\") " +
+			"or by the absolute path the user typed themselves in the chat (e.g. file=\"/home/me/Downloads/vuln.txt\"). " +
 			"Binary files are not returned as text — use file_identify / strings_extract instead.",
 		Params: []registry.Param{
 			{Name: "file", Type: registry.ParamFile, Required: true,
@@ -490,7 +493,8 @@ func WriteFile() *registry.Tool {
 		Kind:      registry.KindUtility,
 		RiskLevel: registry.RiskHigh,
 		InputKind: registry.InputFile,
-		Description: "Create or overwrite a file. Either pass file=<registered file> to overwrite it, or root=<attached folder> + rel_path=<path under it> to create one. " +
+		Description: "Create or overwrite a file. Either pass file=<registered file or user-typed absolute path> to overwrite it, " +
+			"or root=<attached folder or user-typed absolute folder> + rel_path=<path under it> to create one. " +
 			"Requires user approval before it runs. Content is written verbatim (UTF-8, max 8MB).",
 		Params: []registry.Param{
 			{Name: "file", Type: registry.ParamFile, Required: false,
@@ -597,8 +601,9 @@ func EditFile() *registry.Tool {
 		Kind:      registry.KindUtility,
 		RiskLevel: registry.RiskHigh,
 		InputKind: registry.InputFile,
-		Description: "Edit a user-attached text file by exact string replacement: old_string is replaced with new_string (first occurrence, or all with replace_all=true). " +
-			"Reference the file by name like read_file (\"chal/src/main.c\"). Requires user approval. For creating whole files use write_file.",
+		Description: "Edit a text file by exact string replacement: old_string is replaced with new_string (first occurrence, or all with replace_all=true). " +
+			"Reference the file like read_file (\"chal/src/main.c\", or an absolute path the user typed themselves). " +
+			"Requires user approval. For creating whole files use write_file.",
 		Params: []registry.Param{
 			{Name: "file", Type: registry.ParamFile, Required: true,
 				Description: "Attached file reference: filename, \"folder/rel-path\", or \"att:<attachment_id>\""},

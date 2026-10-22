@@ -30,6 +30,16 @@ func (d *DB) SetSetting(ctx context.Context, key, value string) error {
 	return nil
 }
 
+// DeleteSetting menghapus satu setting. Menghapus key yang tidak ada
+// bukan error — pemanggil tidak perlu tahu apakah nilainya pernah ditulis.
+func (d *DB) DeleteSetting(ctx context.Context, key string) error {
+	_, err := d.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key)
+	if err != nil {
+		return fmt.Errorf("store: delete setting %q: %w", key, err)
+	}
+	return nil
+}
+
 // AllSettings mengembalikan seluruh settings sebagai map.
 func (d *DB) AllSettings(ctx context.Context) (map[string]string, error) {
 	rows, err := d.QueryContext(ctx, `SELECT key, value FROM settings`)

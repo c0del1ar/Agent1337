@@ -29,6 +29,14 @@ func RegisterAll() {
 	// mengembalikan KANDIDAT (konfirmasi manual diperlukan).
 	registry.Register(UsernameProfile())
 	registry.Register(EmailOSINT())
+	// web_search menutup celah profiling berbasis NAMA: username_profile
+	// hanya menguji keberadaan handle yang sudah diketahui, sedangkan
+	// web_search mengubah nama/email/username menjadi URL hasil mesin
+	// pencari (dork preset: person/linkedin/github/social/documents/paste).
+	// PASIF (nol koneksi ke target) tapi query terlihat oleh provider —
+	// disebut di manifest + notes. Provider dipilih lewat env, bukan
+	// param, supaya API key tidak pernah masuk konteks model.
+	registry.Register(WebSearch())
 	registry.Register(GithubProfile())
 	registry.Register(WaybackURLs())
 	registry.Register(SubdomainTakeover())
@@ -172,6 +180,11 @@ func RegisterAll() {
 	registry.Register(CookieAudit())
 	registry.Register(TLSFingerprint())
 	registry.Register(DetectionPayloads())
+	// credential_exposed: deteksi kredensial terbuka di respons HTTP atau
+	// file lampiran user. Deteksi saja — nilai disamarkan + fingerprint,
+	// tidak pernah dipakai/diuji ke penyedia, dan tidak mendeklarasikan
+	// ChainStates supaya temuan tidak dirantai ke tool yang memakainya.
+	registry.Register(CredentialExposed())
 	// Eksploitasi native (T1–T5, permintaan user): konfirmasi + eksploitasi
 	// BOUNDED langsung ke target user — korpus payload/query/file/endpoint
 	// dibangun tool, tanpa relay input arbitrer dari model, cap request
@@ -284,6 +297,19 @@ func RegisterAll() {
 	// Rute plugin yang tidak ada = bukan target ini, tidak diklaim.
 	// RiskLevel HIGH → gate M-A.
 	registry.Register(GrafanaPathTraversal())
+	// Harness interaktif: todo_read/todo_write memberi rencana kerja yang
+	// persisten per percakapan (bertahan lintas giliran dan iteration cap),
+	// ask_user memblokir giliran sampai user menjawab keputusan yang memang
+	// hanya user yang bisa mengambilnya. Keduanya RiskInfo/utility: efek
+	// sampingnya (persist, tunggu user) disuntikkan gateway lewat
+	// Input.Extra, jadi tool tetap tanpa akses store/UI.
+	registry.Register(TodoRead())
+	registry.Register(TodoWrite())
+	registry.Register(AskUserTool())
+	// Skill proyek (playbook): index-nya masuk system prompt, isinya
+	// dibaca on demand. Root pencarian disuntikkan gateway lewat Extra —
+	// tool tidak menerima path dari model.
+	registry.Register(SkillLoad())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

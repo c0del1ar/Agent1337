@@ -18,57 +18,11 @@
   min-width: 0;
 }
 
-/* ============ topbar ============ */
-
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  height: var(--header-h);
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-app);
-  flex-shrink: 0;
-}
-
-.topbar-left,
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
+/* ============ logo ============ */
 
 .logo-mark {
   color: var(--accent);
   flex-shrink: 0;
-}
-
-.app-name {
-  font-weight: 700;
-  font-size: var(--text-lg);
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.workspace-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  max-width: 400px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 3px var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-
-.workspace-db {
-  color: var(--text-muted);
 }
 
 /* ============ tombol umum ============ */
@@ -93,21 +47,6 @@
 .icon-btn.is-active {
   background: var(--bg-raised);
   color: var(--accent);
-}
-
-.header-tasks-btn {
-  position: relative;
-}
-
-.header-badge-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
 }
 
 /* ============ sidebar ============ */
@@ -363,7 +302,7 @@
 }
 
 .task-running-pill {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   padding: 1px 7px;
 }
 
@@ -453,7 +392,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -508,7 +447,7 @@
 
 .sidebar-gate-pill {
   margin-left: auto;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 6px;
   border-radius: var(--radius-sm);
@@ -527,7 +466,7 @@
   color: var(--warn);
   border: 1px solid var(--warn);
   font-weight: 700;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   animation: pulse 1.2s var(--ease) infinite;
   margin: var(--space-2) 0;
 }
@@ -593,13 +532,13 @@
 
 .chat-scroll-bottom-btn--unread {
   background: var(--accent);
-  color: #0d1117;
+  color: var(--accent-fg);
   border-color: var(--accent);
 }
 
 .chat-scroll-bottom-btn--unread:hover {
   background: var(--accent-hover);
-  color: #0d1117;
+  color: var(--accent-fg);
 }
 
 @keyframes scroll-btn-fade-in {
@@ -611,6 +550,87 @@
     opacity: 1;
     transform: translateX(-50%) translateY(0);
   }
+}
+
+/* Rail riwayat: satu tanda per pesan user, mengambang di kanan kolom pesan.
+   Garisnya putus-putus supaya terbaca sebagai penanda posisi, bukan kontrol
+   yang menuntut perhatian.
+
+   Kontrasnya sengaja cukup tinggi: tanda setipis ini dengan warna border
+   (#2b3140 di atas latar #0a0b0f) praktis tidak terlihat — fitur yang
+   ada tapi tidak pernah ditemukan user sama saja dengan tidak ada.
+
+   Posisi horizontal mengikuti kolom pesan, bukan tepi pane. Pesan dibatasi
+   --chat-max-w lalu di-center; kalau rail ditempel ke tepi pane, di jendela
+   lebar ia melayang ratusan piksel dari teks dan tidak lagi terbaca sebagai
+   bagian percakapan. 46px = lebar rail terlebar (tanda 22px + padding +
+   border) + 8px jarak; di pane yang lebih sempit dari kolom, rail jatuh ke
+   8px dan hanya menempati padding kanan chat-inner. */
+.chat-nav-rail {
+  position: absolute;
+  top: 50%;
+  right: max(8px, calc((100% - var(--chat-max-w)) / 2 - 46px));
+  transform: translateY(-50%);
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 9px 7px;
+  border-radius: 9999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(10px);
+  opacity: 0.9;
+  transition: opacity var(--dur-fast) var(--ease);
+  /* Percakapan panjang bisa punya puluhan pesan user; rail tidak boleh
+     memanjang melewati area chat. Digulir sendiri, scrollbar disembunyikan
+     karena posisinya sudah menyatakan dirinya sebagai daftar. */
+  max-height: calc(100% - var(--space-8));
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.chat-nav-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-nav-rail:hover,
+.chat-nav-rail:focus-within {
+  opacity: 1;
+}
+
+.chat-nav-mark {
+  width: 16px;
+  height: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  /* Tanda putus-putus: garis terpisah, bukan batang penuh. Terbaca
+     sebagai penanda posisi, bukan kontrol yang menuntut perhatian. */
+  background: repeating-linear-gradient(
+    to right,
+    var(--text-muted) 0 4px,
+    transparent 4px 7px
+  );
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease);
+}
+
+.chat-nav-mark:hover {
+  background: var(--accent-hover);
+  width: 22px;
+}
+
+.chat-nav-mark--active {
+  background: var(--accent);
+  width: 22px;
+}
+
+.chat-nav-mark:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .chat-inner {
@@ -731,7 +751,7 @@
 }
 
 .quick-tag {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -772,7 +792,7 @@
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-family: var(--font-mono);
   padding: 3px 8px;
   border-radius: 4px;
@@ -802,7 +822,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: 3px;
   padding: 1px 5px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-secondary);
 }
 
@@ -881,7 +901,7 @@
 }
 
 .zcode-msg-time {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   user-select: none;
   -webkit-user-select: none;
@@ -926,7 +946,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--text-muted);
   background: transparent;
@@ -952,13 +972,13 @@
 }
 
 .zcode-copy-btn.is-copied {
-  color: var(--ok, #4ade80);
+  color: var(--ok);
   background: rgba(74, 222, 128, 0.1);
   border-color: rgba(74, 222, 128, 0.3);
 }
 
 .zcode-copy-btn .text-ok {
-  color: var(--ok, #4ade80);
+  color: var(--ok);
 }
 
 .chat-area-wrapper,
@@ -1033,7 +1053,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -1049,7 +1069,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--text-muted);
   background: transparent;
@@ -1098,7 +1118,7 @@
   background: var(--bg-surface);
   border: 1.5px solid var(--border-strong);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -1115,14 +1135,14 @@
 }
 
 .zcode-pipeline-step-badge.badge--done {
-  border-color: var(--ok, #4ade80);
-  color: var(--ok, #4ade80);
+  border-color: var(--ok);
+  color: var(--ok);
   background: rgba(74, 222, 128, 0.12);
 }
 
 .zcode-pipeline-step-badge.badge--error {
-  border-color: var(--error, #ef4444);
-  color: var(--error, #ef4444);
+  border-color: var(--error);
+  color: var(--error);
   background: rgba(239, 68, 68, 0.12);
 }
 
@@ -1220,7 +1240,7 @@
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .zcode-spin {
@@ -1230,7 +1250,7 @@
 }
 
 .zcode-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   letter-spacing: 0.05em;
   padding: 1px 5px;
@@ -1289,8 +1309,154 @@
   flex-shrink: 0;
 }
 
+/* ============ invocation (CLI form of tool arguments) ============
+
+   Argumen tool dirender sebagai baris perintah, bukan JSON. Warna dipakai
+   untuk memisahkan peran, bukan hiasan: flag redup, nilai terang, perintah
+   shell netral. Semuanya satu keluarga mono supaya kolomnya rata. */
+
+.zcode-inv--inline {
+  /* inline-block, bukan inline: hanya kotak sebaris yang bisa memotong
+     dirinya dengan elipsis. Sebagai `inline` biasa, baris ringkas yang
+     kepanjangan ter-clip di tengah flag — terbaca seperti bug render.
+     Spasi antar-token tetap ditulis eksplisit oleh komponen, jadi tidak
+     perlu gap flex. */
+  display: inline-block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.zcode-inv-prompt {
+  /* Penanda, bukan isi: `$` tidak membawa informasi, jadi ia tidak boleh
+     menarik perhatian lebih dari flag dan nilainya. */
+  color: var(--text-muted);
+  font-weight: 700;
+  user-select: none;
+}
+
+.zcode-inv-program {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.zcode-inv-command {
+  color: var(--text-primary);
+  /* Perintah multi-baris tetap satu baris di header; foldout yang
+     membungkusnya. */
+  white-space: pre;
+}
+
+.zcode-inv-flag {
+  /* --accent-hover, bukan --accent atau --violet-400: token violet hanya
+     didefinisikan untuk tema gelap (di tema terang flag jatuh ke ungu pucat
+     di atas putih), dan --accent mentah hanya mencapai ~4.4:1 di latar
+     gelap — di bawah ambang teks 11px. Varian hover-nya lebih terang di
+     tema gelap dan lebih gelap di tema terang, jadi lolos di keduanya. */
+  color: var(--accent-hover);
+}
+
+.zcode-inv-value {
+  color: var(--text-primary);
+}
+
+.zcode-inv-more {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 0.92em;
+}
+
+.zcode-inv-block {
+  display: block;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: calc(11px * var(--font-scale, 1));
+  line-height: 1.6;
+  /* Baris perintah panjang membungkus; menggulir horizontal di blok
+     sependek ini menyembunyikan justru bagian yang dicari. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.zcode-inv-block .zcode-inv-command {
+  white-space: pre-wrap;
+}
+
+.zcode-inv-section .zcode-foldout-section-title {
+  align-items: center;
+}
+
+.zcode-inv-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.zcode-inv-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: calc(9px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease),
+              background var(--dur-fast) var(--ease);
+}
+
+.zcode-inv-tool:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.zcode-inv-tool.is-on {
+  color: var(--accent);
+  border-color: rgba(139, 92, 246, 0.4);
+  background: var(--accent-subtle);
+}
+
+.zcode-inv-tool.is-copied {
+  color: var(--ok);
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.zcode-inv-tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.zcode-inv-note {
+  color: var(--text-muted);
+  font-size: calc(10.5px * var(--font-scale, 1));
+  line-height: 1.5;
+}
+
+.zcode-foldout-count {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: calc(9px * var(--font-scale, 1));
+  letter-spacing: 0.06em;
+  text-transform: none;
+}
+
 .zcode-status-tag {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1324,7 +1490,7 @@
   gap: 3px;
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--accent);
   background: transparent;
@@ -1347,7 +1513,7 @@
 .zcode-btn-sm {
   padding: 2px 10px !important;
   min-height: 24px !important;
-  font-size: 12px !important;
+  font-size: calc(12px * var(--font-scale, 1)) !important;
   font-weight: 600 !important;
 }
 
@@ -1396,6 +1562,64 @@
 
 .elicit-form .elicit-err {
   font-size: var(--text-xs);
+}
+
+/* ============ ask_user card ============
+   Pertanyaan terstruktur dari model. Giliran memblokir sampai dijawab,
+   jadi opsi dibuat sebagai tombol besar (bukan select) — satu klik
+   menyelesaikan giliran. */
+.ask-user .ask-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: var(--space-2) 0;
+}
+
+.ask-user .ask-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.ask-user .ask-option:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.ask-user .ask-option--selected {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.ask-user .ask-option-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.ask-user .ask-option-desc {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.ask-user .ask-option-preview {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-x: auto;
+  background: var(--bg-inset);
+  border-radius: var(--radius-sm);
 }
 
 /* Inline Tool Output Foldout (ZCode Style) */
@@ -1459,12 +1683,12 @@
 
 .zcode-metric-label {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .zcode-metric-val {
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
 }
 
@@ -1476,7 +1700,7 @@
 }
 
 .zcode-counter-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   padding: 1px 6px;
   border-radius: 3px;
   background: var(--bg-raised);
@@ -1491,7 +1715,7 @@
 }
 
 .zcode-foldout-section-title {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -1504,7 +1728,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   line-height: 1.45;
   margin: 0;
   max-height: 160px;
@@ -1521,7 +1745,7 @@
   border-radius: var(--radius-sm);
   background: #0d1117;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   line-height: 1.45;
   max-height: 160px;
   overflow-y: auto;
@@ -1536,12 +1760,12 @@
 
 .zcode-term-ts {
   color: rgba(255, 255, 255, 0.35);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
 .zcode-term-level {
-  font-size: 9px;
+  font-size: calc(9px * var(--font-scale, 1));
   font-weight: 700;
   padding: 0 4px;
   border-radius: 2px;
@@ -1579,7 +1803,7 @@
 
 .zcode-foldout-empty {
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   font-style: italic;
   background: var(--bg-surface);
@@ -1596,7 +1820,7 @@
 }
 
 .zcode-foldout-action-btn {
-  font-size: 11px !important;
+  font-size: calc(11px * var(--font-scale, 1)) !important;
   min-height: 24px !important;
   padding: 2px 8px !important;
   display: inline-flex;
@@ -1686,6 +1910,15 @@
   animation: fade-in var(--dur-fast) var(--ease-compositor);
 }
 
+/* Penanda bahwa blok live hanya menampilkan ekor reasoning; teks lengkap
+   tetap tersimpan dan tampil di riwayat setelah giliran selesai. */
+.zcode-thoughts-elided {
+  display: block;
+  opacity: 0.55;
+  font-style: italic;
+  margin-bottom: 4px;
+}
+
 .zcode-thoughts {
   border: 1px solid var(--border-subtle);
   border-left: 3px solid rgba(139, 92, 246, 0.5);
@@ -1722,7 +1955,7 @@
 
 .zcode-thoughts-meta {
   opacity: 0.55;
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 400;
 }
 
@@ -1791,8 +2024,9 @@
 
 .composer {
   display: flex;
-  align-items: flex-end;
-  gap: var(--space-3);
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
   width: 100%;
   max-width: var(--composer-max-w);
   padding: 10px 12px 10px 16px;
@@ -1806,6 +2040,18 @@
 .composer:focus-within {
   border-color: rgba(139, 92, 246, 0.4);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
+}
+
+/* Deck layout: the prompt owns the top row; controls sit beneath it, so
+   the textarea never competes for width with mode/attach/stop/send. */
+.composer-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.composer-controls-spacer {
+  flex: 1;
 }
 
 .composer-input {
@@ -1864,7 +2110,7 @@
   border-radius: var(--radius-sm);
   background: var(--error);
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1;
   transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
   flex-shrink: 0;
@@ -1993,12 +2239,12 @@
 .agent-branch-connector {
   color: var(--border-muted, rgba(139, 92, 246, 0.4));
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
 .agent-role-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
@@ -2018,7 +2264,7 @@
 }
 
 .agent-short-id {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--text-muted);
   flex-shrink: 0;
 }
@@ -2034,13 +2280,13 @@
 }
 
 .agent-elapsed {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   flex-shrink: 0;
 }
 
 .agent-status-pill {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
@@ -2084,7 +2330,7 @@
   border: none;
   background: transparent;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   cursor: pointer;
   flex-shrink: 0;
   transition: all var(--dur-fast) var(--ease);
@@ -2096,7 +2342,7 @@
 }
 
 .agent-caret {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--text-muted);
   flex-shrink: 0;
 }
@@ -2117,7 +2363,7 @@
 }
 
 .agent-detail-label {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -2138,7 +2384,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   padding: 1px 6px;
   border-radius: 3px;
   cursor: pointer;
@@ -2156,7 +2402,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-secondary);
   max-height: 120px;
   overflow-y: auto;
@@ -2169,7 +2415,7 @@
   background: var(--error-bg);
   border: 1px solid var(--error-border);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--error);
   line-height: 1.4;
 }
@@ -2178,7 +2424,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--text-muted);
   margin-top: 2px;
 }
@@ -2323,7 +2569,7 @@
   height: 20px;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
@@ -2348,12 +2594,6 @@
 }
 
 /* ============ responsif ============ */
-
-@media (max-width: 900px) {
-  .workspace-chip {
-    display: none;
-  }
-}
 
 @media (max-width: 640px) {
   .sidebar {
@@ -2479,7 +2719,7 @@
 }
 
 .steps-icon {
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   width: 18px;
   text-align: center;
   flex-shrink: 0;
@@ -3006,9 +3246,10 @@
 }
 
 .state { font-weight: 600; }
-.state--live, .state--open { color: var(--ok); }
-.state--no_response, .state--closed { color: var(--text-muted); }
-.state--error { color: var(--error); }
+.state--live, .state--open, .state--found, .state--pass, .state--resolved, .state--account, .state--profile, .state--repo { color: var(--ok); }
+.state--no_response, .state--closed, .state--none, .state--not_found, .state--invalid, .state--rejected, .state--skip { color: var(--text-muted); }
+.state--error, .state--fail, .state--failed { color: var(--error); }
+.state--warn, .state--warning, .state--unknown, .state--candidate_redirect { color: var(--warn); }
 
 /* logs tab */
 
@@ -3225,14 +3466,14 @@ button.tool-result-chip:hover {
   height: 22px;
   border-radius: var(--radius-sm);
   background: rgba(239, 68, 68, 0.16);
-  color: var(--error, #ef4444);
+  color: var(--error);
   flex-shrink: 0;
 }
 
 .chat-error-title {
   font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--error, #ef4444);
+  color: var(--error);
   letter-spacing: 0.01em;
 }
 
@@ -3247,7 +3488,7 @@ button.tool-result-chip:hover {
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -3264,7 +3505,7 @@ button.tool-result-chip:hover {
 
 .chat-error-btn--retry:hover {
   background: rgba(239, 68, 68, 0.3);
-  border-color: var(--error, #ef4444);
+  border-color: var(--error);
 }
 
 .chat-error-btn--copy {
@@ -3280,7 +3521,7 @@ button.tool-result-chip:hover {
 }
 
 .chat-error-btn--copy.is-copied {
-  color: var(--ok, #4ade80);
+  color: var(--ok);
   border-color: rgba(74, 222, 128, 0.4);
   background: rgba(74, 222, 128, 0.1);
 }
@@ -3302,9 +3543,46 @@ button.tool-result-chip:hover {
   cursor: text;
 }
 
-.chat-send-error-wrap {
+/* Panel error sticky tepat di atas composer: satu-satunya permukaan
+   kegagalan giliran. Ia berada di luar .chat-scroll, jadi tetap terlihat
+   saat user membaca riwayat lama — dan karena itu tidak perlu diduplikasi
+   sebagai kartu di dalam timeline. */
+.chat-error-dock {
+  flex-shrink: 0;
   width: 100%;
-  margin-top: var(--space-2);
+  max-width: var(--composer-max-w);
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-5) 0;
+  animation: error-card-in var(--dur-fast) var(--ease);
+}
+
+/* Pembungkus area scroll: jangkar untuk tombol "scroll to bottom".
+   Dengan pembungkus ini tombol tetap di dasar AREA SCROLL, bukan dasar
+   wrapper — jadi panel error yang menempati dasar wrapper tidak
+   tertutupi, berapa pun tinggi pesannya. */
+.chat-scroll-region {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-error-dock .chat-error-card {
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.18);
+}
+
+.chat-error-btn--dismiss {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  padding: 3px 6px;
+}
+
+.chat-error-btn--dismiss:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  border-color: rgba(239, 68, 68, 0.3);
 }
 
 .zcode-tool-error-card {
@@ -3352,55 +3630,258 @@ button.tool-result-chip:hover {
 
 .mode-select { position: relative; flex-shrink: 0; }
 
-.mode-pill {
+/* Trigger — a quiet neutral chip: the mode's identity lives in the
+   icon tint, not in a loud fill (premium SaaS dropdown pattern). */
+.mode-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: var(--bg-raised);
   color: var(--text-secondary);
   font-size: var(--text-xs);
-  font-weight: 500;
-  padding: 5px 10px;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: all var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.mode-pill:hover {
-  background: var(--bg-surface);
-  border-color: var(--accent);
+.mode-trigger:hover {
+  border-color: var(--border-strong);
   color: var(--text-primary);
 }
-.mode-pill--plan { background: #2a3350; color: #9db4ff; border-color: #3a466b; }
-.mode-pill--cautious { background: #3d3413; color: #e5c15a; border-color: #5a4d1e; }
-.mode-pill--standard { background: var(--bg-raised); color: var(--text-secondary); }
-.mode-pill--full { background: #4a1f1f; color: #ff9b9b; border-color: #6b2a2a; }
+.mode-trigger.is-open {
+  border-color: var(--accent);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.mode-trigger-icon { display: inline-flex; }
+.mode-trigger-chevron {
+  color: var(--text-muted);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.mode-trigger.is-open .mode-trigger-chevron { transform: rotate(180deg); }
 
+/* Per-mode icon tint — existing semantic tokens, theme-aware. */
+.mode-trigger--plan .mode-trigger-icon { color: var(--info); }
+.mode-trigger--cautious .mode-trigger-icon { color: var(--warn); }
+.mode-trigger--standard .mode-trigger-icon { color: var(--accent); }
+.mode-trigger--full .mode-trigger-icon { color: var(--error); }
+
+/* Menu card — a floating layer: solid surface, strong border,
+   overlay shadow, quick scale/fade entrance. */
 .mode-menu {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 8px);
   left: 0;
-  min-width: 280px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
   background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-  padding: 6px;
+  box-shadow: var(--shadow-overlay);
+  padding: 4px;
   z-index: 999;
-  animation: fade-in var(--dur-fast) var(--ease);
+  animation: mode-menu-in 140ms var(--ease-compositor);
 }
-.mode-item {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  width: 100%; padding: 8px 10px; background: transparent; border: 0;
-  border-radius: var(--radius-sm); cursor: pointer; text-align: left;
+
+@keyframes mode-menu-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.mode-menu-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+.mode-menu-title {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--text-primary);
 }
-.mode-item:hover, .mode-item.is-active { background: var(--bg-raised); }
-.mode-item .mode-hint { font-size: var(--text-xs); color: var(--text-muted); }
-.mode-confirm {
-  padding: 10px; margin: 4px; font-size: var(--text-xs);
-  border: 1px solid var(--error); border-radius: var(--radius-sm);
-  background: var(--error-bg); color: var(--text-primary);
-  display: flex; flex-direction: column; gap: 8px;
+.mode-menu-sub { font-size: var(--text-xs); color: var(--text-secondary); }
+
+.mode-menu-list { display: flex; flex-direction: column; gap: 1px; }
+
+.mode-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-primary);
+  transition: background var(--dur-fast) var(--ease);
 }
+.mode-item:hover { background: var(--bg-raised); }
+.mode-item.is-active { background: var(--accent-subtle); }
+/* Ring drawn inside the item so it never clips on the menu edge. */
+.mode-item:focus-visible { outline-offset: -2px; }
+
+.mode-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.mode-item-icon--plan { background: var(--info-bg); color: var(--info); }
+.mode-item-icon--cautious { background: var(--warn-bg); color: var(--warn); }
+.mode-item-icon--standard { background: var(--accent-subtle); color: var(--accent); }
+.mode-item-icon--full { background: var(--error-bg); color: var(--error); }
+
+.mode-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.mode-item-title { font-size: var(--text-xs); font-weight: 600; color: var(--text-primary); }
+.mode-item .mode-hint { font-size: var(--text-xs); color: var(--text-secondary); }
+
+.mode-item-check { display: inline-flex; color: var(--accent); flex-shrink: 0; }
+
+.mode-confirm {
+  margin: 4px 2px 2px;
+  padding: 10px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  border: 1px solid var(--error);
+  border-radius: var(--radius-sm);
+  background: var(--error-bg);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mode-confirm-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--error);
+}
+.mode-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* ============ model picker (mirror mode-select) ============
+   Same quiet-chip + floating-menu language as .mode-select so the two
+   controls read as a matched set in the composer toolbar. */
+
+.model-select { position: relative; flex-shrink: 0; }
+
+.model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 240px;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.model-trigger:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+.model-trigger.is-open {
+  border-color: var(--accent);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.model-trigger-icon { display: inline-flex; color: var(--accent); flex-shrink: 0; }
+.model-trigger-label { overflow: hidden; text-overflow: ellipsis; }
+.model-trigger-chevron {
+  color: var(--text-muted);
+  transition: transform var(--dur-fast) var(--ease);
+  flex-shrink: 0;
+}
+.model-trigger.is-open .model-trigger-chevron { transform: rotate(180deg); }
+
+.model-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  padding: 4px;
+  z-index: 999;
+  animation: mode-menu-in 140ms var(--ease-compositor);
+}
+
+.model-menu-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+.model-menu-title {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+.model-menu-sub { font-size: var(--text-xs); color: var(--text-secondary); }
+
+.model-menu-list { display: flex; flex-direction: column; gap: 1px; max-height: 280px; overflow-y: auto; }
+
+.model-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-primary);
+  transition: background var(--dur-fast) var(--ease);
+}
+.model-item:hover:not(:disabled) { background: var(--bg-raised); }
+.model-item.is-active { background: var(--accent-subtle); }
+.model-item:focus-visible { outline-offset: -2px; }
+.model-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.model-item-check { display: inline-flex; color: var(--accent); flex-shrink: 0; }
 
 /* ============ antrean giliran + slash command (PLAN/13 §5) ============ */
 
@@ -3428,7 +3909,7 @@ button.tool-result-chip:hover {
 
 .queue-pos {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
@@ -3440,8 +3921,7 @@ button.tool-result-chip:hover {
 
 .composer-input-wrap {
   position: relative;
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   display: flex;
 }
 
@@ -3501,6 +3981,94 @@ button.tool-result-chip:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ============ mention picker ("@" di composer) ============ */
+
+.mention-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  padding: 4px;
+  z-index: 950;
+  animation: mode-menu-in 140ms var(--ease-compositor);
+}
+
+.mention-menu-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+.mention-menu-title {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+.mention-menu-sub { font-size: var(--text-xs); color: var(--text-secondary); }
+
+.mention-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-primary);
+  transition: background var(--dur-fast) var(--ease);
+}
+.mention-item:hover,
+.mention-item.is-active { background: var(--bg-raised); }
+.mention-item:focus-visible { outline-offset: -2px; }
+
+.mention-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+.mention-item-icon--folder { background: var(--info-bg); color: var(--info); }
+.mention-item-icon--file { background: var(--bg-raised); color: var(--text-secondary); }
+.mention-item-icon--image { background: var(--accent-subtle); color: var(--accent); }
+.mention-item-icon--targets { background: var(--warn-bg); color: var(--warn); }
+.mention-item-icon--sample { background: var(--error-bg); color: var(--error); }
+
+.mention-item-ref {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+
+.mention-item-meta {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.mention-item-chevron {
+  display: inline-flex;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 /* ============ command palette (PLAN/05 §6, Ctrl/Cmd+K) ============ */
@@ -3863,7 +4431,7 @@ input.input {
 
 .chat-code-meta {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .chat-code-copy-btn {
@@ -3876,7 +4444,7 @@ input.input {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   cursor: pointer;
   user-select: none;
@@ -3892,8 +4460,8 @@ input.input {
 
 .chat-code-copy-btn.is-copied {
   background: rgba(139, 92, 246, 0.15);
-  border-color: var(--ok, #4ade80);
-  color: var(--ok, #4ade80);
+  border-color: var(--ok);
+  color: var(--ok);
 }
 
 .chat-code-pre {
@@ -3903,7 +4471,7 @@ input.input {
   border: none !important;
   border-radius: 0 !important;
   overflow-x: auto;
-  font-size: 13px !important;
+  font-size: calc(13px * var(--font-scale, 1)) !important;
   line-height: 1.6;
 }
 
@@ -4024,7 +4592,7 @@ input.input {
 .hex-row {
   display: flex;
   gap: var(--space-2);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   line-height: 1.5;
   white-space: pre;
 }
@@ -4189,7 +4757,7 @@ input.input {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1;
   padding: 2px 7px;
@@ -4233,7 +4801,7 @@ input.input {
 
 .task-timer--compact {
   padding: 1px 5px;
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
 }
 
 /* ============ Keyboard Shortcuts Modal (Option 3) ============ */
@@ -4268,7 +4836,7 @@ input.input {
 }
 
 .shortcuts-group-title {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 700;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -4317,7 +4885,7 @@ input.input {
   justify-content: center;
   min-width: 22px;
   padding: 2px 6px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   border-radius: 4px;
   background: var(--bg-raised);
@@ -4399,7 +4967,7 @@ input.input {
 }
 
 .playbook-stepper-step {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -4414,7 +4982,7 @@ input.input {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 4px;
@@ -4447,7 +5015,7 @@ input.input {
 }
 
 .playbook-task-btn {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid var(--border-subtle);
@@ -4492,7 +5060,7 @@ input.input {
 }
 
 .playbook-error-banner {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--error);
   padding: 2px 4px;
 }
@@ -4542,7 +5110,7 @@ input.input {
 }
 
 .pb-card-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   padding: 1px 6px;
   border-radius: 4px;
   background: rgba(139, 92, 246, 0.15);
@@ -4576,7 +5144,7 @@ input.input {
 }
 
 .pb-tool-chip {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   padding: 2px 7px;
   border-radius: 4px;
   background: var(--bg-canvas);
@@ -4586,7 +5154,7 @@ input.input {
 
 .pb-flow-arrow {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
 }
 
 /* ============ Storage & Database Metrics in Settings ============ */
@@ -4610,7 +5178,7 @@ input.input {
 }
 
 .storage-metric-label {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -4625,13 +5193,13 @@ input.input {
 }
 
 .storage-metric-sub {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   margin-top: 2px;
 }
 
 .storage-metric-path {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4655,11 +5223,113 @@ input.input {
 }
 
 .privacy-bullet {
-  color: var(--ok, #34d399);
+  color: var(--ok);
   font-weight: 700;
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 
 
+
+/* ============ project report history ============ */
+
+.project-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 18px;
+}
+
+.project-reports-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 2px 8px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.project-reports-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.project-report-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.project-report-row:hover {
+  background: var(--surface-hover, rgba(128, 128, 128, 0.08));
+}
+
+.project-report-check {
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.project-report-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  padding: 0;
+}
+
+.project-report-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.project-report-open:hover .project-report-file {
+  color: var(--accent-hover);
+}
+
+.project-report-meta {
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.project-reports-empty {
+  margin: 0;
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.project-compare-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--accent-ring);
+  border-radius: 999px;
+  background: var(--accent-subtle);
+  color: var(--accent-hover);
+  font-size: calc(10px * var(--font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.project-compare-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

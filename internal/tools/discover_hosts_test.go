@@ -2,9 +2,12 @@ package tools
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -160,5 +163,142 @@ func TestDiscoverHostsCancel(t *testing.T) {
 	// yang penting run selesai cepat (tidak menunggu 4×5s).
 	if err != nil {
 		t.Fatalf("Run: %v", err)
+	}
+}
+
+func TestEffectiveProbeMethod(t *testing.T) {
+	cases := []struct {
+		name             string
+		method, ip       string
+		icmp4OK, icmp6OK bool
+		want             string
+	}{
+		{"tcp never degrades", "tcp", "127.0.0.1", false, false, "tcp"},
+		{"udp never degrades", "udp", "127.0.0.1", false, false, "udp"},
+		{"icmp v4 with caps", "icmp", "127.0.0.1", true, false, "icmp"},
+		{"icmp v4 without v4 caps", "icmp", "127.0.0.1", false, true, "tcp"},
+		{"icmp v6 with caps", "icmp", "::1", false, true, "icmp"},
+		{"icmp v6 without v6 caps", "icmp", "::1", true, false, "tcp"},
+	}
+	for _, tc := range cases {
+		if got := effectiveProbeMethod(tc.method, tc.ip, tc.icmp4OK, tc.icmp6OK); got != tc.want {
+			t.Errorf("%s: effectiveProbeMethod(%q, %q, %v, %v) = %q, want %q",
+				tc.name, tc.method, tc.ip, tc.icmp4OK, tc.icmp6OK, got, tc.want)
+		}
+	}
+}
+
+func TestDNSLivenessQueryShape(t *testing.T) {
+	q := dnsLivenessQuery()
+	if len(q) < 12 {
+		t.Fatalf("query too short: %d", len(q))
+	}
+	if binary.BigEndian.Uint16(q[2:4])&0x0100 == 0 {
+		t.Fatal("RD flag not set")
+	}
+	if got := binary.BigEndian.Uint16(q[4:6]); got != 1 {
+		t.Fatalf("QDCOUNT = %d, want 1", got)
+	}
+	// Wire format: 7"example"3"com"0 + QTYPE(2) + QCLASS(2).
+	if want := 12 + 1 + 7 + 1 + 3 + 1 + 4; len(q) != want {
+		t.Fatalf("len = %d, want %d", len(q), want)
+	}
+	if q[12] != 7 || string(q[13:20]) != "example" || q[20] != 3 || string(q[21:24]) != "com" || q[24] != 0 {
+		t.Fatalf("QNAME encoding wrong: %v", q[12:25])
+	}
+}
+
+func TestUDPProbeSpecsModes(t *testing.T) {
+	cases := []struct {
+		mode  string
+		ports []int
+	}{
+		{"dns", []int{53}},
+		{"snmp", []int{161}},
+		{"auto", []int{53, 161}},
+		{"", []int{53, 161}},
+	}
+	for _, tc := range cases {
+		specs := udpProbeSpecs(tc.mode)
+		if len(specs) != len(tc.ports) {
+			t.Fatalf("%q: %d specs, want %d", tc.mode, len(specs), len(tc.ports))
+		}
+		for i, want := range tc.ports {
+			if specs[i].port != want {
+				t.Fatalf("%q spec %d port = %d, want %d", tc.mode, i, specs[i].port, want)
+			}
+			if len(specs[i].payload) == 0 {
+				t.Fatalf("%q spec %d has empty payload", tc.mode, i)
+			}
+		}
+	}
+}
+
+func TestUDPProbeOnceResponder(t *testing.T) {
+	// UDP responder lokal: bukti bahwa balasan UDP apa pun = live.
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen udp: %v", err)
+	}
+	defer conn.Close()
+	port := conn.LocalAddr().(*net.UDPAddr).Port
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, addr, err := conn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			_, _ = conn.WriteTo(append([]byte("ok:"), buf[:n]...), addr)
+		}
+	}()
+
+	state, _ := udpProbeOnce(context.Background(), "127.0.0.1",
+		udpProbeSpec{port: port, payload: []byte("ping")}, time.Second)
+	if state != "live" {
+		t.Fatalf("state = %q, want live", state)
+	}
+}
+
+func TestPingUDPClosedLoopbackPortIsLive(t *testing.T) {
+	// Port 53 di loopback hampir pasti tidak listening; host tetap
+	// menjawab dengan ICMP port-unreachable — itulah sinyal liveness.
+	state, _ := pingUDP(context.Background(), "127.0.0.1", "dns", 800*time.Millisecond)
+	if state != "live" {
+		t.Fatalf("state = %q, want live (ICMP unreachable = host alive)", state)
+	}
+}
+
+func TestDiscoverHostsUDPMethodLabelsEffective(t *testing.T) {
+	em := &collectEmitter{}
+	out, err := DiscoverHosts().Run(context.Background(), registry.Input{
+		TaskID: "t_udp",
+		Params: map[string]any{
+			"targets":    []string{"127.0.0.1"},
+			"method":     "udp",
+			"udp_probe":  "dns",
+			"timeout_ms": int64(800),
+		},
+		Workdir: t.TempDir(),
+	}, em)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if out.Summary.Counters["live"] != 1 {
+		t.Fatalf("live = %d, want 1 (loopback answers ICMP unreachable)", out.Summary.Counters["live"])
+	}
+	if len(em.rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(em.rows))
+	}
+	row := em.rows[0]
+	if !strings.HasPrefix(row.Detail, "udp ") {
+		t.Fatalf("detail = %q, want udp prefix", row.Detail)
+	}
+	var extra map[string]any
+	if err := json.Unmarshal([]byte(row.Extra), &extra); err != nil {
+		t.Fatalf("extra: %v", err)
+	}
+	if extra["method"] != "udp" {
+		t.Fatalf("extra.method = %v, want udp", extra["method"])
 	}
 }

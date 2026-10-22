@@ -1,1068 +1,49 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import {
-  ArrowDownIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CompassIcon,
-  CopyIcon,
-  GlobeIcon,
-  HexagonIcon,
-  PlugIcon,
-  RadioIcon,
-} from "./icons";
-import {
-  taskApprove,
-  taskDeny,
-  taskGet,
-  type ChatMessageRow,
-  type ToolCallRecord,
-  type ToolResultRecord,
-} from "../lib/wails";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownIcon } from "./icons";
 import { useChatStore } from "../stores/chatStore";
-import { useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
-import { mcpElicitRespond, parseElicitFields, type MCPElicitEvent } from "../lib/wails";
-import { toolDisplayName } from "./TaskCard";
-import { ElapsedTimer } from "./ElapsedTimer";
-import { Agent1337Logo } from "./Agent1337Logo";
-import { ChatErrorCard } from "./ChatErrorCard";
+import { MessageNavRail, type MessageNavItem } from "./MessageNavRail";
+import { ChatErrorPanel } from "./chat/ChatErrorPanel";
+import { EmptyState } from "./chat/EmptyState";
+import { MessageErrorBoundary } from "./chat/MessageErrorBoundary";
+import { MessageView, messageKey } from "./chat/MessageView";
+import { LiveTurn } from "./chat/LiveTurn";
+import { AskUserCard, ElicitForm } from "./chat/UserPrompts";
 
-interface QuickPreset {
-  label: string;
-  prompt: string;
-}
-
-interface QuickAction {
-  icon: typeof RadioIcon;
-  tag: string;
-  title: string;
-  sub: string;
-  prompt: string;
-  presets: QuickPreset[];
-}
-
-const QUICK_ACTIONS: QuickAction[] = [
-  {
-    icon: RadioIcon,
-    tag: "L3 Network",
-    title: "Host Discovery",
-    sub: "Discover live hosts via TCP ping / ARP probe",
-    prompt: "Discover live hosts in the 127.0.0.1/32 subnet using TCP ping",
-    presets: [
-      { label: "127.0.0.1/32", prompt: "Discover live hosts in 127.0.0.1/32 using TCP ping" },
-      { label: "192.168.1.0/24", prompt: "Discover live hosts in the 192.168.1.0/24 subnet" },
-      { label: "Active Subnet", prompt: "Discover live hosts across my currently active subnet" },
-    ],
-  },
-  {
-    icon: PlugIcon,
-    tag: "L4 Services",
-    title: "Port Scan",
-    sub: "Scan TCP ports and fingerprint active services",
-    prompt: "Check open TCP ports on my targets",
-    presets: [
-      { label: "Top 20 Ports", prompt: "Perform a fast port scan of the top 20 ports on my targets" },
-      { label: "Web: 80,443,8080", prompt: "Scan ports 80, 443, 8080, 8443 on my targets" },
-      { label: "Full Range", prompt: "Run a full TCP port scan (1-65535) with service detection" },
-    ],
-  },
-  {
-    icon: CompassIcon,
-    tag: "L7 DNS",
-    title: "Subdomain Enumeration",
-    sub: "Enumerate DNS records and discover web targets",
-    prompt: "Enumerate subdomains for a domain",
-    presets: [
-      { label: "Active Domain", prompt: "Enumerate all subdomains and DNS records for my target domain" },
-      { label: "Brute Force", prompt: "Run DNS brute-forcing with the standard wordlist" },
-      { label: "Reverse Lookup", prompt: "Perform reverse DNS lookups on discovered IP addresses" },
-    ],
-  },
-  {
-    icon: GlobeIcon,
-    tag: "Scope & Policy",
-    title: "Workspace Scope",
-    sub: "Inspect allowed targets, boundaries & workspace data",
-    prompt: "Show me the workspace info and the active scan scope",
-    presets: [
-      { label: "View Policy", prompt: "Show active scan scope and boundary restrictions" },
-      { label: "Audit Log", prompt: "Summarize recent tool executions and audit trail" },
-      { label: "System Health", prompt: "Display local workspace status and active MCP servers" },
-    ],
-  },
-];
-
-function EmptyState() {
-  const setComposerText = useChatStore((s) => s.setComposerText);
-
-  const applyPrompt = (text: string) => {
-    setComposerText(text);
-    const input =
-      document.getElementById("chat-composer-input") ??
-      document.querySelector<HTMLTextAreaElement>(".composer-input");
-    input?.focus();
-  };
-
-  return (
-    <div className="empty-state">
-      <div className="empty-logo-box">
-        <Agent1337Logo size={34} />
-      </div>
-      <span className="empty-badge">AGENT1337 Autonomous SecOps</span>
-      <h1 className="empty-title">What would you like to assess?</h1>
-      <p className="empty-subtitle">
-        Choose an offensive reconnaissance workflow below or describe your security objective in the composer.
-      </p>
-
-      <div className="quick-grid" role="group" aria-label="Quick reconnaissance workflows">
-        {QUICK_ACTIONS.map((a) => (
-          <div
-            key={a.title}
-            className="quick-tile"
-            onClick={() => applyPrompt(a.prompt)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                applyPrompt(a.prompt);
-              }
-            }}
-          >
-            <div className="quick-tile-header">
-              <div className="quick-icon-box">
-                <a.icon size={18} />
-              </div>
-              <span className="quick-tag">{a.tag}</span>
-            </div>
-
-            <div className="quick-tile-body">
-              <div className="quick-title">{a.title}</div>
-              <div className="quick-sub">{a.sub}</div>
-            </div>
-
-            <div className="quick-presets" aria-label={`${a.title} parameter presets`}>
-              {a.presets.map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  className="quick-preset-chip"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    applyPrompt(p.prompt);
-                  }}
-                  title={`Use preset: ${p.label}`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="empty-hints" aria-hidden="true">
-        <span><kbd className="mono">/</kbd> Command Palette</span>
-        <span><kbd className="mono">@</kbd> Mention Files/Tools</span>
-        <span><kbd className="mono">Tab</kbd> Jump to Composer</span>
-      </div>
-
-      <p className="empty-note">
-        Tools execute locally under strict scope containment. Chat instructions and task summaries are routed through your configured LLM gateway.
-      </p>
-    </div>
-  );
-}
-
-export function formatShortArgs(args?: Record<string, unknown>): string {
-  if (!args || typeof args !== "object") return "";
-  const parts: string[] = [];
-  if (args.command) {
-    // Baris pertama saja, terpotong terukur: perintah shell bisa ratusan
-    // karakter multi-baris — memutarnya penuh di baris ringkas
-    // menggulung container chat ke samping. Teks lengkap selalu ada di
-    // foldout (Arguments) yang wrap dengan benar.
-    const firstLine = String(args.command).split("\n", 1)[0] ?? "";
-    return clipInline(firstLine, 96);
-  }
-  if (args.targets) {
-    if (Array.isArray(args.targets)) parts.push(`${args.targets.length} targets`);
-    else parts.push(String(args.targets));
-  }
-  if (args.target) parts.push(String(args.target));
-  if (args.url) parts.push(String(args.url));
-  if (args.path) parts.push(String(args.path));
-  if (args.domain) parts.push(String(args.domain));
-  if (args.ports) parts.push(`ports: ${args.ports}`);
-  if (parts.length === 0) {
-    const keys = Object.keys(args).slice(0, 2);
-    parts.push(...keys.map((k) => `${k}: ${String(args[k])}`));
-  }
-  return clipInline(parts.join(" · "), 120);
-}
-
-/** clipInline memotong satu baris ringkas ke n karakter terukur. */
-function clipInline(s: string, n: number): string {
-  const oneLine = s.replace(/\s+/g, " ").trim();
-  return oneLine.length > n ? oneLine.slice(0, n) + "…" : oneLine;
-}
-
-export function ZCodeToolRow({
-  call,
-  result,
-  onOpenTask,
-  isPipeline,
-  stepIndex,
-  isLastStep,
-}: {
-  call: ToolCallRecord;
-  result?: ToolResultRecord;
-  onOpenTask?: ((id: string) => void) | null;
-  isPipeline?: boolean;
-  stepIndex?: number;
-  isLastStep?: boolean;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [copiedInfo, setCopiedInfo] = useState(false);
-
-  const taskId = result?.taskId;
-  const task = useTaskStore((s) => (taskId ? s.tasks[taskId] : undefined));
-  const liveLogs = useTaskStore((s) => (taskId ? s.liveLogs[taskId] : undefined));
-  const activity = useTaskStore((s) => (taskId ? s.activity[taskId] : undefined));
-
-  // If taskId exists but task is not in store, fetch it
-  useEffect(() => {
-    if (taskId && !task) {
-      taskGet(taskId)
-        .then((t) => {
-          if (t) useTaskStore.getState().applyCreated(t);
-        })
-        .catch(() => undefined);
-    }
-  }, [taskId, task]);
-
-  const logs = useMemo(() => {
-    if (liveLogs && liveLogs.length > 0) {
-      return liveLogs.slice(-5);
-    }
-    return activity ?? [];
-  }, [liveLogs, activity]);
-
-  const isError =
-    result?.status === "error" ||
-    result?.status === "failed" ||
-    result?.status === "rejected" ||
-    task?.status === "failed" ||
-    task?.status === "canceled" ||
-    task?.gateDecision === "denied";
-
-  const isDone =
-    !isError &&
-    (result?.status === "completed" ||
-      result?.status === "ok" ||
-      task?.status === "completed" ||
-      task?.status === "completed_with_errors");
-
-  // An active gate is ONLY pending when neither approved nor denied and not already terminated/running
-  const isGate =
-    !isDone &&
-    !isError &&
-    (result?.status === "pending_confirmation" || task?.status === "pending_confirmation") &&
-    task?.gateDecision !== "approved" &&
-    task?.gateDecision !== "denied" &&
-    task?.status !== "running" &&
-    task?.status !== "queued";
-
-  const isRunning =
-    !isDone &&
-    !isError &&
-    !isGate &&
-    (result?.status === "running" ||
-      result?.status === "queued" ||
-      task?.status === "running" ||
-      task?.status === "queued" ||
-      task?.gateDecision === "approved" ||
-      !result);
-
-  const argsText = formatShortArgs(call.args);
-  const isBackgroundTask = Boolean(taskId);
-
-  const handleAllow = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (!taskId) return;
-      useTaskStore.getState().applyGateDecision({ taskId, decision: "approved" });
-      taskApprove(taskId).catch(() => undefined);
-    },
-    [taskId]
-  );
-
-  const handleDeny = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (!taskId) return;
-      useTaskStore.getState().applyGateDecision({ taskId, decision: "denied", reason: "denied_by_user" });
-      taskDeny(taskId, "denied_by_user").catch(() => undefined);
-    },
-    [taskId]
-  );
-
-  const handleCopyInfo = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      const payload: Record<string, unknown> = {
-        tool: call.name,
-        status: result?.status ?? task?.status ?? "unknown",
-      };
-      if (taskId) payload.taskId = taskId;
-      if (call.args) payload.args = call.args;
-      if (result?.error || task?.failReason) payload.error = result?.error || task?.failReason;
-      if (task?.done !== undefined) payload.done = task.done;
-      if (task?.total !== undefined) payload.total = task.total;
-      if (task?.counters && Object.keys(task.counters).length > 0) payload.counters = task.counters;
-
-      navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).then(() => {
-        setCopiedInfo(true);
-        setTimeout(() => setCopiedInfo(false), 2000);
-      });
-    },
-    [call, result, task, taskId]
-  );
-
-  return (
-    <div
-      className={`zcode-tool ${
-        isError ? "zcode-tool--error" : isDone ? "zcode-tool--done" : "zcode-tool--running"
-      } ${expanded ? "is-expanded" : ""} ${isPipeline ? "zcode-tool--pipeline" : ""}`}
-      data-testid="zcode-tool-row"
-    >
-      {isPipeline && typeof stepIndex === "number" && (
-        <span
-          className={`zcode-pipeline-step-badge mono ${
-            isError ? "badge--error" : isDone ? "badge--done" : "badge--running"
-          }`}
-          title={`Step ${stepIndex}: ${toolDisplayName(call.name)}`}
-        >
-          {stepIndex}
-        </span>
-      )}
-      <div
-        className="zcode-tool-header"
-        onClick={() => setExpanded((prev) => !prev)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            setExpanded((prev) => !prev);
-          }
-        }}
-        aria-expanded={expanded}
-        aria-label={`${toolDisplayName(call.name)} details`}
-      >
-        <div className="zcode-tool-main">
-          <button
-            type="button"
-            className={`zcode-tool-chevron ${expanded ? "is-expanded" : ""}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setExpanded((prev) => !prev);
-            }}
-            aria-label={expanded ? "Collapse details" : "Expand details"}
-            title={expanded ? "Collapse details" : "Expand output & arguments"}
-          >
-            {expanded ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
-          </button>
-          <span className="zcode-tool-icon">
-            {isRunning ? (
-              <span className="zcode-spin">⟳</span>
-            ) : isError ? (
-              <span className="text-error">✗</span>
-            ) : isGate ? (
-              <span className="text-warn">⚠</span>
-            ) : (
-              <span className="text-ok">✓</span>
-            )}
-          </span>
-          <span
-            className={`zcode-badge ${
-              isBackgroundTask ? "zcode-badge--task" : "zcode-badge--tool"
-            }`}
-            title={
-              isBackgroundTask
-                ? "Background Task (runs independently, tracks output/logs)"
-                : "Inline Tool Execution"
-            }
-          >
-            {isBackgroundTask ? "Task" : "Tool"}
-          </span>
-          <span className="zcode-tool-name">{toolDisplayName(call.name)}</span>
-          {argsText && <span className="zcode-tool-param mono">{argsText}</span>}
-        </div>
-        <div className="zcode-tool-actions" onClick={(e) => e.stopPropagation()}>
-          {isBackgroundTask && (
-            <ElapsedTimer
-              startedAt={task?.startedAt}
-              finishedAt={task?.finishedAt}
-              createdAt={task?.createdAt}
-              active={isRunning}
-              compact
-            />
-          )}
-          <span
-            className={`zcode-status-tag ${
-              isError ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
-            }`}
-          >
-            {isGate
-              ? "Needs approval"
-              : task?.gateDecision === "denied" || task?.status === "canceled"
-              ? "Denied by user"
-              : isError
-              ? task?.failReason || result?.error || "failed"
-              : isDone
-              ? task?.status === "completed_with_errors"
-                ? "done (errors)"
-                : "completed"
-              : task?.gateDecision === "approved" && (task?.status === "queued" || !task?.status)
-              ? "Approved · Queued"
-              : task?.status === "running" || (!result && isRunning)
-              ? "running…"
-              : task?.status || (result?.status && result.status !== "pending_confirmation" ? result.status : "running…")}
-          </span>
-          {isGate && taskId && (
-            <div className="zcode-gate-btns">
-              <button
-                type="button"
-                className="btn btn--primary zcode-btn-sm"
-                onClick={handleAllow}
-              >
-                Allow
-              </button>
-              <button
-                type="button"
-                className="btn btn--danger zcode-btn-sm"
-                onClick={handleDeny}
-              >
-                Deny
-              </button>
-            </div>
-          )}
-          {taskId && onOpenTask && (
-            <button
-              type="button"
-              className="zcode-tool-open-btn"
-              onClick={() => onOpenTask(taskId)}
-              title="Inspect background task details"
-              aria-label={`Open ${call.name} task details`}
-            >
-              Task details ↗
-            </button>
-          )}
-        </div>
-      </div>
-
-      {expanded && (
-        <div
-          className="zcode-tool-foldout"
-          onClick={(e) => e.stopPropagation()}
-          role="region"
-          aria-label={`${call.name} details`}
-        >
-          {(isError || result?.error || task?.failReason) && (
-            <ChatErrorCard
-              title={call.name ? `${toolDisplayName(call.name)} Execution Failed` : "Tool Execution Failed"}
-              message={result?.error || task?.failReason || "Tool execution failed"}
-              className="zcode-tool-error-card zcode-foldout-error"
-            />
-          )}
-
-          {task && (
-            <div className="zcode-foldout-metrics">
-              <div className="zcode-metric-item">
-                <span className="zcode-metric-label">Status:</span>
-                <span className="mono zcode-metric-val">{task.status}</span>
-              </div>
-              <div className="zcode-metric-item">
-                <span className="zcode-metric-label">{isRunning ? "Elapsed:" : "Duration:"}</span>
-                <span className="mono zcode-metric-val">
-                  <ElapsedTimer
-                    startedAt={task.startedAt}
-                    finishedAt={task.finishedAt}
-                    createdAt={task.createdAt}
-                    active={isRunning}
-                  />
-                </span>
-              </div>
-              {typeof task.done === "number" && typeof task.total === "number" && task.total > 0 && (
-                <div className="zcode-metric-item">
-                  <span className="zcode-metric-label">Progress:</span>
-                  <span className="mono zcode-metric-val">
-                    {task.done} / {task.total} ({Math.round((task.done / task.total) * 100)}%)
-                  </span>
-                </div>
-              )}
-              {task.startedAt ? (
-                <div className="zcode-metric-item">
-                  <span className="zcode-metric-label">Started:</span>
-                  <span className="mono zcode-metric-val">
-                    {new Date(
-                      task.startedAt > 1e11 ? task.startedAt : task.startedAt * 1000
-                    ).toLocaleTimeString()}
-                  </span>
-                </div>
-              ) : null}
-              {task.counters && Object.keys(task.counters).length > 0 && (
-                <div className="zcode-metric-counters">
-                  {Object.entries(task.counters).map(([key, val]) => (
-                    <span key={key} className="zcode-counter-badge mono">
-                      {key}: {val}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {call.args && Object.keys(call.args).length > 0 && (
-            <div className="zcode-foldout-section">
-              <div className="zcode-foldout-section-title">Arguments</div>
-              <pre className="zcode-foldout-code mono">{JSON.stringify(call.args, null, 2)}</pre>
-            </div>
-          )}
-
-          <div className="zcode-foldout-section">
-            <div className="zcode-foldout-section-title">
-              Live Output {logs.length > 0 ? `(${logs.length} lines)` : ""}
-            </div>
-            {logs.length > 0 ? (
-              <div className="zcode-foldout-terminal mono">
-                {logs.map((l) => (
-                  <div key={l.seq} className={`zcode-terminal-line zcode-log--${l.level}`}>
-                    <span className="zcode-term-ts">
-                      {new Date(
-                        l.ts > 1e11 ? l.ts : l.ts * 1000
-                      ).toLocaleTimeString()}
-                    </span>
-                    <span className="zcode-term-level">{l.level.toUpperCase()}</span>
-                    <span className="zcode-term-msg">{l.msg}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="zcode-foldout-empty mono">
-                {isRunning
-                  ? "Waiting for output logs…"
-                  : isDone
-                  ? "Completed without additional stdout."
-                  : "No output logs recorded."}
-              </div>
-            )}
-          </div>
-
-          <div className="zcode-foldout-footer">
-            {taskId && onOpenTask && (
-              <button
-                type="button"
-                className="btn btn--secondary zcode-foldout-action-btn"
-                onClick={() => onOpenTask(taskId)}
-                title="Inspect full details, artifacts, and complete log stream in drawer"
-                aria-label="Open task in drawer"
-              >
-                Open in drawer ↗
-              </button>
-            )}
-            <button
-              type="button"
-              className={`btn btn--ghost zcode-foldout-action-btn ${copiedInfo ? "is-copied" : ""}`}
-              onClick={handleCopyInfo}
-              title="Copy tool execution info to clipboard"
-              aria-label="Copy tool execution info"
-            >
-              {copiedInfo ? (
-                <>
-                  <CheckIcon size={12} className="text-ok" />
-                  <span>Copied!</span>
-                </>
-              ) : (
-                <>
-                  <CopyIcon size={12} />
-                  <span>Copy info</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface MessageErrorBoundaryProps {
-  children: ReactNode;
-}
-
-interface MessageErrorBoundaryState {
-  hasError: boolean;
-}
-
-class MessageErrorBoundary extends Component<MessageErrorBoundaryProps, MessageErrorBoundaryState> {
-  constructor(props: MessageErrorBoundaryProps) {
-    super(props);
-    this.state = { hasError: false };
-  }
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error("Message render failure:", error, info);
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="zcode-msg zcode-msg--error">
-          <div className="banner banner--error">
-            Unable to display message content.
-          </div>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
-
-function CodeBlock({ language, code }: { language?: string; code: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const lines = useMemo(() => code.split("\n"), [code]);
-  const lineCount = lines.length;
-
-  const handleCopy = useCallback(() => {
-    navigator.clipboard?.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }, [code]);
-
-  const displayLang = (language || "code").toLowerCase();
-
-  return (
-    <div className="chat-code-block" data-language={displayLang}>
-      <div className="chat-code-header">
-        <span className="chat-code-lang mono">{displayLang}</span>
-        <span className="chat-code-meta mono">
-          {lineCount} {lineCount === 1 ? "line" : "lines"}
-        </span>
-        <button
-          type="button"
-          className={`chat-code-copy-btn ${copied ? "is-copied" : ""}`}
-          onClick={handleCopy}
-          title="Copy code to clipboard"
-          aria-label="Copy code to clipboard"
-        >
-          {copied ? (
-            <>
-              <CheckIcon size={12} className="text-ok" />
-              <span>Copied!</span>
-            </>
-          ) : (
-            <>
-              <CopyIcon size={12} />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
-      </div>
-      <pre className="chat-code-pre mono">
-        <code>{code}</code>
-      </pre>
-    </div>
-  );
-}
-
-/**
- * LiveThoughtBody — teks thought yang sedang mengalir (chat:thought).
- * Terpisah dari MessageView supaya auto-scroll pin-to-bottom berdiri
- * sendiri dan tidak memicu render ulang seluruh daftar pesan.
- */
-function LiveThoughtBody({ text }: { text: string }) {
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const pinnedRef = useRef(true);
-
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (!el || !pinnedRef.current) return;
-    el.scrollTop = el.scrollHeight;
-  }, [text]);
-
-  const onScroll = useCallback(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-  }, []);
-
-  return (
-    <div className="zcode-thoughts-body mono zcode-thoughts-body--live" ref={bodyRef} onScroll={onScroll}>
-      {text}
-    </div>
-  );
-}
-
-function MessageView({ m }: { m: ChatMessageRow }) {
-  const openTask = useChatStore((s) => s.onOpenTask);
-  const [copiedMsg, setCopiedMsg] = useState(false);
-  const [thoughtsOpen, setThoughtsOpen] = useState(false);
-
-  const toolPairs = useMemo(() => {
-    const calls = Array.isArray(m.toolCalls) ? m.toolCalls : [];
-    const results = Array.isArray(m.toolResults) ? m.toolResults : [];
-    const pairs = calls.map((call) => {
-      const res = results.find((r) => r && r.id === call?.id);
-      return { call: call || { id: "unknown", name: "tool" }, result: res };
-    });
-    for (const res of results) {
-      if (res && !calls.some((c) => c && c.id === res.id)) {
-        pairs.push({ call: { id: res.id || "res", name: "task" }, result: res });
-      }
-    }
-    return pairs;
-  }, [m.toolCalls, m.toolResults]);
-
-  /**
-   * Timeline terjalin (chatflow ala agent modern): teks narasi model,
-   * baris tool, teks lagi — persis urutan keputusan model. Teks antar
-   * langkah dibaca dari leadText yang dipersist backend pada call
-   * pertama tiap iterasi; jawaban final adalah segmen teks terakhir.
-   */
-  const timeline = useMemo(() => {
-    const segs: Array<
-      | { kind: "text"; text: string }
-      | { kind: "tool"; call: ToolCallRecord; result?: ToolResultRecord }
-    > = [];
-    let lastLead: string | undefined;
-    for (const { call, result } of toolPairs) {
-      if (call.leadText && call.leadText !== lastLead) {
-        segs.push({ kind: "text", text: call.leadText });
-        lastLead = call.leadText;
-      }
-      segs.push({ kind: "tool", call, result });
-    }
-    // Content = jawaban final; kalau turn berhenti kena iteration cap,
-    // backend menyimpan teks iterasi terakhir di content SEKALIGUS
-    // sebagai leadText call terakhir — render salah satu saja.
-    if (m.content && m.content !== lastLead) {
-      segs.push({ kind: "text", text: m.content });
-    }
-    return segs;
-  }, [toolPairs, m.content]);
-
-  const fullText = useMemo(
-    () =>
-      timeline
-        .filter((s) => s.kind === "text")
-        .map((s) => (s.kind === "text" ? s.text : ""))
-        .join("\n\n") || m.content,
-    [timeline, m.content],
-  );
-
-  const handleCopyMessage = useCallback((e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    if (!fullText) return;
-    navigator.clipboard?.writeText(fullText).then(() => {
-      setCopiedMsg(true);
-      setTimeout(() => setCopiedMsg(false), 2000);
-    });
-  }, [fullText]);
-
-  const timeStr = useMemo(() => {
-    if (!m.createdAt) return "";
-    const ms = m.createdAt < 1e11 ? m.createdAt * 1000 : m.createdAt;
-    return new Date(ms).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }, [m.createdAt]);
-
-  if (m.role === "system_error") {
-    return (
-      <div
-        className="zcode-msg zcode-msg--error"
-        data-message-content={m.content}
-        data-message-role="error"
-      >
-        <ChatErrorCard message={m.content} />
-      </div>
-    );
-  }
-
-  const isUser = m.role === "user";
-
-  if (isUser) {
-    return (
-      <div
-        className="zcode-msg zcode-msg--user"
-        data-message-content={m.content}
-        data-message-role="user"
-      >
-        <div className="zcode-user-bubble">
-          <div className="zcode-user-text">{m.content}</div>
-          <div className="zcode-msg-footer">
-            {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
-            {m.content && (
-              <button
-                type="button"
-                className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
-                onClick={handleCopyMessage}
-                title="Copy message"
-                aria-label="Copy user message"
-              >
-                {copiedMsg ? (
-                  <>
-                    <CheckIcon size={12} className="text-ok" />
-                    <span>Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <CopyIcon size={12} />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className="zcode-msg zcode-msg--assistant"
-      data-message-content={m.content}
-      data-message-role="assistant"
-    >
-      <div className="zcode-assistant-head">
-        <span className="zcode-assistant-badge">
-          <HexagonIcon size={14} className="logo-mark" />
-          Agent1337
-        </span>
-        <div className="zcode-assistant-actions">
-          {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
-          {fullText && (
-            <button
-              type="button"
-              className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
-              onClick={handleCopyMessage}
-              title="Copy response (Markdown)"
-              aria-label="Copy assistant response"
-            >
-              {copiedMsg ? (
-                <>
-                  <CheckIcon size={12} className="text-ok" />
-                  <span>Copied response!</span>
-                </>
-              ) : (
-                <>
-                  <CopyIcon size={12} />
-                  <span>Copy response</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {m.reasoning && (
-        <div className="zcode-thoughts">
-          <button
-            type="button"
-            className="zcode-thoughts-head"
-            onClick={() => setThoughtsOpen((v) => !v)}
-            aria-expanded={thoughtsOpen}
-          >
-            {thoughtsOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-            <span className="zcode-thoughts-label">Thought process</span>
-            <span className="zcode-thoughts-meta mono">{m.reasoning.length} chars</span>
-          </button>
-          {thoughtsOpen && (
-            <div className="zcode-thoughts-body mono">{m.reasoning}</div>
-          )}
-        </div>
-      )}
-
-      {timeline.map((seg, idx) =>
-        seg.kind === "text" ? (
-          <div className="zcode-msg-body md" key={`seg-text-${idx}`}>
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                pre({ children }) {
-                  return <>{children}</>;
-                },
-                code({ className, children, ...props }) {
-                  const match = /language-([a-zA-Z0-9_-]+)/.exec(className || "");
-                  const codeStr = String(children).replace(/\n$/, "");
-                  const isBlock = Boolean(match) || String(children).includes("\n");
-                  if (isBlock) {
-                    return <CodeBlock language={match ? match[1] : undefined} code={codeStr} />;
-                  }
-                  return (
-                    <code className="zcode-inline-code" {...props}>
-                      {children}
-                    </code>
-                  );
-                },
-              }}
-            >
-              {seg.text}
-            </ReactMarkdown>
-          </div>
-        ) : (
-          <ZCodeToolRow
-            key={seg.call.id || `seg-tool-${idx}`}
-            call={seg.call}
-            result={seg.result}
-            onOpenTask={openTask}
-          />
-        ),
-      )}
-    </div>
-  );
-}
-
-/**
- * ElicitForm — form pertanyaan server MCP di tengah call. Call server
- * MEMBLOKIR sampai user menjawab; Accept mengirim content form,
- * Decline menolak (server melihat action=decline). Schema form hanya
- * properti top-level per spesifikasi — string/number/bool/enum.
- */
-function ElicitForm({ e }: { e: MCPElicitEvent }) {
-  const fields = useMemo(() => parseElicitFields(e.schema), [e.schema]);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const respond = async (action: "accept" | "decline") => {
-    setBusy(true);
-    setErr(null);
-    try {
-      const content: Record<string, unknown> = {};
-      if (action === "accept") {
-        for (const f of fields) {
-          if (values[f.name] !== undefined && values[f.name] !== "") {
-            content[f.name] = f.type === "number" ? Number(values[f.name]) : values[f.name];
-          } else if (f.type === "boolean") {
-            content[f.name] = values[f.name] === "true";
-          }
-        }
-      }
-      await mcpElicitRespond(e.id, action, content);
-    } catch (rerr) {
-      setErr(String(rerr).replace(/^Error:\s*/, ""));
-      setBusy(false);
-      return;
-    }
-  };
-
-  return (
-    <div
-      className="zcode-msg zcode-msg--assistant elicit-form"
-      data-testid="elicit-form"
-    >
-      <div className="zcode-assistant-head">
-        <span className="zcode-assistant-badge">
-          <HexagonIcon size={14} className="logo-mark" />
-          {e.server}
-        </span>
-        {e.tool && <span className="mono elicit-tool">{e.tool} needs input</span>}
-      </div>
-      <div className="zcode-msg-body md">{e.message}</div>
-      {fields.length > 0 && (
-        <div className="elicit-fields">
-          {fields.map((f) => (
-            <label key={f.name} className="elicit-field">
-              <span className="mono elicit-label">
-                {f.name}
-                {f.required ? " *" : ""}
-                {f.description ? <span className="text-muted"> — {f.description}</span> : null}
-              </span>
-              {f.type === "enum" && f.enum ? (
-                <select
-                  className="input mono elicit-input"
-                  value={values[f.name] ?? ""}
-                  onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
-                >
-                  <option value="">—</option>
-                  {f.enum.map((opt) => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
-              ) : f.type === "boolean" ? (
-                <select
-                  className="input mono elicit-input"
-                  value={values[f.name] ?? ""}
-                  onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
-                >
-                  <option value="">—</option>
-                  <option value="true">true</option>
-                  <option value="false">false</option>
-                </select>
-              ) : (
-                <input
-                  className="input mono elicit-input"
-                  type={f.type === "number" ? "number" : "text"}
-                  value={values[f.name] ?? ""}
-                  onChange={(ev) => setValues((v) => ({ ...v, [f.name]: ev.target.value }))}
-                />
-              )}
-            </label>
-          ))}
-        </div>
-      )}
-      <div className="settings-actions elicit-actions">
-        <button className="btn btn--primary" onClick={() => respond("accept")} disabled={busy}>
-          {busy ? "Sending…" : "Submit"}
-        </button>
-        <button className="btn btn--ghost" onClick={() => respond("decline")} disabled={busy}>
-          Decline
-        </button>
-        {err && <span className="text-error elicit-err">{err}</span>}
-      </div>
-    </div>
-  );
-}
+// Re-export: baris tool dipakai test dan beberapa pemanggil lama lewat
+// modul ini. Implementasinya ada di chat/ZCodeToolRow.
+export { ZCodeToolRow } from "./chat/ZCodeToolRow";
 
 export interface ChatAreaProps {
   busy: boolean;
   onRetry: (text: string) => void;
   onContinue: () => void;
+  /**
+   * Tampilkan blok "Thought process" (live dan di riwayat). Dimatikan lewat
+   * Settings: reasoning model yang mengalir terus adalah beban render
+   * terbesar saat giliran berjalan.
+   */
+  showThinking?: boolean;
 }
 
-export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
+export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: ChatAreaProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const loadingConv = useChatStore((s) => s.loadingConv);
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
-  const turnTools = useChatStore((s) => s.turnTools);
-  const turnThoughts = useChatStore((s) => s.turnThoughts);
-  const sendError = useChatStore((s) => s.sendError);
+  const finalizing = useChatStore((s) => s.finalizing);
+  const chatError = useChatStore((s) => s.chatError);
+  const dismissChatError = useChatStore((s) => s.dismissChatError);
   const turnCapped = useChatStore((s) => s.turnCapped);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
-  const turnSegments = useChatStore((s) => s.turnSegments);
-  const turnRetrying = useChatStore((s) => s.turnRetrying);
-  const turnFailed = useChatStore((s) => s.turnFailed);
-  const openTask = useChatStore((s) => s.onOpenTask);
+  const asks = useChatStore((s) => s.asks);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevConvIdRef = useRef<string | null>(activeConvId);
   const prevMsgCountRef = useRef<number>(messages.length);
+  // Kunci pesan → elemen di timeline, untuk lompatan dari rail riwayat.
+  const anchorsRef = useRef(new Map<string, HTMLElement>());
 
   const [isPinned, setIsPinned] = useState(true);
   const [hasNewMessages, setHasNewMessages] = useState(false);
@@ -1095,9 +76,23 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
     }
   }, [activeConvId, messages.length]);
 
-  // When messages or streaming deltas arrive:
+  // When messages or live stream content arrives:
   // If user is pinned to bottom: smoothly maintain bottom scroll
   // If user scrolled up to read earlier messages: NEVER hijack scroll, flag hasNewMessages
+  //
+  // Teks live TIDAK menambah messages (baris DB baru ditulis saat
+  // chat:done), jadi LiveTurn melapor lewat onActivity tiap fragmen
+  // terkumpul. Callback-nya imperatif: tidak ada state yang ditulis di sini,
+  // sehingga langganan state stream tetap terkunci di leaf LiveTurn.
+  const followStream = useCallback(() => {
+    if (isPinnedRef.current) {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    } else {
+      setHasNewMessages(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (prevConvIdRef.current !== activeConvId) return;
 
@@ -1127,6 +122,29 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
     setHasNewMessages(false);
   }, []);
 
+  // Satu tanda per pesan user di rail riwayat. Teksnya dirapatkan supaya
+  // tooltip tetap satu baris walau pesannya multi-baris.
+  const navItems = useMemo<MessageNavItem[]>(
+    () =>
+      messages
+        .map((m, idx) => ({ m, key: messageKey(m, idx) }))
+        .filter(({ m }) => m && m.role === "user")
+        .map(({ m, key }) => ({ key, text: (m.content || "").trim().replace(/\s+/g, " ") })),
+    [messages],
+  );
+
+  // Panel sticky dirender di SEMUA jalur (percakapan kosong, memuat,
+  // normal) supaya satu kegagalan tidak berpindah tempat atau hilang.
+  const stickyError = chatError ? (
+    <ChatErrorPanel
+      error={chatError}
+      onDismiss={dismissChatError}
+      onContinue={onContinue}
+      onRetry={onRetry}
+      hasUserMessage={messages.some((m) => m.role === "user")}
+    />
+  ) : null;
+
   if (loadingConv) {
     return (
       <div className="chat-area-wrapper">
@@ -1138,172 +156,139 @@ export function ChatArea({ busy, onRetry, onContinue }: ChatAreaProps) {
             </div>
           </div>
         </div>
+        {stickyError}
       </div>
     );
   }
 
-  if (messages.length === 0 && !busy) {
+  // Giliran yang sudah berjalan tanpa satu pun pesan tersimpan (mis.
+  // Continue pada percakapan yang baru dikompaksi) tetap butuh timeline
+  // live — bukan layar kosong. finalizing juga: jawaban sudah dialirkan
+  // tapi baris DB-nya belum tiba.
+  if (messages.length === 0 && !busy && !streaming && !finalizing) {
     return (
       <div className="chat-area-wrapper">
         <div className="chat-scroll" ref={scrollRef} key={activeConvId || "empty"}>
           <div className="chat-inner">
-            {sendError && (
-              <div className="banner banner--error">
-                {sendError}
-                <button
-                  className="btn btn--ghost"
-                  onClick={() => {
-                    const lastUser = [...messages].reverse().find((m) => m.role === "user");
-                    if (lastUser) onRetry(lastUser.content);
-                  }}
-                >
-                  Retry last message
-                </button>
-              </div>
-            )}
             <StepIndicator />
             <EmptyState />
           </div>
         </div>
+        {stickyError}
       </div>
     );
   }
 
   return (
     <div className="chat-area-wrapper">
-      <div
-        id="chat-messages-scroll"
-        className="chat-scroll"
-        role="log"
-        aria-live="polite"
-        tabIndex={0}
-        aria-label="Chat messages history"
-        ref={scrollRef}
-        onScroll={handleScroll}
-        key={activeConvId || "active"}
-      >
-        <div className="chat-inner">
-          {messages.filter(Boolean).map((m, idx) => (
-            <MessageErrorBoundary key={m.id || `msg-${m.role}-${m.createdAt || idx}-${idx}`}>
-              <MessageView m={m} />
-            </MessageErrorBoundary>
-          ))}
-          {streaming && (
-            <div className="zcode-msg zcode-msg--assistant">
-              <div className="zcode-assistant-head">
-                <span className="zcode-assistant-badge">
-                  <HexagonIcon size={14} className="logo-mark" />
-                  Agent1337
-                </span>
-              </div>
-              {turnThoughts && (
-                <div className="zcode-thinking">
-                  <LiveThoughtBody text={turnThoughts} />
-                </div>
-              )}
-              {/* Timeline live terjalin: teks dan tool row bergantian
-                  persis urutan kejadian — status tool mengikuti event
-                  chat:tool dan taskStore (task ber-gate tampil dengan
-                  tombol approve/deny di tempat). */}
-              {turnSegments.map((seg, i) =>
-                seg.kind === "text" ? (
-                  <div className="zcode-msg-body md" key={`live-text-${i}`}>
-                    {seg.text}
-                  </div>
-                ) : (
-                  <ZCodeToolRow
-                    key={`live-tool-${i}`}
-                    call={{ id: `live-${i}`, name: seg.tool, args: seg.args }}
-                    result={{
-                      id: `live-${i}`,
-                      status: seg.status ?? "running",
-                      taskId: seg.taskId,
+      <div className="chat-scroll-region">
+        <div
+          id="chat-messages-scroll"
+          className="chat-scroll"
+          role="log"
+          // Saat streaming, aria-live membuat screen reader (dan accessibility
+          // tree browser) memproses ulang seluruh pane untuk tiap fragmen.
+          // Announcement dikembalikan begitu giliran selesai — pesan final
+          // tetap terbaca, tapi token-token antar tidak.
+          aria-live={streaming ? "off" : "polite"}
+          tabIndex={0}
+          aria-label="Chat messages history"
+          ref={scrollRef}
+          onScroll={handleScroll}
+          key={activeConvId || "active"}
+        >
+          <div className="chat-inner">
+            {messages
+              .filter(Boolean)
+              // Baris system_error yang SAMA dengan error aktif tidak
+              // dirender lagi di timeline: panel sticky sudah
+              // menampilkannya. Baris error lama (giliran sebelumnya)
+              // tetap tampil sebagai riwayat.
+              .filter(
+                (m) => !(m.role === "system_error" && chatError && m.content === chatError.message),
+              )
+              .map((m, idx) => {
+                const key = messageKey(m, idx);
+                return (
+                  // Anchor rail riwayat: pembungkus ini satu-satunya
+                  // penanda posisi pesan di DOM. Dibersihkan saat elemen
+                  // dilepas supaya peta tidak menahan node mati.
+                  <div
+                    key={key}
+                    data-nav-anchor={key}
+                    ref={(el) => {
+                      if (el) anchorsRef.current.set(key, el);
+                      else anchorsRef.current.delete(key);
                     }}
-                    onOpenTask={openTask}
-                  />
-                ),
-              )}
-              <div className="zcode-thinking">
-                <div className="zcode-thinking-row">
-                  <span className="zcode-thinking-spin" />
-                  <span className="zcode-thinking-label">
-                    {turnRetrying
-                      ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})…`
-                      : turnTools.length > 0
-                      ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
-                      : turnThoughts
-                      ? "Thinking"
-                      : "Thinking & Reasoning"}
-                  </span>
-                  <span className="zcode-thinking-dots" aria-label="Working">
-                    <span className="dot" />
-                    <span className="dot" />
-                    <span className="dot" />
-                  </span>
-                </div>
+                  >
+                    <MessageErrorBoundary>
+                      <MessageView m={m} showThinking={showThinking} />
+                    </MessageErrorBoundary>
+                  </div>
+                );
+              })}
+            {/* finalizing = giliran sudah selesai, riwayat DB belum tiba:
+                timeline live tetap tampil (tanpa spinner) sampai baris
+                final menggantikannya dalam satu update. */}
+            {(streaming || finalizing) && (
+              <LiveTurn showThinking={showThinking} onActivity={followStream} />
+            )}
+            {elicitations.map((e) => (
+              <MessageErrorBoundary key={e.id}>
+                <ElicitForm e={e} />
+              </MessageErrorBoundary>
+            ))}
+            {asks.map((e) => (
+              <MessageErrorBoundary key={e.id}>
+                <AskUserCard e={e} />
+              </MessageErrorBoundary>
+            ))}
+            {turnCapped && !streaming && (
+              <div className="banner banner--info" role="status">
+                The agent hit the iteration cap and stopped mid-task. Its partial work is kept in
+                this conversation.
+                <button className="btn btn--ghost" onClick={onContinue}>
+                  Continue
+                </button>
               </div>
-            </div>
-          )}
-          {sendError && (
-            <div className="chat-send-error-wrap">
-              <ChatErrorCard
-                title="Message Delivery Failed"
-                message={sendError}
-                onRetry={() => {
-                  const lastUser = [...messages].reverse().find((m) => m.role === "user");
-                  if (lastUser) onRetry(lastUser.content);
-                }}
-                retryLabel="Retry message"
-              />
-            </div>
-          )}
-          {elicitations.map((e) => (
-            <MessageErrorBoundary key={e.id}>
-              <ElicitForm e={e} />
-            </MessageErrorBoundary>
-          ))}
-          {turnCapped && !streaming && (
-            <div className="banner banner--info" role="status">
-              The agent hit the iteration cap and stopped mid-task. Its partial
-              work is kept in this conversation.
-              <button className="btn btn--ghost" onClick={onContinue}>
-                Continue
-              </button>
-            </div>
-          )}
-          {turnAwaitingGate && !streaming && (
-            <div className="banner banner--info" role="status">
-              The agent is waiting for your approval — use Allow / Deny on the
-              tool row above, or open the approval inbox (Ctrl+G). It resumes
-              automatically once you decide.
-            </div>
-          )}
-          {turnFailed && !streaming && (
-            <div className="banner banner--error" role="alert">
-              The turn stopped mid-work — the connection to the AI provider
-              dropped longer than the retries could wait. Everything up to
-              that point is saved.
-              <button className="btn btn--ghost" onClick={onContinue}>
-                Continue where it stopped
-              </button>
-            </div>
-          )}
-          <div ref={bottomRef} />
+            )}
+            {turnAwaitingGate && !streaming && (
+              <div className="banner banner--info" role="status">
+                The agent is waiting for your approval — use Allow / Deny on the tool row above, or
+                open the approval inbox (Ctrl+G). It resumes automatically once you decide.
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
         </div>
+
+        {/* Rail di-remount per percakapan: .chat-scroll punya key
+            activeConvId dan ikut dilepas saat ganti percakapan, sedangkan
+            effect rail hanya bergantung pada `visible`. Tanpa key, listener
+            scroll dan ResizeObserver tetap menempel ke node lama yang sudah
+            tidak di DOM — tanda aktif berhenti mengikuti scroll. */}
+        <MessageNavRail
+          key={activeConvId || "active"}
+          items={navItems}
+          scrollRef={scrollRef}
+          anchors={anchorsRef}
+        />
+
+        {!isPinned && (
+          <button
+            type="button"
+            className={`chat-scroll-bottom-btn ${hasNewMessages ? "chat-scroll-bottom-btn--unread" : ""}`}
+            onClick={scrollToBottom}
+            title="Scroll to bottom"
+            aria-label="Scroll to latest messages"
+          >
+            <ArrowDownIcon size={14} />
+            <span>{hasNewMessages ? "New messages ↓" : "Scroll to bottom"}</span>
+          </button>
+        )}
       </div>
 
-      {!isPinned && (
-        <button
-          type="button"
-          className={`chat-scroll-bottom-btn ${hasNewMessages ? "chat-scroll-bottom-btn--unread" : ""}`}
-          onClick={scrollToBottom}
-          title="Scroll to bottom"
-          aria-label="Scroll to latest messages"
-        >
-          <ArrowDownIcon size={14} />
-          <span>{hasNewMessages ? "New messages ↓" : "Scroll to bottom"}</span>
-        </button>
-      )}
+      {stickyError}
     </div>
   );
 }

@@ -57,7 +57,7 @@ func ShellRun() *registry.Tool {
 				Default:     "system",
 				Description: "Interpreter to use; 'system' resolves the platform default (/bin/sh, or ComSpec on Windows)"},
 			{Name: "cwd", Type: registry.ParamFile, Default: "",
-				Description: "Working directory as an attached folder/file reference (filename, \"folder/rel-path\", or \"att:<id>\") — run the command inside the user's attached folder. Empty = task workspace. Arbitrary paths are rejected: the gateway only resolves registered attachments"},
+				Description: "Working directory: an attached folder/file reference (filename, \"folder/rel-path\", or \"att:<id>\") or an absolute path the user typed themselves in the chat. Empty = task workspace. Unrelated paths are rejected: the gateway only resolves registered attachments and user-typed paths"},
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(shellTimeoutDef), Min: i64(shellTimeoutMin), Max: i64(shellTimeoutMax),
 				Description: "Kill the whole process tree after this many milliseconds"},
 			{Name: "env", Type: registry.ParamString, Default: "",

@@ -80,6 +80,74 @@ func (d *DB) CountResults(ctx context.Context, taskID, state string) (int, error
 	return n, nil
 }
 
+// ResultStateCounts mengembalikan jumlah baris per state untuk satu task.
+// Laporan memakai ini untuk snapshot dan ringkasan: menghitung di SQL
+// membuat ekspor tidak perlu memuat baris hasil hanya untuk menghitungnya.
+func (d *DB) ResultStateCounts(ctx context.Context, taskID string) (map[string]int, error) {
+	rows, err := d.QueryContext(ctx,
+		`SELECT state, COUNT(*) FROM task_results WHERE task_id = ? GROUP BY state`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("store: result state counts: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]int, 8)
+	for rows.Next() {
+		var (
+			state string
+			n     int
+		)
+		if err := rows.Scan(&state, &n); err != nil {
+			return nil, err
+		}
+		out[state] = n
+	}
+	return out, rows.Err()
+}
+
+// ResultSeverityCounts mengembalikan jumlah temuan per tingkat severity
+// untuk satu task, dibaca dari payload tool.
+//
+// Seperti ResultStateCounts, hitungannya dilakukan di SQL: laporan tidak
+// perlu memuat baris hasil hanya untuk menghitung, dan angkanya tetap
+// benar walau tabel di laporan dipotong ke MaxRowsPerTask.
+//
+// Hanya dua kunci tingkat atas yang dipakai — `severity` (osv_query,
+// vuln_fingerprint, credential_exposed) dan `cvss_severity` (cve_lookup).
+// Baris dengan payload bukan JSON dilewati lewat json_valid: kolom ini
+// diisi tool dan tidak boleh membuat ekspor gagal.
+func (d *DB) ResultSeverityCounts(ctx context.Context, taskID string) (map[string]int, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT COALESCE(
+		         NULLIF(CAST(json_extract(extra, '$.severity') AS TEXT), ''),
+		         NULLIF(CAST(json_extract(extra, '$.cvss_severity') AS TEXT), ''),
+		         ''
+		       ) AS sev,
+		       COUNT(*)
+		FROM task_results
+		WHERE task_id = ? AND json_valid(extra)
+		GROUP BY sev`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("store: result severity counts: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]int, len(SeverityLevels))
+	for rows.Next() {
+		var (
+			raw   string
+			count int
+		)
+		if err := rows.Scan(&raw, &count); err != nil {
+			return nil, err
+		}
+		// Label di luar skala ("unknown", "info", angka) tidak dihitung:
+		// memasukkannya membuat "temuan" berarti "ada baris".
+		if level := normalizeEngagementSeverity(raw); level != "" {
+			out[level] += count
+		}
+	}
+	return out, rows.Err()
+}
+
 // ResultQuery filter + sort tabel Results (PLAN/05 §4.2).
 type ResultQuery struct {
 	State   string

@@ -314,7 +314,7 @@ func TestFinalizeTargetsPropagatesShapeErrors(t *testing.T) {
 	ok := &registry.Tool{Name: "cov2_ok", Kind: registry.KindUtility,
 		Params: []registry.Param{{Name: "urls", Type: registry.ParamURL}}}
 	clean := map[string]any{"urls": "https://a.example.com, https://b.example.com"}
-	if err := g.finalizeTargets(context.Background(), ok, clean, nil); err != nil {
+	if err := g.finalizeTargets(context.Background(), "", ok, clean, nil); err != nil {
 		t.Fatalf("URL valid ditolak: %v", err)
 	}
 	urls, isSlice := clean["urls"].([]string)
@@ -325,7 +325,7 @@ func TestFinalizeTargetsPropagatesShapeErrors(t *testing.T) {
 		Name: "cov2_hosts", Kind: registry.KindUtility, MaxTargets: 4,
 		Params: []registry.Param{{Name: "targets", Type: registry.ParamHostlist}},
 	}
-	if err := g.finalizeTargets(context.Background(), hostTool,
+	if err := g.finalizeTargets(context.Background(), "", hostTool,
 		map[string]any{"targets": "not a host!!"}, nil); err == nil ||
 		!strings.Contains(err.Error(), "entri tidak valid") {
 		t.Errorf("hostlist rusak: err = %v, ingin penolakan entri", err)
@@ -334,7 +334,7 @@ func TestFinalizeTargetsPropagatesShapeErrors(t *testing.T) {
 		Name: "cov2_urls", Kind: registry.KindUtility,
 		Params: []registry.Param{{Name: "urls", Type: registry.ParamURL}},
 	}
-	if err := g.finalizeTargets(context.Background(), urlTool,
+	if err := g.finalizeTargets(context.Background(), "", urlTool,
 		map[string]any{"urls": "ftp://example.com"}, nil); err == nil ||
 		!strings.Contains(err.Error(), "tidak diizinkan") {
 		t.Errorf("scheme ftp: err = %v, ingin penolakan scheme", err)
@@ -353,7 +353,7 @@ func TestExpandAttRefsUnreadableAndEmpty(t *testing.T) {
 
 	missing := store.Attachment{ID: "a_gone", Filename: "gone.txt",
 		Path: filepath.Join(ws, "gone.txt")}
-	if _, err := g.expandAttRefs("att:a_gone", []store.Attachment{missing}); err == nil ||
+	if _, err := g.expandAttRefs(context.Background(), "", "att:a_gone", []store.Attachment{missing}); err == nil ||
 		!strings.Contains(err.Error(), "baca attachment") {
 		t.Errorf("attachment hilang: err = %v, ingin penolakan baca", err)
 	}
@@ -363,7 +363,7 @@ func TestExpandAttRefsUnreadableAndEmpty(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	blank := store.Attachment{ID: "a_blank", Filename: "empty.txt", Path: empty}
-	if _, err := g.expandAttRefs("att:a_blank", []store.Attachment{blank}); err == nil ||
+	if _, err := g.expandAttRefs(context.Background(), "", "att:a_blank", []store.Attachment{blank}); err == nil ||
 		!strings.Contains(err.Error(), "tidak punya entri valid") {
 		t.Errorf("attachment kosong: err = %v, ingin penolahan entri kosong", err)
 	}

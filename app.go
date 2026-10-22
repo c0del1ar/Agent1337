@@ -59,6 +59,12 @@ type App struct {
 	// playbookWG menunggu goroutine run playbook (run produksi async
 	// di bawah a.ctx; test menunggu lewat ini).
 	playbookWG sync.WaitGroup
+	// modelsMu melindungi modelsCache: daftar model yang ditawarkan
+	// gateway, diisi saat aktivasi dan di-refresh lewat ProviderModels.
+	// Dipakai UI untuk menampilkan picker pilihan model (bukan lagi
+	// dipilih otomatis gateway saja).
+	modelsMu    sync.RWMutex
+	modelsCache []string
 }
 
 // Deps menyimpan layanan yang disiapkan main.go sebelum Wails berjalan,
@@ -186,6 +192,7 @@ func (a *App) ToolList() []ToolInfo {
 			Kind: string(t.Kind), Description: t.Description,
 			Params: t.Params, MaxTargets: t.MaxTargets,
 			MitreID: t.MitreID, MitreName: t.MitreName,
+			Tactic: string(registry.TacticFor(t.MitreID)), TacticRank: registry.TacticRankOf(t.MitreID),
 		})
 	}
 	return out
@@ -202,6 +209,13 @@ type ToolInfo struct {
 	MaxTargets  int              `json:"maxTargets"`
 	MitreID     string           `json:"mitreId,omitempty"`
 	MitreName   string           `json:"mitreName,omitempty"`
+	// Tactic dan TacticRank berasal dari registry, bukan dari manifest tool:
+	// taktik diturunkan dari MitreID sehingga tidak ada 65 salinan yang
+	// bisa salah ketik. TacticRank adalah urutan kolom ATT&CK (-1 bila
+	// tekniknya tidak dikenal), supaya UI tidak menyimpan daftar urutan
+	// sendiri lalu menyimpang dari backend.
+	Tactic     string `json:"tactic,omitempty"`
+	TacticRank int    `json:"tacticRank"`
 }
 
 // DevRunTool adalah "direct mode" dev (PLAN/08 Phase 1): menjalankan tool
@@ -291,6 +305,12 @@ func (a *App) TaskResultsPage(taskID, state, search, sortBy, sortDir string, off
 type ResultPage struct {
 	Rows  []store.ResultRow `json:"rows"`
 	Total int               `json:"total"`
+}
+
+// EngagementSummary mengembalikan agregat hasil seluruh task milik satu
+// percakapan: target, port terbuka, dan temuan per severity. Read-only.
+func (a *App) EngagementSummary(conversationID string) (store.EngagementSummary, error) {
+	return a.db.EngagementSummary(a.ctx, conversationID)
 }
 
 // TaskLogs mengembalikan baris log setelah seq tertentu. Untuk task
@@ -458,6 +478,14 @@ func (a *App) ChatStop(convID string) error {
 	return a.agent.StopTurn(a.ctx, convID)
 }
 
+// AskUserRespond menjawab pertanyaan `ask_user` yang sedang menggantung.
+// Jawaban menjadi tool result giliran yang menunggu, jadi giliran lanjut
+// dengan keputusan user — bukan tebakan model. Hanya jawaban pertama yang
+// berlaku; kartu yang sudah basi (giliran berhenti/timeout) ditolak.
+func (a *App) AskUserRespond(id string, answers []string, declined bool) error {
+	return a.agent.AskRespond(id, answers, declined)
+}
+
 // TaskApprove melepas satu task ber-gate ke antrean eksekusi. Ini
 // satu-satunya jalan masuk perintah berisiko tinggi, jadi audit-nya
 // tidak boleh dilewati: nama approver dan level risiko ikut terekam
@@ -621,6 +649,10 @@ type ProviderInfo struct {
 	HasKey  bool   `json:"hasKey"`
 	KeyMask string `json:"keyMask,omitempty"`
 	FromEnv bool   `json:"fromEnv,omitempty"` // key berasal dari env, bukan settings
+	// Models adalah daftar model yang ditawarkan gateway saat aktivasi
+	// (dan bisa di-refresh lewat ProviderModels). Kosong bila belum
+	// pernah aktivasi atau key tidak valid — UI menyembunyikan picker.
+	Models []string `json:"models,omitempty"`
 }
 
 // providerKey mengambil API key: settings DB → env AGENT1337_API_KEY.
@@ -659,12 +691,16 @@ func (a *App) ProviderGet() ProviderInfo {
 		os.Getenv("AGENT1337_API_KEY") != "" {
 		fromEnv = true
 	}
+	a.modelsMu.RLock()
+	cached := append([]string(nil), a.modelsCache...)
+	a.modelsMu.RUnlock()
 	return ProviderInfo{
 		BaseURL: providerapi.EffectiveBaseURL(),
 		Model:   unquoteSetting(settings[settingProviderModel]),
 		HasKey:  key != "",
 		KeyMask: maskKey(key),
 		FromEnv: fromEnv,
+		Models:  cached,
 	}
 }
 
@@ -692,9 +728,99 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 	}); err != nil {
 		return ProviderInfo{}, err
 	}
+	// Cache daftar model agar UI bisa menampilkan picker pilihan model
+	// (bukan lagi dipilih gateway diam-diam).
+	a.modelsMu.Lock()
+	a.modelsCache = providerapi.ModelIDs(models)
+	a.modelsMu.Unlock()
 	info := a.ProviderGet()
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys":  []string{settingProviderAPIKey, settingProviderModel},
+		"model": model,
+	}, audit.OutcomeOk)
+	return info, nil
+}
+
+// ProviderModels mengembalikan daftar model yang ditawarkan gateway untuk
+// key aktif (GET /v1/models). Dipakai UI untuk membangun picker pilihan
+// model; user memilih lewat ProviderSetModel, bukan lagi dipilih
+// otomatis. Bila key belum ada, error ramah.
+func (a *App) ProviderModels() ([]string, error) {
+	key, err := a.providerKey()
+	if key == "" {
+		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
+	}
+	if err != nil {
+		return nil, err
+	}
+	models, err := providerapi.ListModels(a.ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	ids := providerapi.ModelIDs(models)
+	a.modelsMu.Lock()
+	a.modelsCache = ids
+	a.modelsMu.Unlock()
+	// Sinkronkan model terpilih: bila settings belum punya (aktivasi
+	// lama) atau tidak lagi ada di daftar gateway, pilih default gateway.
+	current := unquoteSetting(a.currentModelSetting())
+	if current == "" || !providerapi.ContainsModel(models, current) {
+		def, derr := providerapi.PickModel(models)
+		if derr != nil {
+			return nil, derr
+		}
+		if _, serr := a.SettingsSave(map[string]string{
+			settingProviderModel: marshalSetting(def),
+		}); serr != nil {
+			return nil, serr
+		}
+	}
+	return ids, nil
+}
+
+// currentModelSetting membaca setting provider.model (JSON string).
+func (a *App) currentModelSetting() string {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return ""
+	}
+	return settings[settingProviderModel]
+}
+
+// ProviderSetModel menyimpan model yang dipilih user. Model harus ada
+// dalam daftar yang ditawarkan gateway (divalidasi ke GET /v1/models)
+// — key tidak pernah disentuh user sebagai input bebas. Setelah disimpan,
+// seluruh percakapan baru dijalankan dengan model ini.
+func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
+	model = strings.TrimSpace(model)
+	key, err := a.providerKey()
+	if key == "" {
+		return ProviderInfo{}, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
+	}
+	if err != nil {
+		return ProviderInfo{}, err
+	}
+	if model == "" {
+		return ProviderInfo{}, fmt.Errorf("model kosong")
+	}
+	models, err := providerapi.ListModels(a.ctx, key)
+	if err != nil {
+		return ProviderInfo{}, err
+	}
+	if !providerapi.ContainsModel(models, model) {
+		return ProviderInfo{}, fmt.Errorf("model %q tidak ditawarkan gateway", model)
+	}
+	if _, err := a.SettingsSave(map[string]string{
+		settingProviderModel: marshalSetting(model),
+	}); err != nil {
+		return ProviderInfo{}, err
+	}
+	a.modelsMu.Lock()
+	a.modelsCache = providerapi.ModelIDs(models)
+	a.modelsMu.Unlock()
+	info := a.ProviderGet()
+	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
+		"keys":  []string{settingProviderModel},
 		"model": model,
 	}, audit.OutcomeOk)
 	return info, nil
@@ -1195,8 +1321,10 @@ func (a *App) TaskExportReport(taskID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rows, _, err := a.db.QueryResultsFiltered(a.ctx, taskID, store.ResultQuery{
-		Limit: 100000, // seluruh baris task
+	// Baris dipotong ke batas yang sama dengan laporan percakapan dan
+	// proyek; jumlah sebenarnya tetap dibawa ke laporan lewat RowsTotal.
+	rows, rowsTotal, err := a.db.QueryResultsFiltered(a.ctx, taskID, store.ResultQuery{
+		Limit: report.MaxRowsPerTask,
 	})
 	if err != nil {
 		return "", err
@@ -1205,9 +1333,16 @@ func (a *App) TaskExportReport(taskID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := report.RenderTask(dst, t, counters, rows, arts); err != nil {
+	severity, err := a.db.ResultSeverityCounts(a.ctx, taskID)
+	if err != nil {
 		return "", err
 	}
+	tr := report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts,
+		RowsTotal: rowsTotal, Severity: severity}
+	if err := report.RenderTaskReport(dst, tr); err != nil {
+		return "", err
+	}
+	a.recordReportExport("task", "", taskID, t.Tool, 1)
 	a.logger.Info("app: report exported", "task", taskID, "path", dst)
 	return dst, nil
 }
@@ -1235,48 +1370,109 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 		dst = asked
 	}
 
-	reports, err := a.taskReportsForConversations([]string{convID})
+	summaries, err := report.RenderConversationFrom(dst, conv, &reportExporter{app: a})
 	if err != nil {
 		return "", err
 	}
-	if err := report.RenderConversation(dst, conv, reports); err != nil {
-		return "", err
-	}
+	a.recordReportExport("conversation", "", convID, "", len(summaries))
 	a.logger.Info("app: conversation report exported", "conv", convID, "path", dst)
 	return dst, nil
 }
 
-// taskReportsForConversations mengumpulkan paket data laporan (task +
-// counters + rows + artifacts + mapping ATT&CK dari manifest) untuk
-// sejumlah percakapan, terurut percakapan lama → baru. Dipakai report
-// percakapan dan report proyek.
-func (a *App) taskReportsForConversations(convIDs []string) ([]report.TaskReport, error) {
-	var out []report.TaskReport
-	for _, convID := range convIDs {
-		tasks, err := a.db.ListTasksByConversation(a.ctx, convID, 200)
+// reportExporter memasok data laporan satu task pada satu waktu.
+//
+// Versi lama mengumpulkan baris hasil SEMUA task lebih dulu, lalu baru
+// merender. Dengan batas 200 percakapan × 200 task, proyek besar berarti
+// ratusan juta baris di memori dan ratusan ribu query sebelum satu byte
+// HTML ditulis. Provider ini membalik urutannya: ringkasan dulu (tanpa
+// baris), lalu baris dimuat saat section task itu ditulis dan dilepas
+// lagi — memori puncaknya satu task.
+type reportExporter struct {
+	app *App
+}
+
+// summaryRowsFor mengembalikan baris yang memang dibutuhkan ringkasan.
+// Hanya task hardening: checklist pass/fail dirender di level percakapan
+// dan proyek, jadi barisnya harus tersedia sebelum section task ditulis.
+func (e *reportExporter) summaryRowsFor(category string, taskID string) ([]store.ResultRow, int, error) {
+	if category != "hardening" {
+		return nil, 0, nil
+	}
+	return e.app.db.QueryResultsFiltered(e.app.ctx, taskID, store.ResultQuery{Limit: report.MaxRowsPerTask})
+}
+
+// Summary mengembalikan task satu percakapan tanpa baris hasil (kecuali
+// hardening), sudah dilengkapi counters, artifacts, mapping ATT&CK, dan
+// jumlah baris per state.
+func (e *reportExporter) Summary(convID string) ([]report.TaskReport, error) {
+	tasks, err := e.app.db.ListTasksByConversation(e.app.ctx, convID, 200)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]report.TaskReport, 0, len(tasks))
+	for _, t := range tasks {
+		counters, _ := e.app.db.GetCounters(e.app.ctx, t.ID)
+		arts, err := e.app.db.ListArtifacts(e.app.ctx, t.ID)
 		if err != nil {
 			return nil, err
 		}
-		for _, t := range tasks {
-			counters, _ := a.db.GetCounters(a.ctx, t.ID)
-			rows, _, err := a.db.QueryResultsFiltered(a.ctx, t.ID, store.ResultQuery{Limit: 100000})
-			if err != nil {
-				return nil, err
-			}
-			arts, err := a.db.ListArtifacts(a.ctx, t.ID)
-			if err != nil {
-				return nil, err
-			}
-			tr := report.TaskReport{Task: t, Counters: counters, Rows: rows, Arts: arts}
-			if tool, ok := registry.Get(t.Tool); ok {
-				tr.MitreID = tool.MitreID
-				tr.MitreName = tool.MitreName
-				tr.Category = tool.Category
-			}
-			out = append(out, tr)
+		tr := report.TaskReport{Task: t, Counters: counters, Arts: arts}
+		if tool, ok := registry.Get(t.Tool); ok {
+			tr.MitreID = tool.MitreID
+			tr.MitreName = tool.MitreName
+			tr.Category = tool.Category
 		}
+		// Jumlah per state dihitung di SQL: snapshot tetap benar walau
+		// baris yang dirender nanti dipotong.
+		states, err := e.app.db.ResultStateCounts(e.app.ctx, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(states) > 0 {
+			tr.RowStates = states
+			for _, n := range states {
+				tr.RowsTotal += n
+			}
+		}
+		// Temuan per severity juga dihitung di SQL, dengan alasan yang
+		// sama: rollup di laporan harus utuh walau tabel task dipotong.
+		severity, err := e.app.db.ResultSeverityCounts(e.app.ctx, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(severity) > 0 {
+			tr.Severity = severity
+		}
+		rows, total, err := e.summaryRowsFor(tr.Category, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 0 {
+			tr.Rows = rows
+			tr.RowsTotal = total
+		}
+		out = append(out, tr)
 	}
 	return out, nil
+}
+
+// Detail melengkapi satu task dengan baris hasilnya, dipotong ke
+// MaxRowsPerTask. RowsTotal tetap jumlah sebenarnya supaya laporan bisa
+// menyebut berapa yang tidak ikut.
+func (e *reportExporter) Detail(tr report.TaskReport) (report.TaskReport, error) {
+	if len(tr.Rows) > 0 {
+		return tr, nil // sudah dimuat untuk checklist hardening
+	}
+	rows, total, err := e.app.db.QueryResultsFiltered(e.app.ctx, tr.Task.ID,
+		store.ResultQuery{Limit: report.MaxRowsPerTask})
+	if err != nil {
+		return tr, err
+	}
+	tr.Rows = rows
+	if total > 0 {
+		tr.RowsTotal = total
+	}
+	return tr, nil
 }
 
 // ProjectExportReport merender laporan HTML seluruh proyek (PLAN/08
@@ -1303,33 +1499,48 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ids := make([]string, 0, len(convs))
-	for _, c := range convs {
-		ids = append(ids, c.ID)
-	}
-	reports, err := a.taskReportsForConversations(ids)
-	if err != nil {
-		return "", err
-	}
-
 	groups := make([]report.ConvGroup, 0, len(convs))
 	for _, c := range convs {
-		var g report.ConvGroup
-		g.Conv = c
-		for _, tr := range reports {
-			if tr.Task.ConversationID != nil && *tr.Task.ConversationID == c.ID {
-				g.Tasks = append(g.Tasks, tr)
-			}
-		}
-		groups = append(groups, g)
+		groups = append(groups, report.ConvGroup{Conv: c})
 	}
 
 	name := sanitizeReportName(entry.Name)
-	dst := filepath.Join(entry.Path, "Reports",
-		fmt.Sprintf("%s-%s.html", name, time.Now().Format("20060102-150405")))
-	if err := report.RenderProject(dst, entry.Name, groups); err != nil {
+	dst := uniqueReportPath(filepath.Join(entry.Path, "Reports"),
+		fmt.Sprintf("%s-%s", name, time.Now().Format("20060102-150405")), ".html")
+	filled, err := report.RenderProjectFrom(dst, entry.Name, groups, &reportExporter{app: a})
+	if err != nil {
 		return "", err
 	}
+	taskCount := 0
+	for _, g := range filled {
+		taskCount += len(g.Tasks)
+	}
+	// Riwayat report (NEXT-MILESTONE §2): snapshot terstruktur dihitung
+	// dari data yang barusan dirender, bukan hasil parse ulang HTML.
+	// Snapshot memakai RowStates (GROUP BY) yang dibawa summary, jadi
+	// tetap utuh walau tabel di laporan dipotong. Kegagalan mencatat
+	// riwayat tidak boleh membatalkan deliverable yang sudah tertulis —
+	// file tetap valid, hanya tidak muncul di list.
+	snap := report.BuildSnapshot(filled)
+	raw, snapErr := snap.JSON()
+	reportID := ""
+	if snapErr == nil {
+		rec, err := a.db.InsertReport(a.ctx, store.ReportRecord{
+			ProjectID:    entry.ID,
+			Path:         dst,
+			Kind:         "project",
+			TaskCount:    taskCount,
+			CoverageJSON: raw,
+		})
+		if err != nil {
+			a.logger.Warn("app: record report history", "project", entry.Name, "err", err)
+		} else {
+			reportID = rec.ID
+		}
+	} else {
+		a.logger.Warn("app: snapshot report", "project", entry.Name, "err", snapErr)
+	}
+	a.recordReportExport("project", entry.ID, reportID, "", taskCount)
 	a.logger.Info("app: project report exported", "project", entry.Name, "path", dst)
 	// Mode GUI: report langsung tampil di aplikasi default (browser).
 	// Mode test/dev (ctx tanpa "events") tidak membuka apa pun.
@@ -1337,6 +1548,41 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 		_ = openInFileManager(dst)
 	}
 	return dst, nil
+}
+
+// recordReportExport menulis satu event audit untuk deliverable yang
+// sudah berhasil ditulis. Detail sengaja tanpa path absolut: audit
+// sentral cukup menunjuk jenis + proyek/percakapan/task + jumlah isi
+// (task untuk HTML, indikator untuk STIX); path folder proyek bisa
+// memuat nama klien dan file-nya sendiri sudah berada di folder proyek.
+// Kegagalan audit tidak membatalkan export — file sudah tertulis dan
+// tetap milik user.
+func (a *App) recordReportExport(kind, projectID, refID, tool string, count int) {
+	if a.audit == nil {
+		return
+	}
+	detail := audit.Detail{
+		"kind": kind, "count": count,
+	}
+	// Kolom task_id audit hanya diisi untuk export per-task; ID proyek/
+	// percakapan hidup di detail supaya kolomnya tidak berisi ID asing.
+	taskID := ""
+	switch kind {
+	case "project":
+		detail["project"] = projectID
+		detail["report"] = refID
+	case "conversation":
+		detail["conversation"] = refID
+	case "task":
+		detail["task"] = refID
+		detail["tool"] = tool
+		taskID = refID
+	case "stix":
+		detail["project"] = projectID
+	}
+	if err := a.audit.Record(audit.EventReportExport, tool, taskID, detail, audit.OutcomeOk); err != nil {
+		a.logger.Warn("app: audit report export", "kind", kind, "err", err)
+	}
 }
 
 // sanitizeReportName membuat nama proyek aman sebagai nama file.
@@ -1353,6 +1599,20 @@ func sanitizeReportName(name string) string {
 		return "project"
 	}
 	return out
+}
+
+// uniqueReportPath mengembalikan path yang belum ada. Dua export dalam
+// detik yang sama (klik ganda) tidak boleh saling menimpa — riwayat
+// report menyimpan path, dan dua baris yang menunjuk file yang sama
+// membuat perbandingan menyesatkan.
+func uniqueReportPath(dir, base, ext string) string {
+	dst := filepath.Join(dir, base+ext)
+	for i := 1; ; i++ {
+		if _, err := os.Stat(dst); os.IsNotExist(err) {
+			return dst
+		}
+		dst = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, i, ext))
+	}
 }
 
 // ProjectExportStix men-serialisasi IOC sebuah proyek menjadi bundle
@@ -1408,6 +1668,7 @@ func (a *App) ProjectExportStix(projectID string) (string, error) {
 	if err := os.WriteFile(dst, bundle.JSON, 0o644); err != nil {
 		return "", err
 	}
+	a.recordReportExport("stix", entry.ID, "", "", len(indicators))
 	a.logger.Info("app: project stix exported", "project", entry.Name,
 		"path", dst, "indicators", len(indicators))
 	// Ringkasan terakhir supaya UI bisa menampilkan jumlah per kind.

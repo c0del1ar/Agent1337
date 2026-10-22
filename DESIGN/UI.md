@@ -84,6 +84,7 @@ The "smooth" of a compositor is mostly never needing the mouse.
 | `Ctrl+W` | Collapse/solo the focused tile. |
 | `Ctrl+G` | Approval inbox; `a` approve / `d` deny on the focused item. |
 | `Ctrl+N` | New chat (exists). |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | UI font scale up / down / reset, stepping the same levels as Settings. |
 
 - **Which-key hint bar**: while `Ctrl` is held, a small bottom-right
   overlay lists available continuations (Hyprland cheatsheet energy).
@@ -105,6 +106,43 @@ The "smooth" of a compositor is mostly never needing the mouse.
   inventory; the canvas behind dims to ~60%.
 - **Streaming output**: no entrance animation on log lines (perf);
   virtualized as today. Only the card containing it may animate once.
+- **Live results**: while a task runs, the Results tab is a feed, not a
+  page. Rows arrive on the same 200 ms batch as logs, filtered and
+  sorted in the client, newest last. Pagination is hidden in that state
+  because offsets shift under every flush; when the run ends the live
+  buffer is dropped and the table goes back to DB pages. The event
+  carries only the tail of each batch — the database still receives
+  every row.
+- **Engagement tile**: the top of the Tasks sidebar summarises the whole
+  session — hosts touched, distinct open ports, findings by severity,
+  and the top targets. Its numbers come from an aggregate over
+  `task_results`, never from summing per-task counters: re-scanning a
+  host must not double-count the same open port. It hides itself when
+  the conversation has recorded nothing, so it never reads as an empty
+  placeholder.
+- **Geo map**: the Map tab plots the `latitude`/`longitude` that
+  `ip_geo` writes into `extra`. The coastline is a constant path
+  (`lib/worldLand.ts`) projected once at build time, so the map needs no
+  tiles, network, or mapping library, and the markers use the same
+  equirectangular formula as the coastline — a point can never drift off
+  its own city. Rows without coordinates are skipped rather than drawn
+  at 0,0: private and reserved addresses genuinely have no location, and
+  inventing one would be a false claim. Hosts sharing a city merge into
+  one marker labelled with the count. The tab only exists for tools that
+  record coordinates.
+- **ATT&CK coverage matrix** (`Ctrl/⌘+Shift+A`): one column per tactic in
+  ATT&CK Enterprise order, one cell per technique the build can emulate.
+  A cell's colour answers one question — "if this technique was tried in
+  this engagement, did defenders see it?" — so `detected` wins over
+  `not_detected` when a technique ran twice with different verdicts, and
+  `unknown` outranks `not_detected` so ignorance never reads as safety.
+  Techniques that never ran stay visible as dashed, colourless cells: a
+  gap in coverage is information, and hiding it would make the matrix
+  look complete. Tactic membership is derived in the backend from
+  `MitreID` (`internal/registry/attack.go`) rather than repeated in 65
+  tool manifests, and an id with no known tactic is listed as "unmapped"
+  instead of being guessed into a column. Cells open the tasks that ran
+  them.
 
 ## 5. Implementation phases
 

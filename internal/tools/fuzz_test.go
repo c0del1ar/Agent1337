@@ -8,7 +8,9 @@ package tools
 import (
 	"bytes"
 	"context"
+	"debug/pe"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -29,9 +31,10 @@ func (fuzzEmitter) Row(registry.Row)      {}
 // FuzzPCAPSummary: data capture acak/termutasi → parser tidak boleh panic.
 // Property: kembalikan error ATAU stats valid (packet count >= 0).
 func FuzzPCAPSummary(f *testing.F) {
-	// Seed: capture valid buatan + header-only + magic salah.
+	// Seed: capture valid buatan + TLS + header-only + magic salah.
 	valid := craftTestPcap()
 	f.Add(valid)
+	f.Add(craftTLSPcap())                 // ClientHello + ServerHello
 	f.Add(valid[:24])                     // global header saja
 	f.Add([]byte{0x0a, 0x0d, 0x0d, 0x0a}) // magic pcapng, tanpa block
 	f.Add([]byte("not a capture at all"))
@@ -45,6 +48,26 @@ func FuzzPCAPSummary(f *testing.F) {
 		}
 		// Boleh error — yang dilarang adalah panic/hang.
 		_, _, _ = summarizePcap(context.Background(), r, 1000, st, fuzzEmitter{})
+	})
+}
+
+// FuzzPEMetadata: blob version/CodeView/export acak → parser PE lanjutan
+// tidak boleh panic atau loop. Input dipetakan ke image sintetis satu
+// region supaya byte fuzz benar-benar masuk ke struktur yang diparse.
+func FuzzPEMetadata(f *testing.F) {
+	f.Add(buildVersionBlob(true))
+	f.Add(codeViewRSDS(`C:\build\fixture.pdb`, 7))
+	f.Add(buildExportImage().data)
+	f.Add([]byte{})
+	f.Add([]byte("RSDS"))
+	f.Add([]byte{0, 0, 0, 0, 0, 0})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		_ = parseVersionInfo(data)
+		_, _, _ = parseCodeView(data)
+		img := &fakeImage{base: 0x1000, data: data, raw: map[int64][]byte{0: data}}
+		_ = parseExportDirectory(img, pe.DataDirectory{VirtualAddress: 0x1000, Size: uint32(len(data))})
+		_ = parseDebugDirectory(img, pe.DataDirectory{VirtualAddress: 0x1000, Size: uint32(len(data))})
 	})
 }
 
@@ -1380,5 +1403,92 @@ func FuzzGrafanaFileContent(f *testing.F) {
 				t.Fatalf("HTML/JSON lolos sebagai isi file: %q", content)
 			}
 		}
+// FuzzSMBRPCResponse: stub srvsvc acak/termutasi → decoder MSRPC tidak
+// boleh panic atau mengalokasikan memori tak terbatas. Seed-nya stub
+// valid hasil encoder impacket plus varian level lain.
+func FuzzSMBRPCResponse(f *testing.F) {
+	f.Add(mustFuzzHex("0100000001000000c013000002000000848500000200000032cc0000000000004dc500003e7f00000300000040fa00000600000000000000060000007000750062006c00690063001100000000000000110000007000750062006c006900630020007400650073007400200073006800610072006500abab04000000000000000400000049005000430024000a000000000000000a000000520065006d006f0074006500200049005000430002000000978c00000000000000000000"))
+	f.Add(mustFuzzHex("02000000342c0000622b00000000000020ba000000000000ffffffff0200000091de0000408e00000600000000000000060000007000750062006c00690063001100000000000000110000007000750062006c006900630020007400650073007400200073006800610072006500abab10000000000000001000000043003a005c005300680061007200650073005c007000750062006c006900630000000000000000000000000000000000"))
+	f.Add(mustFuzzHex("ed0300004ec600000100000000000000"))
+	f.Add(mustFuzzHex("0100048000000000000000000000000014000000020048000300000000001400ff011f0001010000000000010000000000001400ff011f0001010000000000050b00000000001800ff011f0001020000000000052000000020020000"))
+	f.Add([]byte{})
+	f.Add([]byte{1, 0, 0, 0})
+
+	f.Fuzz(func(t *testing.T, stub []byte) {
+		_, _, _ = parseShareEnumResponse(stub)
+		_, _ = parseShareInfo2Response(stub)
+		_, _, _ = parseShareInfo502Response(stub)
+		_, _ = parseShareInfo1005Response(stub)
+		_ = parseSecurityDescriptor(stub)
+		_ = parseBindAck(stub, 1)
+		// Batas keras: decoder tidak boleh melaporkan entri di atas cap.
+		if entries, _, err := parseShareEnumResponse(stub); err == nil && len(entries) > smbMaxShares {
+			t.Fatalf("entri %d melebihi cap %d", len(entries), smbMaxShares)
+		}
+	})
+}
+
+func mustFuzzHex(s string) []byte {
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// FuzzDisasmARM64Sweep: byte .text acak/termutasi → sweep ARM64 harus
+// berhenti, tidak panic, dan tidak pernah melewati batas instruksi.
+func FuzzDisasmARM64Sweep(f *testing.F) {
+	f.Add([]byte{0x20, 0x00, 0x80, 0xd2, 0xc0, 0x03, 0x5f, 0xd6})
+	f.Add([]byte{0x00, 0x00, 0x00, 0x00})
+	f.Add([]byte{0xff, 0xff, 0xff, 0xff})
+	f.Add([]byte{0x40, 0x00, 0x00, 0x54, 0x02, 0x00, 0x00, 0x14})
+	f.Add([]byte{})
+
+	f.Fuzz(func(t *testing.T, code []byte) {
+		const maxInstr = 16
+		fn := disasmARM64Function("f", 0, code, maxInstr)
+		if len(fn.Instr) > maxInstr {
+			t.Fatalf("instruksi %d melebihi batas %d", len(fn.Instr), maxInstr)
+		}
+	})
+}
+
+// FuzzCredentialScanText: teks acak/termutasi (body respons, config,
+// bundle JS) → pemindai kredensial tidak boleh panic/hang dan tidak
+// boleh melaporkan temuan melebihi cap per rule.
+func FuzzCredentialScanText(f *testing.F) {
+	f.Add([]byte("AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\nAWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n"))
+	f.Add([]byte(`{"database":{"password":"Q7vL2mR9xT4wZ8kP"},"api_key":"Z3nB6cV1mQ8xL5pR"}`))
+	f.Add([]byte("MAILGUN_SMTP_SERVER=smtp.mailgun.org\nMAILGUN_SMTP_LOGIN=postmaster@mg.example.com\nMAILGUN_SMTP_PASSWORD=Sup3rS3cretMailgun\n"))
+	f.Add([]byte("-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\n"))
+	f.Add([]byte("token sk_live_abcdefghijklmnopqrstuvwx and ghp_1234567890abcdefghijklmnopqrstuvwxyz"))
+	f.Add([]byte("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+	f.Add([]byte("Authorization: Basic YWRtaW46U3VwM3JTM2NyZXRQYXNzdzByZCE="))
+	f.Add([]byte("DATABASE_URL=postgres://appuser:S3cr3tP4ssw0rd@db.internal:5432/appdb"))
+	f.Add([]byte("https://deploy:S3cr3tP4ssw0rd@example.com/path?api_key=Z3nB6cV1mQ8xL5pR"))
+	f.Add([]byte("AZURE_CLIENT_ID=01234567-89ab-cdef-0123-456789abcdef\nAZURE_CLIENT_SECRET=Xk9mQ2vL7pR4tW1zQ8yB3"))
+	f.Add([]byte{})
+	f.Add([]byte("=\x00\x00:::==="))
+
+	f.Fuzz(func(t *testing.T, text []byte) {
+		raws := credScanText("fuzz", "body", text)
+		if len(raws) > len(credPatterns)*credMaxMatchesPerRule+credMaxMatchesPerRule*4 {
+			t.Fatalf("temuan %d melebihi batas", len(raws))
+		}
+		for _, r := range raws {
+			// Mask tidak boleh sama dengan nilai asli untuk secret
+			// panjang: itu berarti masking gagal.
+			if len(r.Secret) > 12 && r.Masked == r.Secret {
+				t.Fatalf("mask gagal untuk %q", r.Secret)
+			}
+			if r.Fingerprint == "" {
+				t.Fatalf("fingerprint kosong untuk rule %s", r.Rule)
+			}
+		}
+		// Agregasi juga harus tahan input apa pun.
+		_ = credAggregate(raws, "medium")
+		_ = credLooksText(text)
+		_ = credParseKV(string(text))
 	})
 }

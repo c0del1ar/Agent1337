@@ -149,6 +149,13 @@ var rules = []rule{
 		match:   always,
 	},
 	{
+		// Pencarian web dari terminal: hasilnya baris terstruktur yang
+		// bisa dirantai ke http_probe/web_crawl, bukan teks terminal.
+		tool: "web_search", why: "pencarian web terbuka (dork profil)",
+		trigger: []string{"ddgr", "googler"},
+		match:   always,
+	},
+	{
 		tool: "wayback_urls", why: "URL historis dari arsip web",
 		trigger: []string{"waybackurls", "gau"},
 		match:   always,

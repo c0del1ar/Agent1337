@@ -2,6 +2,7 @@ package housekeeping
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -114,8 +115,69 @@ func TestRunSweepsOrphanDirsAndPrunesLogs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run 2: %v", err)
 	}
-	if res2.RemovedDirs != 0 || res2.PrunedLogs != 0 {
+	if res2.RemovedDirs != 0 || res2.PrunedLogs != 0 || res2.PrunedReports != 0 {
 		t.Errorf("putaran kedua menghapus sesuatu: %+v", res2)
+	}
+}
+
+func TestRunPrunesReportHistory(t *testing.T) {
+	ctx := context.Background()
+	workspace := t.TempDir()
+	db := newTestDB(t)
+
+	// ReportRetention+2 report untuk satu proyek; file HTML palsu di
+	// disk harus TETAP ada setelah prune — housekeeping hanya menyentuh
+	// baris riwayat, bukan deliverable.
+	reportsDir := filepath.Join(workspace, "Reports")
+	if err := os.MkdirAll(reportsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < ReportRetention+2; i++ {
+		path := filepath.Join(reportsDir, fmt.Sprintf("r-%03d.html", i))
+		if err := os.WriteFile(path, []byte("report"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.InsertReport(ctx, store.ReportRecord{
+			ProjectID: "ws_1", Path: path, CreatedAt: int64(1000 + i),
+		}); err != nil {
+			t.Fatalf("insert %d: %v", i, err)
+		}
+	}
+
+	res, err := Run(ctx, db, workspace)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.PrunedReports != 2 {
+		t.Errorf("PrunedReports = %d, ingin 2", res.PrunedReports)
+	}
+	list, err := db.ListReportsByProject(ctx, "ws_1", 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != ReportRetention {
+		t.Fatalf("riwayat = %d baris, ingin %d", len(list), ReportRetention)
+	}
+	// Yang tersisa harus yang TERBARU.
+	if list[0].Path != filepath.Join(reportsDir, fmt.Sprintf("r-%03d.html", ReportRetention+1)) {
+		t.Errorf("baris terbaru = %s", list[0].Path)
+	}
+	entries, err := os.ReadDir(reportsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != ReportRetention+2 {
+		t.Errorf("file report di disk = %d, ingin %d (tidak boleh dipangkas)",
+			len(entries), ReportRetention+2)
+	}
+
+	// Idempoten.
+	res2, err := Run(ctx, db, workspace)
+	if err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if res2.PrunedReports != 0 {
+		t.Errorf("putaran kedua memangkas %d, ingin 0", res2.PrunedReports)
 	}
 }
 

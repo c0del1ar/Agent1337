@@ -38,7 +38,7 @@ func TestBuildContextImageAttachmentBecomesImagePart(t *testing.T) {
 	conv, _ := db.CreateConversation(ctx, "vision", "")
 	att := writeTestImage(t, "shot.png")
 
-	msgs, err := BuildContext(db, conv.ID, "what is this?", []store.Attachment{att}, nil)
+	msgs, err := BuildContext(context.Background(), db, conv.ID, "what is this?", []store.Attachment{att}, nil)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestBuildContextImageErrorsOnUnsupportedFormat(t *testing.T) {
 	conv, _ := db.CreateConversation(ctx, "vision-bad", "")
 	att := writeTestImage(t, "shot.bmp") // ekstensi tidak didukung
 
-	if _, err := BuildContext(db, conv.ID, "x", []store.Attachment{att}, nil); err == nil {
+	if _, err := BuildContext(context.Background(), db, conv.ID, "x", []store.Attachment{att}, nil); err == nil {
 		t.Fatal("BuildContext harus gagal untuk format gambar yang tidak didukung")
 	}
 }
@@ -86,7 +86,7 @@ func TestBuildContextHistoryDoesNotResendImages(t *testing.T) {
 	if err := db.InsertAttachment(ctx, att); err != nil {
 		t.Fatal(err)
 	}
-	msgs, err := BuildContext(db, conv.ID, "what is this?", []store.Attachment{att}, nil)
+	msgs, err := BuildContext(context.Background(), db, conv.ID, "what is this?", []store.Attachment{att}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestBuildContextHistoryDoesNotResendImages(t *testing.T) {
 
 	// Giliran 2 tanpa attachment baru: riwayat diputar ulang sebagai teks,
 	// tidak ada part image yang dikirim ulang.
-	msgs2, err := BuildContext(db, conv.ID, "summarize the plan", nil, nil)
+	msgs2, err := BuildContext(context.Background(), db, conv.ID, "summarize the plan", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

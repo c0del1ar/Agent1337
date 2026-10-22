@@ -90,16 +90,22 @@ func compactableHistory(history []store.Message) []store.Message {
 // totalChars adalah biaya seluruh riwayat sebelum pemotongan; dipakai
 // kompaksi untuk ambang 30%.
 func historyTrim(history []store.Message, budget int) (kept []store.Message, droppedChars, totalChars int) {
-	for _, m := range history {
-		totalChars += storeRowCost(m)
-	}
 	if len(history) == 0 {
 		return nil, 0, 0
+	}
+	// Biaya dihitung SEKALI per baris. storeRowCost memarshal argumen tool
+	// call dan payload tool result, jadi menghitungnya tiga kali untuk
+	// baris yang sama (total, pemotongan, kept) membuang kerja pada setiap
+	// giliran.
+	costs := make([]int, len(history))
+	for i, m := range history {
+		costs[i] = storeRowCost(m)
+		totalChars += costs[i]
 	}
 	remaining := budget
 	i := len(history) - 1
 	for ; i >= 0; i-- {
-		cost := storeRowCost(history[i])
+		cost := costs[i]
 		if cost > remaining && i < len(history)-1 {
 			break
 		}
@@ -107,8 +113,8 @@ func historyTrim(history []store.Message, budget int) (kept []store.Message, dro
 	}
 	kept = history[i+1:]
 	keptChars := 0
-	for _, m := range kept {
-		keptChars += storeRowCost(m)
+	for j := i + 1; j < len(history); j++ {
+		keptChars += costs[j]
 	}
 	return kept, totalChars - keptChars, totalChars
 }
@@ -193,17 +199,17 @@ func buildCompactionPrompt(prevSummary, transcript string) string {
 	return b.String()
 }
 
-// compactIfNeeded memeriksa ambang dan menjalankan kompaksi bila perlu.
-// Return error hanya untuk pemanggil yang mau mencatat — pemanggil di
-// runtime TIDAK menggagalkan giliran karena kompaksi gagal; giliran
-// tetap berjalan dengan pemotongan diam seperti dulu.
-func (r *Runtime) compactIfNeeded(ctx context.Context, convID string) error {
+// compactHistory memeriksa ambang dan menjalankan kompaksi atas riwayat
+// yang SUDAH dimuat. Return error hanya untuk pemanggil yang mau mencatat —
+// pemanggil di runtime TIDAK menggagalkan giliran karena kompaksi gagal;
+// giliran tetap berjalan dengan pemotongan diam seperti dulu.
+//
+// Jalur giliran memuat riwayat sekali lalu memakai snapshot yang sama untuk
+// kompaksi dan perakitan konteks (contextForTurn). Riwayat tidak berubah di
+// antara keduanya: kompaksi hanya menulis tabel compactions, bukan messages.
+func (r *Runtime) compactHistory(ctx context.Context, convID string, history []store.Message) error {
 	if r.summarize == nil {
-		return nil // tanpa provider LLM, tidak ada yang bisa dilakukan
-	}
-	history, err := r.db.ListMessages(ctx, convID)
-	if err != nil {
-		return err
+		return nil
 	}
 	rows := compactableHistory(history)
 	kept, dropped, total := historyTrim(rows, HistoryBudgetChars)

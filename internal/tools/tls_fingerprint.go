@@ -29,7 +29,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -79,7 +78,7 @@ func TLSFingerprint() *registry.Tool {
 				Description: "TLS versions to offer: auto (1.3+1.2), 1.2 only, or 1.3 only"},
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(5000), Min: i64(500), Max: i64(30000),
 				Description: "Per-connection timeout in milliseconds"},
-			{Name: "concurrency", Type: registry.ParamInt, Default: int64(runtime.NumCPU() * 2), Min: i64(1), Max: i64(128),
+			{Name: "concurrency", Type: registry.ParamInt, Default: defaultConcurrency(2), Min: i64(1), Max: i64(128),
 				Description: "Parallel fingerprint connections"},
 		},
 		Run: runTLSFingerprint,
@@ -120,7 +119,7 @@ func runTLSFingerprint(ctx context.Context, in registry.Input, ev registry.Emitt
 	}
 	ports := parsePortList(strParam(in.Params, "ports", "443"), 8)
 	timeout := time.Duration(intParam(in.Params, "timeout_ms", 5000)) * time.Millisecond
-	conc := int(intParam(in.Params, "concurrency", int64(runtime.NumCPU()*2)))
+	conc := int(intParam(in.Params, "concurrency", defaultConcurrency(2)))
 
 	vers, err := fpVersions(strParam(in.Params, "version", "auto"))
 	if err != nil {

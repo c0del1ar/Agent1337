@@ -88,6 +88,18 @@ func keptCost(rows []store.Message) int {
 	return c
 }
 
+// compactConv memuat riwayat lalu menjalankan kompaksi — bentuk yang sama
+// dengan jalur giliran (contextForTurn), dipakai test yang hanya peduli
+// pada hasil kompaksi.
+func compactConv(t *testing.T, rt *Runtime, db *store.DB, convID string) error {
+	t.Helper()
+	history, err := db.ListMessages(context.Background(), convID)
+	if err != nil {
+		return err
+	}
+	return rt.compactHistory(context.Background(), convID, history)
+}
+
 // newCompactionRuntime: runtime dengan summarizer palsu yang merekam
 // transkrip dan mengembalikan teks tetap.
 func newCompactionRuntime(t *testing.T, reply string) (*Runtime, *store.DB, *[]string) {
@@ -109,8 +121,8 @@ func TestCompactIfNeededBelowThreshold(t *testing.T) {
 	conv, _ := db.CreateConversation(ctx, "small", "")
 	bigHistory(t, db, conv.ID, 2, 200)
 
-	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
-		t.Fatalf("compactIfNeeded: %v", err)
+	if err := compactConv(t, rt, db, conv.ID); err != nil {
+		t.Fatalf("compactConv: %v", err)
 	}
 	if len(*seen) != 0 {
 		t.Errorf("summarizer dipanggil %d kali untuk riwayat kecil", len(*seen))
@@ -130,8 +142,8 @@ func TestCompactTriggersAndInjects(t *testing.T) {
 	// > budget/0.7 ≈68,5 ribu — 12 pasang hanya memotong ~8%.
 	rows := bigHistory(t, db, conv.ID, 20, 4000)
 
-	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
-		t.Fatalf("compactIfNeeded: %v", err)
+	if err := compactConv(t, rt, db, conv.ID); err != nil {
+		t.Fatalf("compactConv: %v", err)
 	}
 	if len(*seen) != 1 {
 		t.Fatalf("summarizer dipanggil %d kali, ingin sekali", len(*seen))
@@ -164,7 +176,7 @@ func TestCompactTriggersAndInjects(t *testing.T) {
 	}
 
 	// BuildContext menyuntik ringkasan di depan riwayat tersisa.
-	msgs, err := BuildContext(db, conv.ID, "hello", nil, nil)
+	msgs, err := BuildContext(context.Background(), db, conv.ID, "hello", nil, nil)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
@@ -189,7 +201,7 @@ func TestCompactIncremental(t *testing.T) {
 	conv, _ := db.CreateConversation(ctx, "incr", "")
 	rows := bigHistory(t, db, conv.ID, 20, 4000)
 
-	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
+	if err := compactConv(t, rt, db, conv.ID); err != nil {
 		t.Fatalf("kompaksi 1: %v", err)
 	}
 	if len(*seen) != 1 {
@@ -202,7 +214,7 @@ func TestCompactIncremental(t *testing.T) {
 	// termasuk pasangan yang dulu masih di dalam budget.
 	rows = append(rows, bigHistoryAt(t, db, conv.ID, len(rows), 15, 4000)...)
 
-	if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
+	if err := compactConv(t, rt, db, conv.ID); err != nil {
 		t.Fatalf("kompaksi 2: %v", err)
 	}
 	if len(*seen) != 2 {
@@ -226,7 +238,7 @@ func TestCompactIncremental(t *testing.T) {
 	// begitu tidak ada yang baru.
 	for i := 0; i < 6; i++ {
 		before := len(*seen)
-		if err := rt.compactIfNeeded(ctx, conv.ID); err != nil {
+		if err := compactConv(t, rt, db, conv.ID); err != nil {
 			t.Fatalf("kompaksi pengejar #%d: %v", i+3, err)
 		}
 		if len(*seen) == before {
@@ -266,7 +278,7 @@ func bigHistoryAt(t *testing.T, db *store.DB, convID string, start, n, size int)
 	return out
 }
 
-// TestCompactFailureTolerated: summarizer gagal → compactIfNeeded
+// TestCompactFailureTolerated: summarizer gagal → kompaksi
 // melapor, tapi tidak ada yang rusak dan BuildContext tetap berjalan
 // dengan pemotongan biasa.
 func TestCompactFailureTolerated(t *testing.T) {
@@ -276,13 +288,13 @@ func TestCompactFailureTolerated(t *testing.T) {
 	conv, _ := db.CreateConversation(ctx, "fail", "")
 	bigHistory(t, db, conv.ID, 20, 4000)
 
-	if err := rt.compactIfNeeded(ctx, conv.ID); err == nil {
+	if err := compactConv(t, rt, db, conv.ID); err == nil {
 		t.Fatal("kompaksi gagal harus terlihat oleh pemanggil")
 	}
 	if _, ok, _ := db.GetCompaction(ctx, conv.ID); ok {
 		t.Error("tidak boleh ada baris kompaksi tersimpan")
 	}
-	if _, err := BuildContext(db, conv.ID, "hello", nil, nil); err != nil {
+	if _, err := BuildContext(context.Background(), db, conv.ID, "hello", nil, nil); err != nil {
 		t.Fatalf("BuildContext setelah kompaksi gagal: %v", err)
 	}
 }
@@ -298,7 +310,7 @@ func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
 	if _, err := rt.persistUserMessage(ctx, conv.ID, text, nil); err != nil {
 		t.Fatalf("persistUserMessage: %v", err)
 	}
-	msgs, err := BuildContext(db, conv.ID, text, nil, nil)
+	msgs, err := BuildContext(context.Background(), db, conv.ID, text, nil, nil)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
@@ -314,5 +326,87 @@ func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
 	// Pesan giliran ini selalu paling akhir.
 	if msgs[len(msgs)-1].Content != text {
 		t.Errorf("pesan terakhir = %q, ingin teks giliran ini", msgs[len(msgs)-1].Content)
+	}
+}
+
+// TestCompactHistoryUsesProvidedSnapshot: jalur giliran memuat riwayat
+// SEKALI lalu memakai snapshot itu untuk kompaksi dan perakitan konteks.
+// Snapshot harus dihormati apa adanya — kompaksi tidak boleh membaca
+// ulang DB dan memakai baris yang tidak dilihat BuildContext.
+func TestCompactHistoryUsesProvidedSnapshot(t *testing.T) {
+	rt, db, seen := newCompactionRuntime(t, "SNAPSHOT SUMMARY")
+	ctx := context.Background()
+	conv, _ := db.CreateConversation(ctx, "snap", "")
+	snapshot := bigHistory(t, db, conv.ID, 20, 4000)
+
+	// Baris baru masuk SETELAH snapshot dimuat. Pemanggil nyata memuat lalu
+	// langsung memakai snapshot, jadi baris ini bukan bagian dari giliran.
+	extra := store.Message{ID: ulidish(1000), ConversationID: conv.ID, Role: "user",
+		Content: strings.Repeat("z", 8000)}
+	if err := db.InsertMessage(ctx, extra); err != nil {
+		t.Fatalf("InsertMessage: %v", err)
+	}
+
+	if err := rt.compactHistory(ctx, conv.ID, snapshot); err != nil {
+		t.Fatalf("compactHistory: %v", err)
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("summarizer dipanggil %d kali, ingin sekali", len(*seen))
+	}
+	rows := compactableHistory(snapshot)
+	kept, _, _ := historyTrim(rows, HistoryBudgetChars)
+	want := rows[len(rows)-len(kept)-1].ID
+	comp, ok, _ := db.GetCompaction(ctx, conv.ID)
+	if !ok {
+		t.Fatal("baris kompaksi tidak tersimpan")
+	}
+	if comp.CoveredUntil != want {
+		t.Errorf("covered_until = %s, ingin %s dari snapshot", comp.CoveredUntil, want)
+	}
+	if comp.CoveredUntil == extra.ID {
+		t.Error("kompaksi memakai baris di luar snapshot")
+	}
+
+	// Bukti diferensial: pemanggil yang MEMUAT ULANG riwayat
+	// melihat baris baru dan maju lebih jauh. Kalau kedua jalur identik,
+	// snapshot tidak benar-benar dipakai.
+	if err := compactConv(t, rt, db, conv.ID); err != nil {
+		t.Fatalf("compactConv: %v", err)
+	}
+	full, err := db.ListMessages(ctx, conv.ID)
+	if err != nil {
+		t.Fatalf("ListMessages: %v", err)
+	}
+	fullRows := compactableHistory(full)
+	keptFull, _, _ := historyTrim(fullRows, HistoryBudgetChars)
+	wantAfter := fullRows[len(fullRows)-len(keptFull)-1].ID
+	comp2, _, _ := db.GetCompaction(ctx, conv.ID)
+	if comp2.CoveredUntil != wantAfter {
+		t.Errorf("covered_until setelah muat ulang = %s, ingin %s", comp2.CoveredUntil, wantAfter)
+	}
+	if comp2.CoveredUntil == comp.CoveredUntil {
+		t.Error("muat ulang tidak memajukan cakupan; snapshot tidak dibedakan")
+	}
+}
+
+// BenchmarkHistoryTrim mengukur pemotongan riwayat 200 baris dengan tool
+// call + result. Biaya per baris dihitung sekali; sebelum perubahan ini
+// storeRowCost (yang memarshal argumen dan payload) dipanggil tiga kali
+// untuk baris yang sama.
+func BenchmarkHistoryTrim(b *testing.B) {
+	rows := make([]store.Message, 0, 200)
+	for i := 0; i < 100; i++ {
+		rows = append(rows,
+			store.Message{ID: ulidish(2*i + 1), Role: "user", Content: strings.Repeat("u", 4000)},
+			store.Message{ID: ulidish(2*i + 2), Role: "assistant", Content: "ok",
+				ToolCalls: []store.ToolCallRecord{{ID: "c", Name: "port_scan",
+					Args: map[string]any{"target": "10.0.0.1", "ports": "1-1000"}}},
+				ToolResults: []store.ToolResultRecord{{ID: "c", Status: "ok", TaskID: "t_1",
+					Summary: []byte(`{"found":42}`)}},
+			})
+	}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		historyTrim(rows, HistoryBudgetChars)
 	}
 }

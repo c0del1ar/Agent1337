@@ -13,7 +13,9 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
+	"agent1337/internal/perf"
 	"agent1337/internal/registry"
+	"agent1337/internal/skills"
 	"agent1337/internal/store"
 )
 
@@ -129,13 +131,17 @@ func (r *Runtime) checkCaps(ctx context.Context, convID, parentID string) error 
 	if err != nil {
 		return err
 	}
+	// Smart Agent menurunkan cap worker: 10 loop LLM + 10 job taskmgr
+	// sekaligus adalah beban terberat yang bisa dibuat aplikasi ini
+	// sendiri, dan justru itu yang membuat perangkat tersendat.
+	limit := perf.WorkerLimit(ctx, r.db, MaxConcurrentWorkers)
 	// CountActiveAgents menghitung orchestrator juga; slot worker =
 	// active - 1. Menambah satu lagi = worker yang akan dibuat.
-	if live := active - 1; live+1 > MaxConcurrentWorkers {
+	if live := active - 1; live+1 > limit {
 		return fmt.Errorf(
 			"batas %d worker aktif tercapai (saat ini %d masih jalan). "+
 				"Tunggu dengan agent_collect, atau kerjakan subtask itu sendiri",
-			MaxConcurrentWorkers, live)
+			limit, live)
 	}
 	if parentID != "" {
 		depth, err := r.db.AgentDepth(ctx, parentID)
@@ -214,9 +220,20 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 		return nil, nil, err
 	}
 
+	sysPrompt := workerSystemPrompt(role, objective)
+	roots := r.contextOptions(convID).Roots
+	if idx := skills.Index(skills.Discover(roots)); idx != "" {
+		sysPrompt += "\n\n" + idx
+	}
 	msgs := []llm.Message{
-		{Role: llm.RoleSystem, Content: workerSystemPrompt(role, objective)},
+		{Role: llm.RoleSystem, Content: sysPrompt},
 		{Role: llm.RoleUser, Content: "OBJECTIVE:\n" + objective + "\n\nMulai sekarang."},
+	}
+	// Instruksi proyek berlaku untuk worker juga: aturan scope dan
+	// konvensi tim tidak berhenti di orchestrator. Tanpa ini worker bisa
+	// memindai di luar batas yang ditetapkan untuk engagement.
+	if block := instructionBlock(roots); block != "" {
+		msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: block})
 	}
 
 	// Siklus hidup worker vs giliran (keputusan M-3):
@@ -296,7 +313,8 @@ func workerSystemPrompt(role, objective string) string {
 		"- If you receive a QUESTION from another agent, answer it promptly with agent_send — the asker is blocked waiting.\n" +
 		"- If you spawned sub-workers, collect their results with agent_collect BEFORE you finish: finishing cancels any children still running.\n" +
 		"- Your final message is the report back to the orchestrator: what you did, what you found, any blockers.\n" +
-		"- A high-risk command needs user approval you cannot request — note it as blocked and move on."
+		"- A high-risk command needs user approval you cannot request — note it as blocked and move on.\n" +
+		"- Do not call ask_user: you have no user turn. Put the question in your final report and the orchestrator will ask it."
 }
 
 // ---------------------------------------------------------------------------
@@ -334,7 +352,11 @@ func (r *Runtime) runWorker(ctx context.Context, cancel context.CancelFunc, agen
 		agentID:    agentID,
 		maxIter:    WorkerMaxIterations,
 		emit:       false, // worker bukan giliran user
-		drain:      func(int) []llm.Message { return mailbox.drain(ctx, r, agentID) },
+		// Worker juga menjalankan tool call paralel: batas Smart Agent
+		// berlaku sama di sini, kalau tidak worker bisa menumpuk beban
+		// yang justru ingin dihindari mode itu.
+		parallelToolCalls: perf.ParallelToolLimit(ctx, r.db, MaxParallelToolCalls),
+		drain:             func(int) []llm.Message { return mailbox.drain(ctx, r, agentID) },
 		toolHook: func(name string, args map[string]any) {
 			r.log.Debug("agent: worker tool call", "agent", agentID, "tool", name)
 		},

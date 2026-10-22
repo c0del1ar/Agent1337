@@ -12,6 +12,7 @@ import {
   SearchIcon,
   XIcon,
 } from "./icons";
+import { useFocusTrap } from "../lib/focusTrap";
 
 export type CommandSection = "Actions" | "Conversations" | "Projects" | "Tasks";
 export type CategoryFilterId = "all" | "actions" | "chats" | "projects" | "tasks";
@@ -185,6 +186,11 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Palette modal: Tab tidak boleh bocor ke workspace di belakang overlay.
+  // Handler Tab milik input (pindah kategori) memanggil preventDefault,
+  // dan trap menghormatinya.
+  useFocusTrap(panelRef, open);
 
   const filtered = useMemo(
     () => filterCommands(commands, query, categoryFilter),
@@ -262,10 +268,12 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
   return (
     <div className="palette-overlay" onMouseDown={onClose}>
       <div
+        ref={panelRef}
         className="palette"
         role="dialog"
         aria-modal="true"
         aria-label="Command launcher"
+        tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="palette-header">
@@ -386,6 +394,10 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
           <span><kbd className="mono">Enter</kbd> open</span>
           <span><kbd className="mono">Tab</kbd> cycle filters</span>
           <span><kbd className="mono">Esc</kbd> close</span>
+          <span className="palette-footer-brand">
+            <span className="palette-footer-mark" />
+            {filtered.length} result{filtered.length === 1 ? "" : "s"}
+          </span>
         </div>
       </div>
     </div>

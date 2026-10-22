@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import { KeyboardIcon, XIcon } from "./icons";
+import { useFocusTrap } from "../lib/focusTrap";
 
 export interface ShortcutsModalProps {
   open: boolean;
@@ -50,11 +52,15 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
     title: "Execution & Control",
     items: [
       { keys: ["Ctrl/⌘", "Shift", "C"], desc: "Cancel active or focused running task" },
+      { keys: ["Ctrl/⌘", "Shift", "A"], desc: "ATT&CK coverage matrix for this conversation" },
     ],
   },
   {
     title: "General & Help",
     items: [
+      { keys: ["Ctrl/⌘", "+"], desc: "Increase UI font size one step" },
+      { keys: ["Ctrl/⌘", "-"], desc: "Decrease UI font size one step" },
+      { keys: ["Ctrl/⌘", "0"], desc: "Reset UI font size to standard (100%)" },
       { keys: ["Ctrl/⌘", "/"], desc: "Open this keyboard shortcuts cheatsheet" },
       { keys: ["?"], desc: "Show shortcuts (when not typing)" },
     ],
@@ -62,15 +68,21 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
 ];
 
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(panelRef, open);
+
   if (!open) return null;
 
   return (
     <div className="drawer-overlay" onClick={onClose}>
       <div
+        ref={panelRef}
         className="shortcuts-modal"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label="Keyboard Shortcuts"
+        tabIndex={-1}
       >
         <div className="drawer-head">
           <div className="drawer-title">

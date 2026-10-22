@@ -124,7 +124,7 @@ func TestExpandAttRefsByFilename(t *testing.T) {
 	att := store.Attachment{ID: "a_t", Filename: "targets.txt", Path: list, Kind: "targets", CreatedAt: 1}
 
 	// Token nama file di hostlist diperluas jadi isi file.
-	got, err := g.expandAttRefs("targets.txt", []store.Attachment{att})
+	got, err := g.expandAttRefs(context.Background(), "", "targets.txt", []store.Attachment{att})
 	if err != nil {
 		t.Fatalf("expand by filename: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestExpandAttRefsByFilename(t *testing.T) {
 
 	// Whole-token: hostname yang kebetulan mengandung nama file utuh
 	// sebagai substring TIDAK boleh ikut terganti.
-	got, err = g.expandAttRefs("flag.png.evil.com, 1.2.3.4", []store.Attachment{
+	got, err = g.expandAttRefs(context.Background(), "", "flag.png.evil.com, 1.2.3.4", []store.Attachment{
 		{ID: "a_f", Filename: "flag.png", Path: filepath.Join(ws, "flag.png"), CreatedAt: 1},
 	})
 	if err != nil {
@@ -145,7 +145,7 @@ func TestExpandAttRefsByFilename(t *testing.T) {
 	}
 
 	// Tanpa referensi → kembali apa adanya.
-	got, err = g.expandAttRefs("1.2.3.4, example.com", []store.Attachment{att})
+	got, err = g.expandAttRefs(context.Background(), "", "1.2.3.4, example.com", []store.Attachment{att})
 	if err != nil || got != "1.2.3.4, example.com" {
 		t.Errorf("passthrough = %q, %v", got, err)
 	}

@@ -1,7 +1,7 @@
 build/bin
 node_modules
 frontend/dist
-frontend/*.tsbuildinfo
+*.tsbuildinfo
 
 # runtime lokal
 *.log

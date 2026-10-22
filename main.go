@@ -16,16 +16,30 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/logging"
 	"agent1337/internal/mcp"
+	"agent1337/internal/memlimit"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
 )
+
+// linuxOptions menentukan kebijakan akselerasi WebKitGTK. Blur overlay
+// (backdrop-filter) hanya dirender saat compositing aktif.
+func linuxOptions() *linux.Options {
+	opts := &linux.Options{
+		WebviewGpuPolicy: linux.WebviewGpuPolicyOnDemand,
+	}
+	if os.Getenv("AGENT1337_SOFTWARE_RENDER") != "" {
+		opts.WebviewGpuPolicy = linux.WebviewGpuPolicyNever
+	}
+	return opts
+}
 
 // unquoteJSON membaca string JSON dari settings value.
 func unquoteJSON(s string) string {
@@ -92,6 +106,12 @@ func main() {
 	defer closeLog()
 	slog.SetDefault(logger)
 
+	// Batas memori lunak: heap yang tumbuh tanpa kendali menekan seluruh
+	// mesin (swap, cache OS), dan itu tidak terlihat di profil CPU.
+	if limit := memlimit.Apply(); limit > 0 {
+		logger.Info("runtime: soft memory limit", "limit_mb", limit>>20)
+	}
+
 	db, err := store.Open(filepath.Join(workspace, "app.db"), logger)
 	if err != nil {
 		logger.Error("fatal: open store", "err", err)
@@ -119,6 +139,11 @@ func main() {
 			}
 			return 0
 		},
+		// Instruksi proyek (AGENTS.md/CLAUDE.md) dan skill dicari di
+		// folder proyek percakapan lebih dulu, lalu workspace utama.
+		ProjectRoot: func(convID string) (string, bool) {
+			return workspaceRootForConversation(context.Background(), db, convID)
+		},
 	})
 
 	// API key LLM dibaca agent dari settings DB / env (S11) — sama
@@ -140,6 +165,10 @@ func main() {
 	// *agent.Runtime sudah memenuhi gateway.AgentOp secara langsung; bridge
 	// hanya menambah lapisan tanpa menambah nilai.
 	gw.SetAgentOps(agentRT)
+	// Harness interaktif (todo per percakapan + pertanyaan ke user) hidup
+	// di runtime yang sama: hanya ia yang punya emitter UI dan siklus
+	// hidup giliran. Gateway meneruskannya ke tool lewat Input.Extra.
+	gw.SetInteraction(agentRT)
 
 	// Resolusi confirmation gate (PLAN/11 §2.2) harus sampai ke model:
 	// giliran yang berakhir "menunggu persetujuan" dilanjutkan otomatis
@@ -234,6 +263,12 @@ func main() {
 			Middleware: assetMiddleware,
 		},
 		BackgroundColour: &options.RGBA{R: 17, G: 19, B: 21, A: 1}, // --bg-app #111315
+		// Wails mematikan akselerasi GPU secara default di Linux (workaround
+		// wails#2977). Tanpa compositing, WebKitGTK mengabaikan
+		// backdrop-filter sehingga overlay/drawer tidak ter-blur.
+		// AGENT1337_SOFTWARE_RENDER=1 mengembalikan perilaku lama untuk mesin
+		// yang blank/crash dengan GPU aktif; blur akan nonaktif di sana.
+		Linux: linuxOptions(),
 		OnStartup: func(ctx context.Context) {
 			tasks.Start(ctx)
 			app.startup(ctx)

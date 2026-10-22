@@ -8,7 +8,8 @@ app.go             Wails bindings (UI-facing API surface), event sink
                    + per-domain binding files: mcp_binding.go,
                    workspaces_binding.go, playbooks_binding.go,
                    csp_production.go
-internal/agent     turn loop: BuildContext (system prompt + ledger +
+internal/agent     turn loop: BuildContext (system prompt + project
+                   instructions + skill index + todo + ledger +
                    compaction), parallel tool calls, queueing,
                    multi-agent workers (orchestrator/worker via mailbox)
 internal/gateway   THE choke point: validation, target expansion,
@@ -25,7 +26,8 @@ internal/mcp       MCP client: stdio + streamable-HTTP + legacy SSE,
                    ke binary supaya risk overrides bisa direview)
 internal/store     SQLite DAOs + migrations (embedded SQL files)
 internal/audit     append-only JSONL + DB mirror
-internal/report    HTML renderers (task / conversation / project)
+internal/report    HTML renderers (task / conversation / project) +
+                   export snapshots and report-to-report compare
 internal/housekeeping  log pruning, orphaned-workdir sweep
 frontend/          React 19: stores (chat/task/agent), components,
                    lib/wails.ts (typed bindings + onEvent)
@@ -104,7 +106,9 @@ gate fields, workdir), `task_results` (rows), `task_logs` (ring +
 pruned), `artifacts`, `counters`, `agents`/`agent_messages` (multi-
 agent mailbox), `audit`, `settings` (all key-value: modes, MCP config,
 workspace registry, playbooks, provider key), `compaction`
-(covered_until per conversation), `samples`.
+(covered_until per conversation), `samples`, `reports` (per-project
+export history + structured coverage snapshot for compare; newest 100
+per project kept, rows deleted when a project is detached).
 
 Workspaces: ONE main DB; projects are data roots —
 `conversations.workspace_id` routes task Workdirs and attachments to

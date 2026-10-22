@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDocumentVisible } from "../lib/visibility";
 
 export function normalizeTs(ts?: number | null): number | null {
   if (!ts || ts <= 0) return null;
@@ -61,17 +62,20 @@ export function useElapsedTimer({
   }, [startMs, endMs, isRunning]);
 
   const [elapsedMs, setElapsedMs] = useState<number>(calculateElapsed);
+  // Timer hanya berjalan saat jendela terlihat. Saat kembali tampil,
+  // calculateElapsed membaca Date.now() lagi, jadi angkanya langsung benar.
+  const visible = useDocumentVisible();
 
   useEffect(() => {
     setElapsedMs(calculateElapsed());
-    if (!isRunning) return;
+    if (!isRunning || !visible) return;
 
     const timer = setInterval(() => {
       setElapsedMs(calculateElapsed());
     }, 500);
 
     return () => clearInterval(timer);
-  }, [isRunning, calculateElapsed]);
+  }, [isRunning, visible, calculateElapsed]);
 
   const formatted = useMemo(() => formatDuration(elapsedMs), [elapsedMs]);
   const clock = useMemo(() => formatClock(elapsedMs), [elapsedMs]);

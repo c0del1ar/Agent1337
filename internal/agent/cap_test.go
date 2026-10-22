@@ -179,7 +179,7 @@ func TestBuildContextInjectsModeInstruction(t *testing.T) {
 	if err := db.SetSetting(ctx, "agent.mode."+conv.ID, `"plan"`); err != nil {
 		t.Fatalf("set mode: %v", err)
 	}
-	msgs, err := BuildContext(db, conv.ID, "scan subnet", nil, turnTools())
+	msgs, err := BuildContext(context.Background(), db, conv.ID, "scan subnet", nil, turnTools())
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestBuildContextInjectsModeInstruction(t *testing.T) {
 	if err := db.SetSetting(ctx, "agent.mode."+conv.ID, `"standard"`); err != nil {
 		t.Fatalf("reset mode: %v", err)
 	}
-	msgs2, _ := BuildContext(db, conv.ID, "scan subnet", nil, turnTools())
+	msgs2, _ := BuildContext(context.Background(), db, conv.ID, "scan subnet", nil, turnTools())
 	if strings.Contains(msgs2[0].Content, "CURRENT MODE") {
 		t.Error("standard tidak boleh menyuntik instruksi mode")
 	}

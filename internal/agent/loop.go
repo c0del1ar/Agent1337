@@ -8,6 +8,7 @@ import (
 	"agent1337/internal/taskmgr"
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,6 +49,17 @@ type loopSpec struct {
 	// emit false untuk worker: event chat milik giliran user, bukan
 	// worker, dan mencampurkannya akan merusak UI.
 	emit bool
+	// showThoughts false = jangan alirkan fragmen thinking ke UI
+	// (setting ui.show_thinking). Reasoning tetap dikumpulkan dan
+	// dipersist — mematikannya hanya menghemat bridge + render, bukan
+	// riwayat.
+	showThoughts bool
+	// streamInterval jeda flush fragmen stream ke UI (0 = default
+	// streamFlushInterval). Smart Agent memperpanjangnya.
+	streamInterval time.Duration
+	// parallelToolCalls jumlah tool call serentak per gelombang
+	// (0 = MaxParallelToolCalls). Smart Agent menurunkannya.
+	parallelToolCalls int
 	// drain dipanggil tiap iterasi sebelum model dipanggil; isinya
 	// disisipkan sebagai konteks tambahan. Dipakai worker untuk membaca
 	// mailbox. Nil untuk orchestrator.
@@ -97,8 +109,13 @@ var streamOuterBackoff = []time.Duration{5 * time.Second, 10 * time.Second, 20 *
 // transientLLMErr melaporkan apakah error layak dicoba ulang di lapisan
 // loop: semuanya KECUALI auth, 4xx non-429, dan pembatalan ctx. 5xx,
 // connection refused/reset, TLS, dan timeout dianggap sesaat.
+//
+// context.DeadlineExceeded ikut dianggap sesaat: http.Client.Timeout saat
+// membaca body stream muncul sebagai deadline exceeded, dan itu bukan
+// pembatalan giliran. Pembatalan sungguhan terdeteksi dari ctx.Err() di
+// pemanggil (loop memeriksanya sebelum dan sesudah retry).
 func transientLLMErr(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
 	var auth *llm.ErrAuth
@@ -110,6 +127,76 @@ func transientLLMErr(err error) bool {
 		return st.Status == 429
 	}
 	return true
+}
+
+// Ambang coalescing fragmen stream (chat:delta / chat:thought).
+//
+// Provider mengalirkan jawaban dan reasoning sebagai fragmen SSE per
+// token. Satu event Wails per fragmen berarti ratusan lintasan bridge +
+// render ulang chat pane per detik — persis saat model menulis paling
+// cepat, tombol berhenti merespons. Buffer dikirim per ambang waktu ATAU
+// ukuran, dan selalu di-flush sebelum event chat lain supaya urutan
+// pikiran → teks → tool tetap benar.
+const (
+	streamFlushInterval = 50 * time.Millisecond
+	streamFlushBytes    = 4096
+)
+
+// streamCoalescer menahan fragmen satu jenis event dan mengirimnya
+// berkala. Hanya dipakai dari goroutine callback stream (readSSE memanggil
+// onEvent sinkron), jadi tidak perlu lock. Method nil-safe: coalescer nil
+// berarti event ini tidak dialirkan.
+type streamCoalescer struct {
+	emit   Emitter
+	event  string
+	convID string
+	msgID  string
+	// interval jeda flush minimum. Smart Agent memperpanjangnya supaya
+	// bridge + render tidak dipanggil sesering mode normal.
+	interval time.Duration
+	buf      strings.Builder
+	last     time.Time
+}
+
+func newStreamCoalescer(emit Emitter, event, convID, msgID string, interval time.Duration) *streamCoalescer {
+	if interval <= 0 {
+		interval = streamFlushInterval
+	}
+	return &streamCoalescer{
+		emit: emit, event: event, convID: convID, msgID: msgID,
+		interval: interval, last: time.Now(),
+	}
+}
+
+func (c *streamCoalescer) add(fragment string) {
+	if c == nil || fragment == "" {
+		return
+	}
+	c.buf.WriteString(fragment)
+	if c.buf.Len() >= streamFlushBytes || time.Since(c.last) >= c.interval {
+		c.flush()
+	}
+}
+
+func (c *streamCoalescer) flush() {
+	if c == nil || c.emit == nil || c.buf.Len() == 0 {
+		return
+	}
+	payload := c.buf.String()
+	c.buf.Reset()
+	c.last = time.Now()
+	c.emit.Emit(c.event, streamFragmentPayload{ConvID: c.convID, MsgID: c.msgID, Delta: payload})
+}
+
+// discard membuang buffer tanpa mengirim. Dipakai saat attempt baru
+// meregenerasi jawaban dari awal (chat:reset): fragmen attempt yang putus
+// tidak boleh menempel ke jawaban attempt berikutnya.
+func (c *streamCoalescer) discard() {
+	if c == nil {
+		return
+	}
+	c.buf.Reset()
+	c.last = time.Now()
 }
 
 // runAgentLoop menjalankan loop tool-calling sampai model menjawab final atau
@@ -166,6 +253,29 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			result *llm.StreamResult
 			err    error
 		)
+		// Coalescer fragmen stream untuk iterasi ini. Nil saat emitter
+		// tidak dipakai (worker) atau thinking dimatikan — method-nya
+		// nil-safe, jadi callback di bawah tidak perlu cabang tambahan.
+		var (
+			deltas   *streamCoalescer
+			thoughts *streamCoalescer
+		)
+		if spec.emit {
+			deltas = newStreamCoalescer(r.emit, "chat:delta", spec.convID, spec.msgID, spec.streamInterval)
+			if spec.showThoughts {
+				thoughts = newStreamCoalescer(r.emit, "chat:thought", spec.convID, spec.msgID, spec.streamInterval)
+			}
+		}
+		flushStream := func() {
+			// Urutan: teks dulu, lalu pikiran. Reasoning yang masuk
+			// di-flush segera sebelum delta berikutnya ditambahkan, jadi
+			// isi buffer thought selalu berasal dari SESUDAH teks yang
+			// masih tertahan — membalik urutan ini akan menampilkan
+			// pikiran mendahului jawaban yang sudah mengalir.
+			deltas.flush()
+			thoughts.flush()
+		}
+
 		// Lapisan retry luar: provider yang tumbang sesaat tidak boleh
 		// mematikan giliran di tengah pekerjaan. Tiap attempt baru
 		// meregenerasi jawaban dari awal — chat:reset diberitahu ke UI
@@ -177,20 +287,36 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 				Tools:    ToolDefinitions(r.turnToolsFiltered(ctx)),
 			}, func(e llm.StreamEvent) error {
 				switch {
-				case e.Type == "delta" && e.Content != "" && spec.emit:
-					r.emit.Emit("chat:delta", deltaPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})
-				case e.Type == "reasoning" && e.Content != "" && spec.emit:
+				case e.Type == "delta" && e.Content != "":
+					// Pikiran yang tertahan harus tampil SEBELUM jawaban.
+					thoughts.flush()
+					deltas.add(e.Content)
+				case e.Type == "reasoning" && e.Content != "":
+					// Teks yang sudah tertahan mendahului pikiran ini —
+					// tanpa flush di sini, ambang waktu coalescer bisa
+					// memancarkan pikiran sebelum jawaban yang lebih awal.
+					deltas.flush()
 					// Thinking model: fragmen reasoning dikirim sebagai event
 					// terpisah supaya UI bisa menampilkannya sebagai "thoughts",
 					// bukan mencampurnya ke jawaban.
-					r.emit.Emit("chat:thought", thoughtPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: e.Content})
+					thoughts.add(e.Content)
+				case e.Type == "finish":
+					flushStream()
 				}
 				return nil
 			}, func(int, error) {
+				// Attempt baru mulai dari nol: buang sisa fragmen attempt
+				// yang putus sebelum UI menyusun ulang.
+				thoughts.discard()
+				deltas.discard()
 				if spec.emit {
 					r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
 				}
 			})
+			// Iterasi berakhir (normal, error, atau akan retry): sisa buffer
+			// tidak boleh menggantung sampai iterasi berikutnya — dan event
+			// tool di bawah harus datang SETELAH teks yang mendahuluinya.
+			flushStream()
 			if err == nil || !transientLLMErr(err) || ctx.Err() != nil || outer >= streamOuterRetries {
 				break
 			}
@@ -308,15 +434,19 @@ func joinTurnThought(acc, next string) string {
 // runToolCalls menjalankan seluruh tool call satu iterasi dengan
 // konkurensi terbatas dan mengembalikan hasil DALAM URUTAN PEMANGGILAN.
 //
-// Batasnya MaxParallelToolCalls, bukan "serb bebas": model boleh mengirim
-// banyak call sekaligus, dan menjalankan semuanya tanpa batas akan
-// membanjiri gateway, task manager, dan jaringan target bersamaan.
-// Call melebihi batas dibagi menjadi gelombang — tidak ada yang dibuang,
-// jadi tidak ada pekerjaan model yang hilang.
+// Batasnya MaxParallelToolCalls (atau batas Smart Agent), bukan "serb
+// bebas": model boleh mengirim banyak call sekaligus, dan menjalankan
+// semuanya tanpa batas akan membanjiri gateway, task manager, dan jaringan
+// target bersamaan. Call melebihi batas dibagi menjadi gelombang — tidak
+// ada yang dibuang, jadi tidak ada pekerjaan model yang hilang.
 func (r *Runtime) runToolCalls(ctx context.Context, spec loopSpec, calls []llm.ToolCall, args []map[string]any, argErrs []error) []store.ToolResultRecord {
+	limit := spec.parallelToolCalls
+	if limit <= 0 {
+		limit = MaxParallelToolCalls
+	}
 	out := make([]store.ToolResultRecord, len(calls))
-	for start := 0; start < len(calls); start += MaxParallelToolCalls {
-		end := start + MaxParallelToolCalls
+	for start := 0; start < len(calls); start += limit {
+		end := start + limit
 		if end > len(calls) {
 			end = len(calls)
 		}

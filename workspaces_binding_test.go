@@ -32,6 +32,9 @@ func newWorkspaceTestApp(t *testing.T) *App {
 	if err != nil {
 		t.Fatalf("audit.Open: %v", err)
 	}
+	// Manifest tool harus terdaftar supaya report bisa memetakan
+	// MITRE/category dari task sintetis.
+	registerAllToolsOnce()
 	tasks := taskmgr.New(db, workspace, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

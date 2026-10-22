@@ -6,10 +6,12 @@ package tools
 // Format didukung: classic pcap (magic a1b2c3d4 / d4c3b2a1) dan pcapng
 // (baca EPB + linktype dari SHB/IDB pertama). Link layer: Ethernet (1);
 // link lain → error jujur. Layer yang di-parse: IPv4/IPv6/ARP, TCP/UDP/
-// ICMP, DNS query (UDP/53), HTTP request line (TCP/80).
+// ICMP, DNS query (UDP/53), HTTP request line (TCP/80), dan TLS handshake
+// dalam satu segmen TCP (ClientHello → SNI/JA3, ServerHello → JA3S/versi/
+// cipher/ALPN). Tanpa reassembly dan tanpa dekripsi.
 //
 // Output: hosts, protocol distribution, top talkers, DNS queries, HTTP
-// requests — bahan triage cepat, bukan pengganti Wireshark.
+// requests, TLS metadata — bahan triage cepat, bukan pengganti Wireshark.
 
 import (
 	"context"
@@ -29,12 +31,12 @@ import (
 func PcapSummary() *registry.Tool {
 	return &registry.Tool{
 		Name:        "pcap_summary",
-		Version:     "1.0.0",
+		Version:     "1.1.0",
 		Category:    "analysis",
 		Kind:        registry.KindScanner,
 		RiskLevel:   registry.RiskInfo,
 		InputKind:   registry.InputFile,
-		Description: "Summarize a network capture (classic pcap or pcapng, Ethernet link): host list, protocol distribution, top talkers, DNS queries, HTTP requests, and packet counts. Read-only triage — not a full protocol analyzer.",
+		Description: "Summarize a network capture (classic pcap or pcapng, Ethernet link): host list, protocol distribution, top talkers, DNS queries, HTTP requests, and TLS metadata (SNI, JA3 client fingerprints, JA3S server fingerprints, negotiated version/cipher/ALPN) from single-segment handshakes. Read-only triage — not a full protocol analyzer.",
 		Params: []registry.Param{
 			{Name: "sample", Type: registry.ParamFile, Required: true,
 				Description: "Capture file, \"att:<attachment_id>\""},
@@ -53,6 +55,42 @@ type pcapStats struct {
 	DNSQueries map[string]int64 `json:"-"`
 	HTTPReqs   map[string]int64 `json:"-"` // "host path" → count
 	ARP        int64            `json:"-"`
+
+	// TLS: hanya handshake utuh dalam SATU segmen TCP (tanpa reassembly).
+	// Map diinisialisasi lazy supaya struct literal lama di test/fuzz tetap
+	// valid; tlsInc menangani map nil.
+	TLSClientHellos int64            `json:"-"`
+	TLSServerHellos int64            `json:"-"`
+	TLSMalformed    int64            `json:"-"`
+	TLSSNI          map[string]int64 `json:"-"`
+	TLSJA3          map[string]int64 `json:"-"`
+	TLSJA3S         map[string]int64 `json:"-"`
+	TLSVersions     map[string]int64 `json:"-"`
+	TLSCiphers      map[string]int64 `json:"-"`
+	TLSALPN         map[string]int64 `json:"-"`
+	TLSCapped       bool             `json:"-"`
+}
+
+// tlsMaxDistinct membatasi jumlah nilai unik yang disimpan per kategori
+// TLS. Capture 50k paket bisa memuat puluhan ribu JA3 berbeda; tanpa cap,
+// memori artifact membengkak tanpa manfaat triage.
+const tlsMaxDistinct = 256
+
+// tlsInc menaikkan hitungan key; map dibuat lazy dan key baru diabaikan
+// setelah cap tercapai (hitungan key lama tetap jalan). Tanpa cap, file
+// capture besar bisa menghabiskan memori.
+func (st *pcapStats) tlsInc(m *map[string]int64, key string) {
+	if key == "" {
+		return
+	}
+	if *m == nil {
+		*m = map[string]int64{}
+	}
+	if _, ok := (*m)[key]; !ok && len(*m) >= tlsMaxDistinct {
+		st.TLSCapped = true
+		return
+	}
+	(*m)[key]++
 }
 
 func runPcapSummary(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
@@ -85,11 +123,29 @@ func runPcapSummary(ctx context.Context, in registry.Input, ev registry.Emitter)
 	topTalkers := topN(st.Talkers, 10)
 	topDNS := topN(st.DNSQueries, 20)
 	topHTTP := topN(st.HTTPReqs, 20)
+	topSNI := topN(st.TLSSNI, 20)
+	topJA3 := topN(st.TLSJA3, 20)
+	topJA3S := topN(st.TLSJA3S, 20)
+	topVersions := topN(st.TLSVersions, 10)
+	topCiphers := topN(st.TLSCiphers, 20)
+	topALPN := topN(st.TLSALPN, 10)
 
 	if b, err := json.MarshalIndent(map[string]any{
 		"file": name, "packets": packets, "truncatedPackets": dropped,
 		"hosts": topHosts, "protocols": st.Protocols, "topTalkers": topTalkers,
 		"dnsQueries": topDNS, "httpRequests": topHTTP,
+		"tls": map[string]any{
+			"clientHellos": st.TLSClientHellos,
+			"serverHellos": st.TLSServerHellos,
+			"malformed":    st.TLSMalformed,
+			"capped":       st.TLSCapped,
+			"sni":          topSNI,
+			"ja3":          topJA3,
+			"ja3s":         topJA3S,
+			"versions":     topVersions,
+			"ciphers":      topCiphers,
+			"alpn":         topALPN,
+		},
 	}, "", "  "); err == nil {
 		if err := os.WriteFile(filepath.Join(in.Workdir, "pcap_summary.json"), append(b, '\n'), 0o644); err != nil {
 			return registry.Output{}, err
@@ -99,6 +155,8 @@ func runPcapSummary(ctx context.Context, in registry.Input, ev registry.Emitter)
 	ev.Progress(1, 1)
 	ev.Counter("packets", int64(packets))
 	ev.Counter("hosts", int64(len(st.Hosts)))
+	ev.Counter("tls_client_hellos", st.TLSClientHellos)
+	ev.Counter("tls_server_hellos", st.TLSServerHellos)
 
 	for _, kv := range topN(st.Protocols, 8) {
 		ev.Row(registry.Row{Target: kv.K, State: "protocol", Detail: fmt.Sprintf("%d paket", int64(kv.V))})
@@ -112,17 +170,36 @@ func runPcapSummary(ctx context.Context, in registry.Input, ev registry.Emitter)
 	for _, kv := range topHTTP {
 		ev.Row(registry.Row{Target: kv.K, State: "http_request", Detail: fmt.Sprintf("x%d", int64(kv.V))})
 	}
+	for _, kv := range topSNI {
+		ev.Row(registry.Row{Target: kv.K, State: "tls_sni", Detail: fmt.Sprintf("x%d", int64(kv.V))})
+	}
+	for _, kv := range topJA3 {
+		ev.Row(registry.Row{Target: kv.K, State: "tls_ja3", Detail: fmt.Sprintf("client x%d", int64(kv.V))})
+	}
+	for _, kv := range topJA3S {
+		ev.Row(registry.Row{Target: kv.K, State: "tls_ja3s", Detail: fmt.Sprintf("server x%d", int64(kv.V))})
+	}
 
-	notes := []string{"read-only: capture dibaca, tidak ada paket yang di-inject/replay"}
+	notes := []string{
+		"read-only: capture dibaca, tidak ada paket yang di-inject/replay",
+		"TLS: hanya handshake utuh dalam satu segmen TCP (tanpa reassembly); tidak ada dekripsi",
+		"JA3 = MD5(versi,cipher,extension,group,point_format ClientHello) dengan GREASE dibuang; JA3S = MD5(versi,cipher,extension ServerHello)",
+	}
+	if st.TLSCapped {
+		notes = append(notes, fmt.Sprintf("nilai unik TLS dibatasi %d per kategori — hitungan key baru diabaikan setelah cap", tlsMaxDistinct))
+	}
 	if dropped > 0 {
 		notes = append(notes, fmt.Sprintf("%d paket melewati cap %d — naikkan max_packets bila perlu", dropped, maxPackets))
 	}
 	return registry.Output{
 		Summary: registry.SummarySpec{
 			Tool: "pcap_summary", Status: "ok",
-			Counters: map[string]int64{"packets": int64(packets), "hosts": int64(len(st.Hosts))},
-			Samples:  topSamples(topHosts, topTalkers),
-			Notes:    notes,
+			Counters: map[string]int64{
+				"packets": int64(packets), "hosts": int64(len(st.Hosts)),
+				"tls_client_hellos": st.TLSClientHellos, "tls_server_hellos": st.TLSServerHellos,
+			},
+			Samples: append(topSamples(topHosts, topTalkers), topTLSSamples(topSNI, topJA3, topJA3S)...),
+			Notes:   notes,
 		},
 		Artifacts: []registry.ArtifactRef{{Name: "pcap_summary.json", Kind: "json"}},
 	}, nil
@@ -370,7 +447,9 @@ func parseTCP(b []byte, src, dst string, st *pcapStats) {
 			}
 		}
 	}
-	// TLS SNI tidak diparse di M-E (bisa menyusul).
+	// TLS handshake dalam satu segmen (ClientHello/ServerHello) → SNI/JA3/JA3S.
+	// Cek awal murah; paket non-TLS langsung kembali.
+	parseTLSPayload(payload, st)
 }
 
 func parseUDP(b []byte, src, dst string, st *pcapStats) {
@@ -478,6 +557,31 @@ func topSamples(hosts, talkers []kv) []string {
 			break
 		}
 		out = append(out, fmt.Sprintf("talker %s (%d bytes)", t.K, t.V))
+	}
+	return out
+}
+
+// topTLSSamples merangkum SNI/JA3/JA3S teratas. Urutan input sudah
+// deterministik (topN), jadi sampel tidak berubah antar run.
+func topTLSSamples(sni, ja3, ja3s []kv) []string {
+	var out []string
+	for _, kv := range sni {
+		if len(out) >= 10 {
+			return out
+		}
+		out = append(out, fmt.Sprintf("tls sni %s (x%d)", kv.K, kv.V))
+	}
+	for _, kv := range ja3 {
+		if len(out) >= 13 {
+			return out
+		}
+		out = append(out, fmt.Sprintf("tls ja3 %s (x%d)", kv.K, kv.V))
+	}
+	for _, kv := range ja3s {
+		if len(out) >= 16 {
+			return out
+		}
+		out = append(out, fmt.Sprintf("tls ja3s %s (x%d)", kv.K, kv.V))
 	}
 	return out
 }

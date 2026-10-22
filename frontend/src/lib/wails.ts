@@ -92,6 +92,31 @@ export interface ResultRow {
   durMs?: number;
 }
 
+export interface EngagementTarget {
+  target: string;
+  open: number;
+  findings: number;
+}
+
+/**
+ * EngagementSummary adalah agregat seluruh task dalam satu percakapan.
+ * Dihitung di backend dari baris hasil (bukan counter per task), jadi
+ * target yang dipindai dua kali tidak menggandakan angka.
+ */
+export interface EngagementSummary {
+  tasks: number;
+  failed: number;
+  running: number;
+  targets: number;
+  openPorts: number;
+  rows: number;
+  findings: number;
+  severity: Record<string, number>;
+  topTargets: EngagementTarget[];
+  firstAt: number;
+  lastAt: number;
+}
+
 export interface ArtifactInfo {
   id: string;
   taskId: string;
@@ -137,6 +162,16 @@ export interface TaskLogEvent {
   lines: LogRow[];
 }
 
+/**
+ * TaskResultsEvent membawa baris hasil yang baru di-flush saat task masih
+ * berjalan. Ini feed live, bukan sumber kebenaran: isinya ekor batch
+ * terbaru, dan pembaca yang butuh seluruh hasil tetap query TaskResultsPage.
+ */
+export interface TaskResultsEvent {
+  taskId: string;
+  rows: ResultRow[];
+}
+
 export interface WorkspaceRecoveredEvent {
   taskIds: string[];
 }
@@ -145,13 +180,15 @@ export interface WorkspaceRecoveredEvent {
 
 export interface ToolParam {
   name: string;
-  type: "string" | "int" | "bool" | "enum" | "hostlist";
+  type: "string" | "int" | "bool" | "enum" | "hostlist" | "url" | "file" | "json";
   required: boolean;
   default?: unknown;
   description?: string;
   enum?: string[];
   min?: number;
   max?: number;
+  /** Fragmen JSON Schema untuk param `json` (bentuk array/objek). */
+  schema?: Record<string, unknown>;
 }
 
 
@@ -258,6 +295,10 @@ export interface ToolInfo {
   maxTargets: number;
   mitreId?: string;
   mitreName?: string;
+  /** Kolom ATT&CK, diturunkan backend dari mitreId. */
+  tactic?: string;
+  /** Urutan kolom ATT&CK; -1 bila tekniknya tidak dikenal. */
+  tacticRank: number;
 }
 
 export interface GatewayResult {
@@ -282,6 +323,84 @@ export interface WorkspaceEntry {
   id: string;
   name: string;
   path: string;
+}
+
+// ---- report history + compare (NEXT-MILESTONE §2) ----
+
+/** Satu report proyek yang pernah diexport. */
+export interface ReportListItem {
+  id: string;
+  projectId: string;
+  path: string;
+  /** Nama file saja — untuk ditampilkan di sidebar. */
+  file: string;
+  createdAt: number;
+  taskCount: number;
+}
+
+export interface ReportCoverage {
+  total: number;
+  rated: number;
+  detected: number;
+}
+
+export interface ReportMeta {
+  id: string;
+  path: string;
+  createdAt: number;
+  taskCount: number;
+}
+
+export interface ReportTaskDelta {
+  id: string;
+  tool: string;
+  status: string;
+  detection?: string;
+  createdAt?: number;
+}
+
+export interface ReportTechnique {
+  id: string;
+  name?: string;
+  detection?: string;
+  tasks: number;
+  tools?: string[];
+}
+
+export interface ReportDetectionTransition {
+  technique: string;
+  name?: string;
+  from: string;
+  to: string;
+}
+
+export interface ReportCounterDelta {
+  key: string;
+  from: number;
+  to: number;
+  delta: number;
+}
+
+export interface ReportStateDelta {
+  state: string;
+  from: number;
+  to: number;
+  delta: number;
+}
+
+/** Hasil perbandingan dua report proyek (snapshot → snapshot). */
+export interface ReportComparison {
+  from: ReportMeta;
+  to: ReportMeta;
+  fromCoverage: ReportCoverage;
+  toCoverage: ReportCoverage;
+  tasksAdded: ReportTaskDelta[] | null;
+  tasksRemoved: ReportTaskDelta[] | null;
+  techniquesGained: ReportTechnique[] | null;
+  techniquesLost: ReportTechnique[] | null;
+  transitions: ReportDetectionTransition[] | null;
+  counterDeltas: ReportCounterDelta[] | null;
+  stateDeltas: ReportStateDelta[] | null;
 }
 
 export interface ToolCallRecord {
@@ -336,6 +455,17 @@ export interface AttachmentInfo {
   kind?: "targets" | "sample" | "image" | "folder";
 }
 
+/**
+ * Kandidat mention "@" (mirror main.MentionInfo). Ref adalah bentuk yang
+ * diketik user di chat — persis yang di-resolve gateway.
+ */
+export interface MentionInfo {
+  ref: string;
+  kind: string;
+  sizeBytes: number;
+  dir: boolean;
+}
+
 // ---- hex viewer (M-A, PLAN/10 §3 item 4) ----
 
 export interface HexRow {
@@ -363,6 +493,8 @@ export interface ProviderInfo {
   keyMask?: string;
   /** Key berasal dari env AGENT1337_API_KEY, bukan settings. */
   fromEnv?: boolean;
+  /** Daftar model yang ditawarkan gateway — untuk picker pilihan user. */
+  models?: string[];
 }
 
 export interface ProviderTestResult {
@@ -410,6 +542,16 @@ export interface AgentUpdateEvent {
 
 // ---- chat events ----
 
+/**
+ * Giliran benar-benar mulai di backend — apa pun pemicunya (composer,
+ * Continue, resume gate, antrean). Datang SEBELUM delta pertama, jadi UI
+ * bisa menampilkan indikator "thinking" tanpa menunggu token, dan
+ * mengosongkan buffer giliran sebelumnya dengan aman.
+ */
+export interface ChatTurnStartEvent {
+  convId: string;
+}
+
 export interface ChatDeltaEvent {
   convId: string;
   msgId: string;
@@ -437,6 +579,12 @@ export interface ChatDoneEvent {
   msgId?: string;
   /** waiting_approval = giliran berakhir dengan task menunggu keputusan gate. */
   reason: "complete" | "error" | "iteration_cap" | "waiting_approval";
+  /**
+   * Klasifikasi error dari backend (auth|quota|rate_limit|network|
+   * interrupted|provider|unknown) — dipakai judul kartu error supaya UI
+   * tidak menebak penyebab dari potongan teks pesan.
+   */
+  kind?: string;
   error?: string;
 }
 
@@ -656,6 +804,33 @@ export async function mcpElicitRespond(
   return callBinding<boolean>("MCPElicitRespond", id, action, content);
 }
 
+/** Satu pilihan pada pertanyaan ask_user. */
+export interface AskOption {
+  label: string;
+  description?: string;
+  /** Teks monospace opsional (potongan kode/konfigurasi/diagram). */
+  preview?: string;
+}
+
+/** Event chat:ask — model menanyakan satu keputusan; giliran MEMBLOKIR. */
+export interface AskUserEvent {
+  id: string;
+  convId: string;
+  question: string;
+  header: string;
+  options: AskOption[];
+  multiSelect: boolean;
+}
+
+/** Jawab pertanyaan ask_user. Hanya jawaban pertama yang berlaku. */
+export async function askUserRespond(
+  id: string,
+  answers: string[],
+  declined: boolean,
+): Promise<void> {
+  return callBinding<void>("AskUserRespond", id, answers, declined);
+}
+
 /** Parse properti top-level schema elicitation menjadi field form. */
 export function parseElicitFields(
   schema?: Record<string, unknown>,
@@ -861,6 +1036,23 @@ export async function taskResults(
     limit,
   );
   return { rows: asArray(page?.rows), total: page?.total ?? 0 };
+}
+
+/**
+ * engagementSummary membaca agregat seluruh task percakapan. Backend
+ * menghitungnya dari baris hasil, jadi biayanya sebanding jumlah baris —
+ * dipanggil saat sidebar dibuka dan saat task selesai, bukan tiap event.
+ */
+export async function engagementSummary(
+  conversationId: string,
+): Promise<EngagementSummary | null> {
+  if (!hasBackend() || !conversationId) return null;
+  try {
+    return await callBinding<EngagementSummary>("EngagementSummary", conversationId);
+  } catch {
+    // Tile ini pelengkap; kegagalannya tidak boleh mengosongkan sidebar.
+    return null;
+  }
 }
 
 export async function taskLogTail(
@@ -1102,6 +1294,21 @@ export async function attachmentPickFolder(
 }
 
 /**
+ * Kandidat mention "@" untuk composer: attachment staged (yang sedang
+ * dipegang composer) + seluruh attachment percakapan — himpunan tertutup
+ * yang sama dengan yang di-resolve gateway. root kosong = level atas;
+ * root "chal" / "chal/src" = isi folder (lazy, satu level).
+ */
+export async function conversationMentions(
+  convId: string,
+  root = "",
+  stagedIds: string[] = [],
+): Promise<MentionInfo[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<MentionInfo[] | null>("ConversationMentions", convId, root, stagedIds));
+}
+
+/**
  * Proyek multi-workspace: daftar folder tempat bukti file (Results,
  * Attachments) percakapan terikat proyek ditulis. Add membuka dialog
  * pilih folder; Remove melepas dari registri TANPA menghapus folder.
@@ -1135,6 +1342,28 @@ export async function workspaceOpenRoot(id: string): Promise<void> {
  */
 export async function projectExportReport(id: string): Promise<string> {
   return callBinding<string>("ProjectExportReport", id);
+}
+
+/** Riwayat report satu proyek, terbaru dulu. */
+export async function projectReports(projectId: string): Promise<ReportListItem[]> {
+  return callBinding<ReportListItem[]>("ProjectReports", projectId);
+}
+
+/**
+ * Bandingkan dua report proyek: teknik baru/hilang, transisi deteksi,
+ * task baru/hilang, delta counter, dan delta state baris hasil.
+ */
+export async function projectCompareReports(
+  projectId: string,
+  fromId: string,
+  toId: string,
+): Promise<ReportComparison> {
+  return callBinding<ReportComparison>("ProjectCompareReports", projectId, fromId, toId);
+}
+
+/** Buka file report dari riwayat di aplikasi default. */
+export async function projectReportOpen(projectId: string, reportId: string): Promise<void> {
+  return callBinding<void>("ProjectReportOpen", projectId, reportId);
 }
 
 /**
@@ -1242,6 +1471,25 @@ export async function providerActivate(key: string): Promise<ProviderInfo> {
 export async function providerBalance(): Promise<ProviderAccount | null> {
   if (!hasBackend()) return null;
   return callBinding<ProviderAccount | null>("ProviderBalance");
+}
+
+/**
+ * providerModels mengambil daftar model yang ditawarkan gateway untuk key
+ * aktif (GET /v1/models) — dipakai UI untuk membangun picker pilihan
+ * model, sehingga user bisa memilih model yang sesuai dengan pekerjaannya.
+ */
+export async function providerModels(): Promise<string[]> {
+  if (!hasBackend()) return [];
+  return callBinding<string[]>("ProviderModels");
+}
+
+/**
+ * providerSetModel menyimpan model yang dipilih user. Model harus ada
+ * dalam daftar gateway — dipakai sebagai model untuk percakapan baru.
+ */
+export async function providerSetModel(model: string): Promise<ProviderInfo> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<ProviderInfo>("ProviderSetModel", model);
 }
 
 export async function providerTest(): Promise<ProviderTestResult> {

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
+	"agent1337/internal/perf"
 	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
@@ -73,6 +76,12 @@ type Runtime struct {
 	// SATU worker (dan sub-pohonnya) tidak menyentuh worker lain.
 	cancelsMu sync.Mutex
 	cancels   map[string]context.CancelFunc
+
+	// pendingAsks: pertanyaan ask_user yang menunggu jawaban user, dikunci
+	// per id. Dipisah dari turnStateMu (askMu) supaya jawaban dari UI tidak
+	// pernah menunggu pembacaan konteks giliran.
+	askMu       sync.Mutex
+	pendingAsks map[string]*pendingAsk
 }
 
 // New membuat runtime.
@@ -106,10 +115,18 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 // SetEmitter memasang emitter event (dipanggil bridge saat Wails startup).
 func (r *Runtime) SetEmitter(e Emitter) { r.emit = e }
 
+// contextOptions menyusun konteks workspace untuk satu giliran. Root
+// diambil dari gateway supaya instruksi proyek, index skill, dan
+// skill_load membaca daftar folder yang sama persis.
+func (r *Runtime) contextOptions(convID string) ContextOptions {
+	return ContextOptions{Roots: r.gw.RootsFor(convID)}
+}
+
 var ErrTurnInProgress = errors.New("agent: giliran lain sedang berjalan")
 
-// payload event chat.
-type deltaPayload struct {
+// streamFragmentPayload adalah bentuk JSON bersama chat:delta dan
+// chat:thought: keduanya fragmen teks untuk pesan giliran yang sama.
+type streamFragmentPayload struct {
 	ConvID string `json:"convId"`
 	MsgID  string `json:"msgId"`
 	Delta  string `json:"delta"`
@@ -117,10 +134,36 @@ type deltaPayload struct {
 
 // thoughtPayload membawa fragmen thinking model (reasoning_content) —
 // ditampilkan terpisah dari konten jawaban, bukan dicampur ke chat:delta.
-type thoughtPayload struct {
-	ConvID string `json:"convId"`
-	MsgID  string `json:"msgId"`
-	Delta  string `json:"delta"`
+type thoughtPayload = streamFragmentPayload
+
+// SettingShowThinking mengatur apakah reasoning model dialirkan ke UI
+// sebagai chat:thought. Default ON (perilaku lama). Mematikannya
+// menghentikan seluruh lintasan bridge + render blok "Thought process" —
+// jalur yang membuat UI membeku saat model mengalirkan reasoning panjang.
+// Reasoning tetap dipersist di kolom messages.reasoning, jadi menyalakan
+// kembali tidak menghilangkan riwayat.
+const SettingShowThinking = "ui.show_thinking"
+
+// showThinkingEnabled membaca setting ui.show_thinking. Gagal baca
+// diperlakukan fail-open (ON), sama seperti kebijakan settings lain:
+// settings rusak tidak boleh diam-diam menyembunyikan thinking.
+func showThinkingEnabled(ctx context.Context, db *store.DB) bool {
+	raw, ok, err := db.GetSetting(ctx, SettingShowThinking)
+	if err != nil || !ok {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(unquote(raw))) {
+	case "false", "0", "off", "no":
+		return false
+	}
+	return true
+}
+
+// perfStreamInterval adalah jeda flush fragmen stream ke UI. Smart Agent
+// memperpanjangnya; mode normal memakai default coalescer.
+func perfStreamInterval(ctx context.Context, db *store.DB) time.Duration {
+	ms := perf.StreamFlushInterval(ctx, db, int(streamFlushInterval/time.Millisecond))
+	return time.Duration(ms) * time.Millisecond
 }
 
 type toolPayload struct {
@@ -141,7 +184,19 @@ type donePayload struct {
 	// bukan kondisi selesai, dan giliran lanjutan akan datang otomatis
 	// dari ResumeAfterGate setelah user memutuskan.
 	Reason string `json:"reason"`
-	Error  string `json:"error,omitempty"`
+	// Kind mengklasifikasikan error untuk UI (auth|quota|rate_limit|
+	// network|interrupted|provider|unknown). UI memakai ini untuk judul
+	// kartu error supaya tidak perlu menebak dari teks pesan.
+	Kind  string `json:"kind,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// turnStartPayload → event chat:turn_start: giliran benar-benar mulai,
+// apa pun pemicunya (composer, Continue, resume gate, antrean). UI
+// memakai ini untuk menampilkan indikator "thinking" tanpa menunggu
+// token pertama.
+type turnStartPayload struct {
+	ConvID string `json:"convId"`
 }
 
 // resetPayload → event chat:reset: attempt baru meregenerasi jawaban
@@ -288,14 +343,36 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 	// ringkasannya ikut di BuildContext yang sama. Kegagalannya tidak
 	// boleh menggagalkan giliran: pemotongan diam adalah fallback yang
 	// sudah terbukti, ringkasan adalah peningkatannya.
-	if err := r.compactIfNeeded(ctx, convID); err != nil {
-		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
-	}
-	msgs, err := BuildContext(r.db, convID, text, attachments, r.turnToolsFiltered(ctx))
+	msgs, err := r.contextForTurn(ctx, convID, text, attachments)
 	if err != nil {
 		return err
 	}
 	return r.runTurn(ctx, convID, msgs, attachments)
+}
+
+// contextForTurn memuat riwayat SEKALI, menjalankan kompaksi, lalu
+// merakit konteks dari riwayat yang sama. Kompaksi hanya menulis tabel
+// compactions — bukan messages — jadi baris yang sudah dimuat tetap
+// valid untuk perakitan konteks. Sebelumnya setiap giliran membaca dan
+// meng-unmarshal seluruh riwayat dua kali (kompaksi lalu BuildContext).
+func (r *Runtime) contextForTurn(ctx context.Context, convID, userText string, attachments []store.Attachment) ([]llm.Message, error) {
+	// Giliran bisa dimulai tanpa aksi user di composer (Continue, resume
+	// gate, antrean). Sinyal ini dikirim SEBELUM kompaksi: kompaksi bisa
+	// memanggil model untuk meringkas, dan tanpa indikator UI diam
+	// belasan detik lalu terlihat seperti membeku.
+	if r.emit != nil {
+		r.emit.Emit("chat:turn_start", turnStartPayload{ConvID: convID})
+	}
+
+	history, err := r.db.ListMessages(ctx, convID)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.compactHistory(ctx, convID, history); err != nil {
+		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
+	}
+	return buildContextWithHistory(ctx, r.db, convID, userText, attachments,
+		r.turnToolsFiltered(ctx), r.contextOptions(convID), history)
 }
 
 // turnToolsFiltered adalah turnTools ditambah deny list kebijakan user
@@ -354,10 +431,7 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 
 	// Kompaksi juga relevan di Continue: giliran yang kena iteration cap
 	// adalah giliran yang paling banyak menulis riwayat.
-	if err := r.compactIfNeeded(ctx, convID); err != nil {
-		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
-	}
-	msgs, err := BuildContext(r.db, convID, continueInstruction, nil, r.turnToolsFiltered(ctx))
+	msgs, err := r.contextForTurn(ctx, convID, continueInstruction, nil)
 	if err != nil {
 		return err
 	}
@@ -477,10 +551,7 @@ func (r *Runtime) gateInstruction(taskID, tool string, approved bool, denyReason
 // (tidak dipersist sebagai pesan user — user tidak mengetiknya, pola
 // yang sama dengan Continue pasca-iteration cap).
 func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction string) error {
-	if err := r.compactIfNeeded(ctx, convID); err != nil {
-		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
-	}
-	msgs, err := BuildContext(r.db, convID, instruction, nil, r.turnToolsFiltered(ctx))
+	msgs, err := r.contextForTurn(ctx, convID, instruction, nil)
 	if err != nil {
 		return err
 	}
@@ -496,7 +567,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	client, err := r.client(ctx)
 	if err != nil {
 		r.emitProviderStatus(false, 0, err.Error())
-		r.failTurn(ctx, convID, "", err.Error())
+		r.failTurn(ctx, convID, "", errorKind(err), friendlyTurnError(err))
 		return nil
 	}
 
@@ -544,6 +615,12 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 		attachments: attachments,
 		emit:        true,
 		agentID:     orchID,
+		// Dibaca sekali per giliran: setting berubah di tengah giliran
+		// berlaku pada giliran berikutnya, bukan memotong stream yang
+		// sedang berjalan.
+		showThoughts:      showThinkingEnabled(ctx, r.db),
+		streamInterval:    perfStreamInterval(ctx, r.db),
+		parallelToolCalls: perf.ParallelToolLimit(ctx, r.db, MaxParallelToolCalls),
 	}
 	if orchID != "" {
 		// Orchestrator ikut membaca mailbox-nya (M-3): worker bisa bertanya
@@ -564,12 +641,12 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	//    berhenti.
 	if out.err != nil {
 		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
-		r.failTurn(context.WithoutCancel(ctx), convID, msgID, friendlyTurnError(out.err))
+		r.failTurn(context.WithoutCancel(ctx), convID, msgID, errorKind(out.err), friendlyTurnError(out.err))
 		return nil
 	}
 	if out.interrupted {
 		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
-		r.failTurn(context.WithoutCancel(ctx), convID, msgID, "giliran dihentikan")
+		r.failTurn(context.WithoutCancel(ctx), convID, msgID, "interrupted", "giliran dihentikan")
 		return nil
 	}
 
@@ -631,16 +708,24 @@ func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, content, re
 
 // failTurn menyimpan pesan error dan memberi tahu UI — tool yang sudah
 // jalan tetap berjalan (prinsip "kegagalan LLM tidak membatalkan kerja").
-func (r *Runtime) failTurn(ctx context.Context, convID, msgID, errMsg string) {
+//
+// Pesan yang dipersist adalah teksnya saja, tanpa prefiks "Terjadi
+// kesalahan: ". Prefiks itu dulu ditambahkan di sini sekaligus muncul
+// sebagai judul kartu di UI, sehingga satu kegagalan tampil sebagai dua
+// kalimat berbeda tentang hal yang sama. Judul kartu kini datang dari
+// kind, dan isi kartu adalah pesannya apa adanya.
+func (r *Runtime) failTurn(ctx context.Context, convID, msgID, kind, errMsg string) {
 	msg := store.Message{
 		ConversationID: convID,
 		Role:           "system_error",
-		Content:        "Terjadi kesalahan: " + errMsg,
+		Content:        errMsg,
 	}
 	if err := r.db.InsertMessage(ctx, msg); err != nil {
 		r.log.Error("agent: persist error message", "err", err)
 	}
-	r.emit.Emit("chat:done", donePayload{ConvID: convID, MsgID: msgID, Reason: "error", Error: errMsg})
+	r.emit.Emit("chat:done", donePayload{
+		ConvID: convID, MsgID: msgID, Reason: "error", Kind: kind, Error: errMsg,
+	})
 }
 
 func (r *Runtime) rejectTool(callID, reason, convID, msgID, tool string, args map[string]any) store.ToolResultRecord {
@@ -703,11 +788,55 @@ func friendlyTurnError(err error) string {
 	// ke provider yang tumbang lebih lama dari kesabaran loop. Pesannya
 	// menenangkan sekaligus menawarkan jalan keluar — pekerjaan parsial
 	// sudah dipersist dan tombol Continue melanjutkan dari titik itu.
-	if transientLLMErr(err) {
+	//
+	// timeoutErr ikut di sini walau transientLLMErr menolaknya: http.Client
+	// Timeout saat membaca body stream muncul sebagai context deadline
+	// exceeded, dan itu BUKAN pembatalan giliran (Stop memakai cancel).
+	// Tanpa cabang ini user melihat teks mentah "llm: gagal setelah
+	// retry: llm: stream read: context deadline exceeded".
+	if transientLLMErr(err) || timeoutErr(err) {
 		return "Koneksi ke provider AI terputus lebih lama dari yang bisa ditunggu. " +
 			"Pekerjaan sampai titik ini tersimpan — lanjutkan giliran dari titik terakhir."
 	}
 	return err.Error()
+}
+
+// timeoutErr melaporkan apakah rantai error berakhir pada timeout baca
+// (net.Error timeout atau context deadline), termasuk pembungkusan
+// "gagal setelah retry" dan "stream read" dari client LLM.
+func timeoutErr(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// errorKind mengklasifikasikan error giliran untuk judul kartu di UI.
+// Nilainya stabil dan dipakai frontend; jangan ganti tanpa memperbarui
+// pemetaan di ChatErrorCard.
+func errorKind(err error) string {
+	var auth *llm.ErrAuth
+	if errors.As(err, &auth) {
+		return "auth"
+	}
+	var st *llm.ErrStatus
+	if errors.As(err, &st) {
+		switch st.Status {
+		case 402:
+			return "quota"
+		case 429:
+			return "rate_limit"
+		}
+		return "provider"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "interrupted"
+	}
+	if timeoutErr(err) || transientLLMErr(err) {
+		return "network"
+	}
+	return "unknown"
 }
 
 func unquote(s string) string {
