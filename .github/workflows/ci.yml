@@ -183,7 +183,10 @@ jobs:
             FuzzForminatorBuildBody \
             FuzzMainWPParseRegister \
             FuzzMainWPVersionFromBody \
-            FuzzMainWPUserValidation
+            FuzzMainWPUserValidation \
+            FuzzNextJSNormalizePaths \
+            FuzzNextJSExposed \
+            FuzzNextJSBaseURL
           do
             echo "::group::$target"
             go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s

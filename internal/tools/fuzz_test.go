@@ -874,3 +874,164 @@ func FuzzPHPVersionFind(f *testing.F) {
 		}
 	})
 }
+
+// FuzzNextJSNormalizePaths: input path dari model → normalizer tidak
+// boleh panic, dan SETIAP path yang lolos harus aman untuk dirangkai ke
+// host: diawali '/', tanpa skema, tanpa '..', tanpa karakter kontrol,
+// tanpa duplikat, dan jumlahnya dibatasi nextjsMaxPaths. Input kosong
+// harus menghasilkan korpus TETAP (bukan daftar kosong).
+func FuzzNextJSNormalizePaths(f *testing.F) {
+	f.Add("")
+	f.Add("/admin")
+	f.Add("/admin,/dashboard")
+	f.Add("/admin,/admin")
+	f.Add("https://evil.example/admin")
+	f.Add("admin")
+	f.Add("/a/../b")
+	f.Add("/a b")
+	f.Add("/a\x00b")
+	f.Add("/a\r\nHost: evil")
+	f.Add("/,")
+	f.Add("/" + strings.Repeat("a", 300))
+	f.Add("/a,/b,/c,/d,/e,/f,/g,/h")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := nextjsNormalizePaths(raw)
+		again, err2 := nextjsNormalizePaths(raw)
+		if (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			if got != nil {
+				t.Fatalf("error tetapi hasil tidak nil: %v", got)
+			}
+			return
+		}
+		if len(got) == 0 {
+			t.Fatal("hasil kosong tanpa error")
+		}
+		if len(got) > nextjsMaxPaths {
+			t.Fatalf("jumlah path %d melebihi batas %d", len(got), nextjsMaxPaths)
+		}
+		if len(got) != len(again) {
+			t.Fatalf("panjang tidak deterministik: %d vs %d", len(got), len(again))
+		}
+		seen := map[string]bool{}
+		for i, p := range got {
+			if p != again[i] {
+				t.Fatalf("urutan tidak deterministik: %v vs %v", got, again)
+			}
+			if !strings.HasPrefix(p, "/") {
+				t.Fatalf("path %q tidak diawali '/'", p)
+			}
+			if strings.Contains(p, "://") {
+				t.Fatalf("path %q memuat skema", p)
+			}
+			if strings.Contains(p, "..") {
+				t.Fatalf("path %q memuat '..'", p)
+			}
+			if strings.HasPrefix(p, "//") {
+				t.Fatalf("path %q dimulai '//'", p)
+			}
+			if u, err := url.PathUnescape(p); err == nil && strings.Contains(u, "..") {
+				t.Fatalf("path %q memuat '..' setelah unescape", p)
+			}
+			if len(p) > 200 {
+				t.Fatalf("path %q panjang %d > 200", p, len(p))
+			}
+			for _, r := range p {
+				if r < 0x20 || r == 0x7f {
+					t.Fatalf("path %q memuat karakter kontrol %q", p, r)
+				}
+			}
+			if seen[p] {
+				t.Fatalf("path duplikat %q di %v", p, got)
+			}
+			seen[p] = true
+		}
+		if strings.TrimSpace(raw) == "" && len(got) != len(nextjsPaths) {
+			t.Fatalf("input kosong menghasilkan %v, ingin korpus tetap %v", got, nextjsPaths)
+		}
+	})
+}
+
+// FuzzNextJSExposed: predikat konfirmasi → deterministik, dan TIDAK
+// PERNAH bernilai true kecuali baseline benar-benar terlindungi, respons
+// bypass berstatus 200, dan panjangnya memenuhi ambang minimum. Ini
+// properti anti-false-positive: gerbang tidak boleh meloloskan sinyal
+// yang lebih lemah dari yang didokumentasikan.
+func FuzzNextJSExposed(f *testing.F) {
+	f.Add(307, "/login", 200, 400, "protected content")
+	f.Add(401, "", 200, 400, "protected content")
+	f.Add(200, "", 200, 400, "open baseline")
+	f.Add(307, "/login", 200, 10, "ok")
+	f.Add(307, "/login", 403, 400, "forbidden")
+	f.Add(307, "/login", 200, 400, "type=\"password\"")
+	f.Add(302, "/home", 200, 400, "redirect non-login")
+
+	f.Fuzz(func(t *testing.T, bStatus int, bLoc string, yStatus, yLen int, body string) {
+		base := nextjsProbe{status: bStatus, location: bLoc}
+		bypass := nextjsProbe{status: yStatus, length: yLen, body: body}
+		soft := nextjsProbe{status: 404}
+		got := nextjsExposed(base, bypass, soft)
+		if got != nextjsExposed(base, bypass, soft) {
+			t.Fatal("predikat tidak deterministik")
+		}
+		if !got {
+			return
+		}
+		if !nextjsProtected(base) {
+			t.Fatal("exposed true padahal baseline tidak terlindungi")
+		}
+		if yStatus != 200 {
+			t.Fatalf("exposed true padahal status bypass %d", yStatus)
+		}
+		if yLen < nextjsMinBody {
+			t.Fatalf("exposed true padahal panjang body %d < %d", yLen, nextjsMinBody)
+		}
+		if nextjsLoginFormRe.MatchString(body) {
+			t.Fatal("exposed true padahal body adalah form login")
+		}
+	})
+}
+
+// FuzzNextJSBaseURL: URL target acak → parser tidak boleh panic, dan
+// hasil yang valid tidak boleh membawa query/fragment/trailing slash
+// (path probe dirangkai langsung setelahnya).
+func FuzzNextJSBaseURL(f *testing.F) {
+	f.Add("https://h.example")
+	f.Add("https://h.example/")
+	f.Add("https://h.example/app")
+	f.Add("https://h.example/app/")
+	f.Add("http://[::1]:3000/app")
+	f.Add("https://h.example/app?x=1#frag")
+	f.Add("not a url")
+	f.Add("")
+	f.Add("ftp://h.example")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := nextjsBaseURL(raw)
+		if _, err2 := nextjsBaseURL(raw); (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			return
+		}
+		if got == "" {
+			t.Fatal("URL valid menghasilkan string kosong")
+		}
+		if strings.HasSuffix(got, "/") {
+			t.Fatalf("base URL berakhir '/' : %q", got)
+		}
+		if strings.ContainsAny(got, "?#") {
+			t.Fatalf("base URL memuat query/fragment: %q", got)
+		}
+		u, perr := url.Parse(got)
+		if perr != nil || u.Host == "" {
+			t.Fatalf("base URL tidak valid: %q", got)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			t.Fatalf("skema %q lolos (hanya http/https): %q", u.Scheme, got)
+		}
+	})
+}

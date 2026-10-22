@@ -235,6 +235,20 @@ func RegisterAll() {
 	// halaman yang sama tertutup tanpa cookie. Nilai cookie tidak pernah
 	// disimpan; tidak ada post-exploitation. RiskLevel HIGH → gate M-A.
 	registry.Register(MainWPRegister())
+	// Eksploitasi native lanjutan (T16, permintaan user):
+	// nextjs_middleware_bypass mereproduksi CVE-2025-29927. Next.js
+	// memakai header x-middleware-subrequest untuk mendeteksi subrequest
+	// internal; versi rentan tidak memvalidasinya dari klien luar,
+	// sehingga nilai TETAP (nama file middleware diulang 5× =
+	// MAX_RECURSION_DEPTH) melewati middleware beserta pemeriksaan
+	// otorisasinya. Konfirmasi diferensial 3 arah per path: baseline
+	// tanpa header harus terlindungi, kontrol depth-1 harus TETAP
+	// terlindungi, bypass depth-5 harus 200 berisi konten non-login dan
+	// bukan soft-404; hit diulang. Kontrol yang ikut terbuka = mekanisme
+	// lain, tidak diklaim. Model hanya boleh menyebut path (host dari
+	// targets); tidak ada payload, kredensial, atau POST. RiskLevel HIGH
+	// → gate M-A.
+	registry.Register(NextJSMiddlewareBypass())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

@@ -71,12 +71,14 @@ Behavior:
 	   (confirmed, file_read), nosql_inject (confirmed), ldap_inject
 	   (confirmed), jwt_audit (confirmed), php_session_uaf (confirmed,
 	   cmd_output), forminator_upload (confirmed, write_confirmed,
-	   cmd_output), mainwp_register (confirmed, admin_session).
+	   cmd_output), mainwp_register (confirmed, admin_session),
+	   nextjs_middleware_bypass (confirmed, bypass).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
 	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
-	   forminator_upload and mainwp_register, require user approval
+	   forminator_upload, mainwp_register and nextjs_middleware_bypass,
+	   require user approval
 	   before they run. ssti_eval's engine/confirmed
 	   output feeds rce_exec (same URL + param); read CVE ids from
 	   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
@@ -103,7 +105,18 @@ Behavior:
 	   discarded. confirmed + admin_session mean the site issued
 	   authentication cookies AND those cookies opened administrator-only
 	   pages that stay closed without them. Cookie values are never
-	   stored or quoted.
+	   stored or quoted. nextjs_middleware_bypass reproduces
+	   CVE-2025-29927 on a Next.js app: it sends one fixed header
+	   (x-middleware-subrequest carrying the middleware file name
+	   repeated five times) to a set of protected paths. It has no
+	   payload and no credential; you may name paths (each starting with
+	   "/") but never a host or URL — the host always comes from
+	   targets. confirmed + bypass mean the baseline request was
+	   protected, a depth-one control value stayed protected, and the
+	   depth-five value returned real protected content that is neither
+	   a login form nor a catch-all page, reproduced on a second try.
+	   Version is not claimed. A site that opens for any header value is
+	   reported as a different mechanism and never claimed as this CVE.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not
