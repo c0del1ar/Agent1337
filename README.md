@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 113+ deterministic tools across discovery, OSINT
+- **Toolkit** — 114+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -28,7 +28,7 @@ Feature surface:
   tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
   rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
   php_session_uaf, forminator_upload, mainwp_register,
-  nextjs_middleware_bypass, vite_fs_bypass)
+  nextjs_middleware_bypass, vite_fs_bypass, n8n_form_file_read)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -81,7 +81,20 @@ Feature surface:
   content matching that file's signature, and a second suffix syntax
   plus a repeated baseline must reproduce it. A server whose plain
   `@fs` URL already serves the file has no gate at all and is reported
-  as ungated, never as this CVE. Defensive
+  as ungated, never as this CVE; n8n_form_file_read reproduces
+  CVE-2026-21858 ("Ni8mare") by POSTing one fixed JSON body to an n8n
+  Form Webhook endpoint — n8n calls `copyBinaryFile()` on
+  `req.body.files` without checking that the request is really
+  `multipart/form-data`, so a client-controlled `filepath` is read and
+  returned. It carries no payload, no command and no credential, and
+  reads only the same fixed corpus of well-known system files, so the
+  endpoint is the only thing the model chooses. Proof is differential:
+  a negative control naming a definitely-nonexistent path (generated
+  per run) must return no file signature, a real corpus path must
+  return 2xx content matching that file's signature, and a second read
+  plus a repeated control must reproduce it with identical content. If
+  the negative control already yields a signature the response does not
+  depend on the path sent, so nothing is claimed. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, and `detection_payloads` (validates the embedded

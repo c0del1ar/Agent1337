@@ -47,7 +47,15 @@ the Vite tranche (vite_fs_bypass — CVE-2025-30208: fixed `?raw??` /
 model never names a file, and a differential 403-baseline → 200-content
 confirmation with a second suffix and a repeated baseline; a server that
 already serves the file without the suffix is reported as ungated, not
-as this CVE) are shipped. What remains, in the order I would tackle them:
+as this CVE), and the n8n tranche (n8n_form_file_read — CVE-2026-21858
+"Ni8mare": one fixed JSON body whose `files.filepath` n8n reads because
+it never verifies the request is `multipart/form-data`, the same fixed
+well-known-file corpus so the model never names a file, and a
+differential confirmation that includes a per-run negative control
+(a nonexistent path must yield no signature), a signature-checked real
+read, and a repeated read plus repeated control; a control that already
+yields a signature means the response does not depend on the path sent
+and nothing is claimed) are shipped. What remains, in the order I would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)
 

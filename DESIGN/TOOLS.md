@@ -174,8 +174,9 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | mainwp_register | `confirmed`, `admin_session` |
 | nextjs_middleware_bypass | `confirmed`, `bypass` |
 | vite_fs_bypass | `confirmed`, `file_read` |
+| n8n_form_file_read | `confirmed`, `file_read` |
 
-The sixteen exploitation tools are also consumers: they take full URLs
+The seventeen exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -230,6 +231,23 @@ matching that file's signature, and a second suffix syntax plus a
 repeated baseline must reproduce it. A server whose plain `@fs` URL
 already serves the file has no gate at all and is reported as `ungated`,
 never as this CVE.
+n8n_form_file_read takes an n8n Form Webhook endpoint URL and reproduces
+CVE-2026-21858 ("Ni8mare"): n8n's form webhook calls
+`prepareFormReturnItem()`/`copyBinaryFile()` on `req.body.files` without
+first checking that the request is `multipart/form-data`, so a JSON body
+carrying a client-controlled `filepath` makes the server read and return
+that file unauthenticated. The tool sends one fixed JSON body and reads
+the same fixed corpus of well-known system files as vite_fs_bypass —
+there is no payload, no command, no credential, and no way for the model
+to name a file or a body field; the endpoint is the only thing it
+chooses. Confirmation is differential: a negative control naming a
+per-run-random nonexistent path must return no file signature (proving
+the body drives the read), a real corpus path must return 2xx content
+matching that file's signature, and a second read plus a repeated
+control must reproduce it with identical content. A control that already
+yields a signature means the response does not depend on the path sent,
+so nothing is claimed. The n8n version is not claimed; the affected
+range is `>= 1.65.0 < 1.121.0`.
 
 Consumer kinds differ:
 

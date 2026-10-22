@@ -102,11 +102,11 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T17 tools: sql_inject,
+Exploitation is native and bounded (the T1–T18 tools: sql_inject,
 command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
 xxe_verify, nosql_inject, ldap_inject, jwt_audit, php_session_uaf,
 forminator_upload, mainwp_register, nextjs_middleware_bypass,
-vite_fs_bypass):
+vite_fs_bypass, n8n_form_file_read):
 they confirm and demonstrate vulnerabilities on user-designated
 targets with fixed payload corpora, bounded extraction (metadata, a
 fixed file list, fixed recon commands, fixed internal endpoints),
@@ -166,7 +166,21 @@ Confirmation is differential: the plain `@fs` URL must be blocked with
 403, the bypass must return content matching that file's signature, and
 a second suffix syntax plus a repeated baseline must reproduce it. A
 server whose plain `@fs` URL already serves the file has no gate at all
-and is reported as ungated, never as this CVE.
+and is reported as ungated, never as this CVE. n8n_form_file_read
+reproduces CVE-2026-21858 with one fixed JSON body and no payload: n8n
+calls `copyBinaryFile()` on `req.body.files` without checking that the
+request is `multipart/form-data`, so the `filepath` in that body is
+read. The body shape is tool-built and the file corpus is the same
+fixed list of well-known system files — the model chooses only the
+endpoint, so this is not a file-relay path, it cannot name a body field,
+and it never reads the n8n database, config, or encryption key that the
+real chain would need. Confirmation is differential and includes a
+negative control: a per-run-random nonexistent path must return no file
+signature, a real corpus path must return 2xx content matching that
+file's signature, and a second read plus a repeated control must
+reproduce it with identical content. A control that already yields a
+signature means the response does not depend on the path sent, so
+nothing is claimed, and the version is not claimed.
 They never relay arbitrary queries,
 commands, files, or URLs from the model, and never build persistence,
 C2, or self-propagation.
