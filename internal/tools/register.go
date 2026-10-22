@@ -207,6 +207,14 @@ func RegisterAll() {
 	registry.Register(NoSQLInject())
 	registry.Register(LDAPInject())
 	registry.Register(JWTAudit())
+	// Eksploitasi native lanjutan (T13, permintaan user): php_session_uaf
+	// mereproduksi rantai php2shell (CVE-2026-109618 / CVE-2026-109619).
+	// Upload multipart PHP_SESSION_UPLOAD_PROGRESS berisi payload TETAP
+	// (canary + id/ver) dipadu sapuan path file sesi + nama param LFI
+	// TETAP; bukti = canary + output perintah, diverifikasi canary KEDUA
+	// pada SID baru. 5xx/reset selama upload bertahap hanya indikator
+	// crash — tidak pernah menjadi konfirmasi. RiskLevel HIGH → gate M-A.
+	registry.Register(PHPSessionUAF())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

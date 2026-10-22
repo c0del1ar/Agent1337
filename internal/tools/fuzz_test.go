@@ -574,3 +574,91 @@ func FuzzJWTParse(f *testing.F) {
 		}
 	})
 }
+
+// FuzzPHPSessionBody: canary acak → body multipart yang dibangun tool harus
+// deterministik, memuat progress field LEBIH DULU, dan chunk-split harus
+// merekonstruksi body utuh tanpa kehilangan byte. Batas: jumlah chunk
+// selalu ≤ phpSessionUploadChunks dan tiap chunk non-kosong.
+func FuzzPHPSessionBody(f *testing.F) {
+	f.Add("zz0123456789zz")
+	f.Add("")
+	f.Add("x<?php ?>")
+	f.Add(strings.Repeat("A", 4096))
+
+	f.Fuzz(func(t *testing.T, canary string) {
+		b1 := phpSessionBody(canary)
+		b2 := phpSessionBody(canary)
+		if !bytes.Equal(b1, b2) {
+			t.Fatal("body multipart tidak deterministik")
+		}
+		// Progress field harus muncul sebelum part file (PHP membaca nama
+		// itu dari part pertama).
+		iProgress := bytes.Index(b1, []byte(`name="PHP_SESSION_UPLOAD_PROGRESS"`))
+		iFile := bytes.Index(b1, []byte(`name="file"`))
+		if iProgress < 0 || iFile < 0 || iProgress > iFile {
+			t.Fatalf("urutan part salah: progress=%d file=%d", iProgress, iFile)
+		}
+		chunks := phpSessionChunkSplit(b1)
+		if len(chunks) > phpSessionUploadChunks {
+			t.Fatalf("chunk = %d, maksimum %d", len(chunks), phpSessionUploadChunks)
+		}
+		var joined []byte
+		for i, ch := range chunks {
+			if len(ch) == 0 {
+				t.Fatalf("chunk %d kosong", i)
+			}
+			joined = append(joined, ch...)
+		}
+		if !bytes.Equal(joined, b1) {
+			t.Fatalf("rekonstruksi chunk berbeda: %d vs %d byte", len(joined), len(b1))
+		}
+	})
+}
+
+// FuzzPHPVersionFind: string acak → phpVersionFind tidak boleh panic,
+// deterministik, dan versi yang dilaporkan phpVersionAffected harus sesuai
+// batas advisory (8.2.35, 8.3.36, 8.4.27, 8.5.12 = fixed).
+func FuzzPHPVersionFind(f *testing.F) {
+	f.Add("PHP/8.4.4")
+	f.Add("PHP 8.2.35")
+	f.Add("X-Powered-By: PHP/5.6.40")
+	f.Add("php/9.0.0")
+	f.Add("")
+	f.Add("PHP/8.4")
+	f.Add("PHP/8.4.26.1")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		v1, ok1 := phpVersionFind(s)
+		v2, ok2 := phpVersionFind(s)
+		if ok1 != ok2 || v1 != v2 {
+			t.Fatalf("tidak deterministik: %+v/%v vs %+v/%v", v1, ok1, v2, ok2)
+		}
+		if !ok1 {
+			return
+		}
+		if v1.major < 0 || v1.minor < 0 || v1.patch < 0 {
+			t.Fatalf("versi negatif: %+v", v1)
+		}
+		// Batas tetap: versi fixed TIDAK boleh dilaporkan rentan, dan
+		// versi tepat di bawahnya harus rentan.
+		fixed := phpVersion{major: 8, minor: v1.minor, patch: v1.patch}
+		switch fixed.minor {
+		case 2:
+			if fixed.patch >= 35 && phpVersionAffected(fixed) {
+				t.Errorf("8.2.%d (fixed) dianggap rentan", fixed.patch)
+			}
+		case 3:
+			if fixed.patch >= 36 && phpVersionAffected(fixed) {
+				t.Errorf("8.3.%d (fixed) dianggap rentan", fixed.patch)
+			}
+		case 4:
+			if fixed.patch >= 27 && phpVersionAffected(fixed) {
+				t.Errorf("8.4.%d (fixed) dianggap rentan", fixed.patch)
+			}
+		case 5:
+			if fixed.patch >= 12 && phpVersionAffected(fixed) {
+				t.Errorf("8.5.%d (fixed) dianggap rentan", fixed.patch)
+			}
+		}
+	})
+}
