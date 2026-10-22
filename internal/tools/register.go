@@ -225,6 +225,16 @@ func RegisterAll() {
 	// tersaji sebagai source dilaporkan write_confirmed, bukan RCE.
 	// RiskLevel HIGH → gate M-A.
 	registry.Register(ForminatorUpload())
+	// Eksploitasi native lanjutan (T15, permintaan user): mainwp_register
+	// mereproduksi bypass autentikasi MainWP Child < 6.1.2 (registrasi
+	// situs tanpa password → sesi administrator tanpa autentikasi). Satu
+	// POST `function=register` dengan kunci publik RSA-2048 yang dibangun
+	// tool (kunci privat dibuang, field `server` tidak dikirim) membuat
+	// child site menerbitkan cookie autentikasi; konfirmasi berlapis =
+	// register=OK + cookie terbit + halaman admin terbuka dengan cookie +
+	// halaman yang sama tertutup tanpa cookie. Nilai cookie tidak pernah
+	// disimpan; tidak ada post-exploitation. RiskLevel HIGH → gate M-A.
+	registry.Register(MainWPRegister())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

@@ -705,6 +705,128 @@ func FuzzForminatorBuildBody(f *testing.F) {
 	})
 }
 
+// FuzzMainWPParseRegister: body respons acak → parser pembungkus
+// `<mainwp>base64(json)</mainwp>` tidak boleh panic dan deterministik.
+// Pembungkus tanpa base64/JSON valid harus DITOLAK, bukan menghasilkan
+// register=OK palsu.
+func FuzzMainWPParseRegister(f *testing.F) {
+	okRaw, _ := json.Marshal(map[string]any{"register": "OK", "user": "admin", "version": "6.1.1"})
+	f.Add("<mainwp>" + base64.StdEncoding.EncodeToString(okRaw) + "</mainwp>")
+	f.Add("<mainwp></mainwp>")
+	f.Add("<mainwp>!!!!</mainwp>")
+	f.Add("<mainwp>aGVsbG8=</mainwp>")
+	f.Add("")
+	f.Add(`<html><mainwp>eyJhIjoxfQ==</mainwp></html>`)
+
+	f.Fuzz(func(t *testing.T, body string) {
+		r1, ok1 := mainwpParseRegister(body)
+		r2, ok2 := mainwpParseRegister(body)
+		if ok1 != ok2 || r1 != r2 {
+			t.Fatalf("tidak deterministik: %+v/%v vs %+v/%v", r1, ok1, r2, ok2)
+		}
+		if !ok1 {
+			return
+		}
+		// Parser tidak boleh MENGARANG nilai: setiap field yang dilaporkan
+		// harus ada di JSON sumber dengan nilai yang sama. Nilai register
+		// arbitrer aman — pemanggil hanya menerima "OK" sebagai sukses.
+		m := mainwpWrapRe.FindStringSubmatch(body)
+		if m == nil {
+			t.Fatal("parse berhasil tanpa pembungkus")
+		}
+		raw, err := base64.StdEncoding.DecodeString(m[1])
+		if err != nil {
+			t.Fatalf("parse berhasil atas base64 rusak: %v", err)
+		}
+		var src map[string]any
+		if err := json.Unmarshal(raw, &src); err != nil {
+			t.Fatalf("parse berhasil atas JSON rusak: %v", err)
+		}
+		for _, got := range []struct{ key, val string }{
+			{"register", r1.register},
+			{"user", r1.user},
+			{"uniqueId", r1.uniqueID},
+			{"version", r1.version},
+			{"wpversion", r1.wpVersion},
+			{"error", r1.errMsg},
+			{"error_code", r1.errCode},
+		} {
+			want, _ := src[got.key].(string)
+			if got.val != want {
+				t.Fatalf("%s = %q, sumber %q (parser mengarang)", got.key, got.val, want)
+			}
+		}
+	})
+}
+
+// FuzzMainWPVersionFromBody: readme/HTML acak → fingerprint versi tidak
+// boleh panic, deterministik, dan versi yang dilaporkan harus konsisten
+// dengan gerbang affected (< 6.1.2).
+func FuzzMainWPVersionFromBody(f *testing.F) {
+	f.Add("Stable tag: 6.1.1\n")
+	f.Add(`<link href="/wp-content/plugins/mainwp-child/x.css?ver=6.1.2">`)
+	f.Add("Stable tag: 999999999999999999999999\n")
+	f.Add("")
+	f.Add("Stable tag: 6.1\n")
+
+	f.Fuzz(func(t *testing.T, body string) {
+		v1, ok1 := mainwpVersionFromBody(body)
+		v2, ok2 := mainwpVersionFromBody(body)
+		if ok1 != ok2 || v1 != v2 {
+			t.Fatalf("tidak deterministik: %+v/%v vs %+v/%v", v1, ok1, v2, ok2)
+		}
+		if !ok1 {
+			return
+		}
+		if v1.major < 0 || v1.minor < 0 || v1.patch < 0 {
+			t.Fatalf("versi negatif: %+v", v1)
+		}
+		// Batas tetap: 6.1.2 dan sesudahnya tidak boleh dianggap rentan.
+		fixed := mainwpVersion{major: 6, minor: 1, patch: 2}
+		if mainwpVersionAffected(fixed) {
+			t.Fatal("6.1.2 (fixed) dianggap rentan")
+		}
+		if !mainwpVersionAffected(mainwpVersion{major: 6, minor: 1, patch: 1}) {
+			t.Fatal("6.1.1 (rentan) dianggap fixed")
+		}
+	})
+}
+
+// FuzzMainWPUserValidation: nama login acak → validator harus menolak
+// karakter di luar charset dan tidak pernah menerima string kosong.
+func FuzzMainWPUserValidation(f *testing.F) {
+	f.Add("admin")
+	f.Add("admin")
+	f.Add("a.b_c-d@e")
+	f.Add("")
+	f.Add("ad min")
+	f.Add("admin;id")
+	f.Add(strings.Repeat("a", 61))
+
+	f.Fuzz(func(t *testing.T, user string) {
+		got := mainwpUserRe.MatchString(user)
+		again := mainwpUserRe.MatchString(user)
+		if got != again {
+			t.Fatal("validasi tidak deterministik")
+		}
+		if got {
+			if user == "" {
+				t.Fatal("string kosong lolos validasi")
+			}
+			if len(user) > 60 {
+				t.Fatalf("panjang %d lolos validasi", len(user))
+			}
+			for _, r := range user {
+				ok := r == '.' || r == '_' || r == '@' || r == '-' ||
+					(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+				if !ok {
+					t.Fatalf("karakter %q lolos validasi", r)
+				}
+			}
+		}
+	})
+}
+
 // FuzzPHPVersionFind: string acak → phpVersionFind tidak boleh panic,
 // deterministik, dan versi yang dilaporkan phpVersionAffected harus sesuai
 // batas advisory (8.2.35, 8.3.36, 8.4.27, 8.5.12 = fixed).

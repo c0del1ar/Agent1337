@@ -71,12 +71,13 @@ Behavior:
 	   (confirmed, file_read), nosql_inject (confirmed), ldap_inject
 	   (confirmed), jwt_audit (confirmed), php_session_uaf (confirmed,
 	   cmd_output), forminator_upload (confirmed, write_confirmed,
-	   cmd_output).
+	   cmd_output), mainwp_register (confirmed, admin_session).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
-	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf and
-	   forminator_upload, require user approval before they run. ssti_eval's engine/confirmed
+	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
+	   forminator_upload and mainwp_register, require user approval
+	   before they run. ssti_eval's engine/confirmed
 	   output feeds rce_exec (same URL + param); read CVE ids from
 	   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
 	   cve_poc's and xxe_verify's "callback" must be a literal IP:port the
@@ -95,6 +96,14 @@ Behavior:
 	   per-run canary; confirmed + cmd_output mean the fixed recon
 	   commands actually executed, write_confirmed means the file was
 	   located but served as source or neutralised by .htaccess.
+	   mainwp_register reproduces the MainWP Child < 6.1.2
+	   unauthenticated administrator bypass on a WordPress site: it
+	   sends one register POST with a single login name you choose (not
+	   a wordlist) and a tool-generated public key whose private half is
+	   discarded. confirmed + admin_session mean the site issued
+	   authentication cookies AND those cookies opened administrator-only
+	   pages that stay closed without them. Cookie values are never
+	   stored or quoted.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not
