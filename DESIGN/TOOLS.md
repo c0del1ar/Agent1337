@@ -173,8 +173,9 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | forminator_upload | `confirmed`, `write_confirmed`, `cmd_output` |
 | mainwp_register | `confirmed`, `admin_session` |
 | nextjs_middleware_bypass | `confirmed`, `bypass` |
+| vite_fs_bypass | `confirmed`, `file_read` |
 
-The fifteen exploitation tools are also consumers: they take full URLs
+The sixteen exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -218,6 +219,17 @@ neither a login form nor a soft-404 page, then the hit is re-verified.
 A site that opens for any header value is reported as a different
 mechanism and never claimed as this CVE; the Next.js version is not
 claimed because fingerprinting is unreliable.
+vite_fs_bypass takes a Vite dev server URL and reproduces CVE-2025-30208
+by appending one fixed query suffix (`?raw??` or `?import&raw??`) to an
+`@fs` URL. It carries no payload and no credential, and the model cannot
+name a file: the corpus is a fixed list of well-known system files
+(`/etc/passwd`, `/etc/os-release`, `/etc/hosts`, `/etc/hostname`), so
+only the target is user-chosen. Confirmation is differential — the plain
+`@fs` URL must be blocked with 403, the bypass must return 200 content
+matching that file's signature, and a second suffix syntax plus a
+repeated baseline must reproduce it. A server whose plain `@fs` URL
+already serves the file has no gate at all and is reported as `ungated`,
+never as this CVE.
 
 Consumer kinds differ:
 

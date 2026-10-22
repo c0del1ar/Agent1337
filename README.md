@@ -11,7 +11,7 @@ Feature surface:
 - **Agent runtime** — streaming chat, parallel tool calls, task chaining
   (`task:<id>`), iteration cap with Continue, message queueing, multi-agent
   workers with per-agent cancel, context compaction.
-- **Toolkit** — 112+ deterministic tools across discovery, OSINT
+- **Toolkit** — 113+ deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -28,7 +28,7 @@ Feature surface:
   tools (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
   rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
   php_session_uaf, forminator_upload, mainwp_register,
-  nextjs_middleware_bypass)
+  nextjs_middleware_bypass, vite_fs_bypass)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -72,7 +72,16 @@ Feature surface:
   must return real protected content that is neither a login form nor a
   catch-all page, reproduced on a second attempt. A site that opens for
   any header value is a different mechanism and is never claimed as
-  this CVE; the Next.js version is not claimed. Defensive
+  this CVE; the Next.js version is not claimed; vite_fs_bypass
+  reproduces CVE-2025-30208 by appending one fixed query suffix
+  (`?raw??` or `?import&raw??`) to an `@fs` URL on a Vite dev server.
+  It reads only a fixed corpus of well-known system files — the model
+  chooses the target, never a file — and confirms differentially: the
+  plain `@fs` URL must be blocked with 403, the bypass must return real
+  content matching that file's signature, and a second suffix syntax
+  plus a repeated baseline must reproduce it. A server whose plain
+  `@fs` URL already serves the file has no gate at all and is reported
+  as ungated, never as this CVE. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, and `detection_payloads` (validates the embedded

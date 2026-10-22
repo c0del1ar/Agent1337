@@ -41,8 +41,13 @@ with cookie values never stored), and the Next.js tranche
 times, no payload and no credential, model-supplied paths only, and a
 three-way differential (protected baseline, protected depth-one control,
 real content at depth five) with re-verification; a site that opens for
-any header value is a different mechanism and is never claimed) are
-shipped. What remains, in the order I would tackle them:
+any header value is a different mechanism and is never claimed), and
+the Vite tranche (vite_fs_bypass — CVE-2025-30208: fixed `?raw??` /
+`?import&raw??` suffixes on `@fs`, a fixed well-known-file corpus so the
+model never names a file, and a differential 403-baseline → 200-content
+confirmation with a second suffix and a repeated baseline; a server that
+already serves the file without the suffix is reported as ungated, not
+as this CVE) are shipped. What remains, in the order I would tackle them:
 
 ## 1. MCP OAuth / authenticated remote servers (M)
 

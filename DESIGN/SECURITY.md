@@ -102,10 +102,11 @@ MCP preset, or future milestone adds them:
   internet or guesses scope. OSINT tools only query public services
   with user-supplied values, and say so in their manifests.
 
-Exploitation is native and bounded (the T1–T16 tools: sql_inject,
+Exploitation is native and bounded (the T1–T17 tools: sql_inject,
 command_inject, lfi_read, ssti_eval, ssrf_fetch, rce_exec, cve_poc,
 xxe_verify, nosql_inject, ldap_inject, jwt_audit, php_session_uaf,
-forminator_upload, mainwp_register, nextjs_middleware_bypass):
+forminator_upload, mainwp_register, nextjs_middleware_bypass,
+vite_fs_bypass):
 they confirm and demonstrate vulnerabilities on user-designated
 targets with fixed payload corpora, bounded extraction (metadata, a
 fixed file list, fixed recon commands, fixed internal endpoints),
@@ -156,6 +157,16 @@ the depth-five value must return real protected content that is neither
 a login form nor a catch-all page, reproduced on a second attempt. A
 site that opens for any header value is reported as a different
 mechanism, never as this CVE, and the version is not claimed.
+vite_fs_bypass reproduces CVE-2025-30208 with a fixed query suffix
+(`?raw??` / `?import&raw??`) on an `@fs` URL. It has no payload and no
+credential, and the file corpus is fixed to well-known system files —
+the model chooses only the target, so this is not a file-relay path and
+it never reads application secrets such as `.env` or key material.
+Confirmation is differential: the plain `@fs` URL must be blocked with
+403, the bypass must return content matching that file's signature, and
+a second suffix syntax plus a repeated baseline must reproduce it. A
+server whose plain `@fs` URL already serves the file has no gate at all
+and is reported as ungated, never as this CVE.
 They never relay arbitrary queries,
 commands, files, or URLs from the model, and never build persistence,
 C2, or self-propagation.
