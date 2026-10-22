@@ -215,6 +215,16 @@ func RegisterAll() {
 	// pada SID baru. 5xx/reset selama upload bertahap hanya indikator
 	// crash — tidak pernah menjadi konfirmasi. RiskLevel HIGH → gate M-A.
 	registry.Register(PHPSessionUAF())
+	// Eksploitasi native lanjutan (T14, permintaan user): forminator_upload
+	// mereproduksi CVE-2026-15748 (Forminator <= 1.56.1, upload file
+	// arbitrer tanpa autentikasi → RCE). Record select palsu ([return]=1)
+	// membawa field_type=upload + additional-type=ph(p) sehingga file PHP
+	// lolos blocklist MIME; path dipulihkan lewat REST media WordPress
+	// (use_library + canary di nama file) tanpa menebak wp_hash. Bukti =
+	// canary + output id/ver, diverifikasi canary KEDUA; file yang hanya
+	// tersaji sebagai source dilaporkan write_confirmed, bukan RCE.
+	// RiskLevel HIGH → gate M-A.
+	registry.Register(ForminatorUpload())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

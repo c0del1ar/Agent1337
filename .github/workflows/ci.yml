@@ -178,7 +178,9 @@ jobs:
             FuzzNoSQLEncode \
             FuzzJWTParse \
             FuzzPHPSessionBody \
-            FuzzPHPVersionFind
+            FuzzPHPVersionFind \
+            FuzzForminatorParseForm \
+            FuzzForminatorBuildBody
           do
             echo "::group::$target"
             go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime=20s

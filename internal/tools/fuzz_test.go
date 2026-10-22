@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -611,6 +612,95 @@ func FuzzPHPSessionBody(f *testing.F) {
 		}
 		if !bytes.Equal(joined, b1) {
 			t.Fatalf("rekonstruksi chunk berbeda: %d vs %d byte", len(joined), len(b1))
+		}
+	})
+}
+
+// FuzzForminatorParseForm: HTML target acak/termutasi → parser tidak boleh
+// panic, deterministik, dan field pembawa (`carrier`) tidak boleh ikut
+// terisi skalar — PHP akan meruntuhkan array record palsu menjadi string
+// dan seluruh rantai eksploitasi gagal. Nama upload selalu tanpa akhiran
+// `[]` karena $_FILES memakai nama dasarnya.
+func FuzzForminatorParseForm(f *testing.F) {
+	f.Add(`<form><input type="hidden" name="form_id" value="12">` +
+		`<input type="hidden" name="forminator_nonce" value="abc123">` +
+		`<select name="select-1"><option value="">-</option><option value="a">A</option></select>` +
+		`<input type="text" name="name-1"><input type="file" name="upload-1[]"></form>`)
+	f.Add(`<input type="file" name="upload-2">`)
+	f.Add(`<select name="select-2"></select>`)
+	f.Add(`<link rel="https://api.w.org/" href="https://example.com/wp-json/">`)
+	f.Add(``)
+
+	f.Fuzz(func(t *testing.T, html string) {
+		f1 := forminatorParseForm(html)
+		f2 := forminatorParseForm(html)
+		if f1.formID != f2.formID || f1.nonce != f2.nonce ||
+			f1.pageID != f2.pageID || f1.upload != f2.upload || f1.carrier != f2.carrier {
+			t.Fatal("parse form tidak deterministik")
+		}
+		if f1.fields == nil {
+			t.Fatal("fields nil")
+		}
+		if len(f1.fields) != len(f2.fields) {
+			t.Fatalf("jumlah field berbeda: %d vs %d", len(f1.fields), len(f2.fields))
+		}
+		for k, v := range f1.fields {
+			if v != f2.fields[k] {
+				t.Fatalf("nilai field %q berbeda", k)
+			}
+			if k == f1.carrier {
+				t.Fatalf("field pembawa %q terisi skalar", k)
+			}
+			if k == "" {
+				t.Fatal("nama field kosong ikut terisi")
+			}
+			if forminatorSkipField(k) {
+				t.Fatalf("field terlarang ikut terisi: %q", k)
+			}
+		}
+		if strings.HasSuffix(f1.upload, "[]") {
+			t.Fatalf("nama upload masih berakhiran []: %q", f1.upload)
+		}
+	})
+}
+
+// FuzzForminatorBuildBody: canary/nama field acak → body multipart harus
+// deterministik, memuat record `[return]` (gerbang set_field_data), dan
+// TIDAK pernah memuat field pembawa sebagai skalar. Part file harus memakai
+// nama field upload asli (satu part memenuhi gate has_upload sekaligus
+// record palsu) dan body ditutup boundary.
+func FuzzForminatorBuildBody(f *testing.F) {
+	f.Add("zz0123456789zz", "12", "upload-1", "select-1", "abc123")
+	f.Add("", "", "", "", "")
+	f.Add("zzffffffffffffzz", "9", "upload-2[]", "select-2", "nonce")
+
+	f.Fuzz(func(t *testing.T, canary, formID, upload, carrier, nonce string) {
+		form := forminatorForm{
+			formID:  formID,
+			nonce:   nonce,
+			pageID:  "0",
+			upload:  strings.TrimSuffix(upload, "[]"),
+			carrier: carrier,
+			fields:  map[string]string{"name-1": "agent1337"},
+		}
+		b1 := forminatorBuildBody(canary, form, "https://example.com/form/", forminatorBypasses[0])
+		b2 := forminatorBuildBody(canary, form, "https://example.com/form/", forminatorBypasses[0])
+		if !bytes.Equal(b1, b2) {
+			t.Fatal("body multipart tidak deterministik")
+		}
+		if !bytes.HasSuffix(b1, []byte("\r\n--"+forminatorBoundary+"--\r\n")) {
+			t.Fatal("body tidak ditutup boundary")
+		}
+		if !bytes.Contains(b1, []byte(fmt.Sprintf("name=%q", carrier+"[return]"))) {
+			t.Fatalf("record pembawa tanpa [return]: %q", carrier)
+		}
+		// Skalar pembawa + array record palsu membuat PHP meruntuhkan array
+		// menjadi string. Bandingkan hanya bila nama upload berbeda.
+		if carrier != form.upload && bytes.Contains(b1, []byte(fmt.Sprintf("name=%q\r\n\r\n", carrier))) {
+			t.Fatalf("field pembawa terkirim sebagai skalar: %q", carrier)
+		}
+		if form.upload != "" && !bytes.Contains(b1, []byte(fmt.Sprintf("name=%q; filename=", form.upload))) {
+			t.Fatalf("part file tidak memakai nama upload asli: %q", form.upload)
 		}
 	})
 }

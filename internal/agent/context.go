@@ -70,12 +70,13 @@ Behavior:
 	   rce_exec (confirmed, cmd_output), cve_poc (confirmed), xxe_verify
 	   (confirmed, file_read), nosql_inject (confirmed), ldap_inject
 	   (confirmed), jwt_audit (confirmed), php_session_uaf (confirmed,
+	   cmd_output), forminator_upload (confirmed, write_confirmed,
 	   cmd_output).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
-	   them, plus rce_exec, cve_poc, jwt_audit and php_session_uaf,
-	   require user approval before they run. ssti_eval's engine/confirmed
+	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf and
+	   forminator_upload, require user approval before they run. ssti_eval's engine/confirmed
 	   output feeds rce_exec (same URL + param); read CVE ids from
 	   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
 	   cve_poc's and xxe_verify's "callback" must be a literal IP:port the
@@ -86,7 +87,14 @@ Behavior:
 	   URL: it takes the page URL and an optional "params" list of LFI
 	   parameter names, and its upload carries only the fixed recon
 	   commands id/ver — a 5xx during the paced upload is a crash
-	   indicator, never a confirmation.
+	   indicator, never a confirmation. forminator_upload reproduces
+	   CVE-2026-15748 (Forminator Forms <= 1.56.1) on a WordPress page
+	   URL: it submits the form with one forged field record (fixed
+	   return/upload keys) and one fixed MIME-bypass file, then locates
+	   the stored file through the public media REST endpoint using a
+	   per-run canary; confirmed + cmd_output mean the fixed recon
+	   commands actually executed, write_confirmed means the file was
+	   located but served as source or neutralised by .htaccess.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not
