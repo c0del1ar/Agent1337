@@ -198,7 +198,13 @@ by its per-run canary. Its states are mutually exclusive — `confirmed`
 plus `cmd_output` when the fixed recon commands executed and a second
 canary verified the chain, `write_confirmed` when the file was located
 but is inert (served as source or neutralised by .htaccess), and
-`unlocated` when nothing appeared in the media library. mainwp_register
+`unlocated` when nothing appeared in the media library. The located
+file is only fetched from the target's own host: if WordPress reports a
+`source_url` on a different host (a site configured with another
+hostname than the one you scanned), the write is still reported as
+`write_confirmed` with that reason, and the URL is not fetched. Re-run
+against the host the site is configured for to get the execution
+evidence. mainwp_register
 takes a WordPress site URL plus ONE administrator login name (never a
 wordlist) and reproduces the MainWP Child < 6.1.2 passwordless
 registration bypass: it POSTs `function=register` with a public key it
