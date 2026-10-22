@@ -249,6 +249,16 @@ func RegisterAll() {
 	// targets); tidak ada payload, kredensial, atau POST. RiskLevel HIGH
 	// → gate M-A.
 	registry.Register(NextJSMiddlewareBypass())
+	// Eksploitasi native lanjutan (T17, permintaan user): vite_fs_bypass
+	// mereproduksi CVE-2025-30208 — suffix query TETAP (?raw?? /
+	// ?import&raw??) pada URL @fs melewati server.fs.deny Vite dan
+	// menyajikan file di luar allow list. Korpus file TETAP (well-known
+	// system files); model hanya memilih target, tidak pernah memilih
+	// file. Konfirmasi diferensial: baseline @fs harus 403, bypass harus
+	// 200 + signature file, verifikasi memakai suffix kedua + baseline
+	// ulang. Baseline yang sudah menyajikan file = gate tidak ada
+	// (ungated), bukan CVE ini. RiskLevel HIGH → gate M-A.
+	registry.Register(ViteFSBypass())
 	// Terakhir: shell_run punya Gate, jadi ia memakai jalur konfirmasi
 	// di gateway.
 	registry.Register(ShellRun())

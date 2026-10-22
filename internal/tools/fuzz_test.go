@@ -1035,3 +1035,118 @@ func FuzzNextJSBaseURL(f *testing.F) {
 		}
 	})
 }
+
+// FuzzViteRawContent: body respons modul Vite → extractor tidak boleh
+// panic, dan TIDAK PERNAH mengembalikan HTML/penanda penolakan sebagai
+// isi file. Ini properti anti-false-positive: halaman error, SPA shell,
+// dan halaman 403 tidak boleh lolos sebagai "file terbaca".
+func FuzzViteRawContent(f *testing.F) {
+	f.Add(`export default "root:x:0:0:root:/root:/bin/bash\n"`)
+	f.Add(`export default "a\"b\\c"`)
+	f.Add(`export default "tab\there"`)
+	f.Add(`export default "uni\u0041"`)
+	f.Add(`export default "unterminated`)
+	f.Add(`export default 42`)
+	f.Add(`<html><body>not found</body></html>`)
+	f.Add(`<!DOCTYPE html><p>spa</p>`)
+	f.Add(`root:x:0:0:root:/root:/bin/bash`)
+	f.Add(``)
+	f.Add(`export default "` + strings.Repeat("A", 9000) + `"`)
+
+	f.Fuzz(func(t *testing.T, body string) {
+		got, ok := viteRawContent(body)
+		again, ok2 := viteRawContent(body)
+		if ok != ok2 || got != again {
+			t.Fatal("extractor tidak deterministik")
+		}
+		if !ok {
+			return
+		}
+		low := strings.ToLower(got)
+		if strings.Contains(low, "<html") || strings.Contains(low, "<!doctype") ||
+			strings.Contains(low, "<body") {
+			t.Fatalf("HTML lolos sebagai isi file: %q", got)
+		}
+		if strings.Contains(got, viteDenyMarker) {
+			t.Fatalf("halaman penolakan lolos sebagai isi file: %q", got)
+		}
+	})
+}
+
+// FuzzViteFileContent: gerbang signature → deterministik, dan hasil yang
+// diterima SELALU lolos signature file tersebut serta tidak memuat
+// penanda penolakan. Dijalankan untuk setiap file di korpus tetap.
+func FuzzViteFileContent(f *testing.F) {
+	f.Add(`export default "root:x:0:0:root:/root:/bin/bash\n"`)
+	f.Add(`export default "PRETTY_NAME=\"Debian\"\n"`)
+	f.Add(`export default "127.0.0.1 localhost\n"`)
+	f.Add(`export default "web01.example.test\n"`)
+	f.Add(`export default "<html>403 Restricted</html>"`)
+	f.Add(`export default "outside of Vite serving allow list"`)
+	f.Add(`export default ""`)
+	f.Add(``)
+	f.Add(`<html><body>error</body></html>`)
+
+	f.Fuzz(func(t *testing.T, body string) {
+		for _, file := range viteFiles {
+			content, ok := viteFileContent(body, file)
+			content2, ok2 := viteFileContent(body, file)
+			if ok != ok2 || content != content2 {
+				t.Fatalf("%s: gerbang tidak deterministik", file.label)
+			}
+			if !ok {
+				continue
+			}
+			if !file.sig(content) {
+				t.Fatalf("%s: konten diterima tanpa lolos signature", file.label)
+			}
+			if strings.Contains(content, viteDenyMarker) {
+				t.Fatalf("%s: konten diterima padahal memuat penanda penolakan", file.label)
+			}
+			if len(content) > viteMaxContentBytes {
+				t.Fatalf("%s: konten %d byte melebihi batas %d", file.label, len(content), viteMaxContentBytes)
+			}
+		}
+	})
+}
+
+// FuzzViteOrigin: URL target acak → parser tidak boleh panic, dan hasil
+// yang valid selalu http/https dengan host, tanpa path/query/fragment
+// (path `@fs` dirangkai langsung setelahnya).
+func FuzzViteOrigin(f *testing.F) {
+	f.Add("https://h.example")
+	f.Add("https://h.example/app/")
+	f.Add("http://[::1]:5173/x")
+	f.Add("HTTPS://h.example:8443/y")
+	f.Add("https://h.example/app?x=1#f")
+	f.Add("not a url")
+	f.Add("")
+	f.Add("ftp://h.example")
+	f.Add("file:///etc/passwd")
+
+	f.Fuzz(func(t *testing.T, raw string) {
+		got, err := viteOrigin(raw)
+		if _, err2 := viteOrigin(raw); (err == nil) != (err2 == nil) {
+			t.Fatal("hasil tidak deterministik")
+		}
+		if err != nil {
+			return
+		}
+		if got == "" {
+			t.Fatal("URL valid menghasilkan string kosong")
+		}
+		if strings.HasSuffix(got, "/") {
+			t.Fatalf("origin berakhir '/' : %q", got)
+		}
+		if strings.ContainsAny(got, "?#") {
+			t.Fatalf("origin memuat query/fragment: %q", got)
+		}
+		u, perr := url.Parse(got)
+		if perr != nil || u.Host == "" {
+			t.Fatalf("origin tidak valid: %q", got)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			t.Fatalf("skema %q lolos (hanya http/https): %q", u.Scheme, got)
+		}
+	})
+}

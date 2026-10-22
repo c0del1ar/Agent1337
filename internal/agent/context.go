@@ -72,13 +72,14 @@ Behavior:
 	   (confirmed), jwt_audit (confirmed), php_session_uaf (confirmed,
 	   cmd_output), forminator_upload (confirmed, write_confirmed,
 	   cmd_output), mainwp_register (confirmed, admin_session),
-	   nextjs_middleware_bypass (confirmed, bypass).
+	   nextjs_middleware_bypass (confirmed, bypass), vite_fs_bypass
+	   (confirmed, file_read).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
 	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
-	   forminator_upload, mainwp_register and nextjs_middleware_bypass,
-	   require user approval
+	   forminator_upload, mainwp_register, nextjs_middleware_bypass and
+	   vite_fs_bypass, require user approval
 	   before they run. ssti_eval's engine/confirmed
 	   output feeds rce_exec (same URL + param); read CVE ids from
 	   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
@@ -117,6 +118,18 @@ Behavior:
 	   a login form nor a catch-all page, reproduced on a second try.
 	   Version is not claimed. A site that opens for any header value is
 	   reported as a different mechanism and never claimed as this CVE.
+	   vite_fs_bypass reproduces CVE-2025-30208 on a Vite dev server: it
+	   appends one fixed query suffix (?raw?? or ?import&raw??) to an
+	   @fs URL. There is no payload and no credential, and you cannot
+	   name a file — the corpus is a fixed list of well-known system
+	   files (/etc/passwd, /etc/os-release, /etc/hosts, /etc/hostname),
+	   so only the target URL is yours to choose. confirmed + file_read
+	   mean the plain @fs URL was blocked with 403, the bypass returned
+	   real file content matching that file's signature, and a second
+	   suffix syntax plus a repeated baseline reproduced it. A server
+	   whose plain @fs URL already serves the file has no gate at all:
+	   that is reported as ungated, never as this CVE. Version is not
+	   claimed.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not
