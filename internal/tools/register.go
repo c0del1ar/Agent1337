@@ -297,6 +297,17 @@ func RegisterAll() {
 	// Rute plugin yang tidak ada = bukan target ini, tidak diklaim.
 	// RiskLevel HIGH → gate M-A.
 	registry.Register(GrafanaPathTraversal())
+	// Eksploitasi native lanjutan (T20, permintaan user):
+	// node_brotli_trigger mereproduksi CVE-2026-111497 (out-of-bounds
+	// write di decoder Brotli Node.js). Stream TETAP (SHA-256 pinned)
+	// dikirim lewat tiga transport TETAP: framed TCP, body HTTP
+	// ber-Content-Encoding br, atau origin lokal transien yang di-fetch
+	// target. Konfirmasi diferensial: health baseline wajib sehat, lalu
+	// empat pemeriksaan pasca-trigger harus gagal; build yang dipatch
+	// menolak stream dan tetap sehat (`rejected`). Target DIBATASI
+	// loopback seperti POC upstream; profil RCE-nya tidak
+	// diimplementasikan. RiskLevel HIGH → gate M-A.
+	registry.Register(NodeBrotliTrigger())
 	// Harness interaktif: todo_read/todo_write memberi rencana kerja yang
 	// persisten per percakapan (bertahan lintas giliran dan iteration cap),
 	// ask_user memblokir giliran sampai user menjawab keputusan yang memang

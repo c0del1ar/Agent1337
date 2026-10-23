@@ -76,13 +76,15 @@ Behavior:
 	   cmd_output), mainwp_register (confirmed, admin_session),
 	   nextjs_middleware_bypass (confirmed, bypass), vite_fs_bypass
 	   (confirmed, file_read), n8n_form_file_read (confirmed, file_read),
-	   grafana_path_traversal (confirmed, file_read).
+	   grafana_path_traversal (confirmed, file_read), node_brotli_trigger
+	   (confirmed).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
 	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
 	   forminator_upload, mainwp_register, nextjs_middleware_bypass,
-	   vite_fs_bypass, n8n_form_file_read and grafana_path_traversal,
+	   vite_fs_bypass, n8n_form_file_read, grafana_path_traversal and
+	   node_brotli_trigger,
 	   require user approval
 	   before they run. ssti_eval's engine/confirmed
 	   output feeds rce_exec (same URL + param); read CVE ids from
@@ -163,6 +165,24 @@ Behavior:
 	   a second plugin id returned byte-identical content with the control
 	   still closed. A target whose plugin route is absent is never
 	   claimed. Version is not claimed from traversal behaviour.
+	   node_brotli_trigger reproduces CVE-2026-111497 — an out-of-bounds
+	   write in Node.js's Brotli decoder — on LOOPBACK labs only, matching
+	   the upstream PoC's safety boundary. It generates one fixed
+	   malformed Brotli stream (SHA-256 pinned) and delivers it through one
+	   of three fixed transports: framed TCP (the reference record/
+	   stock-node lab on port 3000), an HTTP request body with
+	   Content-Encoding: br, or a transient local origin the target
+	   fetches. There is no payload, command, callback or credential of
+	   yours, and targets must be 127.0.0.1, ::1 or localhost — a remote
+	   host is rejected outright. confirmed means the lab answered its
+	   health check before the attempt and then failed four post-trigger
+	   checks, so this is availability impact (DoS). A patched build
+	   rejects the stream (ERR, ERR__ERROR_FORMAT_BLOCK_SWITCH or a
+	   decompression error) and stays healthy, which is reported as
+	   rejected — never as this CVE. The upstream RCE profiles are NOT
+	   implemented, so never describe a confirmed run as remote code
+	   execution. The trigger is ~23 MB and can take a service down; run
+	   it only against labs the user owns.
    URL tools (http_probe, web_fuzz) receive the full URLs including scheme,
    port and path; host tools receive host[:port]. If a reference fails, the
    stdout/stderr in the tool result — read them and react, do not

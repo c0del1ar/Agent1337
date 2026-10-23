@@ -62,7 +62,14 @@ well-known-file corpus so the model names neither, and a differential
 confirmation requiring a plugin.json baseline carrying that plugin's own
 id, a negative control that yields no signature, a signature-checked
 real read, a byte-identical second read through another plugin id, and a
-repeated control; a target without the plugin route is never claimed)
+repeated control; a target without the plugin route is never claimed),
+and the Node.js Brotli tranche (node_brotli_trigger — CVE-2026-111497:
+the fixed malformed stream from the upstream PoC, SHA-256 pinned before
+sending, delivered over framed TCP, a chunked `Content-Encoding: br`
+body, or a transient local origin the target fetches; loopback-only
+targets, and a differential health-based confirmation in which a patched
+build's stream rejection is reported as `rejected`; the upstream RCE
+profiles are deliberately not implemented)
 are shipped. What remains, in the order I would tackle them:
 
 ## Done since the last revision
