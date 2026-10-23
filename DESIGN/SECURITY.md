@@ -91,7 +91,3 @@ compacted-history summaries, vision images the user explicitly
 attached. Never sent: attachment contents (except explicitly attached
 images), raw logs, absolute paths, MCP env values, API keys.
 
-One documented exception: `credential_exposed` summaries carry found
-credential values in plaintext (see the note at the end of §8). Running
-it therefore sends those values to the configured provider. Set
-`redact=true` when the provider must not see them.

@@ -35,7 +35,7 @@ Feature surface:
   rce_exec, cve_poc, xxe_verify, nosql_inject, ldap_inject, jwt_audit,
   php_session_uaf, forminator_upload, mainwp_register,
   nextjs_middleware_bypass, vite_fs_bypass, n8n_form_file_read,
-  grafana_path_traversal)
+  grafana_path_traversal, node_brotli_trigger)
   that confirm and demonstrate vulnerabilities
   against user-designated targets with bounded extraction — fixed
   payload corpora, hard request caps, and per-call approval gates; they
@@ -112,7 +112,21 @@ Feature surface:
   path must return no file signature, the real traversal must return
   200 content matching the file's signature, and a second plugin id
   must return byte-identical content with the control still closed. A
-  target without the plugin route is never claimed. Defensive
+  target without the plugin route is never claimed; node_brotli_trigger
+  reproduces CVE-2026-111497 (out-of-bounds write in Node.js's Brotli
+  decoder) strictly on loopback labs, following the upstream PoC's own
+  boundary. It builds one fixed malformed Brotli stream, verifies it
+  against the PoC's SHA-256, and delivers it through one of three fixed
+  transports — framed TCP against the reference record/stock-node
+  service, a chunked HTTP body with `Content-Encoding: br`, or a
+  transient local origin the target fetches. Targets must be
+  `127.0.0.1`, `::1` or `localhost`; there is no payload, command or
+  callback the model can supply. Proof is differential: the lab must
+  answer its health check before the attempt and then fail four
+  post-trigger checks. A patched build rejects the stream
+  (`ERR__ERROR_FORMAT_BLOCK_SWITCH` or a decompression error) and stays
+  healthy, reported as `rejected`; the upstream RCE profiles are not
+  implemented, so the claim is availability impact only. Defensive
   depth: cookie/session
   attribute audit, TLS/JA3S fingerprinting, canary-based web vuln
   probing, `credential_exposed` (detects leaked credentials in a

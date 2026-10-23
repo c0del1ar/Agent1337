@@ -177,8 +177,9 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | vite_fs_bypass | `confirmed`, `file_read` |
 | n8n_form_file_read | `confirmed`, `file_read` |
 | grafana_path_traversal | `confirmed`, `file_read` |
+| node_brotli_trigger | `confirmed` |
 
-The eighteen exploitation tools are also consumers: they take full URLs
+The nineteen exploitation tools are also consumers: they take full URLs
 (`task:<id>` chained from web_vuln_probe's `candidate` state or given
 directly), because an injection point is a URL plus a parameter, and
 their output rows are themselves chainable — e.g. a `confirmed`
@@ -270,6 +271,30 @@ control must reproduce it with identical content. A control that already
 yields a signature means the response does not depend on the path sent,
 so nothing is claimed. The n8n version is not claimed; the affected
 range is `>= 1.65.0 < 1.121.0`.
+node_brotli_trigger takes a LOOPBACK lab URL and reproduces
+CVE-2026-111497 — an out-of-bounds write in Node.js's Brotli decoder —
+following the upstream PoC's own boundary: targets must be `127.0.0.1`,
+`::1` or `localhost`, and a hostname that resolves outside loopback is
+rejected. The tool builds the one fixed malformed stream and checks it
+against the PoC's SHA-256 before sending, so the model never supplies a
+payload, command, URL or callback. Three fixed transports cover the
+upstream lab matrix: `framed` (4-byte length-prefixed TCP with a
+two-stage trigger, the reference record/stock-node service on port
+3000), `http_body` (chunked POST body with `Content-Encoding: br` for
+body-parser labs), and `http_fetch` (a transient local origin, alive for
+one attempt, that the target fetches — the same shape as cve_poc's
+transient listener, but it only serves this one response). Confirmation
+is differential: the lab's health check must pass first, then four
+post-trigger checks must all fail. A patched build rejects the stream
+(`ERR …`, `ERR__ERROR_FORMAT_BLOCK_SWITCH`, or a decompression error)
+and stays healthy, which is reported as `rejected`; a target that
+neither dies nor rejects is `survived`; a lab that is already unhealthy
+before the attempt is an error, never a confirmation. The upstream RCE
+profiles (exact Node v24.9.0 worker images) are deliberately not
+implemented — their proof depends on binary offsets and allocation
+order for one specific image — so this tool claims availability impact
+only, and the prompt tells the model never to describe a confirmed run
+as remote code execution.
 
 Consumer kinds differ:
 
