@@ -240,6 +240,48 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                 </label>
               </div>
 
+              <label className="scope-guard-row">
+                <input
+                  type="checkbox"
+                  checked={cfg.watch ?? false}
+                  onChange={(e) => setCfg({ ...cfg, watch: e.target.checked })}
+                />
+                <span>
+                  <strong>Watch scope changes</strong> — re-sync this program every 6 hours
+                  and record what changed (saved below; also audited). Requires the HackerOne
+                  token below.
+                </span>
+              </label>
+
+              {cfg.lastDelta && (cfg.lastDelta.added?.length || cfg.lastDelta.removed?.length || cfg.lastDelta.changed?.length) ? (
+                <div className="scope-delta" aria-label="Scope changes since last sync">
+                  <div className="project-reports-head">
+                    <span>
+                      Scope changes
+                      {cfg.lastDelta.at
+                        ? ` — ${new Date(cfg.lastDelta.at * 1000).toLocaleString()}`
+                        : ""}
+                    </span>
+                  </div>
+                  {(cfg.lastDelta.added ?? []).map((e) => (
+                    <p key={`a${e.value}`} className="scope-delta-line scope-delta-add">
+                      + {e.kind} {e.value}
+                      {e.bounty ? " (bounty)" : ""}
+                    </p>
+                  ))}
+                  {(cfg.lastDelta.removed ?? []).map((e) => (
+                    <p key={`r${e.value}`} className="scope-delta-line scope-delta-del">
+                      − {e.kind} {e.value}
+                    </p>
+                  ))}
+                  {(cfg.lastDelta.changed ?? []).map((c, i) => (
+                    <p key={`c${i}`} className="scope-delta-line">
+                      ≠ {c.kind} {c.value}: {c.field} {c.from} → {c.to}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
+
               <div className="scope-sync-row">
                 <input
                   className="input mono"

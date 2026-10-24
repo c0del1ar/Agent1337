@@ -69,6 +69,11 @@ type ScopeConfig struct {
 	PolicyURL string       `json:"policyUrl,omitempty"`
 	SyncedAt  int64        `json:"syncedAt,omitempty"`
 	Entries   []ScopeEntry `json:"entries"`
+	// Watch (issue #30): sinkron ulang berkala + delta scope terakhir.
+	Watch          bool       `json:"watch,omitempty"`
+	WatchIntervalS int64      `json:"watchIntervalS,omitempty"`
+	LastCheckAt    int64      `json:"lastCheckAt,omitempty"`
+	LastDelta      DeltaScope `json:"lastDelta,omitempty"`
 }
 
 // Key settings untuk scope satu proyek.

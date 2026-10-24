@@ -31,6 +31,7 @@ import (
 	"agent1337/internal/gateway"
 	"agent1337/internal/housekeeping"
 	"agent1337/internal/mcp"
+	"agent1337/internal/programs"
 	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
@@ -133,6 +134,14 @@ func (a *App) startup(ctx context.Context) {
 	// Retensi & kebersihan workspace (PLAN/06 §5): prune task_logs > 7
 	// hari + sapu folder Results yatim, sekarang lalu tiap 24 jam.
 	housekeeping.Start(ctx, a.db, a.workspace, a.logger)
+	// Watcher scope program (issue #30): sinkron berkala per proyek
+	// opt-in; delta tercatat di audit (tanpa isi scope penuh).
+	programs.StartWatcher(ctx, a.db, a.logger, func(wsID string, d programs.DeltaScope) {
+		a.audit.Record(audit.EventProgramsDelta, "", "", audit.Detail{
+			"project": wsID, "added": len(d.Added),
+			"removed": len(d.Removed), "changed": len(d.Changed),
+		}, audit.OutcomeOk)
+	})
 	if len(a.recovered) > 0 {
 		wailsruntime.EventsEmit(ctx, "workspace:recovered", map[string]any{"taskIds": a.recovered})
 	}

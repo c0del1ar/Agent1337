@@ -1353,6 +1353,21 @@ export interface ScopeEntry {
   source?: string; // synced | manual
 }
 
+export interface ScopeChangeItem {
+  kind: string;
+  value: string;
+  field: string; // bounty | excluded | maxSeverity
+  from: string;
+  to: string;
+}
+
+export interface ScopeDelta {
+  added?: ScopeEntry[];
+  removed?: ScopeEntry[];
+  changed?: ScopeChangeItem[];
+  at?: number;
+}
+
 export interface ScopeConfig {
   guard: boolean;
   platform?: string;
@@ -1361,6 +1376,11 @@ export interface ScopeConfig {
   policyUrl?: string;
   syncedAt?: number;
   entries: ScopeEntry[] | null;
+  // Watcher (#30)
+  watch?: boolean;
+  watchIntervalS?: number;
+  lastCheckAt?: number;
+  lastDelta?: ScopeDelta;
 }
 
 export async function scopeGet(projectId: string): Promise<ScopeConfig> {

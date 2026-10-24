@@ -31,7 +31,9 @@ const (
 	EventScopeBlock Event = "scope.block"
 	// Transisi state temuan (issue #23) — isi laporan TIDAK ikut
 	// direkam, hanya perpindahan state + id temuan.
-	EventFindingState    Event = "finding.state"
+	EventFindingState Event = "finding.state"
+	// Delta scope program dari watcher (issue #30).
+	EventProgramsDelta   Event = "programs.delta"
 	EventSettingsChange  Event = "settings.change"
 	EventProviderTest    Event = "provider.test"
 	EventDetectionChange Event = "detection.change"
