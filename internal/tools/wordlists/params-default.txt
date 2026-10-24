@@ -1,0 +1,123 @@
+# params-default.txt — korpus nama parameter untuk param_mine (issue #25).
+# HANYA NAMA: pola ^[a-zA-Z0-9_.\[\]-]{1,32}$ dijaga test — tidak ada
+# payload, kutip, spasi, atau sintaks template. Baris kosong/# diabaikan.
+# Umum
+id ids uid uuid guid ref ref_id object object_id item item_id record record_id
+record_id entity entity_id node node_id parent parent_id child child_id
+type kind category group group_id class style theme lang locale currency
+region country state province city zip postal address street phone mobile
+name first_name last_name full_name nickname display_name username user user_id
+email mail inbox account account_id profile profile_id contact contact_id
+title subject description detail details content body text message note notes
+comment comments caption label tag tags keyword keywords topic subject_id
+value data payload input field fields form format output output_format
+mode view display layout page_size items_per_page per_page limit offset skip
+take count total start end from to date date_from date_to time timestamp
+created_at updated_at expires expiry duration period range begin finish
+sort sort_by sort_field order order_by direction asc desc reverse
+filter filters search query q find lookup keyword_search term terms
+action do task task_id job job_id process process_id step event event_id
+status state_machine phase stage level priority severity rank score rating
+enable disable enabled disabled active inactive visible hidden published draft
+archived deleted trashed restore purge expire lock unlock locked
+submit save update edit modify change create add new delete remove destroy
+drop truncate insert append prepend merge split copy move rename clone duplicate
+next prev previous current last first index offset_page cursor page_token token
+api api_key apikey key secret password passwd pwd pass credential token_id
+session session_id csrf xsrf csrf_token authenticity_token nonce state
+auth authentication authorization access_token refresh_token id_token bearer
+client_id client_secret audience scope redirect redirect_uri redirect_url
+return return_url return_to callback callback_url continue continue_url
+next_url goto dest destination target_url out url_uri uri link href
+file file_name filename filepath file_path path dir directory folder disk
+drive mount storage upload upload_id download export import archive extract
+backup restore snapshot image photo avatar thumb thumbnail icon logo banner
+attachment attachment_id document document_id media media_id asset asset_id
+img src source target window frame iframe embed stream feed channel
+format_json xml yaml csv tsv jsonp pretty minify indent wrap encoding charset
+charset_code compress gzip deflate cache cache_control ttl expires_at refresh
+cdn static assets public private shared tmp temp test testing debug dev
+development staging production environment env config configuration conf
+settings options preferences props parameters params param args arguments
+options_list select multi toggle check unchecked radio checkbox choice
+option_id variant variant_id sku product product_id price amount quantity
+qty discount tax subtotal total_amount currency_code payment payment_id
+invoice invoice_id order order_id order_number basket cart cart_id checkout
+transaction transaction_id receipt shipment shipment_id tracking delivery
+store store_id shop shop_id vendor vendor_id supplier merchant marketplace
+role role_id permission permission_id privilege grant scope_id policy
+policy_id rule rule_id rule_set acl access group_name team team_id org
+organization organization_id tenant tenant_id company company_id workspace
+workspace_id project project_id board board_id list list_id card card_id
+column column_id ticket ticket_id issue issue_id bug feature milestone
+sprint release build version version_id revision commit branch tag_name
+repo repository clone fork pull push merge_id diff patch changelog
+analytics metrics stats statistics report report_id dashboard widget chart
+graph view_id segment cohort funnel event_type dimension measure aggregate
+group_by having window period_type interval frequency timezone tz dst
+notification notification_id notify alert alert_id subscribe unsubscribe
+webhook webhook_id endpoint endpoint_id integration integration_id hook
+secret_key access_key private_key public_key cert certificate signature
+digest checksum hash algorithm cipher padding iv salt iterations kdf
+user_agent browser device platform os version_os app_version build_number
+locale_id language fallback translation i18n msgid message_id error errors
+error_code reason cause stack trace log log_id level_id verbosity
+guest anonymous public_token invite invitation referral promo coupon
+voucher gift_card credit debit balance points reward loyalty referral_id
+utm_source utm_medium utm_campaign utm_term utm_content utm_id gclid fbclid
+msclkid mc_eid mc_cid referrer referer source_url origin ancestor
+preview thumbnail_size crop resize width height scale ratio quality
+dpi compress_level strip_meta rotate flip filter_type brightness contrast
+opacity blur sharpen saturation hue grayscale sepia vignette watermark
+delay timeout_ms timeout interval_ms retry retries backoff jitter
+concurrency workers threads pool queue batch batch_size chunk chunk_size
+stream_id since until before after around exactly contains starts ends
+like ilike regex glob pattern match exact fuzzy proximity distance radius
+lat latitude lon longitude lng altitude zoom bounds bbox northeast southwest
+place place_id geocode geohash what3words plus_code address_id subpremise
+number floor suite building block sector zone area district county parish
+municipality locality suburb neighborhood alley lane court place_type
+is_island landlocked coastline elevation population timezone_id dst_rule
+as_org asn as_number cidr netmask gateway vlan interface alias host
+hostname host_id domain domain_id subdomain fqdn tld dns mx spf dmarc
+dkim ptr ns txt srv cname soa aaaa aaaa_record tunnel proxy forward
+socks http_proxy https_proxy no_proxy bypass exclude include allow deny
+allowlist denylist whitelist blacklist block unblock quarantine sanitize
+validate validation schema strict lenient coercion default_value enum
+oneof anyof allof notof nullable optional required readonly writeonly
+min max min_length max_length minimum maximum exclusive inclusive step
+multiple pattern_id unique index_unique sparse compound shard partition
+replica read_preference write_concern w j journal concern tie breaker
+lww last_write_wins fifo lifo round_robin least_conn random_choice
+hash_key range_key sort_key pk sk rk hk gsi lsi index_name key_condition
+filter_expression projection expression attribute_names attribute_values
+consistent scan forward backward exclusive_start_key last_evaluated_key
+next_token continuation marker cursor_id stream_arn sequence seq
+epoch unix microtime nanos ticks iso8601 rfc3339 rfc2822 human readable
+relative absolute permanent temporary ephemeral volatile transient
+object_type content_type mime multipart boundary attachment_filename
+chunked trailer te accept accept_encoding accept_language accept_charset
+if_modified_since if_none_match if_match if_unmodified_since if_range
+range_header content_range content_length content_disposition etag
+vary origin_header access_control_request_method preflight cors
+xsrf_header_name x_csrf_token x_api_key x_auth_token x_session x_requested
+xmlhttprequest bearer_token basic_digest aws_signature signing_key
+date_header digest_header pkey_secret grant_type code_verifier code_challenge
+challenge_method response_type prompt login_hint scope_id_hint max_age
+ui_locales acr_values display id_token_hint post_logout_redirect_uri
+logout_url sso single_sign_on saml saml_request saml_response relaystate
+assertion audience_restriction name_id in_response_to destination
+protocol binding issuer notbefore not_on_or_after conditions consent
+tenant_id subscription subscription_id plan plan_id quota rate_limit
+burst limit_rate throttle credit_limit overage fair_usage policy_id
+firewall waf ruleset rule_id action_id severity_id log_level trace
+profiling profile_id metrics_enabled telemetry tracing span_id trace_id
+parent_span_id sampled baggage correlation_request_id x_request_id
+request_id idempotency key_id key_version algorithm_id kid jti alg
+enc zip_header crit typ cty p2s p2c apv apu epk skid x5t x5c jwk jwks
+iss sub aud exp nbf iat ata ack token_type token_usage grant_id device_id
+device_code user_code interval_scope verification_uri client_secret_post
+client_secret_basic client_assertion client_assertion_type backchannel
+logout everywhere revoke token_binding thumbprint cert_chain ocsp crl
+serial_number key_usage extended_key_usage subject_alt_name san_cn san_dns
+csr signature_algorithm public_exponent modulus curve point generator

@@ -301,6 +301,10 @@ func RegisterAll() {
 	// GraphQL umum — introspection, field suggestions, content-type,
 	// console path. Model memilih endpoint, bukan query.
 	registry.Register(GraphQLProbe())
+	// param_mine (issue #25): penemuan parameter tersembunyi — korpus
+	// nama TETAP, batch→bisect→verifikasi ulang. Kandidat (bukan
+	// konfirmasi); chaining ke tool eksploitasi ber-gate.
+	registry.Register(ParamMine())
 	// Eksploitasi native lanjutan (T20, permintaan user):
 	// node_brotli_trigger mereproduksi CVE-2026-111497 (out-of-bounds
 	// write di decoder Brotli Node.js). Stream TETAP (SHA-256 pinned)
