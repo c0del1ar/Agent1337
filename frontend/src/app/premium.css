@@ -1381,7 +1381,10 @@ pre,
 .task-drawer,
 .approval-inbox-modal,
 .settings-modal,
-.shortcuts-modal {
+.shortcuts-modal,
+.report-compare-modal,
+.scope-panel-modal,
+.findings-panel-modal {
   border-radius: 16px !important;
   background: color-mix(in srgb, var(--overlay-glass-bg) 95%, transparent) !important;
   border: 1px solid var(--overlay-glass-border) !important;
