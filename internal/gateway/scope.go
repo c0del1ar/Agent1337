@@ -645,3 +645,42 @@ func (g *Gateway) chainTargetsForConsumer(ctx context.Context, taskID string, ur
 	}
 	return chain, "", nil
 }
+
+// resolveAuthProfile me-resolve param auth_profile menjadi header sesi
+// (issue #28). Alias tidak dikenal / percakapan tanpa proyek = tolak
+// keras: jalan dengan sesi yang salah lebih buruk daripada error.
+// Nilai sesi dikembalikan lewat Extra task, bukan params.
+func (g *Gateway) resolveAuthProfile(ctx context.Context, convID string, tool *registry.Tool, clean map[string]any) (registry.AuthHeader, bool, error) {
+	hasParam := false
+	for _, p := range tool.Params {
+		if p.Name == "auth_profile" {
+			hasParam = true
+			break
+		}
+	}
+	if !hasParam {
+		return registry.AuthHeader{}, false, nil
+	}
+	alias, _ := clean["auth_profile"].(string)
+	alias = strings.TrimSpace(alias)
+	if alias == "" {
+		return registry.AuthHeader{}, false, nil
+	}
+	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
+	if wsID == "" {
+		return registry.AuthHeader{}, false, fmt.Errorf("auth profile hanya tersedia untuk percakapan proyek")
+	}
+	name, value, ok := programs.ResolveAuthProfile(ctx, g.db, wsID, alias)
+	if !ok {
+		return registry.AuthHeader{}, false, fmt.Errorf("auth profile %q tidak dikenal di proyek ini — daftarkan di panel Scope", alias)
+	}
+	return registry.AuthHeader{Name: name, Value: value}, true, nil
+}
+
+// taskExtra membungkus header sesi sebagai Extra task (data-only).
+func taskExtra(h registry.AuthHeader, has bool) map[string]any {
+	if !has {
+		return nil
+	}
+	return map[string]any{"auth_header": h}
+}

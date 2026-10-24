@@ -49,6 +49,7 @@ func HTTPProbe() *registry.Tool {
 				Description: "Parallel probes"},
 			{Name: "detect_framework", Type: registry.ParamBool, Default: true,
 				Description: "Fingerprint frameworks from headers/body"},
+			authProfileParam(),
 		},
 		Run: runHTTPProbe,
 	}
@@ -67,6 +68,9 @@ type httpResult struct {
 }
 
 func runHTTPProbe(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	if err := requireAuthResolved(in); err != nil {
+		return registry.Output{}, err
+	}
 	targets, _ := in.Params["targets"].([]string)
 	ports, err := ParsePortSpec(strParam(in.Params, "ports", "80,443,8080,8443"))
 	if err != nil {
@@ -81,7 +85,7 @@ func runHTTPProbe(ctx context.Context, in registry.Input, ev registry.Emitter) (
 	conc := int(intParam(in.Params, "concurrency", defaultConcurrency(2)))
 	detect := boolParam(in.Params, "detect_framework", true)
 
-	client := &http.Client{
+	client := authClient(&http.Client{
 		Timeout: timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > follow {
@@ -95,7 +99,7 @@ func runHTTPProbe(ctx context.Context, in registry.Input, ev registry.Emitter) (
 			TLSHandshakeTimeout:   timeout,
 			ResponseHeaderTimeout: timeout,
 		},
-	}
+	}, in.Extra)
 
 	type probe struct {
 		host  string
@@ -158,13 +162,15 @@ func runHTTPProbe(ctx context.Context, in registry.Input, ev registry.Emitter) (
 				ev.Counter("fw_"+strings.ToLower(res.Framework), 1)
 			}
 			extra := extraJSON(map[string]any{
-				"status": res.Status, "title": res.Title, "server": res.Server,
-				"tech": res.Tech, "framework": res.Framework, "tls": res.TLS,
+				"status": res.Status, "title": maskAuth(res.Title, in.Extra),
+				"server": maskAuth(res.Server, in.Extra),
+				"tech":   res.Tech, "framework": maskAuth(res.Framework, in.Extra),
+				"tls":         res.TLS,
 				"redirect_to": res.RedirectTo, "security_headers": res.SecurityHdr,
 			})
 			ev.Row(registry.Row{
 				Target: pr.url, State: "responded",
-				Detail: fmt.Sprintf("%d %s", res.Status, strings.TrimSpace(res.Title)),
+				Detail: maskAuth(fmt.Sprintf("%d %s", res.Status, strings.TrimSpace(res.Title)), in.Extra),
 				Extra:  extra,
 			})
 			mu.Lock()

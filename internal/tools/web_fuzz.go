@@ -47,6 +47,7 @@ func WebFuzz() *registry.Tool {
 				Description: "Base URL(s) to fuzz, comma separated; may reference a previous task with task:<task_id>"},
 			{Name: "wordlist", Type: registry.ParamEnum, Enum: []string{"small", "default"}, Default: "default",
 				Description: "Built-in path wordlist size (no user-supplied files)"},
+			authProfileParam(),
 			{Name: "base_path", Type: registry.ParamString, Default: "",
 				Description: "Prefix prepended to every word, e.g. \"/app\" to fuzz /app/admin"},
 			{Name: "extensions", Type: registry.ParamString, Default: "",
@@ -89,6 +90,9 @@ type fuzzProbe struct {
 }
 
 func runWebFuzz(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	if err := requireAuthResolved(in); err != nil {
+		return registry.Output{}, err
+	}
 	rawTargets, _ := in.Params["targets"].([]string)
 	if len(rawTargets) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
@@ -122,7 +126,7 @@ func runWebFuzz(ctx context.Context, in registry.Input, ev registry.Emitter) (re
 		return registry.Output{}, fmt.Errorf("tidak ada URL target yang valid (butuh http/https)")
 	}
 
-	client := &http.Client{
+	client := authClient(&http.Client{
 		Timeout: timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if follow && len(via) < 3 {
@@ -137,7 +141,7 @@ func runWebFuzz(ctx context.Context, in registry.Input, ev registry.Emitter) (re
 			ResponseHeaderTimeout: timeout,
 			MaxIdleConnsPerHost:   conc,
 		},
-	}
+	}, in.Extra)
 	defer client.CloseIdleConnections()
 
 	// Kalibrasi soft-404 per base URL: satu request ke path acak yang pasti

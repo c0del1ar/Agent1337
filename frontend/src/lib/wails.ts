@@ -1390,6 +1390,33 @@ export async function scopeSyncHackerOne(
 /** Key settings token Hacker One (global, satu akun). */
 export const SETTING_H1_TOKEN = "programs.hackerone.token";
 
+/** Profil sesi per proyek (#28): replay header via param auth_profile. */
+export interface AuthProfile {
+  alias: string;
+  kind: string; // cookie | bearer | header
+  name?: string; // kind=header: nama header bebas
+  value: string;
+}
+
+export async function authProfilesGet(projectId: string): Promise<AuthProfile[]> {
+  return asArray(await callBinding<AuthProfile[] | null>("AuthProfilesGet", projectId));
+}
+
+export async function authProfilesSave(projectId: string, profiles: AuthProfile[]): Promise<void> {
+  return callBinding<void>("AuthProfilesSave", projectId, profiles);
+}
+
+/** Satu GET verifikasi: status + apakah sesi ter-echo (nilai tidak kembali). */
+export async function authProfileVerify(
+  projectId: string,
+  alias: string,
+  verifyUrl: string,
+): Promise<{ status: number; echoed: boolean }> {
+  return callBinding<{ status: number; echoed: boolean }>(
+    "AuthProfileVerify", projectId, alias, verifyUrl,
+  );
+}
+
 /**
  * Temuan terstruktur per proyek (issue #22). Dibuat agent dari hasil
  * TERKONFIRMASI (finding_create) atau manual dari UI; diekspor sebagai
