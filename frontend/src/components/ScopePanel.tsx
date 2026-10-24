@@ -1,0 +1,346 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  getSettings,
+  saveSettings,
+  scopeGet,
+  scopeSave,
+  scopeSyncHackerOne,
+  SETTING_H1_TOKEN,
+  type ScopeConfig,
+  type ScopeEntry,
+  type WorkspaceEntry,
+} from "../lib/wails";
+import { useFocusTrap } from "../lib/focusTrap";
+import { AlertTriangleIcon, PlusIcon, ShieldIcon, XIcon } from "./icons";
+
+/**
+ * Panel scope program bug bounty satu proyek (issue #21): guard toggle,
+ * meta program, sinkron Hacker One, dan daftar entri manual. Entri
+ * synced hanya bisa dihapus (sync berikutnya mengembalikannya); guard
+ * dan meta disimpan lewat tombol Save.
+ */
+
+const KINDS = ["domain", "wildcard_domain", "url", "cidr", "mobile_app", "other"];
+const PLATFORMS = ["", "hackerone", "bugcrowd", "intigriti", "yeswehack", "other"];
+
+function newEntryId(): string {
+  return `se_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export interface ScopePanelProps {
+  open: boolean;
+  project: WorkspaceEntry | null;
+  onClose: () => void;
+}
+
+export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(panelRef, open);
+  const [cfg, setCfg] = useState<ScopeConfig>({ guard: false, entries: [] });
+  const [token, setToken] = useState("");
+  const [draftKind, setDraftKind] = useState("domain");
+  const [draftValue, setDraftValue] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open || !project) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, project, onClose]);
+
+  useEffect(() => {
+    if (!open || !project) return;
+    setLoading(true);
+    setError("");
+    Promise.all([scopeGet(project.id), getSettings()])
+      .then(([loaded, settings]) => {
+        setCfg({ ...loaded, entries: loaded.entries ?? [] });
+        setToken(settings[SETTING_H1_TOKEN]?.replace(/^"|"$/g, "") ?? "");
+      })
+      .catch((err) => setError(String(err)))
+      .finally(() => setLoading(false));
+  }, [open, project]);
+
+  if (!open || !project) return null;
+
+  const entries = cfg.entries ?? [];
+
+  const setEntries = (next: ScopeEntry[]) => setCfg({ ...cfg, entries: next });
+
+  const addEntry = () => {
+    const value = draftValue.trim();
+    if (!value) return;
+    setEntries([...entries, { id: newEntryId(), kind: draftKind, value, source: "manual" }]);
+    setDraftValue("");
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const next = await scopeSave(project.id, cfg);
+      setCfg({ ...next, entries: next.entries ?? [] });
+      // Token disimpan lewat settings generik bila user mengubahnya.
+      const current = (await getSettings())[SETTING_H1_TOKEN]?.replace(/^"|"$/g, "") ?? "";
+      if (token !== current) {
+        await saveSettings({ [SETTING_H1_TOKEN]: token });
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sync = async () => {
+    setSyncing(true);
+    setError("");
+    try {
+      if (token !== "") {
+        await saveSettings({ [SETTING_H1_TOKEN]: token });
+      }
+      const next = await scopeSyncHackerOne(project.id, cfg.handle ?? "");
+      setCfg({ ...next, entries: next.entries ?? [] });
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const synced = entries.filter((e) => e.source === "synced").length;
+  const excluded = entries.filter((e) => e.excluded).length;
+
+  return createPortal(
+    <div className="approval-modal-overlay" onClick={onClose}>
+      <div
+        ref={panelRef}
+        className="scope-panel-modal"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Program scope"
+        tabIndex={-1}
+      >
+        <div className="report-compare-head">
+          <div className="report-compare-title">
+            <span className="report-compare-icon" aria-hidden="true">
+              <ShieldIcon size={14} />
+            </span>
+            <div>
+              <div className="report-compare-title-main">Program scope</div>
+              <div className="report-compare-title-sub mono">{project.name}</div>
+            </div>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close scope panel" title="Close (Esc)">
+            <XIcon size={14} />
+          </button>
+        </div>
+
+        <div className="scope-panel-body">
+          {loading && <p className="report-compare-muted">Loading scope…</p>}
+          {!loading && error && (
+            <div className="report-compare-error">
+              <AlertTriangleIcon size={14} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {!loading && (
+            <>
+              <label className="scope-guard-row">
+                <input
+                  type="checkbox"
+                  checked={cfg.guard}
+                  onChange={(e) => setCfg({ ...cfg, guard: e.target.checked })}
+                />
+                <span>
+                  <strong>Scope guard</strong> — reject tool calls whose targets fall outside
+                  this scope, in every autonomy mode (like the tool deny list). With no
+                  entries, everything is out of scope.
+                </span>
+              </label>
+
+              <div className="scope-meta-grid">
+                <label>
+                  <span>Platform</span>
+                  <select
+                    className="input"
+                    value={cfg.platform ?? ""}
+                    onChange={(e) => setCfg({ ...cfg, platform: e.target.value })}
+                  >
+                    {PLATFORMS.map((p) => (
+                      <option key={p} value={p}>
+                        {p === "" ? "—" : p}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Handle</span>
+                  <input
+                    className="input mono"
+                    value={cfg.handle ?? ""}
+                    placeholder="e.g. acme"
+                    onChange={(e) => setCfg({ ...cfg, handle: e.target.value })}
+                  />
+                </label>
+                <label>
+                  <span>Program name</span>
+                  <input
+                    className="input"
+                    value={cfg.name ?? ""}
+                    onChange={(e) => setCfg({ ...cfg, name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  <span>Policy URL</span>
+                  <input
+                    className="input mono"
+                    value={cfg.policyUrl ?? ""}
+                    onChange={(e) => setCfg({ ...cfg, policyUrl: e.target.value })}
+                  />
+                </label>
+              </div>
+
+              <div className="scope-sync-row">
+                <input
+                  className="input mono"
+                  type="password"
+                  placeholder="HackerOne API token"
+                  value={token}
+                  aria-label="HackerOne API token"
+                  onChange={(e) => setToken(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={syncing || !(cfg.handle ?? "").trim()}
+                  title={
+                    (cfg.handle ?? "").trim()
+                      ? "Pull structured scopes from the HackerOne API (official API only)"
+                      : "Set the program handle first"
+                  }
+                  onClick={() => void sync()}
+                >
+                  {syncing ? "Syncing…" : `Sync from HackerOne${synced ? ` (${synced} synced)` : ""}`}
+                </button>
+                {cfg.syncedAt ? (
+                  <span className="scope-synced-at mono">
+                    last sync {new Date(cfg.syncedAt * 1000).toLocaleString()}
+                  </span>
+                ) : null}
+              </div>
+
+              <table className="scope-entries-table">
+                <thead>
+                  <tr>
+                    <th>Kind</th>
+                    <th>Value</th>
+                    <th title="Excluded entries always win over inclusions">Excl.</th>
+                    <th>Source</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {entries.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="scope-entries-empty">
+                        No scope entries yet — sync from HackerOne or add manual entries.
+                      </td>
+                    </tr>
+                  )}
+                  {entries.map((e) => (
+                    <tr key={e.id} className={e.excluded ? "scope-row-excluded" : undefined}>
+                      <td className="mono">{e.kind}</td>
+                      <td className="mono" title={e.instruction || e.value}>
+                        {e.value}
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={e.excluded}
+                          aria-label={`Exclude ${e.value}`}
+                          onChange={(ev) =>
+                            setEntries(
+                              entries.map((x) =>
+                                x.id === e.id ? { ...x, excluded: ev.target.checked } : x,
+                              ),
+                            )
+                          }
+                        />
+                      </td>
+                      <td>{e.source === "synced" ? "synced" : "manual"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Remove ${e.value}`}
+                          title="Remove entry"
+                          onClick={() => setEntries(entries.filter((x) => x.id !== e.id))}
+                        >
+                          <XIcon size={12} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="scope-add-row">
+                <select
+                  className="input mono"
+                  value={draftKind}
+                  aria-label="Entry kind"
+                  onChange={(e) => setDraftKind(e.target.value)}
+                >
+                  {KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="input mono"
+                  placeholder="*.example.com / 203.0.113.0/24 / https://…"
+                  value={draftValue}
+                  aria-label="Entry value"
+                  onChange={(e) => setDraftValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") addEntry();
+                  }}
+                />
+                <button type="button" className="btn btn--ghost" onClick={addEntry} disabled={!draftValue.trim()}>
+                  <PlusIcon size={12} />
+                  <span>Add</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="scope-panel-foot">
+          <span className="mono">
+            {entries.length - excluded} in scope · {excluded} excluded
+          </span>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={saving || loading}
+            onClick={() => void save()}
+          >
+            {saving ? "Saving…" : "Save scope"}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

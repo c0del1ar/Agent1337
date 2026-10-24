@@ -16,6 +16,9 @@ internal/gateway   THE choke point: validation, target expansion,
                    modes, deny list, gates, native-first, audit
 internal/taskmgr   task lifecycle: submit/approve/deny/pause/cancel,
                    worker pool, emitter batching, recovery, playbooks runs
+internal/programs  per-project bug bounty program scope (issue #21):
+                   settings-JSON config, domain/wildcard/URL/CIDR matcher,
+                   HackerOne structured-scopes sync, guard prompt block
 internal/registry  tool manifests + contracts (Input/Output/Emitter)
 internal/tools     121 tools, one file each
 internal/llm       OpenAI-compatible streaming client (SSE, retries,

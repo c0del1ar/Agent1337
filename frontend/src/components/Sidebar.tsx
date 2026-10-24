@@ -8,6 +8,7 @@ import {
   PinIcon,
   PinOffIcon,
   PlusIcon,
+  ShieldIcon,
   XIcon,
 } from "./icons";
 import { useChatStore } from "../stores/chatStore";
@@ -22,6 +23,12 @@ import { errorText, toast } from "../stores/toastStore";
  */
 const ReportCompareModal = lazy(() =>
   import("./ReportCompareModal").then((m) => ({ default: m.ReportCompareModal })),
+);
+
+/** Panel scope program bug bounty (issue #21) — sama seperti modal
+ * perbandingan: hanya dimuat saat dibuka. */
+const ScopePanel = lazy(() =>
+  import("./ScopePanel").then((m) => ({ default: m.ScopePanel })),
 );
 import {
   conversationCreate,
@@ -97,6 +104,8 @@ export function Sidebar({
   const [compareError, setCompareError] = useState("");
   const [compareProject, setCompareProject] = useState<WorkspaceEntry | null>(null);
   const [comparison, setComparison] = useState<ReportComparison | null>(null);
+  /** Proyek yang panel scope-nya terbuka (issue #21). */
+  const [scopeProject, setScopeProject] = useState<WorkspaceEntry | null>(null);
   /** Daftar playbook untuk kontrol Run per proyek. */
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   /** Playbook terpilih per proyek. */
@@ -663,6 +672,15 @@ export function Sidebar({
                           <PlusIcon size={11} />
                           <span>New chat</span>
                         </button>
+                        <button
+                          type="button"
+                          className="project-new-chat"
+                          onClick={() => setScopeProject(ws)}
+                          title="Program scope: sync HackerOne scope, manage entries, toggle the scope guard"
+                        >
+                          <ShieldIcon size={11} />
+                          <span>Scope</span>
+                        </button>
                         {playbooks.length > 0 && (
                           <div className="project-run-row">
                             <select
@@ -811,6 +829,12 @@ export function Sidebar({
             error={compareError}
             onClose={closeCompare}
           />
+        </Suspense>
+      )}
+
+      {scopeProject !== null && (
+        <Suspense fallback={null}>
+          <ScopePanel open project={scopeProject} onClose={() => setScopeProject(null)} />
         </Suspense>
       )}
     </aside>

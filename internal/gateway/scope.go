@@ -12,16 +12,28 @@ import (
 	"sort"
 	"strings"
 
+	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 )
 
-// Catatan kebijakan (PLAN/07, keputusan S9): penegakan scope CIDR dihapus.
-// Aplikasi ini menyasar penggunaan umum — target boleh internal maupun
-// eksternal, dan sepenuhnya ditentukan user lewat chat/attachment.
-// Yang tersisa di gateway adalah validasi BENTUK (param diketahui, tipe
+// Catatan kebijakan (PLAN/07, keputusan S9): penegakan scope CIDR GLOBAL
+// dihapus — target ditentukan user, internal maupun eksternal. Yang
+// tersisa di gateway adalah validasi BENTUK (param diketahui, tipe
 // benar, hostlist/URL well-formed) dan ekspansi referensi task, bukan
 // pembatasan tujuan.
+//
+// SCOPE GUARD OPSIONAL PER PROYEK (issue #21): untuk engagement bug
+// bounty, proyek boleh menyalakan guard yang membatasi target ke scope
+// program (disinkron dari Hacker One atau diisi manual). Guard adalah
+// pilihan proyek, bukan kebijakan global — percakapan tanpa proyek /
+// proyek tanpa guard tidak tersentuh. Guard dievaluasi SETELAH
+// finalizeTargets (target sudah diekspansi penuh, termasuk hasil
+// task:<id> chaining) dan SEBELUM audit invoke — seperti deny list,
+// tidak bisa dilewati mode otonomi apa pun, termasuk full access.
+//
+// shortcut: shell_run tidak dicek guard (perintah shell tidak punya
+// param host/url); perintah itu sudah melewati Gate-nya sendiri.
 
 // attRefPattern menangkap referensi file attachment di hostlist, mis.
 // "att:a_01HX…" — dengan prefiks mention "@" opsional (user mengetik
@@ -541,6 +553,56 @@ func (g *Gateway) taskUsableHosts(ctx context.Context, taskID string) ([]string,
 		return nil, fmt.Errorf("hostlist: task %s tidak punya target chainable yang valid (%s)", taskID, detail)
 	}
 	return hosts, nil
+}
+
+// scopeVerdict keputusan guard untuk satu target.
+type scopeVerdict struct {
+	ok       bool
+	target   string
+	excluded bool
+}
+
+// checkScope mengevaluasi semua param jaringan (hostlist/url) yang sudah
+// diekspansi finalizeTargets terhadap scope guard proyek percakapan.
+// Nil verdict (ok=true) berarti guard tidak aktif atau semua target di
+// dalam scope. Penolakan HARD — bukan diparkir untuk approval: batasan
+// ini kepatuhan platform (menyentuh aset di luar program = ban), bukan
+// preferensi risiko yang boleh disetujui sekali lalu dilewati.
+func (g *Gateway) checkScope(ctx context.Context, convID string, tool *registry.Tool, clean map[string]any) scopeVerdict {
+	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
+	if wsID == "" {
+		return scopeVerdict{ok: true}
+	}
+	cfg, ok := programs.Load(ctx, g.db, wsID)
+	if !ok || !cfg.Guard {
+		return scopeVerdict{ok: true}
+	}
+	for _, p := range tool.Params {
+		if p.Type != registry.ParamHostlist && p.Type != registry.ParamURL {
+			continue
+		}
+		vals, ok := clean[p.Name].([]string)
+		if !ok {
+			continue
+		}
+		for _, v := range vals {
+			inScope, excluded := programs.Evaluate(v, cfg.Entries)
+			if !inScope {
+				return scopeVerdict{target: v, excluded: excluded}
+			}
+		}
+	}
+	return scopeVerdict{ok: true}
+}
+
+// scopeBlockError pesan penolakan untuk model: sebut target, kenapa
+// (exclusion vs tanpa kecocokan), dan ke mana harus pergi (ask_user) —
+// model tidak boleh mencoba-coba variasi target untuk lolos.
+func (v scopeVerdict) blockError(toolName string) string {
+	if v.excluded {
+		return fmt.Sprintf("scope guard aktif: %q ada di EXCLUSION scope program — target ini tidak boleh disentuh. Jangan coba variasi lain; minta user memperluas scope (ask_user) atau pilih target lain", v.target)
+	}
+	return fmt.Sprintf("scope guard aktif: %q di luar scope program proyek ini — panggilan %s ditolak sebelum eksekusi. Jangan mencoba variasi target; minta user memperluas scope (ask_user) atau pilih target yang di dalam scope", v.target, toolName)
 }
 
 // chainTargetsForConsumer mengembalikan target chainable + detail error
