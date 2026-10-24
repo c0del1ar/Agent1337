@@ -272,14 +272,15 @@ type ConvGroup struct {
 // dirangkan di level proyek; task dikelompokkan per percakapan di
 // bawahnya. Ini deliverable yang dibawa ke klien.
 func RenderProject(dst, projectName string, groups []ConvGroup) error {
-	return renderProject(dst, projectName, groups, identityDetail)
+	return renderProject(dst, projectName, groups, identityDetail, nil)
 }
 
 // RenderProjectFrom adalah jalur exporter untuk proyek besar: tiap
 // percakapan dimuat ringkasannya lebih dulu, lalu baris hasil dimuat satu
 // task pada satu waktu. Groups yang dikembalikan sudah berisi summary,
-// supaya pemanggil bisa menyusun snapshot tanpa query ulang.
-func RenderProjectFrom(dst, projectName string, groups []ConvGroup, p TaskProvider) ([]ConvGroup, error) {
+// supaya pemanggil bisa menyusun snapshot tanpa query ulang. Findings
+// (issue #22) dirender sebagai section sebelum agregat task.
+func RenderProjectFrom(dst, projectName string, groups []ConvGroup, p TaskProvider, findings []store.Finding) ([]ConvGroup, error) {
 	filled := make([]ConvGroup, 0, len(groups))
 	for _, g := range groups {
 		tasks, err := p.Summary(g.Conv.ID)
@@ -288,13 +289,13 @@ func RenderProjectFrom(dst, projectName string, groups []ConvGroup, p TaskProvid
 		}
 		filled = append(filled, ConvGroup{Conv: g.Conv, Tasks: tasks})
 	}
-	if err := renderProject(dst, projectName, filled, p.Detail); err != nil {
+	if err := renderProject(dst, projectName, filled, p.Detail, findings); err != nil {
 		return nil, err
 	}
 	return filled, nil
 }
 
-func renderProject(dst, projectName string, groups []ConvGroup, detail detailFunc) error {
+func renderProject(dst, projectName string, groups []ConvGroup, detail detailFunc, findings []store.Finding) error {
 	var all []TaskReport
 	totalTasks := 0
 	for _, g := range groups {
@@ -317,6 +318,10 @@ func renderProject(dst, projectName string, groups []ConvGroup, detail detailFun
 	if totalTasks == 0 {
 		w.WriteString(`<section><p>No tasks in this project yet.</p></section>`)
 	}
+
+	// Temuan terstruktur (issue #22) duluan — itu inti deliverable bug
+	// bounty; agregat task menyusul.
+	writeFindingsSection(w, findings)
 
 	// Agregat lintas percakapan: severity, coverage, hardening, shell trace.
 	writeSeveritySummary(w, all)

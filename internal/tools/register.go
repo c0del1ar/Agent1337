@@ -317,6 +317,12 @@ func RegisterAll() {
 	registry.Register(TodoRead())
 	registry.Register(TodoWrite())
 	registry.Register(AskUserTool())
+	// Temuan terstruktur (issue #22): model mengarsipkan hasil
+	// TERKONFIRMASI sebagai kandidat laporan bug bounty; persistensi
+	// di-inject gateway per percakapan proyek (pola todo/ask_user).
+	registry.Register(FindingsCreate())
+	registry.Register(FindingsUpdate())
+	registry.Register(FindingsList())
 	// Skill proyek (playbook): index-nya masuk system prompt, isinya
 	// dibaca on demand. Root pencarian disuntikkan gateway lewat Extra —
 	// tool tidak menerima path dari model.

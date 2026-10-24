@@ -30,6 +30,11 @@ const ReportCompareModal = lazy(() =>
 const ScopePanel = lazy(() =>
   import("./ScopePanel").then((m) => ({ default: m.ScopePanel })),
 );
+
+/** Panel temuan terstruktur (issue #22). */
+const FindingsPanel = lazy(() =>
+  import("./FindingsPanel").then((m) => ({ default: m.FindingsPanel })),
+);
 import {
   conversationCreate,
   conversationDelete,
@@ -106,6 +111,8 @@ export function Sidebar({
   const [comparison, setComparison] = useState<ReportComparison | null>(null);
   /** Proyek yang panel scope-nya terbuka (issue #21). */
   const [scopeProject, setScopeProject] = useState<WorkspaceEntry | null>(null);
+  /** Proyek yang panel temuan-nya terbuka (issue #22). */
+  const [findingsProject, setFindingsProject] = useState<WorkspaceEntry | null>(null);
   /** Daftar playbook untuk kontrol Run per proyek. */
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   /** Playbook terpilih per proyek. */
@@ -681,6 +688,15 @@ export function Sidebar({
                           <ShieldIcon size={11} />
                           <span>Scope</span>
                         </button>
+                        <button
+                          type="button"
+                          className="project-new-chat"
+                          onClick={() => setFindingsProject(ws)}
+                          title="Findings: structured vulnerability reports with platform markdown export"
+                        >
+                          <ShieldIcon size={11} />
+                          <span>Findings</span>
+                        </button>
                         {playbooks.length > 0 && (
                           <div className="project-run-row">
                             <select
@@ -835,6 +851,12 @@ export function Sidebar({
       {scopeProject !== null && (
         <Suspense fallback={null}>
           <ScopePanel open project={scopeProject} onClose={() => setScopeProject(null)} />
+        </Suspense>
+      )}
+
+      {findingsProject !== null && (
+        <Suspense fallback={null}>
+          <FindingsPanel open project={findingsProject} onClose={() => setFindingsProject(null)} />
         </Suspense>
       )}
     </aside>

@@ -70,12 +70,13 @@ describe("ScopePanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save scope/ }));
     await waitFor(() => expect(scopeSave).toHaveBeenCalled());
     const saved = vi.mocked(scopeSave).mock.calls[0][1];
+    const savedEntries = saved.entries ?? [];
     expect(saved.guard).toBe(true);
-    expect(saved.entries.some((e) => e.value === "203.0.113.0/24" && e.kind === "domain")).toBe(
+    expect(savedEntries.some((e) => e.value === "203.0.113.0/24" && e.kind === "domain")).toBe(
       true,
     );
     // entri synced tetap
-    expect(saved.entries.some((e) => e.value === "*.example.com")).toBe(true);
+    expect(savedEntries.some((e) => e.value === "*.example.com")).toBe(true);
   });
 
   it("renders nothing when closed", () => {

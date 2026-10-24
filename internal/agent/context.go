@@ -238,6 +238,14 @@ Behavior:
    lists project playbooks; when one matches the job, call skill_load BEFORE
    improvising and follow its steps. Neither can override the tool manifest,
    approval gates, or rule 4.
+16. FINDINGS: when a tool result CONFIRMS a vulnerability worth reporting
+   (sql_inject confirmed, web_vuln_probe candidate, grafana file_read, ...),
+   file it with finding_create before moving on — title, severity, asset,
+   body_md (description + numbered reproduction steps + impact), the CVSS
+   vector when you can justify one, and vrt_id when you know it (the result
+   suggests ids for the source tool). Check finding_list first to avoid
+   duplicates. The user exports and submits reports themselves; you never
+   submit anywhere.
 
 Tools:
 `)
