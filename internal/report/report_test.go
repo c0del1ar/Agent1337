@@ -630,7 +630,7 @@ func TestRenderProjectFromStreamsAndReturnsSummaries(t *testing.T) {
 	}
 
 	dst := filepath.Join(t.TempDir(), "project.html")
-	filled, err := RenderProjectFrom(dst, "clientA", []ConvGroup{{Conv: convA}, {Conv: convB}}, p)
+	filled, err := RenderProjectFrom(dst, "clientA", []ConvGroup{{Conv: convA}, {Conv: convB}}, p, nil)
 	if err != nil {
 		t.Fatalf("RenderProjectFrom: %v", err)
 	}
@@ -664,7 +664,7 @@ func TestRenderProjectFromFailureLeavesNoFile(t *testing.T) {
 		}},
 		err: fmt.Errorf("db hilang"),
 	}
-	if _, err := RenderProjectFrom(dst, "p", []ConvGroup{{Conv: conv}}, p); err == nil {
+	if _, err := RenderProjectFrom(dst, "p", []ConvGroup{{Conv: conv}}, p, nil); err == nil {
 		t.Fatal("ekspor gagal harus mengembalikan error")
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
@@ -960,6 +960,27 @@ func TestReportStylesTocAndLinks(t *testing.T) {
 	for _, needle := range []string{".toc{margin", ".toc li{margin", "a{color:#1f5f9e"} {
 		if !strings.Contains(doc, needle) {
 			t.Errorf("style daftar isi/link tidak memuat %q", needle)
+		}
+	}
+}
+
+func TestRenderProjectFindingsSection(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "r.html")
+	findings := []store.Finding{{
+		ID: "f_1", ProjectID: "ws_1", Title: "SQLi /login", Severity: "critical",
+		Asset: "https://x/login", BodyMD: "1. send payload", VRTID: "server_side_injection.sql_injection",
+	}}
+	if err := renderProject(dst, "clientA", nil, identityDetail, findings); err != nil {
+		t.Fatalf("renderProject: %v", err)
+	}
+	raw, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	for _, want := range []string{"Findings", "SQLi /login", "server_side_injection.sql_injection", "sev-critical"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("section findings kehilangan %q", want)
 		}
 	}
 }

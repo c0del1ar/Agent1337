@@ -24,6 +24,7 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/nativefirst"
 	"agent1337/internal/perf"
+	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -582,6 +583,25 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 			return g.interact.AskUser(ctx, req)
 		})
 	}
+	// Temuan terstruktur (issue #22): terikat PROYEK percakapan —
+	// percakapan umum tidak punya tempat menyimpannya, closure absen
+	// dan tool menolak dengan pesan yang menjelaskan itu.
+	if convID != "" {
+		if wsID := programs.WorkspaceIDFor(context.Background(), g.db, convID); wsID != "" {
+			extra["finding_save"] = registry.FindingSaveFunc(g.findingSave(convID, wsID))
+			extra["finding_list"] = registry.FindingListFunc(func(limit int) ([]registry.FindingSummary, error) {
+				rows, err := g.db.ListFindingsByProject(context.Background(), wsID, limit)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]registry.FindingSummary, 0, len(rows))
+				for _, f := range rows {
+					out = append(out, findingSummaryOf(f))
+				}
+				return out, nil
+			})
+		}
+	}
 	return extra
 }
 
@@ -612,6 +632,76 @@ func (g *Gateway) conversationResults(convID string) []registry.ConversationResu
 		})
 	}
 	return out
+}
+
+// findingSave membangun closure persistensi temuan, terikat
+// percakapan+proyek. Update menggabungkan: field kosong = tidak diubah
+// (kontrak finding_update); insert memakai nilai apa adanya.
+func (g *Gateway) findingSave(convID, wsID string) func(registry.FindingDraft) (registry.FindingSummary, error) {
+	return func(d registry.FindingDraft) (registry.FindingSummary, error) {
+		ctx := context.Background()
+		if d.ID == "" {
+			ev, _ := json.Marshal(d.Evidence)
+			row, err := g.db.InsertFinding(ctx, store.Finding{
+				ProjectID: wsID, ConversationID: convID,
+				Title: d.Title, Severity: d.Severity, CVSSVector: d.CVSSVector,
+				VRTID: d.VRTID, CWE: d.CWE, Asset: d.Asset, Platform: d.Platform,
+				BodyMD: d.BodyMD, RemediationMD: d.RemediationMD,
+				Evidence: string(ev), SourceTool: d.SourceTool,
+			})
+			if err != nil {
+				return registry.FindingSummary{}, err
+			}
+			return findingSummaryOf(row), nil
+		}
+		old, err := g.db.GetFinding(ctx, wsID, d.ID)
+		if err != nil {
+			return registry.FindingSummary{}, err
+		}
+		if d.Title != "" {
+			old.Title = d.Title
+		}
+		if d.Severity != "" {
+			old.Severity = d.Severity
+		}
+		if d.CVSSVector != "" {
+			old.CVSSVector = d.CVSSVector
+		}
+		if d.VRTID != "" {
+			old.VRTID = d.VRTID
+		}
+		if d.Asset != "" {
+			old.Asset = d.Asset
+		}
+		if d.Platform != "" {
+			old.Platform = d.Platform
+		}
+		if d.BodyMD != "" {
+			old.BodyMD = d.BodyMD
+		}
+		if d.RemediationMD != "" {
+			old.RemediationMD = d.RemediationMD
+		}
+		if len(d.Evidence) > 0 {
+			ev, _ := json.Marshal(d.Evidence)
+			old.Evidence = string(ev)
+		}
+		if d.SourceTool != "" {
+			old.SourceTool = d.SourceTool
+		}
+		if err := g.db.UpdateFinding(ctx, old); err != nil {
+			return registry.FindingSummary{}, err
+		}
+		return findingSummaryOf(old), nil
+	}
+}
+
+// findingSummaryOf memadatkan baris store menjadi ringkasan model.
+func findingSummaryOf(f store.Finding) registry.FindingSummary {
+	return registry.FindingSummary{
+		ID: f.ID, Title: f.Title, Severity: f.Severity,
+		VRTID: f.VRTID, Asset: f.Asset, UpdatedAt: f.UpdatedAt,
+	}
 }
 
 // TaskSummary menunggu task terminal lalu membangun SummarySpec dari DB

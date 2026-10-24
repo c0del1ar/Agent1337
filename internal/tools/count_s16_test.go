@@ -16,13 +16,15 @@ import (
 // 112 → 113 oleh T17: vite_fs_bypass; 113 → 114 oleh T18:
 // n8n_form_file_read; 114 → 115 oleh T19: grafana_path_traversal; 115 → 121
 // oleh enam tool dari main: web_search, todo_read, todo_write, ask_user,
-// skill_load, credential_exposed; 121 → 122 oleh T20: node_brotli_trigger).
+// skill_load, credential_exposed; 121 → 122 oleh T20: node_brotli_trigger;
+// 122 → 125 oleh tiga tool findings issue #22: finding_create,
+// finding_update, finding_list).
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 122 {
-		t.Fatalf("jumlah tool = %d, ingin 122", n)
+	if n := len(registry.All()); n != 125 {
+		t.Fatalf("jumlah tool = %d, ingin 125", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",

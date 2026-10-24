@@ -74,3 +74,40 @@ type AskFunc func(ctx context.Context, req AskRequest) (AskResult, error)
 type TodoListFunc func() ([]TodoItem, error)
 
 type TodoSaveFunc func(items []TodoItem) error
+
+// FindingDraft isi temuan yang ditulis model (finding_create/update).
+// ID kosong = insert. Mirror struct store.Finding — registry tidak
+// boleh impor store, sama seperti TodoItem di atas.
+type FindingDraft struct {
+	ID            string   `json:"id,omitempty"`
+	Title         string   `json:"title"`
+	Severity      string   `json:"severity"`
+	CVSSVector    string   `json:"cvssVector,omitempty"`
+	VRTID         string   `json:"vrtId,omitempty"`
+	CWE           string   `json:"cwe,omitempty"`
+	Asset         string   `json:"asset"`
+	Platform      string   `json:"platform,omitempty"`
+	BodyMD        string   `json:"bodyMd"`
+	RemediationMD string   `json:"remediationMd,omitempty"`
+	Evidence      []string `json:"evidence,omitempty"`
+	SourceTool    string   `json:"sourceTool,omitempty"`
+}
+
+// FindingSummary ringkasan temuan untuk echo model dan finding_list.
+type FindingSummary struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Severity  string `json:"severity"`
+	VRTID     string `json:"vrtId,omitempty"`
+	Asset     string `json:"asset"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+// FindingSaveFunc di-inject gateway ke Input.Extra["finding_save"]:
+// insert bila ID kosong, update bila terisi. Terikat proyek
+// percakapan.
+type FindingSaveFunc func(d FindingDraft) (FindingSummary, error)
+
+// FindingListFunc di-inject gateway ke Input.Extra["finding_list"]:
+// temuan proyek percakapan, terbaru dulu.
+type FindingListFunc func(limit int) ([]FindingSummary, error)

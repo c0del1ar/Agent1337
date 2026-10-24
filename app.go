@@ -1507,7 +1507,11 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 	name := sanitizeReportName(entry.Name)
 	dst := uniqueReportPath(filepath.Join(entry.Path, "Reports"),
 		fmt.Sprintf("%s-%s", name, time.Now().Format("20060102-150405")), ".html")
-	filled, err := report.RenderProjectFrom(dst, entry.Name, groups, &reportExporter{app: a})
+	findings, err := a.db.ListFindingsByProject(a.ctx, projectID, 500)
+	if err != nil {
+		return "", err
+	}
+	filled, err := report.RenderProjectFrom(dst, entry.Name, groups, &reportExporter{app: a}, findings)
 	if err != nil {
 		return "", err
 	}

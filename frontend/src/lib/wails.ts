@@ -1391,6 +1391,56 @@ export async function scopeSyncHackerOne(
 export const SETTING_H1_TOKEN = "programs.hackerone.token";
 
 /**
+ * Temuan terstruktur per proyek (issue #22). Dibuat agent dari hasil
+ * TERKONFIRMASI (finding_create) atau manual dari UI; diekspor sebagai
+ * markdown per template platform.
+ */
+export interface Finding {
+  id: string;
+  projectId: string;
+  conversationId?: string;
+  taskSeq?: number;
+  title: string;
+  severity: string; // critical|high|medium|low|info
+  cvssVector?: string;
+  vrtId?: string;
+  cwe?: string;
+  asset: string;
+  platform?: string;
+  bodyMd: string;
+  remediationMd?: string;
+  evidence: string; // JSON array string
+  sourceTool?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export async function findingsList(projectId: string): Promise<Finding[]> {
+  return asArray(await callBinding<Finding[] | null>("FindingsList", projectId));
+}
+
+/** Simpan temuan (id kosong = baru). Validasi backend: severity/cvss/vrt. */
+export async function findingsSave(
+  projectId: string,
+  f: Finding,
+): Promise<Finding> {
+  return callBinding<Finding>("FindingsSave", projectId, f);
+}
+
+export async function findingsDelete(projectId: string, id: string): Promise<void> {
+  return callBinding<void>("FindingsDelete", projectId, id);
+}
+
+/** Ekspor markdown (template: hackerone | bugcrowd | generic) → path file. */
+export async function findingsExport(
+  projectId: string,
+  id: string,
+  template: string,
+): Promise<string> {
+  return callBinding<string>("FindingsExport", projectId, id, template);
+}
+
+/**
  * Ekspor laporan HTML seluruh proyek (agregat semua percakapan).
  * Hasilnya disimpan di <folder proyek>/Reports/ dan langsung dibuka
  * di browser oleh backend. Mengembalikan path file.

@@ -2753,3 +2753,102 @@
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
+
+/* ===== Findings panel (issue #22) ===== */
+
+.findings-new-btn {
+  align-self: flex-start;
+}
+
+.findings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-left-width: 3px;
+  border-radius: var(--tile-radius, 8px);
+}
+
+.findings-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.findings-row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.findings-row-name {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.findings-row-asset {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.findings-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.sev-pill-critical { color: #e5484d; }
+.sev-pill-high { color: #f5a524; }
+.sev-pill-medium { color: #46a758; }
+.sev-pill-low { color: #00b4d8; }
+.sev-pill-info { color: var(--text-tertiary); }
+
+.sev-border-critical { border-left-color: #e5484d; }
+.sev-border-high { border-left-color: #f5a524; }
+.sev-border-medium { border-left-color: #46a758; }
+.sev-border-low { border-left-color: #00b4d8; }
+.sev-border-info { border-left-color: var(--border-subtle); }
+
+.findings-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.findings-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-2) var(--space-3);
+}
+
+.findings-editor-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.findings-editor-md {
+  min-height: 90px;
+  font-family: var(--font-mono, monospace);
+  resize: vertical;
+}
+
+.findings-editor-buttons {
+  display: flex;
+  gap: var(--space-2);
+}
