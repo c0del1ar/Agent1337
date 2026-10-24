@@ -149,3 +149,76 @@ func TestPresetInstallFlowSavesDisabledThenEnabled(t *testing.T) {
 		t.Fatalf("blob settings tidak membawa penanda preset: %s", raw)
 	}
 }
+
+// TestIntelPresetInvariants (issue #29): dua preset intel host — Shodan
+// (npm, pin versi) dan Censys Platform (hosted HTTP resmi) — valid sebagai
+// ServerConfig, ter-install disabled, risk map memakai nama tool penuh,
+// dan TIDAK membawa nilai kredensial apa pun (kredensial diisi user di
+// env/headers setelah install — jalur yang sudah dikecualikan dari audit).
+func TestIntelPresetInvariants(t *testing.T) {
+	shodan, ok := PresetByID("shodan")
+	if !ok {
+		t.Fatal("preset shodan hilang")
+	}
+	censys, ok := PresetByID("censys_platform")
+	if !ok {
+		t.Fatal("preset censys_platform hilang")
+	}
+	for _, p := range []Preset{shodan, censys} {
+		if err := p.Server.Validate(); err != nil {
+			t.Errorf("preset %s: Validate: %v", p.ID, err)
+		}
+		if p.Server.Enabled {
+			t.Errorf("preset %s harus install-disabled", p.ID)
+		}
+		if p.Server.Name == "" || p.Server.TimeoutS == 0 {
+			t.Errorf("preset %s: name/timeout kosong", p.ID)
+		}
+		for k, v := range p.Server.Risk {
+			if !strings.HasPrefix(k, "mcp_"+p.Server.Name+"__") {
+				t.Errorf("preset %s: risk key %q bukan nama tool penuh mcp_%s__<tool>", p.ID, k, p.Server.Name)
+			}
+			if v != "low" && v != "medium" && v != "high" {
+				t.Errorf("preset %s: level risk %q tidak dikenal", p.ID, v)
+			}
+		}
+		// Kredensial TIDAK pernah ikut preset.
+		for _, ev := range p.Server.Env {
+			if ev != "" {
+				t.Errorf("preset %s membawa env terisi (%q) — kredensial diisi user", p.ID, ev)
+			}
+		}
+		for hk, hv := range p.Server.Headers {
+			if strings.Contains(strings.ToLower(hv), "bearer ") || strings.Contains(strings.ToLower(hk), "auth") {
+				if hv != "" {
+					t.Errorf("preset %s membawa header kredensial terisi", p.ID)
+				}
+			}
+		}
+	}
+	// Shodan: npx + pin versi eksak (bukan @latest).
+	if shodan.Server.Command != "npx" {
+		t.Errorf("shodan command = %q, ingin npx", shodan.Server.Command)
+	}
+	pinned := false
+	for _, a := range shodan.Server.Args {
+		if strings.Contains(a, "@") && !strings.HasSuffix(a, "@latest") && !strings.HasSuffix(a, "@0") {
+			pinned = strings.Contains(a, "@iflow-mcp/mcp-shodan-server@")
+		}
+	}
+	if !pinned {
+		t.Errorf("shodan args harus pin versi eksak: %v", shodan.Server.Args)
+	}
+	// Censys: hosted streamable-HTTP resmi.
+	if censys.Server.Transport != TransportHTTP || !strings.Contains(censys.Server.URL, "censys.io") {
+		t.Errorf("censys preset bukan hosted HTTP: %+v", censys.Server)
+	}
+	// Risk map shodan menaikkan/menurunkan tool yang nyata ada di README
+	// upstream (search_shodan, get_host_info wajib terpetakan).
+	if _, ok := shodan.Server.Risk["mcp_shodan__search_shodan"]; !ok {
+		t.Error("risk map shodan kehilangan search_shodan")
+	}
+	if _, ok := shodan.Server.Risk["mcp_shodan__get_host_info"]; !ok {
+		t.Error("risk map shodan kehilangan get_host_info")
+	}
+}

@@ -134,6 +134,62 @@ var catalog = []Preset{
 		},
 	},
 	{
+		ID:    "shodan",
+		Title: "Shodan",
+		Description: "Host/search/cert/DNS/CVE intelligence melalui Shodan API (Cyreslab-AI shodan-mcp-server, MIT, pin @0.2.0) — search_shodan, get_host_info, get_ssl_info, get_domain_info, CVEDB (free), InternetDB.",
+		Category:    "recon",
+		Requires:    "Node.js + npx dan SHODAN_API_KEY — setel di env server setelah install (tanpa itu server menolak start; CVEDB/InternetDB gratis, query lain memakai kredit akunmu).",
+		Docs:        "https://github.com/Cyreslab-AI/shodan-mcp-server",
+		Server: ServerConfig{
+			Name:     "shodan",
+			Command:  "npx",
+			Args:     []string{"-y", "@iflow-mcp/mcp-shodan-server@0.2.0"},
+			TimeoutS: 60,
+			Risk: map[string]string{
+				// Query baca-saja ke Shodan (pihak ketiga, memakai kredit
+				// user) — tidak menyentuh target; setara history Burp.
+				"mcp_shodan__get_host_info":      "low",
+				"mcp_shodan__get_host_count":     "low",
+				"mcp_shodan__search_shodan":      "low",
+				"mcp_shodan__search_iot_devices": "low",
+				"mcp_shodan__get_ssl_info":       "low",
+				"mcp_shodan__get_domain_info":    "low",
+				"mcp_shodan__get_dns_resolve":    "low",
+				"mcp_shodan__get_dns_reverse":    "low",
+				"mcp_shodan__list_search_facets": "low",
+				"mcp_shodan__list_search_filters": "low",
+				"mcp_shodan__parse_search_tokens": "low",
+				"mcp_shodan__get_cve_info":       "low",
+				"mcp_shodan__search_cves":        "low",
+				"mcp_shodan__get_cpes":           "low",
+				"mcp_shodan__get_newest_cves":    "low",
+				"mcp_shodan__get_kev_cves":       "low",
+				"mcp_shodan__get_cves_by_epss":   "low",
+				"mcp_shodan__get_internetdb_host": "low",
+				"mcp_shodan__get_api_info":       "low",
+				// create_* (network alert, notifier) dibiarkan default
+				// medium: mengubah kondisi akun Shodan user.
+			},
+		},
+	},
+	{
+		ID:    "censys_platform",
+		Title: "Censys Platform (official remote)",
+		Description: "Host/attack-surface/CVE intelligence resmi Censys lewat endpoint hosted streamable-HTTP — investigate_host, discover_attack_surface, generate_query, validate_censys_query, retrieve_cve_details.",
+		Category:    "recon",
+		Requires:    "Censys Platform PAT + Organization ID — setel di auth headers server ini setelah install: Authorization: Bearer <PAT> dan X-Organization-ID: <org-id> (atau pakai tombol OAuth 2.1 di panel). Setiap panggilan memakai kredit platform.",
+		Docs:        "https://docs.censys.com/docs/platform-mcp-server",
+		Server: ServerConfig{
+			Name:      "censys_platform",
+			Transport: TransportHTTP,
+			URL:       "https://mcp.platform.censys.io/platform/mcp/",
+			TimeoutS:  120,
+			// Tanpa risk map: semua tool-nya query berbayar — default
+			// medium (gate di cautious) sudah jujur; tidak ada tool
+			// yang menyentuh target user.
+		},
+	},
+	{
 		ID:          "ghidra",
 		Title:       "Ghidra (GhidraMCP)",
 		Description: "Jembatan reverse-engineering: decompile, list fungsi/string/data, rename simbol pada binary yang terbuka di Ghidra.",
