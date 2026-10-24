@@ -76,6 +76,7 @@ func GraphQLProbe() *registry.Tool {
 				Description: "Single GraphQL endpoint URL, http(s)://host/path"},
 			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(8000), Min: i64(500), Max: i64(30000),
 				Description: "Per-request timeout in milliseconds"},
+			authProfileParam(),
 		},
 		Run: runGraphQLProbe,
 	}
@@ -88,6 +89,9 @@ type graphqlResp struct {
 }
 
 func runGraphQLProbe(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	if err := requireAuthResolved(in); err != nil {
+		return registry.Output{}, err
+	}
 	target := jwtSingleTarget(in.Params, "target")
 	if target == "" || (!strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://")) {
 		return registry.Output{}, fmt.Errorf("target harus satu URL http(s)://…")
@@ -101,6 +105,7 @@ func runGraphQLProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 	}
 	client := newExploitClient()
 	client.h.Timeout = time.Duration(timeoutMs) * time.Millisecond
+	client.h = authClient(client.h, in.Extra)
 
 	ev.Progress(0, 1)
 	res := graphqlProbeOne(ctx, client, target)

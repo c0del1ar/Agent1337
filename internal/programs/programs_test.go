@@ -139,3 +139,45 @@ func TestWorkspaceIDFor(t *testing.T) {
 		t.Errorf("convID kosong harus \"\", dapat %q", got)
 	}
 }
+
+func TestAuthProfilesRoundTrip(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	profiles := []AuthProfile{
+		{Alias: "admin", Kind: AuthKindCookie, Value: "sess=topsecret"},
+		{Alias: "api", Kind: AuthKindBearer, Value: "tok123"},
+		{Alias: "key", Kind: AuthKindHeader, Name: "X-API-Key", Value: "k3"},
+	}
+	if err := SaveAuthProfiles(ctx, db, "ws_1", profiles); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got := LoadAuthProfiles(ctx, db, "ws_1")
+	if len(got) != 3 || got[0].Alias != "admin" {
+		t.Fatalf("load = %+v", got)
+	}
+	if n, v, ok := ResolveAuthProfile(ctx, db, "ws_1", "admin"); !ok || n != "Cookie" || v != "sess=topsecret" {
+		t.Errorf("cookie resolve salah: %q %q %v", n, v, ok)
+	}
+	if n, v, ok := ResolveAuthProfile(ctx, db, "ws_1", "api"); !ok || n != "Authorization" || v != "Bearer tok123" {
+		t.Errorf("bearer resolve salah: %q %q %v", n, v, ok)
+	}
+	if n, _, ok := ResolveAuthProfile(ctx, db, "ws_1", "key"); !ok || n != "X-API-Key" {
+		t.Errorf("header resolve salah: %q %v", n, ok)
+	}
+	if _, _, ok := ResolveAuthProfile(ctx, db, "ws_1", "nope"); ok {
+		t.Error("alias asing tidak boleh resolve")
+	}
+	if _, _, ok := ResolveAuthProfile(ctx, db, "ws_lain", "admin"); ok {
+		t.Error("profil terikat proyek")
+	}
+	// Validasi.
+	if err := SaveAuthProfiles(ctx, db, "ws_1", []AuthProfile{{Alias: "x", Kind: "digest", Value: "v"}}); err == nil {
+		t.Error("kind asing ditolak")
+	}
+	if err := SaveAuthProfiles(ctx, db, "ws_1", []AuthProfile{{Alias: "a", Kind: AuthKindCookie, Value: "v"}, {Alias: "a", Kind: AuthKindCookie, Value: "w"}}); err == nil {
+		t.Error("alias dobel ditolak")
+	}
+	if err := SaveAuthProfiles(ctx, db, "ws_1", []AuthProfile{{Alias: "h", Kind: AuthKindHeader, Value: "v"}}); err == nil {
+		t.Error("kind header tanpa nama ditolak")
+	}
+}

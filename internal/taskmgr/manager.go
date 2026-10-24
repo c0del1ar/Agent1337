@@ -344,7 +344,13 @@ func (m *Manager) Stop() {
 // Submit membuat task baru untuk scanner tool dan memasukkannya ke queue.
 // params harus sudah tervalidasi gateway (hostlist ter-expand).
 func (m *Manager) Submit(tool *registry.Tool, params map[string]any, convID string) (*Task, error) {
-	t, err := m.create(tool, params, convID, nil)
+	return m.SubmitExtra(tool, params, convID, nil)
+}
+
+// SubmitExtra varian Submit dengan Input.Extra data-only (issue #28) —
+// dipakai gateway untuk header sesi; extra tidak pernah dipersist.
+func (m *Manager) SubmitExtra(tool *registry.Tool, params map[string]any, convID string, extra map[string]any) (*Task, error) {
+	t, err := m.create(tool, params, convID, nil, extra)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +367,7 @@ func (m *Manager) Submit(tool *registry.Tool, params map[string]any, convID stri
 // create membuat task + folder kerja + baris DB tanpa mengantrekan,
 // lalu mendaftarkannya di memori. Dipakai Submit (langsung jalan) dan
 // SubmitPending (parkir menunggu persetujuan). gate non-nil ditulis ke
-func (m *Manager) create(tool *registry.Tool, params map[string]any, convID string, gate *registry.GateVerdict) (*Task, error) {
+func (m *Manager) create(tool *registry.Tool, params map[string]any, convID string, gate *registry.GateVerdict, extra map[string]any) (*Task, error) {
 	id := "t_" + ulid.Make().String()
 	now := time.Now().Unix()
 	date := time.Now().Format("2006-01-02")
@@ -380,7 +386,7 @@ func (m *Manager) create(tool *registry.Tool, params map[string]any, convID stri
 		return nil, fmt.Errorf("taskmgr: create workdir: %w", err)
 	}
 
-	t := newTask(id, tool.Name, tool.Version, convID, params, workdir, now)
+	t := newTask(id, tool.Name, tool.Version, convID, params, workdir, now, extra)
 	if gate != nil {
 		t.setGate(gate.Level, gate.Reason, gate.Subject)
 	}
@@ -414,7 +420,14 @@ var ApprovalTimeout = 5 * time.Minute
 //
 // Params tetap tervalidasi gateway; yang ditahan hanya keputusan user.
 func (m *Manager) SubmitPending(tool *registry.Tool, params map[string]any, convID string, req registry.GateVerdict) (*Task, error) {
-	t, err := m.create(tool, params, convID, &req)
+	return m.SubmitPendingExtra(tool, params, convID, req, nil)
+}
+
+// SubmitPendingExtra varian SubmitPending dengan Input.Extra data-only
+// (issue #28) — task ber-gate yang membawa header sesi tetap
+// menyimpannya di memori saat menunggu persetujuan user.
+func (m *Manager) SubmitPendingExtra(tool *registry.Tool, params map[string]any, convID string, req registry.GateVerdict, extra map[string]any) (*Task, error) {
+	t, err := m.create(tool, params, convID, &req, extra)
 	if err != nil {
 		return nil, err
 	}
@@ -736,6 +749,7 @@ func (m *Manager) runTask(t *Task) {
 		TaskID:  t.ID,
 		Params:  t.params,
 		Workdir: t.Workdir,
+		Extra:   t.extra,
 	}, em)
 
 	m.finalize(t, out, runErr, em)

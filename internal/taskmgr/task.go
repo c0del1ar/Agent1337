@@ -63,6 +63,11 @@ type Task struct {
 	CreatedAt   int64
 
 	params map[string]any
+	// extra data-only dari gateway (issue #28: header sesi) — TIDAK
+	// pernah dipersist; task yang di-recovery setelah restart kehilangan
+	// ini, dan tool menolak jalan setengah-otentik (lihat
+	// tools.requireAuthResolved).
+	extra map[string]any
 
 	mu         sync.Mutex // melindungi status, failReason, started
 	status     Status
@@ -130,10 +135,10 @@ func (t *Task) decideGate(decision string) bool {
 // contextCancelFunc alias agar tidak import context dua tempat.
 type contextCancelFunc = func()
 
-func newTask(id, toolName, toolVersion, convID string, params map[string]any, workdir string, now int64) *Task {
+func newTask(id, toolName, toolVersion, convID string, params map[string]any, workdir string, now int64, extra map[string]any) *Task {
 	return &Task{
 		ID: id, Tool: toolName, ToolVersion: toolVersion, ConvID: convID,
-		Workdir: workdir, CreatedAt: now, params: params,
+		Workdir: workdir, CreatedAt: now, params: params, extra: extra,
 		status: StatusQueued, counters: map[string]*atomic.Int64{},
 		ring: NewRingBuffer(RingCapacity),
 	}

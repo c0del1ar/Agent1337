@@ -50,6 +50,7 @@ func WebCrawl() *registry.Tool {
 				Description: "Per-page navigation timeout in milliseconds"},
 			{Name: "concurrency", Type: registry.ParamInt, Default: int64(4), Min: i64(1), Max: i64(8),
 				Description: "Parallel browser tabs"},
+			authProfileParam(),
 		},
 		Run: runWebCrawl,
 	}
@@ -72,6 +73,9 @@ type crawlItem struct {
 }
 
 func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	if err := requireAuthResolved(in); err != nil {
+		return registry.Output{}, err
+	}
 	startURLs, _ := in.Params["targets"].([]string)
 	if len(startURLs) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
@@ -162,6 +166,14 @@ func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 			g.Go(func() error {
 				tab := browser.MustPage()
 				defer tab.Close()
+				// Replay sesi (issue #28): header ekstra per-tab — rahasia
+				// tidak pernah param model, dan hasil render yang
+				// meng-echo-nya ditopengi di baris/artifact.
+				if h, ok := authHeaderFromExtra(in.Extra); ok {
+					if _, err := tab.SetExtraHeaders([]string{h.Name, h.Value}); err != nil {
+						return fmt.Errorf("auth header: %w", err)
+					}
+				}
 
 				rec := crawlPage{URL: item.url, Depth: item.depth}
 				title, status, links, forms, err := crawlOne(gctx, tab, item.url, timeout)
@@ -204,9 +216,13 @@ func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 					}
 				}
 
+				rec.Title = maskAuth(rec.Title, in.Extra)
+				for i, f := range rec.Forms {
+					rec.Forms[i] = maskAuth(f, in.Extra)
+				}
 				ev.Row(registry.Row{
 					Target: item.url, State: "crawled",
-					Detail: fmt.Sprintf("%d %s (%d links)", status, rec.Title, len(links)),
+					Detail: maskAuth(fmt.Sprintf("%d %s (%d links)", status, rec.Title, len(links)), in.Extra),
 					Extra:  marshalAny(rec),
 				})
 				mu.Lock()

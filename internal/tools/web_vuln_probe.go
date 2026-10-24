@@ -299,6 +299,7 @@ func WebVulnProbe() *registry.Tool {
 				Description: "Target URL(s), http(s)://host/path (user-defined targets only)"},
 			{Name: "checks", Type: registry.ParamString, Default: "",
 				Description: "Comma-separated subset: sqli,xss,redirect,header,lfi,ssrf,ssti,cors. Default: all eight"},
+			authProfileParam(),
 		},
 		Run: runWebVulnProbe,
 	}
@@ -333,6 +334,9 @@ type webVulnFinding struct {
 type vulnChecker func(ctx context.Context, c *vulnClient, target string, used *int) []webVulnFinding
 
 func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	if err := requireAuthResolved(in); err != nil {
+		return registry.Output{}, err
+	}
 	urls := targetsParam(in.Params)
 	if len(urls) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
@@ -385,14 +389,14 @@ func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 	sstiB := 1000 + int((n/9000)%9000)
 
 	client := &vulnClient{
-		h: &http.Client{
+		h: authClient(&http.Client{
 			Timeout: webVulnTimeout,
 			// Redirect TIDAK diikuti: untuk open redirect, header Location
 			// respons pertamalah yang diperiksa.
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
-		},
+		}, in.Extra),
 		canary: canary,
 		sstiA:  sstiA,
 		sstiB:  sstiB,
@@ -417,7 +421,8 @@ func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 	perCheck := map[string]int64{}
 	for _, f := range findings {
 		perCheck[f.Check]++
-		ev.Row(registry.Row{Target: f.URL, State: "candidate_" + f.Check, Detail: f.Evidence})
+		ev.Row(registry.Row{Target: f.URL, State: "candidate_" + f.Check,
+			Detail: maskAuth(f.Evidence, in.Extra)})
 	}
 	ev.Progress(1, 1)
 

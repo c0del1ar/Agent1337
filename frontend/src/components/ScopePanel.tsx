@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  authProfilesGet,
+  authProfilesSave,
   getSettings,
   saveSettings,
   scopeGet,
   scopeSave,
   scopeSyncHackerOne,
   SETTING_H1_TOKEN,
+  type AuthProfile,
   type ScopeConfig,
   type ScopeEntry,
   type WorkspaceEntry,
@@ -22,6 +25,7 @@ import { AlertTriangleIcon, PlusIcon, ShieldIcon, XIcon } from "./icons";
  */
 
 const KINDS = ["domain", "wildcard_domain", "url", "cidr", "mobile_app", "other"];
+const AUTH_KINDS = ["cookie", "bearer", "header"];
 const PLATFORMS = ["", "hackerone", "bugcrowd", "intigriti", "yeswehack", "other"];
 
 function newEntryId(): string {
@@ -41,6 +45,12 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
   const [token, setToken] = useState("");
   const [draftKind, setDraftKind] = useState("domain");
   const [draftValue, setDraftValue] = useState("");
+  /** Profil sesi (#28) + form tambah. */
+  const [auths, setAuths] = useState<AuthProfile[]>([]);
+  const [authAlias, setAuthAlias] = useState("");
+  const [authKind, setAuthKind] = useState("cookie");
+  const [authName, setAuthName] = useState("");
+  const [authValue, setAuthValue] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -59,10 +69,11 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
     if (!open || !project) return;
     setLoading(true);
     setError("");
-    Promise.all([scopeGet(project.id), getSettings()])
-      .then(([loaded, settings]) => {
+    Promise.all([scopeGet(project.id), getSettings(), authProfilesGet(project.id)])
+      .then(([loaded, settings, profiles]) => {
         setCfg({ ...loaded, entries: loaded.entries ?? [] });
         setToken(settings[SETTING_H1_TOKEN]?.replace(/^"|"$/g, "") ?? "");
+        setAuths(profiles);
       })
       .catch((err) => setError(String(err)))
       .finally(() => setLoading(false));
@@ -97,6 +108,25 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const saveAuths = async (next: AuthProfile[]) => {
+    setError("");
+    try {
+      await authProfilesSave(project.id, next);
+      setAuths(await authProfilesGet(project.id));
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const addAuth = () => {
+    const alias = authAlias.trim();
+    if (!alias || !authValue.trim()) return;
+    void saveAuths([...auths, { alias, kind: authKind, name: authName.trim(), value: authValue }]);
+    setAuthAlias("");
+    setAuthName("");
+    setAuthValue("");
   };
 
   const sync = async () => {
@@ -237,6 +267,80 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                     last sync {new Date(cfg.syncedAt * 1000).toLocaleString()}
                   </span>
                 ) : null}
+              </div>
+
+              <div className="scope-auth-section" aria-label="Auth profiles">
+                <div className="project-reports-head">
+                  <span>Auth profiles (session replay)</span>
+                </div>
+                <p className="scope-auth-hint">
+                  Tools that accept <code>auth_profile</code> replay this header on every request
+                  (needs approval each time). The value never reaches the model, logs, or reports.
+                </p>
+                {auths.map((p) => (
+                  <div key={p.alias} className="findings-row">
+                    <div className="findings-row-main">
+                      <span className="findings-row-name mono">{p.alias}</span>
+                      <span className="mono findings-row-asset">
+                        {p.kind === "header" ? `${p.name}: …` : p.kind === "bearer" ? "Authorization: Bearer …" : "Cookie: …"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Remove ${p.alias}`}
+                      onClick={() => void saveAuths(auths.filter((x) => x.alias !== p.alias))}
+                    >
+                      <XIcon size={12} />
+                    </button>
+                  </div>
+                ))}
+                <div className="scope-add-row">
+                  <input
+                    className="input mono"
+                    placeholder="alias (e.g. admin-session)"
+                    aria-label="Auth profile alias"
+                    value={authAlias}
+                    onChange={(e) => setAuthAlias(e.target.value)}
+                  />
+                  <select
+                    className="input mono"
+                    value={authKind}
+                    aria-label="Auth profile kind"
+                    onChange={(e) => setAuthKind(e.target.value)}
+                  >
+                    {AUTH_KINDS.map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                  {authKind === "header" && (
+                    <input
+                      className="input mono"
+                      placeholder="Header name"
+                      aria-label="Auth header name"
+                      value={authName}
+                      onChange={(e) => setAuthName(e.target.value)}
+                    />
+                  )}
+                  <input
+                    className="input mono"
+                    type="password"
+                    placeholder="Value (session cookie / token)"
+                    aria-label="Auth profile value"
+                    value={authValue}
+                    onChange={(e) => setAuthValue(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    aria-label="Add auth profile"
+                    disabled={!authAlias.trim() || !authValue.trim()}
+                    onClick={addAuth}
+                  >
+                    <PlusIcon size={12} />
+                    <span>Add</span>
+                  </button>
+                </div>
               </div>
 
               <table className="scope-entries-table">

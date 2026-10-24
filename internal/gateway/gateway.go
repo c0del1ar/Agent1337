@@ -271,6 +271,17 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: v.blockError(toolName)}
 	}
 
+	// Replay terautentikasi (issue #28): alias auth_profile di-resolve ke
+	// header sesi dari settings proyek — nilai TIDAK PERNAH masuk params
+	// (model hanya melihat alias), audit, atau konteks model. Panggilan
+	// yang membawa sesi DIPAKSA ber-gate high: jalan sebagai user lain
+	// adalah keputusan berisiko, bukan default.
+	authHdr, hasAuth, err := g.resolveAuthProfile(ctx, convID, tool, clean)
+	if err != nil {
+		g.reject(toolName, args, err.Error())
+		return Result{Status: "rejected", Error: err.Error()}
+	}
+
 	// Operasi multi-agent (PLAN/11 §3.5): bukan task, bukan tool biasa.
 	// Dispatch di gateway supaya operasi ini tetap melewati validasi param
 	// yang sama seperti tool lain; jalur terpisah akan jadi celah.
@@ -311,6 +322,15 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	// lihat detail invoke di atas); cautious memaksa gate untuk SEMUA
 	// tool eksekusi (scanner + risk medium ke atas) meski verdict-nya low.
 	verdict, gated := g.gateVerdict(tool, clean)
+	if hasAuth {
+		alias, _ := clean["auth_profile"].(string)
+		gated = true
+		verdict = registry.GateVerdict{
+			Level:   string(registry.RiskHigh),
+			Reason:  "replay sesi terautentikasi (auth profile " + alias + ")",
+			Subject: gateSubject(tool, clean),
+		}
+	}
 	if mode == ModeFull {
 		gated = false
 	}
@@ -329,7 +349,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		if d := tools.ApprovalDiff(tool.Name, clean); d != "" {
 			clean["diff"] = d
 		}
-		t, err := g.tasks.SubmitPending(tool, clean, convID, verdict)
+		t, err := g.tasks.SubmitPendingExtra(tool, clean, convID, verdict, taskExtra(authHdr, hasAuth))
 		if err != nil {
 			g.log.Error("gateway: submit pending task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task tertunda: " + err.Error()}
@@ -352,7 +372,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	case registry.KindUtility:
 		return g.executeUtility(ctx, tool, clean, attachments, convID)
 	default:
-		t, err := g.tasks.Submit(tool, clean, convID)
+		t, err := g.tasks.SubmitExtra(tool, clean, convID, taskExtra(authHdr, hasAuth))
 		if err != nil {
 			g.log.Error("gateway: submit task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task: " + err.Error()}

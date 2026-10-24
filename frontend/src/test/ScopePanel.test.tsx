@@ -25,6 +25,8 @@ vi.mock("../lib/wails", async (importOriginal) => {
     scopeSyncHackerOne: vi.fn(),
     getSettings: vi.fn(async () => ({}) as Record<string, string>),
     saveSettings: vi.fn(async () => ({}) as Record<string, string>),
+    authProfilesGet: vi.fn(async () => []),
+    authProfilesSave: vi.fn(async () => undefined),
   };
 });
 
@@ -65,7 +67,7 @@ describe("ScopePanel", () => {
     fireEvent.change(screen.getByLabelText("Entry value"), {
       target: { value: "203.0.113.0/24" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Add/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     fireEvent.click(screen.getByRole("button", { name: /Save scope/ }));
     await waitFor(() => expect(scopeSave).toHaveBeenCalled());
