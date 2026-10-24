@@ -1411,9 +1411,24 @@ export interface Finding {
   remediationMd?: string;
   evidence: string; // JSON array string
   sourceTool?: string;
+  // Lifecycle (#23): transisi hanya lewat findingSetState.
+  state?: string; // draft|submitted|triaged|resolved|duplicate|not_applicable|informative
+  submittedAt?: number;
+  platformReportUrl?: string;
+  platformReportId?: string;
+  bountyAmount?: number;
+  currency?: string;
+  resolvedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
+
+/** Graf transisi sah — sumber kebenaran sama dengan backend. */
+export const FINDING_NEXT_STATES: Record<string, string[]> = {
+  draft: ["submitted"],
+  submitted: ["triaged", "duplicate", "not_applicable", "informative"],
+  triaged: ["resolved", "duplicate", "not_applicable", "informative"],
+};
 
 export async function findingsList(projectId: string): Promise<Finding[]> {
   return asArray(await callBinding<Finding[] | null>("FindingsList", projectId));
@@ -1429,6 +1444,19 @@ export async function findingsSave(
 
 export async function findingsDelete(projectId: string, id: string): Promise<void> {
   return callBinding<void>("FindingsDelete", projectId, id);
+}
+
+/** Pindah state temuan sepanjang graf sah (meta laporan + bounty ikut). */
+export async function findingSetState(
+  projectId: string,
+  id: string,
+  state: string,
+  reportUrl = "",
+  reportId = "",
+  bounty = 0,
+  currency = "",
+): Promise<Finding> {
+  return callBinding<Finding>("FindingSetState", projectId, id, state, reportUrl, reportId, bounty, currency);
 }
 
 /** Ekspor markdown (template: hackerone | bugcrowd | generic) → path file. */

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  FINDING_NEXT_STATES,
+  findingSetState,
   findingsDelete,
   findingsExport,
   findingsList,
@@ -21,6 +23,15 @@ import { AlertTriangleIcon, PlusIcon, ShieldIcon, XIcon } from "./icons";
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 const PLATFORMS = ["", "hackerone", "bugcrowd", "other"];
 const TEMPLATES = ["hackerone", "bugcrowd", "generic"];
+const STATE_LABEL: Record<string, string> = {
+  draft: "draft",
+  submitted: "submitted",
+  triaged: "triaged",
+  resolved: "resolved",
+  duplicate: "duplicate",
+  not_applicable: "N/A",
+  informative: "informative",
+};
 
 const emptyFinding = (): Finding => ({
   id: "",
@@ -49,6 +60,10 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [exported, setExported] = useState("");
+  /** Form transisi state (#23): target state + meta laporan/bounty. */
+  const [moveState, setMoveState] = useState("");
+  const [reportUrl, setReportUrl] = useState("");
+  const [bounty, setBounty] = useState("");
 
   const reload = (pid: string) => {
     setLoading(true);
@@ -101,6 +116,25 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
     }
   };
 
+  const applyState = async () => {
+    if (!draft || !moveState) return;
+    setError("");
+    try {
+      const amt = Number.parseInt(bounty, 10);
+      const next = await findingSetState(
+        project.id, draft.id, moveState, reportUrl,
+        draft.platformReportId ?? "", Number.isFinite(amt) ? amt : 0,
+        draft.currency ?? "USD",
+      );
+      setDraft(null);
+      setMoveState("");
+      reload(project.id);
+      void next;
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
   const exportMd = async (id: string, template: string) => {
     setExported("");
     try {
@@ -113,11 +147,15 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
   const edit = (f: Finding) => {
     setDraft({ ...f });
     setExported("");
+    setMoveState("");
+    setReportUrl(f.platformReportUrl ?? "");
+    setBounty(f.bountyAmount ? String(f.bountyAmount) : "");
   };
 
   const counts = SEVERITIES.map(
     (s) => `${s}: ${items.filter((f) => f.severity === s).length}`,
   ).join(" · ");
+  const bountyTotal = items.reduce((sum, f) => sum + (f.bountyAmount ?? 0), 0);
 
   return createPortal(
     <div className="approval-modal-overlay" onClick={draft ? undefined : onClose}>
@@ -139,6 +177,7 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
               <div className="report-compare-title-main">Findings</div>
               <div className="report-compare-title-sub mono">
                 {project.name} · {counts}
+                {bountyTotal > 0 && ` · bounty ${bountyTotal}`}
               </div>
             </div>
           </div>
@@ -187,7 +226,13 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
                       title="Edit finding"
                     >
                       <span className={`report-pill sev-pill-${f.severity}`}>{f.severity}</span>
+                      <span className={`finding-state-pill state-${f.state ?? "draft"}`}>
+                        {STATE_LABEL[f.state ?? "draft"] ?? f.state}
+                      </span>
                       <span className="findings-row-name">{f.title}</span>
+                      {(f.bountyAmount ?? 0) > 0 && (
+                        <span className="mono findings-bounty">+{f.bountyAmount} {f.currency ?? ""}</span>
+                      )}
                     </button>
                     <span className="mono findings-row-asset" title={f.vrtId || ""}>
                       {f.asset}
@@ -296,9 +341,53 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
                 aria-label="Finding remediation markdown"
                 onChange={(e) => setDraft({ ...draft, remediationMd: e.target.value })}
               />
+              {(FINDING_NEXT_STATES[draft.state ?? "draft"] ?? []).length > 0 && (
+                <div className="findings-state-row">
+                  <select
+                    className="input"
+                    value={moveState}
+                    aria-label="Move to state"
+                    onChange={(e) => setMoveState(e.target.value)}
+                  >
+                    <option value="">Move to…</option>
+                    {(FINDING_NEXT_STATES[draft.state ?? "draft"] ?? []).map((st) => (
+                      <option key={st} value={st}>
+                        {STATE_LABEL[st] ?? st}
+                      </option>
+                    ))}
+                  </select>
+                  {moveState === "submitted" && (
+                    <input
+                      className="input mono"
+                      placeholder="Platform report URL"
+                      aria-label="Platform report URL"
+                      value={reportUrl}
+                      onChange={(e) => setReportUrl(e.target.value)}
+                    />
+                  )}
+                  {moveState === "resolved" && (
+                    <input
+                      className="input mono"
+                      type="number"
+                      placeholder="Bounty"
+                      aria-label="Bounty amount"
+                      value={bounty}
+                      onChange={(e) => setBounty(e.target.value)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    disabled={!moveState}
+                    onClick={() => void applyState()}
+                  >
+                    Apply
+                  </button>
+                </div>
+              )}
               <div className="scope-panel-foot">
                 <span className="mono">
-                  {draft.id ? `editing ${draft.id}` : "new finding"}
+                  {draft.id ? `editing ${draft.id} · ${STATE_LABEL[draft.state ?? "draft"] ?? draft.state}` : "new finding"}
                 </span>
                 <span className="findings-editor-buttons">
                   <button type="button" className="btn btn--ghost" onClick={() => setDraft(null)}>

@@ -2852,3 +2852,37 @@
   display: flex;
   gap: var(--space-2);
 }
+
+/* ===== Findings lifecycle (issue #23) ===== */
+
+.finding-state-pill {
+  font-size: var(--text-xs);
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.finding-state-pill.state-submitted { color: #00b4d8; border-color: #00b4d8; }
+.finding-state-pill.state-triaged { color: #f5a524; border-color: #f5a524; }
+.finding-state-pill.state-resolved { color: #46a758; border-color: #46a758; }
+.finding-state-pill.state-duplicate,
+.finding-state-pill.state-not_applicable { color: var(--text-tertiary); text-decoration: line-through; }
+
+.findings-bounty {
+  font-size: var(--text-xs);
+  color: #46a758;
+  white-space: nowrap;
+}
+
+.findings-state-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.findings-state-row .input:first-child {
+  width: 130px;
+  flex: none;
+}
