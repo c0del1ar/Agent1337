@@ -258,6 +258,18 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: err.Error()}
 	}
 
+	// Scope guard proyek (issue #21): SETELAH finalizeTargets (target
+	// chaining ikut dievaluasi) dan SEBELUM audit invoke — seperti deny
+	// list, berlaku di semua mode. Penolakan hard, bukan approval.
+	if v := g.checkScope(ctx, convID, tool, clean); !v.ok {
+		g.record(audit.EventScopeBlock, toolName, "", audit.Detail{
+			"target": v.target, "excluded": v.excluded,
+		}, audit.OutcomeRejected)
+		g.log.Warn("gateway: tool call blocked by scope guard",
+			"tool", toolName, "target", v.target)
+		return Result{Status: "rejected", Error: v.blockError(toolName)}
+	}
+
 	// Operasi multi-agent (PLAN/11 §3.5): bukan task, bukan tool biasa.
 	// Dispatch di gateway supaya operasi ini tetap melewati validasi param
 	// yang sama seperti tool lain; jalur terpisah akan jadi celah.

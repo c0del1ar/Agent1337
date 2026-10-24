@@ -1336,6 +1336,61 @@ export async function workspaceOpenRoot(id: string): Promise<void> {
 }
 
 /**
+ * Scope program bug bounty satu proyek (issue #21). Guard menolak
+ * panggilan tool dengan target di luar scope di semua mode otonomi.
+ * Token platform hidup di settings generik
+ * (`programs.hackerone.token`), ditulis lewat saveSettings — bukan
+ * lewat binding ini.
+ */
+export interface ScopeEntry {
+  id: string;
+  kind: string; // domain | wildcard_domain | url | cidr | mobile_app | other
+  value: string;
+  bounty?: boolean;
+  excluded?: boolean;
+  maxSeverity?: string;
+  instruction?: string;
+  source?: string; // synced | manual
+}
+
+export interface ScopeConfig {
+  guard: boolean;
+  platform?: string;
+  handle?: string;
+  name?: string;
+  policyUrl?: string;
+  syncedAt?: number;
+  entries: ScopeEntry[] | null;
+}
+
+export async function scopeGet(projectId: string): Promise<ScopeConfig> {
+  return callBinding<ScopeConfig>("ScopeGet", projectId);
+}
+
+/** Simpan scope (guard, meta program, entri manual). */
+export async function scopeSave(
+  projectId: string,
+  cfg: ScopeConfig,
+): Promise<ScopeConfig> {
+  return callBinding<ScopeConfig>("ScopeSave", projectId, cfg);
+}
+
+/**
+ * Tarik structured scopes program dari Hacker One (API resmi) dan
+ * gabungkan: entri synced lama diganti, entri manual dipertahankan,
+ * guard tidak disentuh. Persisten segera di sisi backend.
+ */
+export async function scopeSyncHackerOne(
+  projectId: string,
+  handle: string,
+): Promise<ScopeConfig> {
+  return callBinding<ScopeConfig>("ScopeSyncHackerOne", projectId, handle);
+}
+
+/** Key settings token Hacker One (global, satu akun). */
+export const SETTING_H1_TOKEN = "programs.hackerone.token";
+
+/**
  * Ekspor laporan HTML seluruh proyek (agregat semua percakapan).
  * Hasilnya disimpan di <folder proyek>/Reports/ dan langsung dibuka
  * di browser oleh backend. Mengembalikan path file.

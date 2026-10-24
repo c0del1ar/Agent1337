@@ -1,0 +1,87 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import React from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { ScopePanel } from "../components/ScopePanel";
+import {
+  getSettings,
+  saveSettings,
+  scopeGet,
+  scopeSave,
+  type ScopeConfig,
+} from "../lib/wails";
+
+/**
+ * Panel scope (issue #21): render entri, toggle guard menyalakan config,
+ * tambah entri manual masuk daftar, dan Save memanggil scopeSave dengan
+ * config hasil edit.
+ */
+
+vi.mock("../lib/wails", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/wails")>();
+  return {
+    ...actual,
+    scopeGet: vi.fn(),
+    scopeSave: vi.fn(async (_id: string, cfg: ScopeConfig) => cfg),
+    scopeSyncHackerOne: vi.fn(),
+    getSettings: vi.fn(async () => ({}) as Record<string, string>),
+    saveSettings: vi.fn(async () => ({}) as Record<string, string>),
+  };
+});
+
+const project = { id: "ws_1", name: "clientA", path: "/p/clientA" };
+
+function fixture(): ScopeConfig {
+  return {
+    guard: false,
+    platform: "hackerone",
+    handle: "acme",
+    name: "Acme",
+    entries: [
+      { id: "se_1", kind: "wildcard_domain", value: "*.example.com", source: "synced" },
+      { id: "se_2", kind: "domain", value: "staging.example.com", source: "synced", excluded: true },
+    ],
+  };
+}
+
+beforeEach(() => {
+  vi.mocked(scopeGet).mockResolvedValue(fixture());
+  vi.mocked(saveSettings).mockClear();
+  vi.mocked(scopeSave).mockClear();
+});
+
+describe("ScopePanel", () => {
+  it("renders synced entries and exclusion state", async () => {
+    render(<ScopePanel open project={project} onClose={() => undefined} />);
+    await waitFor(() => expect(screen.getByText("*.example.com")).toBeTruthy());
+    expect(screen.getByText("staging.example.com")).toBeTruthy();
+    expect(screen.getByText(/1 excluded/)).toBeTruthy();
+  });
+
+  it("toggles guard and adds a manual entry, then saves the edited config", async () => {
+    render(<ScopePanel open project={project} onClose={() => undefined} />);
+    await waitFor(() => expect(screen.getByText("*.example.com")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Scope guard/ }));
+    fireEvent.change(screen.getByLabelText("Entry value"), {
+      target: { value: "203.0.113.0/24" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Add/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Save scope/ }));
+    await waitFor(() => expect(scopeSave).toHaveBeenCalled());
+    const saved = vi.mocked(scopeSave).mock.calls[0][1];
+    expect(saved.guard).toBe(true);
+    expect(saved.entries.some((e) => e.value === "203.0.113.0/24" && e.kind === "domain")).toBe(
+      true,
+    );
+    // entri synced tetap
+    expect(saved.entries.some((e) => e.value === "*.example.com")).toBe(true);
+  });
+
+  it("renders nothing when closed", () => {
+    const { container } = render(
+      <ScopePanel open={false} project={project} onClose={() => undefined} />,
+    );
+    expect(container.firstChild).toBeNull();
+  });
+});

@@ -21,9 +21,14 @@ import (
 type Event string
 
 const (
-	EventToolInvoke      Event = "tool.invoke"
-	EventToolReject      Event = "tool.reject"
-	EventScopeChange     Event = "scope.change"
+	EventToolInvoke  Event = "tool.invoke"
+	EventToolReject  Event = "tool.reject"
+	EventScopeChange Event = "scope.change"
+	// Scope guard proyek (issue #21): panggilan tool yang targetnya di
+	// luar scope program DITOLAK sebelum eksekusi — jejaknya wajib
+	// terpisah dari tool.reject supaya laporan bisa membedakan "schema
+	// salah" dari "menyentuh aset di luar program".
+	EventScopeBlock      Event = "scope.block"
 	EventSettingsChange  Event = "settings.change"
 	EventProviderTest    Event = "provider.test"
 	EventDetectionChange Event = "detection.change"

@@ -193,6 +193,11 @@ func (a *App) WorkspaceRemove(id string) error {
 		// membuat proyek "gagal dihapus" padahal sudah tidak terdaftar.
 		a.logger.Warn("app: delete report history", "project", id, "err", err)
 	}
+	// Scope program proyek (issue #21) ikut dibuang — tanpa proyek
+	// terdaftar, scope itu tidak akan pernah bisa dimuat lagi.
+	if err := a.db.DeleteSetting(a.ctx, "programs.scope."+id); err != nil {
+		a.logger.Warn("app: delete project scope", "project", id, "err", err)
+	}
 	a.audit.Record(audit.EventWorkspaceRemove, "", "", audit.Detail{
 		"name": removed.Name, "path": removed.Path, "reports": pruned,
 	}, audit.OutcomeOk)

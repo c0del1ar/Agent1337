@@ -15,6 +15,7 @@ import (
 
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
+	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/skills"
 	"agent1337/internal/store"
@@ -206,9 +207,11 @@ Behavior:
    list you just discovered, a URL you just found — MUST wait for the
    next step.
 9. TARGETS are user-defined — any host/domain/URL the user provides may be
-   scanned (internal or external). There is no scope allowlist: if a target
-   is well-formed, run it. Do not refuse or ask the user to set a "scope" —
-   that feature no longer exists.
+   scanned (internal or external), UNLESS a SCOPE GUARD block is present for
+   this project (bug bounty engagement): then only targets inside the program
+   scope are allowed. The gateway rejects out-of-scope targets with an "out
+   of scope" error before execution — do not retry or probe variations;
+   ask the user to widen the scope or pick an in-scope target instead.
 10. You may propose parameters, but you cannot bypass any validation;
    rejections are final — relay the reason to the user.
 11. APPROVAL GATE: a tool result with status "pending_confirmation" means the
@@ -381,6 +384,11 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	mode := gateway.ModeFor(ctx, db, convID)
 	if instr := mode.Instruction(); instr != "" {
 		sysContent += "\n\n" + instr
+	}
+	// Scope guard proyek (issue #21): batasan sistem, bukan preferensi —
+	// tinggal di system prompt bersama mode. Kosong = guard tidak aktif.
+	if block := programs.GuardBlock(ctx, db, convID); block != "" {
+		sysContent += "\n\n" + block
 	}
 	// Index skill ikut system prompt, isinya tidak: model perlu tahu
 	// playbook apa yang tersedia, tapi baru membacanya saat relevan.
