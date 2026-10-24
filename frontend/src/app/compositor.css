@@ -27,6 +27,17 @@
   animation-iteration-count: 1 !important;
 }
 
+/* Pengecualian: overlay modal (approval/drawer/palette). Blur di sini
+   hanya menyusun ulang selama modal terbuka — transien, dipicu user —
+   bukan biaya per-frame selama scan yang jadi alasan mode ini. Blur
+   panel dan elemen persisten tetap mati saat mode hemat aktif. */
+[data-smart-agent="on"] .approval-modal-overlay,
+[data-smart-agent="on"] .drawer-overlay,
+[data-smart-agent="on"] .palette-overlay {
+  backdrop-filter: blur(10px) saturate(1.1) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(1.1) !important;
+}
+
 /* Spinner tetap harus terlihat bergerak — itu satu-satunya indikator
    bahwa pekerjaan masih berjalan. Semuanya transform/opacity pada elemen
    kecil, jadi biayanya jauh di bawah blur atau pulse di seluruh layar. */
