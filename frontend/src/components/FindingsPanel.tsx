@@ -6,10 +6,13 @@ import {
   findingsDelete,
   findingsExport,
   findingsList,
+  findingsRender,
   findingsSave,
   type Finding,
   type WorkspaceEntry,
 } from "../lib/wails";
+import { toast } from "../stores/toastStore";
+import { MarkdownBody } from "./MarkdownBody";
 import { useFocusTrap } from "../lib/focusTrap";
 import { AlertTriangleIcon, PlusIcon, ShieldIcon, XIcon } from "./icons";
 
@@ -21,6 +24,7 @@ import { AlertTriangleIcon, PlusIcon, ShieldIcon, XIcon } from "./icons";
  */
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
+const STATES = ["draft", "submitted", "triaged", "resolved", "duplicate", "not_applicable", "informative"];
 const PLATFORMS = ["", "hackerone", "bugcrowd", "other"];
 const TEMPLATES = ["hackerone", "bugcrowd", "generic"];
 const STATE_LABEL: Record<string, string> = {
@@ -49,9 +53,13 @@ export interface FindingsPanelProps {
   open: boolean;
   project: WorkspaceEntry | null;
   onClose: () => void;
+  /** Draft pra-isi dari promote-to-finding (TaskDetailDrawer). */
+  initialDraft?: Finding | null;
+  /** Dipanggil saat draft pra-isi dikonsumsi (sekali). */
+  onConsumeDraft?: () => void;
 }
 
-export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
+export function FindingsPanel({ open, project, onClose, initialDraft, onConsumeDraft }: FindingsPanelProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(panelRef, open);
   const [items, setItems] = useState<Finding[]>([]);
@@ -64,6 +72,10 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
   const [moveState, setMoveState] = useState("");
   const [reportUrl, setReportUrl] = useState("");
   const [bounty, setBounty] = useState("");
+  /** Filter state (#23) + template per baris untuk copy/save. */
+  const [stateFilter, setStateFilter] = useState("");
+  const [copyTpl, setCopyTpl] = useState<Record<string, string>>({});
+  const [copying, setCopying] = useState("");
 
   const reload = (pid: string) => {
     setLoading(true);
@@ -77,8 +89,9 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
   useEffect(() => {
     if (!open || !project) return;
     reload(project.id);
-    setDraft(null);
+    setDraft(initialDraft ? { ...initialDraft } : null);
     setExported("");
+    if (initialDraft) onConsumeDraft?.();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && e.target instanceof HTMLElement) {
         const tag = e.target.tagName;
@@ -135,6 +148,21 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
     }
   };
 
+  const copyMd = async (f: Finding) => {
+    const tpl = copyTpl[f.id] ?? f.platform ?? "hackerone";
+    setCopying(f.id);
+    setError("");
+    try {
+      const md = await findingsRender(project.id, f.id, tpl);
+      await navigator.clipboard.writeText(md);
+      toast.success(`Copied ${tpl} markdown`, f.title);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setCopying("");
+    }
+  };
+
   const exportMd = async (id: string, template: string) => {
     setExported("");
     try {
@@ -156,6 +184,9 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
     (s) => `${s}: ${items.filter((f) => f.severity === s).length}`,
   ).join(" · ");
   const bountyTotal = items.reduce((sum, f) => sum + (f.bountyAmount ?? 0), 0);
+  const shown = stateFilter
+    ? items.filter((f) => (f.state ?? "draft") === stateFilter)
+    : items;
 
   return createPortal(
     <div className="approval-modal-overlay" onClick={draft ? undefined : onClose}>
@@ -202,21 +233,36 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
 
           {!loading && draft === null && (
             <>
-              <button
-                type="button"
-                className="btn btn--ghost findings-new-btn"
-                onClick={() => setDraft(emptyFinding())}
-              >
-                <PlusIcon size={12} />
-                <span>New finding</span>
-              </button>
+              <div className="findings-toolbar">
+                <select
+                  className="input"
+                  value={stateFilter}
+                  aria-label="Filter by state"
+                  onChange={(e) => setStateFilter(e.target.value)}
+                >
+                  <option value="">All states</option>
+                  {STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {STATE_LABEL[st] ?? st}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn--ghost findings-new-btn"
+                  onClick={() => setDraft(emptyFinding())}
+                >
+                  <PlusIcon size={12} />
+                  <span>New finding</span>
+                </button>
+              </div>
               {items.length === 0 && (
                 <p className="scope-entries-empty">
                   No findings yet — confirmed tool results can be filed by the agent
                   (finding_create), or add one manually.
                 </p>
               )}
-              {items.map((f) => (
+              {shown.map((f) => (
                 <div key={f.id} className={`findings-row sev-border-${f.severity}`}>
                   <div className="findings-row-main">
                     <button
@@ -239,17 +285,35 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
                     </span>
                   </div>
                   <div className="findings-row-actions">
-                    {TEMPLATES.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        className="btn btn--ghost"
-                        title={`Export ${t} markdown to Reports/findings/`}
-                        onClick={() => void exportMd(f.id, t)}
-                      >
-                        {t}
-                      </button>
-                    ))}
+                    <select
+                      className="input findings-tpl-select"
+                      value={copyTpl[f.id] ?? f.platform ?? "hackerone"}
+                      aria-label={`Template for ${f.title}`}
+                      onChange={(e) =>
+                        setCopyTpl((m) => ({ ...m, [f.id]: e.target.value }))
+                      }
+                    >
+                      {TEMPLATES.map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      title="Copy platform markdown to clipboard"
+                      disabled={copying === f.id}
+                      onClick={() => void copyMd(f)}
+                    >
+                      {copying === f.id ? "…" : "Copy"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      title="Export markdown to Reports/findings/"
+                      onClick={() => void exportMd(f.id, copyTpl[f.id] ?? f.platform ?? "hackerone")}
+                    >
+                      Save
+                    </button>
                     <button
                       type="button"
                       className="icon-btn"
@@ -334,6 +398,14 @@ export function FindingsPanel({ open, project, onClose }: FindingsPanelProps) {
                 aria-label="Finding body markdown"
                 onChange={(e) => setDraft({ ...draft, bodyMd: e.target.value })}
               />
+              {draft.bodyMd.trim() !== "" && (
+                <details className="findings-preview" open={false}>
+                  <summary>Preview</summary>
+                  <div className="findings-preview-body">
+                    <MarkdownBody text={draft.bodyMd} />
+                  </div>
+                </details>
+              )}
               <textarea
                 className="input findings-editor-md"
                 placeholder="Remediation (markdown, optional)"

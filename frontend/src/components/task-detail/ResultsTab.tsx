@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon, SearchIcon } from "../icons";
-import { taskResults, type ResultRow } from "../../lib/wails";
+import { conversationGet, taskResults, type ResultRow } from "../../lib/wails";
+import { usePromoteStore } from "../../stores/promoteStore";
+import { toast } from "../../stores/toastStore";
 import {
   resetLiveResults,
   seedLiveResults,
@@ -124,6 +126,8 @@ function ResultDetailRow({
 }
 
 export function ResultsTab({ taskId, active }: { taskId: string; active: boolean }) {
+  const task = useTaskStore((s) => s.tasks[taskId]);
+  const promote = usePromoteStore((r) => r.request);
   const [rows, setRows] = useState<ResultRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -164,6 +168,44 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
   // menjadi satu-satunya sumber: hitungan total dan paginasi hanya akurat
   // setelah semua baris tertulis.
   const liveRows = useTaskStore((s) => s.liveResults[taskId] ?? EMPTY_RESULTS);
+
+  // Promote-to-finding (#22): pra-isi editor temuan dari satu baris
+  // hasil; proyek diambil dari percakapan task. Umum (tanpa proyek) →
+  // toast menjelaskan, bukan gagal diam-diam.
+  const promoteRow = async (row: ResultRow) => {
+    if (!task) return;
+    let wsId = "";
+    if (task.conversationId) {
+      const conv = await conversationGet(task.conversationId);
+      wsId = conv?.workspaceId ?? "";
+    }
+    if (!wsId) {
+      toast.info("Finding needs a project", "This task's conversation has no project attached.");
+      return;
+    }
+    const extra = parseExtra(row.extra);
+    const sev = String(
+      (extra?.["severity"] as string) ?? (extra?.["cvss_severity"] as string) ?? "medium",
+    ).toLowerCase();
+    const severity = ["critical", "high", "medium", "low", "info"].includes(sev) ? sev : "medium";
+    promote({
+      projectId: wsId,
+      draft: {
+        id: "",
+        projectId: wsId,
+        title: `${task.tool}: ${row.state} @ ${row.target}`,
+        severity,
+        asset: row.target,
+        bodyMd: [row.detail ? `Tool detail: ${row.detail}` : "", `Row state: ${row.state}`]
+          .filter(Boolean)
+          .join("\n\n"),
+        evidence: "[]",
+        sourceTool: task.tool,
+        createdAt: 0,
+        updatedAt: 0,
+      },
+    });
+  };
   const live = active;
   // Seq ditugaskan berurutan per task mulai dari 1, jadi seq tertinggi
   // adalah jumlah baris yang sudah dipancarkan — total yang benar tanpa
@@ -253,7 +295,7 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
     }
     return map;
   }, [displayed]);
-  const COLS = 6;
+  const COLS = 7; // + kolom aksi Finding (promote)
 
   const toggleRow = (seq: number) =>
     setExpanded((prev) => {
@@ -446,6 +488,7 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
                     {sortable && sortBy === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
                   </th>
                 ))}
+                <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
@@ -481,6 +524,16 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
                           </td>
                           <td className="result-detail">{r.detail}</td>
                           <td>{r.durMs || ""}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn--ghost"
+                              title="Promote this result row to a structured finding (opens the project's Findings panel)"
+                              onClick={() => void promoteRow(r)}
+                            >
+                              Finding
+                            </button>
+                          </td>
                         </tr>
                         <ResultDetailRow
                           row={r}
@@ -548,6 +601,16 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
                                   </td>
                                   <td className="result-detail">{r.detail}</td>
                                   <td>{r.durMs || ""}</td>
+<td>
+  <button
+    type="button"
+    className="btn btn--ghost"
+    title="Promote this result row to a structured finding"
+    onClick={() => void promoteRow(r)}
+  >
+    Finding
+  </button>
+</td>
                                 </tr>
                                 <ResultDetailRow
                                   row={r}

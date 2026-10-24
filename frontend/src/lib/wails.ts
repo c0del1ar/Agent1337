@@ -1506,6 +1506,15 @@ export async function findingSetState(
   return callBinding<Finding>("FindingSetState", projectId, id, state, reportUrl, reportId, bounty, currency);
 }
 
+/** Render markdown template TANPA menulis file (untuk copy clipboard). */
+export async function findingsRender(
+  projectId: string,
+  id: string,
+  template: string,
+): Promise<string> {
+  return callBinding<string>("FindingsRender", projectId, id, template);
+}
+
 /** Ekspor markdown (template: hackerone | bugcrowd | generic) → path file. */
 export async function findingsExport(
   projectId: string,

@@ -112,3 +112,24 @@ func TestFindingsExportMarkdown(t *testing.T) {
 		t.Fatal("template asing harus ditolak")
 	}
 }
+
+func TestFindingsRenderWithoutFile(t *testing.T) {
+	app, ws := newFindingsApp(t)
+	saved, err := app.FindingsSave(ws, store.Finding{
+		Title: "SQLi", Severity: "critical", Asset: "https://x/login",
+		BodyMD: "steps", VRTID: "server_side_injection.sql_injection",
+	})
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	md, err := app.FindingsRender(ws, saved.ID, "hackerone")
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if !strings.Contains(md, "SQLi") || strings.Contains(md, "file:") {
+		t.Errorf("render salah: %q", md[:min(80, len(md))])
+	}
+	if _, err := app.FindingsRender(ws, saved.ID, "nope"); err == nil {
+		t.Error("template asing harus ditolak")
+	}
+}
