@@ -6,7 +6,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"strings"
+	"time"
 
 	"agent1337/internal/audit"
 	"agent1337/internal/programs"
@@ -96,4 +100,64 @@ func (a *App) hackerOneToken() string {
 		return raw
 	}
 	return s
+}
+
+// AuthProfilesGet mengembalikan profil sesi proyek (nilai ikut — UI
+// milik user yang sama; nilai TIDAK pernah model-visible atau diaudit).
+func (a *App) AuthProfilesGet(projectID string) ([]programs.AuthProfile, error) {
+	if _, err := a.workspaceEntry(projectID); err != nil {
+		return nil, err
+	}
+	return programs.LoadAuthProfiles(a.ctx, a.db, projectID), nil
+}
+
+// AuthProfilesSave menyimpan profil sesi proyek. Audit hanya mencatat
+// alias + kind — nilai sesi tidak pernah masuk audit.
+func (a *App) AuthProfilesSave(projectID string, profiles []programs.AuthProfile) error {
+	if _, err := a.workspaceEntry(projectID); err != nil {
+		return err
+	}
+	if err := programs.SaveAuthProfiles(a.ctx, a.db, projectID, profiles); err != nil {
+		return err
+	}
+	summary := make([]string, 0, len(profiles))
+	for _, p := range profiles {
+		summary = append(summary, p.Alias+":"+p.Kind)
+	}
+	a.audit.Record(audit.EventScopeChange, "", "", audit.Detail{
+		"project": projectID, "auth_profiles": summary,
+	}, audit.OutcomeOk)
+	return nil
+}
+
+// AuthProfileVerify menguji satu profil dengan SATU GET ke URL verifikasi
+// pilihan user. Laporan hanya: status HTTP + apakah nilai sesi ter-echo
+// balik di body (ditopengi). Tidak ada crawl, tidak menyimpan body.
+func (a *App) AuthProfileVerify(projectID, alias, verifyURL string) (map[string]any, error) {
+	if _, err := a.workspaceEntry(projectID); err != nil {
+		return nil, err
+	}
+	name, value, ok := programs.ResolveAuthProfile(a.ctx, a.db, projectID, alias)
+	if !ok {
+		return nil, fmt.Errorf("auth profile %q tidak dikenal", alias)
+	}
+	if !strings.HasPrefix(verifyURL, "http://") && !strings.HasPrefix(verifyURL, "https://") {
+		return nil, fmt.Errorf("URL verifikasi harus http(s)://…")
+	}
+	req, err := http.NewRequestWithContext(a.ctx, http.MethodGet, verifyURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(name, value)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return map[string]any{
+		"status": resp.StatusCode,
+		// Kehadiran sesi dilaporkan TANPA nilainya.
+		"echoed": strings.Contains(string(body), value),
+	}, nil
 }

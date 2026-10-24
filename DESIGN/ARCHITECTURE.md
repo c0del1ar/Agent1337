@@ -28,7 +28,7 @@ internal/llm       OpenAI-compatible streaming client (SSE, retries,
                    vision content arrays)
 internal/mcp       MCP client: stdio + streamable-HTTP + legacy SSE,
                    tools/resources/prompts, error taxonomy, preset
-                   catalog (burp_suite/semgrep/playwright, dikompilasi
+                   catalog (burp_suite/semgrep/playwright/shodan/censys_platform, dikompilasi
                    ke binary supaya risk overrides bisa direview)
 internal/store     SQLite DAOs + migrations (embedded SQL files)
 internal/audit     append-only JSONL + DB mirror

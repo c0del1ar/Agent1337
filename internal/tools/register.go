@@ -297,6 +297,22 @@ func RegisterAll() {
 	// Rute plugin yang tidak ada = bukan target ini, tidak diklaim.
 	// RiskLevel HIGH → gate M-A.
 	registry.Register(GrafanaPathTraversal())
+	// graphql_probe (issue #27): korpus query TETAP untuk miskonfigurasi
+	// GraphQL umum — introspection, field suggestions, content-type,
+	// console path. Model memilih endpoint, bukan query.
+	registry.Register(GraphQLProbe())
+	// param_mine (issue #25): penemuan parameter tersembunyi — korpus
+	// nama TETAP, batch→bisect→verifikasi ulang. Kandidat (bukan
+	// konfirmasi); chaining ke tool eksploitasi ber-gate.
+	registry.Register(ParamMine())
+	// js_analyze (issue #26): ekstraksi statis endpoint/host/sourcemap/
+	// secret dari JS — korpus regex tetap + korpus credential_exposed
+	// dipakai ulang; JS tidak pernah dieksekusi.
+	registry.Register(JSAnalyze())
+	// hacktivity_search (issue #24): dedup riset laporan terdisklosure
+	// Hacker One — pasif, token dari settings via Extra, tanpa trafik
+	// ke target.
+	registry.Register(HacktivitySearch())
 	// Eksploitasi native lanjutan (T20, permintaan user):
 	// node_brotli_trigger mereproduksi CVE-2026-111497 (out-of-bounds
 	// write di decoder Brotli Node.js). Stream TETAP (SHA-256 pinned)

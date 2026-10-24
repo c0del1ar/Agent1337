@@ -113,3 +113,22 @@ func validateFinding(f store.Finding) error {
 	}
 	return nil
 }
+
+// FindingSetState memindahkan state temuan sepanjang graf transisi sah
+// (issue #23) — draft → submitted → triaged → resolved/duplicate/
+// not_applicable, plus informative. Meta laporan (URL/id, bounty)
+// ikut tersimpan. Transisi terminal tidak bisa dibatalkan.
+func (a *App) FindingSetState(projectID, id, state, reportURL, reportID string, bounty int64, currency string) (store.Finding, error) {
+	if _, err := a.workspaceEntry(projectID); err != nil {
+		return store.Finding{}, err
+	}
+	f, err := a.db.UpdateFindingState(a.ctx, projectID, id, state,
+		strings.TrimSpace(reportURL), strings.TrimSpace(reportID), bounty, strings.TrimSpace(currency))
+	if err != nil {
+		return store.Finding{}, err
+	}
+	a.audit.Record(audit.EventFindingState, "", "", audit.Detail{
+		"finding": f.ID, "to": f.State, // isi laporan tidak direkam
+	}, audit.OutcomeOk)
+	return f, nil
+}

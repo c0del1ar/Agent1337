@@ -1353,6 +1353,21 @@ export interface ScopeEntry {
   source?: string; // synced | manual
 }
 
+export interface ScopeChangeItem {
+  kind: string;
+  value: string;
+  field: string; // bounty | excluded | maxSeverity
+  from: string;
+  to: string;
+}
+
+export interface ScopeDelta {
+  added?: ScopeEntry[];
+  removed?: ScopeEntry[];
+  changed?: ScopeChangeItem[];
+  at?: number;
+}
+
 export interface ScopeConfig {
   guard: boolean;
   platform?: string;
@@ -1361,6 +1376,11 @@ export interface ScopeConfig {
   policyUrl?: string;
   syncedAt?: number;
   entries: ScopeEntry[] | null;
+  // Watcher (#30)
+  watch?: boolean;
+  watchIntervalS?: number;
+  lastCheckAt?: number;
+  lastDelta?: ScopeDelta;
 }
 
 export async function scopeGet(projectId: string): Promise<ScopeConfig> {
@@ -1390,6 +1410,33 @@ export async function scopeSyncHackerOne(
 /** Key settings token Hacker One (global, satu akun). */
 export const SETTING_H1_TOKEN = "programs.hackerone.token";
 
+/** Profil sesi per proyek (#28): replay header via param auth_profile. */
+export interface AuthProfile {
+  alias: string;
+  kind: string; // cookie | bearer | header
+  name?: string; // kind=header: nama header bebas
+  value: string;
+}
+
+export async function authProfilesGet(projectId: string): Promise<AuthProfile[]> {
+  return asArray(await callBinding<AuthProfile[] | null>("AuthProfilesGet", projectId));
+}
+
+export async function authProfilesSave(projectId: string, profiles: AuthProfile[]): Promise<void> {
+  return callBinding<void>("AuthProfilesSave", projectId, profiles);
+}
+
+/** Satu GET verifikasi: status + apakah sesi ter-echo (nilai tidak kembali). */
+export async function authProfileVerify(
+  projectId: string,
+  alias: string,
+  verifyUrl: string,
+): Promise<{ status: number; echoed: boolean }> {
+  return callBinding<{ status: number; echoed: boolean }>(
+    "AuthProfileVerify", projectId, alias, verifyUrl,
+  );
+}
+
 /**
  * Temuan terstruktur per proyek (issue #22). Dibuat agent dari hasil
  * TERKONFIRMASI (finding_create) atau manual dari UI; diekspor sebagai
@@ -1411,9 +1458,24 @@ export interface Finding {
   remediationMd?: string;
   evidence: string; // JSON array string
   sourceTool?: string;
+  // Lifecycle (#23): transisi hanya lewat findingSetState.
+  state?: string; // draft|submitted|triaged|resolved|duplicate|not_applicable|informative
+  submittedAt?: number;
+  platformReportUrl?: string;
+  platformReportId?: string;
+  bountyAmount?: number;
+  currency?: string;
+  resolvedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
+
+/** Graf transisi sah — sumber kebenaran sama dengan backend. */
+export const FINDING_NEXT_STATES: Record<string, string[]> = {
+  draft: ["submitted"],
+  submitted: ["triaged", "duplicate", "not_applicable", "informative"],
+  triaged: ["resolved", "duplicate", "not_applicable", "informative"],
+};
 
 export async function findingsList(projectId: string): Promise<Finding[]> {
   return asArray(await callBinding<Finding[] | null>("FindingsList", projectId));
@@ -1429,6 +1491,19 @@ export async function findingsSave(
 
 export async function findingsDelete(projectId: string, id: string): Promise<void> {
   return callBinding<void>("FindingsDelete", projectId, id);
+}
+
+/** Pindah state temuan sepanjang graf sah (meta laporan + bounty ikut). */
+export async function findingSetState(
+  projectId: string,
+  id: string,
+  state: string,
+  reportUrl = "",
+  reportId = "",
+  bounty = 0,
+  currency = "",
+): Promise<Finding> {
+  return callBinding<Finding>("FindingSetState", projectId, id, state, reportUrl, reportId, bounty, currency);
 }
 
 /** Ekspor markdown (template: hackerone | bugcrowd | generic) → path file. */

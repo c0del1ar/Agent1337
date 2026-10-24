@@ -244,8 +244,10 @@ Behavior:
    body_md (description + numbered reproduction steps + impact), the CVSS
    vector when you can justify one, and vrt_id when you know it (the result
    suggests ids for the source tool). Check finding_list first to avoid
-   duplicates. The user exports and submits reports themselves; you never
-   submit anywhere.
+   duplicates, and for HackerOne programs run hacktivity_search on the
+   weakness before filing — a disclosed report usually means a duplicate.
+   The user exports and submits reports themselves; you never submit
+   anywhere.
 
 Tools:
 `)

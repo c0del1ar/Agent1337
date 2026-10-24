@@ -92,3 +92,62 @@ func TestValidFindingSeverity(t *testing.T) {
 		}
 	}
 }
+
+func TestFindingLifecycleTransitions(t *testing.T) {
+	db := newFindingsDB(t)
+	ctx := context.Background()
+	f, err := db.InsertFinding(ctx, Finding{ProjectID: "ws_1", Title: "t", Severity: "high", Asset: "a", BodyMD: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.State != FindingDraft {
+		t.Fatalf("state awal = %q, ingin draft", f.State)
+	}
+	// draft → resolved TIDAK sah (harus lewat submitted).
+	if _, err := db.UpdateFindingState(ctx, "ws_1", f.ID, FindingResolved, "", "", 0, ""); err == nil {
+		t.Fatal("draft → resolved harus ditolak")
+	}
+	// draft → submitted dengan URL.
+	f, err = db.UpdateFindingState(ctx, "ws_1", f.ID, FindingSubmitted, "https://hackerone.com/reports/1", "1", 0, "")
+	if err != nil {
+		t.Fatalf("draft → submitted: %v", err)
+	}
+	if f.SubmittedAt == 0 || f.PlatformReportURL == "" {
+		t.Errorf("submitted_at/url harus terisi: %+v", f)
+	}
+	// submitted → triaged → resolved + bounty.
+	if _, err := db.UpdateFindingState(ctx, "ws_1", f.ID, FindingTriaged, "", "", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	f, err = db.UpdateFindingState(ctx, "ws_1", f.ID, FindingResolved, "", "", 1500, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.BountyAmount != 1500 || f.Currency != "USD" || f.ResolvedAt == 0 {
+		t.Errorf("meta resolved salah: %+v", f)
+	}
+	// Terminal: tidak ada transisi keluar.
+	if ValidFindingTransition(FindingResolved, FindingDraft) {
+		t.Error("resolved tidak boleh bisa kembali")
+	}
+	// Riwayat event urut.
+	events, err := db.FindingEvents(ctx, "ws_1", f.ID)
+	if err != nil || len(events) != 3 {
+		t.Fatalf("events = %v err=%v, ingin 3", events, err)
+	}
+	want := [][2]string{{FindingDraft, FindingSubmitted}, {FindingSubmitted, FindingTriaged}, {FindingTriaged, FindingResolved}}
+	for i, e := range events {
+		if e.FromState != want[i][0] || e.ToState != want[i][1] {
+			t.Errorf("event[%d] = %s→%s, ingin %s→%s", i, e.FromState, e.ToState, want[i][0], want[i][1])
+		}
+	}
+	// Rollup bounty.
+	total, err := db.FindingsBountyTotal(ctx, "ws_1")
+	if err != nil || total != 1500 {
+		t.Fatalf("bounty total = %d err=%v, ingin 1500", total, err)
+	}
+	// Lintas proyek tetap terikat.
+	if _, err := db.UpdateFindingState(ctx, "ws_lain", f.ID, FindingSubmitted, "", "", 0, ""); err == nil {
+		t.Error("transisi lintas proyek harus gagal")
+	}
+}

@@ -111,3 +111,13 @@ type FindingSaveFunc func(d FindingDraft) (FindingSummary, error)
 // FindingListFunc di-inject gateway ke Input.Extra["finding_list"]:
 // temuan proyek percakapan, terbaru dulu.
 type FindingListFunc func(limit int) ([]FindingSummary, error)
+
+// AuthHeader header sesi yang di-inject gateway ke Input.Extra
+// ["auth_header"] untuk replay terautentikasi (issue #28). Nilainya
+// TIDAK PERNAH param model — gateway me-resolve alias auth_profile ke
+// profil di settings proyek. Tool wajib: (1) memasangnya di request,
+// (2) men-topengi kemunculannya di baris/artifact tersimpan.
+type AuthHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"-"`
+}

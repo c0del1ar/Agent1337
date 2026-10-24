@@ -139,10 +139,12 @@ var suggest = map[string][]string{
 	"web_vuln_probe.candidate_header": {
 		"server_side_injection.http_response_manipulation.response_splitting_crlf",
 	},
-	"web_vuln_probe.candidate_lfi":  {"server_side_injection.file_inclusion.local"},
-	"web_vuln_probe.candidate_ssrf": {"server_security_misconfiguration.server_side_request_forgery_ssrf"},
-	"web_vuln_probe.candidate_ssti": {"server_side_injection.ssti.custom"},
-	"graphql_introspection":         {"sensitive_data_exposure.graphql_introspection_enabled"},
+	"web_vuln_probe.candidate_lfi":     {"server_side_injection.file_inclusion.local"},
+	"web_vuln_probe.candidate_ssrf":    {"server_security_misconfiguration.server_side_request_forgery_ssrf"},
+	"web_vuln_probe.candidate_ssti":    {"server_side_injection.ssti.custom"},
+	"graphql_probe":                    {"sensitive_data_exposure.graphql_introspection_enabled"},
+	"graphql_probe.open_introspection": {"sensitive_data_exposure.graphql_introspection_enabled"},
+	"js_analyze.secret":                {"sensitive_data_exposure.disclosure_of_secrets.for_publicly_accessible_asset"},
 }
 
 // Suggest mengembalikan node VRT untuk tool + state (state opsional;

@@ -194,7 +194,7 @@ Environment:
 3. Chat. The agent proposes tool calls; anything risky parks as
    **pending approval** in the sidebar inbox. Modes are switchable from the
    composer pill.
-4. Optional: **Settings → MCP servers** to register MCP servers,
+4. Optional: **Settings → MCP servers** to register MCP servers (one-click presets: Burp Suite, Semgrep, Playwright, Nmap, GitHub, Ghidra, Shodan, Censys Platform),
    **Settings → Playbooks** to define reusable tool chains, and the
    **Projects** section in the sidebar to group chats per client (each
    project keeps its results in its own folder and can export an HTML
