@@ -7,6 +7,7 @@ import {
   findingsDelete,
   findingsExport,
   findingsList,
+  findingsRender,
   findingsSave,
   type Finding,
 } from "../lib/wails";
@@ -29,6 +30,7 @@ vi.mock("../lib/wails", async (importOriginal) => {
       ...fixture(),
       state: st,
     })),
+    findingsRender: vi.fn(async (_p: string, _id: string, t: string) => `# md-${t}`),
   };
 });
 
@@ -64,15 +66,63 @@ describe("FindingsPanel", () => {
     expect(screen.getByText(/critical: 1/)).toBeTruthy();
   });
 
-  it("exports per template via binding", async () => {
+  it("saves and copies markdown via the template picker", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
     render(<FindingsPanel open project={project} onClose={() => undefined} />);
     await waitFor(() => expect(screen.getByText("SQLi /login")).toBeTruthy());
-    for (const t of ["hackerone", "bugcrowd", "generic"]) {
-      fireEvent.click(screen.getByRole("button", { name: t }));
-    }
-    await waitFor(() => expect(findingsExport).toHaveBeenCalledTimes(3));
-    expect(vi.mocked(findingsExport).mock.calls[0]).toEqual(["ws_1", "f_1", "hackerone"]);
+
+    // Template default dari finding.platform (hackerone) — Save sekali.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(findingsExport).toHaveBeenCalledWith("ws_1", "f_1", "hackerone"),
+    );
     expect(screen.getByText(/exported: \/p\/Reports\/findings/)).toBeTruthy();
+
+    // Ganti template ke bugcrowd → Copy memanggil render + clipboard.
+    fireEvent.change(screen.getByLabelText("Template for SQLi /login"), {
+      target: { value: "bugcrowd" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("# md-bugcrowd"));
+    expect(vi.mocked(findingsRender)).toHaveBeenCalledWith("ws_1", "f_1", "bugcrowd");
+  });
+
+  it("filters findings by state", async () => {
+    const open = fixture();
+    open.state = "submitted";
+    const done = fixture();
+    done.id = "f_2";
+    done.title = "Resolved XSS";
+    done.state = "resolved";
+    vi.mocked(findingsList).mockResolvedValue([open, done]);
+    render(<FindingsPanel open project={project} onClose={() => undefined} />);
+    await waitFor(() => expect(screen.getByText("SQLi /login")).toBeTruthy());
+    expect(screen.getByText("Resolved XSS")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter by state"), {
+      target: { value: "resolved" },
+    });
+    expect(screen.queryByText("SQLi /login")).toBeNull();
+    expect(screen.getByText("Resolved XSS")).toBeTruthy();
+  });
+
+  it("opens with a prefilled draft from promote", async () => {
+    const draft = { ...fixture(), id: "", title: "Promoted row" };
+    const { rerender } = render(
+      <FindingsPanel
+        open
+        project={project}
+        initialDraft={draft}
+        onConsumeDraft={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    await waitFor(() => expect(screen.getByDisplayValue("Promoted row")).toBeTruthy());
+    // Draft terisi di editor (bukan daftar).
+    expect(screen.getByText(/new finding/)).toBeTruthy();
+    rerender(
+      <FindingsPanel open project={project} initialDraft={null} onClose={() => undefined} />,
+    );
   });
 
   it("creates a finding manually", async () => {
@@ -112,7 +162,7 @@ describe("FindingsPanel lifecycle (#23)", () => {
     vi.mocked(findingSetState).mockClear();
     render(<FindingsPanel open project={project} onClose={() => undefined} />);
     await waitFor(() => expect(screen.getByText("SQLi /login")).toBeTruthy());
-    expect(screen.getByText("submitted")).toBeTruthy();
+    expect(document.querySelector(".finding-state-pill.state-submitted")).toBeTruthy();
 
     fireEvent.click(screen.getByText("SQLi /login"));
     fireEvent.change(screen.getByLabelText("Move to state"), {
@@ -133,7 +183,7 @@ describe("FindingsPanel lifecycle (#23)", () => {
     f.state = "resolved";
     vi.mocked(findingsList).mockResolvedValue([f]);
     render(<FindingsPanel open project={project} onClose={() => undefined} />);
-    await waitFor(() => expect(screen.getByText("resolved")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".finding-state-pill.state-resolved")).toBeTruthy());
     fireEvent.click(screen.getByText("SQLi /login"));
     expect(screen.queryByLabelText("Move to state")).toBeNull();
   });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  authProfileVerify,
   authProfilesGet,
   authProfilesSave,
   getSettings,
@@ -51,6 +52,11 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
   const [authKind, setAuthKind] = useState("cookie");
   const [authName, setAuthName] = useState("");
   const [authValue, setAuthValue] = useState("");
+  /** Verify profile (#28): URL + hasil per alias. */
+  const [verifyAlias, setVerifyAlias] = useState("");
+  const [verifyUrl, setVerifyUrl] = useState("");
+  const [verifyResult, setVerifyResult] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -117,6 +123,22 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
       setAuths(await authProfilesGet(project.id));
     } catch (err) {
       setError(String(err));
+    }
+  };
+
+  const runVerify = async (alias: string) => {
+    setVerifying(true);
+    setVerifyResult("");
+    setError("");
+    try {
+      const r = await authProfileVerify(project.id, alias, verifyUrl);
+      setVerifyResult(
+        `HTTP ${r.status} · session echoed back: ${r.echoed ? "YES (value stays masked)" : "no"}`,
+      );
+    } catch (err) {
+      setVerifyResult(String(err));
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -320,21 +342,56 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   (needs approval each time). The value never reaches the model, logs, or reports.
                 </p>
                 {auths.map((p) => (
-                  <div key={p.alias} className="findings-row">
+                  <div key={p.alias}>
+                    <div className="findings-row">
                     <div className="findings-row-main">
                       <span className="findings-row-name mono">{p.alias}</span>
                       <span className="mono findings-row-asset">
                         {p.kind === "header" ? `${p.name}: …` : p.kind === "bearer" ? "Authorization: Bearer …" : "Cookie: …"}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Remove ${p.alias}`}
-                      onClick={() => void saveAuths(auths.filter((x) => x.alias !== p.alias))}
-                    >
-                      <XIcon size={12} />
-                    </button>
+                    <span className="findings-row-actions">
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        title="Test this profile with one GET (reports status + whether the session was echoed — never the value)"
+                        onClick={() => {
+                          setVerifyAlias(verifyAlias === p.alias ? "" : p.alias);
+                          setVerifyResult("");
+                        }}
+                      >
+                        Verify
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Remove ${p.alias}`}
+                        onClick={() => void saveAuths(auths.filter((x) => x.alias !== p.alias))}
+                      >
+                        <XIcon size={12} />
+                      </button>
+                    </span>
+                  </div>
+                  {verifyAlias === p.alias && (
+                    <div className="auth-verify-row">
+                      <input
+                        className="input mono"
+                        placeholder="Verification URL (a page that changes when logged in)"
+                        aria-label={`Verify URL for ${p.alias}`}
+                        value={verifyUrl}
+                        onChange={(e) => setVerifyUrl(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        disabled={!verifyUrl.trim().startsWith("http") || verifying}
+                        onClick={() => void runVerify(p.alias)}
+                      >
+                        {verifying ? "…" : "Go"}
+                      </button>
+                      {verifyResult && <span className="auth-verify-result">{verifyResult}</span>}
+                    </div>
+                  )}
                   </div>
                 ))}
                 <div className="scope-add-row">

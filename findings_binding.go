@@ -62,6 +62,19 @@ func (a *App) FindingsDelete(projectID, id string) error {
 	return a.db.DeleteFinding(a.ctx, projectID, id)
 }
 
+// FindingsRender merender markdown template platform TANPA menulis
+// file — untuk copy-to-clipboard UI.
+func (a *App) FindingsRender(projectID, id, template string) (string, error) {
+	if _, err := a.workspaceEntry(projectID); err != nil {
+		return "", err
+	}
+	f, err := a.db.GetFinding(a.ctx, projectID, id)
+	if err != nil {
+		return "", err
+	}
+	return report.RenderFindingMarkdown(f, template)
+}
+
 // FindingsExport merender temuan ke markdown template platform dan
 // menyimpannya di <proyek>/Reports/findings/; mengembalikan path.
 func (a *App) FindingsExport(projectID, id, template string) (string, error) {

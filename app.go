@@ -141,6 +141,14 @@ func (a *App) startup(ctx context.Context) {
 			"project": wsID, "added": len(d.Added),
 			"removed": len(d.Removed), "changed": len(d.Changed),
 		}, audit.OutcomeOk)
+		// UI (issue #30): toast + badge proyek di sidebar. Payload hanya
+		// id proyek + hitungan — isi scope tidak ikut event.
+		wailsruntime.EventsEmit(ctx, "programs:delta", map[string]any{
+			"projectId": wsID,
+			"added":     len(d.Added),
+			"removed":   len(d.Removed),
+			"changed":   len(d.Changed),
+		})
 	})
 	if len(a.recovered) > 0 {
 		wailsruntime.EventsEmit(ctx, "workspace:recovered", map[string]any{"taskIds": a.recovered})

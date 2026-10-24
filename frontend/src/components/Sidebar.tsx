@@ -15,6 +15,8 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
 import { errorText, toast } from "../stores/toastStore";
+import { usePromoteStore } from "../stores/promoteStore";
+import { useScopeBadgeStore } from "../stores/scopeBadgeStore";
 
 /**
  * Modal perbandingan report hanya dipakai dari menu konteks proyek, jadi
@@ -56,6 +58,7 @@ import {
   type WorkspaceEntry,
 } from "../lib/wails";
 import { DownloadIcon, SearchIcon, ShareIcon } from "./icons";
+import { onEvent } from "../lib/wails";
 import type { Conversation } from "../lib/wails";
 
 export interface SidebarProps {
@@ -113,6 +116,13 @@ export function Sidebar({
   const [scopeProject, setScopeProject] = useState<WorkspaceEntry | null>(null);
   /** Proyek yang panel temuan-nya terbuka (issue #22). */
   const [findingsProject, setFindingsProject] = useState<WorkspaceEntry | null>(null);
+  /** Draft pra-isi dari promote-to-finding (TaskDetailDrawer). */
+  const [findingsDraft, setFindingsDraft] = useState<import("../lib/wails").Finding | null>(null);
+  const pendingPromote = usePromoteStore((s) => s.pending);
+  const consumePromote = usePromoteStore((s) => s.consume);
+  const scopeBadges = useScopeBadgeStore((s) => s.badges);
+  const markBadge = useScopeBadgeStore((s) => s.mark);
+  const clearBadge = useScopeBadgeStore((s) => s.clear);
   /** Daftar playbook untuk kontrol Run per proyek. */
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   /** Playbook terpilih per proyek. */
@@ -121,6 +131,40 @@ export function Sidebar({
   /** Filter judul percakapan (sidebar search). */
   const [query, setQuery] = useState("");
   const [isResizing, setIsResizing] = useState(false);
+
+  // Promote-to-finding: drawer menaruh draft; sidebar (pemilik panel)
+  // meneruskannya ke FindingsPanel proyek terkait.
+  useEffect(() => {
+    if (!pendingPromote) return;
+    const ws = projects.find((p) => p.id === pendingPromote.projectId);
+    if (!ws) {
+      toast.error("Cannot promote", "Project not found in the sidebar list.");
+      consumePromote();
+      return;
+    }
+    setFindingsDraft(pendingPromote.draft);
+    setFindingsProject(ws);
+    consumePromote();
+  }, [pendingPromote, projects, consumePromote]);
+
+  // Delta scope (#30): toast + badge proyek; badge hilang saat panel
+  // Scope proyek itu dibuka.
+  useEffect(() => {
+    return onEvent<{ projectId: string; added: number; removed: number; changed: number }>(
+      "programs:delta",
+      (payload) => {
+        if (!payload?.projectId) return;
+        const name = projects.find((p) => p.id === payload.projectId)?.name ?? payload.projectId;
+        const parts = [
+          `+${payload.added ?? 0}`,
+          `−${payload.removed ?? 0}`,
+          `≠${payload.changed ?? 0}`,
+        ].join(" ");
+        toast.info(`Scope changed: ${name}`, parts);
+        markBadge(payload.projectId);
+      },
+    );
+  }, [projects, markBadge]);
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -611,6 +655,9 @@ export function Sidebar({
                         {open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
                         <FolderIcon size={12} />
                         <span className="task-list-name">{ws.name}</span>
+                        {scopeBadges[ws.id] && (
+                          <span className="project-scope-badge" title="Program scope changed — open Scope" />
+                        )}
                         {convs.length > 0 && <span className="pill">{convs.length}</span>}
                       </button>
                       <span className="project-actions">
@@ -682,7 +729,10 @@ export function Sidebar({
                         <button
                           type="button"
                           className="project-new-chat"
-                          onClick={() => setScopeProject(ws)}
+                          onClick={() => {
+                            clearBadge(ws.id);
+                            setScopeProject(ws);
+                          }}
                           title="Program scope: sync HackerOne scope, manage entries, toggle the scope guard"
                         >
                           <ShieldIcon size={11} />
@@ -856,7 +906,16 @@ export function Sidebar({
 
       {findingsProject !== null && (
         <Suspense fallback={null}>
-          <FindingsPanel open project={findingsProject} onClose={() => setFindingsProject(null)} />
+          <FindingsPanel
+            open
+            project={findingsProject}
+            initialDraft={findingsDraft}
+            onConsumeDraft={() => setFindingsDraft(null)}
+            onClose={() => {
+              setFindingsDraft(null);
+              setFindingsProject(null);
+            }}
+          />
         </Suspense>
       )}
     </aside>
