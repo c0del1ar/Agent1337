@@ -19,13 +19,14 @@ import (
 // skill_load, credential_exposed; 121 → 122 oleh T20: node_brotli_trigger;
 // 122 → 125 oleh tiga tool findings issue #22: finding_create,
 // finding_update, finding_list; 125 → 126 oleh graphql_probe issue #27;
-// 126 → 127 oleh param_mine issue #25).
+// 126 → 127 oleh param_mine issue #25; 127 → 128 oleh js_analyze
+// issue #26).
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 127 {
-		t.Fatalf("jumlah tool = %d, ingin 127", n)
+	if n := len(registry.All()); n != 128 {
+		t.Fatalf("jumlah tool = %d, ingin 128", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",

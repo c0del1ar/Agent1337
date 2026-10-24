@@ -305,6 +305,10 @@ func RegisterAll() {
 	// nama TETAP, batch→bisect→verifikasi ulang. Kandidat (bukan
 	// konfirmasi); chaining ke tool eksploitasi ber-gate.
 	registry.Register(ParamMine())
+	// js_analyze (issue #26): ekstraksi statis endpoint/host/sourcemap/
+	// secret dari JS — korpus regex tetap + korpus credential_exposed
+	// dipakai ulang; JS tidak pernah dieksekusi.
+	registry.Register(JSAnalyze())
 	// Eksploitasi native lanjutan (T20, permintaan user):
 	// node_brotli_trigger mereproduksi CVE-2026-111497 (out-of-bounds
 	// write di decoder Brotli Node.js). Stream TETAP (SHA-256 pinned)
