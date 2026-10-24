@@ -583,6 +583,12 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 			return g.interact.AskUser(ctx, req)
 		})
 	}
+	// Token Hacker One (issue #24): hacktivity_search memakainya untuk
+	// dedup riset. Di-inject dari settings (pernah ditulis user lewat
+	// panel Scope) — bukan param model, tidak masuk args/audit.
+	if tok := g.hackerOneToken(); tok != "" {
+		extra["h1_token"] = tok
+	}
 	// Temuan terstruktur (issue #22): terikat PROYEK percakapan —
 	// percakapan umum tidak punya tempat menyimpannya, closure absen
 	// dan tool menolak dengan pesan yang menjelaskan itu.

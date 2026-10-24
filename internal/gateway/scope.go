@@ -3,6 +3,7 @@ package gateway
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
@@ -603,6 +604,21 @@ func (v scopeVerdict) blockError(toolName string) string {
 		return fmt.Sprintf("scope guard aktif: %q ada di EXCLUSION scope program — target ini tidak boleh disentuh. Jangan coba variasi lain; minta user memperluas scope (ask_user) atau pilih target lain", v.target)
 	}
 	return fmt.Sprintf("scope guard aktif: %q di luar scope program proyek ini — panggilan %s ditolak sebelum eksekusi. Jangan mencoba variasi target; minta user memperluas scope (ask_user) atau pilih target yang di dalam scope", v.target, toolName)
+}
+
+// hackerOneToken membaca token Hacker One dari settings (issue #24 —
+// dipakai hacktivity_search lewat Extra; tidak pernah param model).
+// Nilai settings selalu JSON string, jadi bungkus kutipnya dulu.
+func (g *Gateway) hackerOneToken() string {
+	raw, ok, err := g.db.GetSetting(context.Background(), programs.SettingHackerOneToken)
+	if err != nil || !ok {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		return raw
+	}
+	return s
 }
 
 // chainTargetsForConsumer mengembalikan target chainable + detail error

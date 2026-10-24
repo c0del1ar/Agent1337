@@ -309,6 +309,10 @@ func RegisterAll() {
 	// secret dari JS — korpus regex tetap + korpus credential_exposed
 	// dipakai ulang; JS tidak pernah dieksekusi.
 	registry.Register(JSAnalyze())
+	// hacktivity_search (issue #24): dedup riset laporan terdisklosure
+	// Hacker One — pasif, token dari settings via Extra, tanpa trafik
+	// ke target.
+	registry.Register(HacktivitySearch())
 	// Eksploitasi native lanjutan (T20, permintaan user):
 	// node_brotli_trigger mereproduksi CVE-2026-111497 (out-of-bounds
 	// write di decoder Brotli Node.js). Stream TETAP (SHA-256 pinned)
