@@ -3266,3 +3266,59 @@ select.settings-input {
 .provider-flyout .model-menu-sub {
   padding: 2px 6px;
 }
+
+/* ===== Menu language ala ZCode DESIGN.md ("Menus, Popovers, Dialogs") =====
+ * Menu = permukaan khusus yang padat, BUKAN kartu kaca: bg solid + border
+ * tipis + shadow sedang; item = baris aksi kompak (radius md, px-2, gap
+ * 2px), hover halus tanpa border per-baris; selected = tanda centang,
+ * bukan fill kuat; submenu = overlay independen yang mengulang shell. */
+
+.model-menu {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.model-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.model-item {
+  padding: 6px 8px;
+  border-radius: 6px;
+  min-height: 28px;
+}
+
+.model-item:hover:not(:disabled) {
+  background: var(--bg-raised);
+  border-color: transparent;
+}
+
+/* Selected: centang yang sudah ada + latar lemah netral, bukan fill aksen. */
+.model-item.is-active {
+  background: var(--bg-raised);
+}
+
+/* Baris provider terbuka: tanpa border aksen (anti-pattern per ZCode) —
+   cukup latar hover lemah yang persist. */
+.provider-item-wrap.is-open > .model-item {
+  border-color: transparent;
+  background: var(--bg-raised);
+}
+
+/* Flyout = overlay independen: shell-nya sendiri (radius lg), permukaan
+   menu yang sama, shadow-md — bukan kartu kaca. */
+.provider-flyout {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 4px;
+  gap: 2px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.18);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
