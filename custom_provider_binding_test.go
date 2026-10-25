@@ -200,7 +200,7 @@ func TestProviderPresetsCatalog(t *testing.T) {
 			t.Errorf("preset %q tidak lengkap: %+v", p.ID, p)
 		}
 	}
-	for _, want := range []string{"anthropic", "openai", "openrouter", "ollama"} {
+	for _, want := range []string{"anthropic", "openai", "gemini", "xai", "mistral", "openrouter", "ollama"} {
 		if !found[want] {
 			t.Errorf("preset %q hilang", want)
 		}
