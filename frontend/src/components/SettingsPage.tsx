@@ -12,6 +12,10 @@ import {
   providerBalance,
   providerGet,
   providerSetModel,
+  skillsList,
+  skillsOpenFolder,
+  skillsToggle,
+  type SkillInfo,
   providerPresets,
   type ProviderPreset,
   type CustomProvider,
@@ -37,6 +41,7 @@ import {
   SlidersIcon,
   SunIcon,
   TerminalIcon,
+  FileTextIcon,
   XIcon,
 } from "./icons";
 
@@ -60,6 +65,7 @@ type SettingsTab =
   | "shell"
   | "mcp"
   | "playbooks"
+  | "skills"
   | "privacy";
 
 function formatCredits(n: number): string {
@@ -96,6 +102,9 @@ export function SettingsPage({
   const [pathDenyMsg, setPathDenyMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
   const [savingPathDeny, setSavingPathDeny] = useState(false);
   const [wsInfo, setWsInfo] = useState<WorkspaceInfo | null>(null);
+  /** Skills (opt-in/out + usage). */
+  const [skillsItems, setSkillsItems] = useState<SkillInfo[]>([]);
+  const [skillsBusy, setSkillsBusy] = useState("");
   const [copiedPath, setCopiedPath] = useState(false);
   /** Custom providers (BYO endpoint). */
   const [customs, setCustoms] = useState<CustomProvider[]>([]);
@@ -128,6 +137,7 @@ export function SettingsPage({
       setCustomActive(r.active);
     });
     providerPresets().then(setPresets);
+    skillsList().then(setSkillsItems);
   }, [open]);
 
   // Support pressing Escape to go back to workspace
@@ -322,6 +332,17 @@ export function SettingsPage({
       setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
     } finally {
       setCpBusy("");
+    }
+  };
+
+  const toggleSkill = async (name: string, enabled: boolean) => {
+    setSkillsBusy(name);
+    try {
+      setSkillsItems(await skillsToggle(name, enabled));
+    } catch (err) {
+      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setSkillsBusy("");
     }
   };
 
@@ -520,6 +541,14 @@ export function SettingsPage({
           >
             <ListIcon size={14} />
             <span>Playbooks</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "skills" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("skills")}
+          >
+            <FileTextIcon size={14} />
+            <span>Skills</span>
           </button>
           <button
             type="button"
@@ -1240,6 +1269,91 @@ export function SettingsPage({
             )}
 
             {/* Playbooks Card */}
+            {(activeTab === "skills") && (
+              <section className="settings-card" id="settings-skills">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <span className="settings-card-icon">
+                      <FileTextIcon size={16} />
+                    </span>
+                    <span>Skills — project playbooks</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    title="Open the workspace .skills folder"
+                    onClick={() => void skillsOpenFolder()}
+                  >
+                    Open .skills folder
+                  </button>
+                </div>
+                <p className="settings-card-desc">
+                  Skills are markdown playbooks the agent can load on demand
+                  (<span className="mono">.skills/&lt;name&gt;/SKILL.md</span> with{" "}
+                  <span className="mono">name</span> /{" "}
+                  <span className="mono">description</span> frontmatter). Disabled skills
+                  leave the model's index and cannot be loaded; usage counts come from the
+                  audit trail.
+                </p>
+                {skillsItems.length === 0 ? (
+                  <p className="settings-note text-muted">
+                    No skills discovered yet — create{" "}
+                    <span className="mono">.skills/&lt;name&gt;/SKILL.md</span> in this
+                    workspace or any project folder, then reopen Settings.
+                  </p>
+                ) : (
+                  <div className="settings-rows">
+                    {skillsItems.map((sk) => (
+                      <div className="settings-row" key={sk.name + sk.source}>
+                        <div className="settings-row-text">
+                          <div className="settings-row-title">
+                            {sk.name}{" "}
+                            <span className="pill">{sk.source}</span>
+                            {sk.loadCount > 0 && (
+                              <span className="pill mono">loaded ×{sk.loadCount}</span>
+                            )}
+                          </div>
+                          <div className="settings-row-desc">
+                            {sk.description || "No description."}
+                          </div>
+                        </div>
+                        <div className="settings-row-control">
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            title="Reveal this skill's folder"
+                            onClick={() => void skillsOpenFolder(sk.path)}
+                          >
+                            Reveal
+                          </button>
+                          <div className="settings-switch-group">
+                            <span
+                              className={`settings-switch-state ${sk.enabled ? "is-on" : "is-off"}`}
+                            >
+                              {sk.enabled ? "On" : "Off"}
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={sk.enabled}
+                              className="settings-switch"
+                              aria-label={`Toggle skill ${sk.name}`}
+                              disabled={skillsBusy === sk.name}
+                              onClick={() => void toggleSkill(sk.name, !sk.enabled)}
+                            >
+                              <span className="settings-switch-track">
+                                <span className="settings-switch-thumb" />
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
             {(activeTab === "playbooks") && (
               <section className="settings-card" id="settings-playbooks">
                 <div className="settings-card-head">

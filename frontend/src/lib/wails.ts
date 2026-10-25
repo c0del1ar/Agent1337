@@ -1653,6 +1653,38 @@ export interface CustomProvider {
   model?: string;
 }
 
+/** Skill (playbook .skills/SKILL.md) + status opt-in/out-nya. */
+export interface SkillInfo {
+  name: string;
+  description: string;
+  /** "workspace" atau nama proyek pemilik root skill. */
+  source: string;
+  path: string;
+  enabled: boolean;
+  loadCount: number;
+}
+
+export async function skillsList(): Promise<SkillInfo[]> {
+  if (!hasBackend()) return [];
+  try {
+    return asArray(await callBinding<SkillInfo[] | null>("SkillsList"));
+  } catch {
+    return [];
+  }
+}
+
+export async function skillsToggle(
+  name: string,
+  enabled: boolean,
+): Promise<SkillInfo[]> {
+  return asArray(await callBinding<SkillInfo[] | null>("SkillsToggle", name, enabled));
+}
+
+/** Buka folder .skills workspace atau folder skill tertentu. */
+export async function skillsOpenFolder(path = ""): Promise<void> {
+  return callBinding<void>("SkillsOpenFolder", path);
+}
+
 /** Preset endpoint populer — satu klik mengisi form tambah. */
 export interface ProviderPreset {
   id: string;

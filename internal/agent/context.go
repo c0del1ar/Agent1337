@@ -402,7 +402,11 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	}
 	// Index skill ikut system prompt, isinya tidak: model perlu tahu
 	// playbook apa yang tersedia, tapi baru membacanya saat relevan.
-	if idx := skills.Index(skills.Discover(opts.Roots)); idx != "" {
+	discovered := skills.Discover(opts.Roots)
+	if all, err := db.AllSettings(ctx); err == nil {
+		discovered = skills.WithoutDisabled(discovered, skills.ParseDisabled(all[skills.SettingDisabled]))
+	}
+	if idx := skills.Index(discovered); idx != "" {
 		sysContent += "\n\n" + idx
 	}
 	msgs := []llm.Message{{Role: llm.RoleSystem, Content: sysContent}}
