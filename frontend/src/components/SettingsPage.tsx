@@ -12,6 +12,8 @@ import {
   providerBalance,
   providerGet,
   providerSetModel,
+  providerPresets,
+  type ProviderPreset,
   type CustomProvider,
   providerTest,
   toolDenyGet,
@@ -107,6 +109,8 @@ export function SettingsPage({
   const [cpUrl, setCpUrl] = useState("");
   const [cpKey, setCpKey] = useState("");
   const [cpMsg, setCpMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
+  const [presets, setPresets] = useState<ProviderPreset[]>([]);
+  const [cpModel, setCpModel] = useState("");
   const [cpBusy, setCpBusy] = useState("");
 
   useEffect(() => {
@@ -123,6 +127,7 @@ export function SettingsPage({
       setCustoms(r.list ?? []);
       setCustomActive(r.active);
     });
+    providerPresets().then(setPresets);
   }, [open]);
 
   // Support pressing Escape to go back to workspace
@@ -199,11 +204,18 @@ export function SettingsPage({
     try {
       await customProvidersSave([
         ...customs,
-        { id: "", name: cpName.trim(), baseUrl: cpUrl.trim(), apiKey: cpKey.trim() },
+        {
+          id: "",
+          name: cpName.trim(),
+          baseUrl: cpUrl.trim(),
+          apiKey: cpKey.trim(),
+          model: cpModel.trim(),
+        },
       ]);
       setCpName("");
       setCpUrl("");
       setCpKey("");
+      setCpModel("");
       await reloadCustoms();
       setCpMsg({ kind: "ok", msg: "Provider saved — activate it below." });
     } catch (err) {
@@ -913,6 +925,25 @@ export function SettingsPage({
                     ))}
                   </div>
                 )}
+                {presets.length > 0 && (
+                  <div className="provider-preset-chips" role="group" aria-label="Provider presets">
+                    {presets.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="provider-preset-chip"
+                        title={`${p.baseUrl}${p.docs ? ` — ${p.docs}` : ""}`}
+                        onClick={() => {
+                          setCpName(p.name);
+                          setCpUrl(p.baseUrl);
+                          setCpModel(p.defaultModel ?? "");
+                        }}
+                      >
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="custom-provider-add">
                   <input
                     className="input settings-input"
@@ -935,6 +966,14 @@ export function SettingsPage({
                     aria-label="Custom provider API key"
                     value={cpKey}
                     onChange={(e) => setCpKey(e.target.value)}
+                  />
+                  <input
+                    className="input settings-input mono"
+                    placeholder="Model (optional)"
+                    aria-label="Custom provider model"
+                    title="Needed for endpoints without a working /models list — e.g. Anthropic's OpenAI-compat layer"
+                    value={cpModel}
+                    onChange={(e) => setCpModel(e.target.value)}
                   />
                   <button
                     type="button"

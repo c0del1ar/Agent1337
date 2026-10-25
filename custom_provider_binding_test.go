@@ -149,3 +149,66 @@ func contains(list []string, want string) bool {
 	}
 	return false
 }
+
+func TestCustomProviderActivateWithoutModelsEndpoint(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	// Endpoint tanpa /models yang berfungsi (mis. lapisan kompat
+	// Anthropic): aktivasi sah hanya bila user memasang model manual.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	// Tanpa model → ditolak.
+	v, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
+		Name: "Anthropic", BaseURL: srv.URL + "/v1", APIKey: "sk-ant-x",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.CustomProviderActivate(v.List[0].ID); err == nil {
+		t.Fatal("tanpa model + /models mati harus ditolak")
+	}
+
+	// Dengan model manual → aktif tak terverifikasi, model dipakai apa adanya.
+	v, err = app.CustomProvidersSave([]providerapi.CustomProvider{{
+		Name: "Anthropic", BaseURL: srv.URL + "/v1", APIKey: "sk-ant-x",
+		Model: "claude-sonnet-4-5",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := app.CustomProviderActivate(v.List[0].ID)
+	if err != nil {
+		t.Fatalf("activate unverified: %v", err)
+	}
+	if cp.Model != "claude-sonnet-4-5" {
+		t.Errorf("model manual tertimpa: %q", cp.Model)
+	}
+	info := app.ProviderGet()
+	if !info.Custom || info.Model != "claude-sonnet-4-5" {
+		t.Errorf("info = %+v", info)
+	}
+}
+
+func TestProviderPresetsCatalog(t *testing.T) {
+	presets := providerapi.ProviderPresets()
+	found := map[string]bool{}
+	for _, p := range presets {
+		found[p.ID] = true
+		if p.Name == "" || !strings.HasPrefix(p.BaseURL, "http") {
+			t.Errorf("preset %q tidak lengkap: %+v", p.ID, p)
+		}
+	}
+	for _, want := range []string{"anthropic", "openai", "openrouter", "ollama"} {
+		if !found[want] {
+			t.Errorf("preset %q hilang", want)
+		}
+	}
+	// Anthropic: endpoint kompatibilitas OpenAI + model default terisi.
+	for _, p := range presets {
+		if p.ID == "anthropic" && (p.DefaultModel == "" || !strings.Contains(p.BaseURL, "anthropic.com/v1")) {
+			t.Errorf("preset anthropic salah: %+v", p)
+		}
+	}
+}

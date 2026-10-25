@@ -139,14 +139,21 @@ func (a *App) CustomProviderActivate(id string) (providerapi.CustomProvider, err
 		return providerapi.CustomProvider{}, fmt.Errorf("custom provider %q tidak ditemukan", id)
 	}
 	models, err := providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
-	if err != nil {
-		a.audit.Record(audit.EventProviderTest, "custom_provider", "", audit.Detail{
-			"name": cp.Name, "err": err.Error(),
-		}, audit.OutcomeError)
-		return providerapi.CustomProvider{}, err
-	}
 	model := cp.Model
-	if model == "" {
+	if err != nil {
+		// Fallback: endpoint tanpa /models yang berfungsi (mis. lapisan
+		// kompatibilitas Anthropic) TETAP boleh diaktifkan bila user
+		// sudah memasukkan nama model — model tak terverifikasi, dan
+		// itu tercatat jujur di audit. Tanpa model = tolak (tanpa itu
+		// runtime tidak punya apa-apa untuk dipanggil).
+		if model == "" {
+			a.audit.Record(audit.EventProviderTest, "custom_provider", "", audit.Detail{
+				"name": cp.Name, "err": err.Error(),
+			}, audit.OutcomeError)
+			return providerapi.CustomProvider{}, err
+		}
+		models = nil
+	} else if model == "" {
 		if model, err = providerapi.PickModel(models); err != nil {
 			return providerapi.CustomProvider{}, err
 		}
@@ -172,6 +179,7 @@ func (a *App) CustomProviderActivate(id string) (providerapi.CustomProvider, err
 	a.modelsMu.Unlock()
 	a.audit.Record(audit.EventProviderTest, "custom_provider", "", audit.Detail{
 		"name": cp.Name, "model": model, "models": len(models),
+		"verified": err == nil,
 	}, audit.OutcomeOk)
 	return cp, nil
 }
@@ -190,4 +198,9 @@ func (a *App) CustomProviderDeactivate() error {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// ProviderPresets katalog endpoint populer untuk form tambah cepat.
+func (a *App) ProviderPresets() []providerapi.ProviderPreset {
+	return providerapi.ProviderPresets()
 }
