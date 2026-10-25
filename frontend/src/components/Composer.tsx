@@ -744,90 +744,6 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           />
         </div>
         <div className="composer-controls">
-          {models.length > 0 && (
-            <div className="model-select" ref={modelSelectRef}>
-              <button
-                type="button"
-                className={"model-trigger" + (modelMenuOpen ? " is-open" : "")}
-                onClick={() => setModelMenuOpen((v) => !v)}
-                title={model ? "Model: " + model : "Choose a model"}
-                aria-label={"Model: " + (model || "choose")}
-                aria-haspopup="menu"
-                aria-expanded={modelMenuOpen}
-              >
-                <PlugIcon size={14} className="model-trigger-icon" />
-                <span className="model-trigger-provider">{providerLabel}</span>
-                <span className="model-trigger-label mono">{model || "Model"}</span>
-                <ChevronDownIcon size={13} className="model-trigger-chevron" />
-              </button>
-              {modelMenuOpen && (
-                <div className="model-menu" role="menu" aria-label="Model">
-                  <div className="model-menu-header">
-                    <span className="model-menu-title">{providerLabel}</span>
-                    <span className="model-menu-sub">
-                      Pick the model that fits this task — applies to every new turn
-                    </span>
-                  </div>
-                  <div className="model-menu-list">
-                    {models.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        className={"model-item" + (m === model ? " is-active" : "")}
-                        role="menuitemradio"
-                        aria-checked={m === model}
-                        disabled={modelSetting}
-                        onClick={() => void selectModel(m)}
-                      >
-                        <span className="model-item-label mono">{m}</span>
-                        {m === model && (
-                          <span className="model-item-check" aria-hidden="true">
-                            <CheckIcon size={14} />
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                  {(customs.length > 0 || customActive !== "") && (
-                    <>
-                      <div className="model-menu-divider" />
-                      <div className="model-menu-header">
-                        <span className="model-menu-title">Switch provider</span>
-                      </div>
-                      <div className="model-menu-list">
-                        {customActive !== "" && (
-                          <button
-                            type="button"
-                            className="model-item"
-                            role="menuitem"
-                            disabled={switching}
-                            onClick={() => void switchProvider(null)}
-                          >
-                            <span className="model-item-label">Developer API</span>
-                          </button>
-                        )}
-                        {customs
-                          .filter((c) => c.id !== customActive)
-                          .map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              className="model-item"
-                              role="menuitem"
-                              disabled={switching}
-                              title={c.baseUrl}
-                              onClick={() => void switchProvider(c.id)}
-                            >
-                              <span className="model-item-label">{c.name}</span>
-                            </button>
-                          ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
           <div className="mode-select" ref={modeSelectRef}>
             <button
               type="button"
@@ -924,6 +840,90 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
             <FolderIcon />
           </button>
           <div className="composer-controls-spacer" aria-hidden="true" />
+          {models.length > 0 && (
+            <div className="model-select" ref={modelSelectRef}>
+              <button
+                type="button"
+                className={"model-trigger" + (modelMenuOpen ? " is-open" : "")}
+                onClick={() => setModelMenuOpen((v) => !v)}
+                title={model ? "Model: " + model : "Choose a model"}
+                aria-label={"Model: " + (model || "choose")}
+                aria-haspopup="menu"
+                aria-expanded={modelMenuOpen}
+              >
+                <PlugIcon size={14} className="model-trigger-icon" />
+                <span className="model-trigger-provider">{providerLabel}</span>
+                <span className="model-trigger-label mono">{model || "Model"}</span>
+                <ChevronDownIcon size={13} className="model-trigger-chevron" />
+              </button>
+              {modelMenuOpen && (
+                <div className="model-menu" role="menu" aria-label="Model">
+                  <div className="model-menu-header">
+                    <span className="model-menu-title">{providerLabel}</span>
+                    <span className="model-menu-sub">
+                      Pick the model that fits this task — applies to every new turn
+                    </span>
+                  </div>
+                  <div className="model-menu-list">
+                    {models.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={"model-item" + (m === model ? " is-active" : "")}
+                        role="menuitemradio"
+                        aria-checked={m === model}
+                        disabled={modelSetting}
+                        onClick={() => void selectModel(m)}
+                      >
+                        <span className="model-item-label mono">{m}</span>
+                        {m === model && (
+                          <span className="model-item-check" aria-hidden="true">
+                            <CheckIcon size={14} />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  {(customs.length > 0 || customActive !== "") && (
+                    <>
+                      <div className="model-menu-divider" />
+                      <div className="model-menu-header">
+                        <span className="model-menu-title">Switch provider</span>
+                      </div>
+                      <div className="model-menu-list">
+                        {customActive !== "" && (
+                          <button
+                            type="button"
+                            className="model-item"
+                            role="menuitem"
+                            disabled={switching}
+                            onClick={() => void switchProvider(null)}
+                          >
+                            <span className="model-item-label">Developer API</span>
+                          </button>
+                        )}
+                        {customs
+                          .filter((c) => c.id !== customActive)
+                          .map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              className="model-item"
+                              role="menuitem"
+                              disabled={switching}
+                              title={c.baseUrl}
+                              onClick={() => void switchProvider(c.id)}
+                            >
+                              <span className="model-item-label">{c.name}</span>
+                            </button>
+                          ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {streaming && (
             <button
               className="btn-stop"
