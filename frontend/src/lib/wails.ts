@@ -1653,6 +1653,21 @@ export interface CustomProvider {
   model?: string;
 }
 
+/** Preset endpoint populer — satu klik mengisi form tambah. */
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  baseUrl: string;
+  docs?: string;
+  defaultModel?: string;
+  keyOptional?: boolean;
+}
+
+export async function providerPresets(): Promise<ProviderPreset[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<ProviderPreset[] | null>("ProviderPresets"));
+}
+
 /** Daftar provider custom + id yang aktif ("" = Developer API). */
 export interface CustomProvidersView {
   list: CustomProvider[] | null;
