@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangleIcon,
   BoxIcon,
@@ -132,6 +133,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const [flyoutModels, setFlyoutModels] = useState<Record<string, string[]>>({});
   const [flyoutErr, setFlyoutErr] = useState<Record<string, string>>({});
   const [flyoutLoading, setFlyoutLoading] = useState("");
+  const [flyoutPos, setFlyoutPos] = useState<{ top: number; left: number } | null>(null);
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
+  const flyoutCloseTimer = useRef<number | null>(null);
   const effortSelectRef = useRef<HTMLDivElement | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSetting, setModelSetting] = useState(false);
@@ -388,8 +392,13 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   useEffect(() => {
     if (!modelMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (modelSelectRef.current && !modelSelectRef.current.contains(e.target as Node)) {
+      const t = e.target as Node;
+      if (modelSelectRef.current && !modelSelectRef.current.contains(t)) {
+        // Flyout portal berada di luar DOM menu — klik di dalamnya
+        // tidak boleh menutup seluruh menu.
+        if (flyoutRef.current && flyoutRef.current.contains(t)) return;
         setModelMenuOpen(false);
+        setFlyoutId("");
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -448,8 +457,22 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     return v[0].toUpperCase() + v.slice(1);
   };
 
-  // Hover provider → flyout modelnya (diambil sekali, di-cache).
-  const openFlyout = (id: string) => {
+  // Hover provider → flyout modelnya (PORTAL ke body — menu induk
+  // terpotong overflow ancestor, absolute biasa tidak pernah keluar).
+  const openFlyout = (id: string, anchor?: HTMLElement) => {
+    if (flyoutCloseTimer.current !== null) {
+      window.clearTimeout(flyoutCloseTimer.current);
+      flyoutCloseTimer.current = null;
+    }
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      const width = 250;
+      const flip = r.right + width + 8 > window.innerWidth;
+      setFlyoutPos({
+        top: Math.max(8, Math.min(r.top - 6, window.innerHeight - 200)),
+        left: flip ? Math.max(8, r.left - width - 8) : r.right + 8,
+      });
+    }
     setFlyoutId(id);
     if (flyoutModels[id] || flyoutErr[id] || flyoutLoading === id) return;
     setFlyoutLoading(id);
@@ -462,6 +485,25 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         })),
       )
       .finally(() => setFlyoutLoading(""));
+  };
+
+  // Meninggalkan baris/flyout: tutup dengan jeda kecil supaya jembatan
+  // mouse ke flyout tidak menutupnya lebih dulu.
+  const scheduleFlyoutClose = () => {
+    if (flyoutCloseTimer.current !== null) {
+      window.clearTimeout(flyoutCloseTimer.current);
+    }
+    flyoutCloseTimer.current = window.setTimeout(() => {
+      setFlyoutId("");
+      flyoutCloseTimer.current = null;
+    }, 140);
+  };
+
+  const cancelFlyoutClose = () => {
+    if (flyoutCloseTimer.current !== null) {
+      window.clearTimeout(flyoutCloseTimer.current);
+      flyoutCloseTimer.current = null;
+    }
   };
 
   // Klik model di flyout provider lain: aktifkan provider LALU pilih
@@ -1038,8 +1080,8 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                         <div
                           key={c.id}
                           className={"provider-item-wrap" + (isOpen ? " is-open" : "")}
-                          onMouseEnter={() => openFlyout(c.id)}
-                          onMouseLeave={() => setFlyoutId("")}
+                          onMouseEnter={(e) => openFlyout(c.id, e.currentTarget)}
+                          onMouseLeave={scheduleFlyoutClose}
                         >
                           <button
                             type="button"
@@ -1061,34 +1103,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                               <ChevronRightIcon size={13} className="provider-flyout-chevron" />
                             )}
                           </button>
-                          {isOpen && (
-                            <div className="provider-flyout" role="menu" aria-label={c.name + " models"}>
-                              {loading && (
-                                <span className="model-menu-sub is-pulse">loading models…</span>
-                              )}
-                              {err && (
-                                <span className="model-menu-sub">
-                                  model list unavailable — click to activate with its saved model
-                                </span>
-                              )}
-                              {list &&
-                                list.map((m) => (
-                                  <button
-                                    key={m}
-                                    type="button"
-                                    className={
-                                      "model-item" +
-                                      (customActive === c.id && m === model ? " is-active" : "")
-                                    }
-                                    role="menuitem"
-                                    disabled={switching}
-                                    onClick={() => void selectProviderModel(c.id, m)}
-                                  >
-                                    <span className="model-item-label mono">{m}</span>
-                                  </button>
-                                ))}
-                            </div>
-                          )}
+                          {/* flyout = portal di akhir komponen */}
                         </div>
                       );
                     })}
@@ -1226,6 +1241,57 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         Enter to send · Shift+Enter for a new line · /slash for commands · @ to mention a file —
         chat drives the scan tools; tasks run locally with live progress.
       </p>
+      {createPortal(
+        (() => {
+          const c = customs.find((x) => x.id === flyoutId);
+          if (!c || !flyoutPos) return null;
+          const list = flyoutModels[c.id];
+          const err = flyoutErr[c.id];
+          const loading = flyoutLoading === c.id;
+          return (
+            <div
+              ref={flyoutRef}
+              className="provider-flyout"
+              role="menu"
+              aria-label={c.name + " models"}
+              style={{ top: flyoutPos.top, left: flyoutPos.left }}
+              onMouseEnter={cancelFlyoutClose}
+              onMouseLeave={scheduleFlyoutClose}
+            >
+              <div className="model-menu-header">
+                <span className="model-menu-title">{c.name}</span>
+              </div>
+              {loading && <span className="model-menu-sub is-pulse">loading models…</span>}
+              {err && (
+                <span className="model-menu-sub">
+                  model list unavailable — click the provider to activate with its saved model
+                </span>
+              )}
+              {list &&
+                list.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={
+                      "model-item" + (customActive === c.id && m === model ? " is-active" : "")
+                    }
+                    role="menuitem"
+                    disabled={switching}
+                    onClick={() => void selectProviderModel(c.id, m)}
+                  >
+                    <span className="model-item-label mono">{m}</span>
+                    {customActive === c.id && m === model && (
+                      <span className="model-item-check" aria-hidden="true">
+                        <CheckIcon size={14} />
+                      </span>
+                    )}
+                  </button>
+                ))}
+            </div>
+          );
+        })(),
+        document.body,
+      )}
     </div>
   );
 }
