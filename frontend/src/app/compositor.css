@@ -3019,3 +3019,71 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ===== Settings: flat rows ala ZCode/Warp (API card) ===== */
+
+.settings-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Pemisah hairline antar baris — bukan kotak-kotak kartu. */
+.settings-rows .settings-row + .settings-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-row-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* Input di dalam baris settings: flat, terisi lembut, ring fokus aksen —
+   bukan kotak klasik besar. */
+.settings-input {
+  height: 30px;
+  padding: 0 10px;
+  font-size: var(--text-xs);
+  border-radius: 7px;
+  background: rgba(127, 127, 127, 0.08);
+  border: 1px solid transparent;
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+.settings-input:hover {
+  border-color: var(--border-subtle);
+}
+.settings-input:focus-visible,
+.settings-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: rgba(127, 127, 127, 0.05);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+}
+.settings-input::placeholder {
+  color: var(--text-muted);
+}
+select.settings-input {
+  min-width: 170px;
+  cursor: pointer;
+}
+
+/* Tombol kecil kelas barel — padat, tanpa shadow. */
+.btn--sm {
+  height: 30px;
+  padding: 0 12px;
+  font-size: var(--text-xs);
+  border-radius: 7px;
+}
+
+/* Baris tambah provider custom: satu strip inline, grid rasio tetap. */
+.custom-provider-add {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(220px, 2.2fr) minmax(140px, 1.2fr) auto;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.custom-provider-row {
+  padding: 6px 10px;
+}
