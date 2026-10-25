@@ -212,3 +212,22 @@ func TestProviderPresetsCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomProviderModels(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	srv := customProviderFixture(t)
+	t.Cleanup(srv.Close)
+	v, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
+		Name: "Mistral", BaseURL: srv.URL + "/v1", APIKey: "cp-key",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := app.CustomProviderModels(v.List[0].ID)
+	if err != nil || len(ids) != 2 || ids[0] != "mistral-large" {
+		t.Fatalf("models = %v err=%v", ids, err)
+	}
+	if _, err := app.CustomProviderModels("cp_ghost"); err == nil {
+		t.Error("id asing harus error")
+	}
+}

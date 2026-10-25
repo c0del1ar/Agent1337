@@ -1708,6 +1708,11 @@ export async function customProviderDeactivate(): Promise<void> {
   return callBinding<void>("CustomProviderDeactivate");
 }
 
+/** Daftar model dari endpoint SATU provider custom (key tersimpan). */
+export async function customProviderModels(id: string): Promise<string[]> {
+  return asArray(await callBinding<string[] | null>("CustomProviderModels", id));
+}
+
 export async function providerGet(): Promise<ProviderInfo | null> {
   if (!hasBackend()) return null;
   return callBinding<ProviderInfo>("ProviderGet");

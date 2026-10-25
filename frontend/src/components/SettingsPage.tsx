@@ -208,6 +208,20 @@ export function SettingsPage({
         (c) => c.baseUrl === pickedPreset.baseUrl && c.name === pickedPreset.name,
       );
       let id = existing?.id ?? "";
+      if (id) {
+        // Sudah ada: aktifkan apa adanya — key/model tersimpan menang,
+        // jangan ditimpa field form yang kosong.
+        const cp = await customProviderActivate(id);
+        const next = await providerGet();
+        if (next) setInfo(next);
+        await reloadCustoms();
+        setPickedPreset(null);
+        setPresetKey("");
+        setPresetModel("");
+        setCpMsg({ kind: "ok", msg: "Active — " + cp.name + " (model: " + (cp.model || "?") + ")" });
+        setPresetBusy(false);
+        return;
+      }
       if (!id) {
         const saved = await customProvidersSave([
           ...customs,
@@ -308,7 +322,7 @@ export function SettingsPage({
       await reloadCustoms();
       const next = await providerGet();
       if (next) setInfo(next);
-      setCpMsg({ kind: "ok", msg: "Back to the Developer API." });
+      setCpMsg({ kind: "ok", msg: "Back to the Agent1337 API." });
     } catch (err) {
       setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
     } finally {
@@ -798,7 +812,7 @@ export function SettingsPage({
                     <span className="settings-card-icon">
                       <PlugIcon size={16} />
                     </span>
-                    <span>Developer API &amp; LLM Provider</span>
+                    <span>Agent1337 API &amp; LLM Provider</span>
                   </div>
                   {info?.hasKey && (
                     <span className="pill pill--ok mono settings-card-pill">Active</span>
@@ -816,7 +830,7 @@ export function SettingsPage({
                           </>
                         ) : (
                           <>
-            Developer API — <span className="mono">{info?.baseUrl || "…"}</span>
+            Agent1337 — <span className="mono">{info?.baseUrl || "…"}</span>
                           </>
                         )}
                         {info?.model ? (
@@ -1024,7 +1038,15 @@ export function SettingsPage({
                               <button
                                 type="button"
                                 className="btn btn--primary btn--sm"
-                                disabled={presetBusy || (!presetKey.trim() && !p.keyOptional)}
+                                disabled={
+                                  presetBusy ||
+                                  (!added && !presetKey.trim() && !p.keyOptional)
+                                }
+                                title={
+                                  added
+                                    ? "Activate with the stored key and model"
+                                    : undefined
+                                }
                                 onClick={() => void addPresetAndActivate()}
                               >
                                 {presetBusy ? "…" : added ? "Activate" : "Add & Activate"}
