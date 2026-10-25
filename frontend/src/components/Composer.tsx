@@ -14,6 +14,7 @@ import {
   PlayIcon,
   PlugIcon,
   SendIcon,
+  SlidersIcon,
   ShieldIcon,
   XIcon,
 } from "./icons";
@@ -31,6 +32,8 @@ import {
   customProviderActivate,
   customProviderDeactivate,
   customProvidersList,
+  getSettings,
+  saveSettings,
   providerGet,
   providerModels,
   providerSetModel,
@@ -116,6 +119,10 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const [customs, setCustoms] = useState<CustomProvider[]>([]);
   const [customActive, setCustomActive] = useState("");
   const [switching, setSwitching] = useState(false);
+  /** Thinking effort (""=auto). Persist global via settings. */
+  const [effort, setEffort] = useState("");
+  const [effortMenuOpen, setEffortMenuOpen] = useState(false);
+  const effortSelectRef = useRef<HTMLDivElement | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSetting, setModelSetting] = useState(false);
   const modelSelectRef = useRef<HTMLDivElement>(null);
@@ -275,6 +282,11 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       setCustoms(r.list ?? []);
       setCustomActive(r.active);
     });
+    getSettings()
+      .then((settings) =>
+        setEffort((settings["provider.reasoning_effort"] ?? "").replace(/^"|"$/g, "")),
+      )
+      .catch(() => undefined);
   }, []);
 
   // Refresh lengkap setelah ganti provider/model: identitas provider,
@@ -313,6 +325,25 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       setSwitching(false);
     }
   };
+
+  // Click outside + Escape untuk menu effort (pola menu model).
+  useEffect(() => {
+    if (!effortMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (effortSelectRef.current && !effortSelectRef.current.contains(e.target as Node)) {
+        setEffortMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setEffortMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [effortMenuOpen]);
 
   // Click outside + Escape untuk menu model.
   useEffect(() => {
@@ -353,6 +384,17 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   // Pilih model: simpan ke backend (divalidasi ke gateway), perbarui
   // state lokal, lalu tutup menu. Bila gagal, biarkan menu terbuka
   // agar user bisa mencoba model lain.
+  const selectEffort = async (next: string) => {
+    setEffortMenuOpen(false);
+    if (next === effort) return;
+    setEffort(next);
+    try {
+      await saveSettings({ "provider.reasoning_effort": next });
+    } catch {
+      // Gagal simpan = effort hanya untuk sesi ini; tidak fatal.
+    }
+  };
+
   const selectModel = async (next: string) => {
     if (next === model) {
       setModelMenuOpen(false);
@@ -920,6 +962,59 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                       </div>
                     </>
                   )}
+                </div>
+              )}
+            </div>
+          )}
+          {models.length > 0 && (
+            <div className="model-select effort-select" ref={effortSelectRef}>
+              <button
+                type="button"
+                className={"model-trigger" + (effortMenuOpen ? " is-open" : "")}
+                onClick={() => setEffortMenuOpen((v) => !v)}
+                title="Thinking effort — only reasoning models accept it; Auto never sends the field"
+                aria-label={"Thinking effort: " + (effort || "auto")}
+                aria-haspopup="menu"
+                aria-expanded={effortMenuOpen}
+              >
+                <SlidersIcon size={14} className="model-trigger-icon" />
+                <span className="model-trigger-label">
+                  {effort ? effort[0].toUpperCase() + effort.slice(1) : "Auto"}
+                </span>
+                <ChevronDownIcon size={13} className="model-trigger-chevron" />
+              </button>
+              {effortMenuOpen && (
+                <div className="model-menu" role="menu" aria-label="Thinking effort">
+                  <div className="model-menu-header">
+                    <span className="model-menu-title">Thinking effort</span>
+                    <span className="model-menu-sub">
+                      Only reasoning models accept this — Auto never sends it (safest)
+                    </span>
+                  </div>
+                  <div className="model-menu-list">
+                    {[
+                      ["", "Auto"],
+                      ["low", "Low"],
+                      ["medium", "Medium"],
+                      ["high", "High"],
+                    ].map(([value, label]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className={"model-item" + (effort === value ? " is-active" : "")}
+                        role="menuitemradio"
+                        aria-checked={effort === value}
+                        onClick={() => void selectEffort(value)}
+                      >
+                        <span className="model-item-label">{label}</span>
+                        {effort === value && (
+                          <span className="model-item-check" aria-hidden="true">
+                            <CheckIcon size={14} />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

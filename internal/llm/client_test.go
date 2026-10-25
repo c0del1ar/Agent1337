@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -309,5 +310,48 @@ func TestStreamChatCapturesReasoningBothStyles(t *testing.T) {
 	}
 	if res2.Reasoning != "pikir B" {
 		t.Errorf("reasoning (openrouter style) = %q", res2.Reasoning)
+	}
+}
+
+// TestReasoningEffortSentOnlyWhenSet: field reasoning_effort hanya ikut
+// request bila diisi (Auto = kosong) — endpoint ketat menolak param tak
+// dikenal, jadi ketidakhadirannya harus terjamin.
+func TestReasoningEffortSentOnlyWhenSet(t *testing.T) {
+	var lastBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		lastBody = string(b)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{}}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	run := func(effort string) {
+		c := New(Config{BaseURL: srv.URL, APIKey: "k", Model: "m", ReasoningEffort: effort})
+		_, err := c.StreamChat(context.Background(), Request{Messages: []Message{{Role: "user", Content: "hi"}}},
+			func(StreamEvent) error { return nil })
+		if err != nil {
+			t.Fatalf("stream (effort=%q): %v", effort, err)
+		}
+	}
+	run("high")
+	if !strings.Contains(lastBody, `"reasoning_effort":"high"`) {
+		t.Errorf("effort high tidak terkirim: %s", lastBody)
+	}
+	run("")
+	if strings.Contains(lastBody, "reasoning_effort") {
+		t.Errorf("auto (kosong) tidak boleh mengirim field: %s", lastBody)
+	}
+	// Per-request menimpa config.
+	c := New(Config{BaseURL: srv.URL, APIKey: "k", Model: "m", ReasoningEffort: "low"})
+	_, err := c.StreamChat(context.Background(), Request{ReasoningEffort: "medium",
+		Messages: []Message{{Role: "user", Content: "hi"}}},
+		func(StreamEvent) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(lastBody, `"reasoning_effort":"medium"`) {
+		t.Errorf("per-request effort tidak menimpa config: %s", lastBody)
 	}
 }
