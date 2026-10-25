@@ -11,6 +11,7 @@ import {
   providerActivate,
   providerBalance,
   providerGet,
+  providerSetModel,
   type CustomProvider,
   providerTest,
   toolDenyGet,
@@ -743,56 +744,96 @@ export function SettingsPage({
                     <span className="pill pill--ok mono settings-card-pill">Active</span>
                   )}
                 </div>
-                <p className="settings-card-desc">
-                  Endpoint and model are managed by the gateway API — you only need your key.
-                  Endpoint: <span className="mono">{info?.baseUrl || "…"}</span>
-                  {info?.model ? (
-                    <>
-                      {" "}· Model: <span className="mono">{info.model}</span>
-                    </>
-                  ) : null}
-                </p>
-
-                <div className="settings-field-row">
-                  <label className="field">
-                    <span>
-                      API Key{" "}
-                      {info?.hasKey && (
-                        <span className="text-muted mono">
-                          ({info.keyMask}
-                          {info.fromEnv ? " · env" : ""})
+                <div className="settings-rows">
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <div className="settings-row-title">Active provider</div>
+                      <div className="settings-row-desc">
+                        {info?.custom ? (
+                          <>
+            Custom — <span className="mono">{info.customName}</span>
+            {" "}<span className="mono">{info.baseUrl}</span>
+                          </>
+                        ) : (
+                          <>
+            Developer API — <span className="mono">{info?.baseUrl || "…"}</span>
+                          </>
+                        )}
+                        {info?.model ? (
+                          <> · model <span className="mono">{info.model}</span></>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="settings-row-control">
+                      {info && info.models && info.models.length > 0 ? (
+                        <select
+                          className="input settings-input"
+                          value={info.model}
+                          aria-label="Active model"
+                          onChange={(e) => {
+                            void providerSetModel(e.target.value).then((n) => n && setInfo(n));
+                          }}
+                        >
+                          {info.models.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span
+                          className={`pill ${info?.custom || info?.hasKey ? "pill--ok" : "pill--muted"}`}
+                        >
+                          {info?.custom ? "custom" : info?.hasKey ? "active" : "not set"}
                         </span>
                       )}
-                    </span>
-                    <input
-                      className="input mono"
-                      type="password"
-                      placeholder={
-                        info?.hasKey
-                          ? "unchanged — paste to re-activate"
-                          : "paste your developer API key"
-                      }
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                    />
-                  </label>
-                  <div className="settings-actions settings-field-actions">
-                    <button
-                      type="button"
-                      className="btn btn--primary"
-                      onClick={activate}
-                      disabled={activating || !apiKey.trim()}
-                    >
-                      {activating ? "Activating…" : "Activate"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost"
-                      onClick={test}
-                      disabled={testing}
-                    >
-                      {testing ? "Testing…" : "Test connection"}
-                    </button>
+                    </div>
+                  </div>
+
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <div className="settings-row-title">Developer API key</div>
+                      <div className="settings-row-desc">
+                        {info?.hasKey ? (
+                          <>
+            Stored <span className="mono">{info.keyMask}</span>
+                            {info.fromEnv ? " · from env" : ""} — paste a new key to re-activate.
+                          </>
+                        ) : (
+                          "Paste your key to activate the built-in Developer API."
+                        )}
+                      </div>
+                    </div>
+                    <div className="settings-row-control">
+                      <input
+                        className="input settings-input mono"
+                        type="password"
+                        placeholder="sk-…"
+                        aria-label="Developer API key"
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && apiKey.trim()) void activate();
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn--primary btn--sm"
+                        onClick={activate}
+                        disabled={activating || !apiKey.trim()}
+                      >
+                        {activating ? "…" : "Activate"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={test}
+                        disabled={testing}
+                        title="Test the active provider connection"
+                      >
+                        {testing ? "…" : "Test"}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -819,17 +860,11 @@ export function SettingsPage({
                   </p>
                 )}
 
-                <div className="settings-sublabel">Custom providers (bring your own endpoint)</div>
+                <div className="settings-sublabel">Custom providers — bring your own endpoint</div>
                 <p className="settings-note">
-                  Any OpenAI-compatible endpoint — Ollama, LM Studio, OpenRouter, vLLM, etc.
-                  The API key is optional for local servers. Activating a custom provider routes
-                  every new conversation through it; the Developer API stays available.
+                  Any OpenAI-compatible endpoint (Ollama, LM Studio, OpenRouter, vLLM…). The key is
+                  optional for local servers. Activating one routes all new conversations through it.
                 </p>
-                {info?.custom && (
-                  <p className="settings-feedback text-ok">
-                    Active: <strong>{info.customName}</strong> ({info.baseUrl})
-                  </p>
-                )}
                 {customs.length > 0 && (
                   <div className="custom-providers-list">
                     {customs.map((c) => (
@@ -837,9 +872,7 @@ export function SettingsPage({
                         <div className="custom-provider-main">
                           <span className="custom-provider-name">
                             {c.name}
-                            {customActive === c.id && (
-                              <span className="pill pill--ok">active</span>
-                            )}
+                            {customActive === c.id && <span className="pill pill--ok">active</span>}
                           </span>
                           <span className="mono custom-provider-url">
                             {c.baseUrl} · {c.model || "model: auto"}
@@ -849,7 +882,7 @@ export function SettingsPage({
                           {customActive === c.id ? (
                             <button
                               type="button"
-                              className="btn btn--ghost"
+                              className="btn btn--ghost btn--sm"
                               disabled={cpBusy === "off"}
                               onClick={() => void deactivateCustom()}
                             >
@@ -858,7 +891,7 @@ export function SettingsPage({
                           ) : (
                             <button
                               type="button"
-                              className="btn btn--ghost"
+                              className="btn btn--ghost btn--sm"
                               disabled={cpBusy === c.id}
                               title="Test GET /models and route chats through this provider"
                               onClick={() => void activateCustom(c.id)}
@@ -880,23 +913,23 @@ export function SettingsPage({
                     ))}
                   </div>
                 )}
-                <div className="scope-add-row">
+                <div className="custom-provider-add">
                   <input
-                    className="input"
-                    placeholder="Name (e.g. Local Ollama)"
+                    className="input settings-input"
+                    placeholder="Name"
                     aria-label="Custom provider name"
                     value={cpName}
                     onChange={(e) => setCpName(e.target.value)}
                   />
                   <input
-                    className="input mono"
+                    className="input settings-input mono"
                     placeholder="http://localhost:11434/v1"
                     aria-label="Custom provider base URL"
                     value={cpUrl}
                     onChange={(e) => setCpUrl(e.target.value)}
                   />
                   <input
-                    className="input mono"
+                    className="input settings-input mono"
                     type="password"
                     placeholder="API key (optional)"
                     aria-label="Custom provider API key"
@@ -905,11 +938,11 @@ export function SettingsPage({
                   />
                   <button
                     type="button"
-                    className="btn btn--ghost"
+                    className="btn btn--ghost btn--sm"
                     disabled={!cpName.trim() || !cpUrl.trim().startsWith("http") || cpBusy === "add"}
                     onClick={() => void addCustom()}
                   >
-                    {cpBusy === "add" ? "Saving…" : "Add"}
+                    {cpBusy === "add" ? "…" : "Add"}
                   </button>
                 </div>
                 {cpMsg && (
@@ -917,7 +950,6 @@ export function SettingsPage({
                     {cpMsg.msg}
                   </p>
                 )}
-
 
                 <div className="settings-sublabel">Credits &amp; Usage</div>
                 <p className="settings-note">
