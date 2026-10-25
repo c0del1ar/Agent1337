@@ -19,6 +19,11 @@ type Config struct {
 	APIKey  string
 	Model   string
 	Timeout time.Duration // per request (default 120s)
+	// ReasoningEffort low|medium|high — kosong = auto (field tidak
+	// dikirim). Hanya model reasoning yang menerimanya; endpoint lain
+	// bisa menolak param tak dikenal dan error-nya terlihat jujur di
+	// giliran pertama.
+	ReasoningEffort string
 }
 
 // Client OpenAI-compatible.
@@ -117,6 +122,9 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
 	if req.Model == "" {
 		req.Model = c.cfg.Model
+	}
+	if req.ReasoningEffort == "" {
+		req.ReasoningEffort = c.cfg.ReasoningEffort
 	}
 	body, err := json.Marshal(req)
 	if err != nil {

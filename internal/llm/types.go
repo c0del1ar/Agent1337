@@ -103,6 +103,11 @@ type Request struct {
 	Messages []Message        `json:"messages"`
 	Tools    []ToolDefinition `json:"tools,omitempty"`
 	Stream   bool             `json:"stream"`
+	// ReasoningEffort permintaan level thinking (low|medium|high) untuk
+	// model reasoning ala OpenAI. Kosong = TIDAK DIKIRIM: banyak
+	// endpoint menolak param tak dikenal, jadi field ini hanya ikut
+	// bila user memilihnya (Auto = kosong).
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 // StreamEvent adalah kejadian streaming yang diterima pemanggil.

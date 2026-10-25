@@ -771,7 +771,11 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		} else if keyFunc != nil {
 			key, _ = keyFunc()
 		}
-		return llm.New(llm.Config{BaseURL: base, APIKey: key, Model: model}), nil
+		// Thinking effort (pilihan user, "" = auto): dikirim apa adanya;
+		// hanya model reasoning yang menerimanya.
+		effort := unquote(settings["provider.reasoning_effort"])
+		return llm.New(llm.Config{BaseURL: base, APIKey: key, Model: model,
+			ReasoningEffort: effort}), nil
 	}
 }
 
