@@ -474,6 +474,11 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       });
     }
     setFlyoutId(id);
+    if (id === "__agent1337") {
+      // Model bawaan sudah ada di state — tanpa fetch.
+      setFlyoutModels((m) => ({ ...m, __agent1337: models }));
+      return;
+    }
     if (flyoutModels[id] || flyoutErr[id] || flyoutLoading === id) return;
     setFlyoutLoading(id);
     customProviderModels(id)
@@ -514,6 +519,20 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     setSwitching(true);
     setSwitchingTo(target);
     try {
+      if (providerId === "__agent1337") {
+        // Kembali ke Agent1337: matikan custom bila aktif, lalu pilih model.
+        if (customActive !== "") await customProviderDeactivate();
+        try {
+          const info = await providerSetModel(m);
+          if (info.model) setModel(info.model);
+          if (info.models) setModels(info.models);
+        } catch {
+          // Model tidak ada di endpoint — biarkan pilihan lama.
+        }
+        await refreshProvider();
+        setModelMenuOpen(false);
+        return;
+      }
       await customProviderActivate(providerId);
       try {
         const info = await providerSetModel(m);
@@ -1051,26 +1070,29 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                 <div className="model-menu" role="menu" aria-label="Provider and model">
                   <div className="model-menu-header">
                     <span className="model-menu-title">Providers</span>
-                    <span className="model-menu-sub">
-                      Hover a provider for its models — clicking a model switches and selects it
-                    </span>
+                    <span className="model-menu-sub">Hover a provider for its models</span>
                   </div>
                   <div className="model-menu-list">
-                    <button
-                      type="button"
-                      className="model-item provider-item"
-                      role="menuitemradio"
-                      aria-checked={customActive === ""}
-                      disabled={switching}
-                      onClick={() => void switchProvider(null)}
+                    <div
+                      className={"provider-item-wrap" + (flyoutId === "__agent1337" ? " is-open" : "")}
+                      onMouseEnter={(e) => openFlyout("__agent1337", e.currentTarget)}
+                      onMouseLeave={scheduleFlyoutClose}
                     >
-                      <span className="model-item-label">Agent1337</span>
-                      {customActive === "" ? (
-                        <span className="model-item-check" aria-hidden="true">
-                          <CheckIcon size={14} />
-                        </span>
-                      ) : null}
-                    </button>
+                      <button
+                        type="button"
+                        className={"model-item provider-item" + (customActive === "" ? " is-active" : "")}
+                        role="menuitemradio"
+                        aria-checked={customActive === ""}
+                        aria-haspopup="menu"
+                        aria-expanded={flyoutId === "__agent1337"}
+                        disabled={switching}
+                        title="Built-in Agent1337 API"
+                        onClick={() => void switchProvider(null)}
+                      >
+                        <span className="model-item-label">Agent1337</span>
+                        <ChevronRightIcon size={13} className="provider-flyout-chevron" />
+                      </button>
+                    </div>
                     {customs.map((c) => {
                       const isOpen = flyoutId === c.id;
                       const loading = flyoutLoading === c.id;
@@ -1085,7 +1107,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                         >
                           <button
                             type="button"
-                            className="model-item provider-item"
+                            className={"model-item provider-item" + (customActive === c.id ? " is-active" : "")}
                             role="menuitemradio"
                             aria-checked={customActive === c.id}
                             aria-haspopup="menu"
@@ -1094,14 +1116,13 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                             title={c.baseUrl}
                             onClick={() => void switchProvider(c.id)}
                           >
-                            <span className="model-item-label">{c.name}</span>
-                            {customActive === c.id ? (
+                            {customActive === c.id && (
                               <span className="model-item-check" aria-hidden="true">
-                                <CheckIcon size={14} />
+                                <CheckIcon size={12} />
                               </span>
-                            ) : (
-                              <ChevronRightIcon size={13} className="provider-flyout-chevron" />
                             )}
+                            <span className="model-item-label">{c.name}</span>
+                            <ChevronRightIcon size={13} className="provider-flyout-chevron" />
                           </button>
                           {/* flyout = portal di akhir komponen */}
                         </div>
@@ -1243,11 +1264,15 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       </p>
       {createPortal(
         (() => {
-          const c = customs.find((x) => x.id === flyoutId);
+          const isBuiltin = flyoutId === "__agent1337";
+          const c = isBuiltin
+            ? { id: "__agent1337", name: "Agent1337" }
+            : customs.find((x) => x.id === flyoutId);
           if (!c || !flyoutPos) return null;
           const list = flyoutModels[c.id];
           const err = flyoutErr[c.id];
           const loading = flyoutLoading === c.id;
+          const activeModel = isBuiltin && customActive === "" ? model : customActive === c.id ? model : "";
           return (
             <div
               ref={flyoutRef}
@@ -1272,15 +1297,13 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                   <button
                     key={m}
                     type="button"
-                    className={
-                      "model-item" + (customActive === c.id && m === model ? " is-active" : "")
-                    }
+                    className={"model-item" + (m === activeModel ? " is-active" : "")}
                     role="menuitem"
                     disabled={switching}
                     onClick={() => void selectProviderModel(c.id, m)}
                   >
                     <span className="model-item-label mono">{m}</span>
-                    {customActive === c.id && m === model && (
+                    {m === activeModel && (
                       <span className="model-item-check" aria-hidden="true">
                         <CheckIcon size={14} />
                       </span>
