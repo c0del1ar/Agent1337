@@ -35,8 +35,15 @@ func TestSkillsListToggleRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(list) != 1 || list[0].Name != "dep-scan" || !list[0].Enabled || list[0].Source != "workspace" {
-		t.Fatalf("list = %+v", list)
+	// Workspace juga berisi skill bawaan hasil seed — cari fixture-nya.
+	var fixture *SkillInfo
+	for i := range list {
+		if list[i].Name == "dep-scan" {
+			fixture = &list[i]
+		}
+	}
+	if fixture == nil || !fixture.Enabled || fixture.Source != "workspace" {
+		t.Fatalf("fixture dep-scan salah: %+v", list)
 	}
 
 	// Disable → settings berisi nama; agent & tool baca key yang sama.
@@ -44,8 +51,10 @@ func TestSkillsListToggleRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("toggle off: %v", err)
 	}
-	if list[0].Enabled {
-		t.Fatal("toggle off tidak nyata")
+	for _, sk := range list {
+		if sk.Name == "dep-scan" && sk.Enabled {
+			t.Fatal("toggle off tidak nyata")
+		}
 	}
 	settings, _ := app.db.AllSettings(context.Background())
 	disabled := skills.ParseDisabled(settings[skills.SettingDisabled])
@@ -55,8 +64,13 @@ func TestSkillsListToggleRoundTrip(t *testing.T) {
 
 	// Re-enable.
 	list, err = app.SkillsToggle("dep-scan", true)
-	if err != nil || !list[0].Enabled {
-		t.Fatalf("toggle on: %+v err=%v", list, err)
+	if err != nil {
+		t.Fatalf("toggle on: %v", err)
+	}
+	for _, sk := range list {
+		if sk.Name == "dep-scan" && !sk.Enabled {
+			t.Fatal("toggle on tidak nyata")
+		}
 	}
 
 	// Nama asing ditolak.
@@ -81,9 +95,16 @@ func TestSkillsLoadCountFromAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list[0].LoadCount != 2 {
-		t.Fatalf("loadCount = %d, ingin 2", list[0].LoadCount)
+	for _, sk := range list {
+		if sk.Name != "dep-scan" {
+			continue
+		}
+		if sk.LoadCount != 2 {
+			t.Fatalf("loadCount = %d, ingin 2", sk.LoadCount)
+		}
+		return
 	}
+	t.Fatal("fixture dep-scan tidak ditemukan")
 }
 
 func TestSkillsOpenFolderValidatesPath(t *testing.T) {
@@ -93,7 +114,14 @@ func TestSkillsOpenFolderValidatesPath(t *testing.T) {
 		t.Error("path asing harus ditolak")
 	}
 	list, _ := app.SkillsList()
-	if err := app.SkillsOpenFolder(list[0].Path); err != nil {
-		t.Errorf("path skill sah harus diterima: %v", err)
+	for _, sk := range list {
+		if sk.Name != "dep-scan" {
+			continue
+		}
+		if err := app.SkillsOpenFolder(sk.Path); err != nil {
+			t.Errorf("path skill sah harus diterima: %v", err)
+		}
+		return
 	}
+	t.Fatal("fixture dep-scan tidak ditemukan")
 }
