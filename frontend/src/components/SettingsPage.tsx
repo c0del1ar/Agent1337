@@ -120,7 +120,7 @@ export function SettingsPage({
     pathDenyGet().then((patterns) => setPathDenyText(patterns.join("\n")));
     getWorkspaceInfo().then((w) => w && setWsInfo(w));
     customProvidersList().then((r) => {
-      setCustoms(r.list);
+      setCustoms(r.list ?? []);
       setCustomActive(r.active);
     });
   }, [open]);
@@ -189,7 +189,7 @@ export function SettingsPage({
 
   const reloadCustoms = async () => {
     const r = await customProvidersList();
-    setCustoms(r.list);
+    setCustoms(r.list ?? []);
     setCustomActive(r.active);
   };
 

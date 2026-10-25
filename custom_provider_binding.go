@@ -63,38 +63,49 @@ func (a *App) saveCustomProviders(list []providerapi.CustomProvider) error {
 	return err
 }
 
+// CustomProvidersView payload daftar provider custom + id aktif.
+// Satu struct, bukan multi-return: bentuk (T1, T2, error) tidak tentu
+// nasibnya di marshalling binding Wails — konvensi rumah (T, error).
+type CustomProvidersView struct {
+	List   []providerapi.CustomProvider `json:"list"`
+	Active string                       `json:"active"`
+}
+
 // CustomProvidersList mengembalikan daftar provider custom user.
-func (a *App) CustomProvidersList() ([]providerapi.CustomProvider, string, error) {
+func (a *App) CustomProvidersList() (CustomProvidersView, error) {
 	settings, err := a.db.AllSettings(a.ctx)
 	if err != nil {
-		return nil, "", err
+		return CustomProvidersView{}, err
 	}
 	list, err := providerapi.LoadCustomProviders(settings)
 	if err != nil {
-		return nil, "", err
+		return CustomProvidersView{}, err
+	}
+	if list == nil {
+		list = []providerapi.CustomProvider{}
 	}
 	active := ""
 	if cp, ok := providerapi.ActiveCustom(settings); ok {
 		active = cp.ID
 	}
-	return list, active, nil
+	return CustomProvidersView{List: list, Active: active}, nil
 }
 
 // CustomProvidersSave menyimpan daftar provider custom (validasi bentuk
 // di ParseCustomProviders). Audit hanya nama — key tidak pernah masuk.
-func (a *App) CustomProvidersSave(list []providerapi.CustomProvider) ([]providerapi.CustomProvider, string, error) {
+func (a *App) CustomProvidersSave(list []providerapi.CustomProvider) (CustomProvidersView, error) {
 	// Simpan hasil VALIDASI, bukan input: ParseCustomProviders mengisi
 	// id yang kosong — input mentah punya id kosong dan tiap pembacaan
 	// akan menghasilkan ulang id berbeda.
 	validated, err := providerapi.ParseCustomProviders(mustJSON(list))
 	if err != nil {
-		return nil, "", err
+		return CustomProvidersView{}, err
 	}
 	if err := a.saveCustomProviders(validated); err != nil {
-		return nil, "", err
+		return CustomProvidersView{}, err
 	}
-	names := make([]string, 0, len(list))
-	for _, p := range list {
+	names := make([]string, 0, len(validated))
+	for _, p := range validated {
 		names = append(names, p.Name)
 	}
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{

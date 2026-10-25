@@ -35,16 +35,16 @@ func TestCustomProviderFlow(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	// Simpan satu provider.
-	list, _, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
+	saved, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
 		Name: "Mistral", BaseURL: srv.URL + "/v1", APIKey: "cp-key",
 	}})
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	if len(list) != 1 || list[0].ID == "" {
-		t.Fatalf("list = %+v", list)
+	if len(saved.List) != 1 || saved.List[0].ID == "" {
+		t.Fatalf("list = %+v", saved.List)
 	}
-	id := list[0].ID
+	id := saved.List[0].ID
 
 	// Aktivasi: /models diuji, model pertama dipilih otomatis.
 	cp, err := app.CustomProviderActivate(id)
@@ -71,9 +71,9 @@ func TestCustomProviderFlow(t *testing.T) {
 	if _, err := app.ProviderSetModel("mistral-small"); err != nil {
 		t.Fatalf("set model: %v", err)
 	}
-	saved, active, _ := app.CustomProvidersList()
-	if active != id || saved[0].Model != "mistral-small" {
-		t.Errorf("model tidak tersimpan di entry: %+v active=%s", saved, active)
+	cur, _ := app.CustomProvidersList()
+	if cur.Active != id || cur.List[0].Model != "mistral-small" {
+		t.Errorf("model tidak tersimpan di entry: %+v active=%s", cur.List, cur.Active)
 	}
 	// Model asing ditolak.
 	if _, err := app.ProviderSetModel("gpt-imaginary"); err == nil {
@@ -102,13 +102,13 @@ func TestCustomProviderActivateTestsEndpoint(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	t.Cleanup(dead.Close)
-	list, _, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
+	saved2, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
 		Name: "Bad", BaseURL: dead.URL + "/v1", APIKey: "wrong",
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.CustomProviderActivate(list[0].ID); err == nil {
+	if _, err := app.CustomProviderActivate(saved2.List[0].ID); err == nil {
 		t.Fatal("key salah harus gagal aktivasi")
 	}
 	if info := app.ProviderGet(); info.Custom {
@@ -118,7 +118,7 @@ func TestCustomProviderActivateTestsEndpoint(t *testing.T) {
 
 func TestCustomProviderKeyNeverAudited(t *testing.T) {
 	app := newWorkspaceTestApp(t)
-	if _, _, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
+	if _, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
 		Name: "X", BaseURL: "https://x.example/v1", APIKey: "super-secret-key-123",
 	}}); err != nil {
 		t.Fatal(err)

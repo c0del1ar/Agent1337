@@ -1654,16 +1654,18 @@ export interface CustomProvider {
 }
 
 /** Daftar provider custom + id yang aktif ("" = Developer API). */
-export async function customProvidersList(): Promise<{
-  list: CustomProvider[];
+export interface CustomProvidersView {
+  list: CustomProvider[] | null;
   active: string;
-}> {
+}
+
+export async function customProvidersList(): Promise<CustomProvidersView> {
   if (!hasBackend()) return { list: [], active: "" };
   try {
-    const res = await callBinding<[CustomProvider[] | null, string]>(
+    const res = await callBinding<CustomProvidersView | null>(
       "CustomProvidersList",
     );
-    return { list: asArray(res?.[0]), active: res?.[1] ?? "" };
+    return { list: asArray(res?.list), active: res?.active ?? "" };
   } catch {
     return { list: [], active: "" };
   }
@@ -1671,12 +1673,12 @@ export async function customProvidersList(): Promise<{
 
 export async function customProvidersSave(
   list: CustomProvider[],
-): Promise<{ list: CustomProvider[]; active: string }> {
-  const res = await callBinding<[CustomProvider[] | null, string]>(
+): Promise<CustomProvidersView> {
+  const res = await callBinding<CustomProvidersView>(
     "CustomProvidersSave",
     list,
   );
-  return { list: asArray(res?.[0]), active: res?.[1] ?? "" };
+  return { list: asArray(res.list), active: res.active };
 }
 
 /** Uji endpoint (GET /models) lalu aktifkan. */
