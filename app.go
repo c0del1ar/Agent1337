@@ -35,6 +35,7 @@ import (
 	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
+	"agent1337/internal/skills"
 	"agent1337/internal/stix"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -134,6 +135,11 @@ func (a *App) startup(ctx context.Context) {
 	// Retensi & kebersihan workspace (PLAN/06 §5): prune task_logs > 7
 	// hari + sapu folder Results yatim, sekarang lalu tiap 24 jam.
 	housekeeping.Start(ctx, a.db, a.workspace, a.logger)
+	// Skill bawaan (bug hunting): seed copy-once ke workspace .skills —
+	// editan user tidak pernah ditimpa.
+	if err := skills.Seed(a.workspace); err != nil {
+		a.logger.Warn("app: seed bundled skills", "err", err)
+	}
 	// Watcher scope program (issue #30): sinkron berkala per proyek
 	// opt-in; delta tercatat di audit (tanpa isi scope penuh).
 	programs.StartWatcher(ctx, a.db, a.logger, func(wsID string, d programs.DeltaScope) {
