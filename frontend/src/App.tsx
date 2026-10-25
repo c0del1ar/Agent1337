@@ -1226,6 +1226,8 @@ export default function App() {
           <SettingsPage
             open={settingsOpen}
             theme={settings.theme}
+            scaleOffset={settings.scaleOffset}
+            onSetScaleOffset={settings.setScaleOffset}
             nativeBypass={settings.nativeBypass}
             showThinking={settings.showThinking}
             smartAgent={settings.smartAgent}

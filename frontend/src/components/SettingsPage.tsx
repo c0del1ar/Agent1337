@@ -51,6 +51,8 @@ export interface SettingsPageProps {
   nativeBypass: boolean;
   showThinking: boolean;
   smartAgent: boolean;
+  scaleOffset: number;
+  onSetScaleOffset: (v: number) => void;
   onClose: () => void;
   onToggleTheme: () => void;
   onToggleNativeBypass: () => void;
@@ -79,6 +81,8 @@ export function SettingsPage({
   nativeBypass,
   showThinking,
   smartAgent,
+  scaleOffset,
+  onSetScaleOffset,
   onClose,
   onToggleTheme,
   onToggleNativeBypass,
@@ -656,6 +660,47 @@ export function SettingsPage({
                     >
                       Light
                     </button>
+                  </div>
+
+                  <div className="settings-sublabel">Display calibration</div>
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <div className="settings-row-title">Match browser size</div>
+                      <div className="settings-row-desc">
+                        The desktop webview applies your display&apos;s scaling differently
+                        than Chromium. Nudge this until the app matches a browser at 100% —
+                        it persists.
+                      </div>
+                    </div>
+                    <div className="settings-row-control">
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        aria-label="Decrease interface scale"
+                        onClick={() => onSetScaleOffset(scaleOffset - 0.05)}
+                      >
+                        −
+                      </button>
+                      <span className="mono" style={{ minWidth: 48, textAlign: "center" }}>
+                        {Math.round(scaleOffset * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        aria-label="Increase interface scale"
+                        onClick={() => onSetScaleOffset(scaleOffset + 0.05)}
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        disabled={scaleOffset === 1}
+                        onClick={() => onSetScaleOffset(1)}
+                      >
+                        Reset
+                      </button>
+                    </div>
                   </div>
 
                   <div className="settings-sublabel">Zoom</div>

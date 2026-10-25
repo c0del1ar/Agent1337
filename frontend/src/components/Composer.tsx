@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { currentZoom } from "../features/settings/useSettings";
 import {
   AlertTriangleIcon,
   BoxIcon,
@@ -467,10 +468,11 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     if (anchor) {
       const r = anchor.getBoundingClientRect();
       const width = 250;
-      const flip = r.right + width + 8 > window.innerWidth;
+      const z = currentZoom(); // root di-zoom: rect visual → koordinat CSS
+      const flip = r.right + width * z + 8 > window.innerWidth;
       setFlyoutPos({
-        top: Math.max(8, Math.min(r.top - 6, window.innerHeight - 200)),
-        left: flip ? Math.max(8, r.left - width - 8) : r.right + 8,
+        top: Math.max(8 / z, Math.min((r.top - 6) / z, window.innerHeight / z - 200)),
+        left: flip ? Math.max(8 / z, (r.left - width * z - 8) / z) : (r.right + 8) / z,
       });
     }
     setFlyoutId(id);

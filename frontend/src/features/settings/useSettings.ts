@@ -64,6 +64,41 @@ const SHOW_THINKING_KEY = "ui.show_thinking";
  */
 const SMART_AGENT_KEY = "perf.smart_agent";
 
+/**
+ * SCALE_OFFSET_KEY — kalibrasi tampilan (issue "desktop ≠ browser"):
+ * WebKitGTK menerapkan skala fraksional/text-scaling OS secara berbeda
+ * dari Chromium, sehingga px CSS yang sama mendarat pada ukuran visual
+ * berbeda antara app desktop dan browser. Offset ini men-seluruh
+ * antarmuka via CSS `zoom` pada root (teks + spacing + layout), dipisah
+ * dari zoom Ctrl+/- (yang mengubah --font-scale, teks saja).
+ */
+const SCALE_OFFSET_KEY = "ui.scale_offset";
+export const SCALE_OFFSET_MIN = 0.5;
+export const SCALE_OFFSET_MAX = 2;
+export const SCALE_OFFSET_DEFAULT = 1;
+
+export function clampScaleOffset(v: number): number {
+  if (!Number.isFinite(v)) return SCALE_OFFSET_DEFAULT;
+  return Math.min(SCALE_OFFSET_MAX, Math.max(SCALE_OFFSET_MIN, v));
+}
+
+/** Terapkan zoom kalibrasi ke root; 1 = tanpa perubahan. */
+export function applyScaleOffset(offset: number): void {
+  const v = clampScaleOffset(offset);
+  if (v === 1) {
+    document.documentElement.style.removeProperty("zoom");
+  } else {
+    document.documentElement.style.setProperty("zoom", String(v));
+  }
+}
+
+/** Zoom efektif saat ini (dipakai perhitungan koordinat fixed-position). */
+export function currentZoom(): number {
+  const raw = document.documentElement.style.getPropertyValue("zoom");
+  const v = Number(raw);
+  return Number.isFinite(v) && v > 0 ? v : 1;
+}
+
 export interface Settings {
   theme: Theme;
   fontScale: FontScale;
@@ -73,6 +108,9 @@ export interface Settings {
   showThinking: boolean;
   /** true = batas konkurensi/worker diturunkan untuk menghemat resource. */
   smartAgent: boolean;
+  /** Kalibrasi tampilan: pengali CSS zoom root (1 = default OS). */
+  scaleOffset: number;
+  setScaleOffset: (v: number) => void;
   loaded: boolean;
   setTheme: (theme: Theme) => void;
   setFontScale: (scale: FontScale) => void;
@@ -176,6 +214,8 @@ export function useSettings(): Settings {
   const [showThinking, setShowThinkingState] = useState(true);
   // Default MATI: mode hemat resource harus dipilih sadar oleh user.
   const [smartAgent, setSmartAgentState] = useState(false);
+  // Kalibrasi tampilan (default 1 = tidak ada kompensasi).
+  const [scaleOffset, setScaleOffsetState] = useState(SCALE_OFFSET_DEFAULT);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -211,6 +251,11 @@ export function useSettings(): Settings {
         const storedSmart = readSmartAgent(map);
         applySmartAgent(storedSmart);
         setSmartAgentState(storedSmart);
+
+        const rawOffset = Number(parseSetting(map[SCALE_OFFSET_KEY]));
+        const offset = Number.isFinite(rawOffset) ? clampScaleOffset(rawOffset) : SCALE_OFFSET_DEFAULT;
+        applyScaleOffset(offset);
+        setScaleOffsetState(offset);
       })
       .catch(() => {
         if (!cancelled) applyTheme("dark");
@@ -267,9 +312,20 @@ export function useSettings(): Settings {
     });
   }, []);
 
+  const setScaleOffset = useCallback((next: number) => {
+    const v = clampScaleOffset(next);
+    applyScaleOffset(v);
+    setScaleOffsetState(v);
+    saveSettings({ [SCALE_OFFSET_KEY]: String(v) }).catch((err) =>
+      console.error("settings: save scale offset failed", err),
+    );
+  }, []);
+
   return {
     theme,
     fontScale,
+    scaleOffset,
+    setScaleOffset,
     nativeBypass,
     showThinking,
     smartAgent,

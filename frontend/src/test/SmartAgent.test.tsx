@@ -15,6 +15,8 @@ function renderSettings(overrides: Record<string, unknown> = {}) {
     smartAgent: false,
     onClose: vi.fn(),
     onToggleTheme: vi.fn(),
+    scaleOffset: 1,
+    onSetScaleOffset: vi.fn(),
     onSetFontScale: vi.fn(),
     onToggleNativeBypass: vi.fn(),
     onToggleShowThinking: vi.fn(),
