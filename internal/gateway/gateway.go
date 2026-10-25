@@ -26,6 +26,7 @@ import (
 	"agent1337/internal/perf"
 	"agent1337/internal/programs"
 	"agent1337/internal/registry"
+	"agent1337/internal/skills"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
@@ -581,6 +582,11 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 		"deny_prefixes": ParsePathDenyPatterns(
 			unquoteSettingValueOrEmpty(context.Background(), g.db, SettingPathDeny)),
 		"results": []registry.ConversationResults{},
+	}
+	// Skill opt-in/out (setelan user): nama yang dinonaktifkan tidak
+	// masuk index (agent) dan ditolak skill_load (guard di tool).
+	if all, err := g.db.AllSettings(context.Background()); err == nil {
+		extra["skills_disabled"] = skills.ParseDisabled(all[skills.SettingDisabled])
 	}
 	if g.context.DBSizeBytes != nil {
 		extra["db_size_bytes"] = g.context.DBSizeBytes()

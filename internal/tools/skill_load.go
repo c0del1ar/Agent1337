@@ -53,6 +53,11 @@ func runSkillLoad(_ context.Context, in registry.Input, _ registry.Emitter) (reg
 	if len(roots) == 0 {
 		return registry.Output{}, errors.New("skill_load tidak tersedia: tidak ada workspace aktif")
 	}
+	// Opt-in/out user: skill yang dinonaktifkan tidak pernah dimuat —
+	// set di-inject gateway dari settings (kebijakan user, bukan model).
+	if disabled, ok := in.Extra["skills_disabled"].(map[string]bool); ok && disabled[name] {
+		return registry.Output{}, fmt.Errorf("skill %q dinonaktifkan user — aktifkan kembali di Settings → Skills", name)
+	}
 	s, body, err := skills.Load(roots, name)
 	if err != nil {
 		return registry.Output{}, err
