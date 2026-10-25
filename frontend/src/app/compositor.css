@@ -3087,3 +3087,20 @@ select.settings-input {
 .custom-provider-row {
   padding: 6px 10px;
 }
+
+/* Provider label di trigger model picker + divider seksi switch. */
+.model-trigger-provider {
+  font-size: calc(10px * var(--font-scale, 1));
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-menu-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 6px 0;
+}

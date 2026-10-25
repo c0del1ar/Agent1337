@@ -28,9 +28,13 @@ import {
   chatSend,
   chatStop,
   conversationMentions,
+  customProviderActivate,
+  customProviderDeactivate,
+  customProvidersList,
   providerGet,
   providerModels,
   providerSetModel,
+  type CustomProvider,
   type AgentMode,
   type MentionInfo,
 } from "../lib/wails";
@@ -107,6 +111,11 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   // models kosong.
   const [model, setModel] = useState<string>("");
   const [models, setModels] = useState<string[]>([]);
+  /** Provider aktif untuk label picker + switching ala Zcode. */
+  const [providerLabel, setProviderLabel] = useState("Developer API");
+  const [customs, setCustoms] = useState<CustomProvider[]>([]);
+  const [customActive, setCustomActive] = useState("");
+  const [switching, setSwitching] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSetting, setModelSetting] = useState(false);
   const modelSelectRef = useRef<HTMLDivElement>(null);
@@ -250,6 +259,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     providerGet()
       .then((info) => {
         if (info?.model) setModel(info.model);
+        setProviderLabel(info?.custom ? info.customName || "Custom" : "Developer API");
         if (info?.models && info.models.length > 0) {
           setModels(info.models);
           return;
@@ -261,7 +271,48 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           .catch(() => undefined);
       })
       .catch(() => undefined);
+    customProvidersList().then((r) => {
+      setCustoms(r.list ?? []);
+      setCustomActive(r.active);
+    });
   }, []);
+
+  // Refresh lengkap setelah ganti provider/model: identitas provider,
+  // model aktif, dan daftar model.
+  const refreshProvider = async () => {
+    const info = await providerGet();
+    if (info?.model) setModel(info.model);
+    setProviderLabel(info?.custom ? info.customName || "Custom" : "Developer API");
+    if (info?.models && info.models.length > 0) {
+      setModels(info.models);
+    } else {
+      try {
+        setModels(await providerModels());
+      } catch {
+        setModels([]);
+      }
+    }
+    const r = await customProvidersList();
+    setCustoms(r.list ?? []);
+    setCustomActive(r.active);
+  };
+
+  // Ganti provider dari menu model (Zcode-like): null = Developer API.
+  const switchProvider = async (activateId: string | null) => {
+    if (switching) return;
+    setSwitching(true);
+    try {
+      if (activateId) {
+        await customProviderActivate(activateId);
+      } else {
+        await customProviderDeactivate();
+      }
+      await refreshProvider();
+      setModelMenuOpen(false);
+    } finally {
+      setSwitching(false);
+    }
+  };
 
   // Click outside + Escape untuk menu model.
   useEffect(() => {
@@ -705,13 +756,14 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                 aria-expanded={modelMenuOpen}
               >
                 <PlugIcon size={14} className="model-trigger-icon" />
+                <span className="model-trigger-provider">{providerLabel}</span>
                 <span className="model-trigger-label mono">{model || "Model"}</span>
                 <ChevronDownIcon size={13} className="model-trigger-chevron" />
               </button>
               {modelMenuOpen && (
                 <div className="model-menu" role="menu" aria-label="Model">
                   <div className="model-menu-header">
-                    <span className="model-menu-title">Model</span>
+                    <span className="model-menu-title">{providerLabel}</span>
                     <span className="model-menu-sub">
                       Pick the model that fits this task — applies to every new turn
                     </span>
@@ -736,6 +788,42 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                       </button>
                     ))}
                   </div>
+                  {(customs.length > 0 || customActive !== "") && (
+                    <>
+                      <div className="model-menu-divider" />
+                      <div className="model-menu-header">
+                        <span className="model-menu-title">Switch provider</span>
+                      </div>
+                      <div className="model-menu-list">
+                        {customActive !== "" && (
+                          <button
+                            type="button"
+                            className="model-item"
+                            role="menuitem"
+                            disabled={switching}
+                            onClick={() => void switchProvider(null)}
+                          >
+                            <span className="model-item-label">Developer API</span>
+                          </button>
+                        )}
+                        {customs
+                          .filter((c) => c.id !== customActive)
+                          .map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              className="model-item"
+                              role="menuitem"
+                              disabled={switching}
+                              title={c.baseUrl}
+                              onClick={() => void switchProvider(c.id)}
+                            >
+                              <span className="model-item-label">{c.name}</span>
+                            </button>
+                          ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
