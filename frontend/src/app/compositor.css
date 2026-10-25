@@ -3211,3 +3211,21 @@ select.settings-input {
 .effort-custom-row .input {
   flex: 1;
 }
+
+/* Denyut lembut untuk label loading/switching — teks tetap terbaca
+   saat animasi dimatikan (smart-agent/reduced-motion): pulsa hilang,
+   label statis tersisa. */
+@keyframes soft-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.is-pulse {
+  animation: soft-pulse 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-pulse {
+    animation: none;
+  }
+}

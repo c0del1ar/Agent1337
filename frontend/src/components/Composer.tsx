@@ -123,6 +123,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const [effort, setEffort] = useState("");
   const [effortMenuOpen, setEffortMenuOpen] = useState(false);
   const [effortCustom, setEffortCustom] = useState("");
+  /** Loading UX picker: memuat daftar model / sedang switch provider. */
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [switchingTo, setSwitchingTo] = useState("");
   const effortSelectRef = useRef<HTMLDivElement | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSetting, setModelSetting] = useState(false);
@@ -264,10 +267,13 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   // Muat daftar model dari gateway + model terpilih saat komposer
   // muncul; picker disembunyikan bila key belum aktif (models kosong).
   useEffect(() => {
+    let active = true;
     providerGet()
       .then((info) => {
+        if (!active) return;
         if (info?.model) setModel(info.model);
         setProviderLabel(info?.custom ? info.customName || "Custom" : "Developer API");
+        if (info?.custom || info?.hasKey) setModelsLoading(true);
         if (info?.models && info.models.length > 0) {
           setModels(info.models);
           return;
@@ -275,10 +281,18 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
         // models tidak ikut di ProviderGet bila cache kosong — tarik
         // ulang dari gateway (no-op bila belum ada key).
         return providerModels()
-          .then((ids) => setModels(ids))
-          .catch(() => undefined);
+          .then((ids) => {
+            if (active) setModels(ids);
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (active) setModelsLoading(false);
+          });
       })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
     customProvidersList().then((r) => {
       setCustoms(r.list ?? []);
       setCustomActive(r.active);
@@ -293,6 +307,15 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   // Refresh lengkap setelah ganti provider/model: identitas provider,
   // model aktif, dan daftar model.
   const refreshProvider = async () => {
+    setModelsLoading(true);
+    try {
+      await refreshProviderInner();
+    } finally {
+      setModelsLoading(false);
+    }
+  };
+
+  const refreshProviderInner = async () => {
     const info = await providerGet();
     if (info?.model) setModel(info.model);
     setProviderLabel(info?.custom ? info.customName || "Custom" : "Developer API");
@@ -313,7 +336,9 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   // Ganti provider dari menu model (Zcode-like): null = Developer API.
   const switchProvider = async (activateId: string | null) => {
     if (switching) return;
+    const target = activateId ?? "__developer";
     setSwitching(true);
+    setSwitchingTo(target);
     try {
       if (activateId) {
         await customProviderActivate(activateId);
@@ -324,6 +349,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       setModelMenuOpen(false);
     } finally {
       setSwitching(false);
+      setSwitchingTo("");
     }
   };
 
@@ -903,14 +929,26 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                 type="button"
                 className={"model-trigger" + (modelMenuOpen ? " is-open" : "")}
                 onClick={() => setModelMenuOpen((v) => !v)}
+                disabled={switching || modelsLoading}
                 title={model ? "Model: " + model : "Choose a model"}
                 aria-label={"Model: " + (model || "choose")}
                 aria-haspopup="menu"
                 aria-expanded={modelMenuOpen}
+                aria-busy={switching || modelsLoading}
               >
                 <PlugIcon size={14} className="model-trigger-icon" />
-                <span className="model-trigger-provider">{providerLabel}</span>
-                <span className="model-trigger-label mono">{model || "Model"}</span>
+                {switching ? (
+                  <span className="model-trigger-provider is-pulse">Switching…</span>
+                ) : (
+                  <span className="model-trigger-provider">{providerLabel}</span>
+                )}
+                {switching || (modelsLoading && models.length === 0) ? (
+                  <span className="model-trigger-label mono is-pulse">
+                    {switching ? "please wait" : "loading models…"}
+                  </span>
+                ) : (
+                  <span className="model-trigger-label mono">{model || "Model"}</span>
+                )}
                 <ChevronDownIcon size={13} className="model-trigger-chevron" />
               </button>
               {modelMenuOpen && (
@@ -956,7 +994,14 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                             disabled={switching}
                             onClick={() => void switchProvider(null)}
                           >
-                            <span className="model-item-label">Developer API</span>
+                            <span
+                              className={
+                                "model-item-label" +
+                                (switchingTo === "__developer" ? " is-pulse" : "")
+                              }
+                            >
+                              {switchingTo === "__developer" ? "Switching…" : "Developer API"}
+                            </span>
                           </button>
                         )}
                         {customs
@@ -971,7 +1016,13 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                               title={c.baseUrl}
                               onClick={() => void switchProvider(c.id)}
                             >
-                              <span className="model-item-label">{c.name}</span>
+                              <span
+                                className={
+                                  "model-item-label" + (switchingTo === c.id ? " is-pulse" : "")
+                                }
+                              >
+                                {switchingTo === c.id ? "Testing…" : c.name}
+                              </span>
                             </button>
                           ))}
                       </div>
