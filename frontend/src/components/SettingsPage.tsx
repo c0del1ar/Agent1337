@@ -23,7 +23,6 @@ import {
   type Theme,
   type WorkspaceInfo,
 } from "../lib/wails";
-import type { FontScale } from "../features/settings/useSettings";
 import { useFocusTrap } from "../lib/focusTrap";
 import { MCPPanel } from "./MCPPanel";
 import { PlaybooksPanel } from "./PlaybooksPanel";
@@ -44,13 +43,11 @@ import {
 export interface SettingsPageProps {
   open: boolean;
   theme: Theme;
-  fontScale: FontScale;
   nativeBypass: boolean;
   showThinking: boolean;
   smartAgent: boolean;
   onClose: () => void;
   onToggleTheme: () => void;
-  onSetFontScale: (scale: FontScale) => void;
   onToggleNativeBypass: () => void;
   onToggleShowThinking: () => void;
   onToggleSmartAgent: () => void;
@@ -73,13 +70,11 @@ function formatCredits(n: number): string {
 export function SettingsPage({
   open,
   theme,
-  fontScale,
   nativeBypass,
   showThinking,
   smartAgent,
   onClose,
   onToggleTheme,
-  onSetFontScale,
   onToggleNativeBypass,
   onToggleShowThinking,
   onToggleSmartAgent,
@@ -634,37 +629,13 @@ export function SettingsPage({
                     </button>
                   </div>
 
-                  <div className="settings-sublabel">UI Font Size Scale</div>
-                  <div
-                    className="settings-segmented"
-                    role="radiogroup"
-                    aria-label="UI Font Size Scale"
-                  >
-                    {(["compact", "normal", "comfortable", "large"] as const).map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        role="radio"
-                        aria-checked={fontScale === s}
-                        className={`btn ${fontScale === s ? "is-selected" : ""}`}
-                        onClick={() => onSetFontScale(s)}
-                      >
-                        {s === "compact"
-                          ? "Compact (90%)"
-                          : s === "normal"
-                          ? "Standard (100%)"
-                          : s === "comfortable"
-                          ? "Comfortable (110%)"
-                          : "Large (120%)"}
-                      </button>
-                    ))}
-                  </div>
+                  <div className="settings-sublabel">Zoom</div>
                   <p className="settings-note text-muted">
-                    Tip: <kbd className="shortcut-kbd mono">Ctrl</kbd>{" "}
+                    Zoom the interface with <kbd className="shortcut-kbd mono">Ctrl</kbd>{" "}
                     <kbd className="shortcut-kbd mono">+</kbd> /{" "}
-                    <kbd className="shortcut-kbd mono">-</kbd> steps through these levels from
-                    anywhere, and <kbd className="shortcut-kbd mono">Ctrl</kbd>{" "}
-                    <kbd className="shortcut-kbd mono">0</kbd> resets to Standard.
+                    <kbd className="shortcut-kbd mono">-</kbd> and reset with{" "}
+                    <kbd className="shortcut-kbd mono">Ctrl</kbd>{" "}
+                    <kbd className="shortcut-kbd mono">0</kbd> — 50% to 200%, just like a browser.
                   </p>
 
                   <div className="settings-sublabel">Model Thinking Output</div>

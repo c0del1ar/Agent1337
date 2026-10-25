@@ -13,7 +13,20 @@ import {
   type Theme,
 } from "../../lib/wails";
 
-export type FontScale = "compact" | "normal" | "comfortable" | "large";
+/**
+ * Skala UI = angka 0.5–2.0 (50%–200%), digeser seperti zoom browser:
+ * Ctrl/Cmd + / - naik-turun tangga, Ctrl/Cmd + 0 kembali ke 100%.
+ * Tangga meniru langkah zoom Chrome supaya terasa familier.
+ */
+export type FontScale = number;
+
+export const FONT_SCALE_MIN = 0.5;
+export const FONT_SCALE_MAX = 2;
+export const FONT_SCALE_DEFAULT = 1;
+
+const FONT_SCALE_LADDER = [
+  0.5, 0.6, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2,
+];
 
 const THEME_KEY = "theme";
 const FONT_SCALE_KEY = "ui.font_scale";
@@ -86,33 +99,33 @@ function applySmartAgent(on: boolean): void {
   document.documentElement.setAttribute("data-smart-agent", on ? "on" : "off");
 }
 
-const SCALE_FACTORS: Record<FontScale, string> = {
-  compact: "0.92",
-  normal: "1",
-  comfortable: "1.08",
-  large: "1.18",
-};
-
-/** Urutan tingkat skala; dipakai Ctrl +/- untuk naik/turun satu tingkat. */
-const SCALE_ORDER: FontScale[] = ["compact", "normal", "comfortable", "large"];
-
 /**
- * stepFontScale menggeser skala satu tingkat dan berhenti di ujung — tidak
- * memutar balik, supaya Ctrl+ berturut-turut tidak melompat dari terbesar
- * ke terkecil tanpa disadari.
+ * stepFontScale menggeser skala satu tingkat tangga dan berhenti di ujung
+ * (0.5–2.0) — tidak memutar balik, supaya Ctrl+ berturut-turut tidak
+ * melompat dari terbesar ke terkecil tanpa disadari. Nilai bebas (hasil
+ * migrasi/settings lama) dipotong ke tangga terdekat dulu.
  */
 export function stepFontScale(scale: FontScale, direction: 1 | -1): FontScale {
-  const i = SCALE_ORDER.indexOf(scale);
-  const next = Math.min(SCALE_ORDER.length - 1, Math.max(0, i + direction));
-  return SCALE_ORDER[next];
+  const clamped = Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, scale));
+  let nearest = 0;
+  let best = Infinity;
+  FONT_SCALE_LADDER.forEach((v, i) => {
+    const d = Math.abs(v - clamped);
+    if (d < best) {
+      best = d;
+      nearest = i;
+    }
+  });
+  const next = Math.min(FONT_SCALE_LADDER.length - 1, Math.max(0, nearest + direction));
+  return FONT_SCALE_LADDER[next];
 }
 
 function applyFontScale(scale: FontScale): void {
-  const factor = SCALE_FACTORS[scale] || "1";
-  document.documentElement.style.setProperty("--font-scale", factor);
-  document.documentElement.setAttribute("data-font-scale", scale);
+  const v = Number.isFinite(scale) ? Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, scale)) : FONT_SCALE_DEFAULT;
+  document.documentElement.style.setProperty("--font-scale", String(v));
+  document.documentElement.setAttribute("data-font-scale", String(v));
   try {
-    localStorage.setItem("agent1337.font_scale", scale);
+    localStorage.setItem("agent1337.font_scale", String(v));
   } catch {
     // ignore
   }
@@ -137,16 +150,21 @@ function readSmartAgent(map: SettingsMap): boolean {
   return raw === "true" || raw === "1" || raw === "on" || raw === "yes";
 }
 
+const LEGACY_SCALE_MAP: Record<string, number> = {
+  compact: 0.9, normal: 1, comfortable: 1.1, large: 1.2,
+};
+
 function initialFontScale(): FontScale {
   try {
     const saved = localStorage.getItem("agent1337.font_scale");
-    if (saved === "compact" || saved === "normal" || saved === "comfortable" || saved === "large") {
-      return saved;
-    }
+    const n = Number(saved);
+    if (Number.isFinite(n) && n >= FONT_SCALE_MIN && n <= FONT_SCALE_MAX) return n;
+    // Migrasi nama level lama (compact/normal/comfortable/large).
+    if (saved && LEGACY_SCALE_MAP[saved] !== undefined) return LEGACY_SCALE_MAP[saved];
   } catch {
     // ignore
   }
-  return "normal";
+  return FONT_SCALE_DEFAULT;
 }
 
 export function useSettings(): Settings {
@@ -174,10 +192,18 @@ export function useSettings(): Settings {
         applyTheme(next);
         setThemeState(next);
 
-        const storedScale = parseSetting(map[FONT_SCALE_KEY]);
-        if (storedScale === "compact" || storedScale === "normal" || storedScale === "comfortable" || storedScale === "large") {
-          applyFontScale(storedScale);
-          setFontScaleState(storedScale);
+        const rawScale = parseSetting(map[FONT_SCALE_KEY]);
+        const legacyScale = (rawScale ?? "") as keyof typeof LEGACY_SCALE_MAP;
+        const nScale = Number(rawScale);
+        let nextScale: FontScale | null = null;
+        if (Number.isFinite(nScale) && nScale >= FONT_SCALE_MIN && nScale <= FONT_SCALE_MAX) {
+          nextScale = nScale;
+        } else if (legacyScale in LEGACY_SCALE_MAP) {
+          nextScale = LEGACY_SCALE_MAP[legacyScale]; // migrasi nama level lama
+        }
+        if (nextScale !== null) {
+          applyFontScale(nextScale);
+          setFontScaleState(nextScale);
         }
 
         setNativeBypassState(readBypass(map));
@@ -208,7 +234,7 @@ export function useSettings(): Settings {
   const setFontScale = useCallback((scale: FontScale) => {
     applyFontScale(scale);
     setFontScaleState(scale);
-    saveSettings({ [FONT_SCALE_KEY]: scale }).catch((err) =>
+    saveSettings({ [FONT_SCALE_KEY]: String(scale) }).catch((err) =>
       console.error("settings: save font scale failed", err),
     );
   }, []);

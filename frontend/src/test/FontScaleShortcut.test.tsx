@@ -7,20 +7,25 @@ import { useTaskStore } from "../stores/taskStore";
 import App from "../App";
 
 describe("stepFontScale", () => {
-  it("moves one level at a time in both directions", () => {
-    expect(stepFontScale("normal", 1)).toBe("comfortable");
-    expect(stepFontScale("comfortable", 1)).toBe("large");
-    expect(stepFontScale("normal", -1)).toBe("compact");
-    expect(stepFontScale("comfortable", -1)).toBe("normal");
+  it("moves one rung at a time in both directions", () => {
+    expect(stepFontScale(1, 1)).toBe(1.1);
+    expect(stepFontScale(1.1, 1)).toBe(1.25);
+    expect(stepFontScale(1, -1)).toBe(0.9);
+    expect(stepFontScale(0.9, -1)).toBe(0.8);
   });
 
-  it("clamps at the ends instead of wrapping around", () => {
-    expect(stepFontScale("large", 1)).toBe("large");
-    expect(stepFontScale("compact", -1)).toBe("compact");
+  it("clamps at 0.5–2.0 instead of wrapping around", () => {
+    expect(stepFontScale(2, 1)).toBe(2);
+    expect(stepFontScale(0.5, -1)).toBe(0.5);
+  });
+
+  it("snaps free values to the nearest rung first", () => {
+    expect(stepFontScale(1.05, 1)).toBe(1.1);
+    expect(stepFontScale(1.7, -1)).toBe(1.5);
   });
 });
 
-describe("Ctrl +/- font scale shortcut", () => {
+describe("Ctrl +/- zoom shortcut (50%–200%, browser-like)", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
     useTaskStore.setState({ tasks: {}, order: [] });
@@ -44,17 +49,17 @@ describe("Ctrl +/- font scale shortcut", () => {
     await act(async () => {
       fireEvent.keyDown(window, { key: "=", ctrlKey: true });
     });
-    expect(scale()).toBe("1.08");
+    expect(scale()).toBe("1.1");
 
     await act(async () => {
       fireEvent.keyDown(window, { key: "=", ctrlKey: true });
     });
-    expect(scale()).toBe("1.18");
+    expect(scale()).toBe("1.25");
 
     await act(async () => {
       fireEvent.keyDown(window, { key: "-", ctrlKey: true });
     });
-    expect(scale()).toBe("1.08");
+    expect(scale()).toBe("1.1");
   });
 
   it("resets to 100% with Ctrl+0", async () => {
@@ -63,7 +68,7 @@ describe("Ctrl +/- font scale shortcut", () => {
     await act(async () => {
       fireEvent.keyDown(window, { key: "+", ctrlKey: true, shiftKey: true });
     });
-    expect(scale()).toBe("1.08");
+    expect(scale()).toBe("1.1");
 
     await act(async () => {
       fireEvent.keyDown(window, { key: "0", ctrlKey: true });
@@ -80,7 +85,7 @@ describe("Ctrl +/- font scale shortcut", () => {
     await act(async () => {
       fireEvent.keyDown(input, { key: "-", ctrlKey: true });
     });
-    expect(scale()).toBe("0.92");
+    expect(scale()).toBe("0.9");
   });
 
   it("applies every step when the key repeats before a re-render", async () => {
@@ -93,6 +98,6 @@ describe("Ctrl +/- font scale shortcut", () => {
       fireEvent.keyDown(window, { key: "=", ctrlKey: true });
       fireEvent.keyDown(window, { key: "=", ctrlKey: true });
     });
-    expect(scale()).toBe("1.18");
+    expect(scale()).toBe("1.5");
   });
 });

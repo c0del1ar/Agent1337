@@ -17,7 +17,11 @@ import { ContextMenu } from "./components/ContextMenu";
 import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { usePlaybookStore } from "./stores/playbookStore";
-import { stepFontScale, useSettings, type FontScale } from "./features/settings/useSettings";
+import {
+  FONT_SCALE_DEFAULT,
+  stepFontScale,
+  useSettings,
+} from "./features/settings/useSettings";
 import { createStreamBatcher } from "./lib/streamBatch";
 
 /**
@@ -583,22 +587,24 @@ export default function App() {
 
       const ctrlOrMeta = e.ctrlKey || e.metaKey;
 
-      // Ctrl/Cmd + '+' / '-' / '0': UI font scale, seperti zoom browser.
+      // Ctrl/Cmd + '+' / '-' / '0': zoom UI 50%–200%, seperti browser.
       // '=' dan '_' ikut ditangani karena layout US mengirim karakter
       // bergeser itu untuk Ctrl+Shift+= dan Ctrl+Shift+-. Berlaku juga saat
       // fokus di input: mengubah ukuran teks tidak boleh menuntut klik dulu.
       if (ctrlOrMeta && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_" || e.key === "0")) {
         e.preventDefault();
         if (e.key === "0") {
-          settings.setFontScale("normal");
+          settings.setFontScale(FONT_SCALE_DEFAULT);
         } else {
           // Baca skala yang sedang terpasang, bukan dari closure: menahan
           // tombol mengirim keydown lebih cepat daripada React me-render
           // ulang, dan nilai basi akan membuat sebagian langkah hilang.
-          const current =
-            (document.documentElement.getAttribute("data-font-scale") as FontScale | null) ?? "normal";
+          const attr = document.documentElement.getAttribute("data-font-scale");
+          const current = Number(attr);
           const up = e.key === "+" || e.key === "=";
-          settings.setFontScale(stepFontScale(current, up ? 1 : -1));
+          settings.setFontScale(
+            stepFontScale(Number.isFinite(current) ? current : FONT_SCALE_DEFAULT, up ? 1 : -1),
+          );
         }
         return;
       }
@@ -1220,7 +1226,6 @@ export default function App() {
           <SettingsPage
             open={settingsOpen}
             theme={settings.theme}
-            fontScale={settings.fontScale}
             nativeBypass={settings.nativeBypass}
             showThinking={settings.showThinking}
             smartAgent={settings.smartAgent}
@@ -1228,7 +1233,6 @@ export default function App() {
             onToggleTheme={() =>
               settings.setTheme(settings.theme === "dark" ? "light" : "dark")
             }
-            onSetFontScale={settings.setFontScale}
             onToggleNativeBypass={() => settings.setNativeBypass(!settings.nativeBypass)}
             onToggleShowThinking={() => settings.setShowThinking(!settings.showThinking)}
             onToggleSmartAgent={() => settings.setSmartAgent(!settings.smartAgent)}

@@ -892,7 +892,6 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
     it("renders full-window settings page with 'Back to Workspace' button and responds to click & Escape", () => {
       const onClose = vi.fn();
       const onToggleTheme = vi.fn();
-      const onSetFontScale = vi.fn();
       const onToggleNativeBypass = vi.fn();
       const onToggleShowThinking = vi.fn();
       const onToggleSmartAgent = vi.fn();
@@ -901,13 +900,11 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
         React.createElement(SettingsPage, {
           open: true,
           theme: "dark",
-          fontScale: "normal",
           nativeBypass: false,
           showThinking: true,
           smartAgent: false,
           onClose,
           onToggleTheme,
-          onSetFontScale,
           onToggleNativeBypass,
           onToggleShowThinking,
           onToggleSmartAgent,
@@ -945,7 +942,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       expect(screen.getByRole("button", { name: /Privacy & Audit/i })).toBeTruthy();
 
       // Basic Settings carries the appearance basics (theme + font scale)
-      expect(screen.getByText("UI Font Size Scale")).toBeTruthy();
+      expect(screen.getByText("Zoom")).toBeTruthy();
       // …and the model-thinking performance switch.
       expect(screen.getByText("Show thought process")).toBeTruthy();
 
@@ -955,7 +952,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       expect(privacyTab.classList.contains("is-active")).toBe(true);
       expect(basicTab.classList.contains("is-active")).toBe(false);
       expect(screen.getByText("Audit Trail Export")).toBeTruthy();
-      expect(screen.queryByText("UI Font Size Scale")).toBeNull();
+      expect(screen.queryByText("Zoom")).toBeNull();
     });
 
     it("returns null when open is false", () => {
@@ -963,13 +960,11 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
         React.createElement(SettingsPage, {
           open: false,
           theme: "dark",
-          fontScale: "normal",
           nativeBypass: false,
           showThinking: true,
           smartAgent: false,
           onClose: vi.fn(),
           onToggleTheme: vi.fn(),
-          onSetFontScale: vi.fn(),
           onToggleNativeBypass: vi.fn(),
           onToggleShowThinking: vi.fn(),
           onToggleSmartAgent: vi.fn(),
