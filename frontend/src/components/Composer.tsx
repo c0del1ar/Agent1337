@@ -122,6 +122,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   /** Thinking effort (""=auto). Persist global via settings. */
   const [effort, setEffort] = useState("");
   const [effortMenuOpen, setEffortMenuOpen] = useState(false);
+  const [effortCustom, setEffortCustom] = useState("");
   const effortSelectRef = useRef<HTMLDivElement | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSetting, setModelSetting] = useState(false);
@@ -393,6 +394,20 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     } catch {
       // Gagal simpan = effort hanya untuk sesi ini; tidak fatal.
     }
+  };
+
+  // Nilai kustom (mis. level eksotik provider tertentu): terkirim mentah.
+  const applyCustomEffort = async () => {
+    const v = effortCustom.trim().toLowerCase();
+    if (!v) return;
+    setEffortCustom("");
+    await selectEffort(v);
+  };
+
+  const effortLabel = (v: string) => {
+    if (!v) return "Auto";
+    if (v === "xhigh") return "X-High";
+    return v[0].toUpperCase() + v.slice(1);
   };
 
   const selectModel = async (next: string) => {
@@ -978,9 +993,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                 aria-expanded={effortMenuOpen}
               >
                 <SlidersIcon size={14} className="model-trigger-icon" />
-                <span className="model-trigger-label">
-                  {effort ? effort[0].toUpperCase() + effort.slice(1) : "Auto"}
-                </span>
+                <span className="model-trigger-label">{effortLabel(effort)}</span>
                 <ChevronDownIcon size={13} className="model-trigger-chevron" />
               </button>
               {effortMenuOpen && (
@@ -988,15 +1001,19 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                   <div className="model-menu-header">
                     <span className="model-menu-title">Thinking effort</span>
                     <span className="model-menu-sub">
-                      Only reasoning models accept this — Auto never sends it (safest)
+                      Only reasoning models accept this — Auto never sends it (safest).
+                      Extended levels (minimal/xhigh/max) are newer-model only.
                     </span>
                   </div>
                   <div className="model-menu-list">
                     {[
                       ["", "Auto"],
+                      ["minimal", "Minimal"],
                       ["low", "Low"],
                       ["medium", "Medium"],
                       ["high", "High"],
+                      ["xhigh", "X-High"],
+                      ["max", "Max"],
                     ].map(([value, label]) => (
                       <button
                         key={label}
@@ -1014,6 +1031,27 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                         )}
                       </button>
                     ))}
+                  </div>
+                  <div className="model-menu-divider" />
+                  <div className="effort-custom-row">
+                    <input
+                      className="input settings-input mono"
+                      placeholder="Custom value (none, provider-specific…)"
+                      aria-label="Custom thinking effort"
+                      value={effortCustom}
+                      onChange={(e) => setEffortCustom(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void applyCustomEffort();
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      disabled={!effortCustom.trim()}
+                      onClick={() => void applyCustomEffort()}
+                    >
+                      Set
+                    </button>
                   </div>
                 </div>
               )}
