@@ -1,0 +1,182 @@
+package main
+
+// Custom provider (BYO endpoint): user menambahkan provider
+// OpenAI-compatible miliknya sendiri — base URL + key (opsional untuk
+// server lokal) + model. Endpoint Developer API tetap default; custom
+// hanya aktif bila dipilih user. Key disimpan di settings lokal (S11,
+// perlakuan yang sama dengan provider.api_key) dan TIDAK pernah masuk
+// audit.
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"agent1337/internal/audit"
+	"agent1337/internal/providerapi"
+)
+
+// listActiveModels mengambil daftar model dari provider AKTIF: custom
+// (BYO endpoint) bila dipilih, atau Developer API.
+func (a *App) listActiveModels(key string) ([]providerapi.ModelInfo, error) {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if cp, ok := providerapi.ActiveCustom(settings); ok {
+		return providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
+	}
+	return providerapi.ListModels(a.ctx, key)
+}
+
+// saveCustomModelChoice menyimpan pilihan model ke entry custom aktif
+// (model custom tidak hidup di setting provider.model global).
+func (a *App) saveCustomModelChoice(model string) error {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return err
+	}
+	cp, ok := providerapi.ActiveCustom(settings)
+	if !ok {
+		return nil
+	}
+	list, err := providerapi.LoadCustomProviders(settings)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		if list[i].ID == cp.ID {
+			list[i].Model = model
+			break
+		}
+	}
+	return a.saveCustomProviders(list)
+}
+
+func (a *App) saveCustomProviders(list []providerapi.CustomProvider) error {
+	b, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	_, err = a.SettingsSave(map[string]string{
+		providerapi.SettingCustomProviders: marshalSetting(string(b)),
+	})
+	return err
+}
+
+// CustomProvidersList mengembalikan daftar provider custom user.
+func (a *App) CustomProvidersList() ([]providerapi.CustomProvider, string, error) {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	list, err := providerapi.LoadCustomProviders(settings)
+	if err != nil {
+		return nil, "", err
+	}
+	active := ""
+	if cp, ok := providerapi.ActiveCustom(settings); ok {
+		active = cp.ID
+	}
+	return list, active, nil
+}
+
+// CustomProvidersSave menyimpan daftar provider custom (validasi bentuk
+// di ParseCustomProviders). Audit hanya nama — key tidak pernah masuk.
+func (a *App) CustomProvidersSave(list []providerapi.CustomProvider) ([]providerapi.CustomProvider, string, error) {
+	// Simpan hasil VALIDASI, bukan input: ParseCustomProviders mengisi
+	// id yang kosong — input mentah punya id kosong dan tiap pembacaan
+	// akan menghasilkan ulang id berbeda.
+	validated, err := providerapi.ParseCustomProviders(mustJSON(list))
+	if err != nil {
+		return nil, "", err
+	}
+	if err := a.saveCustomProviders(validated); err != nil {
+		return nil, "", err
+	}
+	names := make([]string, 0, len(list))
+	for _, p := range list {
+		names = append(names, p.Name)
+	}
+	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
+		"custom_providers": names,
+	}, audit.OutcomeOk)
+	return a.CustomProvidersList()
+}
+
+// CustomProviderActivate mengaktifkan satu provider custom: endpoint
+// DIUJI dulu dengan GET /models (key kosong dibolehkan untuk server
+// lokal); model = pilihan tersimpan atau entri pertama. Setelah aktif,
+// seluruh percakapan baru memakai endpoint ini.
+func (a *App) CustomProviderActivate(id string) (providerapi.CustomProvider, error) {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return providerapi.CustomProvider{}, err
+	}
+	list, err := providerapi.LoadCustomProviders(settings)
+	if err != nil {
+		return providerapi.CustomProvider{}, err
+	}
+	var cp providerapi.CustomProvider
+	found := false
+	for _, p := range list {
+		if p.ID == id {
+			cp, found = p, true
+			break
+		}
+	}
+	if !found {
+		return providerapi.CustomProvider{}, fmt.Errorf("custom provider %q tidak ditemukan", id)
+	}
+	models, err := providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
+	if err != nil {
+		a.audit.Record(audit.EventProviderTest, "custom_provider", "", audit.Detail{
+			"name": cp.Name, "err": err.Error(),
+		}, audit.OutcomeError)
+		return providerapi.CustomProvider{}, err
+	}
+	model := cp.Model
+	if model == "" {
+		if model, err = providerapi.PickModel(models); err != nil {
+			return providerapi.CustomProvider{}, err
+		}
+		cp.Model = model
+		// Simpan pilihan awal ke entry supaya runtime pakai model ini.
+		updated := list
+		for i := range updated {
+			if updated[i].ID == cp.ID {
+				updated[i].Model = model
+			}
+		}
+		if err := a.saveCustomProviders(updated); err != nil {
+			return providerapi.CustomProvider{}, err
+		}
+	}
+	if _, err := a.SettingsSave(map[string]string{
+		providerapi.SettingCustomActive: marshalSetting(cp.ID),
+	}); err != nil {
+		return providerapi.CustomProvider{}, err
+	}
+	a.modelsMu.Lock()
+	a.modelsCache = providerapi.ModelIDs(models)
+	a.modelsMu.Unlock()
+	a.audit.Record(audit.EventProviderTest, "custom_provider", "", audit.Detail{
+		"name": cp.Name, "model": model, "models": len(models),
+	}, audit.OutcomeOk)
+	return cp, nil
+}
+
+// CustomProviderDeactivate kembali ke Developer API (endpoint bawaan).
+func (a *App) CustomProviderDeactivate() error {
+	if err := a.db.DeleteSetting(a.ctx, providerapi.SettingCustomActive); err != nil {
+		return err
+	}
+	a.modelsMu.Lock()
+	a.modelsCache = nil
+	a.modelsMu.Unlock()
+	return nil
+}
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
