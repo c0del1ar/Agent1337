@@ -670,6 +670,10 @@ type ProviderInfo struct {
 	// (dan bisa di-refresh lewat ProviderModels). Kosong bila belum
 	// pernah aktivasi atau key tidak valid — UI menyembunyikan picker.
 	Models []string `json:"models,omitempty"`
+	// Custom aktif (BYO endpoint): BaseURL/Key di atas milik provider
+	// custom ini, bukan Developer API.
+	Custom     bool   `json:"custom,omitempty"`
+	CustomName string `json:"customName,omitempty"`
 }
 
 // providerKey mengambil API key: settings DB → env AGENT1337_API_KEY.
@@ -680,6 +684,10 @@ func (a *App) providerKey() (string, error) {
 	settings, err := a.db.AllSettings(a.ctx)
 	if err != nil {
 		return "", err
+	}
+	// Custom provider aktif: key miliknya (boleh kosong — server lokal).
+	if cp, ok := providerapi.ActiveCustom(settings); ok {
+		return cp.APIKey, nil
 	}
 	if k := unquoteSetting(settings[settingProviderAPIKey]); k != "" {
 		return k, nil
@@ -711,14 +719,26 @@ func (a *App) ProviderGet() ProviderInfo {
 	a.modelsMu.RLock()
 	cached := append([]string(nil), a.modelsCache...)
 	a.modelsMu.RUnlock()
-	return ProviderInfo{
-		BaseURL: providerapi.EffectiveBaseURL(),
-		Model:   unquoteSetting(settings[settingProviderModel]),
-		HasKey:  key != "",
-		KeyMask: maskKey(key),
-		FromEnv: fromEnv,
-		Models:  cached,
+	base := providerapi.EffectiveBaseURL()
+	model := unquoteSetting(settings[settingProviderModel])
+	info := ProviderInfo{
+		BaseURL: base, Model: model,
+		HasKey: key != "", KeyMask: maskKey(key), FromEnv: fromEnv,
+		Models: cached,
 	}
+	if cp, ok := providerapi.ActiveCustom(settings); ok {
+		info.BaseURL = cp.BaseURL
+		info.Custom = true
+		info.CustomName = cp.Name
+		if cp.Model != "" {
+			info.Model = cp.Model
+		}
+		if cp.APIKey == "" {
+			info.HasKey = false
+			info.KeyMask = ""
+		}
+	}
+	return info
 }
 
 // ProviderActivate mengaktifkan aplikasi dengan Developer API key
@@ -745,6 +765,10 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 	}); err != nil {
 		return ProviderInfo{}, err
 	}
+	// Aktivasi Developer API = meninggalkan custom provider (bila aktif).
+	if err := a.db.DeleteSetting(a.ctx, providerapi.SettingCustomActive); err != nil {
+		a.logger.Warn("app: clear custom provider active", "err", err)
+	}
 	// Cache daftar model agar UI bisa menampilkan picker pilihan model
 	// (bukan lagi dipilih gateway diam-diam).
 	a.modelsMu.Lock()
@@ -770,7 +794,7 @@ func (a *App) ProviderModels() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	models, err := providerapi.ListModels(a.ctx, key)
+	models, err := a.listActiveModels(key)
 	if err != nil {
 		return nil, err
 	}
@@ -820,18 +844,19 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	if model == "" {
 		return ProviderInfo{}, fmt.Errorf("model kosong")
 	}
-	models, err := providerapi.ListModels(a.ctx, key)
+	models, err := a.listActiveModels(key)
 	if err != nil {
 		return ProviderInfo{}, err
 	}
 	if !providerapi.ContainsModel(models, model) {
-		return ProviderInfo{}, fmt.Errorf("model %q tidak ditawarkan gateway", model)
+		return ProviderInfo{}, fmt.Errorf("model %q tidak ditawarkan provider aktif", model)
 	}
 	if _, err := a.SettingsSave(map[string]string{
 		settingProviderModel: marshalSetting(model),
 	}); err != nil {
 		return ProviderInfo{}, err
 	}
+	_ = a.saveCustomModelChoice(model)
 	a.modelsMu.Lock()
 	a.modelsCache = providerapi.ModelIDs(models)
 	a.modelsMu.Unlock()

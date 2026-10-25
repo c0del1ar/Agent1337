@@ -4,9 +4,14 @@ import {
   getWorkspaceInfo,
   pathDenyGet,
   pathDenySet,
+  customProviderActivate,
+  customProviderDeactivate,
+  customProvidersList,
+  customProvidersSave,
   providerActivate,
   providerBalance,
   providerGet,
+  type CustomProvider,
   providerTest,
   toolDenyGet,
   toolDenySet,
@@ -30,6 +35,7 @@ import {
   SlidersIcon,
   SunIcon,
   TerminalIcon,
+  XIcon,
 } from "./icons";
 
 export interface SettingsPageProps {
@@ -93,6 +99,14 @@ export function SettingsPage({
   const [savingPathDeny, setSavingPathDeny] = useState(false);
   const [wsInfo, setWsInfo] = useState<WorkspaceInfo | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
+  /** Custom providers (BYO endpoint). */
+  const [customs, setCustoms] = useState<CustomProvider[]>([]);
+  const [customActive, setCustomActive] = useState("");
+  const [cpName, setCpName] = useState("");
+  const [cpUrl, setCpUrl] = useState("");
+  const [cpKey, setCpKey] = useState("");
+  const [cpMsg, setCpMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
+  const [cpBusy, setCpBusy] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -104,6 +118,10 @@ export function SettingsPage({
     toolDenyGet().then((patterns) => setDenyText(patterns.join("\n")));
     pathDenyGet().then((patterns) => setPathDenyText(patterns.join("\n")));
     getWorkspaceInfo().then((w) => w && setWsInfo(w));
+    customProvidersList().then((r) => {
+      setCustoms(r.list);
+      setCustomActive(r.active);
+    });
   }, [open]);
 
   // Support pressing Escape to go back to workspace
@@ -166,6 +184,75 @@ export function SettingsPage({
         setAccount(null);
         setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
       });
+  };
+
+  const reloadCustoms = async () => {
+    const r = await customProvidersList();
+    setCustoms(r.list);
+    setCustomActive(r.active);
+  };
+
+  const addCustom = async () => {
+    setCpMsg(null);
+    setCpBusy("add");
+    try {
+      await customProvidersSave([
+        ...customs,
+        { id: "", name: cpName.trim(), baseUrl: cpUrl.trim(), apiKey: cpKey.trim() },
+      ]);
+      setCpName("");
+      setCpUrl("");
+      setCpKey("");
+      await reloadCustoms();
+      setCpMsg({ kind: "ok", msg: "Provider saved — activate it below." });
+    } catch (err) {
+      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setCpBusy("");
+    }
+  };
+
+  const removeCustom = async (id: string) => {
+    setCpMsg(null);
+    try {
+      await customProvidersSave(customs.filter((c) => c.id !== id));
+      if (customActive === id) setCustomActive("");
+      await reloadCustoms();
+    } catch (err) {
+      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    }
+  };
+
+  const activateCustom = async (id: string) => {
+    setCpMsg(null);
+    setCpBusy(id);
+    try {
+      const cp = await customProviderActivate(id);
+      await reloadCustoms();
+      const next = await providerGet();
+      if (next) setInfo(next);
+      setCpMsg({ kind: "ok", msg: `Active — ${cp.name} (model: ${cp.model || "?"})` });
+    } catch (err) {
+      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setCpBusy("");
+    }
+  };
+
+  const deactivateCustom = async () => {
+    setCpMsg(null);
+    setCpBusy("off");
+    try {
+      await customProviderDeactivate();
+      await reloadCustoms();
+      const next = await providerGet();
+      if (next) setInfo(next);
+      setCpMsg({ kind: "ok", msg: "Back to the Developer API." });
+    } catch (err) {
+      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setCpBusy("");
+    }
   };
 
   if (!open) return null;
@@ -729,6 +816,105 @@ export function SettingsPage({
                     }`}
                   >
                     {testResult}
+                  </p>
+                )}
+
+                <div className="settings-sublabel">Custom providers (bring your own endpoint)</div>
+                <p className="settings-note">
+                  Any OpenAI-compatible endpoint — Ollama, LM Studio, OpenRouter, vLLM, etc.
+                  The API key is optional for local servers. Activating a custom provider routes
+                  every new conversation through it; the Developer API stays available.
+                </p>
+                {info?.custom && (
+                  <p className="settings-feedback text-ok">
+                    Active: <strong>{info.customName}</strong> ({info.baseUrl})
+                  </p>
+                )}
+                {customs.length > 0 && (
+                  <div className="custom-providers-list">
+                    {customs.map((c) => (
+                      <div key={c.id} className="custom-provider-row">
+                        <div className="custom-provider-main">
+                          <span className="custom-provider-name">
+                            {c.name}
+                            {customActive === c.id && (
+                              <span className="pill pill--ok">active</span>
+                            )}
+                          </span>
+                          <span className="mono custom-provider-url">
+                            {c.baseUrl} · {c.model || "model: auto"}
+                          </span>
+                        </div>
+                        <span className="findings-row-actions">
+                          {customActive === c.id ? (
+                            <button
+                              type="button"
+                              className="btn btn--ghost"
+                              disabled={cpBusy === "off"}
+                              onClick={() => void deactivateCustom()}
+                            >
+                              {cpBusy === "off" ? "…" : "Deactivate"}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn--ghost"
+                              disabled={cpBusy === c.id}
+                              title="Test GET /models and route chats through this provider"
+                              onClick={() => void activateCustom(c.id)}
+                            >
+                              {cpBusy === c.id ? "Testing…" : "Activate"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label={`Remove ${c.name}`}
+                            title="Remove provider"
+                            onClick={() => void removeCustom(c.id)}
+                          >
+                            <XIcon size={12} />
+                          </button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="scope-add-row">
+                  <input
+                    className="input"
+                    placeholder="Name (e.g. Local Ollama)"
+                    aria-label="Custom provider name"
+                    value={cpName}
+                    onChange={(e) => setCpName(e.target.value)}
+                  />
+                  <input
+                    className="input mono"
+                    placeholder="http://localhost:11434/v1"
+                    aria-label="Custom provider base URL"
+                    value={cpUrl}
+                    onChange={(e) => setCpUrl(e.target.value)}
+                  />
+                  <input
+                    className="input mono"
+                    type="password"
+                    placeholder="API key (optional)"
+                    aria-label="Custom provider API key"
+                    value={cpKey}
+                    onChange={(e) => setCpKey(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    disabled={!cpName.trim() || !cpUrl.trim().startsWith("http") || cpBusy === "add"}
+                    onClick={() => void addCustom()}
+                  >
+                    {cpBusy === "add" ? "Saving…" : "Add"}
+                  </button>
+                </div>
+                {cpMsg && (
+                  <p className={`settings-feedback ${cpMsg.kind === "ok" ? "text-ok" : "text-error"}`}>
+                    {cpMsg.msg}
                   </p>
                 )}
 

@@ -495,6 +495,8 @@ export interface ProviderInfo {
   fromEnv?: boolean;
   /** Daftar model yang ditawarkan gateway — untuk picker pilihan user. */
   models?: string[];
+  custom?: boolean;
+  customName?: string;
 }
 
 export interface ProviderTestResult {
@@ -1641,6 +1643,52 @@ export async function artifactHex(
 }
 
 // ---- provider bindings ----
+
+/** Provider custom (BYO endpoint) milik user — OpenAI-compatible. */
+export interface CustomProvider {
+  id: string;
+  name: string;
+  baseUrl: string;
+  apiKey: string; // boleh kosong (server lokal)
+  model?: string;
+}
+
+/** Daftar provider custom + id yang aktif ("" = Developer API). */
+export async function customProvidersList(): Promise<{
+  list: CustomProvider[];
+  active: string;
+}> {
+  if (!hasBackend()) return { list: [], active: "" };
+  try {
+    const res = await callBinding<[CustomProvider[] | null, string]>(
+      "CustomProvidersList",
+    );
+    return { list: asArray(res?.[0]), active: res?.[1] ?? "" };
+  } catch {
+    return { list: [], active: "" };
+  }
+}
+
+export async function customProvidersSave(
+  list: CustomProvider[],
+): Promise<{ list: CustomProvider[]; active: string }> {
+  const res = await callBinding<[CustomProvider[] | null, string]>(
+    "CustomProvidersSave",
+    list,
+  );
+  return { list: asArray(res?.[0]), active: res?.[1] ?? "" };
+}
+
+/** Uji endpoint (GET /models) lalu aktifkan. */
+export async function customProviderActivate(
+  id: string,
+): Promise<CustomProvider> {
+  return callBinding<CustomProvider>("CustomProviderActivate", id);
+}
+
+export async function customProviderDeactivate(): Promise<void> {
+  return callBinding<void>("CustomProviderDeactivate");
+}
 
 export async function providerGet(): Promise<ProviderInfo | null> {
   if (!hasBackend()) return null;

@@ -752,16 +752,23 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		if err != nil {
 			return nil, err
 		}
-		base := providerapi.EffectiveBaseURL()
+		// Custom provider aktif (BYO endpoint) menang atas Developer
+		// API; keduanya kalah dari override env dev/test.
+		base, customKey := providerapi.EffectiveChatEndpoint(settings)
 		model := unquote(settings["provider.model"])
+		if cp, ok := providerapi.ActiveCustom(settings); ok && cp.Model != "" {
+			model = cp.Model
+		}
 		if model == "" {
 			model = fallbackModel
 		}
 		if model == "" {
-			return nil, errors.New("developer API belum diaktifkan — buka Settings dan masukkan API key")
+			return nil, errors.New("belum ada model — aktifkan Developer API atau tambahkan custom provider di Settings")
 		}
 		var key string
-		if keyFunc != nil {
+		if customKey != "" {
+			key = customKey
+		} else if keyFunc != nil {
 			key, _ = keyFunc()
 		}
 		return llm.New(llm.Config{BaseURL: base, APIKey: key, Model: model}), nil
