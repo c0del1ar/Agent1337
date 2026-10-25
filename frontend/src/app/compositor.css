@@ -3229,3 +3229,41 @@ select.settings-input {
     animation: none;
   }
 }
+
+/* Flyout model per provider (menu samping ala Zcode). */
+.provider-item-wrap {
+  position: relative;
+}
+
+.provider-item-wrap.is-open > .model-item {
+  border-color: var(--accent);
+  background: rgba(139, 92, 246, 0.1);
+}
+
+.provider-flyout-chevron {
+  color: var(--text-muted);
+}
+
+.provider-flyout {
+  position: absolute;
+  top: -6px;
+  left: calc(100% + 8px);
+  min-width: 230px;
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  background: var(--overlay-glass-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--overlay-glass-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-overlay, 0 12px 32px rgba(0, 0, 0, 0.45));
+  z-index: 5;
+}
+
+.provider-flyout .model-menu-sub {
+  padding: 2px 6px;
+}

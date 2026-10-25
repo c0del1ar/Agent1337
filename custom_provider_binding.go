@@ -204,3 +204,29 @@ func mustJSON(v any) string {
 func (a *App) ProviderPresets() []providerapi.ProviderPreset {
 	return providerapi.ProviderPresets()
 }
+
+// CustomProviderModels mengambil daftar model dari endpoint SATU provider
+// custom (memakai key tersimpan) — untuk flyout model per provider di
+// picker chat. Endpoint tanpa /models → error (flyout menampilkan
+// catatan; provider tetap bisa diaktifkan dengan model manual).
+func (a *App) CustomProviderModels(id string) ([]string, error) {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := providerapi.LoadCustomProviders(settings)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range list {
+		if p.ID != id {
+			continue
+		}
+		models, err := providerapi.ListModelsAt(a.ctx, p.BaseURL, p.APIKey)
+		if err != nil {
+			return nil, err
+		}
+		return providerapi.ModelIDs(models), nil
+	}
+	return nil, fmt.Errorf("custom provider %q tidak ditemukan", id)
+}
