@@ -1660,6 +1660,7 @@ export interface ProviderPreset {
   baseUrl: string;
   docs?: string;
   defaultModel?: string;
+  description?: string;
   keyOptional?: boolean;
 }
 

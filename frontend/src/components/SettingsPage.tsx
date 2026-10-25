@@ -111,6 +111,11 @@ export function SettingsPage({
   const [cpMsg, setCpMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
   const [presets, setPresets] = useState<ProviderPreset[]>([]);
   const [cpModel, setCpModel] = useState("");
+  /** Opt-in: preset terpilih + form inline-nya. */
+  const [pickedPreset, setPickedPreset] = useState<ProviderPreset | null>(null);
+  const [presetKey, setPresetKey] = useState("");
+  const [presetModel, setPresetModel] = useState("");
+  const [presetBusy, setPresetBusy] = useState(false);
   const [cpBusy, setCpBusy] = useState("");
 
   useEffect(() => {
@@ -190,6 +195,49 @@ export function SettingsPage({
         setAccount(null);
         setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
       });
+  };
+
+  // Opt-in satu langkah: tambah provider dari preset lalu aktifkan.
+  // Sudah pernah ditambahkan → langsung aktifkan.
+  const addPresetAndActivate = async () => {
+    if (!pickedPreset || presetBusy) return;
+    setPresetBusy(true);
+    setCpMsg(null);
+    try {
+      const existing = customs.find(
+        (c) => c.baseUrl === pickedPreset.baseUrl && c.name === pickedPreset.name,
+      );
+      let id = existing?.id ?? "";
+      if (!id) {
+        const saved = await customProvidersSave([
+          ...customs,
+          {
+            id: "",
+            name: pickedPreset.name,
+            baseUrl: pickedPreset.baseUrl,
+            apiKey: presetKey.trim(),
+            model: (presetModel.trim() || pickedPreset.defaultModel || "").trim(),
+          },
+        ]);
+        const added = (saved.list ?? []).find(
+          (c) => c.baseUrl === pickedPreset.baseUrl && c.name === pickedPreset.name,
+        );
+        id = added?.id ?? "";
+      }
+      if (!id) throw new Error("provider not saved");
+      const cp = await customProviderActivate(id);
+      const next = await providerGet();
+      if (next) setInfo(next);
+      await reloadCustoms();
+      setPickedPreset(null);
+      setPresetKey("");
+      setPresetModel("");
+      setCpMsg({ kind: "ok", msg: `Active — ${cp.name} (model: ${cp.model || "?"})` });
+    } catch (err) {
+      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setPresetBusy(false);
+    }
   };
 
   const reloadCustoms = async () => {
@@ -926,22 +974,66 @@ export function SettingsPage({
                   </div>
                 )}
                 {presets.length > 0 && (
-                  <div className="provider-preset-chips" role="group" aria-label="Provider presets">
-                    {presets.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className="provider-preset-chip"
-                        title={`${p.baseUrl}${p.docs ? ` — ${p.docs}` : ""}`}
-                        onClick={() => {
-                          setCpName(p.name);
-                          setCpUrl(p.baseUrl);
-                          setCpModel(p.defaultModel ?? "");
-                        }}
-                      >
-                        {p.name}
-                      </button>
-                    ))}
+                  <div className="provider-cards" role="group" aria-label="Choose a provider">
+                    {presets.map((p) => {
+                      const added = customs.find((c) => c.baseUrl === p.baseUrl);
+                      const picked = pickedPreset?.id === p.id;
+                      return (
+                        <div key={p.id} className="provider-card-wrap">
+                          <button
+                            type="button"
+                            className={"provider-card" + (picked ? " is-picked" : "")}
+                            title={p.docs || p.baseUrl}
+                            onClick={() => {
+                              if (picked) {
+                                setPickedPreset(null);
+                                return;
+                              }
+                              setPickedPreset(p);
+                              setPresetModel(p.defaultModel ?? "");
+                              setPresetKey("");
+                            }}
+                          >
+                            <span className="provider-card-name">{p.name}</span>
+                            {p.description && (
+                              <span className="provider-card-desc">{p.description}</span>
+                            )}
+                            {customActive && added?.id === customActive ? (
+                              <span className="pill pill--ok">active</span>
+                            ) : added ? (
+                              <span className="pill">added</span>
+                            ) : null}
+                          </button>
+                          {picked && (
+                            <div className="provider-card-config">
+                              <input
+                                className="input settings-input mono"
+                                type="password"
+                                placeholder={p.keyOptional ? "API key (not needed locally)" : "API key"}
+                                aria-label={`${p.name} API key`}
+                                value={presetKey}
+                                onChange={(e) => setPresetKey(e.target.value)}
+                              />
+                              <input
+                                className="input settings-input mono"
+                                placeholder="Model"
+                                aria-label={`${p.name} model`}
+                                value={presetModel}
+                                onChange={(e) => setPresetModel(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn--primary btn--sm"
+                                disabled={presetBusy || (!presetKey.trim() && !p.keyOptional)}
+                                onClick={() => void addPresetAndActivate()}
+                              >
+                                {presetBusy ? "…" : added ? "Activate" : "Add & Activate"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
                 <div className="custom-provider-add">
