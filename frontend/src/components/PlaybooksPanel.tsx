@@ -22,6 +22,7 @@ import {
   type ToolInfo,
 } from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
+import { PlaybookGraph } from "./PlaybookGraph";
 
 interface Notice {
   kind: "ok" | "error";
@@ -35,6 +36,8 @@ export function PlaybooksPanel() {
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [editing, setEditing] = useState<Playbook | null>(null);
+  /** Graph (drag-drop) vs Steps (form) editor view. */
+  const [graphView, setGraphView] = useState(true);
   /** Param JSON mentah per langkah (index) saat editing. */
   const [stepParams, setStepParams] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -245,6 +248,49 @@ export function PlaybooksPanel() {
             </label>
           </div>
 
+          <div className="pb-view-toggle" role="tablist" aria-label="Editor view">
+            <button
+              type="button"
+              className={"btn btn--ghost btn--sm" + (graphView ? " is-selected" : "")}
+              aria-selected={graphView}
+              onClick={() => setGraphView(true)}
+            >
+              Graph
+            </button>
+            <button
+              type="button"
+              className={"btn btn--ghost btn--sm" + (!graphView ? " is-selected" : "")}
+              aria-selected={!graphView}
+              onClick={() => setGraphView(false)}
+            >
+              Steps
+            </button>
+          </div>
+
+          {graphView && (
+            <PlaybookGraph
+              steps={editing.steps}
+              tools={tools}
+              stepParams={stepParams}
+              onChange={(steps) => setEditing((e) => (e ? { ...e, steps } : e))}
+              onParamsChange={(i, json) =>
+                setStepParams((p) => p.map((v, j) => (j === i ? json : v)))
+              }
+              onAddStep={() => {
+                setEditing((e) => (e ? { ...e, steps: [...e.steps, emptyStep()] } : e));
+                setStepParams((p) => [...p, "{}"]);
+              }}
+              onRemoveStep={(i) => {
+                setEditing((e) =>
+                  e ? { ...e, steps: e.steps.filter((_, j) => j !== i) } : e,
+                );
+                setStepParams((p) => p.filter((_, j) => j !== i));
+              }}
+            />
+          )}
+
+          {!graphView && (
+          <div className="pb-steps-form">
           {editing.steps.map((s, i) => (
             <div key={i} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div className="field-row" style={{ alignItems: "flex-end" }}>
@@ -293,6 +339,8 @@ export function PlaybooksPanel() {
             </div>
           ))}
 
+          </div>
+          )}
           <div className="settings-actions">
             <button
               className="btn btn--ghost"

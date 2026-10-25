@@ -3345,3 +3345,175 @@ select.settings-input {
 .provider-item {
   justify-content: flex-start;
 }
+
+/* ===== Playbook graph editor ===== */
+
+.pb-view-toggle {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.pb-graph {
+  display: flex;
+  gap: var(--space-3);
+  align-items: stretch;
+  overflow-x: auto;
+}
+
+.pb-graph-palette {
+  flex: none;
+  width: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: var(--space-2);
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+.pb-graph-palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pb-palette-item {
+  text-align: left;
+  font-size: var(--text-xs);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(127, 127, 127, 0.06);
+  color: var(--text-primary);
+  cursor: grab;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pb-palette-item:hover {
+  border-color: var(--accent);
+  background: rgba(139, 92, 246, 0.1);
+}
+
+.pb-graph-canvas {
+  position: relative;
+  flex: none;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle, rgba(127, 127, 127, 0.14) 1px, transparent 1px) 0 0 / 18px 18px;
+}
+
+.pb-graph-cables {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pb-cable {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  opacity: 0.8;
+}
+.pb-cable--data {
+  stroke: #f5a524;
+  stroke-dasharray: 5 4;
+}
+.pb-cable-arrow {
+  fill: var(--text-muted);
+}
+.pb-cable--data + .pb-cable-arrow { fill: #f5a524; }
+
+.pb-drop-hint {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+
+.pb-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  touch-action: none;
+  user-select: none;
+}
+.pb-node.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
+}
+.pb-node.is-dragging {
+  opacity: 0.55;
+}
+
+.pb-node-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: grab;
+}
+
+.pb-node-num {
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.pb-node-remove {
+  opacity: 0.6;
+}
+.pb-node-remove:hover {
+  opacity: 1;
+}
+
+.pb-node-tool {
+  font-size: var(--text-xs);
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-primary);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pb-node-tool:hover {
+  color: var(--accent);
+}
+
+.pb-graph-side {
+  flex: none;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: var(--space-2);
+}
+
+.pb-graph-hint {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin: 0;
+}
+
+.pb-graph-empty {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+}
+
+.pb-steps-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
