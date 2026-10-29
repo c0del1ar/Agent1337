@@ -69,7 +69,7 @@ echo "SKIP ME" >&2
 	t.Setenv("PATH", path)
 
 	ev := &wrapCollector{}
-	n, err := RunWrapped(context.Background(), ev, "wrapper_probe_bin",
+	n, err := RunWrapped(context.Background(), ev, "", "wrapper_probe_bin",
 		[]string{"--json"},
 		func(line string) (registry.Row, bool) {
 			parts := strings.SplitN(line, ",", 2)
@@ -99,6 +99,26 @@ echo "SKIP ME" >&2
 	}
 }
 
+func TestRunWrappedRunsInWorkdir(t *testing.T) {
+	dir := t.TempDir()
+	_, path := fakeBinary(t, "wrapper_probe_bin", "pwd\n")
+	t.Setenv("PATH", path)
+
+	ev := &wrapCollector{}
+	_, err := RunWrapped(context.Background(), ev, dir, "wrapper_probe_bin", nil,
+		func(line string) (registry.Row, bool) {
+			return registry.Row{Target: strings.TrimSpace(line)}, true
+		})
+	if err != nil {
+		t.Fatalf("RunWrapped: %v", err)
+	}
+	// CWD binary = workdir task — artifact tidak pernah muncul di CWD
+	// aplikasi (kebocoran crawl-report.jsonl adalah pelajaran di sini).
+	if len(ev.rows) != 1 || ev.rows[0].Target != dir {
+		t.Errorf("binary harus jalan di dalam workdir %s: %+v", dir, ev.rows)
+	}
+}
+
 func TestRunWrappedReportsNonZeroExit(t *testing.T) {
 	_, path := fakeBinary(t, "wrapper_probe_bin", `
 echo "host1,open"
@@ -108,7 +128,7 @@ exit 3
 	t.Setenv("PATH", path)
 
 	ev := &wrapCollector{}
-	_, err := RunWrapped(context.Background(), ev, "wrapper_probe_bin", nil,
+	_, err := RunWrapped(context.Background(), ev, "", "wrapper_probe_bin", nil,
 		func(string) (registry.Row, bool) { return registry.Row{}, false })
 	if err == nil {
 		t.Fatal("exit non-zero harus error")

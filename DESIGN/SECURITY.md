@@ -74,6 +74,12 @@ sanitized (`sanitizeDetail`).
   killed on timeout and respawned lazily.
 - `shell_run`: env allowlist, cwd confined to attachments plus
   user-typed paths (§4), output tail bounded.
+- **Binary wrappers** (TOOLS.md §7): the gateway enforces declared
+  `Binaries` (rejects with an error naming the missing program); the
+  subprocess runs inside the task workdir with an env allowlist of
+  `PATH`/`HOME`/`TERM` only — the app environment (provider keys,
+  settings) never reaches a wrapped binary. Its stderr reaches the
+  model only as a bounded, sanitized tail on non-zero exit.
 
 ## 6. Audit trail — append-only, central, reconstructable
 

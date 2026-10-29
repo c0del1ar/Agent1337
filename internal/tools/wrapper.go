@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -46,13 +47,33 @@ func (e *BinaryExitError) Error() string {
 	return msg
 }
 
-// stderrTailMax membatasi ekor stderr yang ikut ke error — stderr
-// runaway (progress bar dll.) tidak boleh membesungkan konteks model.
-const stderrTailMax = 2048
+// stderrTailLines membatasi jumlah baris stderr yang ikut ke error —
+// stderr runaway (progress bar dll.) tidak boleh membesungkan konteks
+// model. Ekor juga melewati sanitizeDetail sebelum keluar dari tool.
+const stderrTailLines = 32
+
+// wrapperEnvAllowlist adalah satu-satunya environment yang diwarisi
+// binary eksternal (kebijakan §5, senada dengan MCP stdio + shell_run):
+// PATH supaya binary menemukan dependensinya, HOME untuk state
+// operator (~/.hashcat, potfile), TERM untuk yang mewarnai output.
+// Sisanya — terutama kredensial provider — tidak pernah bocor ke
+// subprocess.
+func wrapperEnvAllowlist() []string {
+	env := []string{"PATH=" + os.Getenv("PATH")}
+	if home := os.Getenv("HOME"); home != "" {
+		env = append(env, "HOME="+home)
+	}
+	if term := os.Getenv("TERM"); term != "" {
+		env = append(env, "TERM="+term)
+	}
+	return env
+}
 
 // RequireBinaries memastikan seluruh program eksternal tool ada di PATH.
 // Error menyebut nama yang kurang DAN nama tool-nya — kegagalan yang
-// bisa ditindaklanjuti operator, bukan tebakan model.
+// bisa ditindaklanjuti operator, bukan tebakan model. Gateway juga
+// menegakkan deklarasi Tool.Binaries secara terpusat; pemanggilan di
+// Run adalah pengaman kedua untuk pemakaian langsung di luar gateway.
 func RequireBinaries(tool string, names ...string) error {
 	var missing []string
 	for _, n := range names {
@@ -70,15 +91,19 @@ func RequireBinaries(tool string, names ...string) error {
 		strings.Join(missing, ", "), tool)
 }
 
-// RunWrapped menjalankan binary eksternal dan menyalurkan stdout-nya
-// baris-per-baris ke parse: kembalian true ditulis sebagai Row ke
-// emitter. Stderr binary mengalir ke ev.Log per baris (jejak task,
-// bukan konteks model) dan ekornya ikut ke error saat exit non-zero.
-// Kembalian pertama = jumlah Row yang diterima; exit non-zero tetap
-// mengembalikan baris yang sudah terkumpul — scan sebagian tetap
-// berharga untuk wrapper yang menemukan hasil sebelum gagal.
-func RunWrapped(ctx context.Context, ev registry.Emitter, name string, args []string, parse func(line string) (registry.Row, bool)) (int, error) {
+// RunWrapped menjalankan binary eksternal DI DALAM workdir task (dir —
+// artifact wrapper tidak pernah muncul di luar task folder, senada
+// kontrak §2) dan menyalurkan stdout-nya baris-per-baris ke parse:
+// kembalian true ditulis sebagai Row ke emitter. Stderr binary mengalir
+// ke ev.Log per baris (jejak task, bukan konteks model) dan ekornya —
+// sudah disanitasi — ikut ke error saat exit non-zero. Kembalian
+// pertama = jumlah Row yang diterima; exit non-zero tetap mengembalikan
+// baris yang sudah terkumpul — scan sebagian tetap berharga untuk
+// wrapper yang menemukan hasil sebelum gagal.
+func RunWrapped(ctx context.Context, ev registry.Emitter, dir, name string, args []string, parse func(line string) (registry.Row, bool)) (int, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Env = wrapperEnvAllowlist()
 	outPipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return 0, err
@@ -105,8 +130,8 @@ func RunWrapped(ctx context.Context, ev registry.Emitter, name string, args []st
 				continue
 			}
 			tail = append(tail, line)
-			if len(tail) > stderrTailMax/64 {
-				tail = tail[len(tail)-stderrTailMax/64:]
+			if len(tail) > stderrTailLines {
+				tail = tail[len(tail)-stderrTailLines:]
 			}
 			ev.Log("warn", "binary "+name+": "+line)
 		}
@@ -123,6 +148,13 @@ func RunWrapped(ctx context.Context, ev registry.Emitter, name string, args []st
 		ev.Row(row)
 		n++
 	}
+	if scErr := sc.Err(); scErr != nil {
+		// Jangan diabaikan: baris > buffer berarti output terpotong
+		// diam-diam, dan pipe yang tak terkuras bisa menggantung Wait.
+		<-errDone
+		_ = cmd.Wait()
+		return n, fmt.Errorf("binary %s: baca stdout: %w", name, scErr)
+	}
 
 	waitErr := cmd.Wait()
 	<-errDone
@@ -132,10 +164,7 @@ func RunWrapped(ctx context.Context, ev registry.Emitter, name string, args []st
 	if waitErr != nil {
 		var ee *exec.ExitError
 		if errors.As(waitErr, &ee) {
-			stderr := strings.Join(tail, " | ")
-			if len(stderr) > stderrTailMax {
-				stderr = stderr[len(stderr)-stderrTailMax:]
-			}
+			stderr := sanitizeDetail(strings.Join(tail, " | "))
 			return n, &BinaryExitError{Name: name, ExitCode: ee.ExitCode(), Stderr: stderr}
 		}
 		return n, waitErr

@@ -2,14 +2,19 @@ package gateway
 
 // Paritas binary wrapper (ticket #64): wrapper adalah tool registry
 // biasa — melewati jalur yang sama dengan tool native: redirect
-// native-first, scope guard proyek, audit invoke, dan pesan
-// missing-binary yang jelas. Tidak ada jalur samping.
+// native-first, scope guard proyek, gate persetujuan, audit, dan
+// penegakan deklarasi Binaries di gateway (Run fixture sengaja TIDAK
+// memanggil RequireBinaries — kalau penegakan terpusat bocor, test di
+// sini merah). Tidak ada jalur samping.
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"agent1337/internal/registry"
 	"agent1337/internal/tools"
@@ -17,55 +22,70 @@ import (
 
 var wrapperOnce sync.Once
 
-// registerWrapperFixtures memasang dua fixture wrapper: satu dengan
-// saudara native (untuk steering) dan satu polos (untuk audit/scope).
-// Tidak mendaftarkan binary sungguhan — Run memang RequireBinaries dan
-// gagal dengan pesan missing-binary; di seam ini yang dibuktikan adalah
-// jalur gateway-nya, bukan binary-nya.
+// makeWrapperRun membangun Run fixture wrapper: TANPA RequireBinaries
+// (penegakan deklarasi adalah tugas gateway), parsing baris "h,state"
+// menjadi Row.
+func makeWrapperRun(name string) registry.RunFunc {
+	return func(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+		n, err := tools.RunWrapped(ctx, ev, in.Workdir, name, nil,
+			func(line string) (registry.Row, bool) {
+				parts := strings.SplitN(line, ",", 2)
+				if len(parts) != 2 {
+					return registry.Row{}, false
+				}
+				return registry.Row{Target: parts[0], State: parts[1]}, true
+			})
+		status := "ok"
+		if err != nil {
+			status = "failed"
+		}
+		return registry.Output{Summary: registry.SummarySpec{
+			Tool: name, Status: status,
+			Counters: map[string]int64{"rows": int64(n)},
+		}}, err
+	}
+}
+
+func wrapperManifest(name, binary string, risk registry.Risk, kind registry.Kind, nf func(map[string]any) registry.NativeFirstVerdict) *registry.Tool {
+	return &registry.Tool{
+		Name:        name,
+		Version:     "0.0.1",
+		Category:    "utility",
+		Kind:        kind,
+		Description: "fixture binary wrapper (" + name + ")",
+		Params: []registry.Param{
+			{Name: "targets", Type: registry.ParamHostlist, Description: "target"},
+		},
+		RiskLevel:   risk,
+		Binaries:    []string{binary},
+		NativeFirst: nf,
+		Run:         makeWrapperRun(binary),
+	}
+}
+
+// registerWrapperFixtures memasang tiga fixture wrapper.
 func registerWrapperFixtures() {
 	wrapperOnce.Do(func() {
-		registry.Register(&registry.Tool{
-			Name:        "wrapper_probe",
-			Version:     "0.0.1",
-			Category:    "utility",
-			Kind:        registry.KindUtility,
-			Description: "fixture wrapper dengan saudara native",
-			Params: []registry.Param{
-				{Name: "targets", Type: registry.ParamHostlist, Description: "target"},
-			},
-			RiskLevel:   registry.RiskLow,
-			Binaries:    []string{"wrapper_probe_bin"},
-			NativeFirst: tools.SiblingNativeFirst("port_scan"),
-			Run: func(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-				if err := tools.RequireBinaries("wrapper_probe", "wrapper_probe_bin"); err != nil {
-					return registry.Output{}, err
-				}
-				_, err := tools.RunWrapped(ctx, ev, "wrapper_probe_bin", nil,
-					func(string) (registry.Row, bool) { return registry.Row{}, false })
-				return registry.Output{Summary: registry.SummarySpec{Tool: "wrapper_probe", Status: "ok"}}, err
-			},
-		})
-		registry.Register(&registry.Tool{
-			Name:        "wrapper_raw_probe",
-			Version:     "0.0.1",
-			Category:    "utility",
-			Kind:        registry.KindUtility,
-			Description: "fixture wrapper polos tanpa saudara native",
-			Params: []registry.Param{
-				{Name: "targets", Type: registry.ParamHostlist, Description: "target"},
-			},
-			RiskLevel: registry.RiskLow,
-			Binaries:  []string{"wrapper_raw_probe_bin"},
-			Run: func(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-				if err := tools.RequireBinaries("wrapper_raw_probe", "wrapper_raw_probe_bin"); err != nil {
-					return registry.Output{}, err
-				}
-				_, err := tools.RunWrapped(ctx, ev, "wrapper_raw_probe_bin", nil,
-					func(string) (registry.Row, bool) { return registry.Row{}, false })
-				return registry.Output{Summary: registry.SummarySpec{Tool: "wrapper_raw_probe", Status: "ok"}}, err
-			},
-		})
+		registry.Register(wrapperManifest("wrapper_probe", "wrapper_probe_bin",
+			registry.RiskLow, registry.KindUtility, tools.SiblingNativeFirst("port_scan")))
+		registry.Register(wrapperManifest("wrapper_raw_probe", "wrapper_raw_probe_bin",
+			registry.RiskLow, registry.KindUtility, nil))
+		registry.Register(wrapperManifest("wrapper_gate_probe", "wrapper_gate_probe_bin",
+			registry.RiskHigh, registry.KindUtility, nil))
+		registry.Register(wrapperManifest("wrapper_rows_probe", "wrapper_rows_probe_bin",
+			registry.RiskLow, registry.KindScanner, nil))
 	})
+}
+
+// fakeWrapperBinary menulis script eksekusi-able dan menumbuhkan PATH.
+func fakeWrapperBinary(t *testing.T, name, body string) {
+	t.Helper()
+	dir := t.TempDir()
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatalf("tulis fake binary: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestWrapperSteeredToNativeSibling(t *testing.T) {
@@ -101,20 +121,111 @@ func TestWrapperScopeGuardApplies(t *testing.T) {
 	}
 }
 
-func TestWrapperAuditedAndMissingBinaryNamed(t *testing.T) {
+func TestWrapperMissingBinaryRejectedByGateway(t *testing.T) {
 	registerWrapperFixtures()
 	g, dir := newTestGatewayDir(t)
 	ctx := context.Background()
-	conv, _ := g.db.CreateConversation(ctx, "wrapper-audit", "")
+	conv, _ := g.db.CreateConversation(ctx, "wrapper-binary", "")
 
+	// Run fixture tidak memanggil RequireBinaries — gateway yang
+	// menegakkan deklarasi Binaries, dan penolakannya teraudit.
 	res := g.Execute(ctx, "wrapper_raw_probe", map[string]any{"targets": "127.0.0.1"}, conv.ID, nil)
-	if res.Status != "error" {
-		t.Fatalf("status = %s, ingin error (binary tidak terpasang)", res.Status)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (binary tidak terpasang)", res.Status)
 	}
 	if !strings.Contains(res.Error, "wrapper_raw_probe_bin") {
-		t.Errorf("error harus menyebut binary yang kurang: %s", res.Error)
+		t.Errorf("penolakan harus menyebut binary yang kurang: %s", res.Error)
 	}
-	if !auditHasEvent(t, dir, "tool.invoke") {
-		t.Error("invoke wrapper harus teraudit seperti tool native")
+	if res.TaskID != "" {
+		t.Errorf("tidak boleh ada task untuk panggilan ditolak: %s", res.TaskID)
+	}
+	if !auditHasEvent(t, dir, "tool.reject") {
+		t.Error("penolakan missing-binary harus teraudit (tool.reject)")
+	}
+}
+
+func TestWrapperParksForApprovalLikeNativeTools(t *testing.T) {
+	registerWrapperFixtures()
+	// Binary harus ADA untuk sampai ke gate: presence adalah precondition
+	// (tidak ada minta persetujuan untuk run yang mustahil), gate adalah
+	// keputusan. Yang dibuktikan di sini: wrapper ber-gate persis seperti
+	// tool native berisiko tinggi.
+	fakeWrapperBinary(t, "wrapper_gate_probe_bin", "echo ignored\n")
+	g, _ := newTestGatewayDir(t)
+	ctx := context.Background()
+	conv, _ := g.db.CreateConversation(ctx, "wrapper-gate", "")
+
+	res := g.Execute(ctx, "wrapper_gate_probe", nil, conv.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation — wrapper ber-gate seperti tool native", res.Status)
+	}
+}
+
+func TestWrapperRowsLandInTaskResults(t *testing.T) {
+	registerWrapperFixtures()
+	// Binary fixture: tulis marker berisi CWD-nya ke folder kerja, lalu
+	// cetak satu baris hasil — bukti rows masuk task_results DAN binary
+	// jalan di dalam workdir task, bukan CWD aplikasi.
+	fakeWrapperBinary(t, "wrapper_rows_probe_bin", `pwd > marker.txt
+echo "host9,open"
+`)
+	g, _ := newTestGatewayDir(t)
+	ctx := context.Background()
+	conv, _ := g.db.CreateConversation(ctx, "wrapper-rows", "")
+
+	res := g.Execute(ctx, "wrapper_rows_probe", map[string]any{"targets": "127.0.0.1"}, conv.ID, nil)
+	if res.Status != "ok" || res.TaskID == "" {
+		t.Fatalf("task wrapper gagal dibuat: %+v", res)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	terminal := false
+	for time.Now().Before(deadline) {
+		task, ok := g.tasks.Get(res.TaskID)
+		if ok && task.GetStatus().Terminal() {
+			terminal = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !terminal {
+		t.Fatal("task wrapper tidak terminal")
+	}
+
+	rows, err := g.db.QueryContext(ctx,
+		`SELECT target, state FROM task_results WHERE task_id = ?`, res.TaskID)
+	if err != nil {
+		t.Fatalf("query task_results: %v", err)
+	}
+	defer rows.Close()
+	var sawResult bool
+	for rows.Next() {
+		var target, state string
+		if err := rows.Scan(&target, &state); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		if target == "host9" && state == "open" {
+			sawResult = true
+		}
+	}
+	if !sawResult {
+		t.Error("baris hasil binary tidak masuk task_results")
+	}
+
+	// Workdir: marker ditulis binary via CWD-nya — harus berada di dalam
+	// folder task (bukan CWD aplikasi; kebocoran crawl-report.jsonl adalah
+	// pelajaran yang sama). Workdir DB bisa masih bentuk .tmp (finalize
+	// me-rename setelahnya) — kedua bentuk diterima, CWD lain bocor.
+	task, err := g.db.GetTask(ctx, res.TaskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	final := strings.TrimSuffix(task.Workdir, ".tmp")
+	marker := filepath.Join(final, "marker.txt")
+	raw, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatalf("marker tidak ada di workdir task (%s): %v", marker, err)
+	}
+	if cwd := strings.TrimSpace(string(raw)); !strings.HasPrefix(cwd, os.TempDir()) || (cwd != task.Workdir && cwd != final) {
+		t.Errorf("binary jalan di %q, workdir task %q", cwd, task.Workdir)
 	}
 }

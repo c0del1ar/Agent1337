@@ -410,26 +410,39 @@ rides the same modes, gates, audit, and scope guard; there is no side
 channel. The pattern (ticket #64, helpers in `internal/tools/wrapper.go`):
 
 1. **Declare** the required programs in the manifest (`Tool.Binaries`).
-2. **Check presence first**: `Run` starts with
-   `RequireBinaries(toolName, binaries...)` — when missing, it fails with
-   an error that names the binary (the operator installs it; the model
-   must never guess around it).
+   The **gateway enforces the declaration centrally**: a call to a tool
+   with `Binaries` set fails with an error naming the missing program,
+   even if `Run` forgets to check. Calling `RequireBinaries` in `Run`
+   is the second guard, for direct use outside the gateway.
+2. **Check presence first** when running the binary directly:
+   `RequireBinaries(toolName, binaries...)` fails with an error that
+   names the binary (the operator installs it; the model must never
+   guess around it).
 3. **Parse into structured rows**: run through
-   `RunWrapped(ctx, ev, binary, args, parse)` — stdout becomes `Row`s like
-   any native tool (feeds task_results, findings, reports, ATT&CK);
-   stderr streams to the task log, and its tail accompanies a non-zero
-   exit as `BinaryExitError`. Partial rows are returned even on failure.
-4. **Register the native-first pairing** so the model is steered away
+   `RunWrapped(ctx, ev, workdir, binary, args, parse)` — stdout becomes
+   `Row`s like any native tool (feeds task_results, findings, reports,
+   ATT&CK); stderr streams to the task log, and its tail — sanitized —
+   accompanies a non-zero exit as `BinaryExitError`. Partial rows are
+   returned even on failure.
+4. **Subprocess hygiene** (SECURITY.md §5, same policy as MCP stdio and
+   `shell_run`): the wrapped binary runs **inside the task `Workdir`**
+   and inherits **only** `PATH`, `HOME`, and `TERM` — never the app's
+   environment, so provider keys and settings never reach a subprocess.
+5. **Register the native-first pairing** so the model is steered away
    from raw shell: the wrapper's constructor calls
    `nativefirst.Register(tool, why, binaries...)`, making
    `shell_run hashcat ...` redirect to the wrapper (override in Settings
    still applies, audited). Every registered target must exist —
    `TestNativeFirstToolsExist` enforces it.
-5. **Declare a native sibling when one exists**:
+6. **Declare a native sibling when one exists**:
    `NativeFirst: SiblingNativeFirst("native_tool")` redirects wrapper
    calls to the native tool for as long as it is registered. When no
    native equivalent exists (the usual reason a wrapper earns its
    place), omit this.
+7. **Sanitize what the binary emits**: `RunWrapped` sanitizes the stderr
+   tail; the `parse` callback owns the same duty for anything it copies
+   from a stdout line into `Row` fields (§6 rule 2 — target output is
+   untrusted).
 
 The pairing table lives in `internal/nativefirst`; `Register` appends an
 always-match rule for the wrapped binary and is called at startup only.

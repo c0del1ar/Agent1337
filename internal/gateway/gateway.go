@@ -312,6 +312,18 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return res
 	}
 
+	// Binary wrapper (ticket #64): deklarasi Tool.Binaries DITEGAKKAN
+	// di gateway — meski Run lupa memanggil RequireBinaries, panggilan
+	// tetap gagal dengan pesan yang menyebut binary yang kurang.
+	// Ditempatkan SETELAH native-first (pengarahan ke tool native lebih
+	// dulu bila ada) dan SEBELUM audit invoke.
+	if len(tool.Binaries) > 0 {
+		if err := tools.RequireBinaries(tool.Name, tool.Binaries...); err != nil {
+			g.reject(toolName, args, err.Error())
+			return Result{Status: "rejected", Error: err.Error()}
+		}
+	}
+
 	// Audit invokasi sebelum eksekusi (append-only, S5). Mode ikut
 	// terekam — laporan bisa menunjukkan panggilan mana yang berjalan
 	// tanpa gate (full access).
