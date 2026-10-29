@@ -20,11 +20,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"agent1337/internal/nativefirst"
 	"agent1337/internal/registry"
-	"agent1337/internal/vrt"
 )
 
 // TemplateScan mengembalikan definisi tool `template_scan`.
@@ -50,7 +51,7 @@ func TemplateScan() *registry.Tool {
 			{Name: "targets", Type: registry.ParamHostlist, Required: true,
 				Description: "Web hosts/URLs to scan — chain prior recon via task:<id> (out-of-scope targets are dropped automatically)"},
 			{Name: "templates", Type: registry.ParamString,
-				Default:     "cves,exposures,default-logins,misconfiguration,takeovers",
+				Default:     defaultTemplates,
 				Description: "Comma-separated nuclei template ids/dirs (default: the curated set)"},
 			{Name: "severity_min", Type: registry.ParamEnum,
 				Enum:        []string{"any", "low", "medium", "high", "critical"},
@@ -74,8 +75,8 @@ var templateVRT = map[string]string{
 	"sqli":                  "server_side_injection.sql_injection",
 	"ssti":                  "server_side_injection.ssti.custom",
 	"ssrf":                  "server_security_misconfiguration.server_side_request_forgery_ssrf",
-	"lfi":                   "server_side_inclusion.file_inclusion.local",
-	"local-file-inclusion":  "server_side_inclusion.file_inclusion.local",
+	"lfi":                   "server_side_injection.file_inclusion.local",
+	"local-file-inclusion":  "server_side_injection.file_inclusion.local",
 	"path-traversal":        "server_security_misconfiguration.path_traversal",
 	"rce":                   "server_side_injection.remote_code_execution_rce",
 	"remote-code-execution": "server_side_injection.remote_code_execution_rce",
@@ -90,17 +91,12 @@ var templateVRT = map[string]string{
 	"token":                 "sensitive_data_exposure.disclosure_of_secrets.for_publicly_accessible_asset",
 }
 
-func init() {
-	for tag, id := range templateVRT {
-		if !vrt.ValidID(id) {
-			delete(templateVRT, tag)
-		}
-	}
-}
-
 // mapTemplateVRT mencari id VRT dari tag match, lalu dari template-id.
 // Kosong = korpus tidak menutupi — vrt_id dibiarkan kosong (saran VRT
-// tetap mengalir lewat source_tool di panel Findings).
+// tetap mengalir lewat source_tool di panel Findings). Fallback
+// template-id memakai urutan deterministik (tag terpanjang/spesifik
+// dulu) — iterasi map Go diacak, dan "stored-xss-panel" harus selalu
+// map ke stored, bukan bergantung keberuntungan.
 func mapTemplateVRT(tags []string, templateID string) string {
 	for _, tag := range tags {
 		tag = strings.ToLower(strings.TrimSpace(tag))
@@ -108,10 +104,15 @@ func mapTemplateVRT(tags []string, templateID string) string {
 			return id
 		}
 	}
+	keys := make([]string, 0, len(templateVRT))
+	for tag := range templateVRT {
+		keys = append(keys, tag)
+	}
+	sort.Slice(keys, func(i, j int) bool { return len(keys[i]) > len(keys[j]) })
 	low := strings.ToLower(templateID)
-	for tag, id := range templateVRT {
+	for _, tag := range keys {
 		if strings.Contains(low, tag) {
-			return id
+			return templateVRT[tag]
 		}
 	}
 	return ""
@@ -134,6 +135,10 @@ type nucleiResult struct {
 	CURL             string   `json:"curl,omitempty"`
 	ExtractedResults []string `json:"extracted-results,omitempty"`
 }
+
+// defaultTemplates adalah kurasi bawaan — satu sumber untuk Default
+// manifest dan fallback Run, supaya tidak ada dua daftar yang menyimpang.
+const defaultTemplates = "cves,exposures,default-logins,misconfiguration,takeovers"
 
 // severityRank urutan keparahan untuk filter severity_min.
 var severityRank = map[string]int{"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -172,7 +177,7 @@ func runTemplateScan(ctx context.Context, in registry.Input, ev registry.Emitter
 	}
 	tmpl := strings.TrimSpace(strParam(in.Params, "templates", ""))
 	if tmpl == "" {
-		tmpl = "cves,exposures,default-logins,misconfiguration,takeovers"
+		tmpl = defaultTemplates
 	}
 	for _, t := range strings.Split(tmpl, ",") {
 		if t = strings.TrimSpace(t); t != "" {
@@ -182,11 +187,6 @@ func runTemplateScan(ctx context.Context, in registry.Input, ev registry.Emitter
 	if c, ok := in.Params["concurrency"].(int64); ok {
 		args = append(args, "-c", fmt.Sprint(c))
 	}
-	timeoutMS := int64(180000)
-	if t, ok := in.Params["timeout_ms"].(int64); ok {
-		timeoutMS = t
-	}
-	args = append(args, "-timeout", fmt.Sprint(timeoutMS/1000))
 
 	save, _ := in.Extra["finding_save"].(registry.FindingSaveFunc)
 	fileDedup := map[string]bool{}
@@ -195,7 +195,16 @@ func runTemplateScan(ctx context.Context, in registry.Input, ev registry.Emitter
 	var samples []string
 	var raw strings.Builder
 
-	_, runErr := RunWrapped(ctx, ev, in.Workdir, "nuclei", args, func(line string) (registry.Row, bool) {
+	// timeout_ms adalah anggaran SELURUH proses (deskripsi param):
+	// CommandContext membunuh binary saat deadline habis, bukan sekadar
+	// per-request timeout engine.
+	timeoutMS := int64(180000)
+	if t, ok := in.Params["timeout_ms"].(int64); ok {
+		timeoutMS = t
+	}
+	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
+	defer cancel()
+	_, runErr := RunWrapped(runCtx, ev, in.Workdir, "nuclei", args, func(line string) (registry.Row, bool) {
 		raw.WriteString(line + "\n")
 		var nr nucleiResult
 		if err := json.Unmarshal([]byte(line), &nr); err != nil {
@@ -290,6 +299,15 @@ func runTemplateScan(ctx context.Context, in registry.Input, ev registry.Emitter
 		notes = append(notes, fmt.Sprintf("%d target di luar scope program DIBUANG sebelum scan: %s%s",
 			len(omitted), strings.Join(show, ", "), more))
 	}
+	if save == nil {
+		notes = append(notes, "closure finding tidak tersedia — match TIDAK diauto-file; jalankan ulang dari percakapan proyek atau file manual lewat finding_create")
+	}
+	if in.Extra == nil {
+		// Extra task tidak pernah dipersist — task kelas yang disetujui
+		// SETELAH restart app jalan tanpa daftar omitted. Jangan biarkan
+		// summary diam-diam mengaku blast radius lengkap.
+		notes = append(notes, "daftar target terbuang guard tidak tersedia (task dijalankan tanpa konteks parkir) — blast radius mungkin tidak tercatat")
+	}
 	artifacts := []registry.ArtifactRef{
 		{Name: "targets.txt", Kind: "text", Entries: int64(len(targets))},
 	}
@@ -314,7 +332,7 @@ func runTemplateScan(ctx context.Context, in registry.Input, ev registry.Emitter
 func templateScanBody(nr nucleiResult, proof string) string {
 	var b strings.Builder
 	b.WriteString("**Template scan match — auto-filed, belum diverifikasi manual.**\n\n")
-	fmt.Fprintf(&b, "- Template: `%s` (%s)\n", nr.TemplateID, nr.Info.Name)
+	fmt.Fprintf(&b, "- Template: `%s` (%s)\n", sanitizeDetail(nr.TemplateID), sanitizeDetail(nr.Info.Name))
 	target := nr.URL
 	if target == "" {
 		target = nr.Host
@@ -322,7 +340,7 @@ func templateScanBody(nr nucleiResult, proof string) string {
 	fmt.Fprintf(&b, "- Target: %s\n", target)
 	fmt.Fprintf(&b, "- Severity (nuclei): %s\n", strings.ToLower(nr.Info.Severity))
 	if len(nr.Info.Tags) > 0 {
-		fmt.Fprintf(&b, "- Tags: %s\n", strings.Join(nr.Info.Tags, ", "))
+		fmt.Fprintf(&b, "- Tags: %s\n", sanitizeDetail(strings.Join(nr.Info.Tags, ", ")))
 	}
 	b.WriteString("\n## Proof\n\n")
 	if proof != "" {

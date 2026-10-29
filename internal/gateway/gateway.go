@@ -279,7 +279,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	// list, berlaku di semua mode. Penolakan hard, bukan approval —
 	// KECUALI tool ScopeOmit (ticket #69): target di luar scope dibuang
 	// per-target, sisanya jalan, daftar buangannya sampai ke tool.
-	sv := g.checkScope(ctx, convID, tool, clean)
+	sv := g.applyScopeGuard(ctx, convID, tool, clean)
 	if !sv.ok {
 		g.record(audit.EventScopeBlock, toolName, "", audit.Detail{
 			"target": sv.target, "excluded": sv.excluded, "all_omitted": sv.allOmitted,
@@ -392,7 +392,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		// jalan lewat sini — tanpa omissions/findings, temuan dan daftar
 		// target terbuang hilang diam-diam.
 		t, err := g.tasks.SubmitPendingExtra(tool, clean, convID, verdict,
-			mergeExtra(taskExtra(authHdr, hasAuth), omissionsExtra(sv.omitted), g.findingsExtraFor(convID)))
+			g.taskExtras(convID, authHdr, hasAuth, sv.omitted))
 		if err != nil {
 			g.log.Error("gateway: submit pending task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task tertunda: " + err.Error()}
@@ -419,13 +419,22 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		// (ScopeOmit) + closure findings (template_scan #69 melaporkan
 		// temuan langsung dari task, bukan lewat finding_create manual).
 		t, err := g.tasks.SubmitExtra(tool, clean, convID,
-			mergeExtra(taskExtra(authHdr, hasAuth), omissionsExtra(sv.omitted), g.findingsExtraFor(convID)))
+			g.taskExtras(convID, authHdr, hasAuth, sv.omitted))
 		if err != nil {
 			g.log.Error("gateway: submit task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task: " + err.Error()}
 		}
 		return Result{TaskID: t.ID, Status: "ok"}
 	}
+}
+
+// taskExtras adalah Extra task SATU sumber untuk kedua jalur submit
+// (langsung & parkir): auth header + target terbuang guard + closure
+// findings. Jalur parkir dulu hanya membawa auth — temuan dan daftar
+// omitted hilang diam-diam untuk task yang disetujui; helper ini membuat
+// drift itu mustahil.
+func (g *Gateway) taskExtras(convID string, authHdr registry.AuthHeader, hasAuth bool, omitted []string) map[string]any {
+	return mergeExtra(taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID))
 }
 
 // omissionsExtra membungkus daftar target terbuang guard (ScopeOmit)

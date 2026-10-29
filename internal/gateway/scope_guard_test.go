@@ -85,18 +85,18 @@ func TestScopeGuardCheckScopeAllows(t *testing.T) {
 		{"example.com"},
 		{"api.example.com", "example.com"},
 	} {
-		v := g.checkScope(ctx, conv.ID, tool, map[string]any{"targets": targets})
+		v := g.applyScopeGuard(ctx, conv.ID, tool, map[string]any{"targets": targets})
 		if !v.ok {
 			t.Errorf("target di dalam scope harus lolos: %v (%v)", targets, v.target)
 		}
 	}
 	// Guard mati / percakapan umum: semua target lolos.
 	saveGuardScope(t, g.db, "ws_guard", false)
-	if v := g.checkScope(ctx, conv.ID, tool, map[string]any{"targets": []string{"anything.net"}}); !v.ok {
+	if v := g.applyScopeGuard(ctx, conv.ID, tool, map[string]any{"targets": []string{"anything.net"}}); !v.ok {
 		t.Errorf("guard mati harus meloloskan: %v", v.target)
 	}
 	other, _ := g.db.CreateConversation(ctx, "umum", "")
-	if v := g.checkScope(ctx, other.ID, tool, map[string]any{"targets": []string{"anything.net"}}); !v.ok {
+	if v := g.applyScopeGuard(ctx, other.ID, tool, map[string]any{"targets": []string{"anything.net"}}); !v.ok {
 		t.Errorf("percakapan umum tidak tersentuh guard: %v", v.target)
 	}
 }

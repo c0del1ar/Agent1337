@@ -9,6 +9,8 @@ package gateway
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -39,7 +41,7 @@ func TestScopeOmitFiltersOutOfScopeTargets(t *testing.T) {
 	clean := map[string]any{"targets": []string{
 		"example.com", "evil.com", "forbidden.example.com", "api.example.com",
 	}}
-	v := g.checkScope(ctx, conv.ID, tool, clean)
+	v := g.applyScopeGuard(ctx, conv.ID, tool, clean)
 	if !v.ok {
 		t.Fatalf("ScopeOmit tidak boleh menolak: %+v", v)
 	}
@@ -60,7 +62,7 @@ func TestScopeOmitAllTargetsStillRejected(t *testing.T) {
 
 	tool := omitTool()
 	clean := map[string]any{"targets": []string{"evil.com", "other.net"}}
-	v := g.checkScope(ctx, conv.ID, tool, clean)
+	v := g.applyScopeGuard(ctx, conv.ID, tool, clean)
 	if v.ok || !v.allOmitted {
 		t.Fatalf("semua target terbuang harus tetap ditolak: %+v", v)
 	}
@@ -147,11 +149,6 @@ func TestTemplateScanEndToEnd(t *testing.T) {
 	}
 
 	// Summary: omitted tercatat (evil.com dibuang sebelum scan).
-	task, err := g.db.GetTask(ctx, res.TaskID)
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	_ = task // counters/notes diverifikasi via TaskSummary:
 	spec, _, err := g.TaskSummary(ctx, res.TaskID)
 	if err != nil {
 		t.Fatalf("TaskSummary: %v", err)
@@ -162,5 +159,82 @@ func TestTemplateScanEndToEnd(t *testing.T) {
 	joined := strings.Join(spec.Notes, " ")
 	if !strings.Contains(joined, "evil.com") {
 		t.Errorf("Notes harus menyebut target terbuang: %v", spec.Notes)
+	}
+}
+
+// TestTemplateScanChainsFromPriorTask membuktikan AC chaining: target
+// "task:<id>" diekspansi dari hasil step recon sebelumnya, scope guard
+// menyaring per-target, dan hanya host in-scope yang sampai ke binary
+// (targets.txt artifact). Tanpa ini, chaining "gratis dari finalizeTargets"
+// hanya klaim, bukan bukti.
+func TestTemplateScanChainsFromPriorTask(t *testing.T) {
+	templateScanOnce.Do(func() { registry.Register(tools.TemplateScan()) })
+	// Binary fixture: salin -l-nya ke file yang bisa dibaca test.
+	fakeWrapperBinary(t, "nuclei", `cp "$2" list-copy.txt 2>/dev/null || true
+echo '{"host":"example.com","url":"http://example.com/a","template-id":"tpl-x","info":{"name":"X","severity":"low","tags":[]},"matcher-status":true}'
+`)
+	g := newTestGateway(t)
+	ctx := context.Background()
+	conv, _ := g.db.CreateConversation(ctx, "ts-chain", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+
+	// Producer task selesai + baris chainable. http_probe daftarkan
+	// eksplisit: chainStatesFor membaca ChainStates manifest producer
+	// ("responded") — fallback live/open hanya untuk tool tak terdaftar,
+	// dan suite penuh mungkin sudah mendaftarkannya dengan ChainStates
+	// aslinya. State fixture mengikuti manifest supaya deterministik.
+	ensureHTTPProbe(t) // ChainStates "responded" jadi otoritatif
+	now := time.Now().Unix()
+	if _, err := g.db.ExecContext(ctx,
+		`INSERT INTO tasks (id, conversation_id, tool, tool_version, status, params, workdir, created_at)
+		 VALUES ('t_prod', ?, 'http_probe', '0.0.0', 'completed', '{}', '', ?)`, conv.ID, now); err != nil {
+		t.Fatalf("insert task: %v", err)
+	}
+	for i, tt := range []struct{ target, state string }{
+		{"example.com", "responded"},
+		{"evil.com", "responded"},
+	} {
+		if _, err := g.db.ExecContext(ctx,
+			`INSERT INTO task_results (task_id, seq, target, state) VALUES (?, ?, ?, ?)`,
+			"t_prod", i, tt.target, tt.state); err != nil {
+			t.Fatalf("insert row: %v", err)
+		}
+	}
+
+	res := g.Execute(ctx, "template_scan", map[string]any{
+		"targets": "task:t_prod",
+	}, conv.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
+	}
+	if err := g.tasks.Approve(res.TaskID); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	terminal := false
+	for time.Now().Before(deadline) {
+		if task, ok := g.tasks.Get(res.TaskID); ok && task.GetStatus().Terminal() {
+			terminal = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !terminal {
+		t.Fatal("task tidak terminal")
+	}
+
+	task, err := g.db.GetTask(ctx, res.TaskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(strings.TrimSuffix(task.Workdir, ".tmp"), "list-copy.txt"))
+	if err != nil {
+		t.Fatalf("list-copy.txt (salinan -l nuclei): %v", err)
+	}
+	if !strings.Contains(string(raw), "example.com") {
+		t.Errorf("host in-scope dari chaining harus sampai ke binary: %s", raw)
+	}
+	if strings.Contains(string(raw), "evil.com") {
+		t.Errorf("host di luar scope harus dibuang sebelum binary: %s", raw)
 	}
 }

@@ -570,13 +570,15 @@ type scopeVerdict struct {
 	allOmitted bool
 }
 
-// checkScope mengevaluasi semua param jaringan (hostlist/url) yang sudah
-// diekspansi finalizeTargets terhadap scope guard proyek percakapan.
+// applyScopeGuard mengevaluasi semua param jaringan (hostlist/url) yang
+// sudah diekspansi finalizeTargets terhadap scope guard proyek
+// percakapan — nama bukan "check" karena ia JUGA menulis: untuk tool
+// ScopeOmit ia menyaring clean[p.Name] in-place (ticket #69).
 // Nil verdict (ok=true) berarti guard tidak aktif atau semua target di
 // dalam scope. Penolakan HARD — bukan diparkir untuk approval: batasan
 // ini kepatuhan platform (menyentuh aset di luar program = ban), bukan
 // preferensi risiko yang boleh disetujui sekali lalu dilewati.
-func (g *Gateway) checkScope(ctx context.Context, convID string, tool *registry.Tool, clean map[string]any) scopeVerdict {
+func (g *Gateway) applyScopeGuard(ctx context.Context, convID string, tool *registry.Tool, clean map[string]any) scopeVerdict {
 	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
 	if wsID == "" {
 		return scopeVerdict{ok: true}

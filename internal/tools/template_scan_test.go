@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"agent1337/internal/registry"
+	"agent1337/internal/vrt"
 )
 
 // matchLine JSON fixture: SQL injection match dengan proof curl.
@@ -200,5 +201,29 @@ func TestTemplateScanTargetsArtifactWritten(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "a.com") || !strings.Contains(string(raw), "b.com") {
 		t.Errorf("targets.txt tidak lengkap: %s", raw)
+	}
+}
+
+func TestTemplateScanVRTTableValid(t *testing.T) {
+	// Tabel dipatenkan test, bukan init runtime: typo id VRT harus
+	// gagal di CI, bukan diam-diam menghilang saat startup.
+	for tag, id := range templateVRT {
+		if !vrt.ValidID(id) {
+			t.Errorf("templateVRT[%q] → %q tidak dikenal korpus VRT", tag, id)
+		}
+	}
+	if len(templateVRT) == 0 {
+		t.Fatal("tabel VRT kosong")
+	}
+}
+
+func TestTemplateScanVRTMappingDeterministic(t *testing.T) {
+	// template-id memuat dua tag dikenal: yang terpanjang/spesifik harus
+	// menang SETIAP kali — iterasi map Go diacak.
+	want := templateVRT["stored-xss"]
+	for i := 0; i < 50; i++ {
+		if got := mapTemplateVRT(nil, "stored-xss-panel-check"); got != want {
+			t.Fatalf("iterasi %d: got %q, want %q (fallback tidak deterministik)", i, got, want)
+		}
 	}
 }
