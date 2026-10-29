@@ -669,6 +669,22 @@
   min-width: 0;
 }
 
+.statusbar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.statusbar-icon.is-spinning {
+  animation: status-spin 1.2s linear infinite;
+}
+
+@keyframes status-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .statusbar-mode-pill {
   display: inline-flex;
   align-items: center;
@@ -699,6 +715,20 @@
   white-space: nowrap;
   color: var(--text-secondary);
   font-size: var(--text-xs);
+}
+
+.statusbar-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--ok);
+  font-weight: 650;
+  font-size: calc(10.5px * var(--font-scale, 1));
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  letter-spacing: 0.04em;
 }
 
 .statusbar-tile-indicator {
@@ -739,6 +769,13 @@
   font-weight: 600;
   background: var(--warn-bg);
   border: 1px solid var(--warn);
+}
+
+.statusbar-widget--provider.is-error {
+  color: var(--error);
+  font-weight: 600;
+  background: var(--error-bg);
+  border: 1px solid var(--error-border);
 }
 
 .statusbar-widget--info {
@@ -3321,6 +3358,31 @@ select.settings-input {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.18);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  z-index: 1000;
+}
+
+.model-menu-unconfigured {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 8px 10px;
+  background: var(--bg-raised);
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-subtle);
+  margin-top: 4px;
+}
+
+.model-unconfigured-text {
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.model-menu-empty {
+  padding: 8px 10px;
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-muted);
+  font-style: italic;
 }
 
 /* Calmer SaaS trigger: label provider huruf normal, model tetap mono. */
@@ -3517,3 +3579,272 @@ select.settings-input {
   flex-direction: column;
   gap: 6px;
 }
+
+/* ============ Mission Target Bar & Idle Workspace Context (DESIGN/UI.md §4) ============ */
+
+.mission-target-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(780px, 100%);
+  margin: 4px 0 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-surface) 80%, transparent);
+}
+
+.mission-target-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.mission-target-label {
+  font-size: calc(11px * var(--font-scale, 1));
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mission-target-input {
+  flex: 1;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color var(--dur-focus) var(--ease-compositor);
+}
+
+.mission-target-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.mission-target-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mission-target-chip {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: calc(10.5px * var(--font-scale, 1));
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all var(--dur-fast) var(--ease-compositor);
+}
+
+.mission-target-chip:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.workspace-context-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-surface) 75%, transparent);
+}
+
+.workspace-context-title {
+  font-size: calc(11px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.workspace-context-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+.workspace-context-val {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+/* ============ Adaptive Tabs for Side Tile (DESIGN/UI.md §4) ============ */
+
+.task-sidebar-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 var(--space-2);
+  margin-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.task-sidebar-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: calc(11px * var(--font-scale, 1));
+  cursor: pointer;
+  transition: all var(--dur-fast) var(--ease-compositor);
+  white-space: nowrap;
+}
+
+.task-sidebar-tab:hover {
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
+.task-sidebar-tab.is-active {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  font-weight: 550;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.task-sidebar-tab-count {
+  font-size: calc(9.5px * var(--font-scale, 1));
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.task-sidebar-tab.is-active .task-sidebar-tab-count {
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.task-sidebar-surface-panel,
+.task-sidebar-findings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* ============ Assessment Summary Card (State 03 Completed) ============ */
+
+.assessment-summary-card {
+  margin: var(--space-3) 0 var(--space-2);
+  padding: var(--space-3);
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  transition: border-color var(--dur-fast) var(--ease-compositor);
+}
+
+.assessment-summary-card.has-errors {
+  border-color: var(--warn);
+}
+
+.assessment-summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.assessment-summary-title-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.assessment-summary-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--ok);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.assessment-summary-card.has-errors .assessment-summary-icon {
+  background: rgba(245, 158, 11, 0.15);
+  color: var(--warn);
+}
+
+.assessment-summary-title {
+  margin: 0;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.assessment-summary-sub {
+  margin: 2px 0 0;
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-secondary);
+}
+
+.assessment-summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+}
+
+.assessment-metric-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.assessment-metric-val {
+  font-size: calc(15px * var(--font-scale, 1));
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.assessment-metric-item.is-finding .assessment-metric-val {
+  color: var(--accent);
+}
+
+.assessment-metric-lbl {
+  font-size: calc(9.5px * var(--font-scale, 1));
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.assessment-summary-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+

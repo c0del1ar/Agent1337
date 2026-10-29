@@ -9,6 +9,7 @@ import { MessageErrorBoundary } from "./chat/MessageErrorBoundary";
 import { MessageView, messageKey } from "./chat/MessageView";
 import { LiveTurn } from "./chat/LiveTurn";
 import { AskUserCard, ElicitForm } from "./chat/UserPrompts";
+import { AssessmentSummaryCard } from "./chat/AssessmentSummaryCard";
 
 // Re-export: baris tool dipakai test dan beberapa pemanggil lama lewat
 // modul ini. Implementasinya ada di chat/ZCodeToolRow.
@@ -257,6 +258,9 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
                 The agent is waiting for your approval — use Allow / Deny on the tool row above, or
                 open the approval inbox (Ctrl+G). It resumes automatically once you decide.
               </div>
+            )}
+            {!streaming && !finalizing && !busy && (
+              <AssessmentSummaryCard conversationId={activeConvId} />
             )}
             <div ref={bottomRef} />
           </div>

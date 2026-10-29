@@ -231,3 +231,42 @@ func TestCustomProviderModels(t *testing.T) {
 		t.Error("id asing harus error")
 	}
 }
+
+func TestCustomProviderEmptyKey(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[{"id":"llama3:8b"},{"id":"qwen2.5:14b"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	// Ollama/local style: no API key
+	saved, err := app.CustomProvidersSave([]providerapi.CustomProvider{{
+		Name: "Ollama", BaseURL: srv.URL + "/v1", APIKey: "",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = app.CustomProviderActivate(saved.List[0].ID)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+
+	// Should not error with "belum ada API key"
+	models, err := app.ProviderModels()
+	if err != nil {
+		t.Fatalf("ProviderModels failed with empty API key on active custom provider: %v", err)
+	}
+	if len(models) != 2 || models[0] != "llama3:8b" {
+		t.Fatalf("unexpected models: %v", models)
+	}
+
+	// Should allow selecting model
+	info, err := app.ProviderSetModel("qwen2.5:14b")
+	if err != nil {
+		t.Fatalf("ProviderSetModel failed with empty API key on active custom provider: %v", err)
+	}
+	if info.Model != "qwen2.5:14b" {
+		t.Fatalf("expected model qwen2.5:14b, got %s", info.Model)
+	}
+}

@@ -1,9 +1,16 @@
 # UI — visual language, interaction spec, and the path there
 
-The design north star: **the app presents like a compositor showing
-tiles, not a document with panels.** Hyprland's feel comes from four
-properties this app adopts: tiles with gaps, focus as a first-class
-visual, cheap motion everywhere, and keyboard-first navigation.
+The design north star: **the app presents like a tactical compositor showing
+tiles, not a document with panels, and operates as an investigation workbench,
+not a chat-centric agent harness.**
+
+Hyprland's feel comes from four properties this app adopts: tiles with gaps,
+focus as a first-class visual, cheap motion everywhere, and keyboard-first
+navigation.
+
+Product positioning:
+> **"Agent1337 is a local-first, keyboard-driven security investigation compositor.**  
+> *A workspace where operators orchestrate tasks, inspect live intelligence, and work with evidence—not merely prompt an AI to execute tools."*
 
 Constraints that shape everything below:
 
@@ -17,60 +24,57 @@ Constraints that shape everything below:
 - Everything must respect `prefers-reduced-motion` (all animation off)
   and keep focus-visible rings — compositor feel never justifies
   invisible focus.
+- **Zero fake data**: when an engagement has no hosts, ports, geo points,
+  or MITRE tactics, widgets hide cleanly or display environment context;
+  they never render zeroed dummy gauges or empty maps.
+
+---
 
 ## 1. Layout — the tile canvas
 
 ```
 ┌────┬──────────────────────────────────┬─────────────────────┐
-│rail│  CHAT tile (focused)             │  TASKS tile         │
+│rail│  MAIN tile (focused)             │  SIDE tile          │
 │ 48 ├──────────────────────────────────┤                     │
-│px  │  COMPOSER (docked to tile bottom)│  agent tree / logs  │
+│px  │  COMPOSER (docked to tile bottom)│  adaptive context   │
 └────┴──────────────────────────────────┴─────────────────────┘
-│ status bar: mode · project · provider · approvals · tasks  │
+│ status bar: mode · project · gateway · policy · approvals · tasks │
 ```
 
-- **Rail**: the current left sidebar collapses to a 48px icon strip
-  (new chat, projects, tasks, playbooks, settings, approvals badge).
-  The full sidebar (projects tree, search, history) becomes an overlay
-  drawer that slides over the chat when the rail icon is clicked, or
-  pins wide on large screens — user choice, persisted.
-- **Tiles, not columns**: Chat, Tasks, Agent Tree, and Log are panel
-  instances on a gapped CSS-grid canvas. Default arrangement equals
-  today's layout. Draggable gutters resize splits; a focused tile can
-  be soloed (expand over the canvas) and restored.
-- **Gaps 8px, tile radius 10–12px**, background slightly darker than
-  tile surfaces — the gap reads as the compositor "wallpaper".
-- **Status bar** (waybar-like, full width, thin): mode pill (colored),
-  active project, provider heartbeat dot, pending-approval count,
-  running-task count. Content currently scattered across headers
-  concentrates here.
+- **Rail**: 48px icon strip (new mission, projects, tasks, playbooks, settings,
+  approvals badge). Overlays drawer on click or pins wide on large displays.
+- **Tiles, not columns**: Main Tile and Side Tile are panel instances on a gapped
+  CSS-grid canvas (`react-resizable-panels`). Draggable gutters resize splits; a
+  focused tile can be soloed (`Ctrl+W`) and restored.
+- **Gaps 8px, tile radius 10–12px**, background slightly darker than tile
+  surfaces (`#0B0C10` vs `#12141C`) — the gap reads as the compositor "wallpaper".
+- **Status bar** (waybar-like, full width, thin): mode pill (colored), active project,
+  provider/gateway heartbeat dot, active scope guard, pending-approval count,
+  running-task count.
+
+---
 
 ## 2. Visual language
 
 | Token | Value | Why |
 |---|---|---|
-| `--tile-gap` | 8px | The gap IS the wallpaper; smaller reads cramped, larger wastes a data-dense app. |
+| `--tile-gap` | 8px | The gap IS the wallpaper; smaller reads cramped, larger wastes space. |
 | `--tile-radius` | 12px | Hyprland-range rounding; below 8px reads "browser card". |
-| `--tile-border` | 1px `--border-subtle` | Borders over shadows: shadows read "website", 1px borders read "compositor". |
-| `--tile-border-focus` | 1px accent + faint glow | The active-window border — THE compositor signal. Only one focused tile at a time. |
+| `--tile-border` | 1px `--border-subtle` (`rgba(255,255,255,0.08)`) | Borders over shadows: shadows read "website", 1px borders read "compositor". |
+| `--tile-border-focus` | 1px accent (`#8B5CF6`) + faint glow | The active-window border — THE compositor signal. Only one focused tile. |
 | inactive dim | tile content at ~85% opacity | Focus dimming, like an unfocused window. |
-| overlay glass | `backdrop-filter: blur(12px)` + ~75% bg | Modals, drawers, palette, rail overlay — overlays only; never the canvas background (perf). |
+| overlay glass | `backdrop-filter: blur(12px)` + ~75% bg | Modals, drawers, palette, rail overlay — overlays only; never the canvas. |
 | motion | 150–200ms, `cubic-bezier(0.2, 0.8, 0.2, 1)` | Fast-out easing feels responsive; >250ms feels sluggish. |
 
-**Motion inventory** (transform/opacity only, never layout properties):
+### Color Semantics
+- **Obsidian Canvas (`#0B0C10`) & Tile (`#12141C`)**: High contrast, minimal glare.
+- **Violet Accent (`#8B5CF6`)**: Reserved for keyboard focus ring, primary action pill, and brand marks. Never painted indiscriminately across every card.
+- **Emerald (`#10B981`)**: Live host, open port, successful run, active verified asset.
+- **Amber (`#F59E0B`)**: Approval gate required (`Ctrl+G`), scope boundary warning, suspicious finding.
+- **Rose (`#EF4444` / `#F43F5E`)**: Critical/High finding, blocked run, fatal execution error.
+- **Slate / Cyan (`#64748B` / `#06B6D4`)**: Technical metadata (IP/CIDR, ASN, MITRE technique ID, hashes).
 
-- tile focus transition: border + glow fade (150ms)
-- drawer/rail overlay: slide-in from edge (200ms)
-- modal + palette: fade + scale 0.98→1 (150ms)
-- approval inbox items: collapse/expand (150ms)
-- new task card entrance: fade + translateY 4px (150ms)
-- workspace switch: crossfade of the tile canvas (180ms)
-
-All disabled under `prefers-reduced-motion`.
-
-**Type**: data stays monospace, chrome stays sans — already true.
-Font-scale system (`--font-scale`) keeps working; tiles size from
-tokens, not pixels.
+---
 
 ## 3. Interaction — keyboard first
 
@@ -78,89 +82,99 @@ The "smooth" of a compositor is mostly never needing the mouse.
 
 | Keys | Action |
 |---|---|
-| `Ctrl+P` | Palette as launcher: chats, tasks, actions, projects — fuzzy-scored. Primary navigation. |
-| `Ctrl+1..3` | Workspaces = view arrangements (chat / tasks / report) — same panels, different tiles. |
+| `Ctrl+P` | Palette as launcher: missions, tasks, actions, projects — fuzzy-scored. |
+| `Ctrl+1..3` | Workspaces = view arrangements (default / tasks / report). |
 | `Ctrl+;` / `Ctrl+'` | Move focus between tiles (visual: focus border + glow). |
 | `Ctrl+W` | Collapse/solo the focused tile. |
 | `Ctrl+G` | Approval inbox; `a` approve / `d` deny on the focused item. |
-| `Ctrl+N` | New chat (exists). |
-| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | UI font scale up / down / reset, stepping the same levels as Settings. |
+| `Ctrl+N` | New mission / clear engagement. |
+| `Ctrl+I` | Focus operator composer from any tile. |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | UI font scale up / down / reset. |
 
-- **Which-key hint bar**: while `Ctrl` is held, a small bottom-right
-  overlay lists available continuations (Hyprland cheatsheet energy).
-  Cheap: a static map of the table above.
-- Focus management: every interactive list (tasks, chats, results)
-  supports arrow-key navigation with a visible cursor; focus-visible
-  rings stay on for keyboard users.
-- The composer is always reachable: `Ctrl+I` focuses it from any tile.
+- **Which-key hint bar**: while `Ctrl` is held, a small bottom-right overlay lists
+  available continuations.
+- **Focus management**: every interactive list (tasks, results, findings) supports
+  arrow-key navigation with a visible cursor.
 
-## 4. Component treatments
+---
 
-- **Task cards**: read as mini-windows inside the Tasks tile — header
-  bar with traffic-light-like status dots, monospace body, expand into
-  the full drawer on click. Entrance/exit animated per the inventory.
-- **Approval items**: the strongest visual weight in the app — warn
-  accent border, keyboard-first (a/d), nothing else competes for
-  attention while one is pending.
-- **Modals/drawers**: glass surface, radius 12, slide/fade per
-  inventory; the canvas behind dims to ~60%.
-- **Streaming output**: no entrance animation on log lines (perf);
-  virtualized as today. Only the card containing it may animate once.
-- **Live results**: while a task runs, the Results tab is a feed, not a
-  page. Rows arrive on the same 200 ms batch as logs, filtered and
-  sorted in the client, newest last. Pagination is hidden in that state
-  because offsets shift under every flush; when the run ends the live
-  buffer is dropped and the table goes back to DB pages. The event
-  carries only the tail of each batch — the database still receives
-  every row.
-- **Engagement tile**: the top of the Tasks sidebar summarises the whole
-  session — hosts touched, distinct open ports, findings by severity,
-  and the top targets. Its numbers come from an aggregate over
-  `task_results`, never from summing per-task counters: re-scanning a
-  host must not double-count the same open port. It hides itself when
-  the conversation has recorded nothing, so it never reads as an empty
-  placeholder.
-- **Geo map**: the Map tab plots the `latitude`/`longitude` that
-  `ip_geo` writes into `extra`. The coastline is a constant path
-  (`lib/worldLand.ts`) projected once at build time, so the map needs no
-  tiles, network, or mapping library, and the markers use the same
-  equirectangular formula as the coastline — a point can never drift off
-  its own city. Rows without coordinates are skipped rather than drawn
-  at 0,0: private and reserved addresses genuinely have no location, and
-  inventing one would be a false claim. Hosts sharing a city merge into
-  one marker labelled with the count. The tab only exists for tools that
-  record coordinates.
-- **ATT&CK coverage matrix** (`Ctrl/⌘+Shift+A`): one column per tactic in
-  ATT&CK Enterprise order, one cell per technique the build can emulate.
-  A cell's colour answers one question — "if this technique was tried in
-  this engagement, did defenders see it?" — so `detected` wins over
-  `not_detected` when a technique ran twice with different verdicts, and
-  `unknown` outranks `not_detected` so ignorance never reads as safety.
-  Techniques that never ran stay visible as dashed, colourless cells: a
-  gap in coverage is information, and hiding it would make the matrix
-  look complete. Tactic membership is derived in the backend from
-  `MitreID` (`internal/registry/attack.go`) rather than repeated in 65
-  tool manifests, and an id with no known tactic is listed as "unmapped"
-  instead of being guessed into a column. Cells open the tasks that ran
-  them.
+## 4. The 3-State Workspace Lifecycle
 
-## 5. Implementation phases
+The tile layout adapts dynamically across the engagement lifecycle:
 
-**Phase A — tokens & surfaces (reskin, no logic changes).** Add
-gap/radius/focus/dim tokens; wrap sidebar, chat, and task sidebar as
-bordered rounded tiles on a gapped grid; add the status bar; unify
-modals/drawers on glass. The app reads "Hyprland-ish" immediately;
-everything else still works.
+### State 01 · Idle (Mission Setup)
+* **Main Tile**: Mission & Workflow Launcher.
+  - Polymorphic target input: Domain, Web URL, CIDR/IP, Cloud ARN, or Handle.
+  - Structured Action Intents (e.g. *Surface Discovery*, *Exposure Verification*, *OSINT*).
+  - Parameter pills with instant execution (`[Target: api.target.internal] [Mode: Passive] -> [Run ⏎]`).
+  - Docked Operator Console for natural language queries or slash commands.
+* **Side Tile**: Environment & Scope Context.
+  - Active Project / Target Scope (`Guard: Enforced` / `Allowed Targets`).
+  - Gateway health, latency, active provider posture.
+  - Recent sessions for rapid resumption.
+  - Zero fake metrics or empty maps.
 
-**Phase B — real tiles.** Introduce the panel system with
-`react-resizable-panels` (headless, keyboard-accessible splitters —
-do not hand-roll drag logic). Panels become registered components with
-persisted layouts. Rail + overlay sidebar conversion lands here.
+### State 02 · Running (Live Execution Stream)
+* **Main Tile**: Execution Stream & Plan.
+  - Multi-step progress (`PlaybookStepper`).
+  - Real-time agent turn and tool streaming events.
+  - Inline Human Approval Gate (`<kbd>a</kbd>` Approve / `<kbd>d</kbd>` Deny).
+  - Docked Operator Console to steer or ask questions mid-run.
+* **Side Tile**: Live Intelligence.
+  - Adaptive tabs:
+    - `Assets / Surface`: Discovered hosts, open ports, service banners.
+    - `Findings`: Live exposures with evidence links.
+    - `Tasks & Logs`: Sub-workers and raw log tails.
+    - `Map`: Geo markers (mounted only when coordinates exist).
+    - `ATT&CK Matrix`: Technique coverage heatmap (mounted only when MITRE IDs exist).
 
-**Phase C — workspaces & motion.** `Ctrl+1..3` view arrangements,
-focus traversal (`Ctrl+;`/`Ctrl+'`), which-key bar, the full motion
-inventory, and a focus-management audit.
+### State 03 · Completed (Assessment Results & Evidence)
+* **Main Tile**: Assessment Summary.
+  - Executive & technical verdict.
+  - Mapped assets count, omitted/skipped scopes, failed vectors.
+  - Report export buttons (Markdown / STIX 2.1) and re-test triggers.
+* **Side Tile**: Evidence & Findings Ledger.
+  - Filterable findings list with severity pills, affected assets, and reproducible proof.
+  - Generated artifacts list (`.jsonl`, `.sqlite`, `.txt`).
 
-**Perf gate throughout**: the worst case is the task drawer streaming
-(counters + progress + logs) while tiles animate. Test that scenario
-on WebKitGTK at every phase; drop any animation that drops frames.
+---
+
+## 5. Component treatments
+
+- **Workflow Action Cards**: Clicking or focusing an action presents parameter pills
+  and a direct execute trigger; it does not simply paste raw prompt text into the chat.
+- **Task cards**: Mini-windows inside the Tasks tile — traffic-light status dots,
+  monospace body, expands into detail drawer on click.
+- **Approval items**: The strongest visual weight in the app — warn accent border,
+  keyboard-first (`a`/`d`), nothing else competes for attention while one is pending.
+- **Engagement tile**: Summarises the whole session — hosts touched, open ports,
+  severity counts. Hides itself completely when the conversation has recorded nothing.
+- **Geo map**: Equirectangular vector land path (`lib/worldLand.ts`), zero network
+  tiles, active only for tools with coordinate outputs.
+- **ATT&CK matrix**: One column per tactic in Enterprise order; detected vs not-detected
+  verdicts; dashed for untried; opens linked tasks on click.
+
+---
+
+## 6. Implementation phases & Acceptance Criteria
+
+**Phase A — Tokens & Surfaces**: Refined dark obsidian theme, 8px gaps, 1px border,
+selective violet focus, Waybar status bar.
+
+**Phase B — Structured Task Launcher & Idle Context**: Transform `EmptyState.tsx` into
+a direct parameter launcher and `TaskSidebar.tsx` into an environment & scope posture tile.
+
+**Phase C — Adaptive Side Tile & 3-State Workspace**: Dynamic tabs in Side Tile based on
+real run data; Completed assessment summary view with Findings integration.
+
+**Phase D — Compositor & Keyboard Motion Polish**: Focus traversal (`Ctrl+;`/`Ctrl+'`),
+solo/restore (`Ctrl+W`), which-key bar, WebKitGTK frame-rate audit.
+
+### Acceptance Criteria Checklist
+1. [ ] Workflow launcher creates a structured task/intent, not merely pasting a prompt string into the composer.
+2. [ ] Right panel (Side Tile) provides immediate utility in all three states (Idle, Running, Completed).
+3. [ ] Zero fake data or empty charts displayed when no data exists.
+4. [ ] Operator can smoothly navigate and focus panels using keyboard shortcuts.
+5. [ ] Findings and evidence are traceable and reviewable without scrolling through long chat history.
+6. [ ] Scope boundaries and approval gates are immediately visible at decision points.
+7. [ ] WebKitGTK frame rates stay smooth during streaming logs and transitions.

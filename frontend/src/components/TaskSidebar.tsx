@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CompassIcon, GlobeIcon, PlugIcon, RadioIcon, XIcon } from "./icons";
+import { CompassIcon, GlobeIcon, PlugIcon, RadioIcon, ShieldIcon, XIcon } from "./icons";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { AgentTree } from "./AgentTree";
@@ -57,10 +57,12 @@ function taskProgressText(t: TaskDTO): string {
 
 export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSidebarProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
+  const providerStatus = useChatStore((s) => s.providerStatus);
   const taskOrder = useTaskStore((s) => s.order);
   const tasks = useTaskStore((s) => s.tasks);
 
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const [activeTab, setActiveTab] = useState<"tasks" | "surface" | "findings">("tasks");
   const listRef = useRef<HTMLUListElement>(null);
 
   // Strictly display only tasks belonging to the current conversation
@@ -127,49 +129,101 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
 
   const body = (
     <div className="task-sidebar-body" style={embedded ? { height: "100%", padding: "var(--space-3)" } : undefined}>
-      <EngagementTile conversationId={activeConvId} />
-      <AgentTree />
+      {chatTasks.length > 0 && (
+        <div className="task-sidebar-tabs" role="tablist" aria-label="Investigation panels">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "tasks"}
+            className={`task-sidebar-tab ${activeTab === "tasks" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("tasks")}
+          >
+            Tasks <span className="task-sidebar-tab-count mono">{chatTasks.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "surface"}
+            className={`task-sidebar-tab ${activeTab === "surface" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("surface")}
+          >
+            Surface
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "findings"}
+            className={`task-sidebar-tab ${activeTab === "findings" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("findings")}
+          >
+            Findings
+          </button>
+        </div>
+      )}
 
-      {chatTasks.length === 0 ? (
-        <div className="task-sidebar-empty">
-          <p className="task-sidebar-empty-title">
-            {activeConvId ? "No tasks in this chat" : "No active conversation"}
-          </p>
-          <p className="task-sidebar-empty-sub">
-            {activeConvId
-              ? "Background tasks and security tool runs in this conversation will be listed here."
-              : "Select or start a conversation to view its tasks."}
-          </p>
-          {activeConvId && (
-            <div className="task-sidebar-quick-actions">
-              <span className="task-sidebar-quick-title">Quick Scans</span>
-              <div className="task-sidebar-quick-grid">
-                {QUICK_SCANS.map((q) => {
-                  const Icon = q.icon;
-                  return (
-                    <button
-                      key={q.title}
-                      type="button"
-                      className="task-sidebar-quick-btn"
-                      onClick={() => {
-                        useChatStore.getState().setComposerText(q.prompt);
-                        const input =
-                          document.getElementById("chat-composer-input") ??
-                          document.querySelector<HTMLTextAreaElement>(".composer-input");
-                        input?.focus();
-                      }}
-                      title={`Insert "${q.title}" prompt`}
-                    >
-                      <Icon size={13} className="accent-icon" />
-                      <span>{q.title}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+      {activeTab === "surface" && chatTasks.length > 0 ? (
+        <div className="task-sidebar-surface-panel">
+          <EngagementTile conversationId={activeConvId} />
+        </div>
+      ) : activeTab === "findings" && chatTasks.length > 0 ? (
+        <div className="task-sidebar-findings-panel">
+          <EngagementTile conversationId={activeConvId} />
         </div>
       ) : (
+        <>
+          <EngagementTile conversationId={activeConvId} />
+          <AgentTree />
+
+          {chatTasks.length === 0 ? (
+            <div className="task-sidebar-empty">
+              <div className="workspace-context-card" aria-label="Active workspace posture">
+                <span className="workspace-context-title">Workspace Context</span>
+                <div className="workspace-context-row">
+                  <span className="text-secondary">Scope Policy</span>
+                  <span className="pill pill--success mono" style={{ fontSize: "10px" }}>
+                    Enforced
+                  </span>
+                </div>
+                <div className="workspace-context-row">
+                  <span className="text-secondary">Gateway</span>
+                  <span className="workspace-context-val">
+                    {providerStatus ? (providerStatus.ok ? `${providerStatus.latencyMs ?? 0}ms` : "Offline") : "Standby"}
+                  </span>
+                </div>
+                <div className="workspace-context-row">
+                  <span className="text-secondary">Local Ledger</span>
+                  <span className="workspace-context-val">SQLite Ready</span>
+                </div>
+              </div>
+
+              <div className="task-sidebar-quick-actions">
+                <span className="task-sidebar-quick-title">Quick Scans</span>
+                <div className="task-sidebar-quick-grid">
+                  {QUICK_SCANS.map((q) => {
+                    const Icon = q.icon;
+                    return (
+                      <button
+                        key={q.title}
+                        type="button"
+                        className="task-sidebar-quick-btn"
+                        onClick={() => {
+                          useChatStore.getState().setComposerText(q.prompt);
+                          const input =
+                            document.getElementById("chat-composer-input") ??
+                            document.querySelector<HTMLTextAreaElement>(".composer-input");
+                          input?.focus();
+                        }}
+                        title={`Insert "${q.title}" prompt`}
+                      >
+                        <Icon size={13} className="accent-icon" />
+                        <span>{q.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : (
         <>
           <ul
             id="tasks-tile-list"
@@ -238,6 +292,8 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
             <span><kbd className="mono">Enter</kbd> details</span>
             <span><kbd className="mono">c</kbd> cancel</span>
           </div>
+        </>
+      )}
         </>
       )}
     </div>

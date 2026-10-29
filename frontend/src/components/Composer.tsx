@@ -64,6 +64,7 @@ import { useChatStore } from "../stores/chatStore";
 export interface ComposerProps {
   disabled: boolean;
   onEnsureConversation: () => Promise<string | null>;
+  onOpenSettings?: () => void;
 }
 
 const MODE_LABELS: Record<AgentMode, string> = {
@@ -87,7 +88,7 @@ const MODE_ICONS: Record<AgentMode, ReactNode> = {
   full: <PlayIcon size={15} />,
 };
 
-export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
+export function Composer({ disabled, onEnsureConversation, onOpenSettings }: ComposerProps) {
   const [value, setValue] = [useChatStore((s) => s.composerText), useChatStore((s) => s.setComposerText)];
   const attachments = useChatStore((s) => s.attachments);
   const addAttachment = useChatStore((s) => s.addAttachment);
@@ -111,13 +112,13 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
   const modeSelectRef = useRef<HTMLDivElement>(null);
 
   // Model picker (sama polanya dengan mode-select): daftar model dari
-  // gateway (ProviderModels) dan pilihan user yang tersimpan. Hanya
-  // ditampilkan bila key aktif — UI menyembunyikan trigger bila
-  // models kosong.
+  // gateway (ProviderModels) dan pilihan user yang tersimpan.
   const [model, setModel] = useState<string>("");
   const [models, setModels] = useState<string[]>([]);
+  const [builtinModels, setBuiltinModels] = useState<string[]>([]);
+  const [hasKey, setHasKey] = useState(true);
   /** Provider aktif untuk label picker + switching ala Zcode. */
-  const [providerLabel, setProviderLabel] = useState("Developer API");
+  const [providerLabel, setProviderLabel] = useState("Agent1337");
   const [customs, setCustoms] = useState<CustomProvider[]>([]);
   const [customActive, setCustomActive] = useState("");
   const [switching, setSwitching] = useState(false);
@@ -281,8 +282,14 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     providerGet()
       .then((info) => {
         if (!active) return;
-        if (info?.model) setModel(info.model);
-        setProviderLabel(info?.custom ? info.customName || "Custom" : "Agent1337");
+        if (info) {
+          if (info.model) setModel(info.model);
+          setProviderLabel(info.custom ? info.customName || "Custom" : "Agent1337");
+          setHasKey(Boolean(info.hasKey || info.custom));
+          if (!info.custom && info.models && info.models.length > 0) {
+            setBuiltinModels(info.models);
+          }
+        }
         if (info?.models && info.models.length > 0) {
           // Cache dari aktivasi: cukup, tidak ada fetch → tidak loading.
           setModels(info.models);
@@ -295,7 +302,10 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
           setModelsLoading(true);
           return providerModels()
             .then((ids) => {
-              if (active) setModels(ids);
+              if (active) {
+                setModels(ids);
+                if (!info?.custom) setBuiltinModels(ids);
+              }
             })
             .catch(() => undefined)
             .finally(() => {
@@ -333,13 +343,21 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
 
   const refreshProviderInner = async () => {
     const info = await providerGet();
-    if (info?.model) setModel(info.model);
-    setProviderLabel(info?.custom ? info.customName || "Custom" : "Agent1337");
+    if (info) {
+      if (info.model) setModel(info.model);
+      setProviderLabel(info.custom ? info.customName || "Custom" : "Agent1337");
+      setHasKey(Boolean(info.hasKey || info.custom));
+      if (!info.custom && info.models && info.models.length > 0) {
+        setBuiltinModels(info.models);
+      }
+    }
     if (info?.models && info.models.length > 0) {
       setModels(info.models);
     } else {
       try {
-        setModels(await providerModels());
+        const fetched = await providerModels();
+        setModels(fetched);
+        if (!info?.custom) setBuiltinModels(fetched);
       } catch {
         setModels([]);
       }
@@ -469,14 +487,14 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       const width = 250;
       const flip = r.right + width + 8 > window.innerWidth;
       setFlyoutPos({
-        top: Math.max(8, Math.min(r.top - 6, window.innerHeight - 200)),
-        left: flip ? Math.max(8, r.left - width - 8) : r.right + 8,
+        top: Math.max(8, Math.min(r.top - 4, window.innerHeight - 200)),
+        left: flip ? Math.max(8, r.left - width - 2) : r.right + 2,
       });
     }
     setFlyoutId(id);
     if (id === "__agent1337") {
-      // Model bawaan sudah ada di state — tanpa fetch.
-      setFlyoutModels((m) => ({ ...m, __agent1337: models }));
+      const agentModels = customActive === "" ? models : builtinModels;
+      setFlyoutModels((m) => ({ ...m, __agent1337: agentModels }));
       return;
     }
     if (flyoutModels[id] || flyoutErr[id] || flyoutLoading === id) return;
@@ -492,8 +510,8 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       .finally(() => setFlyoutLoading(""));
   };
 
-  // Meninggalkan baris/flyout: tutup dengan jeda kecil supaya jembatan
-  // mouse ke flyout tidak menutupnya lebih dulu.
+  // Meninggalkan baris/flyout: tutup dengan jeda wajar (280ms) supaya kursor
+  // yang berpindah ke portal flyout tidak menutupnya prematur.
   const scheduleFlyoutClose = () => {
     if (flyoutCloseTimer.current !== null) {
       window.clearTimeout(flyoutCloseTimer.current);
@@ -501,7 +519,7 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
     flyoutCloseTimer.current = window.setTimeout(() => {
       setFlyoutId("");
       flyoutCloseTimer.current = null;
-    }, 140);
+    }, 280);
   };
 
   const cancelFlyoutClose = () => {
@@ -562,10 +580,31 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
       setModel(info.model || next);
       if (info.models) setModels(info.models);
       setModelMenuOpen(false);
-    } catch {
-      // Biarkan menu terbuka; pesan error tidak krusial untuk UX picker.
+    } catch (err) {
+      setChatError(String(err));
     } finally {
       setModelSetting(false);
+    }
+  };
+
+  const onModelMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>(".model-item"),
+    );
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[idx === -1 ? 0 : (idx + 1) % items.length].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[idx === -1 ? items.length - 1 : (idx - 1 + items.length) % items.length].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1].focus();
     }
   };
 
@@ -1038,129 +1077,166 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
             <FolderIcon />
           </button>
           <div className="composer-controls-spacer" aria-hidden="true" />
-          {models.length > 0 && (
-            <div className="model-select" ref={modelSelectRef}>
-              <button
-                type="button"
-                className={"model-trigger" + (modelMenuOpen ? " is-open" : "")}
-                onClick={() => setModelMenuOpen((v) => !v)}
-                disabled={switching || modelsLoading}
-                title={model ? "Model: " + model : "Choose a model"}
-                aria-label={"Model: " + (model || "choose")}
-                aria-haspopup="menu"
-                aria-expanded={modelMenuOpen}
-                aria-busy={switching || modelsLoading}
+          <div className="model-select" ref={modelSelectRef}>
+            <button
+              type="button"
+              className={"model-trigger" + (modelMenuOpen ? " is-open" : "") + (!hasKey && customActive === "" ? " is-unconfigured" : "")}
+              onClick={() => setModelMenuOpen((v) => !v)}
+              disabled={switching}
+              title={
+                !hasKey && customActive === ""
+                  ? "Developer API key not configured — click to configure or switch provider"
+                  : model
+                  ? "Model: " + model
+                  : "Choose a model"
+              }
+              aria-label={"Model: " + (model || (!hasKey && customActive === "" ? "not configured" : "choose"))}
+              aria-haspopup="menu"
+              aria-expanded={modelMenuOpen}
+              aria-busy={switching || modelsLoading}
+            >
+              <PlugIcon size={14} className="model-trigger-icon" />
+              {switching ? (
+                <span className="model-trigger-provider is-pulse">Switching…</span>
+              ) : (
+                <span className="model-trigger-provider">{providerLabel}</span>
+              )}
+              {switching || (modelsLoading && models.length === 0) ? (
+                <span className="model-trigger-label mono is-pulse">
+                  {switching ? "please wait" : "loading models…"}
+                </span>
+              ) : model ? (
+                <span className="model-trigger-label mono">{model}</span>
+              ) : !hasKey && customActive === "" ? (
+                <span className="model-trigger-label mono text-muted">No API key</span>
+              ) : (
+                <span className="model-trigger-label mono">Select model</span>
+              )}
+              <ChevronDownIcon size={13} className="model-trigger-chevron" />
+            </button>
+            {modelMenuOpen && (
+              <div
+                className="model-menu"
+                role="menu"
+                aria-label="Provider and model"
+                onKeyDown={onModelMenuKeyDown}
               >
-                <PlugIcon size={14} className="model-trigger-icon" />
-                {switching ? (
-                  <span className="model-trigger-provider is-pulse">Switching…</span>
-                ) : (
-                  <span className="model-trigger-provider">{providerLabel}</span>
-                )}
-                {switching || (modelsLoading && models.length === 0) ? (
-                  <span className="model-trigger-label mono is-pulse">
-                    {switching ? "please wait" : "loading models…"}
-                  </span>
-                ) : (
-                  <span className="model-trigger-label mono">{model || "Model"}</span>
-                )}
-                <ChevronDownIcon size={13} className="model-trigger-chevron" />
-              </button>
-              {modelMenuOpen && (
-                <div className="model-menu" role="menu" aria-label="Provider and model">
-                  <div className="model-menu-header">
-                    <span className="model-menu-title">Providers</span>
-                    <span className="model-menu-sub">Hover a provider for its models</span>
-                  </div>
-                  <div className="model-menu-list">
-                    <div
-                      className={"provider-item-wrap" + (flyoutId === "__agent1337" ? " is-open" : "")}
-                      onMouseEnter={(e) => openFlyout("__agent1337", e.currentTarget)}
-                      onMouseLeave={scheduleFlyoutClose}
+                <div className="model-menu-header">
+                  <span className="model-menu-title">Providers</span>
+                  <span className="model-menu-sub">Hover or click a provider for its models</span>
+                </div>
+                <div className="model-menu-list">
+                  <div
+                    className={"provider-item-wrap" + (flyoutId === "__agent1337" ? " is-open" : "")}
+                    onMouseEnter={(e) => openFlyout("__agent1337", e.currentTarget)}
+                    onMouseLeave={scheduleFlyoutClose}
+                  >
+                    <button
+                      type="button"
+                      className={"model-item provider-item" + (customActive === "" ? " is-active" : "")}
+                      role="menuitemradio"
+                      aria-checked={customActive === ""}
+                      aria-haspopup="menu"
+                      aria-expanded={flyoutId === "__agent1337"}
+                      disabled={switching}
+                      title="Built-in Agent1337 API"
+                      onClick={() => void switchProvider(null)}
                     >
+                      {customActive === "" && (
+                        <span className="model-item-check" aria-hidden="true">
+                          <CheckIcon size={12} />
+                        </span>
+                      )}
+                      <span className="model-item-label">Agent1337</span>
+                      {!hasKey && customActive === "" && (
+                        <span className="badge badge--warning text-xs">No key</span>
+                      )}
+                      <ChevronRightIcon size={13} className="provider-flyout-chevron" />
+                    </button>
+                  </div>
+                  {customs.map((c) => {
+                    const isOpen = flyoutId === c.id;
+                    return (
+                      <div
+                        key={c.id}
+                        className={"provider-item-wrap" + (isOpen ? " is-open" : "")}
+                        onMouseEnter={(e) => openFlyout(c.id, e.currentTarget)}
+                        onMouseLeave={scheduleFlyoutClose}
+                      >
+                        <button
+                          type="button"
+                          className={"model-item provider-item" + (customActive === c.id ? " is-active" : "")}
+                          role="menuitemradio"
+                          aria-checked={customActive === c.id}
+                          aria-haspopup="menu"
+                          aria-expanded={isOpen}
+                          disabled={switching}
+                          title={c.baseUrl}
+                          onClick={() => void switchProvider(c.id)}
+                        >
+                          {customActive === c.id && (
+                            <span className="model-item-check" aria-hidden="true">
+                              <CheckIcon size={12} />
+                            </span>
+                          )}
+                          <span className="model-item-label">{c.name}</span>
+                          <ChevronRightIcon size={13} className="provider-flyout-chevron" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="model-menu-divider" />
+                <div className="model-menu-header">
+                  <span className="model-menu-title">Models — {providerLabel}</span>
+                </div>
+                {models.length > 0 ? (
+                  <div className="model-menu-list">
+                    {models.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={"model-item" + (m === model ? " is-active" : "")}
+                        role="menuitemradio"
+                        aria-checked={m === model}
+                        disabled={modelSetting || switching}
+                        onClick={() => void selectModel(m)}
+                      >
+                        <span className="model-item-label mono">{m}</span>
+                        {m === model && (
+                          <span className="model-item-check" aria-hidden="true">
+                            <CheckIcon size={14} />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ) : !hasKey && customActive === "" ? (
+                  <div className="model-menu-unconfigured">
+                    <span className="model-unconfigured-text">
+                      Developer API key is not configured.
+                    </span>
+                    {onOpenSettings && (
                       <button
                         type="button"
-                        className={"model-item provider-item" + (customActive === "" ? " is-active" : "")}
-                        role="menuitemradio"
-                        aria-checked={customActive === ""}
-                        aria-haspopup="menu"
-                        aria-expanded={flyoutId === "__agent1337"}
-                        disabled={switching}
-                        title="Built-in Agent1337 API"
-                        onClick={() => void switchProvider(null)}
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => {
+                          setModelMenuOpen(false);
+                          onOpenSettings();
+                        }}
                       >
-                        <span className="model-item-label">Agent1337</span>
-                        <ChevronRightIcon size={13} className="provider-flyout-chevron" />
+                        Configure in Settings
                       </button>
-                    </div>
-                    {customs.map((c) => {
-                      const isOpen = flyoutId === c.id;
-                      const loading = flyoutLoading === c.id;
-                      const list = flyoutModels[c.id];
-                      const err = flyoutErr[c.id];
-                      return (
-                        <div
-                          key={c.id}
-                          className={"provider-item-wrap" + (isOpen ? " is-open" : "")}
-                          onMouseEnter={(e) => openFlyout(c.id, e.currentTarget)}
-                          onMouseLeave={scheduleFlyoutClose}
-                        >
-                          <button
-                            type="button"
-                            className={"model-item provider-item" + (customActive === c.id ? " is-active" : "")}
-                            role="menuitemradio"
-                            aria-checked={customActive === c.id}
-                            aria-haspopup="menu"
-                            aria-expanded={isOpen}
-                            disabled={switching}
-                            title={c.baseUrl}
-                            onClick={() => void switchProvider(c.id)}
-                          >
-                            {customActive === c.id && (
-                              <span className="model-item-check" aria-hidden="true">
-                                <CheckIcon size={12} />
-                              </span>
-                            )}
-                            <span className="model-item-label">{c.name}</span>
-                            <ChevronRightIcon size={13} className="provider-flyout-chevron" />
-                          </button>
-                          {/* flyout = portal di akhir komponen */}
-                        </div>
-                      );
-                    })}
+                    )}
                   </div>
-                  {models.length > 0 && (
-                    <>
-                      <div className="model-menu-divider" />
-                      <div className="model-menu-header">
-                        <span className="model-menu-title">Models — {providerLabel}</span>
-                      </div>
-                      <div className="model-menu-list">
-                        {models.map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            className={"model-item" + (m === model ? " is-active" : "")}
-                            role="menuitemradio"
-                            aria-checked={m === model}
-                            disabled={modelSetting || switching}
-                            onClick={() => void selectModel(m)}
-                          >
-                            <span className="model-item-label mono">{m}</span>
-                            {m === model && (
-                              <span className="model-item-check" aria-hidden="true">
-                                <CheckIcon size={14} />
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+                ) : (
+                  <div className="model-menu-empty">
+                    {modelsLoading ? "Loading models…" : "No models returned from endpoint"}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           {models.length > 0 && (
             <div className="model-select effort-select" ref={effortSelectRef}>
               <button
@@ -1291,6 +1367,24 @@ export function Composer({ disabled, onEnsureConversation }: ComposerProps) {
                 <span className="model-menu-sub">
                   model list unavailable — click the provider to activate with its saved model
                 </span>
+              )}
+              {isBuiltin && !hasKey && (!list || list.length === 0) && (
+                <div className="model-menu-unconfigured">
+                  <span className="model-unconfigured-text">Developer API key not configured</span>
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => {
+                        setModelMenuOpen(false);
+                        setFlyoutId("");
+                        onOpenSettings();
+                      }}
+                    >
+                      Open Settings
+                    </button>
+                  )}
+                </div>
               )}
               {list &&
                 list.map((m) => (

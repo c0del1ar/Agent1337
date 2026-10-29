@@ -19,15 +19,15 @@
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono",
     "Cascadia Mono", Menlo, Consolas, monospace;
 
-  /* skala ukuran terkalibrasi (11 / 13 / 14 / 15 / 16 / 18 / 22 / 28) */
-  --text-2xs: calc(11px * var(--font-scale, 1));
-  --text-xs: calc(13px * var(--font-scale, 1));
-  --text-sm: calc(14px * var(--font-scale, 1));
-  --text-md: calc(15px * var(--font-scale, 1));
-  --text-base: calc(16px * var(--font-scale, 1));
-  --text-lg: calc(18px * var(--font-scale, 1));
-  --text-xl: calc(22px * var(--font-scale, 1));
-  --text-2xl: calc(28px * var(--font-scale, 1));
+  /* skala ukuran terkalibrasi SaaS (10.5 / 12 / 13 / 14 / 14 / 16 / 20 / 24) */
+  --text-2xs: calc(10.5px * var(--font-scale, 1));
+  --text-xs: calc(12px * var(--font-scale, 1));
+  --text-sm: calc(13px * var(--font-scale, 1));
+  --text-md: calc(14px * var(--font-scale, 1));
+  --text-base: calc(14px * var(--font-scale, 1));
+  --text-lg: calc(16px * var(--font-scale, 1));
+  --text-xl: calc(20px * var(--font-scale, 1));
+  --text-2xl: calc(24px * var(--font-scale, 1));
 
   /* spacing basis 4px */
   --space-1: 4px;
@@ -100,39 +100,38 @@
   --error-border: rgba(248, 113, 113, 0.4);
 }
 
-/* ============ Dark theme (default — Obsidian) ============ */
+/* ============ Dark theme (default — Obsidian Zinc) ============ */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg-app: #0a0b0f;
-  --bg-compositor: #060709;
-  --bg-sidebar: #0a0c11;
-  --bg-surface: #101319;
-  --bg-raised: #171a22;
-  --bg-inset: #0b0d12;
+  --bg-app: #090a0f;
+  --bg-compositor: #07080b;
+  --bg-sidebar: #0b0d13;
+  --bg-surface: #10121a;
+  --bg-raised: #161922;
+  --bg-inset: #0a0c10;
 
-  --border-subtle: #1d212b;
-  --border-strong: #2b3140;
+  --border-subtle: #1e222c;
+  --border-strong: #2c3240;
 
-  --tile-glow-focus: 0 0 0 1px rgba(167, 139, 250, 0.52),
-    0 0 0 4px rgba(139, 92, 246, 0.1),
-    0 18px 50px -20px rgba(0, 0, 0, 0.85),
-    0 0 42px -14px rgba(139, 92, 246, 0.45);
-  --overlay-glass-bg: rgba(16, 19, 25, 0.84);
+  --tile-glow-focus: 0 0 0 1px var(--accent),
+    0 0 0 3px rgba(139, 92, 246, 0.15),
+    0 12px 32px -8px rgba(0, 0, 0, 0.65);
+  --overlay-glass-bg: rgba(16, 18, 26, 0.94);
   --overlay-glass-border: rgba(255, 255, 255, 0.08);
 
   --text-primary: #f3f5f9;
-  --text-secondary: #a6afc0;
-  --text-muted: #7a8397;
+  --text-secondary: #9da6b9;
+  --text-muted: #6e778d;
 
   /* Official AGENT1337 Gradient Palette: #6D28D9 → #8B5CF6 → #A855F7 → #E9D5FF */
   --accent: #8b5cf6;
   --accent-hover: #a78bfa;
   --accent-fg: #ffffff;
   --accent-gradient: linear-gradient(135deg, #6d28d9 0%, #8b5cf6 45%, #a855f7 78%, #e9d5ff 100%);
-  --accent-subtle: rgba(139, 92, 246, 0.14);
-  --accent-ring: rgba(139, 92, 246, 0.35);
+  --accent-subtle: rgba(139, 92, 246, 0.12);
+  --accent-ring: rgba(139, 92, 246, 0.3);
 
   --ok: #34d399;
   --warn: #f5b547;

@@ -19,29 +19,29 @@ body {
   margin: 0;
   font-family: var(--font-sans);
   font-size: var(--text-base);
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--text-primary);
   background: var(--bg-app);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* High-contrast vibrant violet text selection across messages, code blocks, and dialogs */
+/* Crisp refined text selection across messages, code blocks, and dialogs */
 *::selection,
 ::selection {
-  background: #7c3aed !important;
+  background: rgba(139, 92, 246, 0.35) !important;
   color: #ffffff !important;
 }
 
 *::-moz-selection,
 ::-moz-selection {
-  background: #7c3aed !important;
+  background: rgba(139, 92, 246, 0.35) !important;
   color: #ffffff !important;
 }
 
 *::-webkit-selection,
 ::-webkit-selection {
-  background: #7c3aed !important;
+  background: rgba(139, 92, 246, 0.35) !important;
   color: #ffffff !important;
 }
 

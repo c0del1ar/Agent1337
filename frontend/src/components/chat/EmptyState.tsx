@@ -1,8 +1,10 @@
+import { useState } from "react";
 import {
   CompassIcon,
-  GlobeIcon,
   PlugIcon,
   RadioIcon,
+  ShieldIcon,
+  PlayIcon,
 } from "../icons";
 import { useChatStore } from "../../stores/chatStore";
 import { useTaskStore } from "../../stores/taskStore";
@@ -10,7 +12,7 @@ import { Agent1337Logo } from "../Agent1337Logo";
 
 interface QuickPreset {
   label: string;
-  prompt: string;
+  template: (target: string) => string;
 }
 
 interface QuickAction {
@@ -18,7 +20,7 @@ interface QuickAction {
   tag: string;
   title: string;
   sub: string;
-  prompt: string;
+  defaultPrompt: (target: string) => string;
   presets: QuickPreset[];
 }
 
@@ -28,11 +30,11 @@ const QUICK_ACTIONS: QuickAction[] = [
     tag: "L3 Network",
     title: "Host Discovery",
     sub: "Discover live hosts via TCP ping / ARP probe",
-    prompt: "Discover live hosts in the 127.0.0.1/32 subnet using TCP ping",
+    defaultPrompt: (target) => `Discover live hosts in the ${target || "127.0.0.1/32"} subnet using TCP ping`,
     presets: [
-      { label: "127.0.0.1/32", prompt: "Discover live hosts in 127.0.0.1/32 using TCP ping" },
-      { label: "192.168.1.0/24", prompt: "Discover live hosts in the 192.168.1.0/24 subnet" },
-      { label: "Active Subnet", prompt: "Discover live hosts across my currently active subnet" },
+      { label: "127.0.0.1/32", template: () => "Discover live hosts in 127.0.0.1/32 using TCP ping" },
+      { label: "192.168.1.0/24", template: () => "Discover live hosts in the 192.168.1.0/24 subnet" },
+      { label: "Active Subnet", template: () => "Discover live hosts across my currently active subnet" },
     ],
   },
   {
@@ -40,37 +42,32 @@ const QUICK_ACTIONS: QuickAction[] = [
     tag: "L4 Services",
     title: "Port Scan",
     sub: "Scan TCP ports and fingerprint active services",
-    prompt: "Check open TCP ports on my targets",
+    defaultPrompt: (target) => `Check open TCP ports on ${target || "127.0.0.1"} with service fingerprinting`,
     presets: [
-      { label: "Top 20 Ports", prompt: "Perform a fast port scan of the top 20 ports on my targets" },
-      { label: "Web: 80,443,8080", prompt: "Scan ports 80, 443, 8080, 8443 on my targets" },
-      { label: "Full Range", prompt: "Run a full TCP port scan (1-65535) with service detection" },
+      { label: "Top 20 Ports", template: (t) => `Perform a fast port scan of the top 20 ports on ${t || "my targets"}` },
+      { label: "Web: 80,443,8080", template: (t) => `Scan ports 80, 443, 8080, 8443 on ${t || "my targets"}` },
+      { label: "Full Range", template: (t) => `Run a full TCP port scan (1-65535) with service detection on ${t || "my targets"}` },
     ],
   },
   {
     icon: CompassIcon,
-    tag: "L7 DNS",
+    tag: "L7 DNS & OSINT",
     title: "Subdomain Enumeration",
     sub: "Enumerate DNS records and discover web targets",
-    prompt: "Enumerate subdomains for a domain",
+    defaultPrompt: (target) => `Enumerate subdomains and DNS records for ${target && !target.includes("/") ? target : "target domain"}`,
     presets: [
-      { label: "Active Domain", prompt: "Enumerate all subdomains and DNS records for my target domain" },
-      { label: "Brute Force", prompt: "Run DNS brute-forcing with the standard wordlist" },
-      { label: "Reverse Lookup", prompt: "Perform reverse DNS lookups on discovered IP addresses" },
+      { label: "Active Domain", template: (t) => `Enumerate all subdomains and DNS records for ${t || "my target domain"}` },
+      { label: "Brute Force", template: (t) => `Run DNS brute-forcing with the standard wordlist on ${t || "target domain"}` },
+      { label: "Reverse Lookup", template: (t) => `Perform reverse DNS lookups on discovered IP addresses in ${t || "target subnet"}` },
     ],
   },
-  {
-    icon: GlobeIcon,
-    tag: "Scope & Policy",
-    title: "Workspace Scope",
-    sub: "Inspect allowed targets, boundaries & workspace data",
-    prompt: "Show me the workspace info and the active scan scope",
-    presets: [
-      { label: "View Policy", prompt: "Show active scan scope and boundary restrictions" },
-      { label: "Audit Log", prompt: "Summarize recent tool executions and audit trail" },
-      { label: "System Health", prompt: "Display local workspace status and active MCP servers" },
-    ],
-  },
+];
+
+const TARGET_PRESETS = [
+  "127.0.0.1/32",
+  "192.168.1.0/24",
+  "api.target.internal",
+  "target.domain",
 ];
 
 function HeroStatus() {
@@ -95,7 +92,10 @@ function HeroStatus() {
         {gatewayLabel}
       </span>
       <span className="hero-status-sep" />
-      <span className="hero-status-item">Scope enforced</span>
+      <span className="hero-status-item">
+        <ShieldIcon size={12} />
+        Scope enforced
+      </span>
       <span className="hero-status-sep" />
       <span className="hero-status-item">
         {runningTasks > 0
@@ -108,6 +108,7 @@ function HeroStatus() {
 
 export function EmptyState() {
   const setComposerText = useChatStore((s) => s.setComposerText);
+  const [target, setTarget] = useState("127.0.0.1/32");
 
   const applyPrompt = (text: string) => {
     setComposerText(text);
@@ -117,31 +118,81 @@ export function EmptyState() {
     input?.focus();
   };
 
+  const handleLaunchTarget = () => {
+    const prompt = `Run surface discovery and port scan on target ${target || "127.0.0.1/32"}`;
+    applyPrompt(prompt);
+  };
+
   return (
     <div className="empty-state">
       <div className="empty-logo-box">
         <Agent1337Logo size={34} />
       </div>
-      <span className="empty-badge">AGENT1337 Autonomous SecOps</span>
-      <h1 className="empty-title">What would you like to assess?</h1>
+      <span className="empty-badge">AGENT1337 · Tactical Investigation Compositor</span>
+      <h1 className="empty-title">New Mission</h1>
       <p className="empty-subtitle">
-        Choose an offensive reconnaissance workflow below or describe your security objective in the
-        composer.
+        Define target scope and select an investigation workflow, or enter an objective in the
+        operator console.
       </p>
       <HeroStatus />
+
+      {/* Target scope specifier */}
+      <div className="mission-target-bar">
+        <div className="mission-target-row">
+          <label htmlFor="mission-target-input" className="mission-target-label">
+            Target Scope
+          </label>
+          <input
+            id="mission-target-input"
+            type="text"
+            className="mission-target-input"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            placeholder="e.g. 127.0.0.1/32, 192.168.1.0/24, api.target.internal"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleLaunchTarget();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn--primary zcode-btn-sm"
+            onClick={handleLaunchTarget}
+            title="Launch surface scan with this target"
+          >
+            <PlayIcon size={12} />
+            <span>Launch (⏎)</span>
+          </button>
+        </div>
+        <div className="mission-target-chips" aria-label="Target presets">
+          {TARGET_PRESETS.map((p) => (
+            <button
+              key={p}
+              type="button"
+              className="mission-target-chip"
+              onClick={() => setTarget(p)}
+              title={`Set target to ${p}`}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="quick-grid" role="group" aria-label="Quick reconnaissance workflows">
         {QUICK_ACTIONS.map((a) => (
           <div
             key={a.title}
             className="quick-tile"
-            onClick={() => applyPrompt(a.prompt)}
+            onClick={() => applyPrompt(a.defaultPrompt(target))}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                applyPrompt(a.prompt);
+                applyPrompt(a.defaultPrompt(target));
               }
             }}
           >
@@ -165,7 +216,7 @@ export function EmptyState() {
                   className="quick-preset-chip"
                   onClick={(e) => {
                     e.stopPropagation();
-                    applyPrompt(p.prompt);
+                    applyPrompt(p.template(target));
                   }}
                   title={`Use preset: ${p.label}`}
                 >
@@ -185,7 +236,7 @@ export function EmptyState() {
           <kbd className="mono">@</kbd> Mention Files
         </span>
         <span>
-          <kbd className="mono">Tab</kbd> Jump to Composer
+          <kbd className="mono">Ctrl+I</kbd> Focus Console
         </span>
       </div>
 

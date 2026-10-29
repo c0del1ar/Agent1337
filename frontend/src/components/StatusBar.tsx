@@ -1,4 +1,12 @@
 import type { ProviderStatusEvent } from "../lib/wails";
+import {
+  AlertTriangleIcon,
+  CheckIcon,
+  FolderIcon,
+  LayersIcon,
+  RotateCcwIcon,
+  ShieldIcon,
+} from "./icons";
 
 export interface StatusBarProps {
   activeWorkspace: 1 | 2 | 3;
@@ -64,13 +72,18 @@ export function StatusBar({
           title="Switch workspace (Ctrl+1..3)"
           aria-label={`Current mode: ${wsLabel}. Click to cycle.`}
         >
-          <span>❖</span>
+          <LayersIcon size={12} className="statusbar-icon" />
           <span>{wsLabel}</span>
         </button>
 
+        <span className="statusbar-scope-chip mono" title="Scope boundary enforced: local execution containment">
+          <ShieldIcon size={12} className="statusbar-icon" />
+          <span>GUARD: ACTIVE</span>
+        </span>
+
         {workspacePath && (
           <span className="statusbar-project-chip mono" title={workspacePath}>
-            <span>📁</span>
+            <FolderIcon size={12} className="statusbar-icon" />
             <span className="statusbar-project-name">{workspacePath}</span>
             {workspaceDbSize > 0 && (
               <span className="statusbar-project-size" style={{ opacity: 0.6 }}>· {formatBytes(workspaceDbSize)}</span>
@@ -100,7 +113,7 @@ export function StatusBar({
             title={`${pendingApprovalsCount} pending gate approval(s) (Ctrl+G)`}
             aria-label={`${pendingApprovalsCount} pending approvals`}
           >
-            <span>⚠</span>
+            <AlertTriangleIcon size={12} className="statusbar-icon" />
             <span>{pendingApprovalsCount} APPROVAL{pendingApprovalsCount > 1 ? "S" : ""}</span>
           </button>
         )}
@@ -113,13 +126,17 @@ export function StatusBar({
           aria-label={`${runningTasksCount} active tasks`}
         >
           <span style={{ color: runningTasksCount > 0 ? "var(--accent)" : "var(--text-muted)" }}>
-            {runningTasksCount > 0 ? "⟳" : "✓"}
+            {runningTasksCount > 0 ? (
+              <RotateCcwIcon size={12} className="statusbar-icon is-spinning" />
+            ) : (
+              <CheckIcon size={12} className="statusbar-icon" />
+            )}
           </span>
           <span>{runningTasksCount} RUNNING</span>
         </button>
 
         <div
-          className="statusbar-widget statusbar-widget--provider mono"
+          className={`statusbar-widget statusbar-widget--provider mono ${providerStatus && !providerStatus.ok ? "is-error" : ""}`}
           title={providerTooltip}
           aria-label={providerTooltip}
         >

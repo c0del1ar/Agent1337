@@ -46,6 +46,18 @@ export function AuditExport() {
   return window['go']['main']['App']['AuditExport']();
 }
 
+export function AuthProfileVerify(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AuthProfileVerify'](arg1, arg2, arg3);
+}
+
+export function AuthProfilesGet(arg1) {
+  return window['go']['main']['App']['AuthProfilesGet'](arg1);
+}
+
+export function AuthProfilesSave(arg1, arg2) {
+  return window['go']['main']['App']['AuthProfilesSave'](arg1, arg2);
+}
+
 export function ChatContinue(arg1) {
   return window['go']['main']['App']['ChatContinue'](arg1);
 }
@@ -90,12 +102,56 @@ export function ConversationMentions(arg1, arg2, arg3) {
   return window['go']['main']['App']['ConversationMentions'](arg1, arg2, arg3);
 }
 
+export function CustomProviderActivate(arg1) {
+  return window['go']['main']['App']['CustomProviderActivate'](arg1);
+}
+
+export function CustomProviderDeactivate() {
+  return window['go']['main']['App']['CustomProviderDeactivate']();
+}
+
+export function CustomProviderModels(arg1) {
+  return window['go']['main']['App']['CustomProviderModels'](arg1);
+}
+
+export function CustomProvidersList() {
+  return window['go']['main']['App']['CustomProvidersList']();
+}
+
+export function CustomProvidersSave(arg1) {
+  return window['go']['main']['App']['CustomProvidersSave'](arg1);
+}
+
 export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }
 
 export function EngagementSummary(arg1) {
   return window['go']['main']['App']['EngagementSummary'](arg1);
+}
+
+export function FindingSetState(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
+  return window['go']['main']['App']['FindingSetState'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
+}
+
+export function FindingsDelete(arg1, arg2) {
+  return window['go']['main']['App']['FindingsDelete'](arg1, arg2);
+}
+
+export function FindingsExport(arg1, arg2, arg3) {
+  return window['go']['main']['App']['FindingsExport'](arg1, arg2, arg3);
+}
+
+export function FindingsList(arg1) {
+  return window['go']['main']['App']['FindingsList'](arg1);
+}
+
+export function FindingsRender(arg1, arg2, arg3) {
+  return window['go']['main']['App']['FindingsRender'](arg1, arg2, arg3);
+}
+
+export function FindingsSave(arg1, arg2) {
+  return window['go']['main']['App']['FindingsSave'](arg1, arg2);
 }
 
 export function MCPElicitRespond(arg1, arg2, arg3) {
@@ -222,6 +278,10 @@ export function ProviderModels() {
   return window['go']['main']['App']['ProviderModels']();
 }
 
+export function ProviderPresets() {
+  return window['go']['main']['App']['ProviderPresets']();
+}
+
 export function ProviderSetModel(arg1) {
   return window['go']['main']['App']['ProviderSetModel'](arg1);
 }
@@ -230,12 +290,36 @@ export function ProviderTest() {
   return window['go']['main']['App']['ProviderTest']();
 }
 
+export function ScopeGet(arg1) {
+  return window['go']['main']['App']['ScopeGet'](arg1);
+}
+
+export function ScopeSave(arg1, arg2) {
+  return window['go']['main']['App']['ScopeSave'](arg1, arg2);
+}
+
+export function ScopeSyncHackerOne(arg1, arg2) {
+  return window['go']['main']['App']['ScopeSyncHackerOne'](arg1, arg2);
+}
+
 export function SettingsGet() {
   return window['go']['main']['App']['SettingsGet']();
 }
 
 export function SettingsSave(arg1) {
   return window['go']['main']['App']['SettingsSave'](arg1);
+}
+
+export function SkillsList() {
+  return window['go']['main']['App']['SkillsList']();
+}
+
+export function SkillsOpenFolder(arg1) {
+  return window['go']['main']['App']['SkillsOpenFolder'](arg1);
+}
+
+export function SkillsToggle(arg1, arg2) {
+  return window['go']['main']['App']['SkillsToggle'](arg1, arg2);
 }
 
 export function TaskApprove(arg1) {

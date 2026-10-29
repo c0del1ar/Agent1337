@@ -793,8 +793,13 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 // model; user memilih lewat ProviderSetModel, bukan lagi dipilih
 // otomatis. Bila key belum ada, error ramah.
 func (a *App) ProviderModels() ([]string, error) {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	_, isCustom := providerapi.ActiveCustom(settings)
 	key, err := a.providerKey()
-	if key == "" {
+	if key == "" && !isCustom {
 		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
 	}
 	if err != nil {
@@ -840,8 +845,13 @@ func (a *App) currentModelSetting() string {
 // seluruh percakapan baru dijalankan dengan model ini.
 func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	model = strings.TrimSpace(model)
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return ProviderInfo{}, err
+	}
+	_, isCustom := providerapi.ActiveCustom(settings)
 	key, err := a.providerKey()
-	if key == "" {
+	if key == "" && !isCustom {
 		return ProviderInfo{}, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
 	}
 	if err != nil {

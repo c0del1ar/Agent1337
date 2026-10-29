@@ -1009,7 +1009,11 @@ export default function App() {
         onContinue={continueCappedTurn}
         showThinking={settings.showThinking}
       />
-      <Composer disabled={false} onEnsureConversation={ensureConversation} />
+      <Composer
+        disabled={false}
+        onEnsureConversation={ensureConversation}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
     </>
   );
 

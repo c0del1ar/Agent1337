@@ -1,0 +1,192 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import React from "react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import { Composer } from "../components/Composer";
+import * as wails from "../lib/wails";
+
+describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders model trigger button even when Developer API has no key and empty models", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "https://api.agent1337.internal",
+      model: "",
+      hasKey: false,
+      keyMask: "",
+      fromEnv: false,
+      models: [],
+    });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({
+      active: "",
+      list: [],
+    });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+
+    let res: ReturnType<typeof render>;
+    await act(async () => {
+      res = render(
+        React.createElement(Composer, {
+          disabled: false,
+          onEnsureConversation: vi.fn(),
+          onOpenSettings: vi.fn(),
+        })
+      );
+    });
+
+    // Model trigger should remain visible and indicate missing key instead of disappearing
+    const trigger = screen.getByRole("button", { name: /Model:/i });
+    expect(trigger).toBeTruthy();
+    expect(screen.getByText("Agent1337")).toBeTruthy();
+    expect(screen.getByText("No API key")).toBeTruthy();
+  });
+
+  it("opens menu and shows unconfigured message with Configure in Settings button", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "https://api.agent1337.internal",
+      model: "",
+      hasKey: false,
+      keyMask: "",
+      fromEnv: false,
+      models: [],
+    });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({
+      active: "",
+      list: [],
+    });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+
+    const onOpenSettings = vi.fn();
+    let res: ReturnType<typeof render>;
+    await act(async () => {
+      res = render(
+        React.createElement(Composer, {
+          disabled: false,
+          onEnsureConversation: vi.fn(),
+          onOpenSettings,
+        })
+      );
+    });
+
+    const trigger = screen.getByRole("button", { name: /Model:/i });
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+
+    expect(screen.getByText("Developer API key is not configured.")).toBeTruthy();
+
+    const configBtn = screen.getByRole("button", { name: /Configure in Settings/i });
+    expect(configBtn).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(configBtn);
+    });
+
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows switching to custom provider when Developer API is unconfigured", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "https://api.agent1337.internal",
+      model: "",
+      hasKey: false,
+      keyMask: "",
+      fromEnv: false,
+      models: [],
+    });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({
+      active: "",
+      list: [
+        {
+          id: "cp_ollama",
+          name: "Ollama Local",
+          baseUrl: "http://localhost:11434/v1",
+          apiKey: "",
+          model: "llama3:8b",
+        },
+      ],
+    });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    const activateSpy = vi.spyOn(wails, "customProviderActivate").mockResolvedValue({
+      id: "cp_ollama",
+      name: "Ollama Local",
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "",
+      model: "llama3:8b",
+    });
+
+    let res: ReturnType<typeof render>;
+    await act(async () => {
+      res = render(
+        React.createElement(Composer, {
+          disabled: false,
+          onEnsureConversation: vi.fn(),
+        })
+      );
+    });
+
+    const trigger = screen.getByRole("button", { name: /Model:/i });
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+
+    const ollamaBtn = screen.getByRole("menuitemradio", { name: /Ollama Local/i });
+    expect(ollamaBtn).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(ollamaBtn);
+    });
+
+    expect(activateSpy).toHaveBeenCalledWith("cp_ollama");
+  });
+
+  it("displays model list and selects model when provider is connected", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "https://api.agent1337.internal",
+      model: "agent1337-core",
+      hasKey: true,
+      keyMask: "ak_t••••1337",
+      fromEnv: false,
+      models: ["agent1337-core", "agent1337-deep"],
+    });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({
+      active: "",
+      list: [],
+    });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    const setModelSpy = vi.spyOn(wails, "providerSetModel").mockResolvedValue({
+      baseUrl: "https://api.agent1337.internal",
+      model: "agent1337-deep",
+      hasKey: true,
+      keyMask: "ak_t••••1337",
+      fromEnv: false,
+      models: ["agent1337-core", "agent1337-deep"],
+    });
+
+    let res: ReturnType<typeof render>;
+    await act(async () => {
+      res = render(
+        React.createElement(Composer, {
+          disabled: false,
+          onEnsureConversation: vi.fn(),
+        })
+      );
+    });
+
+    const trigger = screen.getByRole("button", { name: /Model:/i });
+    expect(screen.getByText("agent1337-core")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+
+    const deepModelBtn = screen.getByRole("menuitemradio", { name: "agent1337-deep" });
+    expect(deepModelBtn).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(deepModelBtn);
+    });
+
+    expect(setModelSpy).toHaveBeenCalledWith("agent1337-deep");
+  });
+});
