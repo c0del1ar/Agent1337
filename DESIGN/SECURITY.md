@@ -78,7 +78,9 @@ sanitized (`sanitizeDetail`).
 ## 6. Audit trail — append-only, central, reconstructable
 
 JSONL per month under `workspace/audit/` + SQLite mirror. Events:
-`tool.invoke|reject`, `policy.deny`, `shell.*` (gate + native-first),
+`tool.invoke|reject`, `policy.deny`, `class.block` (offensive class,
+no loaded scope — ADR 0001), `scope.block` (target out of guard
+scope), `shell.*` (gate + native-first),
 `tool.approval_required|approved|denied`, `mode.change`,
 `settings.change`, `provider.test`, `mcp.invoke|server_saved|
 resource_read|prompt_get`, `agent.spawn|message|collect|cancel|result`,

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  AlertTriangleIcon,
   CompassIcon,
   PlugIcon,
   RadioIcon,
@@ -10,6 +9,7 @@ import {
 import { useChatStore } from "../../stores/chatStore";
 import { useTaskStore } from "../../stores/taskStore";
 import { useOffensiveScopeHint } from "../../lib/offensiveScope";
+import { OffensiveScopeHintChip } from "../OffensiveScopeHintChip";
 import { Agent1337Logo } from "../Agent1337Logo";
 
 interface QuickPreset {
@@ -142,13 +142,8 @@ export function EmptyState() {
       <HeroStatus />
 
       {offensiveHint && (
-        <div
-          className="mission-scope-hint"
-          role="status"
-          title="Offensive-class tool calls are rejected by the gateway until this project loads program scope (ADR 0001)"
-        >
-          <AlertTriangleIcon size={12} />
-          <span>Offensive tools need program scope — load it in the project's Scope panel</span>
+        <div className="mission-scope-hint">
+          <OffensiveScopeHintChip />
         </div>
       )}
 

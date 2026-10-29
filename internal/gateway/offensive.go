@@ -13,21 +13,9 @@ import (
 	"agent1337/internal/registry"
 )
 
-// classScopeLoaded melapor apakah percakapan ini punya program scope
-// yang benar-benar dimuat: proyek ada, config scope ada, dan ada entri.
-// Config tanpa entri (proyek baru, sinkronisasi kosong) dianggap belum
-// dimuat — tidak ada dasar otorisasi yang bisa diklaim darinya.
-func classScopeLoaded(ctx context.Context, g *Gateway, convID string) bool {
-	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
-	if wsID == "" {
-		return false
-	}
-	cfg, ok := programs.Load(ctx, g.db, wsID)
-	return ok && len(cfg.Entries) > 0
-}
-
 // checkOffensiveScope mengizinkan panggilan tool offensive-class hanya
-// bila proyek sudah memuat program scope. Pemanggil (Execute) meletakkan
+// bila proyek sudah memuat program scope (programs.ScopeLoaded — satu
+// definisi "dimuat" bersama blok prompt). Pemanggil (Execute) meletakkan
 // ini SETELAH deny list — larangan kebijakan user tetap menang — dan
 // SEBELUM mode, sehingga tidak bisa dilewati mode otonomi apa pun,
 // termasuk full access: seperti scope guard, ini kepatuhan platform
@@ -37,7 +25,7 @@ func (g *Gateway) checkOffensiveScope(ctx context.Context, convID string, tool *
 	if !tool.Offensive {
 		return true
 	}
-	return classScopeLoaded(ctx, g, convID)
+	return programs.ScopeLoaded(ctx, g.db, programs.WorkspaceIDFor(ctx, g.db, convID))
 }
 
 // offensiveBlockError pesan penolakan untuk model: sebut kelasnya, kenapa

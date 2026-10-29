@@ -61,6 +61,7 @@ import {
 import { useAgentStore } from "../stores/agentStore";
 import { useChatStore } from "../stores/chatStore";
 import { useOffensiveScopeHint } from "../lib/offensiveScope";
+import { OffensiveScopeHintChip } from "./OffensiveScopeHintChip";
 
 export interface ComposerProps {
   disabled: boolean;
@@ -834,14 +835,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
       )}
       {offensiveHint && (
         <div className="composer-attachments">
-          <span
-            className="attach-chip scope-hint-chip"
-            role="status"
-            title="Offensive-class tool calls are rejected by the gateway until this project loads program scope (ADR 0001)"
-          >
-            <AlertTriangleIcon size={12} />
-            <span>Offensive tools need program scope — load it in the project's Scope panel</span>
-          </span>
+          <OffensiveScopeHintChip />
         </div>
       )}
       {preview && (

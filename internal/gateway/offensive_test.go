@@ -8,6 +8,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,8 +47,10 @@ func registerOffensiveProbe() {
 	})
 }
 
-// auditHasEvent melapor apakah event muncul di jejak JSONL audit
-// workspace test (audit/audit-YYYY-MM.jsonl).
+// auditHasEvent melapor apakah event muncul sebagai FIELD event di jejak
+// JSONL audit workspace test (audit/audit-YYYY-MM.jsonl) — dicocokkan
+// per-baris, bukan substring, supaya teks detail yang kebetulan memuat
+// nama event tidak dihitung.
 func auditHasEvent(t *testing.T, dir, event string) bool {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(dir, "audit", "audit-*.jsonl"))
@@ -59,8 +62,16 @@ func auditHasEvent(t *testing.T, dir, event string) bool {
 		if err != nil {
 			t.Fatalf("baca %s: %v", f, err)
 		}
-		if strings.Contains(string(raw), `"`+event+`"`) {
-			return true
+		for _, line := range strings.Split(string(raw), "\n") {
+			if line == "" {
+				continue
+			}
+			var rec struct {
+				Event string `json:"event"`
+			}
+			if json.Unmarshal([]byte(line), &rec) == nil && rec.Event == event {
+				return true
+			}
 		}
 	}
 	return false
@@ -178,6 +189,39 @@ func TestOffensiveClassDenyRecorded(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("task tidak terminal setelah ditolak")
+}
+
+// TestOffensiveClassAutoDeniesOnApprovalTimeout membuktikan kriteria
+// "timeout teraudit" di seam gateway: task parkir kelas auto-deny oleh
+// taskmgr saat timer approval habis — keputusannya persist sebagai gate
+// decision "denied" (baris DB), jalur yang sama untuk semua tool
+// ber-gate. Audit baris approval/deny milik lapisan binding; timer
+// auto-deny tidak lewat sana (prilaku lama, bukan bagian kelas).
+func TestOffensiveClassAutoDeniesOnApprovalTimeout(t *testing.T) {
+	registerOffensiveProbe()
+	g, _ := newTestGatewayDir(t)
+	convID := mustGuardConv(t, g)
+
+	old := taskmgr.ApprovalTimeout
+	taskmgr.ApprovalTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { taskmgr.ApprovalTimeout = old })
+
+	res := g.Execute(context.Background(), "offensive_probe", nil, convID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		task, ok := g.tasks.Get(res.TaskID)
+		if ok && task.GetStatus().Terminal() {
+			if _, _, _, decision := task.GateSnapshot(); decision != "denied" {
+				t.Errorf("decision = %q, ingin denied (auto-deny timeout)", decision)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("task parkir tidak auto-deny sebelum batas waktu")
 }
 
 func TestOffensiveClassGatesEvenInFullMode(t *testing.T) {

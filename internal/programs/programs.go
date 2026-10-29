@@ -361,6 +361,20 @@ func GuardBlock(ctx context.Context, db *store.DB, convID string) string {
 // prompt tidak boleh memakan budget konteks tanpa batas.
 const offensiveBlockMaxTools = 20
 
+// ScopeLoaded melapor apakah proyek punya program scope yang benar-benar
+// dimuat: config ada DAN ada entri. Config tanpa entri (proyek baru,
+// sinkronisasi kosong) dianggap belum dimuat — tidak ada dasar
+// otorisasi yang bisa diklaim darinya. Satu definisi "dimuat" dipakai
+// gateway (kelas offensive, ADR 0001) dan prompt block di sini supaya
+// keduanya tidak menyimpang.
+func ScopeLoaded(ctx context.Context, db *store.DB, wsID string) bool {
+	if wsID == "" {
+		return false
+	}
+	cfg, ok := Load(ctx, db, wsID)
+	return ok && len(cfg.Entries) > 0
+}
+
 // offensiveToolNames mengembalikan nama seluruh tool offensive-class
 // yang terdaftar, terurut (registry.All() sudah terurut nama).
 func offensiveToolNames() []string {
@@ -385,13 +399,11 @@ func OffensiveBlock(ctx context.Context, db *store.DB, convID string) string {
 	if len(names) == 0 {
 		return ""
 	}
-	if wsID := WorkspaceIDFor(ctx, db, convID); wsID != "" {
-		if cfg, ok := Load(ctx, db, wsID); ok && len(cfg.Entries) > 0 {
-			return ""
-		}
+	if wsID := WorkspaceIDFor(ctx, db, convID); wsID != "" && ScopeLoaded(ctx, db, wsID) {
+		return ""
 	}
 	var b strings.Builder
-	b.WriteString("OFFENSIVE TOOLS OFFLINE — this project has no loaded program scope.\n")
+	b.WriteString("OFFENSIVE TOOLS OFFLINE — no loaded program scope for this conversation.\n")
 	b.WriteString("The gateway REJECTS every offensive-class tool call until the user loads program scope (Scope panel / program sync). Do not retry these tools; use ask_user to offer loading a program scope first.\n")
 	listed := 0
 	for _, name := range names {
