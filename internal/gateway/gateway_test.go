@@ -20,6 +20,14 @@ import (
 )
 
 func newTestGateway(t *testing.T) *Gateway {
+	g, _ := newTestGatewayDir(t)
+	return g
+}
+
+// newTestGatewayDir mengembalikan gateway test BESERTA foldernya —
+// test kelas offensive (offensive_test.go) membaca jejak audit JSONL
+// dari folder yang sama untuk memastikan setiap blok terekam.
+func newTestGatewayDir(t *testing.T) (*Gateway, string) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "app.db"), nil)
@@ -52,7 +60,7 @@ func newTestGateway(t *testing.T) *Gateway {
 	// dalam workspace — tanpa ini path relatif jatuh ke CWD test dan
 	// fixture bocor ke folder source.
 	g.SetContext(ContextProvider{WorkspacePath: dir})
-	return g
+	return g, dir
 }
 
 type nopSink struct{}

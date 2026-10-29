@@ -29,6 +29,11 @@ const (
 	// terpisah dari tool.reject supaya laporan bisa membedakan "schema
 	// salah" dari "menyentuh aset di luar program".
 	EventScopeBlock Event = "scope.block"
+	// Kelas offensive (ADR 0001): panggilan tool offensive-class ditolak
+	// karena proyek belum punya program scope yang dimuat. Jejaknya
+	// terpisah dari scope.block: ini blok AUTORISASI (tidak ada scope
+	// dimuat sama sekali), bukan blok target per-target.
+	EventClassBlock Event = "class.block"
 	// Transisi state temuan (issue #23) — isi laporan TIDAK ikut
 	// direkam, hanya perpindahan state + id temuan.
 	EventFindingState Event = "finding.state"

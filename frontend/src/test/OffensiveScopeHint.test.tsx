@@ -1,0 +1,81 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import React from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { useOffensiveScopeHint, resetOffensiveScopeCacheForTests } from "../lib/offensiveScope";
+import * as wails from "../lib/wails";
+import { useChatStore } from "../stores/chatStore";
+
+// Probe kecil: hook tidak punya UI sendiri — statusnya dibaca dari DOM.
+function Probe() {
+  const hint = useOffensiveScopeHint();
+  return <div data-testid="hint">{hint ? "on" : "off"}</div>;
+}
+
+describe("Offensive scope hint (ADR 0001, ticket #63)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    resetOffensiveScopeCacheForTests();
+    useChatStore.setState({
+      activeConvId: null,
+      pendingWorkspaceId: null,
+      conversations: [],
+    });
+  });
+
+  it("stays off when no offensive-class tool is registered", async () => {
+    vi.spyOn(wails, "toolList").mockResolvedValue([
+      { name: "port_scan", offensive: false },
+    ] as unknown as wails.ToolInfo[]);
+
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("off"));
+  });
+
+  it("turns on with an offensive tool and no project scope", async () => {
+    vi.spyOn(wails, "toolList").mockResolvedValue([
+      { name: "port_scan", offensive: false },
+      { name: "offensive_probe", offensive: true },
+    ] as unknown as wails.ToolInfo[]);
+    useChatStore.setState({ pendingWorkspaceId: "ws_bare" });
+    vi.spyOn(wails, "scopeGet").mockResolvedValue({
+      guard: false,
+      entries: [],
+    } as wails.ScopeConfig);
+
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("on"));
+  });
+
+  it("stays off when the project has loaded scope entries", async () => {
+    vi.spyOn(wails, "toolList").mockResolvedValue([
+      { name: "offensive_probe", offensive: true },
+    ] as unknown as wails.ToolInfo[]);
+    useChatStore.setState({
+      activeConvId: "c1",
+      conversations: [{ id: "c1", workspaceId: "ws_guard" } as never],
+    });
+    vi.spyOn(wails, "scopeGet").mockResolvedValue({
+      guard: true,
+      entries: [{ kind: "domain", value: "example.com" }],
+    } as wails.ScopeConfig);
+
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("off"));
+  });
+
+  it("treats a conversation without a project as scope-less", async () => {
+    vi.spyOn(wails, "toolList").mockResolvedValue([
+      { name: "offensive_probe", offensive: true },
+    ] as unknown as wails.ToolInfo[]);
+    // Tanpa pendingWorkspaceId dan tanpa percakapan: tidak ada tempat
+    // memuat scope — hint on.
+    vi.spyOn(wails, "scopeGet").mockResolvedValue({
+      guard: false,
+      entries: [],
+    } as wails.ScopeConfig);
+
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("on"));
+    expect(wails.scopeGet).not.toHaveBeenCalled();
+  });
+});

@@ -4183,6 +4183,26 @@ button.tool-result-chip:hover {
   font-size: var(--text-xs);
 }
 
+/* Chip butuh-scope kelas offensive (ADR 0001): amber = perhatian yang
+   bisa pulih (scope bisa dimuat), bukan error merah. */
+.scope-hint-chip {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.mission-scope-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  background: var(--bg-surface);
+  font-size: var(--text-xs);
+}
+
 .attach-remove {
   display: inline-flex;
   color: var(--text-muted);

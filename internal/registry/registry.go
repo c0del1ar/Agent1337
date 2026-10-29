@@ -192,6 +192,13 @@ type Tool struct {
 	RiskLevel         Risk
 	RequiresPrivilege bool
 	InputKind         InputKind
+	// Offensive menandai tool kelas offensive (ADR 0001): WAJIB punya
+	// program scope proyek yang dimuat — gateway menolak panggilannya
+	// saat scope kosong, di semua mode termasuk full — dan SELALU
+	// diparkir untuk persetujuan user. Default manifest-nya RiskLevel
+	// high. Populasi tool lama tidak menyatakan kelas ini dan tidak
+	// berubah; hanya tool baru yang ikut waves toolset-extension.
+	Offensive bool
 	// MITRE ATT&CK: teknik yang diemulasikan tool ini — vocab standar
 	// purple teaming, tampil di laporan coverage matrix.
 	MitreID   string

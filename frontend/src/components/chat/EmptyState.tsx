@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  AlertTriangleIcon,
   CompassIcon,
   PlugIcon,
   RadioIcon,
@@ -8,6 +9,7 @@ import {
 } from "../icons";
 import { useChatStore } from "../../stores/chatStore";
 import { useTaskStore } from "../../stores/taskStore";
+import { useOffensiveScopeHint } from "../../lib/offensiveScope";
 import { Agent1337Logo } from "../Agent1337Logo";
 
 interface QuickPreset {
@@ -108,6 +110,9 @@ function HeroStatus() {
 
 export function EmptyState() {
   const setComposerText = useChatStore((s) => s.setComposerText);
+  // Kelas offensive (ADR 0001): launcher memberi tahu operator SEBELUM
+  // misi disusun bila tool kelas pasti ditolak gateway.
+  const offensiveHint = useOffensiveScopeHint();
   const [target, setTarget] = useState("127.0.0.1/32");
 
   const applyPrompt = (text: string) => {
@@ -135,6 +140,17 @@ export function EmptyState() {
         operator console.
       </p>
       <HeroStatus />
+
+      {offensiveHint && (
+        <div
+          className="mission-scope-hint"
+          role="status"
+          title="Offensive-class tool calls are rejected by the gateway until this project loads program scope (ADR 0001)"
+        >
+          <AlertTriangleIcon size={12} />
+          <span>Offensive tools need program scope — load it in the project's Scope panel</span>
+        </div>
+      )}
 
       {/* Target scope specifier */}
       <div className="mission-target-bar">

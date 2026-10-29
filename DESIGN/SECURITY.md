@@ -23,6 +23,15 @@ the feature itself is not a tool (see playbooks — they call
   is audited (`shell.approved|denied`, `tool.approved`, `tool.denied`).
 - Native-first keeps the model on native tools (report/ATT&CK data)
   over raw shell; overrides are explicit and audited.
+- **Offensive tool class (ADR 0001)**: a tool that declares `Offensive`
+  requires a **loaded program scope** — the gateway rejects its calls
+  (audited as `class.block`) while the project has none, **in every
+  mode including Full Access**, and always parks it for approval. The
+  system prompt carries an `OFFENSIVE TOOLS OFFLINE` block so the model
+  knows before calling. Once scope is loaded, class targets are scope
+  guard-evaluated regardless of the project's guard flag. The deny
+  list still outranks the class check; the existing tool population
+  does not declare the class and is unaffected.
 
 ## 3. The model sees summaries, not raw output
 

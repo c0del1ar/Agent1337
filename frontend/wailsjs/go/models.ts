@@ -549,6 +549,7 @@ export namespace main {
 	    mitreName?: string;
 	    tactic?: string;
 	    tacticRank: number;
+	    offensive?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ToolInfo(source);
@@ -567,6 +568,7 @@ export namespace main {
 	        this.mitreName = source["mitreName"];
 	        this.tactic = source["tactic"];
 	        this.tacticRank = source["tacticRank"];
+	        this.offensive = source["offensive"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

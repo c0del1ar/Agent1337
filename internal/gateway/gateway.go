@@ -228,6 +228,20 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		return Result{Status: "rejected", Error: reason}
 	}
 
+	// Kelas offensive (ADR 0001): SETELAH deny list — larangan kebijakan
+	// user tetap menang — dan SEBELUM mode, jadi berlaku di semua mode
+	// termasuk full access. Penolakan hard dengan event audit sendiri,
+	// bukan approval: memuat program scope adalah keputusan proyek,
+	// bukan persetujuan sekali-jalan atas satu panggilan.
+	if !g.checkOffensiveScope(ctx, convID, tool) {
+		g.record(audit.EventClassBlock, toolName, "", audit.Detail{
+			"args": auditArgs(toolName, args)["args"],
+			"reason": "program scope belum dimuat",
+		}, audit.OutcomeRejected)
+		g.log.Warn("gateway: tool call blocked, offensive class tanpa program scope", "tool", toolName)
+		return Result{Status: "rejected", Error: offensiveBlockError(toolName)}
+	}
+
 	// Mode kebijakan otonomi (PLAN/13): dibaca per-pemanggilan supaya
 	// pergantian mode di tengah giliran langsung berlaku. Plan menolak
 	// tool eksekusi sebelum validasi — sinyal utama untuk model.
@@ -332,7 +346,10 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 			Subject: gateSubject(tool, clean),
 		}
 	}
-	if mode == ModeFull {
+	// Kelas offensive tidak pernah kehilangan gate-nya (ADR 0001):
+	// persetujuan kelas adalah kebijakan platform, bukan preferensi
+	// risiko yang boleh dilepas mode full.
+	if mode == ModeFull && !tool.Offensive {
 		gated = false
 	}
 	if mode == ModeCautious && !gated && (tool.Kind == registry.KindScanner || tool.RiskLevel == registry.RiskMedium || tool.RiskLevel == registry.RiskHigh) {
@@ -387,6 +404,17 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 // RiskLevel=high (kebijakan statis O-2). gated=false berarti pemanggilan
 // tidak pernah lewat gate — langsung dieksekusi.
 func (g *Gateway) gateVerdict(tool *registry.Tool, clean map[string]any) (registry.GateVerdict, bool) {
+	if tool.Offensive {
+		// Kelas offensive SELALU ber-gate high (ADR 0001) — menimpa
+		// verdict Gate func maupun RiskLevel manifest: kelas adalah
+		// kebijakan platform, bukan klasifikasi per-pemanggilan, jadi
+		// manifest yang salah menulis risk level rendah tetap ter-gate.
+		return registry.GateVerdict{
+			Level:   string(registry.RiskHigh),
+			Reason:  "tool " + tool.Name + " kelas offensive (wajib persetujuan)",
+			Subject: gateSubject(tool, clean),
+		}, true
+	}
 	if tool.Gate != nil {
 		return tool.Gate(clean), true
 	}

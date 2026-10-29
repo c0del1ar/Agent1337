@@ -400,6 +400,12 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	if block := programs.GuardBlock(ctx, db, convID); block != "" {
 		sysContent += "\n\n" + block
 	}
+	// Kelas offensive (ADR 0001): model diberi tahu SEBELUM memanggil —
+	// tanpa ini, tool offline hanya menghasilkan spam penolakan, bukan
+	// rencana yang membantu user memuat scope.
+	if block := programs.OffensiveBlock(ctx, db, convID); block != "" {
+		sysContent += "\n\n" + block
+	}
 	// Index skill ikut system prompt, isinya tidak: model perlu tahu
 	// playbook apa yang tersedia, tapi baru membacanya saat relevan.
 	discovered := skills.Discover(opts.Roots)

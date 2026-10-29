@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"strings"
 
+	"agent1337/internal/registry"
 	"agent1337/internal/store"
 )
 
@@ -351,6 +352,55 @@ func GuardBlock(ctx context.Context, db *store.DB, convID string) string {
 		}
 		fmt.Fprintf(&b, "Eligibility note (%s %s): %s\n", e.Kind, e.Value, ins)
 		n++
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// offensiveBlockMaxTools membatasi daftar nama tool di blok prompt —
+// daftar kelas akan tumbuh mengikuti waves toolset-extension, dan blok
+// prompt tidak boleh memakan budget konteks tanpa batas.
+const offensiveBlockMaxTools = 20
+
+// offensiveToolNames mengembalikan nama seluruh tool offensive-class
+// yang terdaftar, terurut (registry.All() sudah terurut nama).
+func offensiveToolNames() []string {
+	var out []string
+	for _, t := range registry.All() {
+		if t.Offensive {
+			out = append(out, t.Name)
+		}
+	}
+	return out
+}
+
+// OffensiveBlock merender blok OFFENSIVE TOOLS OFFLINE untuk system
+// prompt (ADR 0001): percakapan ini belum punya program scope dimuat,
+// jadi gateway akan MENOLAK setiap tool offensive-class. Kosong bila
+// tidak ada tool kelas yang terdaftar, atau scope proyek sudah dimuat —
+// pemanggil tidak menambahkan apa pun. Berbeda dari GuardBlock, blok
+// ini juga muncul untuk percakapan umum (tanpa proyek): tidak ada
+// proyek berarti tidak ada tempat memuat scope.
+func OffensiveBlock(ctx context.Context, db *store.DB, convID string) string {
+	names := offensiveToolNames()
+	if len(names) == 0 {
+		return ""
+	}
+	if wsID := WorkspaceIDFor(ctx, db, convID); wsID != "" {
+		if cfg, ok := Load(ctx, db, wsID); ok && len(cfg.Entries) > 0 {
+			return ""
+		}
+	}
+	var b strings.Builder
+	b.WriteString("OFFENSIVE TOOLS OFFLINE — this project has no loaded program scope.\n")
+	b.WriteString("The gateway REJECTS every offensive-class tool call until the user loads program scope (Scope panel / program sync). Do not retry these tools; use ask_user to offer loading a program scope first.\n")
+	listed := 0
+	for _, name := range names {
+		if listed >= offensiveBlockMaxTools {
+			fmt.Fprintf(&b, "- … and %d more\n", len(names)-listed)
+			break
+		}
+		b.WriteString("- " + name + "\n")
+		listed++
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

@@ -299,6 +299,8 @@ export interface ToolInfo {
   tactic?: string;
   /** Urutan kolom ATT&CK; -1 bila tekniknya tidak dikenal. */
   tacticRank: number;
+  /** Kelas offensive (ADR 0001): panggilan ditolak gateway sampai proyek memuat program scope. */
+  offensive?: boolean;
 }
 
 export interface GatewayResult {

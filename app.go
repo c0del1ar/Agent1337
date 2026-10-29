@@ -216,6 +216,7 @@ func (a *App) ToolList() []ToolInfo {
 			Params: t.Params, MaxTargets: t.MaxTargets,
 			MitreID: t.MitreID, MitreName: t.MitreName,
 			Tactic: string(registry.TacticFor(t.MitreID)), TacticRank: registry.TacticRankOf(t.MitreID),
+			Offensive: t.Offensive,
 		})
 	}
 	return out
@@ -239,6 +240,10 @@ type ToolInfo struct {
 	// sendiri lalu menyimpang dari backend.
 	Tactic     string `json:"tactic,omitempty"`
 	TacticRank int    `json:"tacticRank"`
+	// Offensive menandai kelas offensive (ADR 0001): UI menampilkan
+	// butuh-scope sebelum submit — panggilannya ditolak gateway sampai
+	// proyek memuat program scope.
+	Offensive bool `json:"offensive"`
 }
 
 // DevRunTool adalah "direct mode" dev (PLAN/08 Phase 1): menjalankan tool

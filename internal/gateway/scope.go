@@ -575,7 +575,14 @@ func (g *Gateway) checkScope(ctx context.Context, convID string, tool *registry.
 		return scopeVerdict{ok: true}
 	}
 	cfg, ok := programs.Load(ctx, g.db, wsID)
-	if !ok || !cfg.Guard {
+	if !ok {
+		return scopeVerdict{ok: true}
+	}
+	// Guard adalah pilihan proyek — KECUALI untuk tool offensive-class
+	// (ADR 0001, GLOSSARY "Offensive tool class"): begitu scope program
+	// dimuat, targetnya dibatasi ke dalam scope terlepas dari flag guard
+	// proyek. Tool lama tidak menyatakan kelas, jadi tidak tersentuh.
+	if !cfg.Guard && !tool.Offensive {
 		return scopeVerdict{ok: true}
 	}
 	for _, p := range tool.Params {

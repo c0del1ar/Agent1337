@@ -60,6 +60,7 @@ import {
 } from "../lib/slashCommands";
 import { useAgentStore } from "../stores/agentStore";
 import { useChatStore } from "../stores/chatStore";
+import { useOffensiveScopeHint } from "../lib/offensiveScope";
 
 export interface ComposerProps {
   disabled: boolean;
@@ -96,6 +97,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   const streaming = useChatStore((s) => s.streaming);
   const setChatError = useChatStore((s) => s.setChatError);
   const activeConvId = useChatStore((s) => s.activeConvId);
+  // Kelas offensive (ADR 0001): hint butuh-scope SEBELUM submit — gateway
+  // pasti menolak panggilan kelas saat proyek belum memuat program scope.
+  const offensiveHint = useOffensiveScopeHint();
   const queue = useChatStore((s) => s.queue);
   const setQueue = useChatStore((s) => s.setQueue);
   const dropQueued = useChatStore((s) => s.dropQueued);
@@ -825,6 +829,18 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
             <button className="attach-remove" onClick={() => setAttachError(null)} aria-label="Dismiss attachment error">
               <XIcon size={11} />
             </button>
+          </span>
+        </div>
+      )}
+      {offensiveHint && (
+        <div className="composer-attachments">
+          <span
+            className="attach-chip scope-hint-chip"
+            role="status"
+            title="Offensive-class tool calls are rejected by the gateway until this project loads program scope (ADR 0001)"
+          >
+            <AlertTriangleIcon size={12} />
+            <span>Offensive tools need program scope — load it in the project's Scope panel</span>
           </span>
         </div>
       )}
