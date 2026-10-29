@@ -561,6 +561,13 @@ type scopeVerdict struct {
 	ok       bool
 	target   string
 	excluded bool
+	// omitted terisi untuk tool ScopeOmit: target di luar scope yang
+	// DIBUANG (bukan alasan penolakan — panggilan tetap jalan dengan
+	// target tersisa). Daftarnya sampai ke tool via Extra.
+	omitted []string
+	// allOmitted: semua target terbuang — tetap ditolak, tidak ada
+	// yang bisa discan.
+	allOmitted bool
 }
 
 // checkScope mengevaluasi semua param jaringan (hostlist/url) yang sudah
@@ -585,12 +592,33 @@ func (g *Gateway) checkScope(ctx context.Context, convID string, tool *registry.
 	if !cfg.Guard && !tool.Offensive {
 		return scopeVerdict{ok: true}
 	}
+	var omitted []string
+	keptTotal := 0
 	for _, p := range tool.Params {
 		if p.Type != registry.ParamHostlist && p.Type != registry.ParamURL {
 			continue
 		}
 		vals, ok := clean[p.Name].([]string)
 		if !ok {
+			continue
+		}
+		// ScopeOmit (ticket #69): filter per-target — yang di luar scope
+		// dibuang, yang di dalam tetap jalan. Untuk scanner luas yang
+		// targetnya hasil chaining: satu host basi tidak boleh membunuh
+		// scan sehala. Jika SEMUA terbuang, tetap ditolak (tidak ada
+		// yang bisa discan) supaya model tidak mengira scan berjalan.
+		if tool.ScopeOmit {
+			kept := make([]string, 0, len(vals))
+			for _, v := range vals {
+				inScope, _ := programs.Evaluate(v, cfg.Entries)
+				if inScope {
+					kept = append(kept, v)
+				} else {
+					omitted = append(omitted, v)
+				}
+			}
+			clean[p.Name] = kept
+			keptTotal += len(kept)
 			continue
 		}
 		for _, v := range vals {
@@ -600,6 +628,12 @@ func (g *Gateway) checkScope(ctx context.Context, convID string, tool *registry.
 			}
 		}
 	}
+	if len(omitted) > 0 {
+		if keptTotal == 0 {
+			return scopeVerdict{target: omitted[0], allOmitted: true, omitted: omitted}
+		}
+		return scopeVerdict{ok: true, omitted: omitted}
+	}
 	return scopeVerdict{ok: true}
 }
 
@@ -607,6 +641,9 @@ func (g *Gateway) checkScope(ctx context.Context, convID string, tool *registry.
 // (exclusion vs tanpa kecocokan), dan ke mana harus pergi (ask_user) —
 // model tidak boleh mencoba-coba variasi target untuk lolos.
 func (v scopeVerdict) blockError(toolName string) string {
+	if v.allOmitted {
+		return fmt.Sprintf("scope guard aktif: SEMUA %d target di luar scope program — %s tidak punya apa pun untuk discan. Jangan coba variasi; minta user memperluas scope (ask_user) atau pilih target yang di dalam scope", len(v.omitted), toolName)
+	}
 	if v.excluded {
 		return fmt.Sprintf("scope guard aktif: %q ada di EXCLUSION scope program — target ini tidak boleh disentuh. Jangan coba variasi lain; minta user memperluas scope (ask_user) atau pilih target lain", v.target)
 	}

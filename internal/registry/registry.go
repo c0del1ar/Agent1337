@@ -205,6 +205,13 @@ type Tool struct {
 	// tools.RequireBinaries — manifest hanya mendeklarasikan, error-nya
 	// menyebut nama binary yang kurang (operator yang instal).
 	Binaries []string
+	// ScopeOmit (ticket #69): scope guard mengevaluasi target PER-TARGET
+	// — yang di luar scope DIBUANG sebelum eksekusi (daftarnya sampai ke
+	// tool via Extra "scope_omitted" untuk Notes ringkasan), yang di
+	// dalam tetap jalan. Default (false): satu target di luar scope
+	// menolak SELURUH panggilan. Untuk scanner luas yang targetnya hasil
+	// chaining — satu host basi tidak boleh membunuh scan sehala.
+	ScopeOmit bool
 	// MITRE ATT&CK: teknik yang diemulasikan tool ini — vocab standar
 	// purple teaming, tampil di laporan coverage matrix.
 	MitreID   string

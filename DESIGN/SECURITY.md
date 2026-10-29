@@ -29,9 +29,13 @@ the feature itself is not a tool (see playbooks — they call
   mode including Full Access**, and always parks it for approval. The
   system prompt carries an `OFFENSIVE TOOLS OFFLINE` block so the model
   knows before calling. Once scope is loaded, class targets are scope
-  guard-evaluated regardless of the project's guard flag. The deny
-  list still outranks the class check; the existing tool population
-  does not declare the class and is unaffected.
+  guard-evaluated regardless of the project's guard flag — with one
+  manifest-declared exception: `ScopeOmit` tools (broad chained
+  scanners, ticket #69) get out-of-scope targets DROPPED per-target
+  instead of a whole-call rejection, with the omissions audited and
+  surfaced in the summary; an all-targets-dropped call is still
+  rejected. The deny list still outranks the class check; the existing
+  tool population does not declare the class and is unaffected.
 
 ## 3. The model sees summaries, not raw output
 

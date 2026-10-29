@@ -276,14 +276,17 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 
 	// Scope guard proyek (issue #21): SETELAH finalizeTargets (target
 	// chaining ikut dievaluasi) dan SEBELUM audit invoke — seperti deny
-	// list, berlaku di semua mode. Penolakan hard, bukan approval.
-	if v := g.checkScope(ctx, convID, tool, clean); !v.ok {
+	// list, berlaku di semua mode. Penolakan hard, bukan approval —
+	// KECUALI tool ScopeOmit (ticket #69): target di luar scope dibuang
+	// per-target, sisanya jalan, daftar buangannya sampai ke tool.
+	sv := g.checkScope(ctx, convID, tool, clean)
+	if !sv.ok {
 		g.record(audit.EventScopeBlock, toolName, "", audit.Detail{
-			"target": v.target, "excluded": v.excluded,
+			"target": sv.target, "excluded": sv.excluded, "all_omitted": sv.allOmitted,
 		}, audit.OutcomeRejected)
 		g.log.Warn("gateway: tool call blocked by scope guard",
-			"tool", toolName, "target", v.target)
-		return Result{Status: "rejected", Error: v.blockError(toolName)}
+			"tool", toolName, "target", sv.target)
+		return Result{Status: "rejected", Error: sv.blockError(toolName)}
 	}
 
 	// Replay terautentikasi (issue #28): alias auth_profile di-resolve ke
@@ -330,6 +333,11 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	invokeDetail := auditArgs(toolName, clean)
 	if mode != ModeStandard {
 		invokeDetail["mode"] = string(mode)
+	}
+	if len(sv.omitted) > 0 {
+		// ScopeOmit: jumlah target yang dibuang guard tercatat di audit —
+		// laporan bisa menunjukkan blast radius scan yang benar.
+		invokeDetail["scope_omitted"] = len(sv.omitted)
 	}
 	g.record(audit.EventToolInvoke, toolName, "", invokeDetail, audit.OutcomeOk)
 
@@ -379,7 +387,12 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		if d := tools.ApprovalDiff(tool.Name, clean); d != "" {
 			clean["diff"] = d
 		}
-		t, err := g.tasks.SubmitPendingExtra(tool, clean, convID, verdict, taskExtra(authHdr, hasAuth))
+		// Extra jalur parkir harus sama lengkapnya dengan jalur langsung:
+		// task kelas offensive (template_scan dsb.) disetujui user lalu
+		// jalan lewat sini — tanpa omissions/findings, temuan dan daftar
+		// target terbuang hilang diam-diam.
+		t, err := g.tasks.SubmitPendingExtra(tool, clean, convID, verdict,
+			mergeExtra(taskExtra(authHdr, hasAuth), omissionsExtra(sv.omitted), g.findingsExtraFor(convID)))
 		if err != nil {
 			g.log.Error("gateway: submit pending task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task tertunda: " + err.Error()}
@@ -400,14 +413,70 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 
 	switch tool.Kind {
 	case registry.KindUtility:
-		return g.executeUtility(ctx, tool, clean, attachments, convID)
+		return g.executeUtility(ctx, tool, clean, attachments, convID, sv.omitted)
 	default:
-		t, err := g.tasks.SubmitExtra(tool, clean, convID, taskExtra(authHdr, hasAuth))
+		// Extra scanner: auth header + daftar target terbuang guard
+		// (ScopeOmit) + closure findings (template_scan #69 melaporkan
+		// temuan langsung dari task, bukan lewat finding_create manual).
+		t, err := g.tasks.SubmitExtra(tool, clean, convID,
+			mergeExtra(taskExtra(authHdr, hasAuth), omissionsExtra(sv.omitted), g.findingsExtraFor(convID)))
 		if err != nil {
 			g.log.Error("gateway: submit task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task: " + err.Error()}
 		}
 		return Result{TaskID: t.ID, Status: "ok"}
+	}
+}
+
+// omissionsExtra membungkus daftar target terbuang guard (ScopeOmit)
+// sebagai Extra task — bila kosong, tidak ada yang ditambahkan.
+func omissionsExtra(omitted []string) map[string]any {
+	if len(omitted) == 0 {
+		return nil
+	}
+	return map[string]any{"scope_omitted": omitted}
+}
+
+// mergeExtra menggabungkan beberapa map Extra menjadi satu; map nil
+// dilewati, hasil kosong kembali nil.
+func mergeExtra(maps ...map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, m := range maps {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// findingsExtraFor menyuntikkan closure persistensi temuan untuk
+// percakapan proyek — dipakai utilityExtra (finding tools) dan task
+// scanner (template_scan melaporkan temuan langsung). Percakapan umum
+// tanpa proyek: nil — tool menolak dengan pesan yang menjelaskan itu.
+func (g *Gateway) findingsExtraFor(convID string) map[string]any {
+	if convID == "" {
+		return nil
+	}
+	wsID := programs.WorkspaceIDFor(context.Background(), g.db, convID)
+	if wsID == "" {
+		return nil
+	}
+	return map[string]any{
+		"finding_save": registry.FindingSaveFunc(g.findingSave(convID, wsID)),
+		"finding_list": registry.FindingListFunc(func(limit int) ([]registry.FindingSummary, error) {
+			rows, err := g.db.ListFindingsByProject(context.Background(), wsID, limit)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]registry.FindingSummary, 0, len(rows))
+			for _, f := range rows {
+				out = append(out, findingSummaryOf(f))
+			}
+			return out, nil
+		}),
 	}
 }
 
@@ -582,7 +651,7 @@ func truthy(s string) bool {
 
 // executeUtility menjalankan tool utility inline dengan emitter nop;
 // summary langsung dikembalikan untuk konteks model.
-func (g *Gateway) executeUtility(ctx context.Context, tool *registry.Tool, clean map[string]any, attachments []store.Attachment, convID string) Result {
+func (g *Gateway) executeUtility(ctx context.Context, tool *registry.Tool, clean map[string]any, attachments []store.Attachment, convID string, omitted []string) Result {
 	files := make([]registry.AttachmentFile, 0, len(attachments))
 	for _, a := range attachments {
 		files = append(files, registry.AttachmentFile{ID: a.ID, Filename: a.Filename, Path: a.Path, Entries: a.LineCount})
@@ -591,7 +660,7 @@ func (g *Gateway) executeUtility(ctx context.Context, tool *registry.Tool, clean
 		TaskID:      "u_" + ulid.Make().String(),
 		Params:      clean,
 		Attachments: files,
-		Extra:       g.utilityExtra(convID),
+		Extra:       mergeExtra(g.utilityExtra(convID), g.findingsExtraFor(convID), omissionsExtra(omitted)),
 	}
 	out, err := tool.Run(ctx, in, nopEmitter{})
 	if err != nil {
@@ -654,25 +723,6 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	// panel Scope) — bukan param model, tidak masuk args/audit.
 	if tok := g.hackerOneToken(); tok != "" {
 		extra["h1_token"] = tok
-	}
-	// Temuan terstruktur (issue #22): terikat PROYEK percakapan —
-	// percakapan umum tidak punya tempat menyimpannya, closure absen
-	// dan tool menolak dengan pesan yang menjelaskan itu.
-	if convID != "" {
-		if wsID := programs.WorkspaceIDFor(context.Background(), g.db, convID); wsID != "" {
-			extra["finding_save"] = registry.FindingSaveFunc(g.findingSave(convID, wsID))
-			extra["finding_list"] = registry.FindingListFunc(func(limit int) ([]registry.FindingSummary, error) {
-				rows, err := g.db.ListFindingsByProject(context.Background(), wsID, limit)
-				if err != nil {
-					return nil, err
-				}
-				out := make([]registry.FindingSummary, 0, len(rows))
-				for _, f := range rows {
-					out = append(out, findingSummaryOf(f))
-				}
-				return out, nil
-			})
-		}
 	}
 	return extra
 }
