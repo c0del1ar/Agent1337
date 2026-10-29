@@ -316,6 +316,19 @@ var rules = []rule{
 	},
 }
 
+// Register menambah rule always-match ke tabel §2b untuk binary eksternal
+// milik tool wrapper (ticket #64, binary wrapper pattern): pemanggilan
+// shell langsung ke binary tersebut diarahkan ke tool wrapper-nya —
+// hasilnya baris terstruktur seperti tool native, bukan teks terminal
+// (Q9). Dipanggil dari constructor tool wrapper saat startup; tabel
+// dianggap beku setelah itu, bukan ditulis saat Match berjalan.
+func Register(tool, why string, binaries ...string) {
+	if tool == "" || why == "" || len(binaries) == 0 {
+		panic("nativefirst: Register butuh tool, alasan, dan minimal satu binary")
+	}
+	rules = append(rules, rule{tool: tool, why: why, trigger: binaries, match: always})
+}
+
 // Match mengembalikan saran native untuk command, atau ok=false kalau
 // perintahnya tidak punya padanan native.
 func Match(command string) (Suggestion, bool) {

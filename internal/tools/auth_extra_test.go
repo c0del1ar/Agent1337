@@ -157,6 +157,10 @@ func TestAuthReplayWebCrawlGatedPage(t *testing.T) {
 	run := func(extra map[string]any) []registry.Row {
 		var rows []registry.Row
 		out, err := WebCrawl().Run(context.Background(), registry.Input{
+			// Workdir wajib: tanpa ini artifact crawl (crawl-report.jsonl)
+			// ditulis relatif ke CWD — bocor ke folder source (ticket #64
+			// menemukannya saat full suite).
+			Workdir: t.TempDir(),
 			Params: map[string]any{
 				"targets": []string{srv.URL}, "max_pages": int64(5),
 				"max_depth": int64(1), "concurrency": int64(1), "timeout_ms": int64(8000),
@@ -192,6 +196,7 @@ func TestAuthReplayWebCrawlGatedPage(t *testing.T) {
 	var anonPrivate bool
 	var anonRows []registry.Row
 	anonOut, err := WebCrawl().Run(context.Background(), registry.Input{
+		Workdir: t.TempDir(),
 		Params: map[string]any{
 			"targets": []string{srv.URL}, "max_pages": int64(5),
 			"max_depth": int64(1), "concurrency": int64(1), "timeout_ms": int64(8000),

@@ -199,6 +199,12 @@ type Tool struct {
 	// high. Populasi tool lama tidak menyatakan kelas ini dan tidak
 	// berubah; hanya tool baru yang ikut waves toolset-extension.
 	Offensive bool
+	// Binaries (ticket #64, binary wrapper pattern): program eksternal
+	// yang WAJIB terpasang untuk tool wrapper (hashcat, nuclei, dst.).
+	// Kosong untuk tool native. Run wajib menegakkan lewat
+	// tools.RequireBinaries — manifest hanya mendeklarasikan, error-nya
+	// menyebut nama binary yang kurang (operator yang instal).
+	Binaries []string
 	// MITRE ATT&CK: teknik yang diemulasikan tool ini — vocab standar
 	// purple teaming, tampil di laporan coverage matrix.
 	MitreID   string
