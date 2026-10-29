@@ -47,6 +47,8 @@ func runHTTPProbeAuth(t *testing.T, srvURL string, extra map[string]any) ([]regi
 	hostPart, portPart, _ := net.SplitHostPort(host)
 	var rows []registry.Row
 	_, err := HTTPProbe().Run(context.Background(), registry.Input{
+		// Workdir wajib: tanpa ini http_probe menulis report ke CWD.
+		Workdir: t.TempDir(),
 		Params: map[string]any{
 			"targets": []string{hostPart}, "ports": portPart,
 			"timeout_ms": int64(3000), "auth_profile": "admin",
@@ -89,6 +91,7 @@ func TestAuthReplayHeaderAppliedAndMasked(t *testing.T) {
 	// terlihat, sesi terbukti dipakai pada run pertama.
 	var anon []registry.Row
 	_, err = HTTPProbe().Run(context.Background(), registry.Input{
+		Workdir: t.TempDir(),
 		Params: map[string]any{
 			"targets": []string{"127.0.0.1"}, "ports": portOf(t, srv.URL),
 			"timeout_ms": int64(3000),
