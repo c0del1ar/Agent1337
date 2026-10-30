@@ -144,6 +144,10 @@ func RegisterAll() {
 	// Template scan (ticket #69): wrapper nuclei — kelas offensive +
 	// ScopeOmit + temuan otomatis ber-VRT. Wave bug bounty core slice.
 	registry.Register(TemplateScan())
+	// Utility layer (ticket #65): payload_craft = kelas offensive
+	// pertama di produksi; encode_chain = transformasi murni (benign).
+	registry.Register(PayloadCraft())
+	registry.Register(EncodeChain())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())
