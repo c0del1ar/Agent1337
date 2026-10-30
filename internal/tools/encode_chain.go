@@ -26,13 +26,13 @@ const (
 // EncodeChain mengembalikan definisi tool `encode_chain`.
 func EncodeChain() *registry.Tool {
 	return &registry.Tool{
-		Name:      "encode_chain",
-		Version:   "1.0.0",
-		Category:  "utility",
-		Kind:      registry.KindUtility,
-		RiskLevel: registry.RiskInfo,
-		InputKind: registry.InputNone,
-		Description: "Apply an encoding chain to a string, left to right — ops: url (query-escape), base64 (std), hex (UTF-8 bytes), unicode (every rune as \\uXXXX). Use it to transform payloads between verification steps (e.g. craft → hex → url). Pure local transform: no target is touched, no scope needed.",
+		Name:        "encode_chain",
+		Version:     "1.0.0",
+		Category:    "utility",
+		Kind:        registry.KindUtility,
+		RiskLevel:   registry.RiskInfo,
+		InputKind:   registry.InputNone,
+		Description: "Apply an encoding chain to a string, left to right — ops: url (query-escape, space becomes +), base64 (std), hex (lowercase, UTF-8 bytes), unicode (EVERY rune escaped as \\uXXXX, ASCII included). Use it to transform payloads between verification steps (e.g. craft → hex → url). Result is capped at 8 KB — a longer chain is refused, never truncated. Pure local transform: no target is touched, no scope needed.",
 		Params: []registry.Param{
 			{Name: "input", Type: registry.ParamString, Required: true,
 				Description: "String to transform (max 8 KB)"},
@@ -63,7 +63,7 @@ func applyEncodeOp(op, s string) (string, error) {
 	}
 }
 
-func runEncodeChain(_ context.Context, in registry.Input, _ registry.Emitter) (registry.Output, error) {
+func runEncodeChain(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
 	input := strParam(in.Params, "input", "")
 	if input == "" {
 		return registry.Output{}, fmt.Errorf("input wajib diisi")
@@ -86,7 +86,6 @@ func runEncodeChain(_ context.Context, in registry.Input, _ registry.Emitter) (r
 	}
 
 	current := input
-	notes := make([]string, 0, len(ops))
 	steps := make([]map[string]any, 0, len(ops))
 	for i, op := range ops {
 		next, err := applyEncodeOp(op, current)
@@ -94,20 +93,29 @@ func runEncodeChain(_ context.Context, in registry.Input, _ registry.Emitter) (r
 			return registry.Output{}, err
 		}
 		current = next
-		notes = append(notes, fmt.Sprintf("%d. %s → %s", i+1, op, truncateRunes(current, 200)))
-		steps = append(steps, map[string]any{"op": op, "output": truncateRunes(current, 2048)})
+		// Encoding boleh membesar (hex menggandakan byte) — hasil yang
+		// melewati batas ditolak, BUKAN dipotong diam-diam: payload yang
+		// terpotong bukan lagi payload yang sama.
+		if len(current) > encodeInputMax {
+			return registry.Output{}, fmt.Errorf("hasil rantai %d byte melebihi batas %d setelah op %d (%s) — kurangi input atau panjang rantai",
+				len(current), encodeInputMax, i+1, op)
+		}
+		steps = append(steps, map[string]any{"op": op, "output": current})
 	}
 
+	// Counter via emitter: jalur ber-gate (bila kelak berubah) membaca
+	// counter dari DB, bukan dari SummarySpec.
+	ev.Counter("ops", int64(len(ops)))
+
 	return registry.Output{Summary: registry.SummarySpec{
-		Tool:   "encode_chain",
-		Status: "ok",
+		Tool:     "encode_chain",
+		Status:   "ok",
 		Counters: map[string]int64{"ops": int64(len(ops))},
 		Fields: map[string]any{
 			"result": current,
 			"steps":  steps,
-			"input":  truncateRunes(input, 2048),
+			"input":  input,
 		},
-		Notes: notes,
 	}}, nil
 }
 

@@ -54,21 +54,27 @@ func TestPayloadCraftUnknownKindRejected(t *testing.T) {
 	}
 }
 
-func TestPayloadCraftFieldsExposePayloads(t *testing.T) {
+func TestPayloadCraftSamplesExposePayloads(t *testing.T) {
 	s := runForTest(t, PayloadCraft(), map[string]any{"kind": "cmd"})
-	list, ok := s.Fields["payloads"].([]string)
-	if !ok || len(list) == 0 {
-		t.Fatalf("Fields[payloads] harus berisi daftar: %v", s.Fields)
+	if len(s.Samples) == 0 {
+		t.Fatal("Samples harus berisi korpus")
 	}
-	// Marker uid= harus ada di korpus cmd — itulah yang dicari model.
-	found := false
+	if _, dup := s.Fields["payloads"]; dup {
+		t.Error("korpus di satu channel saja — Fields[payloads] duplikat Samples")
+	}
+	// Marker uid= harus ada di korpus cmd — itulah yang dicari model,
+	// termasuk varian URL-encoded-nya (encoded-command).
+	foundPlain, foundEncoded := false, false
 	for _, n := range s.Notes {
 		if strings.Contains(n, "uid=") {
-			found = true
+			foundPlain = true
+		}
+		if strings.Contains(n, "%3B+id") {
+			foundEncoded = true
 		}
 	}
-	if !found {
-		t.Error("korpus cmd harus menyebut marker uid=")
+	if !foundPlain || !foundEncoded {
+		t.Errorf("korpus cmd harus memuat marker uid= (plain %+v) dan bentuk URL-encoded (%v)", foundPlain, foundEncoded)
 	}
 }
 
@@ -81,9 +87,50 @@ func TestEncodeChainLeftToRight(t *testing.T) {
 	if got, _ := s.Fields["result"].(string); got != want {
 		t.Errorf("result = %q, ingin %q", got, want)
 	}
-	if len(s.Notes) != 2 {
-		t.Errorf("steps = %d, ingin 2", len(s.Notes))
+	steps, ok := s.Fields["steps"].([]map[string]any)
+	if !ok || len(steps) != 2 {
+		t.Fatalf("steps = %v, ingin 2 langkah", s.Fields["steps"])
 	}
+	if len(s.Notes) != 0 {
+		t.Errorf("Notes khusus peringatan — langkah ada di Fields.steps: %v", s.Notes)
+	}
+}
+
+func TestEncodeChainOverlongResultRefused(t *testing.T) {
+	// Hex menggandakan byte: 4 KB input cukup untuk melewati 8 KB setelah
+	// beberapa op — hasil harus DITOLAK, bukan dipotong diam-diam.
+	_, err := EncodeChain().Run(context.Background(), registry.Input{
+		TaskID: "u_test",
+		Params: map[string]any{"input": strings.Repeat("a", 4<<10), "ops": "hex,hex,hex,hex,hex"},
+	}, nopEmitter{})
+	if err == nil {
+		t.Fatal("hasil melebihi batas harus ditolak")
+	}
+	if !strings.Contains(err.Error(), "melebihi batas") {
+		t.Errorf("pesan harus menjelaskan batas: %v", err)
+	}
+}
+
+func FuzzEncodeChainOps(f *testing.F) {
+	// Checklist §6.4: fuzzer untuk parser params — ops acak tidak boleh
+	// panic dan tidak boleh melampaui batas.
+	f.Add("a b", "url,base64")
+	f.Add("x", "hex,hex,hex,hex,hex,hex")
+	f.Add("x", ",,,,")
+	f.Add("x", "unicode,unicode")
+	f.Add(strings.Repeat("y", 9000), "hex")
+	f.Fuzz(func(t *testing.T, input, ops string) {
+		out, err := EncodeChain().Run(context.Background(), registry.Input{
+			TaskID: "u_fuzz", Params: map[string]any{"input": input, "ops": ops},
+		}, nopEmitter{})
+		if err != nil {
+			return // tolakan sah (batas/op asing)
+		}
+		result, _ := out.Summary.Fields["result"].(string)
+		if len(result) > 8<<10 {
+			t.Fatalf("result %d byte lolos batas", len(result))
+		}
+	})
 }
 
 func TestEncodeChainUnicodeEscapesEveryRune(t *testing.T) {
