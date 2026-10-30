@@ -219,3 +219,17 @@ func TestHashCrackGroupCapAndNtlmStrip(t *testing.T) {
 		t.Errorf("ntlm deteksi = %q", got)
 	}
 }
+
+func FuzzHashDumpParsing(f *testing.F) {
+	// Checklist §6.4: dump & output engine adalah teks tak terpercaya —
+	// parser tidak boleh panic apa pun bentuknya.
+	f.Add("user:$6$salt$abc\nplain:31d6cfe0d16ae931b73c59d7e0c089c0\n# k\n\n")
+	f.Add("$NT$\n::::\n$:x\n")
+	f.Add("a:b:c:d\n")
+	f.Fuzz(func(t *testing.T, dump string) {
+		for _, line := range strings.Split(dump, "\n") {
+			h := extractHash(line)
+			_ = detectHashType(h) // tidak boleh panic
+		}
+	})
+}

@@ -411,10 +411,13 @@ rides the same modes, gates, audit, and scope guard; there is no side
 channel. The pattern (ticket #64, helpers in `internal/tools/wrapper.go`):
 
 1. **Declare** the required programs in the manifest (`Tool.Binaries`).
-   The **gateway enforces the declaration centrally**: a call to a tool
-   with `Binaries` set fails with an error naming the missing program,
-   even if `Run` forgets to check. Calling `RequireBinaries` in `Run`
-   is the second guard, for direct use outside the gateway.
+   An entry may carry alternates separated by `|` (`"hashcat|john"` —
+   any-of within the entry; entries are all-of). The **gateway enforces
+   the declaration centrally**: a call to a tool with `Binaries` set
+   fails with an error naming the missing program, even if `Run`
+   forgets to check. Calling `RequireBinaries` in `Run` is the second
+   guard, for direct use outside the gateway; `PickBinary` picks the
+   first present alternative when the engine choice matters.
 2. **Check presence first** when running the binary directly:
    `RequireBinaries(toolName, binaries...)` fails with an error that
    names the binary (the operator installs it; the model must never

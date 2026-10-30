@@ -15,6 +15,7 @@ package tools
 //   - Kelas offensive (ADR 0001): wajib program scope + persetujuan.
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -135,19 +136,28 @@ func isNumeric(s string) bool {
 	return true
 }
 
+// hashTimeoutDefault anggaran proses bawaan — satu sumber untuk Default
+// manifest dan fallback Run.
+const hashTimeoutDefault = 600000
+
 // HashCrack mengembalikan definisi tool `hash_crack`.
 func HashCrack() *registry.Tool {
 	nativefirst.Register("hash_crack", "hash cracking (hashcat/john)", "hashcat", "john")
 
 	return &registry.Tool{
-		Name:        "hash_crack",
-		Version:     "0.1.0",
-		Category:    "analysis",
-		Kind:        registry.KindScanner,
-		RiskLevel:   registry.RiskHigh,
-		Offensive:   true, // kelas offensive (ADR 0001)
-		Binaries:    []string{"hashcat|john"},
-		InputKind:   registry.InputFile,
+		Name:      "hash_crack",
+		Version:   "0.1.0",
+		Category:  "analysis",
+		Kind:      registry.KindScanner,
+		RiskLevel: registry.RiskHigh,
+		Offensive: true, // kelas offensive (ADR 0001)
+		Binaries:  []string{"hashcat|john"},
+		InputKind: registry.InputFile,
+		// Baris cracked rantai-able (GLOSSARY: task:<id>) ke tool
+		// lanjutan — mis. demonstrasi dampak kredensial.
+		ChainStates: []string{"cracked"},
+		MitreID:     "T1110.002",
+		MitreName:   "Brute Force: Password Cracking",
 		Description: "Dictionary-attack password hashes via hashcat OR john (whichever is installed). Hash types are auto-detected from the dump ($1$, $2x$, $5$, $6$, $NT$, hex length) and grouped per type; hash_type overrides detection. Dictionary ONLY — no mask/bruteforce. Offensive-class: requires the project's loaded program scope and approval. Attach the hash dump and the wordlist; cracked pairs land as rows plus the potfile artifact.",
 		Params: []registry.Param{
 			{Name: "hashes", Type: registry.ParamFile, Required: true,
@@ -156,7 +166,7 @@ func HashCrack() *registry.Tool {
 				Description: "Dictionary wordlist, one candidate per line, \"att:<attachment_id>\""},
 			{Name: "hash_type", Type: registry.ParamString,
 				Description: "Override auto-detection: name (" + knownHashTypes() + ") or hashcat mode digits (hashcat-only runs)"},
-			{Name: "timeout_ms", Type: registry.ParamInt, Default: int64(600000), Min: i64(10000), Max: i64(1800000),
+			{Name: "timeout_ms", Type: registry.ParamInt, Default: hashTimeoutDefault, Min: i64(10000), Max: i64(1800000),
 				Description: "Kill the whole process tree after this many milliseconds"},
 		},
 		Run: runHashCrack,
@@ -182,21 +192,36 @@ func runHashCrack(ctx context.Context, in registry.Input, ev registry.Emitter) (
 		return registry.Output{}, fmt.Errorf("hashes dan wordlist wajib diisi (att:<attachment_id>)")
 	}
 
-	raw, err := os.ReadFile(hashPath)
+	// Baca dump TERBATAS: scanner dengan cap baris — dump raksasa tidak
+	// boleh ter-slurp utuh ke memori sebelum batas diterapkan.
+	f, err := os.Open(hashPath)
 	if err != nil {
 		return registry.Output{}, fmt.Errorf("baca hash dump: %w", err)
 	}
-	total, skipped, groups := 0, 0, map[string]*hashGroup{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		h := extractHash(line)
-		if h == "" {
-			continue
+	defer f.Close()
+
+	// hash_type divalidasi SEKALI di awal — nilai asing ditolak dengan
+	// pesan lengkap, bukan membentuk grup sampah yang memakan slot.
+	hashTypeParam := strParam(in.Params, "hash_type", "")
+	if hashTypeParam != "" {
+		if _, _, err := resolveHashType(hashTypeParam); err != nil {
+			return registry.Output{}, err
 		}
+	}
+
+	total, skipped, groups := 0, 0, map[string]*hashGroup{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
 		if total >= hashLinesMax {
 			break
 		}
+		h := extractHash(sc.Text())
+		if h == "" {
+			continue
+		}
 		total++
-		tipe := strParam(in.Params, "hash_type", "")
+		tipe := hashTypeParam
 		if tipe == "" {
 			tipe = detectHashType(h)
 		}
@@ -210,13 +235,12 @@ func runHashCrack(ctx context.Context, in registry.Input, ev registry.Emitter) (
 				skipped++
 				continue
 			}
-			f := hashFormat{}
-			if _, isName := hashTypes[tipe]; isName {
-				f = hashTypes[tipe]
-			} else if isNumeric(tipe) {
-				f = hashFormat{hashcatMode: tipe}
+			_, fmtHash, resErr := resolveHashType(tipe)
+			if resErr != nil {
+				skipped++
+				continue
 			}
-			g = &hashGroup{tipe: tipe, fmt: f}
+			g = &hashGroup{tipe: tipe, fmt: fmtHash}
 			groups[tipe] = g
 		}
 		g.lines = append(g.lines, h)
@@ -237,6 +261,7 @@ func runHashCrack(ctx context.Context, in registry.Input, ev registry.Emitter) (
 	ev.Counter("types", int64(len(groups)))
 
 	cracked := 0
+	var artifacts []registry.ArtifactRef
 	notes := []string{fmt.Sprintf("engine: %s — %d hash / %d tipe / %d dilewati", engine, total, len(groups), skipped)}
 	names := make([]string, 0, len(groups))
 	for t := range groups {
@@ -246,20 +271,32 @@ func runHashCrack(ctx context.Context, in registry.Input, ev registry.Emitter) (
 
 	for _, tipe := range names {
 		g := groups[tipe]
-		groupPath := filepath.Join(in.Workdir, "hashes-"+tipe+".txt")
-		if err := os.WriteFile(groupPath, []byte(strings.Join(g.lines, "\n")+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(g.hashFile(in.Workdir), []byte(strings.Join(g.lines, "\n")+"\n"), 0o600); err != nil {
 			return registry.Output{}, err
 		}
+		artifacts = append(artifacts, registry.ArtifactRef{Name: "hashes-" + tipe + ".txt", Kind: "text", Entries: int64(len(g.lines))})
 		var n int
 		var runErr error
 		if engine == "hashcat" {
 			n, runErr = runHashcatGroup(runCtx, ev, in.Workdir, g, wordPath)
 		} else {
-			n, runErr = runJohnGroup(runCtx, ev, in.Workdir, g, hashPath, wordPath)
+			n, runErr = runJohnGroup(runCtx, ev, in.Workdir, g, wordPath)
 		}
 		cracked += n
 		if runErr != nil {
 			ev.Log("warn", fmt.Sprintf("grup %s: %v", tipe, runErr))
+		}
+	}
+	// Potfile + cracked per-tipe: SELURUH pasangan cracked hidup di sini —
+	// Row hanya sampai hashRowsMax; sisanya diambil dari artifact.
+	if fileNonEmpty(filepath.Join(in.Workdir, "pot")) {
+		artifacts = append(artifacts, registry.ArtifactRef{Name: "pot", Kind: "text"})
+	}
+	if engine == "hashcat" {
+		for _, tipe := range names {
+			if fileNonEmpty(filepath.Join(in.Workdir, "cracked-"+tipe+".txt")) {
+				artifacts = append(artifacts, registry.ArtifactRef{Name: "cracked-" + tipe + ".txt", Kind: "text"})
+			}
 		}
 	}
 	ev.Counter("cracked", int64(cracked))
@@ -276,7 +313,13 @@ func runHashCrack(ctx context.Context, in registry.Input, ev registry.Emitter) (
 			"skipped": int64(skipped), "types": int64(len(groups)),
 		},
 		Notes: notes,
-	}}, nil
+	}, Artifacts: artifacts}, nil
+}
+
+// fileNonEmpty melapor apakah file ada dan berisi — kandidat artifact.
+func fileNonEmpty(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.Size() > 0
 }
 
 // emitCracked mem-parsing baris "hash:plaintext" (format potfile john/
@@ -329,22 +372,24 @@ func runHashcatGroup(ctx context.Context, ev registry.Emitter, workdir string, g
 	return emitCracked(ev, "hashcat", g.tipe, strings.Split(string(raw), "\n")), nil
 }
 
-// runJohnGroup satu grup via john: crack dulu (--pot di workdir), lalu
-// --show untuk mengubah pot menjadi pasangan hash:plaintext di stdout.
-func runJohnGroup(ctx context.Context, ev registry.Emitter, workdir string, g *hashGroup, hashFile, wordlist string) (int, error) {
+// runJohnGroup satu grup via john: crack dulu (--pot di workdir, file
+// hash per-grup — konsisten dengan hashcat), lalu --show mengubah pot
+// menjadi pasangan hash:plaintext di stdout.
+func runJohnGroup(ctx context.Context, ev registry.Emitter, workdir string, g *hashGroup, wordlist string) (int, error) {
 	f := g.fmt.johnFormat
 	if f == "" {
 		return 0, fmt.Errorf("tipe %s (mode hashcat %s) tidak punya padanan format john — pakai hashcat atau nama tipe lain", g.tipe, g.fmt.hashcatMode)
 	}
 	pot := filepath.Join(workdir, "pot")
-	args := []string{"--format=" + f, "--wordlist=" + wordlist, "--pot=" + pot, hashFile}
+	groupFile := g.hashFile(workdir)
+	args := []string{"--format=" + f, "--wordlist=" + wordlist, "--pot=" + pot, groupFile}
 	if _, err := RunWrapped(ctx, ev, workdir, "john", args,
 		func(string) (registry.Row, bool) { return registry.Row{}, false }); err != nil {
 		return 0, err
 	}
 	var cracked int
-	show, err := RunWrapped(ctx, ev, workdir, "john",
-		[]string{"--pot=" + pot, "--show", hashFile},
+	_, err := RunWrapped(ctx, ev, workdir, "john",
+		[]string{"--format=" + f, "--pot=" + pot, "--show", groupFile},
 		func(line string) (registry.Row, bool) {
 			i := strings.Index(line, ":")
 			if i <= 0 {
@@ -353,7 +398,7 @@ func runJohnGroup(ctx context.Context, ev registry.Emitter, workdir string, g *h
 			cracked++
 			hash, plain := line[:i], line[i+1:]
 			ev.Row(registry.Row{
-				Target: truncateRunes(hash, hashTargetMaxRun),
+				Target: sanitizeDetail(truncateRunes(hash, hashTargetMaxRun)),
 				State:  "cracked",
 				Detail: "plaintext: " + sanitizeDetail(plain),
 				Extra:  extraJSON(map[string]any{"engine": "john", "hash_type": g.tipe}),
@@ -363,7 +408,6 @@ func runJohnGroup(ctx context.Context, ev registry.Emitter, workdir string, g *h
 	if err != nil {
 		return cracked, err
 	}
-	_ = show
 	return cracked, nil
 }
 
