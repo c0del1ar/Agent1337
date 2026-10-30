@@ -151,6 +151,9 @@ func RegisterAll() {
 	// Hash cracking (ticket #68): consumer pertama pattern wrapper yang
 	// dipakai produksi — engine alternatif hashcat|john, kelas offensive.
 	registry.Register(HashCrack())
+	// Wordlist management (ticket #66): katalog aset wordlist proyek +
+	// referensi wl:<name> yang dikonsumsi web_fuzz.
+	registry.Register(WordlistInfo())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())

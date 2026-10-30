@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -45,8 +46,8 @@ func WebFuzz() *registry.Tool {
 		Params: []registry.Param{
 			{Name: "targets", Type: registry.ParamURL, Required: true,
 				Description: "Base URL(s) to fuzz, comma separated; may reference a previous task with task:<task_id>"},
-			{Name: "wordlist", Type: registry.ParamEnum, Enum: []string{"small", "default"}, Default: "default",
-				Description: "Built-in path wordlist size (no user-supplied files)"},
+			{Name: "wordlist", Type: registry.ParamString, Default: "default",
+				Description: "Built-in path wordlist size (small|default) OR managed project wordlist reference \"wl:<name>\" (files under <workspace>/wordlists/ — see wordlist_info)"},
 			authProfileParam(),
 			{Name: "base_path", Type: registry.ParamString, Default: "",
 				Description: "Prefix prepended to every word, e.g. \"/app\" to fuzz /app/admin"},
@@ -98,7 +99,22 @@ func runWebFuzz(ctx context.Context, in registry.Input, ev registry.Emitter) (re
 		return registry.Output{}, fmt.Errorf("targets kosong")
 	}
 
-	words, err := loadPathWordlist(strParam(in.Params, "wordlist", "default"))
+	wlParam := strParam(in.Params, "wordlist", "default")
+	var words []string
+	var err error
+	if strings.HasPrefix(wlParam, "wl:") {
+		// Wordlist proyek (ticket #66): referensi wl:<name> di-resolve
+		// ke <workspace>/wordlists — muncul apa adanya di params task.
+		wsPath, _ := in.Extra["workspace_path"].(string)
+		var path string
+		path, _, err = ResolveWordlistRef(wsPath, wlParam)
+		if err != nil {
+			return registry.Output{}, err
+		}
+		words, err = loadPathWordlistFile(path)
+	} else {
+		words, err = loadPathWordlist(wlParam)
+	}
 	if err != nil {
 		return registry.Output{}, err
 	}
@@ -465,6 +481,50 @@ func parseStatusFilter(s string) (map[int]bool, bool, error) {
 	return out, false, nil
 }
 
+// wordlistLinesMax batas entri wordlist dari disk (ticket #66).
+const wordlistLinesMax = 100000
+
+// normalizeWordlistLine aturan entri path: trim spasi, buang komentar,
+// lepas slash depan/belakang.
+func normalizeWordlistLine(line string) string {
+	line = strings.TrimSpace(line)
+	if line == "" || strings.HasPrefix(line, "#") {
+		return ""
+	}
+	return strings.Trim(line, "/")
+}
+
+// loadPathWordlistFile membaca wordlist dari disk — khusus wordlist
+// terkelola proyek (wl:<name>, ticket #66) yang sudah di-resolve ke
+// dalam folder wordlists. Baris dibatasi wordlistLinesMax agar file
+// raksasa tidak membengkakkan memori sekalipun diadopsi.
+func loadPathWordlistFile(path string) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("baca wordlist: %w", err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	seen := map[string]bool{}
+	var out []string
+	for sc.Scan() && len(out) < wordlistLinesMax {
+		line := normalizeWordlistLine(sc.Text())
+		if line == "" || seen[line] {
+			continue
+		}
+		seen[line] = true
+		out = append(out, line)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("baca wordlist: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("wordlist %s kosong (baris non-komentar)", path)
+	}
+	return out, nil
+}
+
 // loadPathWordlist membaca wordlist path embed (tidak pernah dari disk
 // user) dan menolak duplikat agar tidak membuang budget request.
 func loadPathWordlist(name string) ([]string, error) {
@@ -484,11 +544,7 @@ func loadPathWordlist(name string) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
 	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		line = strings.Trim(line, "/")
+		line = normalizeWordlistLine(line)
 		if line == "" || seen[line] {
 			continue
 		}

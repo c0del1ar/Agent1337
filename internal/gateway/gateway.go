@@ -235,7 +235,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	// bukan persetujuan sekali-jalan atas satu panggilan.
 	if !g.checkOffensiveScope(ctx, convID, tool) {
 		g.record(audit.EventClassBlock, toolName, "", audit.Detail{
-			"args": auditArgs(toolName, args)["args"],
+			"args":   auditArgs(toolName, args)["args"],
 			"reason": "program scope belum dimuat",
 		}, audit.OutcomeRejected)
 		g.log.Warn("gateway: tool call blocked, offensive class tanpa program scope", "tool", toolName)
@@ -434,7 +434,11 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 // omitted hilang diam-diam untuk task yang disetujui; helper ini membuat
 // drift itu mustahil.
 func (g *Gateway) taskExtras(convID string, authHdr registry.AuthHeader, hasAuth bool, omitted []string) map[string]any {
-	return mergeExtra(taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID))
+	return mergeExtra(
+		// Path workspace untuk tool yang membaca aset proyek (wordlist
+		// wl:<name>, ticket #66) — kosong untuk percakapan umum.
+		map[string]any{"workspace_path": g.context.WorkspacePath},
+		taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID))
 }
 
 // omissionsExtra membungkus daftar target terbuang guard (ScopeOmit)
