@@ -154,6 +154,10 @@ func RegisterAll() {
 	// Wordlist management (ticket #66): katalog aset wordlist proyek +
 	// referensi wl:<name> yang dikonsumsi web_fuzz.
 	registry.Register(WordlistInfo())
+	// Listener + beacon simulation (ticket #67): arena latihan C2-style —
+	// kelas offensive, bind 127.0.0.1, tanpa target param di beacon.
+	registry.Register(ListenerControl())
+	registry.Register(BeaconSimulate())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())

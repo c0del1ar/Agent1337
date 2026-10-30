@@ -1,0 +1,378 @@
+package tools
+
+// listener_control + beacon_simulate (ticket #67): arena latihan C2-style
+// untuk waves berikutnya — operator menjalankan listener miliknya, beacon
+// SIMULASI check-in ke situ. Batas struktural, bukan kebiasaan:
+//
+//   - listener BIND 127.0.0.1 saja — milik operator secara konstruksi,
+//     tidak pernah terekspos ke luar mesin.
+//   - beacon TIDAK punya param target: ia hanya bisa check-in ke listener
+//     yang HIDUP di registry proses ini (id + token dari listener_control).
+//     Model tidak pernah memilih tujuan jaringan di tool ini.
+//   - SIMULASI saja: response tetap "ok", tidak ada payload yang dilayani,
+//     tidak ada persistence, tidak ada data operator yang dikirim —
+//     beacon mengirim header identitas tetap dan badan kosong.
+//   - Kelas offensive (ADR 0001): wajib program scope + persetujuan.
+//   - Listener hidup di memori proses dengan TTL — restart app mematikan
+//     semuanya; task yang disetujui setelah restart akan ditolak dengan
+//     pesan jelas, bukan mengklaim check-in palsu.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+
+	"agent1337/internal/registry"
+)
+
+// listenerLimits batas arena latihan.
+const (
+	listenerLifetimeDefault = 30 * time.Minute
+	listenerLifetimeMax     = 2 * time.Hour
+	listenerHitsMax         = 1000
+	beaconCountMax          = 100
+	beaconIntervalMax       = 10 * time.Second
+	beaconTimeoutMax        = 300000
+)
+
+// simListener satu listener yang hidup: server + identitas + jejak hit.
+type simListener struct {
+	id        string
+	token     string
+	url       string
+	srv       *http.Server
+	startedAt time.Time
+	deadline  time.Time
+	stopOnce  sync.Once
+
+	mu       sync.Mutex
+	hits     []string // ringkas: "GET 200 12ms" terurut
+	noise    int      // request tanpa token — dihitung, tidak dirinci
+	checkins int      // check-in sah (token cocok)
+	stopped  bool
+}
+
+var (
+	listenerMu   sync.Mutex
+	listeners    = map[string]*simListener{}
+	listenerSeed uint64
+)
+
+// listenerToken 16 byte acak — pengenal sah check-in.
+func listenerToken() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		// Entropy gagal adalah bug platform: panic lebih jujur daripada
+		// token yang bisa ditebak.
+		panic("listener: entropy tidak tersedia: " + err.Error())
+	}
+	return hex.EncodeToString(b)
+}
+
+// getListener id HIDUP (belum stop, belum lewat deadline) dari registry.
+func getListener(id string) (*simListener, error) {
+	listenerMu.Lock()
+	defer listenerMu.Unlock()
+	l, ok := listeners[id]
+	if !ok || l.stopped {
+		return nil, fmt.Errorf("listener %q tidak ditemukan — jalankan listener_control action=start dulu (listener hilang juga bila app pernah restart)", id)
+	}
+	if time.Now().After(l.deadline) {
+		l.stopLocked()
+		return nil, fmt.Errorf("listener %q sudah melewati masa hidup — jalankan listener_control action=start lagi", id)
+	}
+	return l, nil
+}
+
+// stopLocked mematikan server + menandai stop. listenerMu HARUS terkunci.
+func (l *simListener) stopLocked() {
+	l.stopped = true
+	l.stopOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = l.srv.Shutdown(ctx)
+	})
+}
+
+// ListenerControl mengembalikan definisi tool `listener_control`.
+func ListenerControl() *registry.Tool {
+	return &registry.Tool{
+		Name:        "listener_control",
+		Version:     "0.1.0",
+		Category:    "utility",
+		Kind:        registry.KindUtility,
+		RiskLevel:   registry.RiskHigh,
+		Offensive:   true, // kelas offensive (ADR 0001)
+		InputKind:   registry.InputNone,
+		Description: "Start or stop an operator-owned SIMULATION listener bound to 127.0.0.1 only — the rehearsal endpoint for command-and-control-style flows (beacon_simulate checks in to it). Start returns the listener id and loopback URL; stop returns the hit summary. Listeners live in process memory with a TTL (default 30 min) and die with the app; they serve a fixed 'ok' response only — no payloads, no persistence.",
+		Params: []registry.Param{
+			{Name: "action", Type: registry.ParamEnum, Required: true,
+				Enum:        []string{"start", "stop"},
+				Description: "start: run a new loopback listener; stop: shut one down and report its hits"},
+			{Name: "listener_id", Type: registry.ParamString,
+				Description: "For stop: the id returned by start"},
+			{Name: "port", Type: registry.ParamInt, Min: i64(0), Max: i64(65535), Default: int64(0),
+				Description: "TCP port to bind on 127.0.0.1 (0 = pick a free ephemeral port)"},
+			{Name: "lifetime_min", Type: registry.ParamInt, Min: i64(1), Max: i64(120), Default: int64(30),
+				Description: "Auto-shutdown after this many minutes"},
+		},
+		Run: runListenerControl,
+	}
+}
+
+func runListenerControl(_ context.Context, in registry.Input, _ registry.Emitter) (registry.Output, error) {
+	action := strParam(in.Params, "action", "")
+	switch action {
+	case "start":
+		return listenerStart(in)
+	case "stop":
+		return listenerStop(strParam(in.Params, "listener_id", ""))
+	default:
+		return registry.Output{}, fmt.Errorf("action %q tidak dikenal (start|stop)", action)
+	}
+}
+
+func listenerStart(in registry.Input) (registry.Output, error) {
+	port, _ := in.Params["port"].(int64)
+	lifetimeMin, _ := in.Params["lifetime_min"].(int64)
+	lifetime := listenerLifetimeDefault
+	if lifetimeMin > 0 {
+		lifetime = time.Duration(lifetimeMin) * time.Minute
+	}
+	if lifetime > listenerLifetimeMax {
+		return registry.Output{}, fmt.Errorf("lifetime %d menit melebihi batas %d", lifetimeMin, int(listenerLifetimeMax.Minutes()))
+	}
+
+	listenerMu.Lock()
+	defer listenerMu.Unlock()
+
+	listenerSeed++
+	id := fmt.Sprintf("lst_%02d_%s", listenerSeed, listenerToken()[:8])
+	token := listenerToken()
+	l := &simListener{
+		id:        id,
+		token:     token,
+		startedAt: time.Now(),
+		deadline:  time.Now().Add(lifetime),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/beacon/"+id, func(w http.ResponseWriter, r *http.Request) {
+		// TTL malas: request pertama setelah deadline mematikan listener.
+		if time.Now().After(l.deadline) {
+			listenerMu.Lock()
+			l.stopLocked()
+			listenerMu.Unlock()
+			http.Error(w, "listener expired", http.StatusGone)
+			return
+		}
+		if r.Header.Get("X-Sim-Token") != l.token {
+			l.mu.Lock()
+			l.noise++
+			l.mu.Unlock()
+			http.NotFound(w, r)
+			return
+		}
+		l.mu.Lock()
+		l.checkins++
+		if len(l.hits) < listenerHitsMax {
+			l.hits = append(l.hits, fmt.Sprintf("%s %s %s", r.Method, r.Header.Get("User-Agent"), time.Now().Format("15:04:05")))
+		}
+		l.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	bind := fmt.Sprintf("127.0.0.1:%d", port)
+	l.srv = &http.Server{Addr: bind, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+
+	ln, err := net.Listen("tcp", bind)
+	if err != nil {
+		return registry.Output{}, fmt.Errorf("bind %s gagal: %w (coba port lain atau 0 untuk port acak)", bind, err)
+	}
+	l.url = "http://" + ln.Addr().String() + "/beacon/" + id
+	listeners[id] = l
+	go func() { _ = l.srv.Serve(ln) }()
+
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool:     "listener_control",
+		Status:   "ok",
+		Counters: map[string]int64{"lifetime_min": int64(lifetime.Minutes())},
+		Fields: map[string]any{
+			"listener_id": id, "url": l.url, "bind": ln.Addr().String(),
+			"lifetime_min": int64(lifetime.Minutes()),
+		},
+		Notes: []string{
+			fmt.Sprintf("listener SIMULASI hidup di %s (TTL %d menit, bind 127.0.0.1 saja)", l.url, int(lifetime.Minutes())),
+			"beacon_simulate dengan listener_id \"" + id + "\" untuk check-in; listener_control action=stop untuk mematikan",
+		},
+	}}, nil
+}
+
+func listenerStop(id string) (registry.Output, error) {
+	if id == "" {
+		return registry.Output{}, fmt.Errorf("listener_id wajib untuk action=stop")
+	}
+	listenerMu.Lock()
+	defer listenerMu.Unlock()
+	l, ok := listeners[id]
+	if !ok {
+		return registry.Output{}, fmt.Errorf("listener %q tidak ditemukan (sudah stop / TTL habis / app restart)", id)
+	}
+	l.stopLocked()
+	l.mu.Lock()
+	hits, checkins, noise := append([]string(nil), l.hits...), l.checkins, l.noise
+	l.mu.Unlock()
+	delete(listeners, id)
+
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool:     "listener_control",
+		Status:   "ok",
+		Counters: map[string]int64{"checkins": int64(checkins), "noise": int64(noise)},
+		Fields:   map[string]any{"listener_id": id, "checkins": checkins, "noise": noise},
+		Notes: append([]string{
+			fmt.Sprintf("listener %s dimatikan — %d check-in sah, %d request tanpa token (noise)", id, checkins, noise),
+		}, hits...),
+	}}, nil
+}
+
+// BeaconSimulate mengembalikan definisi tool `beacon_simulate`.
+func BeaconSimulate() *registry.Tool {
+	return &registry.Tool{
+		Name:      "beacon_simulate",
+		Version:   "0.1.0",
+		Category:  "analysis",
+		Kind:      registry.KindScanner,
+		RiskLevel: registry.RiskHigh,
+		Offensive: true, // kelas offensive (ADR 0001)
+		InputKind: registry.InputNone,
+		// Baris check-in rantai-able untuk demonstrasi deteksi/purple.
+		ChainStates: []string{"beacon_ok"},
+		MitreID:     "T1071.001",
+		MitreName:   "Application Layer Protocol: Web Protocols",
+		Description: "Send SIMULATED beacon check-ins to an operator-owned listener (listener_control start) — the rehearsal ground for command-and-control flows: fixed headers, empty body, 'ok' response, nothing deployed or persisted. There is NO target parameter by design: beacons can only reach the live listener with the given id, bound to 127.0.0.1. Offensive-class: requires the project's loaded program scope and approval. Rows record every check-in with status and latency.",
+		Params: []registry.Param{
+			{Name: "listener_id", Type: registry.ParamString, Required: true,
+				Description: "Listener id from listener_control action=start — the ONLY reachable destination"},
+			{Name: "count", Type: registry.ParamInt, Min: i64(1), Max: i64(beaconCountMax), Default: int64(5),
+				Description: "How many check-ins to send"},
+			{Name: "interval_ms", Type: registry.ParamInt, Min: i64(0), Max: i64(10000), Default: int64(500),
+				Description: "Sleep between check-ins"},
+			{Name: "timeout_ms", Type: registry.ParamInt, Min: i64(5000), Max: i64(beaconTimeoutMax), Default: int64(120000),
+				Description: "Kill the whole run after this many milliseconds"},
+		},
+		Run: runBeaconSimulate,
+	}
+}
+
+func runBeaconSimulate(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+	id := strParam(in.Params, "listener_id", "")
+	l, err := getListener(id)
+	if err != nil {
+		return registry.Output{}, err
+	}
+	count, _ := in.Params["count"].(int64)
+	if count <= 0 {
+		count = 5
+	}
+	interval, _ := in.Params["interval_ms"].(int64)
+	intervalDur := time.Duration(interval) * time.Millisecond
+	if intervalDur > beaconIntervalMax {
+		return registry.Output{}, fmt.Errorf("interval %d ms melebihi batas %d", interval, int(beaconIntervalMax.Milliseconds()))
+	}
+	timeoutMS := int64(120000)
+	if t, ok := in.Params["timeout_ms"].(int64); ok {
+		timeoutMS = t
+	}
+	// count × interval tidak boleh melewati anggaran proses — clamp, bukan
+	// biarkan run membekukan task di luar timeout-nya sendiri.
+	if intervalDur > 0 && int64(intervalDur)*count > timeoutMS {
+		count = timeoutMS / int64(intervalDur)
+		if count < 1 {
+			count = 1
+		}
+		ev.Log("warn", fmt.Sprintf("count dipatok %d agar muat dalam timeout %d ms", count, timeoutMS))
+	}
+	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
+	defer cancel()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	ok, fail := 0, 0
+	for i := 1; i <= int(count); i++ {
+		if runCtx.Err() != nil {
+			break
+		}
+		started := time.Now()
+		req, reqErr := http.NewRequestWithContext(runCtx, http.MethodGet, l.url, nil)
+		if reqErr != nil {
+			return registry.Output{}, reqErr
+		}
+		req.Header.Set("X-Sim-Token", l.token)
+		req.Header.Set("User-Agent", "agent1337-sim/0.1")
+		resp, reqErr := client.Do(req)
+		state, detail := "beacon_fail", ""
+		if reqErr != nil {
+			fail++
+			detail = sanitizeDetail(fmt.Sprintf("check-in #%d gagal: %v", i, reqErr))
+		} else {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				ok++
+				state = "beacon_ok"
+			} else {
+				fail++
+				state = "beacon_fail"
+			}
+			detail = sanitizeDetail(fmt.Sprintf("check-in #%d → %d (%s)", i, resp.StatusCode, time.Since(started).Round(time.Millisecond)))
+		}
+		ev.Row(registry.Row{
+			Target: l.url,
+			State:  state,
+			Detail: detail,
+			Extra: extraJSON(map[string]any{
+				"listener_id": id, "seq": i, "status": state,
+			}),
+		})
+		ev.Counter("checkins", 1)
+		ev.Counter("beacon_ok", map[bool]int64{true: 1, false: 0}[state == "beacon_ok"])
+		if i < int(count) && intervalDur > 0 {
+			select {
+			case <-runCtx.Done():
+			case <-time.After(intervalDur):
+			}
+		}
+	}
+	// Hit terbaru listener (sisi server) ikut di Notes — dua sisi cerita.
+	l.mu.Lock()
+	hits := l.checkins
+	l.mu.Unlock()
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool:   "beacon_simulate",
+		Status: "ok",
+		Counters: map[string]int64{
+			"checkins": int64(ok + fail), "beacon_ok": int64(ok), "beacon_fail": int64(fail),
+		},
+		Notes: []string{
+			fmt.Sprintf("beacon SIMULASI: %d ok / %d gagal ke listener %s (sisi server mencatat %d check-in sah)", ok, fail, id, hits),
+			"tidak ada payload, tidak ada persistence — ini arena latihan",
+		},
+	}}, nil
+}
+
+// listenerIDs daftar listener hidup — untuk diagnostik/list bila perlu.
+func listenerIDs() []string {
+	listenerMu.Lock()
+	defer listenerMu.Unlock()
+	out := make([]string, 0, len(listeners))
+	for id := range listeners {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}

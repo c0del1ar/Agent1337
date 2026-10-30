@@ -25,6 +25,8 @@ func registerProductionClassTools() {
 		registry.Register(tools.PayloadCraft())
 		registry.Register(tools.EncodeChain())
 		registry.Register(tools.HashCrack())
+		registry.Register(tools.ListenerControl())
+		registry.Register(tools.BeaconSimulate())
 	})
 }
 
@@ -129,5 +131,34 @@ func TestHashCrackClassGating(t *testing.T) {
 	}, conv2.ID, atts)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
+	}
+}
+
+func TestListenerClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	// Tanpa scope: listener_control ditolak kelas + teraudit.
+	conv, _ := g.db.CreateConversation(ctx, "lc-umum", "")
+	res := g.Execute(ctx, "listener_control", map[string]any{"action": "start"}, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
+	}
+
+	// Dengan scope: parkir (kelas selalu ber-gate) — dan beacon (scanner
+	// kelas) juga parkir sebelum sempat menyentuh jaringan.
+	conv2, _ := g.db.CreateConversation(ctx, "lc-scope", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+	res = g.Execute(ctx, "listener_control", map[string]any{"action": "start"}, conv2.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("listener status = %s, ingin pending_confirmation", res.Status)
+	}
+	res = g.Execute(ctx, "beacon_simulate", map[string]any{"listener_id": "lst_x"}, conv2.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("beacon status = %s, ingin pending_confirmation", res.Status)
 	}
 }
