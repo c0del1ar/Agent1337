@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
@@ -160,5 +161,83 @@ func TestListenerClassGating(t *testing.T) {
 	res = g.Execute(ctx, "beacon_simulate", map[string]any{"listener_id": "lst_x"}, conv2.ID, nil)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("beacon status = %s, ingin pending_confirmation", res.Status)
+	}
+}
+
+// TestBeaconRowsEndToEnd: alur operator penuh untuk arena latihan —
+// listener diparkir lalu disetujui, beacon diparkir lalu disetujui, dan
+// check-in masuk task_results. AC-1 #67 dengan bukti langsung, bukan
+// warisan jalur scanner generik.
+func TestBeaconRowsEndToEnd(t *testing.T) {
+	registerProductionClassTools()
+	g := newTestGateway(t)
+	ctx := context.Background()
+	conv, _ := g.db.CreateConversation(ctx, "beacon-e2e", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+
+	// Listener: parkir → approve → id dari Fields.
+	res := g.Execute(ctx, "listener_control", map[string]any{"action": "start"}, conv.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("listener status = %s", res.Status)
+	}
+	if err := g.tasks.Approve(res.TaskID); err != nil {
+		t.Fatalf("Approve listener: %v", err)
+	}
+	var listenerID string
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		spec, _, err := g.TaskSummary(ctx, res.TaskID)
+		if err == nil && spec.Fields != nil {
+			if id, ok := spec.Fields["listener_id"].(string); ok && id != "" {
+				listenerID = id
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if listenerID == "" {
+		t.Fatal("listener_id tidak pernah muncul di ringkasan")
+	}
+
+	// Beacon: parkir → approve → task terminal → rows di task_results.
+	res = g.Execute(ctx, "beacon_simulate", map[string]any{
+		"listener_id": listenerID, "count": int64(2), "interval_ms": int64(0),
+	}, conv.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("beacon status = %s", res.Status)
+	}
+	if err := g.tasks.Approve(res.TaskID); err != nil {
+		t.Fatalf("Approve beacon: %v", err)
+	}
+	terminal := false
+	deadline = time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if task, ok := g.tasks.Get(res.TaskID); ok && task.GetStatus().Terminal() {
+			terminal = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !terminal {
+		t.Fatal("task beacon tidak terminal")
+	}
+	rows, err := g.db.QueryContext(ctx,
+		`SELECT state FROM task_results WHERE task_id = ?`, res.TaskID)
+	if err != nil {
+		t.Fatalf("query task_results: %v", err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var state string
+		if err := rows.Scan(&state); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		if state == "beacon_ok" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("beacon_ok rows = %d, ingin 2", n)
 	}
 }

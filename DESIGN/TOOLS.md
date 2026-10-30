@@ -450,3 +450,24 @@ channel. The pattern (ticket #64, helpers in `internal/tools/wrapper.go`):
 
 The pairing table lives in `internal/nativefirst`; `Register` appends an
 always-match rule for the wrapped binary and is called at startup only.
+
+## 8. The in-process listener registry — the statefulness exception
+
+Tools are stateless: everything they touch arrives via `Input`, results
+leave via the `Emitter`, and a restart erases nothing that matters. The
+C2-rehearsal arena (ticket #67: `listener_control` + `beacon_simulate`)
+is the ONE deliberate exception — a package-level registry of live
+simulation listeners a scanner can check in to by id. Its contract:
+
+- 127.0.0.1 bind only; a token required per check-in (tokenless traffic
+  is counted as noise, never as a check-in).
+- Active TTL (default 30 min, max 2 h): the socket closes on time even
+  with zero traffic; expired/dead listeners are deleted from the map.
+- State is memory-only and dies with the app — an approved task that
+  references a dead listener fails with a clear "start it again" error,
+  never with fabricated check-ins. Beacon check-ins are fixed-header,
+  empty-body GETs; the listener serves a fixed `ok` only.
+
+No other tool may hold process-scoped state. If a future feature seems
+to need it, extend this registry's contract instead — don't spawn a
+second one.

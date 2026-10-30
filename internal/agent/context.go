@@ -78,7 +78,8 @@ Behavior:
 	   nextjs_middleware_bypass (confirmed, bypass), vite_fs_bypass
 	   (confirmed, file_read), n8n_form_file_read (confirmed, file_read),
 	   grafana_path_traversal (confirmed, file_read), node_brotli_trigger
-	   (confirmed).
+	   (confirmed), template_scan (confirmed), beacon_simulate
+	   (beacon_ok).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of

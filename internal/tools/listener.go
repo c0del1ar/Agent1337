@@ -25,7 +25,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"sort"
 	"sync"
 	"time"
 
@@ -66,14 +65,12 @@ var (
 )
 
 // listenerToken 16 byte acak — pengenal sah check-in.
-func listenerToken() string {
+func listenerToken() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
-		// Entropy gagal adalah bug platform: panic lebih jujur daripada
-		// token yang bisa ditebak.
-		panic("listener: entropy tidak tersedia: " + err.Error())
+		return "", fmt.Errorf("entropy tidak tersedia: %w", err)
 	}
-	return hex.EncodeToString(b)
+	return hex.EncodeToString(b), nil
 }
 
 // getListener id HIDUP (belum stop, belum lewat deadline) dari registry.
@@ -86,6 +83,7 @@ func getListener(id string) (*simListener, error) {
 	}
 	if time.Now().After(l.deadline) {
 		l.stopLocked()
+		delete(listeners, id)
 		return nil, fmt.Errorf("listener %q sudah melewati masa hidup — jalankan listener_control action=start lagi", id)
 	}
 	return l, nil
@@ -121,7 +119,7 @@ func ListenerControl() *registry.Tool {
 			{Name: "port", Type: registry.ParamInt, Min: i64(0), Max: i64(65535), Default: int64(0),
 				Description: "TCP port to bind on 127.0.0.1 (0 = pick a free ephemeral port)"},
 			{Name: "lifetime_min", Type: registry.ParamInt, Min: i64(1), Max: i64(120), Default: int64(30),
-				Description: "Auto-shutdown after this many minutes"},
+				Description: "Auto-shutdown after this many minutes — enforced actively, the socket closes even with zero traffic"},
 		},
 		Run: runListenerControl,
 	}
@@ -154,8 +152,11 @@ func listenerStart(in registry.Input) (registry.Output, error) {
 	defer listenerMu.Unlock()
 
 	listenerSeed++
-	id := fmt.Sprintf("lst_%02d_%s", listenerSeed, listenerToken()[:8])
-	token := listenerToken()
+	token, tokErr := listenerToken()
+	if tokErr != nil {
+		return registry.Output{}, tokErr
+	}
+	id := fmt.Sprintf("lst_%02d_%s", listenerSeed, token[:8])
 	l := &simListener{
 		id:        id,
 		token:     token,
@@ -164,11 +165,17 @@ func listenerStart(in registry.Input) (registry.Output, error) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/beacon/"+id, func(w http.ResponseWriter, r *http.Request) {
-		// TTL malas: request pertama setelah deadline mematikan listener.
+		// TTL cadangan: request pertama setelah deadline menandai mati +
+		// merapikan map. Shutdown dipanggil dari goroutine TERPISAH —
+		// dari dalam handler sendiri ia selalu mentok timeout (koneksi
+		// pemanggil belum idle), dan user menanggung jeda 2 detik.
 		if time.Now().After(l.deadline) {
-			listenerMu.Lock()
-			l.stopLocked()
-			listenerMu.Unlock()
+			go func() {
+				listenerMu.Lock()
+				l.stopLocked()
+				delete(listeners, id)
+				listenerMu.Unlock()
+			}()
 			http.Error(w, "listener expired", http.StatusGone)
 			return
 		}
@@ -197,6 +204,14 @@ func listenerStart(in registry.Input) (registry.Output, error) {
 	}
 	l.url = "http://" + ln.Addr().String() + "/beacon/" + id
 	listeners[id] = l
+	// TTL AKTIF: socket ditutup tepat waktu walau tidak pernah ada
+	// traffic (pemeriksaan malas di handler hanyalah cadangan).
+	time.AfterFunc(lifetime, func() {
+		listenerMu.Lock()
+		l.stopLocked()
+		delete(listeners, id)
+		listenerMu.Unlock()
+	})
 	go func() { _ = l.srv.Serve(ln) }()
 
 	return registry.Output{Summary: registry.SummarySpec{
@@ -230,14 +245,30 @@ func listenerStop(id string) (registry.Output, error) {
 	l.mu.Unlock()
 	delete(listeners, id)
 
+	// Hit ringkas ke Samples (≤20, disanitasi — User-Agent adalah input
+	// eksternal), BUKAN Notes: Notes kanal peringatan, bukan tumpukan
+	// data (TOOLS.md §2). Jejak mentah dibatasi listenerHitsMax.
+	samples := make([]string, 0, 20)
+	for i, h := range hits {
+		if i >= 20 {
+			break
+		}
+		samples = append(samples, sanitizeDetail(h))
+	}
+	notes := []string{
+		fmt.Sprintf("listener %s dimatikan — %d check-in sah, %d request tanpa token (noise)", id, checkins, noise),
+	}
+	if len(hits) > listenerHitsMax {
+		notes = append(notes, fmt.Sprintf("jejak hit dipotong di %d (listenerHitsMax)", listenerHitsMax))
+	}
+
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool:     "listener_control",
 		Status:   "ok",
 		Counters: map[string]int64{"checkins": int64(checkins), "noise": int64(noise)},
 		Fields:   map[string]any{"listener_id": id, "checkins": checkins, "noise": noise},
-		Notes: append([]string{
-			fmt.Sprintf("listener %s dimatikan — %d check-in sah, %d request tanpa token (noise)", id, checkins, noise),
-		}, hits...),
+		Notes:    notes,
+		Samples:  samples,
 	}}, nil
 }
 
@@ -340,7 +371,9 @@ func runBeaconSimulate(ctx context.Context, in registry.Input, ev registry.Emitt
 			}),
 		})
 		ev.Counter("checkins", 1)
-		ev.Counter("beacon_ok", map[bool]int64{true: 1, false: 0}[state == "beacon_ok"])
+		if state == "beacon_ok" {
+			ev.Counter("beacon_ok", 1)
+		}
 		if i < int(count) && intervalDur > 0 {
 			select {
 			case <-runCtx.Done():
@@ -363,16 +396,4 @@ func runBeaconSimulate(ctx context.Context, in registry.Input, ev registry.Emitt
 			"tidak ada payload, tidak ada persistence — ini arena latihan",
 		},
 	}}, nil
-}
-
-// listenerIDs daftar listener hidup — untuk diagnostik/list bila perlu.
-func listenerIDs() []string {
-	listenerMu.Lock()
-	defer listenerMu.Unlock()
-	out := make([]string, 0, len(listeners))
-	for id := range listeners {
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	return out
 }
