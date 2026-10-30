@@ -102,17 +102,24 @@ func runWebFuzz(ctx context.Context, in registry.Input, ev registry.Emitter) (re
 	wlParam := strParam(in.Params, "wordlist", "default")
 	var words []string
 	var err error
-	if strings.HasPrefix(wlParam, "wl:") {
-		// Wordlist proyek (ticket #66): referensi wl:<name> di-resolve
-		// ke <workspace>/wordlists — muncul apa adanya di params task.
-		wsPath, _ := in.Extra["workspace_path"].(string)
-		var path string
-		path, _, err = ResolveWordlistRef(wsPath, wlParam)
+	// Wordlist proyek (ticket #66): referensi wl:<name> di-resolve ke
+	// <workspace>/wordlists — muncul apa adanya di params task. Bukan
+	// wl: → jalur bawaan embed.
+	wsPath, _ := in.Extra["workspace_path"].(string)
+	path, handled, refErr := ResolveWordlistRef(wsPath, wlParam)
+	switch {
+	case refErr != nil:
+		return registry.Output{}, refErr
+	case handled:
+		var capped bool
+		words, capped, err = loadPathWordlistFile(path)
 		if err != nil {
 			return registry.Output{}, err
 		}
-		words, err = loadPathWordlistFile(path)
-	} else {
+		if capped {
+			ev.Log("warn", fmt.Sprintf("wordlist %s dipotong di batas %d entri", wlParam, wordlistLinesMax))
+		}
+	default:
 		words, err = loadPathWordlist(wlParam)
 	}
 	if err != nil {
@@ -481,9 +488,6 @@ func parseStatusFilter(s string) (map[int]bool, bool, error) {
 	return out, false, nil
 }
 
-// wordlistLinesMax batas entri wordlist dari disk (ticket #66).
-const wordlistLinesMax = 100000
-
 // normalizeWordlistLine aturan entri path: trim spasi, buang komentar,
 // lepas slash depan/belakang.
 func normalizeWordlistLine(line string) string {
@@ -498,17 +502,20 @@ func normalizeWordlistLine(line string) string {
 // terkelola proyek (wl:<name>, ticket #66) yang sudah di-resolve ke
 // dalam folder wordlists. Baris dibatasi wordlistLinesMax agar file
 // raksasa tidak membengkakkan memori sekalipun diadopsi.
-func loadPathWordlistFile(path string) ([]string, error) {
+func loadPathWordlistFile(path string) ([]string, bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("baca wordlist: %w", err)
+		return nil, false, fmt.Errorf("baca wordlist: %w", err)
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	seen := map[string]bool{}
 	var out []string
-	for sc.Scan() && len(out) < wordlistLinesMax {
+	for sc.Scan() {
+		if len(out) >= wordlistLinesMax {
+			return out, true, nil
+		}
 		line := normalizeWordlistLine(sc.Text())
 		if line == "" || seen[line] {
 			continue
@@ -517,12 +524,12 @@ func loadPathWordlistFile(path string) ([]string, error) {
 		out = append(out, line)
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("baca wordlist: %w", err)
+		return nil, false, fmt.Errorf("baca wordlist: %w", err)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("wordlist %s kosong (baris non-komentar)", path)
+		return nil, false, fmt.Errorf("wordlist kosong (baris non-komentar) — cek wordlist_info untuk katalog")
 	}
-	return out, nil
+	return out, false, nil
 }
 
 // loadPathWordlist membaca wordlist path embed (tidak pernah dari disk

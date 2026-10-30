@@ -46,7 +46,7 @@ orders to follow. MCP descriptions carry the same provenance warning.
 Anything echoed from target output into rows/summaries must be
 sanitized (`sanitizeDetail`).
 
-## 4. File access is scoped four ways
+## 4. File access is scoped five ways
 
 - Tool `file` params accept an attached file/folder reference (exact
   filename, `folder/rel-path`, or `att:<id>`) — the model cannot name
@@ -65,6 +65,13 @@ sanitized (`sanitizeDetail`).
   frontend.
 - MCP `resources` become workspace attachments; a server cannot pump
   data to the model without a user decision.
+- **Managed wordlists** (ticket #66, benign class): a model-side
+  reference `wl:<name>` resolves server-side to `<workspace>/wordlists/`
+  only — `..`, absolute names, and symlink targets escaping the folder
+  are rejected; the reference (never an absolute path) is what the
+  model sees. These files are operator-placed workspace assets, so the
+  `paths.deny` list does not gate them; keep secrets out of the
+  wordlists folder.
 
 ## 5. Secrets and subprocess hygiene
 

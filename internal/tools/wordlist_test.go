@@ -176,3 +176,24 @@ func TestWebFuzzAcceptsManagedWordlistReference(t *testing.T) {
 		t.Errorf("wl: tanpa workspace harus ditolak jelas: %v", err)
 	}
 }
+
+func FuzzWordlistRef(f *testing.F) {
+	// Checklist §6.4: resolver referensi adalah parser path dari input
+	// model — tidak boleh panic dan tidak boleh keluar jail.
+	f.Add("wl:rockyou.txt")
+	f.Add("wl:../../etc/passwd")
+	f.Add("wl:/etc/passwd")
+	f.Add("wl:")
+	f.Add("small")
+	f.Fuzz(func(t *testing.T, ref string) {
+		ws := t.TempDir()
+		path, handled, err := ResolveWordlistRef(ws, ref)
+		if !handled || err != nil {
+			return
+		}
+		base := wordlistDir(ws)
+		if !strings.HasPrefix(path, base+string(os.PathSeparator)) {
+			t.Fatalf("path keluar jail: %q → %q", ref, path)
+		}
+	})
+}

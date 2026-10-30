@@ -5,6 +5,10 @@ package tools
 // dirujuk lintas tool lewat referensi "wl:<name>" (muncul apa adanya
 // di params task, di-resolve tool konsumen saat Run). Benign penuh:
 // membaca folder lokal, tidak menyentuh target.
+//
+// Ke model TIDAK PERNAH ada path absolut dari tool ini — hanya
+// referensi wl:<name> (SECURITY.md §7). Path abs adalah urusan
+// operator, bukan konteks LLM.
 
 import (
 	"bufio"
@@ -21,9 +25,18 @@ import (
 	"agent1337/internal/registry"
 )
 
-// wordlistEntriesMax batas hitung entri per wordlist — file raksasa
-// (rockyou) tetap terinspeksi tanpa membaca sampai habis dua kali.
-const wordlistEntriesMax = 200000
+// wordlistLinesMax batas entri: hitung katalog DAN pemuatan web_fuzz
+// memakai angka yang sama — katalog tidak boleh menjanjikan angka yang
+// lebih besar dari yang task benar-benar pakai.
+const wordlistLinesMax = 100000
+
+// wordlistCatalogMax batas file yang dicantumkan katalog — folder ribuan
+// file tidak boleh membesungkan konteks model.
+const wordlistCatalogMax = 100
+
+// wordlistHashMaxSize batas ukuran file yang di-hash inline — identitas
+// sha256 dihitung di jalur utility inline (turn harus cepat).
+const wordlistHashMaxSize = 16 << 20
 
 // wordlistDir folder aset wordlist proyek.
 func wordlistDir(workspacePath string) string {
@@ -31,9 +44,10 @@ func wordlistDir(workspacePath string) string {
 }
 
 // ResolveWordlistRef mengubah referensi "wl:<name>" menjadi path absolut
-// DI DALAM folder wordlists proyek — traversal ("..", abs) ditolak.
-// Referensi non-wl → handled=false (pemanggil pakai jalur lamanya).
-// Error bila workspace tak diketahui atau nama mencurigakan.
+// DI DALAM folder wordlists proyek — traversal ("..", absolut) dan
+// symlink yang menunjuk keluar jail ditolak. Referensi non-wl →
+// handled=false (pemanggil pakai jalur lamanya). Error bila workspace
+// tak diketahui atau nama mencurigakan.
 func ResolveWordlistRef(workspacePath, ref string) (string, bool, error) {
 	if !strings.HasPrefix(ref, "wl:") {
 		return "", false, nil
@@ -46,32 +60,54 @@ func ResolveWordlistRef(workspacePath, ref string) (string, bool, error) {
 		return "", true, fmt.Errorf("referensi %s tanpa nama — bentuknya wl:<nama-file>", ref)
 	}
 	base := wordlistDir(workspacePath)
-	p := filepath.Join(base, filepath.Clean(name))
-	if filepath.IsAbs(name) || strings.Contains(name, "..") || !strings.HasPrefix(p, base+string(os.PathSeparator)) {
+	if filepath.IsAbs(name) {
 		return "", true, fmt.Errorf("nama wordlist %q keluar dari folder wordlists proyek", name)
+	}
+	for _, seg := range strings.Split(filepath.ToSlash(name), "/") {
+		if seg == ".." {
+			return "", true, fmt.Errorf("nama wordlist %q keluar dari folder wordlists proyek", name)
+		}
+	}
+	p := filepath.Join(base, filepath.Clean(name))
+	if !strings.HasPrefix(p, base+string(os.PathSeparator)) {
+		return "", true, fmt.Errorf("nama wordlist %q keluar dari folder wordlists proyek", name)
+	}
+	// Symlink di dalam folder wordlists tidak boleh membawa keluar jail:
+	// target symlink dievaluasi dan dicocokkan lagi ke folder itu.
+	if resolvedBase, err := filepath.EvalSymlinks(base); err == nil {
+		base = resolvedBase
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			if !strings.HasPrefix(resolved, base+string(os.PathSeparator)) && resolved != base {
+				return "", true, fmt.Errorf("wordlist %q menunjuk ke luar folder wordlists proyek (symlink)", name)
+			}
+		}
 	}
 	return p, true, nil
 }
 
 // countWordlistLines menghitung entri (baris non-kosong, non-komentar)
-// — aturan sama dengan pemuat wordlist web_fuzz.
-func countWordlistLines(path string) (int, error) {
+// — aturan sama dengan pemuat wordlist web_fuzz. capped=true berarti
+// hitungan berhenti di batas (file lebih besar dari itu).
+func countWordlistLines(path string) (int, bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer f.Close()
 	n := 0
+	capped := false
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() && n < wordlistEntriesMax {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	for sc.Scan() {
+		if n >= wordlistLinesMax {
+			capped = true
+			break
 		}
-		n++
+		if normalizeWordlistLine(sc.Text()) != "" {
+			n++
+		}
 	}
-	return n, sc.Err()
+	return n, capped, sc.Err()
 }
 
 // fileSHA256Prefix 12 hex pertama sha256 file (streaming) — identitas
@@ -110,7 +146,7 @@ func WordlistInfo() *registry.Tool {
 		Kind:        registry.KindUtility,
 		RiskLevel:   registry.RiskInfo,
 		InputKind:   registry.InputNone,
-		Description: "List or inspect the project's managed wordlists (files under <workspace>/wordlists/). Without a name: the whole catalog with entries, size, and source path. With a name: one wordlist in detail — entries, bytes, sha256 identity, first lines as samples. Reference a managed wordlist in other tools as \"wl:<name>\" (e.g. web_fuzz wordlist param).",
+		Description: "List or inspect the project's managed wordlists (files under <workspace>/wordlists/). Without a name: the whole catalog with entries, size, and source name. With a name: one wordlist in detail — entries, bytes, sha256 identity, first lines as samples. Reference a managed wordlist in other tools as \"wl:<name>\" (e.g. web_fuzz wordlist param).",
 		Params: []registry.Param{
 			{Name: "name", Type: registry.ParamString,
 				Description: "Optional: inspect one wordlist (\"wl:<name>\" or plain file name relative to wordlists/) — omit to list the catalog"},
@@ -141,8 +177,8 @@ func runWordlistInfo(_ context.Context, in registry.Input, _ registry.Emitter) (
 	return listWordlists(dir)
 }
 
-// listWordlists katalog: semua file di folder wordlists (satu level),
-// terurut nama — entri, ukuran, sumber.
+// listWordlists katalog: file di folder wordlists (satu level), terurut
+// nama — entri, ukuran, sumber. Tanpa path absolut: referensi wl: saja.
 func listWordlists(dir string) (registry.Output, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -151,7 +187,7 @@ func listWordlists(dir string) (registry.Output, error) {
 				Tool:     "wordlist_info",
 				Status:   "ok",
 				Counters: map[string]int64{"wordlists": 0},
-				Notes:    []string{fmt.Sprintf("folder %s belum ada — buat dan taruh file wordlist (satu kandidat per baris)", dir)},
+				Notes:    []string{"folder wordlists proyek belum ada — buat <workspace>/wordlists/ dan taruh file wordlist (satu kandidat per baris)"},
 			}}, nil
 		}
 		return registry.Output{}, err
@@ -164,26 +200,44 @@ func listWordlists(dir string) (registry.Output, error) {
 	}
 	sort.Strings(names)
 
-	notes := make([]string, 0, len(names))
-	list := make([]map[string]any, 0, len(names))
-	for _, n := range names {
+	total := len(names)
+	shown := names
+	if total > wordlistCatalogMax {
+		shown = names[:wordlistCatalogMax]
+	}
+	notes := make([]string, 0, len(shown)+1)
+	list := make([]map[string]any, 0, len(shown))
+	for _, n := range shown {
 		p := filepath.Join(dir, n)
 		st, err := os.Stat(p)
 		if err != nil {
 			continue
 		}
-		count, _ := countWordlistLines(p)
-		sum, _ := fileSHA256Prefix(p)
-		notes = append(notes, fmt.Sprintf("wl:%s — %d entri, %s, sha256:%s", n, count, formatHumanBytes(st.Size()), sum))
+		count, capped, _ := countWordlistLines(p)
+		label := fmt.Sprintf("wl:%s — %d entri, %s", n, count, formatHumanBytes(st.Size()))
+		if capped {
+			label += "+ (dihitung sampai batas)"
+		}
+		// Identitas sha256 hanya untuk file wajar — hashing raksasa di
+		// jalur utility inline membekukan giliran.
+		if st.Size() <= wordlistHashMaxSize {
+			if sum, err := fileSHA256Prefix(p); err == nil {
+				label += ", sha256:" + sum
+			}
+		}
+		notes = append(notes, label)
 		list = append(list, map[string]any{
-			"name": n, "entries": count, "bytes": st.Size(), "sha256": sum,
+			"name": n, "entries": count, "bytes": st.Size(), "capped": capped,
 		})
+	}
+	if total > wordlistCatalogMax {
+		notes = append(notes, fmt.Sprintf("… dan %d file lagi tidak dicantumkan (batas katalog %d)", total-wordlistCatalogMax, wordlistCatalogMax))
 	}
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool:     "wordlist_info",
 		Status:   "ok",
-		Counters: map[string]int64{"wordlists": int64(len(names))},
-		Fields:   map[string]any{"wordlists": list, "dir": dir},
+		Counters: map[string]int64{"wordlists": int64(total)},
+		Fields:   map[string]any{"wordlists": list},
 		Notes:    notes,
 	}}, nil
 }
@@ -194,7 +248,7 @@ func inspectWordlist(path, ref string) (registry.Output, error) {
 	if err != nil {
 		return registry.Output{}, fmt.Errorf("wordlist %s tidak ada di folder wordlists proyek — panggil tanpa nama untuk katalog", ref)
 	}
-	entries, err := countWordlistLines(path)
+	entries, capped, err := countWordlistLines(path)
 	if err != nil {
 		return registry.Output{}, fmt.Errorf("baca wordlist: %w", err)
 	}
@@ -209,12 +263,10 @@ func inspectWordlist(path, ref string) (registry.Output, error) {
 		sc := bufio.NewScanner(ff)
 		sc.Buffer(make([]byte, 64*1024), 1024*1024)
 		for i := 0; sc.Scan() && i < 5; {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" || strings.HasPrefix(line, "#") {
-				continue
+			if line := normalizeWordlistLine(sc.Text()); line != "" {
+				samples = append(samples, truncateRunes(line, 100))
+				i++
 			}
-			samples = append(samples, truncateRunes(line, 100))
-			i++
 		}
 		ff.Close()
 	}
@@ -224,8 +276,8 @@ func inspectWordlist(path, ref string) (registry.Output, error) {
 		Status:   "ok",
 		Counters: map[string]int64{"entries": int64(entries)},
 		Fields: map[string]any{
-			"ref": ref, "entries": entries, "bytes": st.Size(),
-			"sha256": sum, "samples": samples, "path": path,
+			"ref": ref, "entries": entries, "entries_capped": capped,
+			"bytes": st.Size(), "sha256": sum, "samples": samples,
 		},
 		Notes: []string{
 			fmt.Sprintf("%s — %d entri, %s, sha256:%s", ref, entries, formatHumanBytes(st.Size()), sum),
