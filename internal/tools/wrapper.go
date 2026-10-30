@@ -70,25 +70,54 @@ func wrapperEnvAllowlist() []string {
 }
 
 // RequireBinaries memastikan seluruh program eksternal tool ada di PATH.
-// Error menyebut nama yang kurang DAN nama tool-nya — kegagalan yang
-// bisa ditindaklanjuti operator, bukan tebakan model. Gateway juga
-// menegakkan deklarasi Tool.Binaries secara terpusat; pemanggilan di
-// Run adalah pengaman kedua untuk pemakaian langsung di luar gateway.
+// Entri Tool.Binaries boleh memuat alternatif "hashcat|john" (cukup
+// satu). Error menyebut nama yang kurang DAN nama tool-nya — kegagalan
+// yang bisa ditindaklanjuti operator, bukan tebakan model. Gateway juga
+// menegakkan deklarasi secara terpusat dengan helper yang sama; pemanggilan
+// di Run adalah pengaman kedua untuk pemakaian langsung di luar gateway.
 func RequireBinaries(tool string, names ...string) error {
 	var missing []string
-	for _, n := range names {
-		if n == "" {
+	for _, entry := range names {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
 			continue
 		}
-		if _, err := exec.LookPath(n); err != nil {
-			missing = append(missing, n)
+		// Entri boleh berisi alternatif "a|b" — cukup SATU yang ada.
+		found := false
+		for _, alt := range strings.Split(entry, "|") {
+			if alt = strings.TrimSpace(alt); alt == "" {
+				continue
+			}
+			if _, err := exec.LookPath(alt); err == nil {
+				found = true
+				break
+			}
+		}
+		if !found {
+			missing = append(missing, entry)
 		}
 	}
 	if len(missing) == 0 {
 		return nil
 	}
-	return fmt.Errorf("binary tidak terpasang: %s — instal dulu untuk memakai %s (keputusan operator, bukan tugas model)",
+	return fmt.Errorf("binary tidak terpasang: %s — instal minimal satu alternatif untuk memakai %s (keputusan operator, bukan tugas model)",
 		strings.Join(missing, ", "), tool)
+}
+
+// PickBinary mengembalikan binary pertama dari entri alternatif yang
+// ada di PATH — pasangan RequireBinaries untuk engine pilihan ("a|b").
+// Kosong bila tidak ada yang terpasang.
+func PickBinary(entry string) string {
+	for _, alt := range strings.Split(entry, "|") {
+		alt = strings.TrimSpace(alt)
+		if alt == "" {
+			continue
+		}
+		if _, err := exec.LookPath(alt); err == nil {
+			return alt
+		}
+	}
+	return ""
 }
 
 // RunWrapped menjalankan binary eksternal DI DALAM workdir task (dir —

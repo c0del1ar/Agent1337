@@ -8,10 +8,13 @@ package gateway
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
 	"agent1337/internal/registry"
+	"agent1337/internal/store"
 	"agent1337/internal/tools"
 )
 
@@ -21,6 +24,7 @@ func registerProductionClassTools() {
 	productionClassOnce.Do(func() {
 		registry.Register(tools.PayloadCraft())
 		registry.Register(tools.EncodeChain())
+		registry.Register(tools.HashCrack())
 	})
 }
 
@@ -79,5 +83,51 @@ func TestEncodeChainNeedsNoScopeAnywhere(t *testing.T) {
 	}
 	if got, _ := res.Summary.Fields["result"].(string); got == "" {
 		t.Errorf("hasil transformasi kosong: %+v", res.Summary.Fields)
+	}
+}
+
+func TestHashCrackClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	// Tanpa scope: ditolak kelas + teraudit — meski binary engine juga
+	// tidak ada, kelas menang lebih dulu (blok otorisasi sebelum presence).
+	conv, _ := g.db.CreateConversation(ctx, "hc-umum", "")
+	res := g.Execute(ctx, "hash_crack", nil, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
+	}
+
+	// Dengan scope: diparkir (kelas selalu ber-gate). Presence check
+	// (hashcat|john) berjalan SEBELUM gate — lingkungan test dipinati
+	// fake john supaya test tidak bergantung pada engine nyata mesin.
+	conv2, _ := g.db.CreateConversation(ctx, "hc-scope", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+	engineDir := t.TempDir()
+	hashPath := filepath.Join(engineDir, "h.txt")
+	wordPath := filepath.Join(engineDir, "w.txt")
+	if err := os.WriteFile(hashPath, []byte("user:$6$salt$abc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wordPath, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(engineDir, "john"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", engineDir)
+	atts := []store.Attachment{
+		{ID: "a_hc1", Filename: "h.txt", Path: hashPath, Kind: "file", CreatedAt: 1},
+		{ID: "a_hc2", Filename: "w.txt", Path: wordPath, Kind: "file", CreatedAt: 2},
+	}
+	res = g.Execute(ctx, "hash_crack", map[string]any{
+		"hashes": "att:a_hc1", "wordlist": "att:a_hc2",
+	}, conv2.ID, atts)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
 	}
 }

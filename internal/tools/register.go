@@ -148,6 +148,9 @@ func RegisterAll() {
 	// pertama di produksi; encode_chain = transformasi murni (benign).
 	registry.Register(PayloadCraft())
 	registry.Register(EncodeChain())
+	// Hash cracking (ticket #68): consumer pertama pattern wrapper yang
+	// dipakai produksi — engine alternatif hashcat|john, kelas offensive.
+	registry.Register(HashCrack())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())
