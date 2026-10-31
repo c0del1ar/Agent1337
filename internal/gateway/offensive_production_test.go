@@ -33,6 +33,7 @@ func registerProductionClassTools() {
 		registry.Register(tools.DeliveryFetch())
 		registry.Register(tools.PrivescLinux())
 		registry.Register(tools.PrivescVerify())
+		registry.Register(tools.PasswordSpray())
 	})
 }
 
@@ -417,6 +418,46 @@ func TestPrivescVerifyClassGating(t *testing.T) {
 	res = g.Execute(ctx, "privesc_verify", map[string]any{
 		"targets": "http://example.com/", "kind": "exposure",
 	}, conv2.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
+	}
+}
+
+func TestPasswordSprayClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	conv, _ := g.db.CreateConversation(ctx, "ps-umum", "")
+	res := g.Execute(ctx, "password_spray", map[string]any{
+		"login_url": "http://example.com/login", "kind": "x",
+	}, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
+	}
+
+	conv2, _ := g.db.CreateConversation(ctx, "ps-scope", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+	// Param wajib diisi (users/passwords file) — validasi berjalan
+	// SEBELUM gate, jadi parkir hanya terjadi bila params sah.
+	hashDir := t.TempDir()
+	uf := filepath.Join(hashDir, "u.txt")
+	pf := filepath.Join(hashDir, "p.txt")
+	os.WriteFile(uf, []byte("alice\n"), 0o644)
+	os.WriteFile(pf, []byte("pass\n"), 0o644)
+	// ParamFile hanya menerima lampiran terdaftar — daftarkan sebagai
+	// attachment percakapan (pola hash_crack gating test).
+	atts := []store.Attachment{
+		{ID: "a_ps1", Filename: "u.txt", Path: uf, Kind: "file", CreatedAt: 1},
+		{ID: "a_ps2", Filename: "p.txt", Path: pf, Kind: "file", CreatedAt: 2},
+	}
+	res = g.Execute(ctx, "password_spray", map[string]any{
+		"login_url": "http://example.com/login", "users": "att:a_ps1", "passwords": "att:a_ps2",
+		"body_template": `{"u":"{{user}}","p":"{{pass}}"}`,
+	}, conv2.ID, atts)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
 	}

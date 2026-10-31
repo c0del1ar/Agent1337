@@ -169,6 +169,9 @@ func RegisterAll() {
 	// privesc_verify (ticket #78): verifikasi lintas privilege/data pada
 	// target web in-scope — dua tingkat, ADR 0003.
 	registry.Register(PrivescVerify())
+	// Credential access (spec #80): spraying lockout-aware — kredensial
+	// tidak pernah mengalir otomatis (tanpa ChainStates).
+	registry.Register(PasswordSpray())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())
