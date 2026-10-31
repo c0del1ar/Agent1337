@@ -166,6 +166,9 @@ func RegisterAll() {
 	// Privilege escalation (spec #75): enumerasi jalur eskalasi lokal —
 	// dua tingkat discovered/exploitable, ADR 0003 (proof-of-crossing).
 	registry.Register(PrivescLinux())
+	// privesc_windows (ticket #77): enumerasi eskalasi Windows — pola
+	// parser-fixture, skip-state di non-Windows.
+	registry.Register(PrivescWindows())
 	// privesc_verify (ticket #78): verifikasi lintas privilege/data pada
 	// target web in-scope — dua tingkat, ADR 0003.
 	registry.Register(PrivescVerify())

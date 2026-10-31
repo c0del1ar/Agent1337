@@ -35,6 +35,7 @@ func registerProductionClassTools() {
 		registry.Register(tools.PrivescVerify())
 		registry.Register(tools.PasswordSpray())
 		registry.Register(tools.CredDumpInventory())
+		registry.Register(tools.PrivescWindows())
 	})
 }
 
@@ -506,6 +507,28 @@ func TestCredDumpClassGating(t *testing.T) {
 		{ID: "a_cd1", Filename: "dump.txt", Path: dumpPath, Kind: "file", CreatedAt: 1},
 	}
 	res = g.Execute(ctx, "cred_dump_inventory", map[string]any{"dump": "att:a_cd1"}, conv2.ID, atts)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
+	}
+}
+
+func TestPrivescWindowsClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	conv, _ := g.db.CreateConversation(ctx, "pw-umum", "")
+	res := g.Execute(ctx, "privesc_windows", nil, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
+	}
+
+	conv2, _ := g.db.CreateConversation(ctx, "pw-scope", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+	res = g.Execute(ctx, "privesc_windows", nil, conv2.ID, nil)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
 	}
