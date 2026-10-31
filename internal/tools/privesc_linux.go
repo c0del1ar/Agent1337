@@ -67,7 +67,7 @@ type privescCheck struct {
 
 // sudoRunner di-inject agar `sudo -n` bisa di-fixture di test; produksi
 // memakai realSudoRunner.
-type sudoRunner func(args ...string) (string, error)
+type sudoRunner func(ctx context.Context, args ...string) (string, error)
 
 // parseSudoersNOPasswd fungsi MURNI: ekstrak user/alias dengan
 // NOPASSWD dari isi sudoers — komentar dan baris kosong dilewati.
@@ -106,24 +106,46 @@ func classifySUIDPath(path string) string {
 	return "candidate"
 }
 
-// probeWritable bukti lintas: coba buat+hapus file probe di dir —
-// membersihkan dirinya sendiri. Bukan discovery mode-bit: ini crossing
-// terbukti (ADR 0003) → exploitable.
-func probeWritable(dir string) bool {
+// probeWritableDir bukti lintas untuk DIREKTORI: buat+hapus file probe
+// — gagal hapus = gagal klaim (tidak meninggalkan jejak sambil mengaku
+// membersihkan dirinya sendiri).
+func probeWritableDir(dir string) bool {
 	probe, err := os.CreateTemp(dir, "a137-probe-*")
 	if err != nil {
 		return false
 	}
 	name := probe.Name()
 	probe.Close()
-	_ = os.Remove(name)
+	if err := os.Remove(name); err != nil {
+		_ = os.Remove(name)
+		return false
+	}
 	return true
 }
 
-// dirWritableByRootOwned keputusan MURNI: dir milik root dan writable
-// oleh kita (world/group write bit) — dasar state `discovered`.
-func dirWritableByRootOwned(mode os.FileMode, uid uint32) bool {
-	return uid == 0 && mode&0002 != 0
+// probeWritableFile bukti lintas untuk FILE: open O_WRONLY tanpa menulis
+// — membuktikan hak tulis TANPA mengubah isi (self-cleaning trivial).
+func probeWritableFile(path string) bool {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return false
+	}
+	return f.Close() == nil
+}
+
+// uidNotOwned sentinel: stat gagal / bukan Linux — "bukan milik root".
+const uidNotOwned = 0xffffffff
+
+// dirWritableByRootOwned keputusan MURNI: milik root DAN writable oleh
+// kita — world-write, atau group-write saat kita anggota grupnya.
+func dirWritableByRootOwned(mode os.FileMode, uid uint32, gid uint32) bool {
+	if uid != 0 {
+		return false
+	}
+	if mode&0002 != 0 {
+		return true
+	}
+	return mode&0010 != 0 && userInGroup(gid)
 }
 
 // PrivescLinux mengembalikan definisi tool `privesc_linux`.
@@ -170,8 +192,11 @@ func runPrivescLinux(ctx context.Context, in registry.Input, ev registry.Emitter
 	want := func(name string) bool { return len(filter) == 0 || filter[name] }
 
 	var rows []privescCheck
+	degradations := []string{}
 	if want("sudo") {
-		rows = append(rows, checkSudoNopasswdPrivesc(realSudoRunner)...)
+		sudoRows, sudoDegrade := checkSudoNopasswdPrivesc(runCtx, realSudoRunner)
+		rows = append(rows, sudoRows...)
+		degradations = append(degradations, sudoDegrade...)
 	}
 	if want("suid") {
 		var err error
@@ -222,6 +247,7 @@ func runPrivescLinux(ctx context.Context, in registry.Input, ev registry.Emitter
 		fmt.Sprintf("privesc Linux: %d temuan — %d discovered, %d exploitable (proof-of-crossing saja, ADR 0003)", len(rows), discovered, exploitable),
 		"SUID/capabilities tidak pernah dieksekusi untuk verifikasi; write-probe membersihkan dirinya sendiri",
 	}
+	notes = append(notes, degradations...)
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool:   "privesc_linux",
 		Status: "ok",
@@ -233,21 +259,29 @@ func runPrivescLinux(ctx context.Context, in registry.Input, ev registry.Emitter
 }
 
 // realSudoRunner jalankan `sudo -n -l` non-interaktif — baca saja.
-func realSudoRunner(args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), privescSudoTimeout)
+// Terikat ctx run (timeout manifest membekukan sudo hang juga).
+func realSudoRunner(ctx context.Context, args ...string) (string, error) {
+	runCtx, cancel := context.WithTimeout(ctx, privescSudoTimeout)
 	defer cancel()
-	return runCommandOutput(ctx, "sudo", args...)
+	return runCommandOutput(runCtx, "sudo", args...)
 }
 
 // checkSudoNopasswdPrivesc: sudoers dianalisis (discovered), lalu
 // `sudo -n -l` membuktikan non-interaktif (exploitable) bila lolos.
-func checkSudoNopasswdPrivesc(run sudoRunner) []privescCheck {
+func checkSudoNopasswdPrivesc(ctx context.Context, run sudoRunner) ([]privescCheck, []string) {
 	var out []privescCheck
+	var degradations []string
 	paths := append([]string{"/etc/sudoers"}, sudoersDropins()...)
 	for _, p := range paths {
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			continue // sudoers 0440 root: tanpa izin baca = lewati senyap
+		if _, statErr := os.Stat(p); statErr == nil {
+			if _, readErr := os.ReadFile(p); readErr != nil {
+				// Ada tapi tak terbaca (0440 root): degradation jujur.
+				degradations = append(degradations, "sudoers "+p+" tidak terbaca — NOPASSWD tidak dianalisis")
+			}
+		}
+		raw, readErr := os.ReadFile(p)
+		if readErr != nil {
+			continue
 		}
 		for _, who := range parseSudoersNOPasswd(string(raw)) {
 			out = append(out, privescCheck{
@@ -259,19 +293,20 @@ func checkSudoNopasswdPrivesc(run sudoRunner) []privescCheck {
 	}
 	// Verifikasi aman: sudo -n -l sukses tanpa password = crossing
 	// terbukti (baca daftar privilege saja — bukan eksekusi bebas).
-	if listing, err := run("-n", "-l"); err == nil && strings.TrimSpace(listing) != "" {
-		first := listing
-		if i := strings.Index(first, "\n"); i > 0 {
-			first = first[:i]
+	// Evidence: 3 baris pertama daftar privilege (bukan header saja).
+	if listing, err := run(ctx, "-n", "-l"); err == nil && strings.TrimSpace(listing) != "" {
+		lines := strings.Split(strings.TrimSpace(listing), "\n")
+		if len(lines) > 3 {
+			lines = lines[:3]
 		}
 		out = append(out, privescCheck{
 			Target: "/usr/bin/sudo", State: "exploitable",
 			Detail:    "sudo -n -l sukses tanpa password — non-interactive escalation terbukti",
 			Technique: "T1548.002",
-			Evidence:  sanitizeDetail(first),
+			Evidence:  sanitizeDetail(strings.Join(lines, " | ")),
 		})
 	}
-	return out
+	return out, degradations
 }
 
 // sudoersDropins daftar dropin sudoers (terurut deterministik).
@@ -339,12 +374,17 @@ func checkWritablePathPrivesc() []privescCheck {
 		if err != nil || !st.IsDir() {
 			continue
 		}
-		if !dirWritableByRootOwned(st.Mode().Perm(), fileUID(dir)) {
+		stSys := st.Sys()
+		gid := uint32(0xffffffff)
+		if t, ok := stSys.(interface{ Gid() uint32 }); ok {
+			gid = t.Gid()
+		}
+		if !dirWritableByRootOwned(st.Mode().Perm(), fileUID(dir), gid) {
 			continue
 		}
 		state := "discovered"
 		ev := ""
-		if probeWritable(dir) {
+		if probeWritableDir(dir) {
 			state = "exploitable"
 			ev = "write-probe create+delete sukses (membersihkan dirinya)"
 		}
@@ -358,37 +398,98 @@ func checkWritablePathPrivesc() []privescCheck {
 	return out
 }
 
-// checkWritableCronPrivesc skrip yang direferensikan cron/systemd-timer
-// dan writable: discovered (mode-bit + parse), probe menaikkan ke
-// exploitable. Parse terbatas file unit/cron standar.
+// checkWritableCronPrivesc skrip yang direferensikan cron DAN
+// systemd-timer/service (unit Exec*) dan writable: discovered dari
+// mode-bit + parse; probe file (open O_WRONLY tanpa menulis) menaikkan
+// ke exploitable.
 func checkWritableCronPrivesc() []privescCheck {
 	var out []privescCheck
-	paths := append([]string{"/etc/crontab"}, cronDropins()...)
-	for _, p := range paths {
-		raw, err := os.ReadFile(p)
+	sources := []struct {
+		path    string
+		hasUser bool
+	}{
+		{"/etc/crontab", true}, // /etc/crontab punya kolom user
+	}
+	for _, p := range cronDropins() {
+		sources = append(sources, struct {
+			path    string
+			hasUser bool
+		}{p, true})
+	}
+	for _, p := range systemdUnitFiles() {
+		sources = append(sources, struct {
+			path    string
+			hasUser bool
+		}{p, false})
+	}
+	for _, src := range sources {
+		raw, err := os.ReadFile(src.path)
 		if err != nil {
 			continue
 		}
-		for _, script := range extractCronScripts(string(raw)) {
+		var scripts []string
+		if src.hasUser {
+			scripts = extractCronScripts(string(raw))
+		} else {
+			scripts = extractSystemdUnitScripts(string(raw))
+		}
+		for _, script := range scripts {
 			st, err := os.Stat(script)
 			if err != nil || !st.Mode().IsRegular() {
 				continue
 			}
-			if !dirWritableByRootOwned(st.Mode().Perm(), fileUID(script)) {
+			if !dirWritableByRootOwned(st.Mode().Perm(), fileUID(script), fileGID(script)) {
 				continue
 			}
 			state := "discovered"
 			evTxt := ""
-			if probeWritable(filepath.Dir(script)) && probeWritable(script) {
+			if probeWritableFile(script) {
 				state = "exploitable"
-				evTxt = "write-probe create+delete sukses pada skrip (membersihkan dirinya)"
+				evTxt = "open-for-write probe sukses tanpa mengubah isi (self-cleaning trivial)"
 			}
 			out = append(out, privescCheck{
 				Target: script, State: state,
-				Detail:    fmt.Sprintf("skrip cron/systemd writable (dirujuk %s) — modifikasi = eksekusi root berikutnya", p),
+				Detail:    fmt.Sprintf("skrip cron/systemd writable (dirujuk %s) — modifikasi = eksekusi root berikutnya", src.path),
 				Technique: "T1053.003",
 				Evidence:  evTxt,
 			})
+		}
+	}
+	return out
+}
+
+// systemdUnitFiles unit service/timer standar (terurut deterministik).
+func systemdUnitFiles() []string {
+	matches, _ := filepath.Glob("/etc/systemd/system/*.service")
+	timers, _ := filepath.Glob("/etc/systemd/system/*.timer")
+	matches = append(matches, timers...)
+	sort.Strings(matches)
+	return matches
+}
+
+// extractSystemdUnitScripts fungsi MURNI: path dari Exec*= di unit
+// systemd (ExecStart, ExecStartPre/Post, ExecOnFailure...).
+func extractSystemdUnitScripts(content string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "Exec") || !strings.Contains(trimmed, "=") {
+			continue
+		}
+		val := strings.TrimSpace(strings.SplitN(trimmed, "=", 2)[1])
+		fields := strings.Fields(val)
+		for _, tok := range fields {
+			tok = strings.TrimPrefix(tok, "+") // prefix "+/path" = privileged
+			if !strings.HasPrefix(tok, "/") || seen[tok] {
+				continue
+			}
+			if strings.Contains(tok, "%") || strings.Contains(tok, "$") {
+				continue // specifier/env — bukan path stat-able
+			}
+			seen[tok] = true
+			out = append(out, tok)
+			break
 		}
 	}
 	return out
@@ -413,15 +514,12 @@ func extractCronScripts(content string) []string {
 			continue
 		}
 		fields := strings.Fields(line)
-		// cron.d: min 7 kolom (5 waktu + user + command); crontab: 6.
-		if len(fields) < 6 {
+		// /etc/crontab dan /etc/cron.d SAMA: 5 kolom waktu + user +
+		// command (min 7). User crontab (crontab -l) tidak discan di sini.
+		if len(fields) < 7 {
 			continue
 		}
-		cmdStart := 6
-		if len(fields) >= 7 {
-			cmdStart = 6 // kolom user di cron.d; command mulai index 6
-		}
-		cmd := strings.Join(fields[cmdStart:], " ")
+		cmd := strings.Join(fields[6:], " ")
 		// Token pertama command yang menyerupai path file.
 		for _, tok := range strings.FieldsFunc(cmd, func(r rune) bool {
 			return r == ' ' || r == '|' || r == ';' || r == '&' || r == '>' || r == '(' || r == ')'

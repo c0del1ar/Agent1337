@@ -214,19 +214,14 @@ func checkAnyPath(paths []string, what string) func() (string, string) {
 func checkSudoNOPasswd() (string, string) {
 	matches, _ := filepath.Glob("/etc/sudoers.d/*")
 	paths := append([]string{"/etc/sudoers"}, matches...)
+	content := ""
 	for _, p := range paths {
-		f, err := os.Open(p)
-		if err != nil {
-			continue
+		if raw, err := os.ReadFile(p); err == nil {
+			content += string(raw) + "\n"
 		}
-		defer f.Close()
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if strings.Contains(line, "NOPASSWD") && !strings.HasPrefix(line, "#") {
-				return "warn", p + ": ada NOPASSWD (" + strings.Fields(line)[0] + ") — tinjau kebutuhannya"
-			}
-		}
+	}
+	if n := len(parseSudoersNOPasswd(content)); n > 0 {
+		return "fail", fmt.Sprintf("%d entri NOPASSWD di sudoers (sudo tanpa password)", n)
 	}
 	return "pass", "tidak ada NOPASSWD di sudoers"
 }

@@ -12,6 +12,32 @@ import (
 	"syscall"
 )
 
+// userInGroup apakah gid ada di daftar grup user saat ini.
+func userInGroup(gid uint32) bool {
+	groups, err := syscall.Getgroups()
+	if err != nil {
+		return false
+	}
+	for _, g := range groups {
+		if uint32(g) == gid {
+			return true
+		}
+	}
+	return false
+}
+
+// fileGID gid pemilik file. Error → sentinel.
+func fileGID(path string) uint32 {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0xffffffff
+	}
+	if st, ok := st.Sys().(*syscall.Stat_t); ok {
+		return st.Gid
+	}
+	return 0xffffffff
+}
+
 // fileUID uid pemilik file (0 = root). Error → -1 (bukan root).
 func fileUID(path string) uint32 {
 	st, err := os.Stat(path)

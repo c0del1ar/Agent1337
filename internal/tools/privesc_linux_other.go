@@ -10,6 +10,10 @@ import "context"
 
 func fileUID(path string) uint32 { return 0xffffffff }
 
+func fileGID(path string) uint32 { return 0xffffffff }
+
+func userInGroup(gid uint32) bool { return false }
+
 func hasCapabilityXattr(path string) bool { return false }
 
 func runCommandOutput(ctx context.Context, name string, args ...string) (string, error) {

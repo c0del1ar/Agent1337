@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"agent1337/internal/registry"
@@ -53,22 +54,32 @@ func TestClassifySUIDPath(t *testing.T) {
 
 func TestDirWritableByRootOwned(t *testing.T) {
 	// Root-owned + world-writable → true (mode 0777, uid 0).
-	if !dirWritableByRootOwned(0o777, 0) {
+	if !dirWritableByRootOwned(0o777, 0, 0) {
 		t.Error("0777 milik root harus writable-by-us")
 	}
-	// Root-owned + 0755 → false (group/other tanpa write).
-	if dirWritableByRootOwned(0o755, 0) {
+	// Root-owned + 0755 → false (world tanpa write).
+	if dirWritableByRootOwned(0o755, 0, 0) {
 		t.Error("0755 milik root tidak writable-by-us")
 	}
+	// Root-owned + group-writable: true HANYA bila kita anggota grupnya
+	// (gid 1000; userInGroup memeriksa grup nyata proses).
+	gidUs := uint32(0xffffffff)
+	if groups, err := syscall.Getgroups(); err == nil && len(groups) > 0 {
+		gidUs = uint32(groups[0])
+	}
+	got := dirWritableByRootOwned(0o770, 0, gidUs)
+	if got != userInGroup(gidUs) {
+		t.Errorf("group-writable = %v, ingin %v (keanggotaan grup nyata)", got, userInGroup(gidUs))
+	}
 	// Bukan root-owned → di luar cakupan check ini.
-	if dirWritableByRootOwned(0o777, 1000) {
+	if dirWritableByRootOwned(0o777, 1000, 1000) {
 		t.Error("milik user lain bukan cakupan root-owned check")
 	}
 }
 
 func TestProbeWritableSelfCleaning(t *testing.T) {
 	dir := t.TempDir()
-	if !probeWritable(dir) {
+	if !probeWritableDir(dir) {
 		t.Fatal("dir writable harus lolos probe")
 	}
 	// Self-cleaning: tidak ada file probe yang tersisa.
@@ -80,7 +91,7 @@ func TestProbeWritableSelfCleaning(t *testing.T) {
 	ro := t.TempDir()
 	os.Chmod(ro, 0o555)
 	t.Cleanup(func() { os.Chmod(ro, 0o755) })
-	if probeWritable(ro) {
+	if probeWritableDir(ro) {
 		t.Error("read-only dir tidak boleh lolos probe")
 	}
 }
@@ -106,7 +117,7 @@ SHELL=/bin/sh
 
 // fakeSudoRunner sudo runner fixture: sukses bila -n diterima.
 func fakeSudoRunner(output string, fail bool) sudoRunner {
-	return func(args ...string) (string, error) {
+	return func(ctx context.Context, args ...string) (string, error) {
 		if fail {
 			return "", errSudoFail{}
 		}
@@ -128,7 +139,7 @@ func TestCheckSudoNopasswdTwoTier(t *testing.T) {
 	os.WriteFile(p, []byte("deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl\n"), 0o644)
 	// sudoers path hardcoded /etc/sudoers — fungsi check membaca path
 	// tetap; untuk test, verifikasi via parse + runner sukses:
-	rows := checkSudoNopasswdPrivesc(fakeSudoRunner("User deploy may run the following commands\n", false))
+	rows, _ := checkSudoNopasswdPrivesc(context.Background(), fakeSudoRunner("User deploy may run the following commands\n", false))
 	found := false
 	for _, r := range rows {
 		if r.State == "exploitable" && r.Technique == "T1548.002" {
@@ -140,7 +151,7 @@ func TestCheckSudoNopasswdTwoTier(t *testing.T) {
 	}
 
 	// sudo -n gagal (password required) → hanya discovered dari sudoers.
-	rows = checkSudoNopasswdPrivesc(fakeSudoRunner("", true))
+	rows, _ = checkSudoNopasswdPrivesc(context.Background(), fakeSudoRunner("", true))
 	for _, r := range rows {
 		if r.State == "exploitable" {
 			t.Errorf("sudo -n gagal tidak boleh exploitable: %+v", r)
