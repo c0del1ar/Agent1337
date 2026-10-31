@@ -89,19 +89,13 @@ func runDeliveryFetch(ctx context.Context, in registry.Input, ev registry.Emitte
 	if t, ok := in.Params["timeout_ms"].(int64); ok {
 		timeoutMS = t
 	}
-	// count × interval tidak boleh melewati anggaran proses (pola beacon).
-	if intervalDur > 0 && intervalDur*time.Duration(count) > time.Duration(timeoutMS)*time.Millisecond {
-		count = timeoutMS / int64(intervalDur)
-		if count < 1 {
-			count = 1
-		}
-		ev.Log("warn", fmt.Sprintf("count dipatok %d agar muat dalam timeout %d ms", count, timeoutMS))
-	}
+	count = clampCountToBudget(ev, count, intervalDur, timeoutMS)
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
 	defer cancel()
 
 	client := &http.Client{Timeout: 5 * time.Second}
 	ok, fail := 0, 0
+	var lastBody []byte
 	for i := 1; i <= int(count); i++ {
 		if runCtx.Err() != nil {
 			break
@@ -120,16 +114,33 @@ func runDeliveryFetch(ctx context.Context, in registry.Input, ev registry.Emitte
 			detail = sanitizeDetail(fmt.Sprintf("fetch #%d gagal: %v", i, reqErr))
 			ev.Row(registry.Row{
 				Target: fetchURL, State: state, Detail: detail,
-				Extra: extraJSON(map[string]any{"listener_id": id, "seq": i}),
+				Extra: extraJSON(map[string]any{
+					"listener_id": id, "seq": i,
+					"latency_ms": time.Since(started).Milliseconds(),
+				}),
 			})
 			ev.Counter("fetches", 1)
 			ev.Counter("fetched_fail", 1)
 		} else {
 			// Body dibaca TERBATAS, di-hash, dan disalin ke workdir task —
 			// data saja; tidak ada jalur eksekusi di tool ini (ADR 0002).
-			body, readErr := io.ReadAll(io.LimitReader(resp.Body, fetchBodyMax))
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, fetchBodyMax+1))
 			resp.Body.Close()
-			if readErr != nil {
+			// Non-2xx adalah fetched_fail — body tetap dihitung/di-hash,
+			// tapi TIDAK chainable (hanya transfer sukses yang rantai-able).
+			if resp.StatusCode != http.StatusOK {
+				fail++
+				detail = sanitizeDetail(fmt.Sprintf("fetch #%d → %d (bukan 200) — fetched_fail", i, resp.StatusCode))
+				ev.Row(registry.Row{
+					Target: fetchURL, State: state, Detail: detail,
+					Extra: extraJSON(map[string]any{
+						"listener_id": id, "seq": i, "status": resp.StatusCode,
+						"latency_ms": time.Since(started).Milliseconds(),
+					}),
+				})
+				ev.Counter("fetches", 1)
+				ev.Counter("fetched_fail", 1)
+			} else if readErr != nil {
 				fail++
 				detail = sanitizeDetail(fmt.Sprintf("fetch #%d baca body: %v", i, readErr))
 				ev.Row(registry.Row{
@@ -139,27 +150,29 @@ func runDeliveryFetch(ctx context.Context, in registry.Input, ev registry.Emitte
 				ev.Counter("fetches", 1)
 				ev.Counter("fetched_fail", 1)
 			} else {
+				truncated := len(body) > fetchBodyMax
+				if truncated {
+					body = body[:fetchBodyMax]
+					ev.Log("warn", fmt.Sprintf("body fetch #%d dipotong di batas %d byte", i, fetchBodyMax))
+				}
 				sum := sha256.Sum256(body)
 				ok++
 				state = "fetched_ok"
+				latency := time.Since(started).Milliseconds()
 				detail = sanitizeDetail(fmt.Sprintf("fetch #%d → %d (%d byte, %s, %s)", i, resp.StatusCode, len(body), hex.EncodeToString(sum[:6]), time.Since(started).Round(time.Millisecond)))
 				ev.Row(registry.Row{
 					Target: fetchURL, State: state, Detail: detail,
 					Extra: extraJSON(map[string]any{
 						"listener_id": id, "seq": i, "status": resp.StatusCode,
-						"bytes": len(body), "sha256": hex.EncodeToString(sum[:12]),
+						"bytes": len(body), "sha256": hex.EncodeToString(sum[:]),
+						"latency_ms": latency, "truncated": truncated,
 					}),
 				})
 				ev.Counter("fetches", 1)
 				ev.Counter("fetched_ok", 1)
-				// Salinan terakhir ke workdir task — bukti apa yang
-				// ter-fetch, tidak pernah keluar dari workdir.
-				if i == int(count) {
-					copyPath := filepath.Join(in.Workdir, "fetched-"+servedName)
-					if werr := os.WriteFile(copyPath, body, 0o600); werr != nil {
-						ev.Log("warn", "simpan salinan fetch: "+werr.Error())
-					}
-				}
+				// Salinan SUKSES TERAKHIR — ditulis setelah loop, sehingga
+				// kegagalan di iterasi akhir tidak menghapus bukti.
+				lastBody = body
 			}
 		}
 		if i < int(count) && intervalDur > 0 {
@@ -169,6 +182,15 @@ func runDeliveryFetch(ctx context.Context, in registry.Input, ev registry.Emitte
 			}
 		}
 	}
+	// Salinan body sukses terakhir ke workdir task — bukti apa yang
+	// ter-fetch, tidak pernah keluar dari workdir, tidak pernah dieksekusi.
+	if len(lastBody) > 0 {
+		copyPath := filepath.Join(in.Workdir, "fetched-"+servedName)
+		if werr := os.WriteFile(copyPath, lastBody, 0o600); werr != nil {
+			ev.Log("warn", "simpan salinan fetch: "+werr.Error())
+		}
+	}
+
 	// Sisi server: berapa fetch sah yang tercatat listener.
 	l.mu.Lock()
 	servedFetches := l.fetches

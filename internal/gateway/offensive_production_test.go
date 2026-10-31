@@ -367,11 +367,7 @@ func TestDeliverySliceEndToEnd(t *testing.T) {
 	}
 
 	// Body ter-fetch ada di workdir task fetch (data saja, ADR 0002).
-	task2, err := g.db.GetTask(ctx, taskID)
-	if err != nil {
-		t.Fatalf("GetTask fetch: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(strings.TrimSuffix(task2.Workdir, ".tmp"), "fetched-sim.sh")); err != nil {
+	if _, err := os.Stat(filepath.Join(strings.TrimSuffix(task.Workdir, ".tmp"), "fetched-sim.sh")); err != nil {
 		t.Errorf("salinan fetch tidak ada di workdir task: %v", err)
 	}
 }

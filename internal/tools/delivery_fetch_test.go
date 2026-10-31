@@ -61,7 +61,7 @@ func TestDeliveryFetchRowsAndWorkdirCopy(t *testing.T) {
 		t.Fatalf("rows = %d, ingin 2", len(ev.rows))
 	}
 	sum := sha256.Sum256([]byte(content))
-	wantSHA := hex.EncodeToString(sum[:12])
+	wantSHA := hex.EncodeToString(sum[:])
 	for i, r := range ev.rows {
 		if r.State != "fetched_ok" {
 			t.Errorf("row %d state = %s", i, r.State)
@@ -127,6 +127,47 @@ func TestDeliveryFetchUnknownAndStoppedListener(t *testing.T) {
 		Params:  map[string]any{"listener_id": id, "timeout_ms": int64(10000)},
 	}, &wrapCollector{}); err == nil || !strings.Contains(err.Error(), "tidak ditemukan") {
 		t.Errorf("listener stop harus ditolak jelas: %v", err)
+	}
+}
+
+func TestDeliveryFetchNon200AndFailRows(t *testing.T) {
+	// Server dimatikan di bawah registry (entry tetap, socket mati):
+	// getListener lolos, fetch gagal per-baris → fetched_fail rows
+	// dengan latency, tanpa hang.
+	content := "y\n"
+	id := servedListenerFixture(t, content)
+	l, lerr := getListener(id)
+	if lerr != nil {
+		t.Fatalf("getListener: %v", lerr)
+	}
+	if err := l.srv.Close(); err != nil {
+		t.Fatalf("srv.Close: %v", err)
+	}
+
+	ev := &wrapCollector{}
+	out, err := DeliveryFetch().Run(context.Background(), registry.Input{
+		TaskID:  "t_fetch_fail",
+		Workdir: t.TempDir(),
+		Params: map[string]any{
+			"listener_id": id, "count": int64(2), "interval_ms": int64(0),
+			"timeout_ms": int64(15000),
+		},
+	}, ev)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if out.Summary.Counters["fetched_fail"] != 2 {
+		t.Fatalf("fetched_fail = %d, ingin 2: %v", out.Summary.Counters["fetched_fail"], out.Summary.Counters)
+	}
+	for i, r := range ev.rows {
+		if r.State != "fetched_fail" {
+			t.Errorf("row %d state = %s, ingin fetched_fail", i, r.State)
+		}
+		var extra map[string]any
+		_ = json.Unmarshal([]byte(r.Extra), &extra)
+		if _, ok := extra["latency_ms"]; !ok {
+			t.Errorf("row %d tanpa latency_ms: %v", i, extra)
+		}
 	}
 }
 

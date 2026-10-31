@@ -383,6 +383,24 @@ func listenerServe(in registry.Input) (registry.Output, error) {
 	}}, nil
 }
 
+// clampCountToBudget mematok jumlah iterasi agar count × interval muat
+// dalam anggaran timeout run — satu rumah untuk beacon dan delivery_fetch
+// (pola sama, dua tool).
+func clampCountToBudget(ev registry.Emitter, count int64, intervalDur time.Duration, timeoutMS int64) int64 {
+	if intervalDur <= 0 {
+		return count
+	}
+	if intervalDur*time.Duration(count) <= time.Duration(timeoutMS)*time.Millisecond {
+		return count
+	}
+	count = timeoutMS / int64(intervalDur)
+	if count < 1 {
+		count = 1
+	}
+	ev.Log("warn", fmt.Sprintf("count dipatok %d agar muat dalam timeout %d ms", count, timeoutMS))
+	return count
+}
+
 // BeaconSimulate mengembalikan definisi tool `beacon_simulate`.
 func BeaconSimulate() *registry.Tool {
 	return &registry.Tool{
@@ -431,15 +449,7 @@ func runBeaconSimulate(ctx context.Context, in registry.Input, ev registry.Emitt
 	if t, ok := in.Params["timeout_ms"].(int64); ok {
 		timeoutMS = t
 	}
-	// count × interval tidak boleh melewati anggaran proses — clamp, bukan
-	// biarkan run membekukan task di luar timeout-nya sendiri.
-	if intervalDur > 0 && int64(intervalDur)*count > timeoutMS {
-		count = timeoutMS / int64(intervalDur)
-		if count < 1 {
-			count = 1
-		}
-		ev.Log("warn", fmt.Sprintf("count dipatok %d agar muat dalam timeout %d ms", count, timeoutMS))
-	}
+	count = clampCountToBudget(ev, count, intervalDur, timeoutMS)
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
 	defer cancel()
 
