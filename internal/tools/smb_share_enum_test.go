@@ -45,27 +45,25 @@ func TestSMBShareEnumDeadPortHonest(t *testing.T) {
 	}
 	found := false
 	for _, r := range ev.rows {
-		if strings.Contains(r.Detail, "gagal") {
+		if r.State == "error" && strings.Contains(r.Detail, "gagal") {
 			found = true
+		}
+		if r.State == "discovered" {
+			t.Errorf("dead port tidak boleh discovered: %+v", r)
 		}
 	}
 	if !found {
-		t.Errorf("kegagalan dial harus jujur di rows: %+v", ev.rows)
+		t.Errorf("kegagalan dial harus jujur di rows (state error): %+v", ev.rows)
 	}
 }
 
 func TestSMBShareEnumCredCap(t *testing.T) {
-	// >100 baris kredensial dipotong (disiplin sama dengan ssh tool).
-	dir := t.TempDir()
-	creds := filepath.Join(dir, "creds.txt")
+	// >100 baris kredensial dipotong (disiplin sama dengan ssh tool):
+	// 150 baris × dead port — dengan cap hanya 100 row error.
 	var b strings.Builder
 	for i := 0; i < 150; i++ {
 		b.WriteString("user:pass\n")
 	}
-	os.WriteFile(creds, []byte(b.String()), 0o644)
-	_ = creds
-	// 150 baris × dead port: kalau cap tidak jalan, 150 attempt. Dengan
-	// cap: 100. Cukup diamati dari jumlah row.
 	_, ev := smbEnumRun(t, "127.0.0.1:1", b.String())
 	if len(ev.rows) > 100 {
 		t.Errorf("kredensial melewati cap 100: %d rows", len(ev.rows))

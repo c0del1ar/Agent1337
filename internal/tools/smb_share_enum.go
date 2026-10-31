@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/hirochachacha/go-smb2"
@@ -31,15 +32,16 @@ const (
 // SMBShareEnum mengembalikan definisi tool `smb_share_enum`.
 func SMBShareEnum() *registry.Tool {
 	return &registry.Tool{
-		Name:      "smb_share_enum",
-		Version:   "0.1.0",
-		Category:  "network",
-		Kind:      registry.KindScanner,
-		RiskLevel: registry.RiskHigh,
-		Offensive: true, // kelas offensive (ADR 0001)
-		InputKind: registry.InputNetwork,
-		MitreID:   "T1135",
-		MitreName: "Network Share Discovery",
+		Name:       "smb_share_enum",
+		Version:    "0.1.0",
+		Category:   "network",
+		Kind:       registry.KindScanner,
+		RiskLevel:  registry.RiskHigh,
+		Offensive:  true, // kelas offensive (ADR 0001)
+		InputKind:  registry.InputNetwork,
+		MaxTargets: 64,
+		MitreID:    "T1135",
+		MitreName:  "Network Share Discovery",
 		// SENGAJA tanpa ChainStates: hasil enum tidak mengalir otomatis.
 		Description: "List SMB shares on in-scope endpoints with operator-curated credentials (native go-smb2 client) — read-only share discovery (ATT&CK T1135). Rows are 'discovered' per share name; auth failures and unreachable hosts are honest rows, never fabricated. Credentials as operator-curated attachments; no ChainStates. Offensive-class: scope-required and approval-gated.",
 		Params: []registry.Param{
@@ -89,6 +91,7 @@ func runSMBShareEnum(ctx context.Context, in registry.Input, ev registry.Emitter
 	defer cancel()
 
 	shares, reachable := 0, 0
+	targetsFailed, targetsOK := 0, 0
 	for _, host := range targets {
 		if runCtx.Err() != nil {
 			break
@@ -102,28 +105,34 @@ func runSMBShareEnum(ctx context.Context, in registry.Input, ev registry.Emitter
 			names, err := smbListShares(runCtx, door, user, pass)
 			if err != nil {
 				ev.Row(registry.Row{
-					Target: door, State: "discovered",
-					Detail: sanitizeDetail(fmt.Sprintf("%s auth/dial gagal: %v — tidak bisa membuktikan", user, err)),
+					Target: door, State: "error",
+					Detail: sanitizeDetail(fmt.Sprintf("%s auth/dial gagal: %v", user, err)),
 					Extra:  extraJSON(map[string]any{"user": user, "technique": "T1135"}),
 				})
-				ev.Counter("targets_failed", 1)
+				targetsFailed++
 				continue
 			}
 			reachable++
+			shown := 0
 			for _, name := range names {
 				if shares >= smbShareRowsMax {
 					break
 				}
 				shares++
+				shown++
+				hostUNC := host
+				if strings.Contains(hostUNC, ":") && !strings.HasPrefix(hostUNC, "[") {
+					hostUNC = "[" + hostUNC + "]"
+				}
 				ev.Row(registry.Row{
-					Target: fmt.Sprintf("\\\\%s\\%s", host, name),
+					Target: fmt.Sprintf("\\\\%s\\%s", hostUNC, name),
 					State:  "discovered",
 					Detail: sanitizeDetail(fmt.Sprintf("share %q terbaca dengan kredensial %s", name, user)),
 					Extra:  extraJSON(map[string]any{"user": user, "technique": "T1135"}),
 				})
 			}
-			ev.Counter("shares", int64(len(names)))
-			ev.Counter("targets_ok", 1)
+			ev.Counter("shares", int64(shown))
+			targetsOK++
 			break // satu kredensial berhasil per host — cukup untuk enum
 		}
 	}
@@ -135,6 +144,7 @@ func runSMBShareEnum(ctx context.Context, in registry.Input, ev registry.Emitter
 		Status: "ok",
 		Counters: map[string]int64{
 			"shares": int64(shares), "reachable": int64(reachable),
+			"targets_failed": int64(targetsFailed), "targets_ok": int64(targetsOK),
 		},
 		Notes: []string{
 			fmt.Sprintf("enum SMB: %d share di %d host reachable (komentar share tidak tersedia di go-smb2 v1.1.0)", shares, reachable),
