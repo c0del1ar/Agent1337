@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"agent1337/internal/programs"
 	"agent1337/internal/store"
@@ -42,7 +41,7 @@ func authFixture(t *testing.T) *httptest.Server {
 }
 
 func TestCredentialAccessSliceTwoTierEvidence(t *testing.T) {
-	app, db, _, _, e2eWorkspace := newE2EApp(t)
+	app, db, _, _, _ := newE2EApp(t)
 	ctx := context.Background()
 
 	projRoot := t.TempDir()
@@ -64,7 +63,7 @@ func TestCredentialAccessSliceTwoTierEvidence(t *testing.T) {
 		t.Fatalf("ScopeSave: %v", err)
 	}
 
-	runAndApprove := func(tool string, args map[string]any, atts []store.Attachment) (string, store.Task) {
+	runAndApprove := func(tool string, args map[string]any, atts []store.Attachment) string {
 		res := app.gateway.Execute(ctx, tool, args, conv.ID, atts)
 		if res.Status != "pending_confirmation" {
 			t.Fatalf("%s status = %s, ingin pending_confirmation", tool, res.Status)
@@ -72,13 +71,7 @@ func TestCredentialAccessSliceTwoTierEvidence(t *testing.T) {
 		if err := app.tasks.Approve(res.TaskID); err != nil {
 			t.Fatalf("Approve %s: %v", tool, err)
 		}
-		deadline := time.Now().Add(30 * time.Second)
-		for time.Now().Before(deadline) {
-			if task, ok := app.tasks.Get(res.TaskID); ok && task.GetStatus().Terminal() {
-				break
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		waitTerminal(t, db, res.TaskID)
 		task, err := db.GetTask(ctx, res.TaskID)
 		if err != nil {
 			t.Fatalf("GetTask %s: %v", tool, err)
@@ -86,20 +79,24 @@ func TestCredentialAccessSliceTwoTierEvidence(t *testing.T) {
 		if task.Status != "completed" && task.Status != "completed_with_errors" {
 			t.Fatalf("%s status akhir = %s, ingin completed", tool, task.Status)
 		}
-		return res.TaskID, task
+		return res.TaskID
 	}
 
 	// ============ LEG 1: password_spray → exploitable (direaksi) ========
 	srv := authFixture(t)
 	usersFile := filepath.Join(t.TempDir(), "users.txt")
 	passFile := filepath.Join(t.TempDir(), "pass.txt")
-	os.WriteFile(usersFile, []byte("alice\nbob\n"), 0o644)
-	os.WriteFile(passFile, []byte("Winter2024!\nSummer2024!\n"), 0o644)
+	if err := os.WriteFile(usersFile, []byte("alice\nbob\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(passFile, []byte("Winter2024!\nSummer2024!\nSpring2025!\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	atts := []store.Attachment{
 		{ID: "a_cu1", Filename: "users.txt", Path: usersFile, Kind: "file", CreatedAt: 1},
 		{ID: "a_cu2", Filename: "pass.txt", Path: passFile, Kind: "file", CreatedAt: 2},
 	}
-	sprayTask, _ := runAndApprove("password_spray", map[string]any{
+	sprayTask := runAndApprove("password_spray", map[string]any{
 		"login_url":      srv.URL + "/login",
 		"users":          "att:a_cu1",
 		"passwords":      "att:a_cu2",
@@ -155,7 +152,7 @@ func TestCredentialAccessSliceTwoTierEvidence(t *testing.T) {
 	dumpAtts := []store.Attachment{
 		{ID: "a_cd9", Filename: "dump.txt", Path: dumpPath, Kind: "file", CreatedAt: 9},
 	}
-	dumpTask, _ := runAndApprove("cred_dump_inventory", map[string]any{
+	dumpTask := runAndApprove("cred_dump_inventory", map[string]any{
 		"dump": "att:a_cd9",
 	}, dumpAtts)
 
@@ -197,6 +194,24 @@ func TestCredentialAccessSliceTwoTierEvidence(t *testing.T) {
 		t.Errorf("inventaris salah: %d entri, sha512crypt terlihat=%v", entries, sawHashType)
 	}
 
+	// Model channel PENUH: Notes ringkasan juga harus bebas plaintext,
+	// dan lockout tidak boleh terpicu (tidak ada attempt lockout marker).
+	verifySpec, _, err := app.gateway.TaskSummary(ctx, dumpTask)
+	if err != nil {
+		t.Fatalf("TaskSummary dump: %v", err)
+	}
+	joined := strings.Join(verifySpec.Notes, " ")
+	if strings.Contains(joined, "SuperPlain2024") {
+		t.Errorf("plaintext password bocor ke Notes: %v", verifySpec.Notes)
+	}
+	spraySpec, _, err := app.gateway.TaskSummary(ctx, sprayTask)
+	if err != nil {
+		t.Fatalf("TaskSummary spray: %v", err)
+	}
+	if spraySpec.Counters["lockouts"] != 0 {
+		t.Errorf("lockouts = %d, ingin 0 (fixture tanpa lockout marker)", spraySpec.Counters["lockouts"])
+	}
+
 	// Artifact inventaris PENUH di workdir (di disk, bukan konteks model).
 	dumpRow, err := db.GetTask(ctx, dumpTask)
 	if err != nil {
@@ -209,5 +224,4 @@ func TestCredentialAccessSliceTwoTierEvidence(t *testing.T) {
 	if !strings.Contains(string(inv), "SuperPlain2024") {
 		t.Error("artifact harus memuat nilai asli (di disk)")
 	}
-	_ = e2eWorkspace
 }
