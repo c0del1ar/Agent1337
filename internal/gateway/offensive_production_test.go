@@ -28,6 +28,7 @@ func registerProductionClassTools() {
 		registry.Register(tools.HashCrack())
 		registry.Register(tools.ListenerControl())
 		registry.Register(tools.BeaconSimulate())
+		registry.Register(tools.PayloadGenerate())
 	})
 }
 
@@ -239,5 +240,24 @@ func TestBeaconRowsEndToEnd(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("beacon_ok rows = %d, ingin 2", n)
+	}
+}
+
+func TestPayloadGenerateClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	// Tanpa scope: ditolak kelas + teraudit — sebelum sempat menyentuh
+	// registry listener.
+	conv, _ := g.db.CreateConversation(ctx, "pg-umum", "")
+	res := g.Execute(ctx, "payload_generate", map[string]any{
+		"artifact": "bash-script", "listener_id": "lst_x",
+	}, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
 	}
 }
