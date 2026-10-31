@@ -35,19 +35,21 @@ import (
 const (
 	dumpLinesMax   = 5000
 	dumpSizeMax    = 64 << 20 // 64 MB — file dump lebih besar ditolak
-	dumpEntriesMax = 1000
+	dumpEntriesMax = 1000     // entri inventaris (artifact memuat semua)
+	dumpRowsMax    = 200      // baris Row; sisanya di artifact (pola hash_crack)
 )
 
-// credKeyPattern kunci JSON yang berbentuk kredensial.
-var credKeyPattern = regexp.MustCompile(`(?i)(pass|pwd|secret|token|hash|apikey|api_key|key$|credential)`)
+// credKeyPattern kunci JSON yang berbentuk kredensial — "key" menutup
+// api_key/apikey/license_key; lebih sempit = lebih sedikit noise.
+var credKeyPattern = regexp.MustCompile(`(?i)(pass|pwd|secret|token|hash|key|credential)`)
 
 // dumpEntry satu kredensial inventaris (nilai mentah disimpan untuk
 // artifact; baris/ringkasan memakai redaksi).
 type dumpEntry struct {
-	Source   string // "line:NN" atau "json:key.path"
+	Source   string // "line:NN" atau "json:<key.path>"
 	User     string
 	Secret   string
-	Type     string // nama tipe hash (hash_crack table) | "plaintext" | "json-secret"
+	Type     string // "hash" | "plaintext" (classifyDumpSecret)
 	HashType string // nama tipe bila hash, kosong bila bukan
 }
 
@@ -65,16 +67,28 @@ func classifyDumpSecret(v string) (string, string) {
 // Line: "user:secret" (kolom terakhir setelah ':' = secret, pola
 // extractHash) atau bare hash. JSON: baris yang parse sebagai objek —
 // kunci berbentuk kredensial diekstrak (satu level, path bertitik).
-func extractDumpEntries(content string) []dumpEntry {
+func extractDumpEntries(content string) ([]dumpEntry, bool) {
 	var out []dumpEntry
 	seen := map[string]bool{}
+	capped := false
 	add := func(e dumpEntry) {
+		if len(out) >= dumpEntriesMax {
+			capped = true
+			return
+		}
 		key := e.Source + "|" + e.User + "|" + e.Secret
 		if seen[key] {
 			return
 		}
 		seen[key] = true
 		out = append(out, e)
+	}
+	// Pretty-print JSON utuh dulu: dump satu objek (multi-baris) tetap
+	// terinventaris, tidak jatuh ke parser baris yang salah baca.
+	var whole map[string]any
+	if err := json.Unmarshal([]byte(content), &whole); err == nil {
+		walkDumpJSON(whole, "", add)
+		return out, capped
 	}
 	ln := 0
 	for _, line := range strings.Split(content, "\n") {
@@ -86,23 +100,17 @@ func extractDumpEntries(content string) []dumpEntry {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		// JSON blob: objek dengan kunci kredensial.
+		// JSONL: baris objek dengan kunci kredensial.
 		if strings.HasPrefix(line, "{") {
 			var obj map[string]any
 			if err := json.Unmarshal([]byte(line), &obj); err == nil {
-				for _, k := range sortedJSONKeys(obj) {
-					if !credKeyPattern.MatchString(k) {
-						continue
-					}
-					if v, ok := obj[k].(string); ok && v != "" {
-						kind, ht := classifyDumpSecret(v)
-						add(dumpEntry{Source: fmt.Sprintf("json:%s", k), User: k, Secret: v, Type: kind, HashType: ht})
-					}
-				}
+				walkDumpJSON(obj, "", add)
 				continue
 			}
 		}
-		// Line shape: user:secret (kolom terakhir) atau bare hash.
+		// Line shape: user:secret (kolom terakhir = extractHash) ATAU
+		// bare hash yang dikenali. Bare plaintext (prosa) BUKAN
+		// kredensial — dilewati, bukan di-inventaris salah.
 		h := extractHash(line)
 		if h == "" {
 			continue
@@ -110,13 +118,37 @@ func extractDumpEntries(content string) []dumpEntry {
 		user := line
 		if i := strings.LastIndex(line, ":"); i > 0 {
 			user = strings.TrimSpace(line[:i])
+		} else if kind, _ := classifyDumpSecret(h); kind != "hash" {
+			continue // bare line tanpa bentuk hash = prosa, bukan kredensial
 		} else {
 			user = "(bare)"
 		}
 		kind, ht := classifyDumpSecret(h)
 		add(dumpEntry{Source: fmt.Sprintf("line:%d", ln), User: user, Secret: h, Type: kind, HashType: ht})
 	}
-	return out
+	return out, capped
+}
+
+// walkDumpJSON telusuri objek JSON (rekursif, path bertitik) dan kumpulkan
+// nilai string di kunci berbentuk kredensial.
+func walkDumpJSON(obj map[string]any, prefix string, add func(dumpEntry)) {
+	for _, k := range sortedJSONKeys(obj) {
+		path := k
+		if prefix != "" {
+			path = prefix + "." + k
+		}
+		v := obj[k]
+		switch tv := v.(type) {
+		case string:
+			if tv == "" || !credKeyPattern.MatchString(k) {
+				continue
+			}
+			kind, ht := classifyDumpSecret(tv)
+			add(dumpEntry{Source: fmt.Sprintf("json:%s", path), User: k, Secret: tv, Type: kind, HashType: ht})
+		case map[string]any:
+			walkDumpJSON(tv, path, add)
+		}
+	}
 }
 
 // sortedJSONKeys kunci objek JSON terurut deterministik.
@@ -170,34 +202,46 @@ func runCredDumpInventory(ctx context.Context, in registry.Input, ev registry.Em
 		return registry.Output{}, fmt.Errorf("baca dump: %w", err)
 	}
 
-	entries := extractDumpEntries(string(raw))
+	entries, capped := extractDumpEntries(string(raw))
 	if len(entries) == 0 {
 		return registry.Output{}, fmt.Errorf("tidak ada kredensial dikenali dalam dump (baris dianalisis: cukup?) — bentuk yang didukung: user:hash, user:password, JSON blob dengan kunci kredensial")
 	}
 
 	// Artifact inventaris PENUH (nilai asli) — di disk, milik operator.
 	invPath := filepath.Join(in.Workdir, "cred-inventory.json")
-	invBytes, _ := json.MarshalIndent(entries, "", "  ")
+	invBytes, mErr := json.MarshalIndent(entries, "", "  ")
+	if mErr != nil {
+		return registry.Output{}, mErr
+	}
 	if err := os.WriteFile(invPath, invBytes, 0o600); err != nil {
 		return registry.Output{}, err
 	}
 
-	// Baris REDAKSI: nilai tidak pernah masuk konteks model.
+	// Baris REDAKSI + DIBATASI (pola hash_crack: 200 Row; sisanya di
+	// artifact inventaris yang memuat nilai asli).
 	discovered := 0
 	hashTypes := map[string]int{}
+	hashHandoff := []string{}
 	for _, e := range entries {
-		ev.Row(registry.Row{
-			Target: sanitizeDetail(e.User),
-			State:  "discovered",
-			Detail: sanitizeDetail(fmt.Sprintf("%s: %s (%s) — nilai direaksi", e.Source, e.Type, e.HashType)),
-			Extra: extraJSON(map[string]any{
-				"source": e.Source, "cred_type": e.Type,
-				"hash_type": e.HashType, "value": redactSecret(e.Secret),
-			}),
-		})
+		if discovered < dumpRowsMax {
+			ev.Row(registry.Row{
+				Target: sanitizeDetail(e.User),
+				State:  "discovered",
+				Detail: sanitizeDetail(fmt.Sprintf("%s: %s (%s) — nilai direaksi", e.Source, e.Type, e.HashType)),
+				Extra: extraJSON(map[string]any{
+					"source":    sanitizeDetail(e.Source),
+					"cred_type": e.Type,
+					"hash_type": e.HashType,
+					"value":     redactSecret(e.Secret),
+				}),
+			})
+		}
 		discovered++
-		if e.HashType != "" {
+		if e.Type == "hash" {
 			hashTypes[e.HashType]++
+			if len(hashHandoff) < 20 {
+				hashHandoff = append(hashHandoff, e.HashType+":"+e.Secret)
+			}
 		}
 	}
 	ev.Counter("entries", int64(discovered))
@@ -212,6 +256,15 @@ func runCredDumpInventory(ctx context.Context, in registry.Input, ev registry.Em
 		fmt.Sprintf("inventaris dump: %d entri (%s)", discovered, strings.Join(types, ", ")),
 		"inventaris PENUH (nilai asli) di artifact cred-inventory.json — hash bisa dilampirkan ke hash_crack oleh operator",
 		"plaintext password TIDAK pernah masuk konteks model (direaksi)",
+	}
+	if discovered > dumpRowsMax {
+		notes = append(notes, fmt.Sprintf("Row dibatasi %d; seluruh entri ada di artifact", dumpRowsMax))
+	}
+	if capped {
+		notes = append(notes, fmt.Sprintf("inventaris berhenti di batas %d entri", dumpEntriesMax))
+	}
+	if len(hashHandoff) > 0 {
+		notes = append(notes, "hand-off hash_crack (format:hash): "+strings.Join(hashHandoff, ", "))
 	}
 
 	return registry.Output{

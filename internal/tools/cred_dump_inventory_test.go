@@ -40,10 +40,18 @@ admin:$6$salt$abcdef
 bob:SuperPlain2024
 31d6cfe0d16ae931b73c59d7e0c089c0
 user:pass:with:colons
+this line is just prose, not a credential
 `
 	out, ev, _ := credDumpRun(t, content)
+	// 4 kredensial; baris prosa TANPA bentuk hash dilewati (bukan
+	// di-inventaris salah sebagai plaintext).
 	if out.Summary.Counters["entries"] != 4 {
 		t.Fatalf("entries = %d, ingin 4: %v", out.Summary.Counters["entries"], out.Summary.Counters)
+	}
+	for _, r := range ev.rows {
+		if strings.Contains(r.Target, "prose") || strings.Contains(r.Extra, "just prose") {
+			t.Errorf("baris prosa tidak boleh di-inventaris: %+v", r)
+		}
 	}
 	// admin: sha512crypt (deteksi tabel hash_crack).
 	var htAdmin string
@@ -98,6 +106,44 @@ func TestCredDumpJSONBlob(t *testing.T) {
 	}
 }
 
+func TestCredDumpPrettyJSONAndHandoff(t *testing.T) {
+	// Pretty-print JSON multi-baris: tetap terinventaris (whole-content
+	// parse), dan hash hand-off muncul di Notes (format:hash).
+	content := `{
+  "username": "admin",
+  "hash": "$6$salt$abcdef",
+  "password": "secret123"
+}
+`
+	out, _, _ := credDumpRun(t, content)
+	if out.Summary.Counters["entries"] != 2 {
+		t.Fatalf("entries = %d, ingin 2 (hash + password): %v", out.Summary.Counters["entries"], out.Summary.Counters)
+	}
+	joined := strings.Join(out.Summary.Notes, "\n")
+	if !strings.Contains(joined, "sha512crypt:$6$salt$abcdef") {
+		t.Errorf("hash hand-off (format:hash) harus di Notes: %v", out.Summary.Notes)
+	}
+	if strings.Contains(joined, "secret123") {
+		t.Errorf("plaintext password bocor ke Notes: %v", out.Summary.Notes)
+	}
+}
+
+func TestCredDumpRowCap(t *testing.T) {
+	// > 200 entri: Row dibatasi, sisanya di artifact + note eksplisit.
+	var b strings.Builder
+	for i := 0; i < 300; i++ {
+		b.WriteString("user" + strings.Repeat("x", i%40) + ":" + strings.Repeat("a", 32) + "\n")
+	}
+	out, ev, _ := credDumpRun(t, b.String())
+	if len(ev.rows) > 200 {
+		t.Errorf("Row melewati cap 200: %d", len(ev.rows))
+	}
+	joined := strings.Join(out.Summary.Notes, " ")
+	if !strings.Contains(joined, "Row dibatasi 200") {
+		t.Errorf("cap harus dilaporkan di Notes: %v", out.Summary.Notes)
+	}
+}
+
 func TestCredDumpArtifactHasFullValues(t *testing.T) {
 	content := "admin:SuperPlain2024\n"
 	_, _, workdir := credDumpRun(t, content)
@@ -138,6 +184,6 @@ func FuzzDumpParsers(f *testing.F) {
 	f.Add("admin:$6$salt$abc\nbob:plain\n{\"password\":\"x\"}\n")
 	f.Add(":::\n::::\n")
 	f.Fuzz(func(t *testing.T, dump string) {
-		_ = extractDumpEntries(dump)
+		_, _ = extractDumpEntries(dump)
 	})
 }
