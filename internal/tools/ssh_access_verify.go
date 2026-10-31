@@ -73,7 +73,7 @@ func SSHAccessVerify() *registry.Tool {
 		MitreID:    "T1078.003",
 		MitreName:  "Valid Accounts: Local Accounts",
 		// SENGAJA tanpa ChainStates: kredensial tidak mengalir otomatis.
-		Description: "Verify SSH access on in-scope endpoints with operator-curated credentials, then run the FIXED read-only proof command `id` (ADR 0004) — the crossing is proven by successful auth plus command output. The proof command is a tool constant, not a parameter: the agent never chooses what executes on another machine. No payload delivery, no state change. Offensive-class: scope-required and approval-gated.",
+		Description: "Verify SSH access on in-scope endpoints with operator-curated credentials, then run the FIXED read-only proof command `id` (ADR 0004) — the crossing is proven by successful auth plus command output. The proof command is a tool constant, not a parameter: the agent never chooses what executes on another machine. Host key verification is DISABLED (lab use): operator credentials could face a MITM on hostile networks. No payload delivery, no state change. Offensive-class: scope-required and approval-gated.",
 		Params: []registry.Param{
 			{Name: "targets", Type: registry.ParamHostlist, Required: true,
 				Description: "SSH hosts, comma separated (scope-guarded)"},
@@ -106,8 +106,10 @@ func runSSHAccessVerify(ctx context.Context, in registry.Input, ev registry.Emit
 	if len(creds) == 0 {
 		return registry.Output{}, fmt.Errorf("file kredensial tidak berisi pasangan user:pass")
 	}
+	credsTruncated := false
 	if len(creds) > sshCredsLinesMax {
 		creds = creds[:sshCredsLinesMax]
+		credsTruncated = true
 	}
 
 	timeoutMS := int64(sshTimeoutDefault)
@@ -117,22 +119,32 @@ func runSSHAccessVerify(ctx context.Context, in registry.Input, ev registry.Emit
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
 	defer cancel()
 
+	// Budget koneksi = sisa deadline run (loop-invariant) — CombinedOutput
+	// tidak menerima ctx, jadi deadline koneksi satu-satunya pengaman hang.
+	budget := time.Duration(timeoutMS) * time.Millisecond
+	if dl, ok := runCtx.Deadline(); ok {
+		budget = time.Until(dl)
+	}
+
 	// Kombinasi door × credential dibatasi; urutan door-major.
 	attempts, exploitable, discovered := 0, 0, 0
+	attemptsTruncated := false
 	for _, host := range targets {
+		// IPv6 literal butuh bracket di host:port ("[::1]:22").
+		if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+			host = "[" + host + "]"
+		}
 		door := fmt.Sprintf("%s:%d", host, port)
 		for _, cred := range creds {
-			if attempts >= sshAttemptsMax || runCtx.Err() != nil {
+			if attempts >= sshAttemptsMax {
+				attemptsTruncated = true
+				break
+			}
+			if runCtx.Err() != nil {
 				break
 			}
 			attempts++
 			user, pass := cred[0], cred[1]
-			// Sisa budget run jadi deadline koneksi (CombinedOutput tidak
-			// menerima ctx — tanpa ini verifikasi bisa hang selamanya).
-			budget := time.Duration(timeoutMS) * time.Millisecond
-			if dl, ok := runCtx.Deadline(); ok {
-				budget = time.Until(dl)
-			}
 			state, detail := sshProbeDoor(runCtx, door, user, pass, budget)
 			ev.Row(registry.Row{
 				Target: fmt.Sprintf("%s (%s)", door, user),
@@ -154,9 +166,24 @@ func runSSHAccessVerify(ctx context.Context, in registry.Input, ev registry.Emit
 				ev.Counter("discovered", 1)
 			}
 		}
-		if attempts >= sshAttemptsMax || runCtx.Err() != nil {
+		if attempts >= sshAttemptsMax {
+			attemptsTruncated = true
 			break
 		}
+		if runCtx.Err() != nil {
+			break
+		}
+	}
+
+	notes := []string{
+		fmt.Sprintf("verifikasi SSH: %d attempt, %d exploitable, %d discovered", attempts, exploitable, discovered),
+		"proof command tetap `id` (ADR 0004) — agen tidak pernah memilih eksekusi di host lain",
+	}
+	if credsTruncated {
+		notes = append(notes, fmt.Sprintf("daftar kredensial dipotong di %d baris", sshCredsLinesMax))
+	}
+	if attemptsTruncated {
+		notes = append(notes, fmt.Sprintf("attempt dihentikan di cap %d", sshAttemptsMax))
 	}
 
 	return registry.Output{Summary: registry.SummarySpec{
@@ -165,10 +192,7 @@ func runSSHAccessVerify(ctx context.Context, in registry.Input, ev registry.Emit
 		Counters: map[string]int64{
 			"attempts": int64(attempts), "exploitable": int64(exploitable), "discovered": int64(discovered),
 		},
-		Notes: []string{
-			fmt.Sprintf("verifikasi SSH: %d attempt, %d exploitable, %d discovered", attempts, exploitable, discovered),
-			"proof command tetap `id` (ADR 0004) — agen tidak pernah memilih eksekusi di host lain",
-		},
+		Notes: notes,
 	}}, nil
 }
 

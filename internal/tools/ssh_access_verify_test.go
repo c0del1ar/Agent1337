@@ -183,3 +183,80 @@ func FuzzSSHCredLines(f *testing.F) {
 		_ = parseSSHCredLines(content)
 	})
 }
+
+func TestSSHAccessVerifyIPv6Loopback(t *testing.T) {
+	// Checklist §6.4: target IPv6 loopback — fixture bind dual-stack.
+	cfg := &ssh.ServerConfig{
+		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+			if c.User() == "bob" && string(pass) == "Summer2024!" {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("denied")
+		},
+	}
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, _ := ssh.NewSignerFromKey(priv)
+	cfg.AddHostKey(signer)
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("tcp6 tidak tersedia: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				sconn, chans, reqs, err := ssh.NewServerConn(c, cfg)
+				if err != nil {
+					return
+				}
+				defer sconn.Conn.Close()
+				go ssh.DiscardRequests(reqs)
+				for newCh := range chans {
+					ch, chReqs, err := newCh.Accept()
+					if err != nil {
+						continue
+					}
+					for req := range chReqs {
+						if req.Type != "exec" {
+							req.Reply(false, nil)
+							continue
+						}
+						req.Reply(true, nil)
+						_, _ = ch.Write([]byte("uid=1000(bob)\n"))
+						_, _ = ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+						ch.CloseWrite()
+						ch.Close()
+					}
+				}
+			}(conn)
+		}
+	}()
+
+	dir := t.TempDir()
+	creds := filepath.Join(dir, "creds.txt")
+	os.WriteFile(creds, []byte("bob:Summer2024!\n"), 0o644)
+	ev := &wrapCollector{}
+	out, err := SSHAccessVerify().Run(context.Background(), registry.Input{
+		TaskID:  "t_ssh6",
+		Workdir: dir,
+		Params: map[string]any{
+			"targets":    []string{"::1"},
+			"port":       int64(ln.Addr().(*net.TCPAddr).Port),
+			"creds":      creds,
+			"timeout_ms": int64(30000),
+		},
+	}, ev)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if out.Summary.Counters["exploitable"] != 1 {
+		t.Errorf("IPv6 loopback harus exploitable: %v", out.Summary.Counters)
+	}
+}
