@@ -6,6 +6,10 @@ import "agent1337/internal/registry"
 // kebenaran, dipakai main.go (produksi) dan helper test. Sebelumnya
 // daftar ini terduplikasi (`main.go` + `registerAllToolsOnce` di test)
 // sehingga tool baru bisa luput dari test bila lupa diperbarui.
+// registerFns daftar constructor seluruh tool fixed (urutan = urutan
+// RegisterAll). Rationale per-wave (S10-S16: disclosure layanan pihak
+// ketiga, gate/risk rationale, no-ChainStates kredensial) ada di
+// manifest masing-masing tool dan di riwayat git file ini.
 var registerFns = []func() *registry.Tool{
 	func() *registry.Tool { return DiscoverHosts() },
 	func() *registry.Tool { return PortScan() },
@@ -159,10 +163,9 @@ func RegisterFns() []func() *registry.Tool {
 	return append([]func() *registry.Tool{}, registerFns...)
 }
 
-// RegisterAll memasang seluruh tool fixed ke registry — SATU sumber
-// kebenaran, dipakai main.go (produksi) dan helper test. Sebelumnya
-// daftar ini terduplikasi (`main.go` + `registerAllToolsOnce` di test)
-// sehingga tool baru bisa luput dari test bila lupa diperbarui.
+// RegisterAll memasang seluruh tool fixed ke registry — dipakai main.go
+// (produksi); test yang butuh registrasi toleran-duplikat memakai
+// RegisterFns dengan skip-sendiri.
 func RegisterAll() {
 	for _, fn := range registerFns {
 		registry.Register(fn())

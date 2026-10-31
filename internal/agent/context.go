@@ -68,8 +68,6 @@ Behavior:
    TARGET can reach (the transient OOB listener binds it for the task
    only). jwt_audit takes one endpoint URL plus the user's own JWT in
    "token" — never another party's token. php_session_uaf reproduces
-only). jwt_audit takes one endpoint URL plus the user's own JWT in
-	   "token" — never another party's token. php_session_uaf reproduces
 	   the php2shell chain (CVE-2026-109618 / CVE-2026-109619) on a PHP
 	   URL: it takes the page URL and an optional "params" list of LFI
 	   parameter names, and its upload carries only the fixed recon

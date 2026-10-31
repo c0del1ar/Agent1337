@@ -127,10 +127,12 @@ Producers declare `ChainStates`; consumers reference a producer task
 with `task:<task_id>` in any `targets`-like param. The gateway expands
 it to that task's rows whose state matches the CONSUMER's expectations:
 
+The authoritative producer→state list lives in `ChainTable`
+(`internal/agent/chaining.go`) — `TestChainStatesDocumented` keeps it
+in sync with the manifests; do NOT hand-copy it here.
+
 | Producer | Consumable state |
 |---|---|
-| privesc_linux | `discovered`, `exploitable` |
-| privesc_verify | `exploitable` |
 | discover_hosts | `live` |
 | port_scan | `open` |
 | web_fuzz | `found` |
@@ -397,10 +399,12 @@ supplies a skill name, never a path.
 4. Tests, matching house expectations: determinism (same input → same
    rows), fuzzer for the params parser, an IPv6-loopback case if the
    tool touches network targets, and a race run if it spawns goroutines.
-5. Chain integration: if adding a NEW consumable state, update the
-   consumers' expectations and the system prompt's chaining table
-   (`internal/agent/context.go`), and the gateway's `chainStatesFor`
-   path handles the rest from the manifest.
+5. Chain integration: declare `ChainStates` in the manifest and add the
+   tool to `ChainTable` in `internal/agent/chaining.go` — the system
+   prompt renders the table from that data, and
+   `TestChainStatesDocumented` fails if the manifest and the table
+   drift apart. The gateway's `chainStatesFor` path handles the rest
+   from the manifest.
 6. No changes needed in the agent loop, UI, or reports — manifests
    flow everywhere automatically. That is the point.
 

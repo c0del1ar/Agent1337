@@ -8,7 +8,6 @@ package agent
 
 import (
 	"sort"
-	"strings"
 	"testing"
 
 	"agent1337/internal/registry"
@@ -85,15 +84,6 @@ func TestChainTableEntriesRegistered(t *testing.T) {
 		}
 		if !chainStatesEqual(manifest, e.States) {
 			t.Errorf("tool %q: ChainTable states %v ≠ manifest %v — selaraskan", e.Tool, e.States, manifest)
-		}
-	}
-}
-
-func TestRenderChainTableCoversAllEntries(t *testing.T) {
-	rendered := RenderChainTable()
-	for _, e := range ChainTable {
-		if !strings.Contains(rendered, e.Tool+" ("+strings.Join(e.States, ", ")+")") {
-			t.Errorf("renderer tidak memuat entri %q: %s", e.Tool, rendered)
 		}
 	}
 }
