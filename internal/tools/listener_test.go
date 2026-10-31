@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"agent1337/internal/registry"
 )
@@ -186,4 +187,124 @@ func TestListenerStopUnknownAndDoubleStop(t *testing.T) {
 	}, nopEmitter{}); err == nil {
 		t.Error("stop kedua harus error")
 	}
+}
+
+func TestListenerServeFetchLifecycle(t *testing.T) {
+	s := listenerStartForTest(t, nil)
+	id, _ := s.Fields["listener_id"].(string)
+	defer ListenerControl().Run(context.Background(), registry.Input{
+		TaskID: "u_lst", Params: map[string]any{"action": "stop", "listener_id": id},
+	}, nopEmitter{})
+
+	// Serve: fetch URL + hand-off one-liner di ringkasan.
+	out, err := ListenerControl().Run(context.Background(), registry.Input{
+		TaskID: "u_lst",
+		Params: map[string]any{
+			"action": "serve", "listener_id": id, "name": "sim.sh",
+			"content": "#!/bin/sh\necho sim\n",
+		},
+	}, nopEmitter{})
+	if err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	fetchURL, _ := out.Summary.Fields["fetch_url"].(string)
+	handoff, _ := out.Summary.Fields["handoff"].(string)
+	if !strings.Contains(fetchURL, "/fetch/"+id) {
+		t.Errorf("fetch URL harus jalur /fetch terpisah: %s", fetchURL)
+	}
+	if !strings.Contains(handoff, "X-Sim-Token") || !strings.Contains(handoff, "-o sim.sh") {
+		t.Errorf("hand-off one-liner salah: %s", handoff)
+	}
+
+	// Fetch dengan token: 200 + body persis artifact.
+	client := &http.Client{Timeout: 5 * time.Second}
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, fetchURL, nil)
+	req.Header.Set("X-Sim-Token", tokenOf(t, id))
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("fetch: %v", err)
+	}
+	body := make([]byte, 1024)
+	n, _ := resp.Body.Read(body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body[:n]) != "#!/bin/sh\necho sim\n" {
+		t.Errorf("fetch salah: status %d body %q", resp.StatusCode, string(body[:n]))
+	}
+
+	// Serve kedua menggantikan artifact.
+	if _, err := ListenerControl().Run(context.Background(), registry.Input{
+		TaskID: "u_lst",
+		Params: map[string]any{
+			"action": "serve", "listener_id": id, "name": "sim2.bin", "content": "v2",
+		},
+	}, nopEmitter{}); err != nil {
+		t.Fatalf("serve kedua: %v", err)
+	}
+	req2, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, fetchURL, nil)
+	req2.Header.Set("X-Sim-Token", tokenOf(t, id))
+	resp2, err := client.Do(req2)
+	if err != nil {
+		t.Fatalf("fetch kedua: %v", err)
+	}
+	b2 := make([]byte, 64)
+	n2, _ := resp2.Body.Read(b2)
+	resp2.Body.Close()
+	if string(b2[:n2]) != "v2" {
+		t.Errorf("serve kedua harus menggantikan: %q", string(b2[:n2]))
+	}
+
+	// Stop: serving berakhir.
+	ListenerControl().Run(context.Background(), registry.Input{
+		TaskID: "u_lst", Params: map[string]any{"action": "stop", "listener_id": id},
+	}, nopEmitter{})
+	if _, err := client.Do(req); err == nil {
+		t.Error("fetch setelah stop harus gagal (server mati)")
+	}
+}
+
+func TestListenerServeBoundAndTokenless(t *testing.T) {
+	s := listenerStartForTest(t, nil)
+	id, _ := s.Fields["listener_id"].(string)
+	defer ListenerControl().Run(context.Background(), registry.Input{
+		TaskID: "u_lst", Params: map[string]any{"action": "stop", "listener_id": id},
+	}, nopEmitter{})
+
+	// Content > 8 KB ditolak.
+	big := strings.Repeat("x", 9<<10)
+	if _, err := ListenerControl().Run(context.Background(), registry.Input{
+		TaskID: "u_lst",
+		Params: map[string]any{"action": "serve", "listener_id": id, "content": big},
+	}, nopEmitter{}); err == nil || !strings.Contains(err.Error(), "melebihi batas") {
+		t.Errorf("oversize harus ditolak: %v", err)
+	}
+	// Name dengan path traversal ditolak.
+	if _, err := ListenerControl().Run(context.Background(), registry.Input{
+		TaskID: "u_lst",
+		Params: map[string]any{"action": "serve", "listener_id": id, "content": "x", "name": "../evil"},
+	}, nopEmitter{}); err == nil {
+		t.Error("name traversal harus ditolak")
+	}
+	// Beacon tidak terganggu oleh serving (jalur terpisah).
+	if _, err := BeaconSimulate().Run(context.Background(), registry.Input{
+		TaskID:  "t_beacon_serve",
+		Workdir: t.TempDir(),
+		Params: map[string]any{
+			"listener_id": id, "count": int64(1), "interval_ms": int64(0),
+			"timeout_ms": int64(15000),
+		},
+	}, &wrapCollector{}); err != nil {
+		t.Fatalf("beacon saat serving: %v", err)
+	}
+}
+
+// tokenOf ambil token listener dari registry-nya sendiri — dipakai test
+// untuk fetch sah (token tidak pernah masuk konteks model di produksi,
+// tapi arena ini milik operator: fetch hand-off membawanya).
+func tokenOf(t *testing.T, id string) string {
+	t.Helper()
+	l, err := getListener(id)
+	if err != nil {
+		t.Fatalf("listener %s: %v", id, err)
+	}
+	return l.token
 }

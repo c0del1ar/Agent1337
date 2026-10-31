@@ -25,6 +25,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,8 +55,14 @@ type simListener struct {
 	mu       sync.Mutex
 	hits     []string // ringkas: "GET 200 12ms" terurut
 	noise    int      // request tanpa token — dihitung, tidak dirinci
-	checkins int      // check-in sah (token cocok)
+	checkins int      // check-in sah (token cocok) — jalur /beacon
+	fetches  int      // fetch artifact sah — jalur /fetch (T1105)
 	stopped  bool
+	// served (ticket #73): artifact SIMULASI yang di-host — data saja,
+	// satu per listener; serve baru menggantikan yang lama. Kosong =
+	// tidak ada yang di-host (jalur /fetch → 404).
+	served     []byte
+	servedName string
 }
 
 var (
@@ -112,14 +119,18 @@ func ListenerControl() *registry.Tool {
 		Description: "Start or stop an operator-owned SIMULATION listener bound to 127.0.0.1 only — the rehearsal endpoint for command-and-control-style flows (beacon_simulate checks in to it). Start returns the listener id and loopback URL; stop returns the hit summary. Listeners live in process memory with a TTL (default 30 min) and die with the app; they serve a fixed 'ok' response only — no payloads, no persistence.",
 		Params: []registry.Param{
 			{Name: "action", Type: registry.ParamEnum, Required: true,
-				Enum:        []string{"start", "stop"},
-				Description: "start: run a new loopback listener; stop: shut one down and report its hits"},
+				Enum:        []string{"start", "stop", "serve"},
+				Description: "start: run a new loopback listener; stop: shut one down and report its hits; serve: host ONE simulation artifact behind a token-gated fetch URL (spec #71 — the artifact is data; fetchers never execute it)"},
 			{Name: "listener_id", Type: registry.ParamString,
 				Description: "For stop: the id returned by start"},
 			{Name: "port", Type: registry.ParamInt, Min: i64(0), Max: i64(65535), Default: int64(0),
 				Description: "TCP port to bind on 127.0.0.1 (0 = pick a free ephemeral port)"},
 			{Name: "lifetime_min", Type: registry.ParamInt, Min: i64(1), Max: i64(120), Default: int64(30),
 				Description: "Auto-shutdown after this many minutes — enforced actively, the socket closes even with zero traffic"},
+			{Name: "content", Type: registry.ParamString,
+				Description: "For serve: the artifact body to host (max 8 KB — e.g. payload_generate Fields.content). Data only: it is served verbatim and never executed by anything in this app"},
+			{Name: "name", Type: registry.ParamString,
+				Description: "For serve: artifact file name for the fetch download (default sim-artifact.bin)"},
 		},
 		Run: runListenerControl,
 	}
@@ -132,8 +143,10 @@ func runListenerControl(_ context.Context, in registry.Input, _ registry.Emitter
 		return listenerStart(in)
 	case "stop":
 		return listenerStop(strParam(in.Params, "listener_id", ""))
+	case "serve":
+		return listenerServe(in)
 	default:
-		return registry.Output{}, fmt.Errorf("action %q tidak dikenal (start|stop)", action)
+		return registry.Output{}, fmt.Errorf("action %q tidak dikenal (start|stop|serve)", action)
 	}
 }
 
@@ -164,6 +177,38 @@ func listenerStart(in registry.Input) (registry.Output, error) {
 		deadline:  time.Now().Add(lifetime),
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/fetch/"+id, func(w http.ResponseWriter, r *http.Request) {
+		// TTL cadangan sama dengan jalur beacon.
+		if time.Now().After(l.deadline) {
+			go func() {
+				listenerMu.Lock()
+				l.stopLocked()
+				delete(listeners, id)
+				listenerMu.Unlock()
+			}()
+			http.Error(w, "listener expired", http.StatusGone)
+			return
+		}
+		l.mu.Lock()
+		body, name := l.served, l.servedName
+		if r.Header.Get("X-Sim-Token") != l.token {
+			l.noise++
+			l.mu.Unlock()
+			http.NotFound(w, r)
+			return
+		}
+		if body == nil {
+			l.mu.Unlock()
+			http.Error(w, "no artifact served", http.StatusNotFound)
+			return
+		}
+		l.fetches++
+		l.mu.Unlock()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment; filename="+name)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
+	})
 	mux.HandleFunc("/beacon/"+id, func(w http.ResponseWriter, r *http.Request) {
 		// TTL cadangan: request pertama setelah deadline menandai mati +
 		// merapikan map. Shutdown dipanggil dari goroutine TERPISAH —
@@ -242,6 +287,7 @@ func listenerStop(id string) (registry.Output, error) {
 	l.stopLocked()
 	l.mu.Lock()
 	hits, checkins, noise := append([]string(nil), l.hits...), l.checkins, l.noise
+	fetches := l.fetches
 	l.mu.Unlock()
 	delete(listeners, id)
 
@@ -256,7 +302,7 @@ func listenerStop(id string) (registry.Output, error) {
 		samples = append(samples, sanitizeDetail(h))
 	}
 	notes := []string{
-		fmt.Sprintf("listener %s dimatikan — %d check-in sah, %d request tanpa token (noise)", id, checkins, noise),
+		fmt.Sprintf("listener %s dimatikan — %d check-in sah, %d fetch artifact, %d request tanpa token (noise)", id, checkins, fetches, noise),
 	}
 	if len(hits) > listenerHitsMax {
 		notes = append(notes, fmt.Sprintf("jejak hit dipotong di %d (listenerHitsMax)", listenerHitsMax))
@@ -265,10 +311,67 @@ func listenerStop(id string) (registry.Output, error) {
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool:     "listener_control",
 		Status:   "ok",
-		Counters: map[string]int64{"checkins": int64(checkins), "noise": int64(noise)},
-		Fields:   map[string]any{"listener_id": id, "checkins": checkins, "noise": noise},
+		Counters: map[string]int64{"checkins": int64(checkins), "fetches": int64(l.fetches), "noise": int64(noise)},
+		Fields:   map[string]any{"listener_id": id, "checkins": checkins, "fetches": l.fetches, "noise": noise},
 		Notes:    notes,
 		Samples:  samples,
+	}}, nil
+}
+
+// serveContentMax batas artifact yang di-host — sejalan dengan batas
+// payload_generate (8 KB).
+const serveContentMax = 8 << 10
+
+// listenerServe meng-host SATU artifact per listener (spec #71, ticket
+// #73): data saja, token-gated, di jalur /fetch/<id> yang TERPISAH dari
+// jalur beacon — bukti T1105 (transfer) tidak tercampur T1071
+// (check-in). Serve baru menggantikan artifact lama; stop mengakhirinya.
+func listenerServe(in registry.Input) (registry.Output, error) {
+	id := strParam(in.Params, "listener_id", "")
+	content := strParam(in.Params, "content", "")
+	if content == "" {
+		return registry.Output{}, fmt.Errorf("content wajib — mis. Fields.content dari payload_generate")
+	}
+	if len(content) > serveContentMax {
+		return registry.Output{}, fmt.Errorf("content %d byte melebihi batas %d", len(content), serveContentMax)
+	}
+	name := strings.TrimSpace(strParam(in.Params, "name", ""))
+	if name == "" {
+		name = "sim-artifact.bin"
+	}
+	if strings.ContainsAny(name, "/\\") || name == "." || name == ".." {
+		return registry.Output{}, fmt.Errorf("name %q tidak sah — nama file biasa saja", name)
+	}
+	l, err := getListener(id)
+	if err != nil {
+		return registry.Output{}, err
+	}
+	l.mu.Lock()
+	l.served = []byte(content)
+	l.servedName = name
+	fetchURL := strings.Replace(l.url, "/beacon/", "/fetch/", 1)
+	token := l.token
+	l.mu.Unlock()
+
+	// Hand-off one-liner (GLOSSARY): untuk authorized target di mesin
+	// lain — operator yang menjalankannya di mana pun rute ada (listener
+	// tidak pernah bind keluar loopback; host 127.0.0.1 diganti operator
+	// bila ia menyediakan rute/tunnel sendiri).
+	handoff := fmt.Sprintf("curl -fsS -H \"X-Sim-Token: %s\" \"%s\" -o %s", token, fetchURL, name)
+
+	return registry.Output{Summary: registry.SummarySpec{
+		Tool:     "listener_control",
+		Status:   "ok",
+		Counters: map[string]int64{"served_bytes": int64(len(content))},
+		Fields: map[string]any{
+			"listener_id": id, "fetch_url": fetchURL, "name": name,
+			"bytes": len(content), "handoff": handoff,
+		},
+		Notes: []string{
+			fmt.Sprintf("artifact %q (%d byte) di-host di %s — DATA saja: diambil token-gated, tidak pernah dieksekusi aplikasi (ADR 0002)", name, len(content), fetchURL),
+			"hand-off one-liner untuk authorized target: " + handoff,
+			"listener bind 127.0.0.1 — untuk target di mesin lain, operator menyediakan rute/tunnel sendiri dan mengganti host di one-liner",
+		},
 	}}, nil
 }
 

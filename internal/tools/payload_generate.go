@@ -100,7 +100,7 @@ func PayloadGenerate() *registry.Tool {
 		RiskLevel:   registry.RiskHigh,
 		Offensive:   true, // kelas offensive (ADR 0001)
 		InputKind:   registry.InputNone,
-		Description: "Generate a SIMULATION delivery artifact deterministically — a bash script, PowerShell script, or fetch one-liner that downloads bytes from the operator's simulation listener to disk. Every artifact embeds the simulation marker; nothing is ever executed by this tool or by the artifact beyond fetching (ADR 0002). The fetch URL and token come from the running listener id — the model never invents them. Offensive-class: requires the project's loaded program scope and approval. The artifact is written to the task workdir as a file.",
+		Description: "Generate a SIMULATION delivery artifact deterministically — a bash script, PowerShell script, or fetch one-liner that downloads bytes from the operator's simulation listener to disk. Every artifact embeds the simulation marker; nothing is ever executed by this tool or by the artifact beyond fetching (ADR 0002). The fetch URL and token come from the running listener id — the model never invents them. Offensive-class: requires the project's loaded program scope and approval. The artifact is written to the task workdir as a file. Serve it with listener_control action=serve (token-gated fetch URL + hand-off one-liner).",
 		Params: []registry.Param{
 			{Name: "artifact", Type: registry.ParamEnum, Required: true, Enum: kinds,
 				Description: "Artifact family: bash-script | powershell-script | one-liner"},
@@ -154,7 +154,7 @@ func runPayloadGenerate(_ context.Context, in registry.Input, ev registry.Emitte
 			},
 			Notes: []string{
 				fmt.Sprintf("artifact %s (%d byte) untuk listener %s — data saja: fetch to disk, eksekusi adalah keputusan manusia (ADR 0002)", kind, len(content), listenerID),
-				"artifact tersimpan sebagai file di workdir task; hosting pada listener adalah langkah terpisah",
+				"artifact tersimpan sebagai file di workdir task; host dengan listener_control action=serve (token-gated fetch URL + hand-off one-liner)",
 			},
 		},
 	}, nil

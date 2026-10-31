@@ -466,7 +466,16 @@ simulation listeners a scanner can check in to by id. Its contract:
 - State is memory-only and dies with the app — an approved task that
   references a dead listener fails with a clear "start it again" error,
   never with fabricated check-ins. Beacon check-ins are fixed-header,
-  empty-body GETs; the listener serves a fixed `ok` only.
+  empty-body GETs; the listener serves a fixed `ok` on the beacon path.
+- **Serving (spec #71, ticket #73)**: a serve action hosts ONE
+  simulation artifact per listener on a separate token-gated
+  `/fetch/<id>` path — transfers stay distinct from check-ins so the
+  T1105/T1071 evidence does not mix. The artifact is DATA: served
+  verbatim (max 8 KB, one serve replaces the previous), never executed
+  by anything in this app. Everything else in this contract — loopback
+  bind, TTL, memory-only, restart honesty — is unchanged, and a
+  hand-off one-liner in the serve summary carries the cross-machine
+  scenario without the listener ever leaving loopback.
 
 No other tool may hold process-scoped state. If a future feature seems
 to need it, extend this registry's contract instead — don't spawn a
