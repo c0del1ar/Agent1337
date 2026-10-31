@@ -101,6 +101,12 @@ var registerFns = []func() *registry.Tool{
 	// ssh_access_verify (spec #87): verifikasi akses SSH — proof `id`
 	// tetap (ADR 0004), kredensial operator-curated.
 	func() *registry.Tool { return SSHAccessVerify() },
+	// smb_share_enum (spec #87): enum share SMB — native go-smb2,
+	// kredensial operator-curated, T1135.
+	func() *registry.Tool { return SMBShareEnum() },
+	// cred_reuse_check (ticket #90): inti lateral — satu kredensial,
+	// banyak pintu; dua tingkat, tanpa ChainStates.
+	func() *registry.Tool { return CredReuseCheck() },
 	func() *registry.Tool { return SnmpWalk() },
 	func() *registry.Tool { return StringEncode() },
 	func() *registry.Tool { return ObfuscateGo() },
