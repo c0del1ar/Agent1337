@@ -166,6 +166,9 @@ func RegisterAll() {
 	// Privilege escalation (spec #75): enumerasi jalur eskalasi lokal —
 	// dua tingkat discovered/exploitable, ADR 0003 (proof-of-crossing).
 	registry.Register(PrivescLinux())
+	// privesc_verify (ticket #78): verifikasi lintas privilege/data pada
+	// target web in-scope — dua tingkat, ADR 0003.
+	registry.Register(PrivescVerify())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())

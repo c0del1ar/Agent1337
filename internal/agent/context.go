@@ -80,7 +80,7 @@ Behavior:
 	   grafana_path_traversal (confirmed, file_read), node_brotli_trigger
 	   (confirmed), template_scan (confirmed), beacon_simulate
 	   (beacon_ok), delivery_fetch (fetched_ok), privesc_linux
-	   (discovered, exploitable).
+	   (discovered, exploitable), privesc_verify (exploitable).
 	   web_vuln_probe candidates feed the native exploitation tools
 	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
 	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
