@@ -11,8 +11,8 @@ package tools
 //     di baris, password DIREDAKSI (redactSecret), dan pemanfaatannya
 //     adalah keputusan operator.
 //   - Login URL adalah ParamURL — scope guard menegakkan in-scope.
-//   - Lockout menghentikan sweep (row/note eksplisit, teraudit lewat
-//     audit invoke bawaan).
+//   - Lockout menghentikan sweep (row/note eksplisit) — hanya pada
+//     respons GAGAL; respons sukses diperiksa lockout-nya lebih dulu.
 //   - Kelas offensive (ADR 0001). Percobaan login gagal ADALAH metode —
 //     state change yang disanksikan, dibatasi combo cap + interval.
 
@@ -31,6 +31,10 @@ import (
 
 // sprayLimits batas spraying.
 const (
+	spraySuccessDefault = int64(200)
+	sprayTimeoutDefault = int64(300000)
+)
+const (
 	sprayComboMax    = 500
 	sprayIntervalMax = 10 * time.Second
 	sprayTimeoutMax  = 600000
@@ -48,7 +52,10 @@ func PasswordSpray() *registry.Tool {
 		RiskLevel: registry.RiskHigh,
 		Offensive: true, // kelas offensive (ADR 0001)
 		InputKind: registry.InputNetwork,
-		// SENGAJA tanpa ChainStates: kredensial tidak boleh mengalir
+		// SENGAJA tanpa ChainStates: baris tool ini berstate
+		// exploitable/discovered — ChainStates kosong berarti legacy
+		// live/open (chainStatesFor), JADI tidak ada state baris ini yang
+		// cocok untuk dirantai konsumen. Kredensial tidak boleh mengalir
 		// otomatis (disiplin credential_exposed).
 		MitreID:     "T1110.003",
 		MitreName:   "Brute Force: Password Spraying",
@@ -62,15 +69,15 @@ func PasswordSpray() *registry.Tool {
 				Description: "Password list, one per line (max 5000 lines)"},
 			{Name: "body_template", Type: registry.ParamString, Required: true,
 				Description: "JSON body template with {{user}} and {{pass}} slots, e.g. {\"u\":\"{{user}}\",\"p\":\"{{pass}}\"} (max 8 KB)"},
-			{Name: "success_status", Type: registry.ParamInt, Min: i64(200), Max: i64(299), Default: int64(200),
+			{Name: "success_status", Type: registry.ParamInt, Min: i64(200), Max: i64(299), Default: spraySuccessDefault,
 				Description: "HTTP status that marks a successful login"},
 			{Name: "success_marker", Type: registry.ParamString,
 				Description: "Optional body marker that must ALSO appear on success (e.g. \"dashboard\")"},
 			{Name: "lockout_marker", Type: registry.ParamString, Default: "lock",
-				Description: "Body/status substring that marks a LOCKOUT — the sweep stops immediately when seen"},
+				Description: "Body substring that marks a LOCKOUT on a FAILED attempt — the sweep stops immediately when seen (success responses are checked first)"},
 			{Name: "interval_ms", Type: registry.ParamInt, Min: i64(0), Max: i64(10000), Default: int64(200),
 				Description: "Sleep between attempts"},
-			{Name: "timeout_ms", Type: registry.ParamInt, Min: i64(5000), Max: i64(sprayTimeoutMax), Default: int64(300000),
+			{Name: "timeout_ms", Type: registry.ParamInt, Min: i64(5000), Max: i64(sprayTimeoutMax), Default: sprayTimeoutDefault,
 				Description: "Kill the whole run after this many milliseconds"},
 		},
 		Run: runPasswordSpray,
@@ -107,8 +114,23 @@ func renderSprayBody(template, user, pass string) string {
 	return strings.ReplaceAll(out, "{{pass}}", pass)
 }
 
+// singleURLEnumParam pembaca dua-tipe untuk param URL tunggal: gateway
+// mengirim []string (ParamURL di-resolve finalizeURLs), jalur langsung
+// mengirim string (pola jwtSingleTarget).
+func singleURLEnumParam(params map[string]any, key string) string {
+	switch v := params[key].(type) {
+	case []string:
+		if len(v) > 0 {
+			return strings.TrimSpace(v[0])
+		}
+	case string:
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
 func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	loginURL := strParam(in.Params, "login_url", "")
+	loginURL := singleURLEnumParam(in.Params, "login_url")
 	tpl := strParam(in.Params, "body_template", "")
 	if tpl == "" {
 		return registry.Output{}, fmt.Errorf("body_template wajib — JSON body dengan slot {{user}}/{{pass}}")
@@ -131,7 +153,7 @@ func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitte
 
 	successStatus, _ := in.Params["success_status"].(int64)
 	if successStatus == 0 {
-		successStatus = 200
+		successStatus = spraySuccessDefault
 	}
 	successMarker := strParam(in.Params, "success_marker", "")
 	lockoutMarker := strParam(in.Params, "lockout_marker", "lock")
@@ -140,7 +162,7 @@ func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitte
 	if intervalDur > sprayIntervalMax {
 		return registry.Output{}, fmt.Errorf("interval %d ms melebihi batas %d", interval, int(sprayIntervalMax.Milliseconds()))
 	}
-	timeoutMS := int64(300000)
+	timeoutMS := int64(sprayTimeoutDefault)
 	if t, ok := in.Params["timeout_ms"].(int64); ok {
 		timeoutMS = t
 	}
@@ -159,6 +181,9 @@ func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitte
 				break
 			}
 			if attempts >= sprayComboMax {
+				// Invariant guard: kombinasi sudah ditolak di atas bila
+				// melebihi cap — jalur ini membela double-count bila daftar
+				// berubah di antara pemeriksaan.
 				stopped = fmt.Sprintf("combo cap %d tercapai", sprayComboMax)
 				break
 			}
@@ -181,6 +206,10 @@ func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitte
 					(successMarker == "" || strings.Contains(respText, successMarker))
 				if success {
 					found++
+					// Pemeriksaan lockout DILEWATI untuk respons sukses:
+					// marker default ("lock") bisa cocok substring pada
+					// body sukses (block/unlock) — sukses dulu, lockout
+					// hanya pada respons gagal.
 					ev.Row(registry.Row{
 						Target: loginURL,
 						State:  "exploitable",
@@ -191,8 +220,7 @@ func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitte
 						}),
 					})
 					ev.Counter("found", 1)
-				}
-				if lockoutMarker != "" && strings.Contains(respText, lockoutMarker) {
+				} else if lockoutMarker != "" && strings.Contains(respText, lockoutMarker) {
 					lockouts++
 					stopped = fmt.Sprintf("LOCKOUT terdeteksi pada %s (attempt %d) — sweep dihentikan", user, attempts)
 					ev.Row(registry.Row{
@@ -221,7 +249,8 @@ func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitte
 			break
 		}
 	}
-	ev.Counter("attempts", int64(attempts))
+	// Counter lockouts total di sini; attempts SUDAH di-emit per attempt
+	// (Counter adalah tambah — emit dobel = ledger 2x).
 	ev.Counter("lockouts", int64(lockouts))
 
 	notes := []string{

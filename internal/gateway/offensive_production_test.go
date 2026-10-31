@@ -461,4 +461,22 @@ func TestPasswordSprayClassGating(t *testing.T) {
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
 	}
+	// Approve → task jalan dengan login_url []string hasil ParamURL:
+	// host unreachable → attempt gagal dengan warn, task tetap terminal
+	// (bukti jalur gateway nyata, bukan sekadar parkir).
+	if err := g.tasks.Approve(res.TaskID); err != nil {
+		t.Fatalf("Approve spray: %v", err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	terminal := false
+	for time.Now().Before(deadline) {
+		if task, ok := g.tasks.Get(res.TaskID); ok && task.GetStatus().Terminal() {
+			terminal = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !terminal {
+		t.Fatal("task spray tidak terminal")
+	}
 }

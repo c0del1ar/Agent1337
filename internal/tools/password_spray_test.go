@@ -76,9 +76,8 @@ func sprayRun(t *testing.T, srvURL string, params map[string]any) (registry.Outp
 func TestPasswordSprayFindsValidPair(t *testing.T) {
 	srv := sprayFixture(t, "bob", "Summer2024!", 0)
 	tpl := `{"u":"{{user}}","p":"{{pass}}"}`
-	// Fixture membaca u/p dari query — template POST body tidak dipakai
-	// server; verifikasi lewat marker sukses.
-	out, ev := sprayRun(t, srv.URL+"/login?u={{user}}&p={{pass}}", map[string]any{
+	// Fixture membaca u/p dari POST body JSON (bentuk produksi).
+	out, ev := sprayRun(t, srv.URL+"/login", map[string]any{
 		"body_template": tpl, "success_marker": "dashboard",
 		"interval_ms": int64(0), "timeout_ms": int64(60000),
 	})
@@ -167,6 +166,11 @@ func FuzzSprayTemplate(f *testing.F) {
 	f.Add("no slots", "carol", "x")
 	f.Fuzz(func(t *testing.T, template, user, pass string) {
 		out := renderSprayBody(template, user, pass)
-		_ = out // tidak panic = cukup; batas ditegakkan di Run
+		if strings.Contains(template, "{{user}}") && !strings.Contains(out, user) {
+			t.Fatalf("slot {{user}} tidak terinjeksi: %q", out)
+		}
+		if strings.Contains(template, "{{pass}}") && !strings.Contains(out, pass) {
+			t.Fatalf("slot {{pass}} tidak terinjeksi: %q", out)
+		}
 	})
 }
