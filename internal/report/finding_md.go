@@ -196,12 +196,12 @@ func writeFindingsSection(w htmlWriter, findings []store.Finding) {
 			level, counts[level], level)
 	}
 	w.WriteString(`</div>`)
-	w.WriteString(`<table class="rows"><thead><tr><th>Severity</th><th>Title</th><th>Asset</th><th>VRT</th></tr></thead><tbody>`)
+	w.WriteString(`<table class="rows"><thead><tr><th>Severity</th><th>Title</th><th>Asset</th><th>VRT</th><th>Tool</th></tr></thead><tbody>`)
 	for _, f := range findings {
-		fmt.Fprintf(w, `<tr><td class="sev-%s">%s</td><td>%s</td><td class="mono">%s</td><td class="mono">%s</td></tr>`,
+		fmt.Fprintf(w, `<tr><td class="sev-%s">%s</td><td>%s</td><td class="mono">%s</td><td class="mono">%s</td><td class="mono">%s</td></tr>`,
 			html.EscapeString(f.Severity), html.EscapeString(f.Severity),
 			html.EscapeString(f.Title), html.EscapeString(f.Asset),
-			html.EscapeString(f.VRTID))
+			html.EscapeString(f.VRTID), html.EscapeString(f.SourceTool))
 	}
 	w.WriteString(`</tbody></table>`)
 	for _, f := range findings {

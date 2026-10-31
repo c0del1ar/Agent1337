@@ -38,7 +38,7 @@ func TestE2EWebCrawl(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	app, db, _, _ := newE2EApp(t)
+	app, db, _, _, _ := newE2EApp(t)
 	res := app.DevRunTool("web_crawl", map[string]any{
 		"targets": srv.URL + "/", "max_pages": 3, "screenshot": true, "timeout_ms": 15000,
 	})

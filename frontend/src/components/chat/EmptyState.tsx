@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   CompassIcon,
+  SearchIcon,
   PlugIcon,
   RadioIcon,
   ShieldIcon,
@@ -61,6 +62,18 @@ const QUICK_ACTIONS: QuickAction[] = [
       { label: "Active Domain", template: (t) => `Enumerate all subdomains and DNS records for ${t || "my target domain"}` },
       { label: "Brute Force", template: (t) => `Run DNS brute-forcing with the standard wordlist on ${t || "target domain"}` },
       { label: "Reverse Lookup", template: (t) => `Perform reverse DNS lookups on discovered IP addresses in ${t || "target subnet"}` },
+    ],
+  },
+  {
+    icon: SearchIcon,
+    tag: "L7 Web Vuln",
+    title: "Template Scan",
+    sub: "Curated vulnerability templates with auto-filed findings",
+    defaultPrompt: (target) => `Run a template scan (nuclei) against ${target || "in-scope web targets"} — check known CVEs, exposures, default logins, and misconfigurations, and file findings`,
+    presets: [
+      { label: "Active Domain", template: (t) => `Run a template scan against ${t && !t.includes("/") ? t : "my target domain"}` },
+      { label: "CVEs & Exposures", template: (t) => `Run a template scan against ${t || "in-scope web targets"} limited to CVE and exposure templates` },
+      { label: "High Severity Only", template: (t) => `Run a template scan against ${t || "in-scope web targets"} with severity medium and above` },
     ],
   },
 ];

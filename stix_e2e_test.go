@@ -16,7 +16,7 @@ import (
 // iocs.json nyata) + temuan blocklist_check → bundle STIX 2.1 berisi
 // indicator dengan pattern yang benar, tersimpan di <proyek>/Reports/.
 func TestProjectExportStix(t *testing.T) {
-	app, db, _, _ := newE2EApp(t)
+	app, db, _, _, _ := newE2EApp(t)
 
 	// Proyek nyata lewat workspaceAddPath supaya folder Reports/ dibuat
 	// oleh jalur produksi.
@@ -134,7 +134,7 @@ func TestProjectExportStix(t *testing.T) {
 
 // Proyek tanpa IOC: error yang menjelaskan, bukan bundle kosong diam-diam.
 func TestProjectExportStixNoIOCs(t *testing.T) {
-	app, _, _, _ := newE2EApp(t)
+	app, _, _, _, _ := newE2EApp(t)
 	entry, err := app.workspaceAddPath(t.TempDir())
 	if err != nil {
 		t.Fatalf("workspaceAddPath: %v", err)
@@ -146,7 +146,7 @@ func TestProjectExportStixNoIOCs(t *testing.T) {
 
 // Proyek tidak dikenal: error, bukan panic.
 func TestProjectExportStixUnknownProject(t *testing.T) {
-	app, _, _, _ := newE2EApp(t)
+	app, _, _, _, _ := newE2EApp(t)
 	if _, err := app.ProjectExportStix("ws_hantu"); err == nil {
 		t.Fatal("ProjectExportStix(proyek hantu) = nil, ingin error")
 	}

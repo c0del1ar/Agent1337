@@ -14,7 +14,7 @@ import (
 // TestTaskExportReport: discover → export HTML → pastikan laporan
 // memuat data nyata (tool, status, counter, target).
 func TestTaskExportReport(t *testing.T) {
-	app, db, _, _ := newE2EApp(t)
+	app, db, _, _, _ := newE2EApp(t)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -62,7 +62,7 @@ func TestTaskExportReport(t *testing.T) {
 // TestConversationExportReport: dua task dalam satu percakapan →
 // laporan percakapan memuat keduanya + daftar isi.
 func TestConversationExportReport(t *testing.T) {
-	app, db, _, _ := newE2EApp(t)
+	app, db, _, _, _ := newE2EApp(t)
 
 	conv, err := app.ConversationCreate("")
 	if err != nil {

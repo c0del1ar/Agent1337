@@ -54,7 +54,7 @@ func TestE2EMultiToolChain(t *testing.T) {
 	httpPort := httpSrv.Listener.Addr().(*net.TCPAddr).Port
 
 	// ---- aplikasi ----
-	app, db, tasks, gw := newE2EApp(t)
+	app, db, tasks, gw, _ := newE2EApp(t)
 	_ = gw
 
 	// 1) discover_hosts (chaining source).
@@ -154,7 +154,7 @@ func registerAllToolsOnce() {
 	})
 }
 
-func newE2EApp(t *testing.T) (*App, *store.DB, *taskmgr.Manager, *gateway.Gateway) {
+func newE2EApp(t *testing.T) (*App, *store.DB, *taskmgr.Manager, *gateway.Gateway, string) {
 	t.Helper()
 	workspace := t.TempDir()
 	db, err := store.Open(filepath.Join(workspace, "app.db"), nil)
@@ -187,5 +187,5 @@ func newE2EApp(t *testing.T) (*App, *store.DB, *taskmgr.Manager, *gateway.Gatewa
 		tasks.Stop()
 		db.Close()
 	})
-	return app, db, tasks, gw
+	return app, db, tasks, gw, workspace
 }
