@@ -34,6 +34,7 @@ func registerProductionClassTools() {
 		registry.Register(tools.PrivescLinux())
 		registry.Register(tools.PrivescVerify())
 		registry.Register(tools.PasswordSpray())
+		registry.Register(tools.CredDumpInventory())
 	})
 }
 
@@ -478,5 +479,34 @@ func TestPasswordSprayClassGating(t *testing.T) {
 	}
 	if !terminal {
 		t.Fatal("task spray tidak terminal")
+	}
+}
+
+func TestCredDumpClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	// Tanpa scope: ditolak kelas + teraudit.
+	conv, _ := g.db.CreateConversation(ctx, "cd-umum", "")
+	res := g.Execute(ctx, "cred_dump_inventory", nil, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
+	}
+
+	// Dengan scope + dump attachment: parkir (kelas selalu ber-gate).
+	conv2, _ := g.db.CreateConversation(ctx, "cd-scope", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+	dumpPath := filepath.Join(t.TempDir(), "dump.txt")
+	os.WriteFile(dumpPath, []byte("admin:$6$salt$abc\n"), 0o644)
+	atts := []store.Attachment{
+		{ID: "a_cd1", Filename: "dump.txt", Path: dumpPath, Kind: "file", CreatedAt: 1},
+	}
+	res = g.Execute(ctx, "cred_dump_inventory", map[string]any{"dump": "att:a_cd1"}, conv2.ID, atts)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
 	}
 }

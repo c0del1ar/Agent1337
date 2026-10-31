@@ -172,6 +172,9 @@ func RegisterAll() {
 	// Credential access (spec #80): spraying lockout-aware — kredensial
 	// tidak pernah mengalir otomatis (tanpa ChainStates).
 	registry.Register(PasswordSpray())
+	// cred_dump_inventory (ticket #82): dump simulation — inventaris
+	// generik, redaksi di konteks model, artifact di workdir.
+	registry.Register(CredDumpInventory())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())
