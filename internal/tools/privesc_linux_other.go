@@ -1,0 +1,17 @@
+//go:build !linux
+
+package tools
+
+// Stub non-Linux untuk privesc_linux: tool tetap compile di build
+// Windows (pola hardening_windows), live checks menghasilkan skip-state
+// di run time — file uid selalu "bukan root", xattr selalu tidak ada.
+
+import "context"
+
+func fileUID(path string) uint32 { return 0xffffffff }
+
+func hasCapabilityXattr(path string) bool { return false }
+
+func runCommandOutput(ctx context.Context, name string, args ...string) (string, error) {
+	return "", context.Canceled
+}

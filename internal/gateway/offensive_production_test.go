@@ -31,6 +31,7 @@ func registerProductionClassTools() {
 		registry.Register(tools.BeaconSimulate())
 		registry.Register(tools.PayloadGenerate())
 		registry.Register(tools.DeliveryFetch())
+		registry.Register(tools.PrivescLinux())
 	})
 }
 
@@ -369,5 +370,27 @@ func TestDeliverySliceEndToEnd(t *testing.T) {
 	// Body ter-fetch ada di workdir task fetch (data saja, ADR 0002).
 	if _, err := os.Stat(filepath.Join(strings.TrimSuffix(task.Workdir, ".tmp"), "fetched-sim.sh")); err != nil {
 		t.Errorf("salinan fetch tidak ada di workdir task: %v", err)
+	}
+}
+
+func TestPrivescLinuxClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	conv, _ := g.db.CreateConversation(ctx, "pl-umum", "")
+	res := g.Execute(ctx, "privesc_linux", nil, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
+	}
+
+	conv2, _ := g.db.CreateConversation(ctx, "pl-scope", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+	res = g.Execute(ctx, "privesc_linux", nil, conv2.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
 	}
 }

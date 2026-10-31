@@ -163,6 +163,9 @@ func RegisterAll() {
 	registry.Register(PayloadGenerate())
 	// delivery_fetch (ticket #74): simulasi sisi target — T1105.
 	registry.Register(DeliveryFetch())
+	// Privilege escalation (spec #75): enumerasi jalur eskalasi lokal —
+	// dua tingkat discovered/exploitable, ADR 0003 (proof-of-crossing).
+	registry.Register(PrivescLinux())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())
