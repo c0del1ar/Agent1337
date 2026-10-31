@@ -25,12 +25,13 @@ Run As User:                               USERSVC
 Task To Run:                               C:\Tools\cleanup.exe
 `
 
-const fixtureIcaclsVuln = `C:\Program Files\Vendor App\svc.exe
+// Format probe asli: blok "BINARY: <path>" + output icacls.
+const fixtureIcaclsVuln = `BINARY: C:\Program Files\Vendor App\svc.exe
 BUILTIN\Users:(I)(F)
 NT AUTHORITY\SYSTEM:(I)(F)
 `
 
-const fixtureIcaclsSafe = `C:\Windows\System32\svchost.exe
+const fixtureIcaclsSafe = `BINARY: C:\Windows\System32\svchost.exe
 NT AUTHORITY\SYSTEM:(F)
 BUILTIN\Administrators:(F)
 `
@@ -129,6 +130,9 @@ func TestIcaclsAnalyticalExploitable(t *testing.T) {
 	}
 	if !strings.Contains(rows[0].Evidence, "BUILTIN\\Users") {
 		t.Errorf("evidence harus memuat grant: %s", rows[0].Evidence)
+	}
+	if !strings.Contains(rows[0].Target, "Vendor App") {
+		t.Errorf("Target harus path binary yang rentan: %s", rows[0].Target)
 	}
 	// Administrator-only → tidak ada row (bukan crossing).
 	if rows := rowsFromIcacls(fixtureIcaclsSafe); len(rows) != 0 {

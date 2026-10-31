@@ -131,7 +131,7 @@ func runPrivescWindows(ctx context.Context, in registry.Input, ev registry.Emitt
 		"verifikasi berhenti di proof (ADR 0003): icacls write-grant = proof analitis, tanpa menyentuh state",
 	}
 	if runtime.GOOS != "windows" {
-		notes = append(notes, "host ini "+runtime.GOOS+" — live checks skip; parser diduga sulit dites di sini, gunakan fixture test")
+		notes = append(notes, "host ini "+runtime.GOOS+" — live checks skip; parser-nya dites via fixture di Linux")
 	}
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool:   "privesc_windows",
@@ -144,32 +144,13 @@ func runPrivescWindows(ctx context.Context, in registry.Input, ev registry.Emitt
 	}}, nil
 }
 
-// sortPrivescRows urutan deterministik (aturan §6).
-func sortPrivescRows(rows []privescCheck) {
-	for i := 1; i < len(rows); i++ {
-		for j := i; j > 0 && privescRowLess(rows[j], rows[j-1]); j-- {
-			rows[j], rows[j-1] = rows[j-1], rows[j]
-		}
-	}
-}
-
-func privescRowLess(a, b privescCheck) bool {
-	if a.Target != b.Target {
-		return a.Target < b.Target
-	}
-	if a.State != b.State {
-		return a.State < b.State
-	}
-	return a.Detail < b.Detail
-}
-
 // ---- parser murni (dites di Linux dengan fixture) --------------------
 
 // winServicePath satu service dari output PowerShell CIM JSON.
 type winServicePath struct {
-	Name       string
-	PathName   string
-	StartMode  string
+	Name      string
+	PathName  string
+	StartMode string
 }
 
 // parseServicePathsJSON output `Get-CimInstance ... | ConvertTo-Json` →
@@ -241,17 +222,20 @@ func parseRegQueryValue(output string) string {
 	return ""
 }
 
-// rowsFromAlwaysInstallElevated parser: 0x1 pada HKCU ATAU HKLM →
-// discovered (config hadir; crossing butuh operator menjalankan MSI).
+// rowsFromAlwaysInstallElevated parser: blok "HKCU query:"/"HKLM query:"
+// dari probe — hive diambil dari MARKER blok, bukan dari baris nilai
+// (baris REG_DWORD tidak pernah menyebut hive; dulu semua dilabel HKLM).
 func rowsFromAlwaysInstallElevated(output string) []privescCheck {
-	// Probe mengembalikan gabungan dua query dengan penanda sumber.
 	var out []privescCheck
+	hive := ""
 	for _, line := range strings.Split(output, "\n") {
-		if v := parseRegQueryValue(line); v == "0x1" {
-			hive := "HKLM"
-			if strings.Contains(line, "HKCU") || strings.Contains(line, "HKEY_CURRENT_USER") {
-				hive = "HKCU"
-			}
+		switch {
+		case strings.HasPrefix(line, "HKCU query:"):
+			hive = "HKCU"
+		case strings.HasPrefix(line, "HKLM query:"):
+			hive = "HKLM"
+		}
+		if v := parseRegQueryValue(line); v == "0x1" && hive != "" {
 			out = append(out, privescCheck{
 				Target: "AlwaysInstallElevated (" + hive + ")", State: "discovered",
 				Detail:    "AlwaysInstallElevated=1 — MSI apa pun terinstall elevated; crossing butuh operator menjalankan MSI di host",
@@ -264,8 +248,8 @@ func rowsFromAlwaysInstallElevated(output string) []privescCheck {
 
 // winScheduledTask satu task dari output schtasks /query /fo LIST /v.
 type winScheduledTask struct {
-	TaskName string
-	RunAs    string
+	TaskName  string
+	RunAs     string
 	TaskToRun string
 }
 
@@ -336,18 +320,40 @@ func icaclsGrantsUsersWrite(output string) (bool, string) {
 	return false, ""
 }
 
-// rowsFromIcacls parser: grant tulis untuk grup unprivileged pada binary
-// service = exploitable SECARA ANALITIS (bukti dari access mask, tanpa
-// menyentuh state — ADR 0003).
+// rowsFromIcacls parser: probe menggabungkan blok "BINARY: <path>" +
+// output icacls per binary — SATU baris per binary yang rentan, Target =
+// path binary (dulu seluruh blob jadi satu Target tanpa nama binary).
 func rowsFromIcacls(output string) []privescCheck {
 	var out []privescCheck
-	if ok, evidence := icaclsGrantsUsersWrite(output); ok {
-		out = append(out, privescCheck{
-			Target: output, State: "exploitable",
-			Detail:    "binary service writable oleh grup unprivileged (icacls) — modifikasi binary = eksekusi berikutnya elevated (proof analitis)",
-			Technique: "T1574.010",
-			Evidence:  evidence,
-		})
+	var current string
+	icaclsLines := map[string][]string{}
+	flush := func(bin string, block string) {
+		if bin == "" {
+			return
+		}
+		if ok, evidence := icaclsGrantsUsersWrite(block); ok {
+			out = append(out, privescCheck{
+				Target: sanitizeDetail(bin), State: "exploitable",
+				Detail:    "binary service writable oleh grup unprivileged (icacls) — modifikasi binary = eksekusi berikutnya elevated (proof analitis)",
+				Technique: "T1574.010",
+				Evidence:  sanitizeDetail(evidence),
+			})
+		}
 	}
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "BINARY: ") {
+			flush(current, "")
+			current = strings.TrimSpace(strings.TrimPrefix(line, "BINARY: "))
+			continue
+		}
+		if current != "" {
+			// Baris ACL milik binary saat ini — kumpulkan lewat blok.
+			icaclsLines[current] = append(icaclsLines[current], line)
+		}
+	}
+	for bin, lines := range icaclsLines {
+		flush(bin, strings.Join(lines, "\n"))
+	}
+	icaclsLines = map[string][]string{}
 	return out
 }

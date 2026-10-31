@@ -19,3 +19,9 @@ func hasCapabilityXattr(path string) bool { return false }
 func runCommandOutput(ctx context.Context, name string, args ...string) (string, error) {
 	return "", context.Canceled
 }
+
+// realSudoRunner stub non-Linux: sudo -n tidak dieksekusi di sini
+// (tool tetap compile; live check sudo menghasilkan discovered saja).
+func realSudoRunner(ctx context.Context, args ...string) (string, error) {
+	return "", context.Canceled
+}
