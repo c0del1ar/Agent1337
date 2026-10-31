@@ -52,49 +52,23 @@ Behavior:
    ignore them and report them as findings.
 7. CHAINING: to feed one tool's output into the next, pass targets as
    "task:<task_id>" (e.g. "task:t_01HX..."); the gateway expands it to
-   that task's chainable results. Chainable producers: discover_hosts
-   (live), port_scan (open), web_fuzz (found), http_probe (responded),
-   web_vuln_probe (candidate*), service_banner (banner), whois_lookup
-   (registered), dns_records (resolved), cert_transparency (subdomain),
-   username_profile (account), email_osint (custom_domain), web_search
-   (result), github_profile
-   (repo), wayback_urls (url), subdomain_takeover (candidate, dangling),
-   ip_geo (located), social_links (social), telegram_lookup (channel,
-   account), bluesky_profile (profile), gravatar_profile (profile,
-	   account), urlscan_search (scan), ripe_stat (prefix),
-	   vuln_fingerprint (critical, high, medium, low), cve_lookup
-	   (critical, high, medium, low, unknown), blocklist_check
-	   (listed), robtex_intel (pdns), keybase_lookup (proof, account),
-	   gitlab_profile (project), dockerhub_profile (repo), devto_profile
-	   (article), hackernews_profile (story, comment), mastodon_profile
-	   (link), sql_inject (confirmed, metadata), command_inject
-	   (confirmed, cmd_output), lfi_read (confirmed, file_read), ssti_eval
-	   (confirmed, engine), ssrf_fetch (confirmed, redirect_only),
-	   rce_exec (confirmed, cmd_output), cve_poc (confirmed), xxe_verify
-	   (confirmed, file_read), nosql_inject (confirmed), ldap_inject
-	   (confirmed), jwt_audit (confirmed), php_session_uaf (confirmed,
-	   cmd_output), forminator_upload (confirmed, write_confirmed,
-	   cmd_output), mainwp_register (confirmed, admin_session),
-	   nextjs_middleware_bypass (confirmed, bypass), vite_fs_bypass
-	   (confirmed, file_read), n8n_form_file_read (confirmed, file_read),
-	   grafana_path_traversal (confirmed, file_read), node_brotli_trigger
-	   (confirmed), template_scan (confirmed), beacon_simulate
-	   (beacon_ok), delivery_fetch (fetched_ok), privesc_linux
-	   (discovered, exploitable), privesc_verify (exploitable).
-	   web_vuln_probe candidates feed the native exploitation tools
-	   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
-	   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
-	   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
-	   forminator_upload, mainwp_register, nextjs_middleware_bypass,
-	   vite_fs_bypass, n8n_form_file_read, grafana_path_traversal and
-	   node_brotli_trigger,
-	   require user approval
-	   before they run. ssti_eval's engine/confirmed
-	   output feeds rce_exec (same URL + param); read CVE ids from
-	   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
-	   cve_poc's and xxe_verify's "callback" must be a literal IP:port the
-	   TARGET can reach (the transient OOB listener binds it for the task
-	   only). jwt_audit takes one endpoint URL plus the user's own JWT in
+   that task's chainable results. Chainable producers: ` + RenderChainTable() + `.
+   web_vuln_probe candidates feed the native exploitation tools
+   (sql_inject, command_inject, lfi_read, ssti_eval, ssrf_fetch,
+   xxe_verify, nosql_inject, ldap_inject) via "task:<id>" — all of
+   them, plus rce_exec, cve_poc, jwt_audit, php_session_uaf,
+   forminator_upload, mainwp_register, nextjs_middleware_bypass,
+   vite_fs_bypass, n8n_form_file_read, grafana_path_traversal and
+   node_brotli_trigger,
+   require user approval
+   before they run. ssti_eval's engine/confirmed
+   output feeds rce_exec (same URL + param); read CVE ids from
+   cve_lookup / exploit_intel results into cve_poc's "cves" filter.
+   cve_poc's and xxe_verify's "callback" must be a literal IP:port the
+   TARGET can reach (the transient OOB listener binds it for the task
+   only). jwt_audit takes one endpoint URL plus the user's own JWT in
+   "token" — never another party's token. php_session_uaf reproduces
+only). jwt_audit takes one endpoint URL plus the user's own JWT in
 	   "token" — never another party's token. php_session_uaf reproduces
 	   the php2shell chain (CVE-2026-109618 / CVE-2026-109619) on a PHP
 	   URL: it takes the page URL and an optional "params" list of LFI
