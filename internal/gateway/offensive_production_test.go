@@ -163,6 +163,13 @@ func TestListenerClassGating(t *testing.T) {
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("beacon status = %s, ingin pending_confirmation", res.Status)
 	}
+	// Serve: gate yang sama, aksi berbeda.
+	res = g.Execute(ctx, "listener_control", map[string]any{
+		"action": "serve", "listener_id": "lst_x", "content": "x",
+	}, conv2.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("serve status = %s, ingin pending_confirmation", res.Status)
+	}
 }
 
 // TestBeaconRowsEndToEnd: alur operator penuh untuk arena latihan —

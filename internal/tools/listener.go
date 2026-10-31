@@ -9,9 +9,10 @@ package tools
 //   - beacon TIDAK punya param target: ia hanya bisa check-in ke listener
 //     yang HIDUP di registry proses ini (id + token dari listener_control).
 //     Model tidak pernah memilih tujuan jaringan di tool ini.
-//   - SIMULASI saja: response tetap "ok", tidak ada payload yang dilayani,
-//     tidak ada persistence, tidak ada data operator yang dikirim —
-//     beacon mengirim header identitas tetap dan badan kosong.
+//   - SIMULASI saja: jalur beacon tetap "ok"; jalur /fetch/<id> meng-host
+//     SATU artifact SIMULASI (data, token-gated — spec #71). Tidak ada
+//     persistence, tidak ada data operator yang dikirim — beacon mengirim
+//     header identitas tetap dan badan kosong.
 //   - Kelas offensive (ADR 0001): wajib program scope + persetujuan.
 //   - Listener hidup di memori proses dengan TTL — restart app mematikan
 //     semuanya; task yang disetujui setelah restart akan ditolak dengan
@@ -25,12 +26,18 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"agent1337/internal/registry"
 )
+
+// serveNameOK allowlist nama file artifact — nama masuk one-liner shell
+// (hand-off) dan header Content-Disposition: karakter di luar ini
+// ditolak, bukan di-escape.
+var serveNameOK = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // listenerLimits batas arena latihan.
 const (
@@ -47,6 +54,7 @@ type simListener struct {
 	id        string
 	token     string
 	url       string
+	fetchURL  string // jalur /fetch/<id> — hosting artifact (ticket #73)
 	srv       *http.Server
 	startedAt time.Time
 	deadline  time.Time
@@ -96,6 +104,18 @@ func getListener(id string) (*simListener, error) {
 	return l, nil
 }
 
+// expireListener menandai listener mati, mematikan servernya, dan
+// menghapusnya dari registry — dipakai TTL aktif maupun pemeriksaan
+// malas (satu rumah untuk urutan stop+delete, bukan empat salinan).
+func expireListener(id string) {
+	listenerMu.Lock()
+	defer listenerMu.Unlock()
+	if l, ok := listeners[id]; ok {
+		l.stopLocked()
+		delete(listeners, id)
+	}
+}
+
 // stopLocked mematikan server + menandai stop. listenerMu HARUS terkunci.
 func (l *simListener) stopLocked() {
 	l.stopped = true
@@ -116,13 +136,13 @@ func ListenerControl() *registry.Tool {
 		RiskLevel:   registry.RiskHigh,
 		Offensive:   true, // kelas offensive (ADR 0001)
 		InputKind:   registry.InputNone,
-		Description: "Start or stop an operator-owned SIMULATION listener bound to 127.0.0.1 only — the rehearsal endpoint for command-and-control-style flows (beacon_simulate checks in to it). Start returns the listener id and loopback URL; stop returns the hit summary. Listeners live in process memory with a TTL (default 30 min) and die with the app; they serve a fixed 'ok' response only — no payloads, no persistence.",
+		Description: "Start, stop, or serve on an operator-owned SIMULATION listener bound to 127.0.0.1 only — the rehearsal endpoint for command-and-control-style flows (beacon_simulate checks in to the beacon path; serve hosts ONE data artifact on a separate token-gated fetch path, spec #71). Start returns the listener id and loopback URL; stop returns the hit summary. Listeners live in process memory with a TTL (default 30 min) and die with the app; the beacon path serves a fixed 'ok' and the fetch path serves the hosted artifact verbatim — data only, never executed here.",
 		Params: []registry.Param{
 			{Name: "action", Type: registry.ParamEnum, Required: true,
 				Enum:        []string{"start", "stop", "serve"},
 				Description: "start: run a new loopback listener; stop: shut one down and report its hits; serve: host ONE simulation artifact behind a token-gated fetch URL (spec #71 — the artifact is data; fetchers never execute it)"},
 			{Name: "listener_id", Type: registry.ParamString,
-				Description: "For stop: the id returned by start"},
+				Description: "For stop and serve: the id returned by start"},
 			{Name: "port", Type: registry.ParamInt, Min: i64(0), Max: i64(65535), Default: int64(0),
 				Description: "TCP port to bind on 127.0.0.1 (0 = pick a free ephemeral port)"},
 			{Name: "lifetime_min", Type: registry.ParamInt, Min: i64(1), Max: i64(120), Default: int64(30),
@@ -180,12 +200,7 @@ func listenerStart(in registry.Input) (registry.Output, error) {
 	mux.HandleFunc("/fetch/"+id, func(w http.ResponseWriter, r *http.Request) {
 		// TTL cadangan sama dengan jalur beacon.
 		if time.Now().After(l.deadline) {
-			go func() {
-				listenerMu.Lock()
-				l.stopLocked()
-				delete(listeners, id)
-				listenerMu.Unlock()
-			}()
+			go expireListener(id)
 			http.Error(w, "listener expired", http.StatusGone)
 			return
 		}
@@ -215,12 +230,7 @@ func listenerStart(in registry.Input) (registry.Output, error) {
 		// dari dalam handler sendiri ia selalu mentok timeout (koneksi
 		// pemanggil belum idle), dan user menanggung jeda 2 detik.
 		if time.Now().After(l.deadline) {
-			go func() {
-				listenerMu.Lock()
-				l.stopLocked()
-				delete(listeners, id)
-				listenerMu.Unlock()
-			}()
+			go expireListener(id)
 			http.Error(w, "listener expired", http.StatusGone)
 			return
 		}
@@ -248,15 +258,11 @@ func listenerStart(in registry.Input) (registry.Output, error) {
 		return registry.Output{}, fmt.Errorf("bind %s gagal: %w (coba port lain atau 0 untuk port acak)", bind, err)
 	}
 	l.url = "http://" + ln.Addr().String() + "/beacon/" + id
+	l.fetchURL = "http://" + ln.Addr().String() + "/fetch/" + id
 	listeners[id] = l
 	// TTL AKTIF: socket ditutup tepat waktu walau tidak pernah ada
 	// traffic (pemeriksaan malas di handler hanyalah cadangan).
-	time.AfterFunc(lifetime, func() {
-		listenerMu.Lock()
-		l.stopLocked()
-		delete(listeners, id)
-		listenerMu.Unlock()
-	})
+	time.AfterFunc(lifetime, func() { expireListener(id) })
 	go func() { _ = l.srv.Serve(ln) }()
 
 	return registry.Output{Summary: registry.SummarySpec{
@@ -286,8 +292,7 @@ func listenerStop(id string) (registry.Output, error) {
 	}
 	l.stopLocked()
 	l.mu.Lock()
-	hits, checkins, noise := append([]string(nil), l.hits...), l.checkins, l.noise
-	fetches := l.fetches
+	hits, checkins, noise, fetches := append([]string(nil), l.hits...), l.checkins, l.noise, l.fetches
 	l.mu.Unlock()
 	delete(listeners, id)
 
@@ -311,16 +316,16 @@ func listenerStop(id string) (registry.Output, error) {
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool:     "listener_control",
 		Status:   "ok",
-		Counters: map[string]int64{"checkins": int64(checkins), "fetches": int64(l.fetches), "noise": int64(noise)},
-		Fields:   map[string]any{"listener_id": id, "checkins": checkins, "fetches": l.fetches, "noise": noise},
+		Counters: map[string]int64{"checkins": int64(checkins), "fetches": int64(fetches), "noise": int64(noise)},
+		Fields:   map[string]any{"listener_id": id, "checkins": checkins, "fetches": fetches, "noise": noise},
 		Notes:    notes,
 		Samples:  samples,
 	}}, nil
 }
 
-// serveContentMax batas artifact yang di-host — sejalan dengan batas
-// payload_generate (8 KB).
-const serveContentMax = 8 << 10
+// serveContentMax batas artifact yang di-host — SATU konstanta dengan
+// payloadArtifactMax (payload_generate), klaim "sejalan" dijaga kode.
+const serveContentMax = payloadArtifactMax
 
 // listenerServe meng-host SATU artifact per listener (spec #71, ticket
 // #73): data saja, token-gated, di jalur /fetch/<id> yang TERPISAH dari
@@ -339,8 +344,12 @@ func listenerServe(in registry.Input) (registry.Output, error) {
 	if name == "" {
 		name = "sim-artifact.bin"
 	}
-	if strings.ContainsAny(name, "/\\") || name == "." || name == ".." {
-		return registry.Output{}, fmt.Errorf("name %q tidak sah — nama file biasa saja", name)
+	// Allowlist ketat: name masuk one-liner shell (hand-off) dan header
+	// Content-Disposition — karakter di luar [A-Za-z0-9._-] ditolak,
+	// disiplin yang sama dengan payload_generate ("ditolak, bukan
+	// di-escape").
+	if !serveNameOK.MatchString(name) {
+		return registry.Output{}, fmt.Errorf("name %q tidak sah — huruf, angka, titik, strip, underscore saja", name)
 	}
 	l, err := getListener(id)
 	if err != nil {
@@ -349,8 +358,7 @@ func listenerServe(in registry.Input) (registry.Output, error) {
 	l.mu.Lock()
 	l.served = []byte(content)
 	l.servedName = name
-	fetchURL := strings.Replace(l.url, "/beacon/", "/fetch/", 1)
-	token := l.token
+	fetchURL, token := l.fetchURL, l.token
 	l.mu.Unlock()
 
 	// Hand-off one-liner (GLOSSARY): untuk authorized target di mesin

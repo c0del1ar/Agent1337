@@ -284,6 +284,30 @@ func TestListenerServeBoundAndTokenless(t *testing.T) {
 	}, nopEmitter{}); err == nil {
 		t.Error("name traversal harus ditolak")
 	}
+	// Fetch TANPA token: 404 + noise (AC verbatim).
+	bURL, _ := s.Fields["url"].(string)
+	fetchURL := strings.Replace(bURL, "/beacon/", "/fetch/", 1)
+	client2 := &http.Client{Timeout: 5 * time.Second}
+	reqNoTok, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, fetchURL, nil)
+	respNoTok, err := client2.Do(reqNoTok)
+	if err != nil {
+		t.Fatalf("fetch tanpa token: %v", err)
+	}
+	respNoTok.Body.Close()
+	if respNoTok.StatusCode != http.StatusNotFound {
+		t.Errorf("fetch tanpa token harus 404, dapat %d", respNoTok.StatusCode)
+	}
+
+	// Name di luar allowlist ditolak (disiplin payload_generate).
+	for _, bad := range []string{"a'; rm -rf #", "a b", "`x`", "a\nb"} {
+		if _, err := ListenerControl().Run(context.Background(), registry.Input{
+			TaskID: "u_lst",
+			Params: map[string]any{"action": "serve", "listener_id": id, "content": "x", "name": bad},
+		}, nopEmitter{}); err == nil {
+			t.Errorf("name %q harus ditolak allowlist", bad)
+		}
+	}
+
 	// Beacon tidak terganggu oleh serving (jalur terpisah).
 	if _, err := BeaconSimulate().Run(context.Background(), registry.Input{
 		TaskID:  "t_beacon_serve",
@@ -294,6 +318,20 @@ func TestListenerServeBoundAndTokenless(t *testing.T) {
 		},
 	}, &wrapCollector{}); err != nil {
 		t.Fatalf("beacon saat serving: %v", err)
+	}
+
+	// Serve ke listener EXPIRED: TTL error (deadline dimutasi langsung —
+	// test package yang sama). Terakhir, karena menghapus listener.
+	l, lerr := getListener(id)
+	if lerr != nil {
+		t.Fatalf("getListener: %v", lerr)
+	}
+	l.deadline = time.Now().Add(-time.Second)
+	if _, err := ListenerControl().Run(context.Background(), registry.Input{
+		TaskID: "u_lst",
+		Params: map[string]any{"action": "serve", "listener_id": id, "content": "x"},
+	}, nopEmitter{}); err == nil || !strings.Contains(err.Error(), "masa hidup") {
+		t.Errorf("serve ke expired harus ditolak TTL: %v", err)
 	}
 }
 
