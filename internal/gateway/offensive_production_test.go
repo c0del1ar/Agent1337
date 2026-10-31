@@ -10,6 +10,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ func registerProductionClassTools() {
 		registry.Register(tools.ListenerControl())
 		registry.Register(tools.BeaconSimulate())
 		registry.Register(tools.PayloadGenerate())
+		registry.Register(tools.DeliveryFetch())
 	})
 }
 
@@ -266,5 +268,110 @@ func TestPayloadGenerateClassGating(t *testing.T) {
 	}
 	if !auditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
+	}
+}
+
+// TestDeliverySliceEndToEnd: VERTICAL SLICE spec #71 — generate → serve
+// → fetch → rows, tiga kali parkir lalu approval, T1105 di task untuk
+// matriks ATT&CK, dan body ter-fetch tersimpan di workdir task (data
+// saja, ADR 0002).
+func TestDeliverySliceEndToEnd(t *testing.T) {
+	registerProductionClassTools()
+	g := newTestGateway(t)
+	ctx := context.Background()
+	conv, _ := g.db.CreateConversation(ctx, "delivery-e2e", "ws_guard")
+	saveGuardScope(t, g.db, "ws_guard", true)
+
+	runAndApprove := func(tool string, args map[string]any) (string, registry.SummarySpec) {
+		res := g.Execute(ctx, tool, args, conv.ID, nil)
+		if res.Status != "pending_confirmation" {
+			t.Fatalf("%s status = %s, ingin pending_confirmation", tool, res.Status)
+		}
+		if err := g.tasks.Approve(res.TaskID); err != nil {
+			t.Fatalf("Approve %s: %v", tool, err)
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			if task, ok := g.tasks.Get(res.TaskID); ok && task.GetStatus().Terminal() {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		spec, _, err := g.TaskSummary(ctx, res.TaskID)
+		if err != nil {
+			t.Fatalf("%s TaskSummary: %v", tool, err)
+		}
+		return res.TaskID, spec
+	}
+
+	// 1. Listener hidup.
+	_, lstSpec := runAndApprove("listener_control", map[string]any{"action": "start"})
+	listenerID, _ := lstSpec.Fields["listener_id"].(string)
+	if listenerID == "" {
+		t.Fatal("listener_id kosong")
+	}
+
+	// 2. Generate artifact dari listener hidup.
+	_, genSpec := runAndApprove("payload_generate", map[string]any{
+		"artifact": "bash-script", "listener_id": listenerID,
+	})
+	content, _ := genSpec.Fields["content"].(string)
+	if content == "" || !strings.Contains(content, "agent1337 SIMULATION") {
+		t.Fatalf("artifact tidak sah: %q", content)
+	}
+
+	// 3. Serve artifact itu.
+	_, serveSpec := runAndApprove("listener_control", map[string]any{
+		"action": "serve", "listener_id": listenerID,
+		"content": content, "name": "sim.sh",
+	})
+	fetchURL, _ := serveSpec.Fields["fetch_url"].(string)
+	if fetchURL == "" {
+		t.Fatal("fetch_url kosong")
+	}
+
+	// 4. Fetch sebagai target → rows fetched_ok + salinan workdir.
+	taskID, fetchSpec := runAndApprove("delivery_fetch", map[string]any{
+		"listener_id": listenerID, "count": int64(2), "interval_ms": int64(0),
+	})
+	if fetchSpec.Counters["fetched_ok"] != 2 {
+		t.Fatalf("fetched_ok = %d, ingin 2: %v", fetchSpec.Counters["fetched_ok"], fetchSpec.Counters)
+	}
+	rows, err := g.db.QueryContext(ctx,
+		`SELECT state FROM task_results WHERE task_id = ?`, taskID)
+	if err != nil {
+		t.Fatalf("query task_results: %v", err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var state string
+		if err := rows.Scan(&state); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		if state == "fetched_ok" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("fetched_ok rows = %d, ingin 2", n)
+	}
+
+	// T1105 di task — matriks ATT&CK membacanya dari manifest.
+	task, err := g.db.GetTask(ctx, taskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if tool, ok := registry.Get(task.Tool); ok && tool.MitreID != "T1105" {
+		t.Errorf("MitreID = %q, ingin T1105", tool.MitreID)
+	}
+
+	// Body ter-fetch ada di workdir task fetch (data saja, ADR 0002).
+	task2, err := g.db.GetTask(ctx, taskID)
+	if err != nil {
+		t.Fatalf("GetTask fetch: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(strings.TrimSuffix(task2.Workdir, ".tmp"), "fetched-sim.sh")); err != nil {
+		t.Errorf("salinan fetch tidak ada di workdir task: %v", err)
 	}
 }

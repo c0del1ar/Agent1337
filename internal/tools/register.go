@@ -161,6 +161,8 @@ func RegisterAll() {
 	// Red team wave (spec #71): payload_generate — rantai delivery
 	// kelas offensive, ADR 0002 (agent tidak pernah mengeksekusi).
 	registry.Register(PayloadGenerate())
+	// delivery_fetch (ticket #74): simulasi sisi target — T1105.
+	registry.Register(DeliveryFetch())
 	// Sisa katalog M-C (PLAN/10 §2.1): walk MIB ringkas — klien SNMP v2c
 	// BER ditulis tangan, tanpa dependensi eksternal.
 	registry.Register(SnmpWalk())
