@@ -130,6 +130,7 @@ it to that task's rows whose state matches the CONSUMER's expectations:
 | Producer | Consumable state |
 |---|---|
 | privesc_linux | `discovered`, `exploitable` |
+| privesc_verify | `exploitable` |
 | discover_hosts | `live` |
 | port_scan | `open` |
 | web_fuzz | `found` |

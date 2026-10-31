@@ -38,6 +38,16 @@ func verifyFixture(t *testing.T, envLeak bool) *httptest.Server {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("public page"))
 	})
+	// /settings: gate redirect paling umum — anonim 302 -> /login;
+	// session low-priv 200 (route terjangkau = crossing).
+	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer lowpriv" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("settings page"))
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusFound)
+	})
 	return httptest.NewServer(mux)
 }
 
@@ -155,6 +165,24 @@ func TestPrivescVerifyAuthBypassTwoTier(t *testing.T) {
 		t.Errorf("route tidak ter-gate harus discovered: %v", out.Summary.Counters)
 	}
 
+	// /settings: 302 anonim (redirect TIDAK diikuti) + 200 session →
+	// EXPLOITABLE — gate redirect paling umum tidak boleh false negative.
+	out, err = PrivescVerify().Run(context.Background(), registry.Input{
+		TaskID:  "t_pv_ab4",
+		Workdir: t.TempDir(),
+		Params: map[string]any{
+			"targets": []string{srv.URL + "/settings"}, "kind": "auth-bypass",
+			"timeout_ms": int64(15000),
+		},
+		Extra: map[string]any{"auth_header": authHdr},
+	}, ev)
+	if err != nil {
+		t.Fatalf("Run redirect: %v", err)
+	}
+	if out.Summary.Counters["exploitable"] != 1 {
+		t.Errorf("redirect gate harus exploitable: %v", out.Summary.Counters)
+	}
+
 	// auth-bypass tanpa auth profile → ditolak dengan arahan.
 	if _, err := PrivescVerify().Run(context.Background(), registry.Input{
 		TaskID:  "t_pv_ab3",
@@ -189,12 +217,19 @@ func FuzzSecretPatterns(f *testing.F) {
 	f.Add("JWT_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaa\n")
 	f.Fuzz(func(t *testing.T, body string) {
 		for _, found := range findSecretPatterns(body) {
-			name := found[:strings.Index(found, "(")]
-			val := found[strings.Index(found, "(")+1 : strings.Index(found, ")")]
-			if strings.HasPrefix(val, "base64:") && len(val) > 4+1 && !strings.HasSuffix(val, "…") {
-				t.Fatalf("nilai tidak direaksi: %q", found)
+			i := strings.Index(found, "(")
+			j := strings.LastIndex(found, ")")
+			if i < 0 || j < i {
+				t.Fatalf("bentuk proof rusak: %q", found)
 			}
-			_ = name
+			val := found[i+1 : j]
+			if val == "present" {
+				continue
+			}
+			r := []rune(val)
+			if !strings.HasSuffix(val, "…") || len(r) > 5 {
+				t.Fatalf("nilai tidak direaksi (maks 4 rune + …): %q dari %q", found, body)
+			}
 		}
 	})
 }

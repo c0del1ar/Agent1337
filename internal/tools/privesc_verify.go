@@ -31,7 +31,10 @@ import (
 )
 
 // kindExposure nama kind pertama (dipakai di pesan).
-const kindExposure = "exposure"
+const (
+	kindExposure   = "exposure"
+	kindAuthBypass = "auth-bypass"
+)
 
 // fetchTimeoutPerReq timeout per request verifikasi.
 const fetchTimeoutPerReq = 15 * time.Second
@@ -52,14 +55,29 @@ var secretPatterns = []secretPattern{
 	{name: "DB_PASSWORD", re: regexp.MustCompile(`(?i)DB_PASSWORD\s*[=:]\s*(\S{4,})`)},
 	{name: "DB_USERNAME", re: regexp.MustCompile(`(?i)DB_USERNAME\s*[=:]\s*(\S{4,})`)},
 	{name: "AWS_ACCESS_KEY_ID", re: regexp.MustCompile(`(?i)AWS_ACCESS_KEY_ID\s*[=:]\s*(\S{8,})`)},
-	{name: "PRIVATE_KEY", re: regexp.MustCompile(`(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----`)},
+	{name: "PRIVATE_KEY", re: regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----)`)},
 	{name: "API_TOKEN", re: regexp.MustCompile(`(?i)(API_TOKEN|API_KEY)\s*[=:]\s*(\S{8,})`)},
 	{name: "MAIL_PASSWORD", re: regexp.MustCompile(`(?i)MAIL_PASSWORD\s*[=:]\s*(\S{4,})`)},
 	{name: "JWT_SECRET", re: regexp.MustCompile(`(?i)JWT_SECRET\s*[=:]\s*(\S{8,})`)},
 }
 
+// redactSecret nilai rahasia → 4 rune pertama + ellipsis (rune-safe;
+// nilai pendek tetap sebagian terbuka — cukup untuk membuktikan pola,
+// tidak cukup untuk dipakai). Nilai tanpa materi ("present") apa adanya.
+func redactSecret(val string) string {
+	r := []rune(val)
+	if len(r) <= 1 {
+		return val
+	}
+	cut := 4
+	if len(r) < cut {
+		cut = len(r) - 1
+	}
+	return string(r[:cut]) + "…"
+}
+
 // findSecretPatterns fungsi MURNI: body → nama pola + nilai REDAKSI
-// (4 karakter pertama). Kosong = tidak ada rahasia yang dikenali.
+// (4 rune pertama). Kosong = tidak ada rahasia yang dikenali.
 func findSecretPatterns(body string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -69,12 +87,11 @@ func findSecretPatterns(body string) []string {
 			continue
 		}
 		seen[p.name] = true
-		val := m[len(m)-1]
-		redacted := val
-		if len(val) > 4 {
-			redacted = val[:4] + "…"
+		val := "present"
+		if len(m) > 1 && m[len(m)-1] != "" {
+			val = m[len(m)-1]
 		}
-		out = append(out, p.name+"("+redacted+")")
+		out = append(out, p.name+"("+redactSecret(val)+")")
 	}
 	return out
 }
@@ -101,8 +118,7 @@ func PrivescVerify() *registry.Tool {
 			{Name: "kind", Type: registry.ParamEnum, Required: true,
 				Enum:        []string{"exposure", "auth-bypass"},
 				Description: "Verification recipe: exposure (fetch + credential-pattern scan) or auth-bypass (gated route with low-priv session vs anonymous)"},
-			{Name: "auth_profile", Type: registry.ParamString,
-				Description: "For auth-bypass: the project's LOW-PRIVILEGE auth profile alias (registered in the Scope panel) — the session that must NOT reach the gated route"},
+			authProfileParam(),
 			{Name: "timeout_ms", Type: registry.ParamInt, Min: i64(5000), Max: i64(300000), Default: int64(120000),
 				Description: "Kill the whole run after this many milliseconds"},
 		},
@@ -119,16 +135,16 @@ func runPrivescVerify(ctx context.Context, in registry.Input, ev registry.Emitte
 	switch kind {
 	case "exposure", "auth-bypass":
 	default:
-		return registry.Output{}, fmt.Errorf("kind %q tidak dikenal (exposure|auth-bypass)", kind)
+		return registry.Output{}, fmt.Errorf("kind %q tidak dikenal (%s|%s)", kind, kindExposure, kindAuthBypass)
 	}
 
-	// Auth profile (untuk auth-bypass): header sesi low-priv dari
-	// gateway — nilai TIDAK PERNAH masuk params/audit/konteks model.
-	var authHdr registry.AuthHeader
-	hdr, hasAuth := in.Extra["auth_header"].(registry.AuthHeader)
-	if hasAuth {
-		authHdr = hdr
+	// Auth profile (untuk auth-bypass): kontrak helper auth (issue #28) —
+	// requireAuthResolved menolak task recovery pasca-restart secara
+	// jujur (extra tidak dipersist), bukan jalan anonim diam-diam.
+	if err := requireAuthResolved(in); err != nil {
+		return registry.Output{}, err
 	}
+	authHdr, hasAuth := authHeaderFromExtra(in.Extra)
 	if kind == "auth-bypass" && !hasAuth {
 		return registry.Output{}, fmt.Errorf("kind auth-bypass butuh auth_profile low-privilege terdaftar di proyek — daftarkan di panel Scope")
 	}
@@ -139,10 +155,15 @@ func runPrivescVerify(ctx context.Context, in registry.Input, ev registry.Emitte
 	}
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
 	defer cancel()
+	// Redirect TIDAK diikuti: route ter-gate paling umum adalah
+	// "302 -> /login" — kalau redirect diikuti, respons final 200 akan
+	// membaca gate itu sebagai "tidak ter-gate" (false negative).
+	// Status RESPONS PERTAMA yang dinilai, untuk kedua permintaan.
 	client := &http.Client{
 		Timeout: fetchTimeoutPerReq,
-		// Redirect ikut: route ter-gate sering 302 → login; 200 final
-		// yang dinilai.
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 
 	exploitable, discovered := 0, 0
@@ -152,10 +173,10 @@ func runPrivescVerify(ctx context.Context, in registry.Input, ev registry.Emitte
 		}
 		var state, detail, technique, evidence string
 		switch kind {
-		case "exposure":
-			state, detail, technique, evidence = verifyExposure(runCtx, client, target, ev)
-		case "auth-bypass":
-			state, detail, technique, evidence = verifyAuthBypass(runCtx, client, target, authHdr, ev)
+		case kindExposure:
+			state, detail, technique, evidence = verifyExposure(runCtx, client, target)
+		case kindAuthBypass:
+			state, detail, technique, evidence = verifyAuthBypass(runCtx, client, target, authHdr)
 		}
 		if state == "exploitable" {
 			exploitable++
@@ -165,7 +186,8 @@ func runPrivescVerify(ctx context.Context, in registry.Input, ev registry.Emitte
 		ev.Row(registry.Row{
 			Target: target, State: state, Detail: sanitizeDetail(detail),
 			Extra: extraJSON(map[string]any{
-				"kind": kind, "technique": technique, "evidence": evidence, "seq": i + 1,
+				"kind": kind, "technique": technique,
+				"evidence": sanitizeDetail(evidence), "seq": i + 1,
 			}),
 		})
 		ev.Counter("verified", 1)
@@ -196,7 +218,7 @@ func ioReadBounded(r io.Reader, max int64) ([]byte, error) {
 // verifyExposure GET kandidat + pindai pola rahasia. 200 + pola =
 // exploitable; 200 tanpa pola = discovered (file terbuka tapi tidak
 // dikenali isinya); non-200 = discovered (tidak bisa membuktikan).
-func verifyExposure(ctx context.Context, client *http.Client, url string, ev registry.Emitter) (state, detail, technique, evidence string) {
+func verifyExposure(ctx context.Context, client *http.Client, url string) (state, detail, technique, evidence string) {
 	technique = "T1552.001"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -223,7 +245,7 @@ func verifyExposure(ctx context.Context, client *http.Client, url string, ev reg
 
 // verifyAuthBypass route ter-gate: DENGAN session low-priv vs ANONIM.
 // 2xx dengan session + non-2xx anonim = crossing terbukti.
-func verifyAuthBypass(ctx context.Context, client *http.Client, url string, authHdr registry.AuthHeader, ev registry.Emitter) (state, detail, technique, evidence string) {
+func verifyAuthBypass(ctx context.Context, client *http.Client, url string, authHdr registry.AuthHeader) (state, detail, technique, evidence string) {
 	technique = "T1078"
 	doGet := func(withSession bool) (int, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -252,8 +274,10 @@ func verifyAuthBypass(ctx context.Context, client *http.Client, url string, auth
 		return "discovered", fmt.Sprintf("route %s anonim gagal: %v — tidak bisa membuktikan", url, errAnon), technique, ""
 	}
 	withOK := withStatus >= 200 && withStatus < 300
+	// Anonim ter-blok: 401/403, ATAU redirect ke login (301/302/303/307/
+	// 308) — respons pertama, karena redirect tidak diikuti.
 	anonBlocked := anonStatus == http.StatusUnauthorized || anonStatus == http.StatusForbidden ||
-		anonStatus == http.StatusFound || anonStatus == http.StatusSeeOther
+		(anonStatus >= 300 && anonStatus < 400)
 
 	switch {
 	case withOK && anonBlocked:
