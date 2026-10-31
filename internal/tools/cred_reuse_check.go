@@ -20,13 +20,12 @@ import (
 	"agent1337/internal/registry"
 )
 
-var _ = io.Discard
-
 // reuseLimits batas verifikasi reuse.
 const (
 	reuseDoorsMax       = 64
 	reuseCredsMax       = 20
 	reuseSuccessDefault = int64(200)
+	reuseTimeoutDefault = int64(120000)
 	reuseTimeoutMax     = int64(300000)
 	reuseBodyMax        = 64 << 10
 )
@@ -34,17 +33,18 @@ const (
 // CredReuseCheck mengembalikan definisi tool `cred_reuse_check`.
 func CredReuseCheck() *registry.Tool {
 	return &registry.Tool{
-		Name:      "cred_reuse_check",
-		Version:   "0.1.0",
-		Category:  "web",
-		Kind:      registry.KindScanner,
-		RiskLevel: registry.RiskHigh,
-		Offensive: true, // kelas offensive (ADR 0001)
-		InputKind: registry.InputNetwork,
-		MitreID:   "T1078",
-		MitreName: "Valid Accounts",
+		Name:       "cred_reuse_check",
+		Version:    "0.1.0",
+		Category:   "web",
+		Kind:       registry.KindScanner,
+		RiskLevel:  registry.RiskHigh,
+		Offensive:  true, // kelas offensive (ADR 0001)
+		InputKind:  registry.InputNetwork,
+		MaxTargets: reuseDoorsMax,
+		MitreID:    "T1078",
+		MitreName:  "Valid Accounts",
 		// SENGAJA tanpa ChainStates: kredensial tidak mengalir otomatis.
-		Description: "The lateral essence: validate ONE credential pair (operator-curated attachment) across a list of in-scope HTTP auth endpoints — same credential, many doors. A door that opens = 'exploitable' row with the password REDACTED; a closed door = 'discovered'. Success detection mirrors password_spray (status match + optional body marker). Read-only POSTs to login endpoints; no execution, no state change beyond the login attempt itself (ADR 0004). Offensive-class: scope-required and approval-gated.",
+		Description: "The lateral essence: validate up to 20 credential pairs (operator-curated attachment) across a list of in-scope HTTP auth endpoints — same credential, many doors. A door that opens = 'exploitable' row with the password REDACTED; a closed door = 'discovered'. Success detection mirrors password_spray (status match + optional body marker). Read-only POSTs to login endpoints; no execution, no state change beyond the login attempt itself (ADR 0004). Offensive-class: scope-required and approval-gated.",
 		Params: []registry.Param{
 			{Name: "targets", Type: registry.ParamURL, Required: true,
 				Description: "In-scope login endpoints (JSON/API), comma separated or task:<id> chained"},
@@ -54,7 +54,7 @@ func CredReuseCheck() *registry.Tool {
 				Description: "HTTP status that marks a successful login"},
 			{Name: "success_marker", Type: registry.ParamString,
 				Description: "Optional body marker that must ALSO appear on success (e.g. \"dashboard\")"},
-			{Name: "timeout_ms", Type: registry.ParamInt, Min: i64(5000), Max: i64(reuseTimeoutMax), Default: int64(120000),
+			{Name: "timeout_ms", Type: registry.ParamInt, Min: i64(5000), Max: i64(reuseTimeoutMax), Default: reuseTimeoutDefault,
 				Description: "Kill the whole run after this many milliseconds"},
 		},
 		Run: runCredReuseCheck,
@@ -66,7 +66,8 @@ func runCredReuseCheck(ctx context.Context, in registry.Input, ev registry.Emitt
 	if len(targets) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong — endpoint auth in-scope wajib")
 	}
-	if len(targets) > reuseDoorsMax {
+	targetsTruncated := len(targets) > reuseDoorsMax
+	if targetsTruncated {
 		targets = targets[:reuseDoorsMax]
 	}
 	credPath, _ := in.Params["creds"].(string)
@@ -81,7 +82,8 @@ func runCredReuseCheck(ctx context.Context, in registry.Input, ev registry.Emitt
 	if len(creds) == 0 {
 		return registry.Output{}, fmt.Errorf("file kredensial tidak berisi pasangan user:pass")
 	}
-	if len(creds) > reuseCredsMax {
+	credsTruncated := len(creds) > reuseCredsMax
+	if credsTruncated {
 		creds = creds[:reuseCredsMax]
 	}
 
@@ -91,7 +93,7 @@ func runCredReuseCheck(ctx context.Context, in registry.Input, ev registry.Emitt
 	}
 	successMarker := strParam(in.Params, "success_marker", "")
 
-	timeoutMS := int64(120000)
+	timeoutMS := reuseTimeoutDefault
 	if t, ok := in.Params["timeout_ms"].(int64); ok {
 		timeoutMS = t
 	}
@@ -102,7 +104,7 @@ func runCredReuseCheck(ctx context.Context, in registry.Input, ev registry.Emitt
 	attempts, exploitable, discovered := 0, 0, 0
 	for _, door := range targets {
 		for _, cred := range creds {
-			if attempts >= reuseDoorsMax*reuseCredsMax || runCtx.Err() != nil {
+			if runCtx.Err() != nil {
 				break
 			}
 			attempts++
@@ -117,12 +119,12 @@ func runCredReuseCheck(ctx context.Context, in registry.Input, ev registry.Emitt
 			resp, reqErr := client.Do(req)
 			if reqErr != nil {
 				ev.Row(registry.Row{
-					Target: door, State: "discovered",
-					Detail: sanitizeDetail(fmt.Sprintf("%s / %s: unreachable — tidak bisa membuktikan", user, redactSecret(pass))),
+					Target: door, State: "error",
+					Detail: sanitizeDetail(fmt.Sprintf("%s / %s: unreachable — %v", user, redactSecret(pass), reqErr)),
 					Extra:  extraJSON(map[string]any{"user": user, "door": door, "technique": "T1078"}),
 				})
 				ev.Counter("attempts", 1)
-				ev.Counter("discovered", 1)
+				ev.Counter("errors", 1)
 				continue
 			}
 			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, reuseBodyMax))
@@ -153,15 +155,23 @@ func runCredReuseCheck(ctx context.Context, in registry.Input, ev registry.Emitt
 		}
 	}
 
+	notes := []string{
+		fmt.Sprintf("cred reuse: %d attempt, %d door terbuka (kredensial tidak mengalir otomatis — disiplin kredensial)", attempts, exploitable),
+		"password direaksi di semua baris — pemanfaatan adalah keputusan operator",
+	}
+	if targetsTruncated || credsTruncated {
+		notes = append(notes, "input dipotong: targets cap=64 / creds cap=20")
+	}
+	if attempts < len(targets)*len(creds) {
+		notes = append(notes, fmt.Sprintf("run berhenti di attempt %d dari %d — sebagian door tidak terverifikasi", attempts, len(targets)*len(creds)))
+	}
+
 	return registry.Output{Summary: registry.SummarySpec{
 		Tool:   "cred_reuse_check",
 		Status: "ok",
 		Counters: map[string]int64{
 			"attempts": int64(attempts), "exploitable": int64(exploitable), "discovered": int64(discovered),
 		},
-		Notes: []string{
-			fmt.Sprintf("cred reuse: %d attempt, %d door terbuka (kredensial tidak mengalir otomatis — disiplin kredensial)", attempts, exploitable),
-			"password direaksi di semua baris — pemanfaatan adalah keputusan operator",
-		},
+		Notes: notes,
 	}}, nil
 }

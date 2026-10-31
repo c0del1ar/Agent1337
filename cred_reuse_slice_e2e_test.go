@@ -211,8 +211,6 @@ func TestLateralMovementSliceSameCredentialManyDoors(t *testing.T) {
 	if byDoor[doors.URL+"/other"] != "discovered" {
 		t.Errorf("door /other = %q, ingin discovered (tertutup)", byDoor[doors.URL+"/other"])
 	}
-	_ = filepath.Join
-	_ = os.Getenv
 }
 
 func parseSlicePort(addr string) int64 {
@@ -222,13 +220,4 @@ func parseSlicePort(addr string) int64 {
 		n = n*10 + int64(r-'0')
 	}
 	return n
-}
-
-func writeSliceCreds(t *testing.T, content string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "creds.txt")
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
