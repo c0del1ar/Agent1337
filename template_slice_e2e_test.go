@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,8 +29,14 @@ func e2eAuditHasEvent(t *testing.T, workspace, event, tool string) bool {
 		if err != nil {
 			t.Fatalf("baca %s: %v", f, err)
 		}
-		if strings.Contains(string(raw), `"`+event+`"`) && strings.Contains(string(raw), `"`+tool+`"`) {
-			return true
+		for _, line := range strings.Split(string(raw), "\n") {
+			var rec struct {
+				Event string `json:"event"`
+				Tool  string `json:"tool"`
+			}
+			if json.Unmarshal([]byte(line), &rec) == nil && rec.Event == event && rec.Tool == tool {
+				return true
+			}
 		}
 	}
 	return false

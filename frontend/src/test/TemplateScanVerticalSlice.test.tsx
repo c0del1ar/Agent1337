@@ -75,6 +75,8 @@ describe("Vertical Slice: Template Scan End-to-End Lifecycle (ticket #70)", () =
       workdir: "/tmp",
       createdAt: 100,
       counters: { matches: 1 },
+      done: 1,
+      total: 4,
       params: { targets: "example.com" },
       conversationId: convId,
     };
@@ -92,8 +94,10 @@ describe("Vertical Slice: Template Scan End-to-End Lifecycle (ticket #70)", () =
       ])
     );
 
-    // Side Tile: running template_scan card with the pretty tool name.
+    // Side Tile: running template_scan card with the pretty tool name
+    // and live progress (mirrors Surface Discovery's "128/256").
     expect(screen.getByText("Template Scan")).toBeTruthy();
+    expect(screen.getByText("1/4")).toBeTruthy();
 
     // ==========================================
     // 3. STATE 03 · COMPLETED (Assessment Results)
@@ -126,9 +130,11 @@ describe("Vertical Slice: Template Scan End-to-End Lifecycle (ticket #70)", () =
     });
     expect(screen.getAllByText("Findings").length).toBeGreaterThan(0);
 
-    // Findings tab opens the engagement tile with the scan's findings.
+    // Findings tab opens the engagement tile showing the scan's finding
+    // count (mockSummary: findings 3, all high).
     fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
     expect(screen.getByRole("tab", { name: "Findings" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getAllByText("3").length).toBeGreaterThan(0);
 
     // Report export wired for the completed scan.
     const exportBtn = screen.getByTitle("Export markdown report for this assessment");
