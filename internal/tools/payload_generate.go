@@ -15,6 +15,8 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -29,8 +31,17 @@ const payloadArtifactMax = 8 << 10
 const payloadMarker = "# agent1337 SIMULATION — authorized targets only. Fetches bytes to disk; running the fetched file is a human decision."
 
 // renderDeliveryArtifact fungsi MURNI: kind + URL + token + id →
-// artifact. Deterministik; dipakai Run dan fuzz.
+// artifact. Deterministik; dipakai Run dan fuzz. URL/token di-interpolasi
+// ke dalam string shell/PS — nilai dengan karakter pemecah kutip
+// DITOLAK di sini, bukan di-escape: invariant fetch-only (ADR 0002)
+// tidak boleh bergantung pada template yang bisa dibobol kutipan.
+// (Nilai nyata dari registry: URL berbentuk tetap, token hex.)
 func renderDeliveryArtifact(kind, fetchURL, token, listenerID string) (string, error) {
+	for label, v := range map[string]string{"url": fetchURL, "token": token} {
+		if strings.ContainsAny(v, "\"`$;&|<>\n\r") {
+			return "", fmt.Errorf("nilai %s mengandung karakter tidak aman untuk artifact — tolak, jangan escape", label)
+		}
+	}
 	var b strings.Builder
 	switch kind {
 	case "bash-script":
@@ -45,12 +56,7 @@ func renderDeliveryArtifact(kind, fetchURL, token, listenerID string) (string, e
 	case "one-liner":
 		fmt.Fprintf(&b, "curl -fsS -H \"X-Sim-Token: %s\" \"%s\" -o /tmp/agent1337-sim-%s.bin %s\n", token, fetchURL, listenerID, payloadMarker)
 	default:
-		known := make([]string, 0, len(payloadKinds))
-		for k := range payloadKinds {
-			known = append(known, k)
-		}
-		sort.Strings(known)
-		return "", fmt.Errorf("artifact %q tidak dikenal (pilihan: %s)", kind, strings.Join(known, ", "))
+		return "", fmt.Errorf("artifact %q tidak dikenal (pilihan: %s)", kind, knownPayloadKinds())
 	}
 	out := b.String()
 	if len(out) > payloadArtifactMax {
@@ -60,7 +66,22 @@ func renderDeliveryArtifact(kind, fetchURL, token, listenerID string) (string, e
 }
 
 // payloadKinds keluarga templat — satu sumber untuk enum manifest dan
-// error Run.
+// error Run; knownPayloadKinds mengembalikannya terurut.
+func knownPayloadKinds() string {
+	known := make([]string, 0, len(payloadKinds))
+	for k := range payloadKinds {
+		known = append(known, k)
+	}
+	sort.Strings(known)
+	return strings.Join(known, ", ")
+}
+
+// payloadArtifactExt ekstensi file artifact per kind (untuk Workdir).
+var payloadArtifactExt = map[string]string{
+	"bash-script":       "sh",
+	"powershell-script": "ps1",
+	"one-liner":         "sh",
+}
 var payloadKinds = map[string]bool{
 	"bash-script":       true,
 	"powershell-script": true,
@@ -69,11 +90,7 @@ var payloadKinds = map[string]bool{
 
 // PayloadGenerate mengembalikan definisi tool `payload_generate`.
 func PayloadGenerate() *registry.Tool {
-	kinds := make([]string, 0, len(payloadKinds))
-	for k := range payloadKinds {
-		kinds = append(kinds, k)
-	}
-	sort.Strings(kinds)
+	kinds := strings.Split(knownPayloadKinds(), ", ")
 
 	return &registry.Tool{
 		Name:        "payload_generate",
@@ -83,7 +100,7 @@ func PayloadGenerate() *registry.Tool {
 		RiskLevel:   registry.RiskHigh,
 		Offensive:   true, // kelas offensive (ADR 0001)
 		InputKind:   registry.InputNone,
-		Description: "Generate a SIMULATION delivery artifact deterministically — a bash script, PowerShell script, or fetch one-liner that downloads bytes from the operator's simulation listener to disk. Every artifact embeds the simulation marker; nothing is ever executed by this tool or by the artifact beyond fetching (ADR 0002). The fetch URL and token come from the running listener id — the model never invents them. Offensive-class: requires the project's loaded program scope and approval. Serve the artifact with listener_control action=serve.",
+		Description: "Generate a SIMULATION delivery artifact deterministically — a bash script, PowerShell script, or fetch one-liner that downloads bytes from the operator's simulation listener to disk. Every artifact embeds the simulation marker; nothing is ever executed by this tool or by the artifact beyond fetching (ADR 0002). The fetch URL and token come from the running listener id — the model never invents them. Offensive-class: requires the project's loaded program scope and approval. The artifact is written to the task workdir as a file.",
 		Params: []registry.Param{
 			{Name: "artifact", Type: registry.ParamEnum, Required: true, Enum: kinds,
 				Description: "Artifact family: bash-script | powershell-script | one-liner"},
@@ -117,17 +134,28 @@ func runPayloadGenerate(_ context.Context, in registry.Input, ev registry.Emitte
 	// membaca counter dari DB.
 	ev.Counter("artifact_bytes", int64(len(content)))
 
-	return registry.Output{Summary: registry.SummarySpec{
-		Tool:     "payload_generate",
-		Status:   "ok",
-		Counters: map[string]int64{"artifact_bytes": int64(len(content))},
-		Fields: map[string]any{
-			"artifact": kind, "listener_id": listenerID,
-			"bytes": len(content), "content": content,
+	// Artifact adalah FILE di workdir task (TOOLS.md §2) — bukan cuma
+	// teks di konteks model; konten tetap masuk Fields (bounded) karena
+	// itulah deliverable yang operator baca/salin.
+	artName := "payload-" + listenerID + "." + payloadArtifactExt[kind]
+	if err := os.WriteFile(filepath.Join(in.Workdir, artName), []byte(content), 0o600); err != nil {
+		return registry.Output{}, err
+	}
+
+	return registry.Output{
+		Artifacts: []registry.ArtifactRef{{Name: artName, Kind: "text", SizeBytes: int64(len(content))}},
+		Summary: registry.SummarySpec{
+			Tool:     "payload_generate",
+			Status:   "ok",
+			Counters: map[string]int64{"artifact_bytes": int64(len(content))},
+			Fields: map[string]any{
+				"artifact": kind, "listener_id": listenerID,
+				"bytes": len(content), "content": content, "file": artName,
+			},
+			Notes: []string{
+				fmt.Sprintf("artifact %s (%d byte) untuk listener %s — data saja: fetch to disk, eksekusi adalah keputusan manusia (ADR 0002)", kind, len(content), listenerID),
+				"artifact tersimpan sebagai file di workdir task; hosting pada listener adalah langkah terpisah",
+			},
 		},
-		Notes: []string{
-			fmt.Sprintf("artifact %s (%d byte) untuk listener %s — data saja: fetch to disk, eksekusi adalah keputusan manusia (ADR 0002)", kind, len(content), listenerID),
-			"host dengan listener_control action=serve; untuk target non-loopback, salin hand-off one-liner dari ringkasan serve",
-		},
-	}}, nil
+	}, nil
 }

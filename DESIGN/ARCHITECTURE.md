@@ -23,7 +23,7 @@ internal/vrt       embedded Bugcrowd VRT corpus (Apache-2.0, verbatim) +
                    lookup/suggest for finding classification (issue #22)
 internal/cvss      pure-Go CVSS 3.1 vector parser + base score (issue #22)
 internal/registry  tool manifests + contracts (Input/Output/Emitter)
-internal/tools     121 tools, one file each
+internal/tools     the compiled-in tool registry (count grows every wave — see the count test), one file each
 internal/llm       OpenAI-compatible streaming client (SSE, retries,
                    vision content arrays)
 internal/mcp       MCP client: stdio + streamable-HTTP + legacy SSE,

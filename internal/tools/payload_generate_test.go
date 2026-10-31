@@ -5,6 +5,8 @@ package tools
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,12 +55,21 @@ func TestPayloadGenerateUsesLiveListener(t *testing.T) {
 		TaskID: "u_lst", Params: map[string]any{"action": "stop", "listener_id": id},
 	}, nopEmitter{})
 
+	workdir := t.TempDir()
 	out, err := PayloadGenerate().Run(context.Background(), registry.Input{
-		TaskID: "u_pg",
-		Params: map[string]any{"artifact": "bash-script", "listener_id": id},
+		TaskID:  "u_pg",
+		Workdir: workdir,
+		Params:  map[string]any{"artifact": "bash-script", "listener_id": id},
 	}, &wrapCollector{})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
+	}
+	// Artifact adalah FILE di workdir + dideklarasikan (TOOLS.md §2).
+	if len(out.Artifacts) != 1 {
+		t.Fatalf("artifact file tidak dideklarasikan: %+v", out.Artifacts)
+	}
+	if _, err := os.Stat(filepath.Join(workdir, out.Artifacts[0].Name)); err != nil {
+		t.Fatalf("file artifact tidak ada di workdir: %v", err)
 	}
 	content, _ := out.Summary.Fields["content"].(string)
 	if !strings.Contains(content, url) {
@@ -85,6 +96,7 @@ func FuzzRenderDeliveryArtifact(f *testing.F) {
 	f.Add("bash-script", "http://127.0.0.1:9/b", "tok", "lst_x")
 	f.Add("one-liner", "http://x/\"; rm -rf /", "tok with spaces", "lst_x")
 	f.Add("implant", "", "", "")
+	f.Add("one-liner", "http://x/\"; rm -rf /", "tok", "lst_x")
 	f.Fuzz(func(t *testing.T, kind, fetchURL, token, listenerID string) {
 		out, err := renderDeliveryArtifact(kind, fetchURL, token, listenerID)
 		if err != nil {
@@ -95,6 +107,12 @@ func FuzzRenderDeliveryArtifact(f *testing.F) {
 		}
 		if len(out) > payloadArtifactMax {
 			t.Fatalf("artifact %d byte lolos batas", len(out))
+		}
+		// Invariant fetch-only: tidak ada eksekusi ter-interpolasi.
+		for _, bad := range []string{"| sh", "| bash", "IEX", "; rm"} {
+			if strings.Contains(out, bad) {
+				t.Fatalf("artifact memuat pola eksekusi %q:\n%s", bad, out)
+			}
 		}
 	})
 }
