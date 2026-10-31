@@ -217,6 +217,7 @@ func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitte
 						Extra: extraJSON(map[string]any{
 							"user": user, "password": redactSecret(pass),
 							"status": resp.StatusCode, "attempt": attempts,
+							"technique": "T1110.003",
 						}),
 					})
 					ev.Counter("found", 1)

@@ -233,6 +233,7 @@ func runCredDumpInventory(ctx context.Context, in registry.Input, ev registry.Em
 					"cred_type": e.Type,
 					"hash_type": e.HashType,
 					"value":     redactSecret(e.Secret),
+					"technique": "T1003",
 				}),
 			})
 		}
