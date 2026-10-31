@@ -38,6 +38,7 @@ func registerProductionClassTools() {
 		registry.Register(tools.CredDumpInventory())
 		registry.Register(tools.PrivescWindows())
 		registry.Register(tools.SSHAccessVerify())
+		registry.Register(tools.SMBShareEnum())
 	})
 }
 
@@ -571,6 +572,47 @@ func TestSSHAccessVerifyClassGating(t *testing.T) {
 	}
 	res = g.Execute(ctx, "ssh_access_verify", map[string]any{
 		"targets": "127.0.0.1", "port": int64(22), "creds": "att:a_sv1",
+	}, conv2.ID, atts)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
+	}
+}
+
+func TestSMBShareEnumClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	conv, _ := g.db.CreateConversation(ctx, "se-umum", "")
+	res := g.Execute(ctx, "smb_share_enum", map[string]any{
+		"targets": "127.0.0.1",
+	}, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
+	}
+
+	conv2, _ := g.db.CreateConversation(ctx, "se-scope", "ws_smb")
+	// Scope proyek ini memuat IP 127.0.0.1 (target enum SMB).
+	if err := programs.Save(ctx, g.db, "ws_smb", programs.ScopeConfig{
+		Guard: true, Platform: "hackerone", Handle: "lab",
+		Entries: []programs.ScopeEntry{
+			{Kind: programs.KindURL, Value: "http://127.0.0.1", Bounty: true},
+		},
+	}); err != nil {
+		t.Fatalf("ScopeSave: %v", err)
+	}
+	credPath := filepath.Join(t.TempDir(), "creds.txt")
+	if err := os.WriteFile(credPath, []byte("bob:pass\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	atts := []store.Attachment{
+		{ID: "a_se1", Filename: "creds.txt", Path: credPath, Kind: "file", CreatedAt: 1},
+	}
+	res = g.Execute(ctx, "smb_share_enum", map[string]any{
+		"targets": "127.0.0.1", "creds": "att:a_se1",
 	}, conv2.ID, atts)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
