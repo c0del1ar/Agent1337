@@ -98,6 +98,9 @@ var registerFns = []func() *registry.Tool{
 	func() *registry.Tool { return PrivescVerify() },
 	func() *registry.Tool { return PasswordSpray() },
 	func() *registry.Tool { return CredDumpInventory() },
+	// ssh_access_verify (spec #87): verifikasi akses SSH — proof `id`
+	// tetap (ADR 0004), kredensial operator-curated.
+	func() *registry.Tool { return SSHAccessVerify() },
 	func() *registry.Tool { return SnmpWalk() },
 	func() *registry.Tool { return StringEncode() },
 	func() *registry.Tool { return ObfuscateGo() },

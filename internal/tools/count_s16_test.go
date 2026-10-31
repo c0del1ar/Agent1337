@@ -25,8 +25,8 @@ import (
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 143 {
-		t.Fatalf("jumlah tool = %d, ingin 143", n)
+	if n := len(registry.All()); n != 144 {
+		t.Fatalf("jumlah tool = %d, ingin 144", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",

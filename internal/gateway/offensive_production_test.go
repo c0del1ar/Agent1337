@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"agent1337/internal/tools"
@@ -36,6 +37,7 @@ func registerProductionClassTools() {
 		registry.Register(tools.PasswordSpray())
 		registry.Register(tools.CredDumpInventory())
 		registry.Register(tools.PrivescWindows())
+		registry.Register(tools.SSHAccessVerify())
 	})
 }
 
@@ -529,6 +531,47 @@ func TestPrivescWindowsClassGating(t *testing.T) {
 	conv2, _ := g.db.CreateConversation(ctx, "pw-scope", "ws_guard")
 	saveGuardScope(t, g.db, "ws_guard", true)
 	res = g.Execute(ctx, "privesc_windows", nil, conv2.ID, nil)
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
+	}
+}
+
+func TestSSHAccessVerifyClassGating(t *testing.T) {
+	registerProductionClassTools()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+
+	conv, _ := g.db.CreateConversation(ctx, "sv-umum", "")
+	res := g.Execute(ctx, "ssh_access_verify", map[string]any{
+		"targets": "127.0.0.1:22",
+	}, conv.ID, nil)
+	if res.Status != "rejected" {
+		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
+	}
+	if !auditHasEvent(t, dir, "class.block") {
+		t.Error("blok kelas harus teraudit")
+	}
+
+	conv2, _ := g.db.CreateConversation(ctx, "sv-scope", "ws_ssh")
+	// Scope proyek ini memuat IP 127.0.0.1 (target verifikasi SSH).
+	if err := programs.Save(ctx, g.db, "ws_ssh", programs.ScopeConfig{
+		Guard: true, Platform: "hackerone", Handle: "lab",
+		Entries: []programs.ScopeEntry{
+			{Kind: programs.KindURL, Value: "http://127.0.0.1", Bounty: true},
+		},
+	}); err != nil {
+		t.Fatalf("ScopeSave: %v", err)
+	}
+	// ParamFile butuh attachment terdaftar; params wajib harus sah agar
+	// parkir terjadi (validasi berjalan sebelum gate).
+	credPath := filepath.Join(t.TempDir(), "creds.txt")
+	os.WriteFile(credPath, []byte("bob:pass\n"), 0o644)
+	atts := []store.Attachment{
+		{ID: "a_sv1", Filename: "creds.txt", Path: credPath, Kind: "file", CreatedAt: 1},
+	}
+	res = g.Execute(ctx, "ssh_access_verify", map[string]any{
+		"targets": "127.0.0.1", "port": int64(22), "creds": "att:a_sv1",
+	}, conv2.ID, atts)
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %s, ingin pending_confirmation", res.Status)
 	}
