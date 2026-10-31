@@ -63,18 +63,7 @@ func TestPrivEscSliceTwoTierEvidence(t *testing.T) {
 	if err := app.tasks.Approve(res.TaskID); err != nil {
 		t.Fatalf("Approve privesc_linux: %v", err)
 	}
-	deadline := time.Now().Add(30 * time.Second)
-	terminal := false
-	for time.Now().Before(deadline) {
-		if task, ok := app.tasks.Get(res.TaskID); ok && task.GetStatus().Terminal() {
-			terminal = true
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !terminal {
-		t.Fatal("task privesc_linux tidak terminal")
-	}
+	waitTerminal(t, db, res.TaskID)
 
 	// Semua baris lokal valid dalam kosakata dua tingkat + technique
 	// ter-tag (jumlahnya host-dependent: mesin test bersih bisa 0 rows —
@@ -85,7 +74,6 @@ func TestPrivEscSliceTwoTierEvidence(t *testing.T) {
 		t.Fatalf("query task_results: %v", err)
 	}
 	defer rows.Close()
-	localStates := map[string]int{}
 	for rows.Next() {
 		var state, extra string
 		if err := rows.Scan(&state, &extra); err != nil {
@@ -94,11 +82,12 @@ func TestPrivEscSliceTwoTierEvidence(t *testing.T) {
 		if state != "discovered" && state != "exploitable" {
 			t.Errorf("state lokal di luar kosakata: %s", state)
 		}
-		localStates[state]++
 		var ex struct {
 			Technique string `json:"technique"`
 		}
-		_ = json.Unmarshal([]byte(extra), &ex)
+		if err := json.Unmarshal([]byte(extra), &ex); err != nil {
+			t.Fatalf("extra rusak: %v", err)
+		}
 		if ex.Technique == "" {
 			t.Errorf("row lokal tanpa technique (ATT&CK matrix butuh ini): %s", extra)
 		}
@@ -124,9 +113,13 @@ func TestPrivEscSliceTwoTierEvidence(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx,
-		`INSERT INTO task_results (task_id, seq, target, state, detail) VALUES (?, 1, ?, 'candidate_exposure', 'laravel .env exposure')`,
-		"t_probe_lab", lab.URL+"/.env"); err != nil {
+	// Producer row disisipkan langsung (SINTETIS): tidak ada tool yang
+	// memproduksi kandidat exposure chainable — credential_exposed sengaja
+	// tidak mendeklarasikan ChainStates (kredensial tidak boleh mengalir
+	// otomatis). Gap kandidat-producer adalah follow-up ticket.
+	if err := db.InsertResults(ctx, "t_probe_lab", []store.ResultRow{
+		{Target: lab.URL + "/.env", State: "candidate_exposure", Detail: "laravel .env exposure"},
+	}); err != nil {
 		t.Fatalf("insert candidate row: %v", err)
 	}
 
@@ -140,18 +133,7 @@ func TestPrivEscSliceTwoTierEvidence(t *testing.T) {
 	if err := app.tasks.Approve(res.TaskID); err != nil {
 		t.Fatalf("Approve privesc_verify: %v", err)
 	}
-	terminal = false
-	deadline = time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		if task, ok := app.tasks.Get(res.TaskID); ok && task.GetStatus().Terminal() {
-			terminal = true
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !terminal {
-		t.Fatal("task privesc_verify tidak terminal")
-	}
+	waitTerminal(t, db, res.TaskID)
 
 	// Baris EXPLOITABLE dengan proof bocoran (pola + nilai direaksi).
 	verifyRows, err := db.QueryContext(ctx,
@@ -180,7 +162,9 @@ func TestPrivEscSliceTwoTierEvidence(t *testing.T) {
 			Technique string `json:"technique"`
 			Kind      string `json:"kind"`
 		}
-		_ = json.Unmarshal([]byte(extra), &ex)
+		if err := json.Unmarshal([]byte(extra), &ex); err != nil {
+			t.Fatalf("extra verify rusak: %v", err)
+		}
 		if ex.Technique != "T1552.001" || ex.Kind != "exposure" {
 			t.Errorf("provenance salah: %s", extra)
 		}
