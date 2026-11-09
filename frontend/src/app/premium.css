@@ -2682,8 +2682,7 @@ pre,
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--violet-400);
-  box-shadow: 0 0 7px rgba(167, 139, 250, 0.85);
+  background: var(--accent);
 }
 
 .approval-diff-meta {
@@ -2969,9 +2968,7 @@ pre,
 .log-view {
   border-radius: 10px;
   border-color: color-mix(in srgb, var(--border-subtle) 84%, transparent);
-  background:
-    radial-gradient(120% 80% at 0% 0%, rgba(139, 92, 246, 0.055), transparent 58%),
-    var(--bg-inset);
+  background: var(--bg-inset);
   padding: 6px;
 }
 
@@ -3005,12 +3002,10 @@ pre,
 }
 
 .log-unread-badge {
-  background: linear-gradient(180deg, #8b5cf6, #7c3aed);
-  color: #fff;
-  border: 1px solid rgba(196, 181, 253, 0.35);
-  box-shadow:
-    0 10px 24px -12px rgba(0, 0, 0, 0.8),
-    0 0 18px -8px rgba(139, 92, 246, 0.8);
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 1px solid transparent;
+  box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.8);
 }
 
 /* ============ task detail drawer: instrument panel ============ */
@@ -3026,7 +3021,6 @@ pre,
   gap: 12px;
   border-bottom: 1px solid var(--border-subtle);
   background:
-    radial-gradient(120% 180% at 0% 0%, rgba(139, 92, 246, 0.16), transparent 58%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.028), transparent),
     color-mix(in srgb, var(--bg-surface) 54%, transparent);
 }
@@ -3036,7 +3030,7 @@ pre,
   position: absolute;
   inset: auto 0 -1px 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.55), transparent);
+  background: var(--border-subtle);
   pointer-events: none;
 }
 
@@ -3052,14 +3046,9 @@ pre,
   height: 34px;
   flex-shrink: 0;
   border-radius: 10px;
-  color: var(--violet-300);
-  background:
-    linear-gradient(180deg, rgba(139, 92, 246, 0.24), rgba(139, 92, 246, 0.05)),
-    var(--bg-raised);
-  border: 1px solid rgba(139, 92, 246, 0.32);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    0 8px 18px -12px rgba(139, 92, 246, 0.8);
+  color: var(--accent);
+  background: var(--accent-subtle);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 .drawer-emblem.is-loading {
@@ -3201,14 +3190,9 @@ pre,
 }
 
 .task-drawer .drawer-tab--active {
-  color: var(--violet-300);
-  border-color: rgba(139, 92, 246, 0.34);
-  background:
-    linear-gradient(180deg, rgba(139, 92, 246, 0.2), rgba(139, 92, 246, 0.06)),
-    var(--bg-raised);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 8px 18px -14px rgba(139, 92, 246, 0.85);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: var(--accent-subtle);
 }
 
 .task-drawer .drawer-tab--active svg {
@@ -3216,9 +3200,7 @@ pre,
 }
 
 .task-drawer .drawer-body {
-  background:
-    radial-gradient(90% 34% at 50% 0%, rgba(139, 92, 246, 0.035), transparent 70%),
-    transparent;
+  background: transparent;
 }
 
 .task-drawer .drawer-section {
@@ -3252,8 +3234,7 @@ pre,
 }
 
 .signal-led.is-live {
-  background: var(--violet-400);
-  box-shadow: 0 0 8px rgba(167, 139, 250, 0.9);
+  background: var(--accent);
   animation: drawer-signal-pulse 2.2s ease-in-out infinite;
 }
 
@@ -3340,7 +3321,6 @@ pre,
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
   background:
-    radial-gradient(120% 140% at 0% 0%, rgba(139, 92, 246, 0.12), transparent 54%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 62%),
     var(--bg-surface);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
@@ -3351,7 +3331,7 @@ pre,
   position: absolute;
   inset: 0 0 auto 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.65), transparent);
+  background: var(--border-subtle);
   pointer-events: none;
 }
 
@@ -3441,9 +3421,8 @@ pre,
 }
 
 .drawer-timeline-node.is-current .timeline-dot {
-  border-color: rgba(167, 139, 250, 0.7);
-  background: var(--violet-400);
-  box-shadow: 0 0 8px rgba(139, 92, 246, 0.8);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: var(--accent);
   animation: drawer-signal-pulse 2.2s ease-in-out infinite;
 }
 
@@ -3504,8 +3483,7 @@ pre,
   width: 100%;
   transform-origin: left center;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--violet-600), var(--violet-400));
-  box-shadow: 0 0 10px rgba(139, 92, 246, 0.7);
+  background: var(--accent);
   transition: transform var(--dur-panel) var(--ease-compositor);
 }
 
@@ -3578,7 +3556,7 @@ pre,
   position: absolute;
   inset: 0 auto 0 0;
   width: 2px;
-  background: linear-gradient(180deg, var(--violet-400), transparent 90%);
+  background: var(--accent);
   opacity: 0.7;
 }
 
@@ -4149,9 +4127,7 @@ pre,
   padding: 7px 4px 7px 8px;
   border: 0;
   border-radius: 0;
-  background:
-    radial-gradient(110% 70% at 0% 0%, rgba(139, 92, 246, 0.07), transparent 58%),
-    #080b10;
+  background: #080b10;
   scrollbar-color: rgba(140, 150, 175, 0.22) transparent;
 }
 
@@ -4439,7 +4415,6 @@ pre,
   border-radius: 12px;
   overflow: hidden;
   background:
-    radial-gradient(110% 130% at 0% 0%, rgba(139, 92, 246, 0.15), transparent 60%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent),
     var(--bg-surface);
 }
@@ -4449,7 +4424,7 @@ pre,
   position: absolute;
   inset: 0 0 auto 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.55), transparent);
+  background: var(--border-subtle);
 }
 
 .detection-orb {
@@ -4615,7 +4590,6 @@ pre,
   border: 1px solid var(--border-subtle);
   border-radius: 11px;
   background:
-    radial-gradient(110% 140% at 0% 0%, rgba(139, 92, 246, 0.1), transparent 58%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent),
     var(--bg-surface);
 }
@@ -4625,7 +4599,7 @@ pre,
   position: absolute;
   inset: 0 0 auto 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.5), transparent);
+  background: var(--border-subtle);
 }
 
 .workers-concurrency-title {
@@ -4649,8 +4623,7 @@ pre,
 }
 
 .workers-concurrency-card .progress-fill {
-  background: linear-gradient(90deg, var(--violet-600), var(--violet-400));
-  box-shadow: 0 0 10px rgba(139, 92, 246, 0.7);
+  background: var(--accent);
 }
 
 .orchestrator-card {
@@ -4668,7 +4641,7 @@ pre,
   position: absolute;
   inset: 0 auto 0 0;
   width: 2px;
-  background: linear-gradient(180deg, var(--violet-400), transparent);
+  background: var(--accent);
 }
 
 .orchestrator-head .agent-role {
@@ -4701,10 +4674,9 @@ pre,
 }
 
 .workers-filter-btns .btn--filter-active {
-  background: linear-gradient(180deg, var(--violet-500), var(--violet-600)) !important;
-  border-color: rgba(167, 139, 250, 0.55) !important;
-  color: #fff !important;
-  box-shadow: 0 6px 16px -10px rgba(139, 92, 246, 0.9);
+  background: var(--accent) !important;
+  border-color: transparent !important;
+  color: var(--accent-fg) !important;
 }
 
 .workers-list {
@@ -4738,7 +4710,7 @@ pre,
 .worker-item--running::before,
 .worker-item--waiting::before,
 .worker-item--idle::before {
-  background: linear-gradient(180deg, var(--violet-400), transparent);
+  background: var(--accent);
 }
 
 .worker-item--done::before {
@@ -4956,15 +4928,12 @@ pre,
 
 .run-next:hover {
   border-color: color-mix(in srgb, var(--accent) 44%, var(--border-subtle));
-  box-shadow: 0 8px 18px -16px rgba(139, 92, 246, 0.9);
   transform: translateY(-1px);
 }
 
 .run-next.is-primary {
-  border-color: rgba(139, 92, 246, 0.4);
-  background:
-    linear-gradient(180deg, rgba(139, 92, 246, 0.16), rgba(139, 92, 246, 0.04)),
-    var(--bg-inset);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--accent-subtle);
 }
 
 .run-next-label {
