@@ -24,6 +24,19 @@ export interface WorkspaceInfo {
   dbSizeBytes: number;
 }
 
+export interface DesktopPreferences {
+  notifications: boolean;
+  closeToTray: boolean;
+  startAtLogin: boolean;
+}
+
+export interface DesktopStatus {
+  available: boolean;
+  permission: string;
+  platform: string;
+  devMode: boolean;
+}
+
 // ---- tasks (sinkron dengan taskmgr.DTO dan store rows) ----
 
 export type TaskStatus =
@@ -997,6 +1010,22 @@ export async function getWorkspaceInfo(): Promise<WorkspaceInfo | null> {
   } catch {
     return null;
   }
+}
+
+export async function desktopGet(): Promise<{ preferences: DesktopPreferences; status: DesktopStatus } | null> {
+  if (!hasBackend()) return null;
+  return callBinding<{ preferences: DesktopPreferences; status: DesktopStatus }>("DesktopGet");
+}
+
+export async function desktopSave(preferences: DesktopPreferences): Promise<DesktopPreferences> {
+  if (!hasBackend()) return preferences;
+  return callBinding<DesktopPreferences>("DesktopSave", preferences);
+}
+
+/** Laporkan fokus/visibilitas jendela ke backend untuk menahan notifikasi OS. */
+export async function desktopWindowState(focused: boolean, visible: boolean): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("DesktopWindowState", focused, visible);
 }
 
 // ---- tasks & tools bindings ----

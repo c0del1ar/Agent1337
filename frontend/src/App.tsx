@@ -58,6 +58,7 @@ import {
   conversationCreate,
   conversationList,
   conversationExportReport,
+  desktopWindowState,
   getWorkspaceInfo,
   onEvent,
   taskApprove,
@@ -284,6 +285,8 @@ export default function App() {
   const applyResults = useTaskStore((s) => s.applyResults);
   const applyGateDecision = useTaskStore((s) => s.applyGateDecision);
   const applyRecovered = useTaskStore((s) => s.applyRecovered);
+  const markTaskRead = useTaskStore((s) => s.markRead);
+  const markAllTasksRead = useTaskStore((s) => s.markAllRead);
   const hydrateTasks = useTaskStore((s) => s.hydrate);
 
   const applyDelta = useChatStore((s) => s.applyDelta);
@@ -399,8 +402,42 @@ export default function App() {
   }, [activeConvId]);
 
   useEffect(() => {
-    setOpenTaskHandler(setDrawerTaskId);
-  }, [setOpenTaskHandler]);
+    setOpenTaskHandler((id) => {
+      setDrawerTaskId(id);
+      markTaskRead(id);
+    });
+  }, [setOpenTaskHandler, markTaskRead]);
+
+  // Notifikasi OS ditahan saat jendela fokus DAN terlihat — laporkan
+  // keduanya ke backend (desktopWindowState) setiap kali berubah.
+  useEffect(() => {
+    const report = () => {
+      void desktopWindowState(document.hasFocus(), document.visibilityState === "visible");
+    };
+    report();
+    window.addEventListener("focus", report);
+    window.addEventListener("blur", report);
+    document.addEventListener("visibilitychange", report);
+    return () => {
+      window.removeEventListener("focus", report);
+      window.removeEventListener("blur", report);
+      document.removeEventListener("visibilitychange", report);
+    };
+  }, []);
+
+  useEffect(() => onEvent<{ action: string; taskId?: string }>("desktop:action", (event) => {
+    if (event.action === "open-task" && event.taskId) {
+      setDrawerTaskId(event.taskId);
+      markTaskRead(event.taskId);
+    } else if (event.action === "approvals") {
+      setApprovalsOpen(true);
+    } else if (event.action === "active-tasks") {
+      setTasksOpen(true);
+      setActiveWorkspace(3);
+    } else if (event.action === "mark-all-read") {
+      markAllTasksRead();
+    }
+  }), [markTaskRead, markAllTasksRead]);
 
   useEffect(() => {
     ensureConversationRef.current = ensureConversation;

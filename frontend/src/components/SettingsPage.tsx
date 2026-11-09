@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   auditExport,
+  desktopGet,
+  desktopSave,
   getWorkspaceInfo,
   pathDenyGet,
   pathDenySet,
@@ -26,6 +28,8 @@ import {
   type ProviderInfo,
   type Theme,
   type WorkspaceInfo,
+  type DesktopPreferences,
+  type DesktopStatus,
 } from "../lib/wails";
 import { useFocusTrap } from "../lib/focusTrap";
 import { MCPPanel } from "./MCPPanel";
@@ -66,7 +70,8 @@ type SettingsTab =
   | "mcp"
   | "playbooks"
   | "skills"
-  | "privacy";
+  | "privacy"
+  | "desktop";
 
 function formatCredits(n: number): string {
   if (Number.isInteger(n)) return n.toLocaleString();
@@ -121,6 +126,9 @@ export function SettingsPage({
   const [presetModel, setPresetModel] = useState("");
   const [presetBusy, setPresetBusy] = useState(false);
   const [cpBusy, setCpBusy] = useState("");
+  const [desktopPrefs, setDesktopPrefs] = useState<DesktopPreferences>({ notifications: false, closeToTray: false, startAtLogin: false });
+  const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
+  const [desktopError, setDesktopError] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -138,6 +146,12 @@ export function SettingsPage({
     });
     providerPresets().then(setPresets);
     skillsList().then(setSkillsItems);
+    desktopGet().then((view) => {
+      if (view) {
+        setDesktopPrefs(view.preferences);
+        setDesktopStatus(view.status);
+      }
+    });
   }, [open]);
 
   // Support pressing Escape to go back to workspace
@@ -557,6 +571,14 @@ export function SettingsPage({
           >
             <ShieldIcon size={14} />
             <span>Privacy &amp; Audit</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "desktop" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("desktop")}
+          >
+            <SlidersIcon size={14} />
+            <span>Desktop</span>
           </button>
         </nav>
 
@@ -1368,6 +1390,31 @@ export function SettingsPage({
                   Pre-scripted multi-turn agent execution workflows.
                 </p>
                 <PlaybooksPanel />
+              </section>
+            )}
+
+            {activeTab === "desktop" && (
+              <section className="settings-card" id="settings-desktop">
+                <div className="settings-card-head">
+                  <div className="settings-card-title"><SlidersIcon size={16} /><span>Desktop behavior</span></div>
+                </div>
+                {desktopStatus?.devMode && <p className="settings-note text-muted">Native desktop features are unavailable in browser development mode.</p>}
+                {!desktopStatus?.devMode && <p className="settings-note text-muted">Platform: {desktopStatus?.platform ?? "checking"} · Notifications: {desktopStatus?.permission ?? "checking"}</p>}
+                {([[
+                  "notifications", "Desktop notifications", "Notify when work finishes, fails, needs approval, or is interrupted.",
+                ], ["closeToTray", "Close to tray", "Keep Agent1337 running in the tray while work is active.",
+                ], ["startAtLogin", "Start at login", "Start hidden in the tray when you sign in.",
+                ]] as const).map(([key, title, description]) => (
+                  <div className="settings-row" key={key}>
+                    <div className="settings-row-text"><div className="settings-row-title">{title}</div><div className="settings-row-desc">{description}</div></div>
+                    <button type="button" role="switch" className="settings-switch" aria-checked={desktopPrefs[key]} aria-label={title} disabled={desktopStatus?.devMode} onClick={() => {
+                      const next = { ...desktopPrefs, [key]: !desktopPrefs[key] };
+                      setDesktopError("");
+                      void desktopSave(next).then(setDesktopPrefs).catch((err) => setDesktopError(String(err).replace(/^Error:\\s*/, "")));
+                    }}><span className="settings-switch-track"><span className="settings-switch-thumb" /></span></button>
+                  </div>
+                ))}
+                {desktopError && <p className="settings-feedback text-error">{desktopError}</p>}
               </section>
             )}
 

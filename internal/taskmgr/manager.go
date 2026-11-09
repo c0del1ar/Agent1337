@@ -298,12 +298,21 @@ func (m *Manager) Start(ctx context.Context) {
 // akhir menutupnya sebagai canceled_by_shutdown, supaya DB tidak
 // menyimpan baris "queued" yatim yang hanya bisa dibersihkan recovery.
 func (m *Manager) Stop() {
+	m.stopWithStatus(StatusCanceled, "canceled_by_shutdown")
+}
+
+// StopInterrupted dipakai hanya untuk quit paksa oleh user. Statusnya
+// failed/interrupted — jujur bahwa pekerjaan tidak selesai, bukan dibatalkan.
+func (m *Manager) StopInterrupted() {
+	m.stopWithStatus(StatusFailed, "interrupted")
+}
+
+func (m *Manager) stopWithStatus(final Status, fail string) {
 	m.stopOnce.Do(func() {
 		close(m.batchStop)
 		if m.cancel != nil {
 			m.cancel()
 		}
-		// Cancel task aktif agar supervisor berhenti (ctx turunan ikut).
 		m.mu.Lock()
 		for _, t := range m.tasks {
 			if !t.GetStatus().Terminal() {
@@ -311,32 +320,25 @@ func (m *Manager) Stop() {
 			}
 		}
 		m.mu.Unlock()
-		// Worker yang tertahan menunggu slot eksekusi (limit Smart Agent)
-		// tidak pernah melihat ctx.Done karena mereka menunggu di Cond,
-		// bukan di channel — bangunkan supaya wg.Wait() tidak menggantung.
 		m.limMu.Lock()
 		m.limStopped = true
 		m.limMu.Unlock()
 		m.limCond.Broadcast()
 		m.wg.Wait()
-		// Sweep: semua worker sudah keluar, tidak ada yang mengubah
-		// status lagi — apa pun yang masih non-terminal sekarang pasti
-		// tidak pernah sampai ke worker.
 		ctxB := context.Background()
 		now := time.Now().Unix()
-		fail := "canceled_by_shutdown"
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		for _, t := range m.tasks {
 			if t.GetStatus().Terminal() {
 				continue
 			}
-			if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusCanceled), &fail, nil, &now); err != nil {
-				m.logger.Error("taskmgr: cancel shutdown task", "err", err)
+			if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(final), &fail, nil, &now); err != nil {
+				m.logger.Error("taskmgr: finalize shutdown task", "err", err)
 			}
-			t.setStatus(StatusCanceled, fail)
+			t.setStatus(final, fail)
 			m.finalizeDir(t)
-			m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), fail})
+			m.emit("task:status", statusPayload{t.ID, string(final), fail})
 		}
 	})
 }

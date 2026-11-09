@@ -1,0 +1,147 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"runtime"
+
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"agent1337/internal/desktop"
+)
+
+const (
+	settingDesktopNotifications = "desktop.notifications"
+	settingDesktopCloseToTray   = "desktop.close_to_tray"
+	settingDesktopStartAtLogin  = "desktop.start_at_login"
+)
+
+type DesktopView struct {
+	Preferences desktop.Preferences `json:"preferences"`
+	Status      desktop.Status      `json:"status"`
+}
+
+// statusDTO dan approvalDTO mencerminkan payload event taskmgr yang sama,
+// dibaca field-nya dari JSON tanpa mengimpor paket taskmgr.
+type statusDTO struct {
+	TaskID string `json:"taskId"`
+	Status string `json:"status"`
+}
+
+type approvalDTO struct {
+	TaskID string `json:"taskId"`
+}
+
+func (a *App) DesktopGet() (DesktopView, error) {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return DesktopView{}, err
+	}
+	prefs := desktop.Preferences{
+		Notifications: unquoteSetting(settings[settingDesktopNotifications]) == "true",
+		CloseToTray:   unquoteSetting(settings[settingDesktopCloseToTray]) == "true",
+		StartAtLogin:  unquoteSetting(settings[settingDesktopStartAtLogin]) == "true",
+	}
+	status := desktop.Status{Platform: runtime.GOOS, Permission: "unsupported", Available: desktop.PlatformAvailable()}
+	if runtime.GOOS == "windows" {
+		status.Permission = "not_requested"
+	}
+	if a.ctx == nil || a.ctx.Value("events") == nil {
+		status.DevMode = true
+	}
+	return DesktopView{Preferences: prefs, Status: status}, nil
+}
+
+func (a *App) DesktopSave(prefs desktop.Preferences) (desktop.Preferences, error) {
+	if prefs.StartAtLogin && runtime.GOOS == "windows" {
+		if err := a.applyStartAtLogin(prefs.StartAtLogin); err != nil {
+			return desktop.Preferences{}, err
+		}
+	}
+	if prefs.CloseToTray && runtime.GOOS != "windows" {
+		return desktop.Preferences{}, fmt.Errorf("system tray is not available on %s", runtime.GOOS)
+	}
+	if prefs.StartAtLogin && runtime.GOOS != "windows" {
+		return desktop.Preferences{}, fmt.Errorf("start at login is not available on %s", runtime.GOOS)
+	}
+	patch := map[string]string{
+		settingDesktopNotifications: marshalSetting(fmt.Sprint(prefs.Notifications)),
+		settingDesktopCloseToTray:   marshalSetting(fmt.Sprint(prefs.CloseToTray)),
+		settingDesktopStartAtLogin:  marshalSetting(fmt.Sprint(prefs.StartAtLogin)),
+	}
+	if _, err := a.SettingsSave(patch); err != nil {
+		return desktop.Preferences{}, err
+	}
+	return prefs, nil
+}
+
+func (a *App) applyStartAtLogin(enabled bool) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return desktop.SetStartAtLogin(enabled, exe)
+}
+
+// DesktopWindowState mencatat fokus/visibilitas jendela dari frontend.
+// Notifikasi OS hanya dibunyikan saat jendela tersembunyi ATAU tidak fokus.
+func (a *App) DesktopWindowState(focused, visible bool) {
+	a.desktopMu.Lock()
+	a.desktopFocused, a.desktopVisible = focused, visible
+	a.desktopMu.Unlock()
+}
+
+func (a *App) desktopEvent(event string, payload any) {
+	if event != "task:status" && event != "task:approval_required" {
+		return
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	var taskID, kind string
+	if event == "task:approval_required" {
+		var p approvalDTO
+		if json.Unmarshal(raw, &p) != nil {
+			return
+		}
+		taskID, kind = p.TaskID, "approval"
+	} else {
+		var p statusDTO
+		if json.Unmarshal(raw, &p) != nil {
+			return
+		}
+		taskID = p.TaskID
+		switch p.Status {
+		case "completed":
+			kind = "finished"
+		case "completed_with_errors", "failed":
+			kind = "failed"
+		}
+	}
+	if kind == "" || taskID == "" {
+		return
+	}
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil || unquoteSetting(settings[settingDesktopNotifications]) != "true" {
+		return
+	}
+	a.desktopMu.RLock()
+	focused, visible := a.desktopFocused, a.desktopVisible
+	a.desktopMu.RUnlock()
+	if desktop.ShouldNotify(true, focused, visible) {
+		title, body := desktop.NotificationText(desktop.Event{Kind: kind})
+		if err := desktop.Notify(title, body, taskID); err != nil {
+			a.logger.Warn("desktop: notification unavailable", "err", err)
+		}
+	}
+}
+
+// DesktopAction meneruskan aksi tray / klik notifikasi ke frontend.
+func (a *App) DesktopAction(action, taskID string) {
+	if a.ctx == nil || a.ctx.Value("events") == nil {
+		return
+	}
+	wailsruntime.EventsEmit(a.ctx, "desktop:action", map[string]string{"action": action, "taskId": taskID})
+}
