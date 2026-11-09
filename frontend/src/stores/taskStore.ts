@@ -80,6 +80,7 @@ interface TaskState {
   liveLogs: Record<string, LogRow[]>;
   liveResults: Record<string, ResultRow[]>;
   recovered: string[] | null;
+  unread: Record<string, boolean>;
   hydrated: boolean;
 
   hydrate: (tasks: TaskDTO[]) => void;
@@ -92,6 +93,8 @@ interface TaskState {
   applyGateDecision: (e: TaskGateDecisionEvent) => void;
   applyRecovered: (e: WorkspaceRecoveredEvent) => void;
   dismissRecovered: () => void;
+  markRead: (taskId: string) => void;
+  markAllRead: () => void;
 }
 
 function touchTask(state: TaskState, t: TaskDTO): TaskState {
@@ -119,6 +122,7 @@ export const useTaskStore = create<TaskState>((set) => ({
   liveLogs: {},
   liveResults: {},
   recovered: null,
+  unread: {},
   hydrated: false,
 
   hydrate: (tasks) =>
@@ -128,17 +132,20 @@ export const useTaskStore = create<TaskState>((set) => ({
       return next;
     }),
 
-  applyCreated: (t) => set((state) => touchTask(state, t)),
+  applyCreated: (t) => set((state) => ({
+    ...touchTask(state, t),
+    unread: t.status === "pending_confirmation" ? { ...state.unread, [t.id]: true } : state.unread,
+  })),
 
   applyStatus: (e) =>
     set((state) => {
       const cur = state.tasks[e.taskId];
       if (!cur) return state;
-      return touchTask(state, {
-        ...cur,
-        status: e.status,
-        failReason: e.failReason,
-      });
+      const attention = e.status === "failed" || e.status === "completed_with_errors";
+      return {
+        ...touchTask(state, { ...cur, status: e.status, failReason: e.failReason }),
+        unread: attention ? { ...state.unread, [e.taskId]: true } : state.unread,
+      };
     }),
 
   // Keputusan gate mengubah kartu seketika, tanpa menunggu event status
@@ -239,6 +246,15 @@ export const useTaskStore = create<TaskState>((set) => ({
   applyRecovered: (e) => set({ recovered: e.taskIds }),
 
   dismissRecovered: () => set({ recovered: null }),
+
+  markRead: (taskId) => set((state) => {
+    if (!state.unread[taskId]) return state;
+    const unread = { ...state.unread };
+    delete unread[taskId];
+    return { unread };
+  }),
+
+  markAllRead: () => set({ unread: {} }),
 }));
 
 /** Reset buffer log live suatu task (dipakai drawer saat memuat DB). */

@@ -28,6 +28,7 @@ import (
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
+	"agent1337/internal/desktop"
 	"agent1337/internal/gateway"
 	"agent1337/internal/housekeeping"
 	"agent1337/internal/mcp"
@@ -60,7 +61,12 @@ type App struct {
 	mcp       *mcp.Manager
 	// playbookWG menunggu goroutine run playbook (run produksi async
 	// di bawah a.ctx; test menunggu lewat ini).
-	playbookWG sync.WaitGroup
+	playbookWG     sync.WaitGroup
+	desktopMu      sync.RWMutex
+	desktopFocused bool
+	desktopVisible bool
+	forcedQuit     bool
+	trayStarted    bool
 	// modelsMu melindungi modelsCache: daftar model yang ditawarkan
 	// gateway, diisi saat aktivasi dan di-refresh lewat ProviderModels.
 	// Dipakai UI untuk menampilkan picker pilihan model (bukan lagi
@@ -106,18 +112,24 @@ func NewApp(d Deps) *App {
 // wailsSink mengirim event hasil batching task manager ke frontend.
 // Defensif: tanpa Wails context (unit test) emit dilewati — runtime
 // Wails panik bila ctx tidak membawa "events".
-type wailsSink struct{ ctx context.Context }
+type wailsSink struct {
+	ctx context.Context
+	app *App
+}
 
 func (s wailsSink) Emit(event string, payload any) {
 	if s.ctx == nil || s.ctx.Value("events") == nil {
 		return
 	}
 	wailsruntime.EventsEmit(s.ctx, event, payload)
+	if s.app != nil {
+		s.app.desktopEvent(event, payload)
+	}
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	sink := wailsSink{ctx: ctx}
+	sink := wailsSink{ctx: ctx, app: a}
 	a.tasks.SetSink(sink)
 	a.agent.SetEmitter(sink)
 	// Multi-workspace (PLAN/08 post-MVP): task percakapan terikat proyek
@@ -158,7 +170,53 @@ func (a *App) startup(ctx context.Context) {
 	})
 	if len(a.recovered) > 0 {
 		wailsruntime.EventsEmit(ctx, "workspace:recovered", map[string]any{"taskIds": a.recovered})
+		if desktop.PlatformAvailable() {
+			if settings, err := a.db.AllSettings(ctx); err == nil && unquoteSetting(settings[settingDesktopNotifications]) == "true" {
+				title, body := desktop.NotificationText(desktop.Event{Kind: "interrupted"})
+				_ = desktop.Notify(title, body, "")
+			}
+		}
 	}
+	if desktop.PlatformAvailable() {
+		// Klik toast Windows membawa taskID; teruskan ke frontend sebagai
+		// aksi desktop:action "open-task" agar jendela fokus + drawer terbuka.
+		desktop.SetActivationHandler(func(taskID string) {
+			a.DesktopAction("open-task", taskID)
+			wailsruntime.WindowShow(a.ctx)
+		})
+		if settings, err := a.db.AllSettings(ctx); err == nil &&
+			(unquoteSetting(settings[settingDesktopCloseToTray]) == "true" ||
+				unquoteSetting(settings[settingDesktopStartAtLogin]) == "true") {
+			a.startDesktopTray()
+		}
+	}
+}
+
+func (a *App) beforeClose(ctx context.Context) bool {
+	rows, err := a.db.ListNonTerminalTasks(ctx)
+	if err != nil || len(rows) == 0 {
+		return false
+	}
+	view, err := a.DesktopGet()
+	if err == nil && view.Preferences.CloseToTray && desktop.PlatformAvailable() {
+		wailsruntime.WindowHide(ctx)
+		return true
+	}
+	choice, err := wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
+		Type: wailsruntime.QuestionDialog, Title: "Work is still active",
+		Message:       "Quit and stop active work, or keep Agent1337 running in the tray?",
+		Buttons:       []string{"Keep running in tray", "Quit anyway", "Cancel"},
+		DefaultButton: "Cancel", CancelButton: "Cancel",
+	})
+	if err != nil || choice == "Cancel" || choice == "" {
+		return true
+	}
+	if choice == "Keep running in tray" && desktop.PlatformAvailable() {
+		wailsruntime.WindowHide(ctx)
+		return true
+	}
+	a.forcedQuit = true
+	return false
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -169,7 +227,11 @@ func (a *App) shutdown(ctx context.Context) {
 	if a.mcp != nil {
 		a.mcp.Close()
 	}
-	a.tasks.Stop()
+	if a.forcedQuit {
+		a.tasks.StopInterrupted()
+	} else {
+		a.tasks.Stop()
+	}
 	if err := a.db.Close(); err != nil {
 		a.logger.Error("app: close db", "err", err)
 	}

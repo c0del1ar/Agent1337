@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
@@ -255,6 +256,7 @@ func main() {
 		Height:                   820,
 		MinWidth:                 880,
 		MinHeight:                580,
+		StartHidden:              autostartRequested(),
 		EnableDefaultContextMenu: false,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
@@ -273,7 +275,16 @@ func main() {
 			tasks.Start(ctx)
 			app.startup(ctx)
 		},
-		OnShutdown: app.shutdown,
+		OnBeforeClose: app.beforeClose,
+		OnShutdown:    app.shutdown,
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "Agent1337.Desktop",
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
+				if app.ctx != nil {
+					wailsruntime.WindowShow(app.ctx)
+				}
+			},
+		},
 		Bind: []interface{}{
 			app,
 		},
