@@ -129,7 +129,8 @@
   --accent: #8b5cf6;
   --accent-hover: #a78bfa;
   --accent-fg: #ffffff;
-  --accent-gradient: linear-gradient(135deg, #6d28d9 0%, #8b5cf6 45%, #a855f7 78%, #e9d5ff 100%);
+  /* Gradien ungu→lavender dibaca sebagai "AI slop"; aksen dipakai flat. */
+  --accent-gradient: var(--accent);
   --accent-subtle: rgba(139, 92, 246, 0.12);
   --accent-ring: rgba(139, 92, 246, 0.3);
 
@@ -145,8 +146,9 @@
 
   /* permukaan premium */
   --surface-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0) 120px);
-  --hero-glow-a: rgba(139, 92, 246, 0.16);
-  --hero-glow-b: rgba(99, 102, 241, 0.12);
+  /* Bloom aksen dihilangkan: laman tidak lagi menebar cahaya violet. */
+  --hero-glow-a: transparent;
+  --hero-glow-b: transparent;
   --hero-grid-line: rgba(255, 255, 255, 0.035);
   --hairline: rgba(255, 255, 255, 0.06);
   /* Peta geo: laut dan darat butuh pasangan yang sengaja dibuat. Memakai
@@ -186,7 +188,7 @@
   --accent: #7c3aed;
   --accent-hover: #6d28d9;
   --accent-fg: #ffffff;
-  --accent-gradient: linear-gradient(135deg, #6d28d9 0%, #7c3aed 50%, #a855f7 100%);
+  --accent-gradient: var(--accent);
   --accent-subtle: rgba(124, 58, 237, 0.1);
   --accent-ring: rgba(124, 58, 237, 0.28);
 
@@ -210,8 +212,8 @@
   --info-bg: rgba(91, 91, 214, 0.1);
 
   --surface-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 120px);
-  --hero-glow-a: rgba(124, 58, 237, 0.11);
-  --hero-glow-b: rgba(91, 91, 214, 0.08);
+  --hero-glow-a: transparent;
+  --hero-glow-b: transparent;
   --hero-grid-line: rgba(22, 20, 31, 0.045);
   --hairline: rgba(22, 20, 31, 0.06);
   --shadow-tile: inset 0 1px 0 rgba(255, 255, 255, 0.9),

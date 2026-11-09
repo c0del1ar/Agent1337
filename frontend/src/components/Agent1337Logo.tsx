@@ -3,7 +3,6 @@ import type { CSSProperties } from "react";
 export interface LogoProps {
   size?: number;
   className?: string;
-  gradient?: boolean;
   style?: CSSProperties;
 }
 
@@ -14,15 +13,16 @@ export interface LogoProps {
  * - Main diagonal agent stroke
  * - Lower-right return stroke
  * - Two motion speed bars
- * Primary gradient: #6D28D9 → #8B5CF6 → #A855F7 → #E9D5FF
+ *
+ * Fill is a single solid accent — the mark inherits `currentColor` and the
+ * component pins that to `--accent`, so it reads as one flat violet instead
+ * of the purple→lavender gradient that read as template "AI" chrome.
  */
 export function Agent1337Logo({
   size = 22,
   className,
-  gradient = true,
   style,
 }: LogoProps) {
-  const gradientId = "agent1337-purple-grad";
   // The official SVG viewBox is 0 0 470 370 (aspect ratio 470:370)
   const height = Math.round(size * (370 / 470));
 
@@ -34,18 +34,10 @@ export function Agent1337Logo({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      style={style}
+      style={{ color: "var(--accent)", ...style }}
       aria-hidden="true"
     >
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0%" stopColor="#6D28D9" />
-          <stop offset="45%" stopColor="#8B5CF6" />
-          <stop offset="78%" stopColor="#A855F7" />
-          <stop offset="100%" stopColor="#E9D5FF" />
-        </linearGradient>
-      </defs>
-      <g fill={gradient ? `url(#${gradientId})` : "currentColor"}>
+      <g fill="currentColor">
         {/* Upper agent/cap form */}
         <path d="M178 165 L282 60 L375 60 L375 282 L330 236 L330 103 L309 124 L246 124 Z" />
         {/* Main diagonal agent stroke */}
