@@ -1,4 +1,4 @@
-# Release build Agent1337 (Windows) — obfuscasi garble dengan seed
+﻿# Release build Agent1337 (Windows) — obfuscasi garble dengan seed
 # tercatat + NSIS installer + code signing (PLAN/07 §6.2).
 #
 # Seed acak per build, disimpan ke build/bin/agent1337.seed agar binary
@@ -74,4 +74,17 @@ if ($env:WINDOWS_PFX_FILE -and $env:WINDOWS_PFX_PASSWORD) {
         "SmartScreen akan memblokir; jangan distribusikan tanpa tanda tangan."
 }
 
-Write-Host "[release] done: build/bin/agent1337.exe (seed tersimpan di build/bin/agent1337.seed)"
+# Standardized binary and installer naming for release matching
+$installer = Get-ChildItem build/bin -Filter "*installer*.exe" | Select-Object -First 1
+if ($installer) {
+    Copy-Item $installer.FullName -Destination "build/bin/agent1337-windows-x64.exe" -Force
+} elseif (Test-Path "build/bin/agent1337.exe") {
+    Copy-Item "build/bin/agent1337.exe" -Destination "build/bin/agent1337-windows-x64.exe" -Force
+}
+
+# Portable zip package
+if (Test-Path "build/bin/agent1337.exe") {
+    Compress-Archive -Path "build/bin/agent1337.exe" -DestinationPath "build/bin/agent1337-windows-x86_64.zip" -Force
+}
+
+Write-Host "[release] done: build/bin/agent1337.exe & agent1337-windows-x64.exe (seed tersimpan di build/bin/agent1337.seed)"

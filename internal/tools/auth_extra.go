@@ -30,13 +30,6 @@ func authHeaderFromExtra(extra map[string]any) (registry.AuthHeader, bool) {
 	return h, true
 }
 
-// applyAuthHeader memasang header sesi di request (no-op tanpa header).
-func applyAuthHeader(req *http.Request, extra map[string]any) {
-	if h, ok := authHeaderFromExtra(extra); ok {
-		req.Header.Set(h.Name, h.Value)
-	}
-}
-
 // maskAuth men-topengi nilai sesi dalam teks tersimpan (no-op tanpa
 // header).
 func maskAuth(s string, extra map[string]any) string {

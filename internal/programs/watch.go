@@ -232,10 +232,7 @@ func WatchOnce(ctx context.Context, db *store.DB, token string, client *http.Cli
 
 // StartWatcher menjalankan WatchOnce tiap watchTick sampai ctx selesai.
 // Token dibaca ulang tiap putaran supaya rotasi berlaku tanpa restart.
-func StartWatcher(ctx context.Context, db *store.DB, logger *slog.Logger, audit func(wsID string, d DeltaScope)) {
-	if logger == nil {
-		logger = slog.Default()
-	}
+func StartWatcher(ctx context.Context, db *store.DB, _ *slog.Logger, audit func(wsID string, d DeltaScope)) {
 	client := &http.Client{Timeout: syncTimeout}
 	go func() {
 		ticker := time.NewTicker(watchTick)

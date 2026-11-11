@@ -5,7 +5,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -213,11 +212,6 @@ func TestPrivescLinuxCheckFilter(t *testing.T) {
 			t.Errorf("filter sudo tidak boleh memuat check lain: %+v", r)
 		}
 	}
-}
-
-// jsonUnmarshalExtra helper kecil (nama bebas dari test lain).
-func jsonUnmarshalExtra(raw string, v any) error {
-	return json.Unmarshal([]byte(raw), v)
 }
 
 func FuzzPrivescParsers(f *testing.F) {

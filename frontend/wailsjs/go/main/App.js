@@ -122,6 +122,22 @@ export function CustomProvidersSave(arg1) {
   return window['go']['main']['App']['CustomProvidersSave'](arg1);
 }
 
+export function DesktopAction(arg1, arg2) {
+  return window['go']['main']['App']['DesktopAction'](arg1, arg2);
+}
+
+export function DesktopGet() {
+  return window['go']['main']['App']['DesktopGet']();
+}
+
+export function DesktopSave(arg1) {
+  return window['go']['main']['App']['DesktopSave'](arg1);
+}
+
+export function DesktopWindowState(arg1, arg2) {
+  return window['go']['main']['App']['DesktopWindowState'](arg1, arg2);
+}
+
 export function DevRunTool(arg1, arg2) {
   return window['go']['main']['App']['DevRunTool'](arg1, arg2);
 }

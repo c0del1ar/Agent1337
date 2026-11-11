@@ -5,6 +5,7 @@ import {main} from '../models';
 import {programs} from '../models';
 import {agent} from '../models';
 import {providerapi} from '../models';
+import {desktop} from '../models';
 import {gateway} from '../models';
 import {mcp} from '../models';
 import {report} from '../models';
@@ -69,6 +70,14 @@ export function CustomProviderModels(arg1:string):Promise<Array<string>>;
 export function CustomProvidersList():Promise<main.CustomProvidersView>;
 
 export function CustomProvidersSave(arg1:Array<providerapi.CustomProvider>):Promise<main.CustomProvidersView>;
+
+export function DesktopAction(arg1:string,arg2:string):Promise<void>;
+
+export function DesktopGet():Promise<main.DesktopView>;
+
+export function DesktopSave(arg1:desktop.Preferences):Promise<desktop.Preferences>;
+
+export function DesktopWindowState(arg1:boolean,arg2:boolean):Promise<void>;
 
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 

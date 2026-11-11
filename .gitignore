@@ -13,3 +13,5 @@ app.db-wal
 gateway/gateway.db
 gateway/gateway.db-*
 gateway/gateway
+.zcode
+

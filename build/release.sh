@@ -88,10 +88,11 @@ package_macos() {
     local dmg="build/bin/agent1337-${VERSION}.dmg"
     rm -f "$dmg"
     hdiutil create -volname "Agent1337" -srcfolder "$app" -ov -format UDZO "$dmg"
-    echo "[macos] DMG: $dmg"
+    cp "$dmg" "build/bin/agent1337-darwin-universal.dmg"
+    echo "[macos] DMG: $dmg & agent1337-darwin-universal.dmg"
 }
 
-# ============ Linux: tarball + .deb ============
+# ============ Linux: universal portable bundle + tarball + .deb ============
 package_linux() {
     local bin="build/bin/agent1337"
     if [[ ! -f "$bin" ]]; then
@@ -99,14 +100,79 @@ package_linux() {
         return 0
     fi
 
-    tar -czf "build/bin/agent1337-${VERSION}-linux.tar.gz" -C build/bin agent1337
-    echo "[linux] tarball: build/bin/agent1337-${VERSION}-linux.tar.gz"
+    # Buat direktori distribusi portabel universal untuk semua distro Linux
+    local dist="build/bin/agent1337-linux-portable"
+    rm -rf "$dist"
+    mkdir -p "$dist"
+    cp "$bin" "$dist/agent1337"
+    chmod +x "$dist/agent1337"
 
+    if [[ -f "build/appicon.png" ]]; then
+        cp "build/appicon.png" "$dist/agent1337.png"
+    fi
+
+    # Desktop entry XDG standar untuk launcher aplikasi (GNOME, KDE, XFCE, Cinnamon, dll.)
+    cat > "$dist/agent1337.desktop" <<EOF
+[Desktop Entry]
+Name=Agent1337
+Comment=Autonomous Security Investigation & Purple Teaming Harness
+Exec=agent1337 %U
+Icon=agent1337
+Terminal=false
+Type=Application
+Categories=Security;Development;
+EOF
+
+    # Script instalasi user-space mandiri (tanpa sudo) yang bekerja di distro apapun (Fedora, Arch, RHEL, openSUSE, Alpine, dll.)
+    cat > "$dist/install.sh" <<'EOF'
+#!/usr/bin/env bash
+set -e
+TARGET_BIN="${HOME}/.local/bin"
+TARGET_APPS="${HOME}/.local/share/applications"
+TARGET_ICONS="${HOME}/.local/share/icons/hicolor/256x256/apps"
+
+mkdir -p "$TARGET_BIN" "$TARGET_APPS" "$TARGET_ICONS"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+cp "$SCRIPT_DIR/agent1337" "$TARGET_BIN/agent1337"
+chmod +x "$TARGET_BIN/agent1337"
+
+if [ -f "$SCRIPT_DIR/agent1337.png" ]; then
+    cp "$SCRIPT_DIR/agent1337.png" "$TARGET_ICONS/agent1337.png"
+fi
+
+cat > "$TARGET_APPS/agent1337.desktop" <<DESK
+[Desktop Entry]
+Name=Agent1337
+Comment=Autonomous Security Investigation & Purple Teaming Harness
+Exec=$TARGET_BIN/agent1337 %U
+Icon=agent1337
+Terminal=false
+Type=Application
+Categories=Security;Development;
+DESK
+
+echo "[Agent1337] Berhasil terpasang di $TARGET_BIN/agent1337"
+echo "[Agent1337] Shortcut desktop ditambahkan ke menu aplikasi."
+echo "[Agent1337] Pastikan ~/.local/bin ada di variabel PATH Anda."
+EOF
+    chmod +x "$dist/install.sh"
+
+    # Tarball portabel mandiri (nama berversi dan nama kanonikal untuk gateway)
+    tar -czf "build/bin/agent1337-${VERSION}-linux.tar.gz" -C "$dist" .
+    cp "build/bin/agent1337-${VERSION}-linux.tar.gz" "build/bin/agent1337-linux-x86_64.tar.gz"
+    echo "[linux] tarball universal: build/bin/agent1337-${VERSION}-linux.tar.gz & build/bin/agent1337-linux-x86_64.tar.gz"
+
+    # Paket Debian/Ubuntu jika dpkg-deb tersedia
     if command -v dpkg-deb >/dev/null 2>&1; then
         local stage
         stage="$(mktemp -d)"
-        mkdir -p "$stage/DEBIAN" "$stage/usr/bin"
+        mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/applications" "$stage/usr/share/icons/hicolor/256x256/apps"
         install -m 0755 "$bin" "$stage/usr/bin/agent1337"
+        if [[ -f "build/appicon.png" ]]; then
+            install -m 0644 "build/appicon.png" "$stage/usr/share/icons/hicolor/256x256/apps/agent1337.png"
+        fi
+        cp "$dist/agent1337.desktop" "$stage/usr/share/applications/agent1337.desktop"
         cat > "$stage/DEBIAN/control" <<EOF
 Package: agent1337
 Version: ${VERSION}

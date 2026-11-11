@@ -354,6 +354,5 @@ func rowsFromIcacls(output string) []privescCheck {
 	for bin, lines := range icaclsLines {
 		flush(bin, strings.Join(lines, "\n"))
 	}
-	icaclsLines = map[string][]string{}
 	return out
 }

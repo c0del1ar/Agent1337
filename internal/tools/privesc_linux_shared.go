@@ -96,9 +96,6 @@ func probeWritableFile(path string) bool {
 	return f.Close() == nil
 }
 
-// uidNotOwned sentinel: stat gagal / bukan Linux — "bukan milik root".
-const uidNotOwned = 0xffffffff
-
 // dirWritableByRootOwned keputusan MURNI: milik root DAN writable oleh
 // kita — world-write, atau group-write saat kita anggota grupnya.
 func dirWritableByRootOwned(mode os.FileMode, uid uint32, gid uint32) bool {

@@ -15,8 +15,6 @@ import (
 	"agent1337/internal/tools"
 )
 
-var registerHTTPProbeOnce func()
-
 func ensureHTTPProbe(t *testing.T) *registry.Tool {
 	t.Helper()
 	tool := tools.HTTPProbe()

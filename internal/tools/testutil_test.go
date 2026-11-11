@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"net"
 	"testing"
 )
@@ -57,3 +58,8 @@ func newTestTLSServer(t *testing.T, certPEM, keyPEM []byte) (host string, port i
 }
 
 var _ = context.Background
+
+// jsonUnmarshalExtra helper unmarshal JSON untuk test assertion.
+func jsonUnmarshalExtra(raw string, v any) error {
+	return json.Unmarshal([]byte(raw), v)
+}
