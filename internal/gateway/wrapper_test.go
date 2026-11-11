@@ -85,22 +85,25 @@ func fakeWrapperBinary(t *testing.T, name, body string) {
 	dir := t.TempDir()
 
 	if runtime.GOOS == "windows" {
-		shPath := filepath.Join(dir, name+".sh")
-		_ = os.WriteFile(shPath, []byte("#!/bin/sh\n"+body), 0o755)
-
+		useSh := strings.Contains(body, "for ") || strings.Contains(body, "case ") || strings.Contains(body, "while ")
 		var b strings.Builder
 		b.WriteString("@echo off\r\n")
-		b.WriteString("setlocal\r\n")
-		b.WriteString("set \"SH_EXE=\"\r\n")
-		b.WriteString("if exist \"C:\\Program Files\\Git\\bin\\sh.exe\" set \"SH_EXE=C:\\Program Files\\Git\\bin\\sh.exe\"\r\n")
-		b.WriteString("if not defined SH_EXE if exist \"C:\\Program Files\\Git\\usr\\bin\\sh.exe\" set \"SH_EXE=C:\\Program Files\\Git\\usr\\bin\\sh.exe\"\r\n")
-		b.WriteString("if not defined SH_EXE for %%X in (sh.exe bash.exe) do if not defined SH_EXE set \"SH_EXE=%%~$PATH:X\"\r\n")
-		b.WriteString("if defined SH_EXE (\r\n")
-		b.WriteString("  for %%D in (\"%SH_EXE%\") do set \"GIT_DIR=%%~dpD\"\r\n")
-		b.WriteString("  set \"PATH=%GIT_DIR%;%GIT_DIR%..\\usr\\bin;%GIT_DIR%..\\bin;%PATH%\"\r\n")
-		b.WriteString("  \"%SH_EXE%\" \"%~dp0" + name + ".sh\" %*\r\n")
-		b.WriteString("  exit /b %ERRORLEVEL%\r\n")
-		b.WriteString(")\r\n")
+
+		if useSh {
+			shPath := filepath.Join(dir, name+".sh")
+			_ = os.WriteFile(shPath, []byte("#!/bin/sh\n"+body), 0o755)
+
+			b.WriteString("set \"SH_EXE=\"\r\n")
+			b.WriteString("if exist \"C:\\Program Files\\Git\\bin\\sh.exe\" set \"SH_EXE=C:\\Program Files\\Git\\bin\\sh.exe\"\r\n")
+			b.WriteString("if not defined SH_EXE if exist \"C:\\Program Files\\Git\\usr\\bin\\sh.exe\" set \"SH_EXE=C:\\Program Files\\Git\\usr\\bin\\sh.exe\"\r\n")
+			b.WriteString("if not defined SH_EXE for %%X in (sh.exe bash.exe) do if not defined SH_EXE set \"SH_EXE=%%~$PATH:X\"\r\n")
+			b.WriteString("if defined SH_EXE (\r\n")
+			b.WriteString("  for %%D in (\"%SH_EXE%\") do set \"GIT_DIR=%%~dpD\"\r\n")
+			b.WriteString("  set \"PATH=%GIT_DIR%;%GIT_DIR%..\\usr\\bin;%GIT_DIR%..\\bin;%PATH%\"\r\n")
+			b.WriteString("  \"%SH_EXE%\" \"%~dp0" + name + ".sh\" %*\r\n")
+			b.WriteString("  goto end\r\n")
+			b.WriteString(")\r\n")
+		}
 
 		for _, line := range strings.Split(body, "\n") {
 			line = strings.TrimSpace(line)
@@ -128,6 +131,10 @@ func fakeWrapperBinary(t *testing.T, name, body string) {
 			} else {
 				b.WriteString(line + "\r\n")
 			}
+		}
+
+		if useSh {
+			b.WriteString(":end\r\n")
 		}
 		p := filepath.Join(dir, name+".bat")
 		if err := os.WriteFile(p, []byte(b.String()), 0o755); err != nil {
