@@ -60,7 +60,11 @@ import {
 } from "../lib/slashCommands";
 import { useAgentStore } from "../stores/agentStore";
 import { useChatStore } from "../stores/chatStore";
-import { useOffensiveScopeHint } from "../lib/offensiveScope";
+import {
+  useOffensiveScopeHint,
+  useOffensiveScopeBannerVisible,
+  dismissOffensiveScopeBanner,
+} from "../lib/offensiveScope";
 import { OffensiveScopeHintChip } from "./OffensiveScopeHintChip";
 
 export interface ComposerProps {
@@ -100,7 +104,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   const activeConvId = useChatStore((s) => s.activeConvId);
   // Kelas offensive (ADR 0001): hint butuh-scope SEBELUM submit — gateway
   // pasti menolak panggilan kelas saat proyek belum memuat program scope.
+  // Warning auto-dismiss setelah 5 detik atau dapat ditutup manual.
   const offensiveHint = useOffensiveScopeHint();
+  const showScopeBanner = useOffensiveScopeBannerVisible(5000);
   const queue = useChatStore((s) => s.queue);
   const setQueue = useChatStore((s) => s.setQueue);
   const dropQueued = useChatStore((s) => s.dropQueued);
@@ -833,9 +839,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           </span>
         </div>
       )}
-      {offensiveHint && (
+      {offensiveHint && showScopeBanner && (
         <div className="composer-attachments">
-          <OffensiveScopeHintChip />
+          <OffensiveScopeHintChip onDismiss={dismissOffensiveScopeBanner} />
         </div>
       )}
       {preview && (

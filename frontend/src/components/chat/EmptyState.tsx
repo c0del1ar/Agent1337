@@ -9,7 +9,11 @@ import {
 } from "../icons";
 import { useChatStore } from "../../stores/chatStore";
 import { useTaskStore } from "../../stores/taskStore";
-import { useOffensiveScopeHint } from "../../lib/offensiveScope";
+import {
+  useOffensiveScopeHint,
+  useOffensiveScopeBannerVisible,
+  dismissOffensiveScopeBanner,
+} from "../../lib/offensiveScope";
 import { OffensiveScopeHintChip } from "../OffensiveScopeHintChip";
 import { Agent1337Logo } from "../Agent1337Logo";
 
@@ -125,7 +129,9 @@ export function EmptyState() {
   const setComposerText = useChatStore((s) => s.setComposerText);
   // Kelas offensive (ADR 0001): launcher memberi tahu operator SEBELUM
   // misi disusun bila tool kelas pasti ditolak gateway.
+  // Warning auto-dismiss setelah 5 detik atau dapat ditutup manual.
   const offensiveHint = useOffensiveScopeHint();
+  const showScopeBanner = useOffensiveScopeBannerVisible(5000);
   const [target, setTarget] = useState("127.0.0.1/32");
 
   const applyPrompt = (text: string) => {
@@ -154,9 +160,9 @@ export function EmptyState() {
       </p>
       <HeroStatus />
 
-      {offensiveHint && (
+      {offensiveHint && showScopeBanner && (
         <div className="mission-scope-hint">
-          <OffensiveScopeHintChip />
+          <OffensiveScopeHintChip onDismiss={dismissOffensiveScopeBanner} />
         </div>
       )}
 

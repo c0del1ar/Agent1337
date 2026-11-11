@@ -86,3 +86,69 @@ export function useOffensiveScopeHint(): boolean {
 
   return hint;
 }
+
+let bannerDismissed = false;
+let bannerTimerStarted = false;
+let bannerTimerId: ReturnType<typeof setTimeout> | null = null;
+const bannerListeners = new Set<() => void>();
+
+function notifyBannerListeners(): void {
+  bannerListeners.forEach((fn) => fn());
+}
+
+/** Menutup banner peringatan scope secara manual atau programmatic */
+export function dismissOffensiveScopeBanner(): void {
+  bannerDismissed = true;
+  if (bannerTimerId) {
+    clearTimeout(bannerTimerId);
+    bannerTimerId = null;
+  }
+  notifyBannerListeners();
+}
+
+/** Reset status banner untuk keperluan testing */
+export function resetOffensiveScopeBannerForTests(): void {
+  bannerDismissed = false;
+  bannerTimerStarted = false;
+  if (bannerTimerId) {
+    clearTimeout(bannerTimerId);
+    bannerTimerId = null;
+  }
+  notifyBannerListeners();
+}
+
+/**
+ * Hook untuk auto-dismiss banner/chip scope warning setelah durasi tertentu (default 5000ms).
+ * Muncul saat app dibuka pertama kali, lalu menghilang sendiri setelah 5 detik.
+ */
+export function useOffensiveScopeBannerVisible(durationMs: number = 5000): boolean {
+  const [visible, setVisible] = useState<boolean>(() => !bannerDismissed);
+
+  useEffect(() => {
+    if (bannerDismissed) {
+      setVisible(false);
+      return;
+    }
+
+    const handler = () => {
+      setVisible(!bannerDismissed);
+    };
+    bannerListeners.add(handler);
+
+    if (!bannerTimerStarted) {
+      bannerTimerStarted = true;
+      bannerTimerId = setTimeout(() => {
+        bannerDismissed = true;
+        bannerTimerId = null;
+        notifyBannerListeners();
+      }, durationMs);
+    }
+
+    return () => {
+      bannerListeners.delete(handler);
+    };
+  }, [durationMs]);
+
+  return visible && !bannerDismissed;
+}
+

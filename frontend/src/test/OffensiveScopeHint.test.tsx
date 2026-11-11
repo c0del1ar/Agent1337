@@ -1,7 +1,14 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
-import { useOffensiveScopeHint, resetOffensiveScopeCacheForTests } from "../lib/offensiveScope";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
+import {
+  useOffensiveScopeHint,
+  resetOffensiveScopeCacheForTests,
+  useOffensiveScopeBannerVisible,
+  dismissOffensiveScopeBanner,
+  resetOffensiveScopeBannerForTests,
+} from "../lib/offensiveScope";
+import { OffensiveScopeHintChip } from "../components/OffensiveScopeHintChip";
 import * as wails from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
 
@@ -11,15 +18,25 @@ function Probe() {
   return <div data-testid="hint">{hint ? "on" : "off"}</div>;
 }
 
+function BannerProbe({ duration }: { duration?: number }) {
+  const visible = useOffensiveScopeBannerVisible(duration);
+  return <div data-testid="banner">{visible ? "visible" : "hidden"}</div>;
+}
+
 describe("Offensive scope hint (ADR 0001, ticket #63)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     resetOffensiveScopeCacheForTests();
+    resetOffensiveScopeBannerForTests();
     useChatStore.setState({
       activeConvId: null,
       pendingWorkspaceId: null,
       conversations: [],
     });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("stays off when no offensive-class tool is registered", async () => {
@@ -77,5 +94,40 @@ describe("Offensive scope hint (ADR 0001, ticket #63)", () => {
     render(<Probe />);
     await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("on"));
     expect(wails.scopeGet).not.toHaveBeenCalled();
+  });
+
+  it("shows scope banner initially and auto-dismisses after duration (5s)", async () => {
+    vi.useFakeTimers();
+    render(<BannerProbe duration={5000} />);
+
+    expect(screen.getByTestId("banner").textContent).toBe("visible");
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    expect(screen.getByTestId("banner").textContent).toBe("hidden");
+  });
+
+  it("dismisses scope banner immediately when dismissOffensiveScopeBanner is called", () => {
+    render(<BannerProbe />);
+    expect(screen.getByTestId("banner").textContent).toBe("visible");
+
+    act(() => {
+      dismissOffensiveScopeBanner();
+    });
+
+    expect(screen.getByTestId("banner").textContent).toBe("hidden");
+  });
+
+  it("triggers onDismiss when close button is clicked on OffensiveScopeHintChip", () => {
+    const onDismiss = vi.fn();
+    render(<OffensiveScopeHintChip onDismiss={onDismiss} />);
+
+    const closeBtn = screen.getByLabelText("Dismiss scope warning");
+    expect(closeBtn).toBeTruthy();
+
+    fireEvent.click(closeBtn);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

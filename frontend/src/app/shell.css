@@ -4188,6 +4188,20 @@ button.tool-result-chip:hover {
 .scope-hint-chip {
   color: var(--warn);
   border-color: var(--warn);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  animation: agent-banner-fade var(--dur-fast) var(--ease);
+}
+
+.scope-hint-dismiss {
+  margin-left: var(--space-1);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .mission-scope-hint {
