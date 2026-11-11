@@ -52,19 +52,24 @@ func (e *BinaryExitError) Error() string {
 // model. Ekor juga melewati sanitizeDetail sebelum keluar dari tool.
 const stderrTailLines = 32
 
-// wrapperEnvAllowlist adalah satu-satunya environment yang diwarisi
-// binary eksternal (kebijakan §5, senada dengan MCP stdio + shell_run):
+// wrapperEnvAllowlist adalah environment yang diwarisi binary eksternal
+// (kebijakan §5, senada dengan MCP stdio + shell_run):
 // PATH supaya binary menemukan dependensinya, HOME untuk state
-// operator (~/.hashcat, potfile), TERM untuk yang mewarnai output.
-// Sisanya — terutama kredensial provider — tidak pernah bocor ke
-// subprocess.
+// operator (~/.hashcat, potfile), TERM untuk yang mewarnai output, serta
+// variabel sistem Windows (SystemRoot, COMSPEC, PATHEXT) agar subprocess
+// Windows dapat berjalan. Kredensial provider tidak bocor ke subprocess.
+var wrapperEnvVars = []string{
+	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TEMP", "TMP",
+	"LANG", "LC_ALL", "TERM", "TZ",
+	"SystemRoot", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramFiles",
+}
+
 func wrapperEnvAllowlist() []string {
-	env := []string{"PATH=" + os.Getenv("PATH")}
-	if home := os.Getenv("HOME"); home != "" {
-		env = append(env, "HOME="+home)
-	}
-	if term := os.Getenv("TERM"); term != "" {
-		env = append(env, "TERM="+term)
+	env := make([]string, 0, len(wrapperEnvVars))
+	for _, k := range wrapperEnvVars {
+		if v := os.Getenv(k); v != "" {
+			env = append(env, k+"="+v)
+		}
 	}
 	return env
 }

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -18,10 +19,48 @@ import (
 )
 
 // fakeBinary menulis script eksekusi-able ke folder test dan mengembalikan
-// PATH yang menunjuknya lebih dulu.
+// PATH yang menunjuknya lebih dulu. Di Windows dibuat .bat agar dapat
+// dieksekusi oleh exec.Command/cmd.exe.
 func fakeBinary(t *testing.T, name, body string) (binPath, newPATH string) {
 	t.Helper()
 	dir := t.TempDir()
+
+	if runtime.GOOS == "windows" {
+		var b strings.Builder
+		b.WriteString("@echo off\r\n")
+		for _, line := range strings.Split(body, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if line == "pwd" {
+				b.WriteString("cd\r\n")
+			} else if strings.HasPrefix(line, "exit ") {
+				code := strings.TrimSpace(strings.TrimPrefix(line, "exit "))
+				b.WriteString("exit /b " + code + "\r\n")
+			} else if strings.HasPrefix(line, "echo ") {
+				rest := strings.TrimPrefix(line, "echo ")
+				if idx := strings.Index(rest, ">&2"); idx >= 0 {
+					msg := strings.TrimSpace(rest[:idx])
+					msg = strings.Trim(msg, `"`)
+					b.WriteString("echo " + msg + " 1>&2\r\n")
+				} else {
+					msg := strings.Trim(rest, `"`)
+					b.WriteString("echo " + msg + "\r\n")
+				}
+			} else {
+				b.WriteString(line + "\r\n")
+			}
+		}
+		p := filepath.Join(dir, name+".bat")
+		if err := os.WriteFile(p, []byte(b.String()), 0o755); err != nil {
+			t.Fatalf("tulis fake binary .bat: %v", err)
+		}
+		// Tulis juga tanpa ekstensi untuk kompatibilitas
+		_ = os.WriteFile(filepath.Join(dir, name), []byte(b.String()), 0o755)
+		return p, dir + string(os.PathListSeparator) + os.Getenv("PATH")
+	}
+
 	p := filepath.Join(dir, name)
 	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatalf("tulis fake binary: %v", err)
@@ -55,8 +94,12 @@ func TestRequireBinariesNamesMissingBinary(t *testing.T) {
 }
 
 func TestRequireBinariesPassesForExistingBinary(t *testing.T) {
-	if err := RequireBinaries("wrapper_probe", "sh"); err != nil {
-		t.Errorf("sh pasti ada di PATH: %v", err)
+	bin := "sh"
+	if runtime.GOOS == "windows" {
+		bin = "cmd"
+	}
+	if err := RequireBinaries("wrapper_probe", bin); err != nil {
+		t.Errorf("%s pasti ada di PATH: %v", bin, err)
 	}
 }
 
@@ -114,7 +157,13 @@ func TestRunWrappedRunsInWorkdir(t *testing.T) {
 	}
 	// CWD binary = workdir task — artifact tidak pernah muncul di CWD
 	// aplikasi (kebocoran crawl-report.jsonl adalah pelajaran di sini).
-	if len(ev.rows) != 1 || ev.rows[0].Target != dir {
+	if len(ev.rows) != 1 {
+		t.Fatalf("binary harus emit 1 row: %+v", ev.rows)
+	}
+	// Di macOS /var adalah symlink ke /private/var. Evaluasi symlinks sebelum membandingkan path.
+	expected, _ := filepath.EvalSymlinks(dir)
+	actual, _ := filepath.EvalSymlinks(ev.rows[0].Target)
+	if !strings.EqualFold(filepath.Clean(actual), filepath.Clean(expected)) {
 		t.Errorf("binary harus jalan di dalam workdir %s: %+v", dir, ev.rows)
 	}
 }
