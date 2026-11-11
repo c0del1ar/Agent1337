@@ -25,7 +25,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: "go.mod"
+          cache: true
 
       # main.go meng-embed `all:frontend/dist` — pola embed gagal saat
       # COMPILE bila direktorinya tidak ada, jadi vet/staticcheck/test
@@ -74,8 +75,8 @@ jobs:
 
       # Compile binary desktop (butuh frontend/dist; dibangun di bawah).
       - name: Build frontend dist
+        working-directory: frontend
         run: |
-          cd frontend
           npm ci
           npm run build
 
@@ -86,9 +87,10 @@ jobs:
       # pra-beta; sejak beta keduanya gerbang keras — build merah bila ada
       # kerentanan yang dipakai (govulncheck) atau audit-level=high (npm).
       - name: govulncheck
+        shell: bash
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+          "$(go env GOPATH)/bin/govulncheck" ./...
 
       - name: npm audit
         working-directory: frontend
@@ -265,7 +267,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: "go.mod"
+          cache: true
 
       - uses: actions/setup-node@v4
         with:
