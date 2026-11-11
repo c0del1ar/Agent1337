@@ -10,6 +10,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -130,10 +131,18 @@ func TestHashCrackClassGating(t *testing.T) {
 	if err := os.WriteFile(wordPath, []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(engineDir, "john"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "windows" {
+		if err := os.WriteFile(filepath.Join(engineDir, "john.bat"), []byte("@exit /b 0\r\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(engineDir, "john"), []byte("@exit /b 0\r\n"), 0o755)
+		t.Setenv("PATH", engineDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	} else {
+		if err := os.WriteFile(filepath.Join(engineDir, "john"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", engineDir)
 	}
-	t.Setenv("PATH", engineDir)
 	atts := []store.Attachment{
 		{ID: "a_hc1", Filename: "h.txt", Path: hashPath, Kind: "file", CreatedAt: 1},
 		{ID: "a_hc2", Filename: "w.txt", Path: wordPath, Kind: "file", CreatedAt: 2},

@@ -60,7 +60,7 @@ func ResolveWordlistRef(workspacePath, ref string) (string, bool, error) {
 		return "", true, fmt.Errorf("referensi %s tanpa nama — bentuknya wl:<nama-file>", ref)
 	}
 	base := wordlistDir(workspacePath)
-	if filepath.IsAbs(name) {
+	if filepath.IsAbs(name) || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\") || filepath.VolumeName(name) != "" {
 		return "", true, fmt.Errorf("nama wordlist %q keluar dari folder wordlists proyek", name)
 	}
 	for _, seg := range strings.Split(filepath.ToSlash(name), "/") {

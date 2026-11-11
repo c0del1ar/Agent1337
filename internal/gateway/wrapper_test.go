@@ -85,8 +85,23 @@ func fakeWrapperBinary(t *testing.T, name, body string) {
 	dir := t.TempDir()
 
 	if runtime.GOOS == "windows" {
+		shPath := filepath.Join(dir, name+".sh")
+		_ = os.WriteFile(shPath, []byte("#!/bin/sh\n"+body), 0o755)
+
 		var b strings.Builder
 		b.WriteString("@echo off\r\n")
+		b.WriteString("setlocal\r\n")
+		b.WriteString("set \"SH_EXE=\"\r\n")
+		b.WriteString("if exist \"C:\\Program Files\\Git\\bin\\sh.exe\" set \"SH_EXE=C:\\Program Files\\Git\\bin\\sh.exe\"\r\n")
+		b.WriteString("if not defined SH_EXE if exist \"C:\\Program Files\\Git\\usr\\bin\\sh.exe\" set \"SH_EXE=C:\\Program Files\\Git\\usr\\bin\\sh.exe\"\r\n")
+		b.WriteString("if not defined SH_EXE for %%X in (sh.exe bash.exe) do if not defined SH_EXE set \"SH_EXE=%%~$PATH:X\"\r\n")
+		b.WriteString("if defined SH_EXE (\r\n")
+		b.WriteString("  for %%D in (\"%SH_EXE%\") do set \"GIT_DIR=%%~dpD\"\r\n")
+		b.WriteString("  set \"PATH=%GIT_DIR%;%GIT_DIR%..\\usr\\bin;%GIT_DIR%..\\bin;%PATH%\"\r\n")
+		b.WriteString("  \"%SH_EXE%\" \"%~dp0" + name + ".sh\" %*\r\n")
+		b.WriteString("  exit /b %ERRORLEVEL%\r\n")
+		b.WriteString(")\r\n")
+
 		for _, line := range strings.Split(body, "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" || strings.HasPrefix(line, "#") {
@@ -102,12 +117,14 @@ func fakeWrapperBinary(t *testing.T, name, body string) {
 				if idx := strings.Index(rest, ">"); idx >= 0 {
 					msg := strings.TrimSpace(rest[:idx])
 					redir := strings.TrimSpace(rest[idx:])
-					msg = strings.Trim(msg, `"`)
+					msg = strings.Trim(msg, "'\"")
 					b.WriteString("echo " + msg + " " + redir + "\r\n")
 				} else {
-					msg := strings.Trim(rest, `"`)
+					msg := strings.Trim(rest, "'\"")
 					b.WriteString("echo " + msg + "\r\n")
 				}
+			} else if strings.HasPrefix(line, "cp ") {
+				b.WriteString("copy /y %2 list-copy.txt >nul 2>&1\r\n")
 			} else {
 				b.WriteString(line + "\r\n")
 			}
@@ -116,6 +133,7 @@ func fakeWrapperBinary(t *testing.T, name, body string) {
 		if err := os.WriteFile(p, []byte(b.String()), 0o755); err != nil {
 			t.Fatalf("tulis fake binary .bat: %v", err)
 		}
+		_ = os.WriteFile(filepath.Join(dir, name+".cmd"), []byte(b.String()), 0o755)
 		_ = os.WriteFile(filepath.Join(dir, name), []byte(b.String()), 0o755)
 		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 		return

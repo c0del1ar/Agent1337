@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -65,7 +66,11 @@ func fixtureEngine(t *testing.T, name, body string) {
 func pinEngine(t *testing.T, name, body string) {
 	t.Helper()
 	binPath, _ := fakeBinary(t, name, body)
-	t.Setenv("PATH", filepath.Dir(binPath))
+	if runtime.GOOS == "windows" {
+		t.Setenv("PATH", filepath.Dir(binPath)+string(os.PathListSeparator)+filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	} else {
+		t.Setenv("PATH", filepath.Dir(binPath))
+	}
 }
 
 func hashCrackFixture(t *testing.T, dump string, params map[string]any) (registry.Output, *wrapCollector) {

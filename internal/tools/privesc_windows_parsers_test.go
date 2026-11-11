@@ -5,6 +5,7 @@ package tools
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -141,6 +142,9 @@ func TestIcaclsAnalyticalExploitable(t *testing.T) {
 }
 
 func TestPrivescWindowsSkipsOnNonWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("skipping non-Windows skip test on Windows host where live probe executes")
+	}
 	// Live run di host Linux test: semua check skip-state jujur (pola
 	// hardening_windows) — dua tingkat tetap dipatuhi di Windows nyata.
 	ev := &wrapCollector{}
