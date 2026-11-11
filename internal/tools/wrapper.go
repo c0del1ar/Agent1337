@@ -190,8 +190,8 @@ func RunWrapped(ctx context.Context, ev registry.Emitter, dir, name string, args
 		return n, fmt.Errorf("binary %s: baca stdout: %w", name, scErr)
 	}
 
-	waitErr := cmd.Wait()
 	<-errDone
+	waitErr := cmd.Wait()
 	if ctx.Err() != nil {
 		return n, ctx.Err()
 	}
