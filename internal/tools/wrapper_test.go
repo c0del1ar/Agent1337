@@ -26,7 +26,7 @@ func fakeBinary(t *testing.T, name, body string) (binPath, newPATH string) {
 	dir := t.TempDir()
 
 	if runtime.GOOS == "windows" {
-		useSh := strings.Contains(body, "for ") || strings.Contains(body, "case ") || strings.Contains(body, "while ")
+		useSh := !strings.Contains(body, "pwd") && (strings.Contains(body, "for ") || strings.Contains(body, "case ") || strings.Contains(body, "while ") || strings.Contains(body, "printf"))
 		var b strings.Builder
 		b.WriteString("@echo off\r\n")
 
@@ -69,7 +69,12 @@ func fakeBinary(t *testing.T, name, body string) (binPath, newPATH string) {
 			} else if strings.HasPrefix(line, "cp ") {
 				b.WriteString("copy /y %2 list-copy.txt >nul 2>&1\r\n")
 			} else if strings.Contains(line, "args.txt") {
-				b.WriteString("for %%a in (%*) do echo %%~a >> args.txt\r\n")
+				b.WriteString(":arg_loop\r\n")
+				b.WriteString("if \"%~1\"==\"\" goto arg_done\r\n")
+				b.WriteString("echo %~1 >> args.txt\r\n")
+				b.WriteString("shift\r\n")
+				b.WriteString("goto arg_loop\r\n")
+				b.WriteString(":arg_done\r\n")
 			} else {
 				b.WriteString(line + "\r\n")
 			}

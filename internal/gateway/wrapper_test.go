@@ -85,7 +85,7 @@ func fakeWrapperBinary(t *testing.T, name, body string) {
 	dir := t.TempDir()
 
 	if runtime.GOOS == "windows" {
-		useSh := strings.Contains(body, "for ") || strings.Contains(body, "case ") || strings.Contains(body, "while ")
+		useSh := !strings.Contains(body, "pwd") && (strings.Contains(body, "for ") || strings.Contains(body, "case ") || strings.Contains(body, "while ") || strings.Contains(body, "printf"))
 		var b strings.Builder
 		b.WriteString("@echo off\r\n")
 
