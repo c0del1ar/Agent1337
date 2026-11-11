@@ -11,6 +11,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -78,9 +79,48 @@ func registerWrapperFixtures() {
 }
 
 // fakeWrapperBinary menulis script eksekusi-able dan menumbuhkan PATH.
+// Di Windows dibuat .bat agar dapat dieksekusi oleh exec.Command/cmd.exe.
 func fakeWrapperBinary(t *testing.T, name, body string) {
 	t.Helper()
 	dir := t.TempDir()
+
+	if runtime.GOOS == "windows" {
+		var b strings.Builder
+		b.WriteString("@echo off\r\n")
+		for _, line := range strings.Split(body, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if strings.HasPrefix(line, "pwd") {
+				b.WriteString(strings.Replace(line, "pwd", "cd", 1) + "\r\n")
+			} else if strings.HasPrefix(line, "exit ") {
+				code := strings.TrimSpace(strings.TrimPrefix(line, "exit "))
+				b.WriteString("exit /b " + code + "\r\n")
+			} else if strings.HasPrefix(line, "echo ") {
+				rest := strings.TrimPrefix(line, "echo ")
+				if idx := strings.Index(rest, ">"); idx >= 0 {
+					msg := strings.TrimSpace(rest[:idx])
+					redir := strings.TrimSpace(rest[idx:])
+					msg = strings.Trim(msg, `"`)
+					b.WriteString("echo " + msg + " " + redir + "\r\n")
+				} else {
+					msg := strings.Trim(rest, `"`)
+					b.WriteString("echo " + msg + "\r\n")
+				}
+			} else {
+				b.WriteString(line + "\r\n")
+			}
+		}
+		p := filepath.Join(dir, name+".bat")
+		if err := os.WriteFile(p, []byte(b.String()), 0o755); err != nil {
+			t.Fatalf("tulis fake binary .bat: %v", err)
+		}
+		_ = os.WriteFile(filepath.Join(dir, name), []byte(b.String()), 0o755)
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		return
+	}
+
 	p := filepath.Join(dir, name)
 	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatalf("tulis fake binary: %v", err)
@@ -225,7 +265,24 @@ echo "host9,open"
 	if err != nil {
 		t.Fatalf("marker tidak ada di workdir task (%s): %v", marker, err)
 	}
-	if cwd := strings.TrimSpace(string(raw)); !strings.HasPrefix(cwd, os.TempDir()) || (cwd != task.Workdir && cwd != final) {
-		t.Errorf("binary jalan di %q, workdir task %q", cwd, task.Workdir)
+	cwd := strings.TrimSpace(string(raw))
+	cwdFinal := strings.TrimSuffix(cwd, ".tmp")
+	evalCwd, err := filepath.EvalSymlinks(cwdFinal)
+	if err != nil {
+		evalCwd = cwdFinal
+	}
+	evalFinal, err := filepath.EvalSymlinks(final)
+	if err != nil {
+		evalFinal = final
+	}
+	evalTemp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		evalTemp = os.TempDir()
+	}
+
+	matched := strings.EqualFold(filepath.Clean(evalCwd), filepath.Clean(evalFinal))
+
+	if !strings.HasPrefix(strings.ToLower(evalCwd), strings.ToLower(evalTemp)) || !matched {
+		t.Errorf("binary jalan di %q (eval %q), workdir task %q (eval %q)", cwd, evalCwd, task.Workdir, evalFinal)
 	}
 }
