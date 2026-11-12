@@ -38,8 +38,8 @@ command -v garble >/dev/null 2>&1 || { echo "error: garble not in PATH (go insta
 if [[ -n "${GARBLE_SEED:-}" ]]; then
     SEED="$GARBLE_SEED"
 else
-    # garble hanya memakai 8 byte pertama seed (16 hex chars).
-    SEED="$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    # garble -seed mengharapkan string base64 dari 8 bytes (mis. o9WDTZ4CN4w).
+    SEED="$(head -c 8 /dev/urandom | base64 | tr -d '=\n')"
 fi
 
 VERSION="${RELEASE_VERSION:-0.0.0-dev}"

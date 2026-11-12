@@ -30,10 +30,10 @@ if (-not (Get-Command garble -ErrorAction SilentlyContinue)) {
 if ($env:GARBLE_SEED) {
     $seed = $env:GARBLE_SEED
 } else {
-    # garble hanya memakai 8 byte pertama seed (16 hex chars).
+    # garble -seed mengharapkan string base64 dari 8 bytes (mis. o9WDTZ4CN4w).
     $bytes = New-Object byte[] 8
     [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    $seed = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
+    $seed = [Convert]::ToBase64String($bytes).TrimEnd('=')
 }
 
 $version = if ($env:RELEASE_VERSION) { $env:RELEASE_VERSION } else { "0.0.0-dev" }
