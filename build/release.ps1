@@ -86,4 +86,9 @@ if (Test-Path "build/bin/agent1337.exe") {
     Compress-Archive -Path "build/bin/agent1337.exe" -DestinationPath "build/bin/agent1337-windows-x86_64.zip" -Force
 }
 
-Write-Host "[release] done: build/bin/agent1337.exe & agent1337-windows-x64.exe (seed tersimpan di build/bin/agent1337.seed)"
+if (Test-Path "build/bin/agent1337.seed") {
+    Copy-Item "build/bin/agent1337.seed" -Destination "build/bin/agent1337-windows.seed" -Force
+    Remove-Item "build/bin/agent1337.seed" -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host "[release] done: build/bin/agent1337.exe & agent1337-windows-x64.exe (seed tersimpan di build/bin/agent1337-windows.seed)"

@@ -365,7 +365,6 @@ jobs:
           name: agent1337-${{ runner.os }}
           path: |
             build/bin/agent1337*
-            build/bin/Agent1337*
           if-no-files-found: error
 
       - name: Publish to GitHub Release
@@ -374,7 +373,6 @@ jobs:
         with:
           files: |
             build/bin/agent1337*
-            build/bin/Agent1337*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

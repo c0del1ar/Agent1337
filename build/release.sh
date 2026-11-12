@@ -197,9 +197,17 @@ EOF
 }
 
 case "$(uname -s)" in
-    Darwin) package_macos ;;
-    Linux)  package_linux ;;
+    Darwin)
+        package_macos
+        cp build/bin/agent1337.seed build/bin/agent1337-macos.seed
+        rm -f build/bin/agent1337.seed
+        echo "[release] done: macOS (seed tersimpan di build/bin/agent1337-macos.seed)"
+        ;;
+    Linux)
+        package_linux
+        cp build/bin/agent1337.seed build/bin/agent1337-linux.seed
+        rm -f build/bin/agent1337.seed
+        echo "[release] done: Linux (seed tersimpan di build/bin/agent1337-linux.seed)"
+        ;;
     *) echo "[release] OS $(uname -s): packaging dilewati (Windows pakai release.ps1)" ;;
 esac
-
-echo "[release] done: build/bin/agent1337 (seed tersimpan di build/bin/agent1337.seed)"
