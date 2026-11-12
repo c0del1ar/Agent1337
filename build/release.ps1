@@ -70,8 +70,7 @@ if ($env:WINDOWS_PFX_FILE -and $env:WINDOWS_PFX_PASSWORD) {
         }
     }
 } else {
-    Write-Warning "WINDOWS_PFX_FILE/WINDOWS_PFX_PASSWORD tidak diset — build UNSIGNED. " +
-        "SmartScreen akan memblokir; jangan distribusikan tanpa tanda tangan."
+    Write-Warning "WINDOWS_PFX_FILE/WINDOWS_PFX_PASSWORD tidak diset — build UNSIGNED. SmartScreen akan memblokir; jangan distribusikan tanpa tanda tangan."
 }
 
 # Standardized binary and installer naming for release matching

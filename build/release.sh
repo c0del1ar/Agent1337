@@ -173,9 +173,11 @@ EOF
             install -m 0644 "build/appicon.png" "$stage/usr/share/icons/hicolor/256x256/apps/agent1337.png"
         fi
         cp "$dist/agent1337.desktop" "$stage/usr/share/applications/agent1337.desktop"
+        local deb_version="${VERSION#v}"
+        deb_version="${deb_version#V}"
         cat > "$stage/DEBIAN/control" <<EOF
 Package: agent1337
-Version: ${VERSION}
+Version: ${deb_version}
 Section: utils
 Priority: optional
 Architecture: $(dpkg --print-architecture)
@@ -185,9 +187,10 @@ Description: Chat-driven security toolkit
  Local-first agent with audited shell execution, multi-agent runtime,
  and purple-team tooling.
 EOF
-        dpkg-deb --build --root-owner-group "$stage" "build/bin/agent1337_${VERSION}.deb"
+        dpkg-deb --build --root-owner-group "$stage" "build/bin/agent1337_${deb_version}.deb"
+        cp "build/bin/agent1337_${deb_version}.deb" "build/bin/agent1337-linux-amd64.deb"
         rm -rf "$stage"
-        echo "[linux] deb: build/bin/agent1337_${VERSION}.deb"
+        echo "[linux] deb: build/bin/agent1337_${deb_version}.deb & agent1337-linux-amd64.deb"
     else
         echo "WARNING [linux]: dpkg-deb tidak ada — .deb dilewati (tarball tetap dibuat)." >&2
     fi
