@@ -24,7 +24,7 @@ import (
 
 // BaseURL adalah endpoint tetap Developer API (PLAN/09 §3: "constant,
 // built into the binary").
-const BaseURL = "http://127.0.0.1:10337/v1"
+const BaseURL = "https://agent1337.domaineer.id/v1"
 
 // TimeoutHTTP untuk panggilan models/me (bukan chat streaming).
 const TimeoutHTTP = 15 * time.Second
