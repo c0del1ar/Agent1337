@@ -1,9 +1,5 @@
-﻿# Release build Agent1337 (Windows) — obfuscasi garble dengan seed
-# tercatat + NSIS installer + code signing (PLAN/07 §6.2).
-#
-# Seed acak per build, disimpan ke build/bin/agent1337.seed agar binary
-# rilis bisa dibangun ulang persis. Override: $env:GARBLE_SEED="<hex>"
-# Lihat build/release.sh untuk penjelasan flag garble.
+﻿# Release build Agent1337 (Windows) — build rilis Wails dengan symbol stripping
+# (-ldflags "-s -w") + NSIS installer + code signing (PLAN/07 §6.2).
 #
 # ============ packaging & signing (semua OPSIONAL) ============
 # Tanpa env di bawah, build tetap jalan sebagai UNSIGNED dengan
@@ -23,25 +19,12 @@ Set-Location (Join-Path $PSScriptRoot "..")
 if (-not (Get-Command wails -ErrorAction SilentlyContinue)) {
     throw "error: wails CLI not in PATH"
 }
-if (-not (Get-Command garble -ErrorAction SilentlyContinue)) {
-    throw "error: garble not in PATH (go install mvdan.cc/garble@latest)"
-}
-
-if ($env:GARBLE_SEED) {
-    $seed = $env:GARBLE_SEED
-} else {
-    # garble -seed mengharapkan string base64 dari 8 bytes (mis. o9WDTZ4CN4w).
-    $bytes = New-Object byte[] 8
-    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    $seed = [Convert]::ToBase64String($bytes).TrimEnd('=')
-}
 
 $version = if ($env:RELEASE_VERSION) { $env:RELEASE_VERSION } else { "0.0.0-dev" }
 New-Item -ItemType Directory -Force -Path build/bin | Out-Null
 Write-Host "[release] version: $version"
-Write-Host "[release] garble seed: $seed"
 
-$wailsArgs = @("build", "-obfuscated", "-garbleargs", "-literals -tiny -seed=$seed")
+$wailsArgs = @("build", "-ldflags", "-s -w", "-trimpath")
 if ($env:RELEASE_NSIS -eq "1") {
     if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
         Write-Warning "RELEASE_NSIS=1 tapi makensis tidak ada di PATH — installer dilewati (binary tetap dibangun)."
@@ -51,7 +34,7 @@ if ($env:RELEASE_NSIS -eq "1") {
 }
 wails @wailsArgs @args
 
-Set-Content -NoNewline -Path build/bin/agent1337.seed -Value $seed
+Set-Content -NoNewline -Path build/bin/agent1337.seed -Value "standard-release"
 
 # ============ code signing (signtool, opsi) ============
 if ($env:WINDOWS_PFX_FILE -and $env:WINDOWS_PFX_PASSWORD) {
