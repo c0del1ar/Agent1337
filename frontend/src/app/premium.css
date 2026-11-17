@@ -7771,3 +7771,325 @@ input[type="radio"] {
 .settings-page .settings-segmented {
   border-radius: var(--radius-md);
 }
+
+/* ============================================================
+ * Task area — Obsidian Solid (DESIGN/UI.md v2)
+ *
+ * TaskDetailDrawer, result tables, task cards, sidebar, logs:
+ * solid surfaces, hairlines, 12px text floor, neutral hover.
+ * Replaces the micro-caps (8px/10.5px) + violet-tint generation.
+ * ============================================================ */
+
+/* ---- drawer chrome ---- */
+
+.task-detail-drawer {
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.drawer-head {
+  height: 60px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.drawer-name {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.drawer-help {
+  font-size: var(--text-meta);
+  line-height: var(--leading-meta);
+  color: var(--text-muted);
+}
+
+.drawer-tabs {
+  padding: 0 var(--space-4);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.drawer-tab {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  border-bottom-width: 2px;
+  border-bottom-color: transparent;
+}
+
+.drawer-tab:hover {
+  color: var(--text-secondary);
+}
+
+.drawer-tab--active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+}
+
+.drawer-section {
+  padding: var(--space-5) var(--space-5);
+}
+
+.drawer-block {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  box-shadow: none;
+  margin-bottom: var(--space-4);
+}
+
+.drawer-block-head {
+  font-size: var(--text-h3);
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: var(--space-3);
+}
+
+/* counter tiles: solid raised, tanpa gradient */
+.counter-tile {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+}
+
+.counter-tile-num {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--text-primary);
+}
+
+.counter-tile-label {
+  font-size: var(--text-meta);
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+/* kv rows: key/value anatomy dengan hairline */
+.kv {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+}
+
+.kv:last-child {
+  border-bottom: none;
+}
+
+.kv-key {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+.kv > div:first-child,
+.kv-key {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* ---- result tables: readable, solid, neutral hover (§4.3) ---- */
+
+.result-table-wrap {
+  overflow: auto;
+  max-height: max(280px, calc(100vh - 340px));
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.result-table-wrap .result-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.result-table-wrap .result-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.result-table-wrap .result-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
+  color: var(--text-secondary);
+}
+
+.result-table-wrap .result-table tbody tr {
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.result-table-wrap .result-table tbody tr:hover {
+  background: var(--bg-raised);
+}
+
+.result-table-wrap .result-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.result-table-wrap .result-table tbody tr.result-group-head td {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+
+.result-expand-btn {
+  color: var(--text-muted);
+}
+
+.result-expand-btn:hover {
+  color: var(--text-primary);
+}
+
+.result-expand-btn.is-open {
+  color: var(--accent);
+}
+
+.result-facts {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+.result-detail {
+  background: var(--bg-inset);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.result-detail-row {
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.result-empty {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* ---- task cards (sidebar list) ---- */
+
+.task-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  padding: var(--space-3) var(--space-4);
+}
+
+.task-card--active {
+  border-color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--bg-raised);
+}
+
+.task-card-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.task-card-params {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+  line-height: var(--leading-meta);
+}
+
+.task-card-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+
+.progress-fill {
+  border-radius: 2px;
+}
+
+.progress-nums {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+.task-card-counters .pill {
+  font-size: var(--text-meta);
+}
+
+/* ---- task sidebar ---- */
+
+.task-sidebar {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.task-sidebar-tabs {
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-sidebar);
+}
+
+.task-sidebar-title {
+  font-size: var(--text-h3);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.task-sidebar-tool-name {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+/* ---- logs: solid well, readable mono (§4.3 code rules) ---- */
+
+.log-view {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+}
+
+.log-ts {
+  color: var(--text-muted);
+}
+
+.log-msg {
+  color: var(--text-secondary);
+}
+
+.log-empty {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* ---- hex viewer / files ---- */
+
+.hex-row {
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+}
+/* ---- gate card: tetap paling menonjol (§4.5) ---- */
+
+.task-gate {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-md);
+}
+
+.task-gate-head {
+  color: var(--text-primary);
+  font-weight: 600;
+}
