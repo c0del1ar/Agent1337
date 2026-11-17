@@ -63,6 +63,7 @@ var registerFns = []func() *registry.Tool{
 	func() *registry.Tool { return BrowserType() },
 	func() *registry.Tool { return BrowserScreenshot() },
 	func() *registry.Tool { return BrowserClose() },
+	func() *registry.Tool { return ScopeAdd() },
 	func() *registry.Tool { return ReadInput() },
 	func() *registry.Tool { return ListResults() },
 	func() *registry.Tool { return WorkspaceInfo() },

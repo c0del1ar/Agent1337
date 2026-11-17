@@ -450,7 +450,8 @@ func (g *Gateway) taskExtras(convID string, authHdr registry.AuthHeader, hasAuth
 		// wl:<name>, ticket #66) — kosong untuk percakapan umum.
 		map[string]any{"workspace_path": g.context.WorkspacePath},
 		taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID),
-		browserExtra(g.browser))
+		browserExtra(g.browser),
+		g.scopeSaveExtra(context.Background(), convID))
 }
 
 // browserExtra bungkus manager browser untuk Extra; nil → tidak ada
@@ -460,6 +461,16 @@ func browserExtra(b registry.BrowserManager) map[string]any {
 		return nil
 	}
 	return map[string]any{"browser": b}
+}
+
+// scopeSaveExtra bungkus closure scope_add terikat percakapan; nil bila
+// percakapan bukan proyek (tool menolak jujur).
+func (g *Gateway) scopeSaveExtra(ctx context.Context, convID string) map[string]any {
+	fn := g.scopeSaveFor(ctx, convID)
+	if fn == nil {
+		return nil
+	}
+	return map[string]any{"scope_save": fn}
 }
 
 // omissionsExtra membungkus daftar target terbuang guard (ScopeOmit)
@@ -765,6 +776,11 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	// browser. Tanpa wiring (dev/test), tool browser_ menolak jujur.
 	if b := browserExtra(g.browser); b != nil {
 		extra["browser"] = b["browser"]
+	}
+	// Closure scope_add (terikat proyek percakapan): kosong untuk
+	// percakapan umum — tool menolak jujur.
+	if sc := g.scopeSaveExtra(context.Background(), convID); sc != nil {
+		extra["scope_save"] = sc["scope_save"]
 	}
 	return extra
 }

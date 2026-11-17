@@ -24,13 +24,14 @@ import (
 // oleh batch Q1–Q5 + T-batch selanjutnya (lihat riwayat file ini);
 // 146 → 153 oleh keluarga browser_* ADR 0002: browser_open,
 // browser_navigate, browser_snapshot, browser_click, browser_type,
-// browser_screenshot, browser_close.
+// browser_screenshot, browser_close; 153 → 154 oleh scope_add
+// (auto-fill target scope dari halaman program, flow bug bounty).
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 153 {
-		t.Fatalf("jumlah tool = %d, ingin 153", n)
+	if n := len(registry.All()); n != 154 {
+		t.Fatalf("jumlah tool = %d, ingin 154", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",
@@ -58,6 +59,7 @@ func TestToolCountS16(t *testing.T) {
 		// Sesi browser + platform submission (ADR 0002).
 		"browser_open", "browser_navigate", "browser_snapshot",
 		"browser_click", "browser_type", "browser_screenshot", "browser_close",
+		"scope_add",
 	} {
 		if _, ok := registry.Get(name); !ok {
 			t.Errorf("tool %s tidak terdaftar", name)

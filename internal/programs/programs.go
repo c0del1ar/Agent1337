@@ -505,6 +505,6 @@ func ScopeBriefBlock(ctx context.Context, db *store.DB, convID string) string {
 		fmt.Fprintf(&b, "Eligibility note (%s %s): %s\n", e.Kind, e.Value, ins)
 		n++
 	}
-	b.WriteString("Using this scope: read the engagement page and authenticate with the browser_* tools (the user's platform session lives in the app browser; a project auth profile can be attached via browser_open auth_profile). The HackerOne API token — when set — only powers scope sync and disclosed-report search; manual scope entries above work without it.\n")
+	b.WriteString("Using this scope: read the engagement page and authenticate with the browser_* tools (the user's platform session lives in the app browser; a project auth profile can be attached via browser_open auth_profile). The HackerOne API token — when set — only powers scope sync and disclosed-report search; manual scope entries above work without it. Register targets you discover on a program page with scope_add (the write parks for user approval).\n")
 	return strings.TrimRight(b.String(), "\n")
 }

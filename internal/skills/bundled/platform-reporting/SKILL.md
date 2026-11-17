@@ -25,6 +25,14 @@ platform credentials.
    `browser_open` `auth_profile` to open authenticated target pages
    (triage, reporting forms) — platform logins are the user's, in
    Settings → Platform sessions.
+4. **Auto-fill the project scope**: after reading the engagement page,
+   register the targets you found with `scope_add` — one call with
+   {kind, value, excluded?} entries plus `platform`/`handle`/
+   `program_name`/`policy_url` from the page. The write parks for user
+   approval (it expands the project's authorization list), and the saved
+   scope is injected into your system prompt for this project's future
+   conversations. Do not invent targets — every entry must come from the
+   page you read. Duplicates are skipped silently by the gateway.
 3. Cross-check against the project scope (Scope panel / programs sync):
    platform pages are NOT program scope — they are the venue. The scope
    rules from the engagement brief still bind what you may test and

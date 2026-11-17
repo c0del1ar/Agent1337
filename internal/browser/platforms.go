@@ -51,6 +51,26 @@ var Platforms = []Platform{
 		ProbeLoggedIn:  "Account settings",
 		ProbeLoggedOut: "sign_in",
 	},
+	{
+		// Best-effort: probe markers bisa bergeser mengikuti UI platform —
+		// status unknown bukan kegagalan.
+		ID:             "intigriti",
+		Name:           "Intigriti",
+		BaseURL:        "https://app.intigriti.com",
+		LoginURL:       "https://app.intigriti.com/auth/login",
+		ProbeURL:       "https://app.intigriti.com/researcher",
+		ProbeLoggedIn:  "submissions",
+		ProbeLoggedOut: "login",
+	},
+	{
+		ID:             "yeswehack",
+		Name:           "YesWeHack",
+		BaseURL:        "https://app.yeswehack.com",
+		LoginURL:       "https://app.yeswehack.com/login",
+		ProbeURL:       "https://app.yeswehack.com/account",
+		ProbeLoggedIn:  "program",
+		ProbeLoggedOut: "login",
+	},
 }
 
 // PlatformByID cari katalog by id.

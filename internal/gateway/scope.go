@@ -13,6 +13,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oklog/ulid/v2"
+
+	"agent1337/internal/audit"
 	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
@@ -729,4 +732,87 @@ func taskExtra(h registry.AuthHeader, has bool) map[string]any {
 		return nil
 	}
 	return map[string]any{"auth_header": h}
+}
+
+// scopeSaveFor membangun closure ScopeSaveFunc terikat percakapan
+// (tool scope_add, ADR 0003/bug-bounty flow): agent membaca halaman
+// program lewat browser, mengajukan daftar target, dan setelah approval
+// user daftar itu ditulis ke Program Scope proyek.
+//
+// Aturan closure: dedupe kind+value (yang sama dilewati, dihitung),
+// validasi per entri (kind dikenal, cidr sah — Validate), meta hanya
+// menimpa field yang diisi agent, dan penulisan diaudit sebagai
+// scope.change (jejak perubahan scope tetap satu sumber).
+// Closure nil untuk percakapan tanpa proyek — tool menolak jujur.
+func (g *Gateway) scopeSaveFor(ctx context.Context, convID string) registry.ScopeSaveFunc {
+	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
+	if wsID == "" {
+		return nil
+	}
+	return func(entries []registry.ScopeEntryDraft, meta registry.ScopeMeta) (registry.ScopeSaveResult, error) {
+		cfg, ok := programs.Load(ctx, g.db, wsID)
+		if !ok {
+			cfg = programs.ScopeConfig{Entries: []programs.ScopeEntry{}}
+		}
+		existing := map[string]bool{}
+		for _, e := range cfg.Entries {
+			existing[strings.ToLower(e.Kind)+"\u0000"+strings.TrimSpace(e.Value)] = true
+		}
+
+		res := registry.ScopeSaveResult{Total: len(cfg.Entries)}
+		added := []programs.ScopeEntry{}
+		for _, d := range entries {
+			d.Kind = strings.ToLower(strings.TrimSpace(d.Kind))
+			d.Value = strings.TrimSpace(d.Value)
+			if d.Value == "" {
+				continue
+			}
+			if err := programs.Validate(programs.ScopeConfig{
+				Entries: []programs.ScopeEntry{{Kind: d.Kind, Value: d.Value}},
+			}); err != nil {
+				return res, fmt.Errorf("entri %q: %w", d.Value, err)
+			}
+			key := d.Kind + "\u0000" + d.Value
+			if existing[key] {
+				res.Duplicates++
+				continue
+			}
+			existing[key] = true
+			added = append(added, programs.ScopeEntry{
+				ID:       "se_" + ulid.Make().String(),
+				Kind:     d.Kind,
+				Value:    d.Value,
+				Excluded: d.Excluded,
+				Source:   "agent",
+			})
+			res.Added++
+		}
+		if len(added) == 0 && res.Duplicates == len(entries) && meta == (registry.ScopeMeta{}) {
+			// Semua duplikat dan tanpa meta: tetap simpan? Tidak perlu —
+			// kembalikan hasil tanpa write.
+			res.Total = len(cfg.Entries)
+			return res, nil
+		}
+		cfg.Entries = append(cfg.Entries, added...)
+		if meta.Platform != "" {
+			cfg.Platform = meta.Platform
+		}
+		if meta.Handle != "" {
+			cfg.Handle = meta.Handle
+		}
+		if meta.Name != "" {
+			cfg.Name = meta.Name
+		}
+		if meta.PolicyURL != "" {
+			cfg.PolicyURL = meta.PolicyURL
+		}
+		if err := programs.Save(ctx, g.db, wsID, cfg); err != nil {
+			return res, fmt.Errorf("simpan scope: %w", err)
+		}
+		res.Total = len(cfg.Entries)
+		g.record(audit.EventScopeChange, "scope_add", "",
+			audit.Detail{"added": res.Added, "duplicates": res.Duplicates, "total": res.Total},
+			audit.OutcomeOk)
+		return res, nil
+	}
 }

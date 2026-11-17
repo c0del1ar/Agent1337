@@ -17,7 +17,7 @@ Feature surface:
   `AGENTS.md` (or `CLAUDE.md`) and a `.skills/` folder in the workspace or
   project folder to give the agent team conventions and loadable
   playbooks; only the skill index is in context until one is loaded.
-- **Toolkit** — 153 deterministic tools across discovery, OSINT
+- **Toolkit** — 154 deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
