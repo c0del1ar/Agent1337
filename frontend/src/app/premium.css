@@ -9205,3 +9205,86 @@ select.input,
   background: var(--bg-raised);
   border: none;
 }
+
+/* ============================================================
+ * Inline transcript (§5.1): tool rows & thinking TANPA kotak —
+ * teks mengalir seperti harness lain; struktur lewat indentasi,
+ * ikon, dan warna. Expanded body tetap inset (kontras konten).
+ * ============================================================ */
+
+/* tool row: chevron + nama + argumen + status dot — tanpa border/bg */
+.zcode-tool {
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: var(--space-1) 0;
+  overflow: visible;
+}
+
+.zcode-tool-header {
+  border-radius: var(--radius-sm);
+}
+
+/* hover tetap ada (affordance expand) tapi sebagai tint baris */
+.zcode-tool-header:hover {
+  background: var(--bg-surface-3);
+}
+
+/* expanded body: satu inset well di bawah baris — kontras konten,
+   bukan kotak di dalam kotak */
+.zcode-foldout,
+.zcode-foldout-section {
+  background: var(--bg-inset);
+  border-top: none;
+  border-radius: var(--radius-md);
+  margin-top: var(--space-1);
+}
+
+/* thinking: baris teks inline — toggle tanpa kotak */
+.zcode-thinking {
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.zcode-thinking-toggle {
+  width: fit-content;
+  min-height: 30px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.zcode-thinking-toggle:hover {
+  background: var(--bg-surface-3);
+}
+
+.zcode-thinking--open .zcode-thinking-toggle {
+  border-bottom: none;
+}
+
+.zcode-thoughts-body {
+  border-radius: var(--radius-md);
+  margin-top: var(--space-1);
+  max-width: min(720px, 100%);
+}
+
+/* working indicator: inline, tanpa wrapper */
+.zcode-thinking--working {
+  padding: 0;
+}
+
+.zcode-thinking-row {
+  gap: var(--space-2);
+}
+
+/* turn strip: sudah inline pill — hilangkan border juga */
+.zcode-turn-strip {
+  border: none;
+  background: none;
+  padding: 0;
+}
