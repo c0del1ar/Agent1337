@@ -9020,3 +9020,69 @@ select.input,
   font-size: var(--text-meta);
   color: var(--warn);
 }
+
+/* ============================================================
+ * Result tables — anti-overlap (task detail drawer bug)
+ *
+ * shell.css memaksa white-space: nowrap di SEMUA td + table
+ * width:100%: 7 kolom di dalam drawer 600px saling menindih.
+ * Solusi: teks panjang boleh wrap (break-all untuk target mono),
+ * kolom pendek tetap nowrap, table boleh melebihi 100% dan wrap
+ * yang menggelar horizontal (bukan menindik).
+ * ============================================================ */
+
+.result-table-wrap .result-table {
+  /* biarkan tabel lebih lebar dari wrapper bila perlu — wrapper
+     scroll horizontal; jangan remas kolom sampai menumpuk */
+  width: 100%;
+  min-width: max(100%, 520px);
+}
+
+.result-table-wrap .result-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  vertical-align: top;
+}
+
+/* kolom pendek tetap satu baris */
+.result-table-wrap .result-table td:nth-child(2),
+.result-table-wrap .result-table td:nth-child(3) {
+  white-space: nowrap;
+}
+
+/* target (kolom pertama setelah expand): mono panjang — boleh break
+   di karakter mana pun, tanpa menindih kolom sebelah */
+.result-table-wrap .result-table td:first-of-type.target-cell,
+.result-table-wrap .result-table tbody td:nth-child(2) {
+  min-width: 180px;
+  max-width: 320px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+/* detail: ellipsis lama diganti wrap terkendali */
+.result-table-wrap .result-table td.result-detail {
+  max-width: 360px;
+  min-width: 140px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-overflow: unset;
+}
+
+/* expand col & actions sempit, never grow */
+.result-table-wrap .result-table .result-expand-col {
+  width: 30px;
+  min-width: 30px;
+}
+
+.result-table-wrap .result-table thead th {
+  white-space: nowrap;
+}
+
+/* mode hosts: baris grup host menyebarkan target dengan wrap yang sama */
+.result-table-wrap .result-table tbody tr.result-child td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
