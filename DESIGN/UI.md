@@ -99,17 +99,16 @@ Neutral-only ramp — no blue tint in surfaces (blue-tinted darks are the
 | `--border` | `rgba(255,255,255,.07)` | `rgba(20,22,26,.10)` | hairlines |
 | `--border-strong` | `rgba(255,255,255,.14)` | `rgba(20,22,26,.18)` | inputs, dividers |
 
-### 2.6 Identity — "Obsidian Signal" (what makes it ours)
+### 2.6 Identity — "Obsidian Violet" (what makes it ours)
 
 Calm-solid risks reading generic. Four signature devices give the shell a
 recognizable face **without** returning to glass/glow/bloom:
 
-**a. Citron accent.** The accent leaves the violet default every AI tool
-uses: **citron `#CDF552`** (dark theme; olive `#4D6A00` on light for
-contrast). One accent, three uses (focus ring, primary action, active
-marker) — the rule from §1 is unchanged. Citron on obsidian reads as
-"instrument panel", not "AI chat". Status colors stay emerald/amber/rose/
-sky — distinct hues from citron, so semantics never blur.
+**a. Violet accent — the purple-team brand.** The accent stays violet
+`#8B5CF6` (dark) / `#7C3AED` (light): this is a purple-teaming tool and
+the color IS the name. One accent, three uses (focus ring, primary
+action, active marker) — the rule from §1 is unchanged. Status colors
+stay emerald/amber/rose/sky — distinct hues, so semantics never blur.
 
 **b. Three-face type system.** Each face has one job:
 
@@ -135,8 +134,22 @@ alpha — pattern, not gradient) so the canvas reads as graph paper for
 marking targets. The focused tile gets **target brackets**: two accent
 corner brackets (top-left, bottom-right, 14px arms, 2px stroke) sitting
 just outside the tile border — the compositor focus signal turned into
-the app's namesake gesture. Transform-free, decorative-only, hidden under
-reduced-motion is unnecessary (static).
+the app's namesake gesture. Transform-free, decorative-only.
+
+**e. SaaS premium polish rules.** The difference between "plain" and
+"premium" is state discipline, not more decoration:
+
+1. **Every interactive surface has hover → focus → active states.** A
+   control without a hover state reads unfinished.
+2. **Depth = elevation, not tint.** Floating layers (composer, mission
+   bar, toasts, palette, modals) get `--shadow-float` + solid surface;
+   in-flow surfaces get hairlines only.
+3. **The composer is the hero.** Focus-within turns its border accent;
+   radius-xl; it is the most polished element on screen.
+4. **Press feedback everywhere**: `:active` buttons translate 1px.
+5. **First impression is a product surface**: the mission launcher is a
+   composed hero (badge → display title → status → target bar → workflow
+   tiles), never a bare "type here" input.
 
 ### 2.2 Accent + status (solid, no glow)
 

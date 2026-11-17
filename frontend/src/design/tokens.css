@@ -1,11 +1,12 @@
 /*
- * Design tokens Agent1337 — "Obsidian Signal" (DESIGN/UI.md v2.1).
+ * Design tokens Agent1337 — "Obsidian Violet" (DESIGN/UI.md v2.1).
  *
- * Identitas: permukaan solid netral, SATU aksen citron (kuning-hijau
- * instrumen), Space Grotesk untuk judul chrome, JetBrains Mono sebagai
- * label instrumen, canvas dot-grid — kompositor yang jelas beda dari
- * harness lain tanpa glass/glow/bloom. Kontras teks >= 4.5:1 untuk
- * SEMUA token teks — dijaga test/DesignTokens.test.ts.
+ * Identitas: permukaan solid netral, aksen VIOLET (purple teaming —
+ * merek itu), Space Grotesk untuk judul chrome, JetBrains Mono sebagai
+ * label instrumen, canvas dot-grid, target brackets — kompositor
+ * premium yang jelas beda dari harness lain tanpa glass/glow/bloom.
+ * Kontras teks >= 4.5:1 untuk SEMUA token teks —
+ * dijaga test/DesignTokens.test.ts.
  *
  * Semua nilai visual baru masuk di sini — komponen tidak boleh
  * hardcode warna/ukuran. Urutan muat: tokens → base → shell →
@@ -99,13 +100,13 @@
   --dur-workspace: 160ms;
   --ease-compositor: cubic-bezier(0.2, 0, 0, 1);
 
-  /* accent primitives — citron identitas; tetap dipakai sebagai warna
+  /* accent primitives — violet identitas (purple teaming); tetap dipakai sebagai warna
      teks di badge/pill/step, jadi kontras dijaga di kedua tema */
-  --violet-300: #d3ec7a;
-  --violet-400: #c6e45c;
-  --violet-500: #cdf552;
-  --violet-600: #b9dd3a;
-  --violet-700: #94b31f;
+  --violet-300: #c9b8ff;
+  --violet-400: #a78bfa;
+  --violet-500: #8b5cf6;
+  --violet-600: #7c3aed;
+  --violet-700: #6d28d9;
 
   /* alias token lama yang sebelumnya tidak terdefinisi */
   --zcode-violet-300: var(--violet-300);
@@ -146,12 +147,12 @@
   --text-secondary: #c0c4cc;
   --text-muted: #9ba1ac;
 
-  --accent: #cdf552;
-  --accent-hover: #bfe33f;
-  --accent-fg: #0b0c0f;
+  --accent: #8b5cf6;
+  --accent-hover: #7c4ee8;
+  --accent-fg: #ffffff;
   --accent-gradient: var(--accent);
-  --accent-subtle: rgba(205, 245, 82, 0.12);
-  --accent-ring: rgba(205, 245, 82, 0.3);
+  --accent-subtle: rgba(139, 92, 246, 0.12);
+  --accent-ring: rgba(139, 92, 246, 0.3);
 
   --ok: #2fbf83;
   --warn: #e0a93e;
@@ -202,17 +203,17 @@
   --text-secondary: #3f4249;
   --text-muted: #666b74;
 
-  --accent: #4d6a00;
-  --accent-hover: #3f5600;
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
   --accent-fg: #ffffff;
   --accent-gradient: var(--accent);
-  --accent-subtle: rgba(77, 106, 0, 0.12);
-  --accent-ring: rgba(77, 106, 0, 0.28);
+  --accent-subtle: rgba(124, 58, 237, 0.1);
+  --accent-ring: rgba(124, 58, 237, 0.28);
 
-  /* Primitif citron dipakai sebagai warna teks (badge/pill/step): di
+  /* Primitif violet dipakai sebagai warna teks (badge/pill/step): di
      atas porcelain harus gelap agar lulus 4.5:1. */
-  --violet-300: #4d6a00;
-  --violet-400: #3f5600;
+  --violet-300: #6d28d9;
+  --violet-400: #5b21b6;
 
   /* Status sebagai warna teks di tema terang — gelap, lulus AA
      di atas permukaan TERANG sekalipun (#ebebe8). */
