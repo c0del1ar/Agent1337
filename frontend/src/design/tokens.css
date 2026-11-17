@@ -253,3 +253,17 @@
     --dur-workspace: 0ms;
   }
 }
+
+/* hover tier — antara raised dan surface untuk state hover modern */
+:root {
+  --bg-surface-3: #22262e;
+}
+:root[data-theme="light"] {
+  --bg-surface-3: #ecece7;
+}
+
+:root {
+  /* tinggi kontrol seragam (buttons, inputs) — §5 anatomi */
+  --btn-h: 36px;
+  --btn-h-sm: 30px;
+}

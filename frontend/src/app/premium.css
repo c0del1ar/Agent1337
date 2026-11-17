@@ -523,11 +523,6 @@ pre,
   color: var(--text-primary);
 }
 
-.composer-input::placeholder {
-  color: var(--text-muted);
-  letter-spacing: -0.004em;
-}
-
 .composer-controls {
   gap: 6px;
   padding-top: 8px;
@@ -8485,4 +8480,212 @@ input[type="radio"] {
 .zcode-turn-strip-timer::before {
   content: "· ";
   color: var(--text-muted);
+}
+
+/* ============================================================
+ * Button system 2026 — hierarchy by FILL, not borders (§2.6f)
+ *
+ * Census: 55× btn--ghost (all bordered rectangles), 15× primary,
+ * 17× icon-btn — everything shaped identically = "2020 theme".
+ * The modern system: primary = filled; ghost = BORDERLESS tonal
+ * (hairline appears only on hover); danger = tinted text that
+ * fills on hover; icon buttons = squares with tint hover.
+ * Every variant ships default/hover/focus-visible/active/disabled.
+ * ============================================================ */
+
+.btn {
+  min-height: var(--btn-h);
+  padding: 7px 16px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 550;
+  letter-spacing: normal;
+  border: 1px solid transparent;
+  gap: var(--space-2);
+  transition: background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+}
+
+.btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent-ring);
+}
+
+/* primary: filled, inner top light, shadow lift on hover */
+.btn--primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 3px 8px rgba(0, 0, 0, 0.3);
+}
+
+.btn--primary:active:not(:disabled) {
+  background: var(--accent-hover);
+  box-shadow: none;
+}
+
+/* ghost → borderless tonal: hairline hanya saat hover (di Konteks yang
+   butuh border, tambahkan .btn--outline) */
+.btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+  box-shadow: none;
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: var(--bg-surface-3);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.btn--ghost:active:not(:disabled) {
+  background: var(--bg-surface-3);
+  color: var(--text-primary);
+}
+
+/* varian bordered eksplisit untuk konteks yang memang butuh garis */
+.btn--outline {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.btn--outline:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+/* danger: teks tinted → fill tint saat hover */
+.btn--danger {
+  background: transparent;
+  border-color: transparent;
+  color: var(--error);
+  box-shadow: none;
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: var(--error-bg);
+  border-color: transparent;
+  color: var(--error);
+}
+
+/* small + size tokens */
+.btn--sm,
+.zcode-btn-sm {
+  min-height: var(--btn-h-sm);
+  padding: 5px 11px;
+  font-size: var(--text-meta);
+  border-radius: var(--radius-sm);
+}
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--bg-surface-3);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.icon-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.icon-btn:focus-visible,
+.toast-close:focus-visible,
+.attach-remove:focus-visible,
+.chat-code-copy-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent-ring);
+}
+
+/* chips = tombol mini: treatment sama dengan btn--sm */
+.mission-target-chip,
+.quick-preset-chip,
+.attach-chip,
+.queue-chip {
+  min-height: 28px;
+  border-radius: 999px;
+  font-size: var(--text-meta);
+}
+
+/* ---- input system 2026: recessed, focus ring, hover (§5) ---- */
+
+.input,
+.select,
+textarea.input {
+  min-height: var(--btn-h);
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  line-height: var(--leading-ui);
+  transition: border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.input:hover:not(:focus),
+.select:hover:not(:focus) {
+  border-color: var(--text-muted);
+}
+
+.input:focus-visible,
+.select:focus-visible,
+textarea.input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+  background: var(--bg-surface);
+}
+
+.input::placeholder,
+textarea.input::placeholder,
+.select::placeholder {
+  color: var(--text-muted);
+}
+
+textarea.input {
+  min-height: 88px;
+  line-height: var(--leading-body);
+  resize: vertical;
+}
+
+select.input,
+.select {
+  padding-right: 28px;
+}
+
+/* composer textarea: di dalam console — tanpa border sendiri */
+.composer-input {
+  background: transparent;
+  border: none;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+
+.composer-input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
