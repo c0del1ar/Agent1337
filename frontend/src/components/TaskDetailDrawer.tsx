@@ -112,6 +112,9 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
   }, [convAgents.length, task?.tool]);
 
   if (!task) {
+    // Cabang loading berstruktur SAMA dengan cabang penuh (overlay →
+    // aside → head → body kosong): React mempertahankan node DOM saat
+    // taskGet selesai — isi terisi tanpa ganti subtree, tanpa blink.
     return (
       <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
         <aside
@@ -137,6 +140,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
               <XIcon />
             </button>
           </div>
+          <div className="drawer-body" />
         </aside>
       </div>
     );

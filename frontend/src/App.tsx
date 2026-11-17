@@ -231,6 +231,18 @@ export default function App() {
     [tasks, activeConvId],
   );
 
+  // Preload chunk task drawer: pembukaan pertama TIDAK BOLEH melewati
+  // Suspense fallback kosong (blank → pop = blink). Chunk di-warm saat
+  // ada task pertama dan saat idle awal; sesudah itu ia ter-cache.
+  useEffect(() => {
+    const warm = () => void import("./components/TaskDetailDrawer");
+    const idle = window.setTimeout(warm, 2000);
+    return () => window.clearTimeout(idle);
+  }, []);
+  useEffect(() => {
+    if (Object.keys(tasks).length > 0) void import("./components/TaskDetailDrawer");
+  }, [tasks]);
+
   // Matriks ATT&CK hanya berbicara tentang percakapan aktif: teknik yang
   // dijalankan di chat lain bukan bagian dari engagement ini.
   const convTasks = useMemo(
@@ -1243,7 +1255,7 @@ export default function App() {
       />
 
       {drawerTaskId && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<div className="drawer-skeleton" aria-hidden="true" />}>
           <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
         </Suspense>
       )}

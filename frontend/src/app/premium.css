@@ -8936,3 +8936,34 @@ select.input,
 .provider-remove {
   margin-left: auto;
 }
+
+/* ---- task drawer: solid, tanpa glass blur; skeleton saat chunk load ---- */
+
+/* compositor memaksa glass dengan !important — skin ini menimpanya
+   (urutan premium lebih akhir, sama-specificity !important menang). */
+.task-drawer {
+  background: var(--bg-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--border-subtle) !important;
+  box-shadow: var(--shadow-overlay) !important;
+}
+
+.task-drawer .drawer-head {
+  background: var(--bg-surface) !important;
+}
+
+/* skeleton: panel statis dengan dimensi yang sama — chunk load tidak
+   pernah terlihat sebagai blank-then-pop */
+.drawer-skeleton {
+  position: fixed;
+  top: var(--tile-gap);
+  right: var(--tile-gap);
+  bottom: var(--tile-gap);
+  width: min(600px, calc(100vw - 2 * var(--tile-gap)));
+  border-radius: var(--tile-radius);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-overlay);
+  z-index: 50;
+}
