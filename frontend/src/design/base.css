@@ -19,7 +19,7 @@ body {
   margin: 0;
   font-family: var(--font-sans);
   font-size: var(--text-base);
-  line-height: 1.5;
+  line-height: var(--leading-ui);
   color: var(--text-primary);
   background: var(--bg-app);
   -webkit-font-smoothing: antialiased;
@@ -49,6 +49,7 @@ body {
 .mono {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+  line-height: var(--leading-code);
 }
 
 code,

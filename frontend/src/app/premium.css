@@ -7005,3 +7005,570 @@ pre,
     transform: none;
   }
 }
+
+/* ============================================================
+ * Obsidian Solid — v2 skin (DESIGN/UI.md v2)
+ *
+ * Solid surfaces, one accent, readable-first typography, calm
+ * motion. This section is the TOP skin layer: it overrides the
+ * glass/glow generation above it. Rules:
+ *   - no gradients, no glow, no per-tile shadows
+ *   - font-size only via calc(--font-scale) (guard test)
+ *   - text contrast >= 4.5:1 (guard test)
+ * ============================================================ */
+
+/* ---- global ---- */
+
+body {
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  letter-spacing: normal;
+}
+
+/* ---- conversation: measure, spacing, role anatomy ---- */
+
+.chat-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-width: var(--chat-max-w);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5) var(--space-8);
+}
+
+.zcode-msg {
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border: none;
+  padding: 0;
+}
+
+/* role anatomy: 2px left rail, bukan bubble */
+.zcode-msg--user {
+  border-left: 2px solid var(--accent);
+  padding-left: var(--space-4);
+}
+
+.zcode-msg--assistant {
+  border-left: 2px solid var(--border-strong);
+  padding-left: var(--space-4);
+}
+
+/* user "bubble" dibongkar: blok datar, teks penuh */
+.zcode-user-bubble {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.zcode-user-text {
+  font-size: var(--text-body);
+  line-height: var(--leading-chat);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+.zcode-assistant-head {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.zcode-assistant-badge {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  gap: 6px;
+}
+
+.zcode-msg-time {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+.zcode-msg-footer {
+  margin-top: var(--space-1);
+  opacity: 0.85;
+}
+
+/* ---- markdown prose (§4.2/§4.3) ---- */
+
+.zcode-msg-body.md,
+.zcode-msg-body.md p {
+  font-size: var(--text-chat);
+  line-height: var(--leading-chat);
+}
+
+.zcode-msg-body.md p {
+  margin: 0 0 var(--space-3);
+}
+
+.zcode-msg-body.md p:last-child {
+  margin-bottom: 0;
+}
+
+.zcode-msg-body.md h1,
+.zcode-msg-body.md h2,
+.zcode-msg-body.md h3,
+.zcode-msg-body.md h4 {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: var(--space-4) 0 var(--space-2);
+  line-height: 1.35;
+}
+
+.zcode-msg-body.md h1 {
+  font-size: var(--text-lg);
+}
+
+.zcode-msg-body.md h2 {
+  font-size: var(--text-lg);
+}
+
+.zcode-msg-body.md h3,
+.zcode-msg-body.md h4 {
+  font-size: var(--text-body);
+}
+
+.zcode-msg-body.md ul,
+.zcode-msg-body.md ol {
+  margin: 0 0 var(--space-3);
+  padding-left: 20px;
+}
+
+.zcode-msg-body.md li {
+  margin-bottom: 6px;
+}
+
+.zcode-msg-body.md blockquote {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.zcode-msg-body.md hr {
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  margin: var(--space-4) 0;
+}
+
+.zcode-inline-code {
+  background: var(--bg-raised);
+  border: none;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: var(--text-code);
+  color: var(--text-secondary);
+}
+
+/* tabel: scroll horizontal milik tabel, bukan chat (§4.3) */
+.md-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  margin: var(--space-3) 0;
+  background: var(--bg-surface);
+}
+
+.md-table-scroll table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
+}
+
+.md-table-scroll th,
+.md-table-scroll td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.md-table-scroll th {
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-raised);
+  white-space: nowrap;
+}
+
+.md-table-scroll tr:last-child td {
+  border-bottom: none;
+}
+
+/* code block: solid inset, internal scroll, no fake chrome */
+.chat-code-block {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  margin: var(--space-3) 0;
+  overflow: hidden;
+}
+
+.chat-code-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chat-code-lang {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+.chat-code-meta {
+  margin-left: auto;
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+.chat-code-copy-btn {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.chat-code-copy-btn:hover {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.chat-code-pre {
+  max-height: 480px;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+}
+
+/* ---- thinking: collapsible, solid, tanpa sheen (§4.2) ---- */
+
+.zcode-thinking {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0;
+  box-shadow: none;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.zcode-thinking::after {
+  display: none;
+}
+
+.zcode-thinking-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.zcode-thinking-toggle:hover {
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
+.zcode-thinking-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.zcode-thinking--open .zcode-thinking-chevron {
+  transform: rotate(90deg);
+}
+
+.zcode-thinking--open .zcode-thinking-toggle {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.zcode-thoughts-body {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  background: var(--bg-inset);
+}
+
+.zcode-thinking-row-wrap {
+  padding: var(--space-2) 0;
+}
+
+.zcode-thinking-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.zcode-thinking-label {
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- tool rows: quiet until expanded (§4.5) ---- */
+
+.zcode-tool {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  margin: var(--space-2) 0;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.zcode-tool-header {
+  min-height: 36px;
+  padding: 6px 12px;
+  background: none;
+  gap: var(--space-2);
+}
+
+.zcode-tool-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.zcode-badge {
+  font-size: var(--text-meta);
+  background: var(--bg-raised);
+  color: var(--text-muted);
+  border: none;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.zcode-foldout,
+.zcode-foldout-section {
+  background: var(--bg-inset);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.zcode-foldout-section-title {
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+.zcode-foldout-code {
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+}
+
+/* approval: tetap elemen paling menonjol (§4.5) */
+.zcode-tool--gate,
+.zcode-tool.zcode-tool--pending {
+  border-left: 2px solid var(--warn);
+}
+
+/* ---- composer ---- */
+
+.composer-bar {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+
+.composer-queue {
+  background: var(--bg-raised);
+  border-radius: var(--radius-md);
+}
+
+.queue-chip {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+/* ---- scroll pill ---- */
+
+.chat-scroll-bottom-btn {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-float);
+  font-size: var(--text-sm);
+  padding: 8px 14px;
+}
+
+.chat-scroll-bottom-btn:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.chat-scroll-bottom-btn--unread {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+/* ---- settings: satu kolom, anatomi baris seragam (§5) ---- */
+
+.settings-card {
+  max-width: 760px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+.settings-card-head {
+  padding: var(--space-4) var(--space-5) 0;
+}
+
+.settings-card-title {
+  font-size: var(--text-h3);
+  font-weight: 600;
+}
+
+.settings-card-desc {
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-muted);
+  padding: 6px var(--space-5) 0;
+  margin: 0;
+}
+
+.settings-rows {
+  padding: var(--space-2) var(--space-5) var(--space-3);
+}
+
+.settings-row {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--border-subtle);
+  min-height: 36px;
+}
+
+.settings-row:last-child {
+  border-bottom: none;
+}
+
+.settings-row-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: var(--leading-ui);
+}
+
+.settings-row-desc {
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-muted);
+  margin-top: 4px;
+  max-width: 52ch;
+}
+
+.settings-note {
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.settings-switch {
+  width: 36px;
+  height: 20px;
+}
+
+/* ---- shell: solid drawer tanpa blur, tanpa width animation ---- */
+
+.sidebar {
+  transition: none;
+}
+
+.sidebar-drawer-overlay {
+  background: var(--bg-sidebar);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-right: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-overlay);
+}
+
+.sidebar-backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.sidebar-drawer-pinned {
+  background: var(--bg-sidebar);
+}
+
+.sidebar-resize-handle:hover .sidebar-resize-handle-bar,
+.sidebar-resize-handle.is-resizing .sidebar-resize-handle-bar {
+  box-shadow: none;
+}
+
+/* ---- buttons & inputs: seragam 36px ---- */
+
+.btn {
+  min-height: 36px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  padding: 6px 14px;
+}
+
+.btn--sm {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: var(--text-meta);
+}
+
+.btn--primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 1px solid var(--accent);
+}
+
+.btn--primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.btn--ghost {
+  background: none;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.btn--ghost:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+input[type="text"],
+input[type="password"],
+input[type="number"],
+input[type="search"],
+select,
+textarea {
+  border-radius: var(--radius-md);
+  border-color: var(--border-strong);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}

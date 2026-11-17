@@ -59,7 +59,16 @@ describe("ChatArea — live stream isolation", () => {
     useChatStore.getState().reset();
   });
 
-  it("appends streamed text in place instead of remounting the live block", () => {
+  // Live markdown di-throttle 150ms (DESIGN/UI.md §4.2): re-parse tumbuh
+  // dibatasi, node TETAP yang sama. Helper ini memajukan waktu agar
+  // nilai throttled ter-flush sebelum asersi konten.
+  async function flushLiveMarkdown() {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 170));
+    });
+  }
+
+  it("appends streamed text in place instead of remounting the live block", async () => {
     seedConversation();
     const { container } = renderChatArea();
 
@@ -74,10 +83,11 @@ describe("ChatArea — live stream isolation", () => {
     // Node yang sama, teks bertambah — bukan blok baru.
     const after = container.querySelectorAll(".zcode-msg-body.md")[1];
     expect(after).toBe(liveBody);
+    await flushLiveMarkdown();
     expect(after?.textContent).toBe("partial answer");
   });
 
-  it("keeps finished messages mounted across stream updates", () => {
+  it("keeps finished messages mounted across stream updates", async () => {
     seedConversation();
     const { container } = renderChatArea();
 
@@ -92,6 +102,7 @@ describe("ChatArea — live stream isolation", () => {
     const after = container.querySelectorAll(".zcode-msg-body.md");
     expect(after[0]).toBe(persistedNode);
     expect(container.textContent).toContain("earlier");
+    await flushLiveMarkdown();
     expect(container.textContent).toContain("partial more");
   });
 

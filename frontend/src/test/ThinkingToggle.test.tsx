@@ -37,7 +37,7 @@ describe("ChatArea — thinking output toggle", () => {
     useChatStore.getState().reset();
   });
 
-  it("renders the live thought body and the stored thought block when enabled", () => {
+  it("renders the live thought body and the stored thought block when enabled", async () => {
     seed(true);
     const { container } = render(
       React.createElement(ChatArea, {
@@ -48,7 +48,17 @@ describe("ChatArea — thinking output toggle", () => {
       }),
     );
 
-    expect(container.querySelector(".zcode-thoughts-body--live")).toBeTruthy();
+    // Live thinking kini COLLAPSIBLE tertutup secara default (DESIGN/UI.md
+    // §4.2): toggle terlihat, baris terakhir reasoning tetap terbaca di
+    // label, dan isi penuh muncul setelah di-expand.
+    const toggle = container.querySelector<HTMLButtonElement>(".zcode-thinking-toggle");
+    expect(toggle).toBeTruthy();
+    expect(container.textContent).toContain("menimbang langkah berikutnya");
+    fireEvent.click(toggle!);
+    expect(container.querySelector(".zcode-thoughts-body")).toBeTruthy();
+    expect(container.querySelector(".zcode-thoughts-body")?.textContent).toContain(
+      "menimbang langkah berikutnya",
+    );
 
     // Blok riwayat collapsed by default — expand it to see the stored text.
     const head = container.querySelector<HTMLButtonElement>(".zcode-thoughts-head");
@@ -68,7 +78,8 @@ describe("ChatArea — thinking output toggle", () => {
       }),
     );
 
-    expect(container.querySelector(".zcode-thoughts-body--live")).toBeNull();
+    expect(container.querySelector(".zcode-thinking-toggle")).toBeNull();
+    expect(container.querySelector(".zcode-thoughts-body")).toBeNull();
     expect(container.querySelector(".zcode-thoughts")).toBeNull();
     expect(container.textContent).not.toContain("pikiran yang tersimpan");
 
@@ -87,6 +98,6 @@ describe("ChatArea — thinking output toggle", () => {
         onContinue: () => undefined,
       }),
     );
-    expect(container.querySelector(".zcode-thoughts-body--live")).toBeTruthy();
+    expect(container.querySelector(".zcode-thinking-toggle")).toBeTruthy();
   });
 });

@@ -49,17 +49,34 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
   const [isPinned, setIsPinned] = useState(true);
   const [hasNewMessages, setHasNewMessages] = useState(false);
   const isPinnedRef = useRef(true);
+  // Follow stream ter-batch rAF: satu penulisan scrollTop per frame,
+  // bukan per fragmen (kontrak scroll DESIGN/UI.md §4.1).
+  const followRafRef = useRef(0);
 
-  // Monitor user scroll position: pin when within 80px of bottom, unpin when scrolled up
-  const handleScroll = useCallback(() => {
+  const FOLLOW_THRESHOLD = 120;
+
+  // Satu-satunya evaluator keadaan pin. Scroll dari elemen DALAM container
+  // (thought box, code block) bubble ke sini dan SELALU diabaikan — mereka
+  // punya kepemilikan scroll sendiri.
+  const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || e.target !== el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const pinned = distanceFromBottom <= 80;
+    const pinned = distanceFromBottom <= FOLLOW_THRESHOLD;
     isPinnedRef.current = pinned;
     setIsPinned(pinned);
     if (pinned) {
       setHasNewMessages(false);
+    }
+  }, []);
+
+  // Wheel ke atas adalah NIAT membaca ke belakang: lepas pin seketika,
+  // sebelum event scroll (dan fragmen stream berikutnya) sempat membalikkan
+  // keadaan. Inilah yang membunuh "nyangkut ke bawah mulu".
+  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY < 0 && isPinnedRef.current) {
+      isPinnedRef.current = false;
+      setIsPinned(false);
     }
   }, []);
 
@@ -86,13 +103,24 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
   // terkumpul. Callback-nya imperatif: tidak ada state yang ditulis di sini,
   // sehingga langganan state stream tetap terkunci di leaf LiveTurn.
   const followStream = useCallback(() => {
-    if (isPinnedRef.current) {
-      const el = scrollRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
-    } else {
+    if (!isPinnedRef.current) {
       setHasNewMessages(true);
+      return;
     }
+    if (followRafRef.current) return;
+    followRafRef.current = requestAnimationFrame(() => {
+      followRafRef.current = 0;
+      const el = scrollRef.current;
+      if (el && isPinnedRef.current) el.scrollTop = el.scrollHeight;
+    });
   }, []);
+
+  useEffect(
+    () => () => {
+      if (followRafRef.current) cancelAnimationFrame(followRafRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (prevConvIdRef.current !== activeConvId) return;
@@ -196,6 +224,7 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
           aria-label="Chat messages history"
           ref={scrollRef}
           onScroll={handleScroll}
+          onWheel={handleWheel}
           key={activeConvId || "active"}
         >
           <div className="chat-inner">
