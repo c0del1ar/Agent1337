@@ -206,8 +206,9 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                 the gateway.
               </li>
               <li>
-                <strong>Platform + handle</strong> — only used to auto-sync entries from the
-                platform's API. Manual entries work for any target without it.
+                <strong>Platform + handle</strong> — identity and the auto-sync source only
+                (sync supports HackerOne). Manual entries work for any platform, including
+                Bugcrowd, without any API token.
               </li>
               <li>
                 <strong>Auth profiles</strong> (below) — sessions the agent replays: scanner tools
@@ -246,6 +247,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   <span>Platform</span>
                   <select
                     className="input"
+                    title="Identity + sync source only. The agent reads the scope list from this panel regardless; auto-sync supports HackerOne."
                     value={cfg.platform ?? ""}
                     onChange={(e) => setCfg({ ...cfg, platform: e.target.value })}
                   >
@@ -325,11 +327,13 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                 </div>
               ) : null}
 
+              {(cfg.platform ?? "") === "hackerone" ? (
+              <>
               <div className="settings-sublabel">HackerOne sync (optional)</div>
               <p className="scope-auth-hint">
-                The HackerOne API token is <strong>only</strong> needed to auto-sync this program's
-                entries and to search disclosed reports. The agent reads the scope entries above
-                without any token — and can read the live program page through its browser session.
+                The token is <strong>only</strong> for auto-syncing this program's entries and
+                searching disclosed HackerOne reports. The agent reads the scope entries above
+                without any token.
               </p>
               <div className="scope-sync-row">
                 <input
@@ -359,6 +363,17 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   </span>
                 ) : null}
               </div>
+              </>
+              ) : (
+                <p className="scope-auth-hint">
+                  Auto-sync from a platform API currently supports <strong>HackerOne only</strong>.
+                  For {cfg.platform ? `${cfg.platform}` : "this program"} — add scope entries
+                  manually below, or ask the agent to read the program/engagement page with its
+                  browser session (<code>browser_open</code> + snapshot). Your posted reports on
+                  the platform are also visible to the agent through that browser session — no API
+                  token needed.
+                </p>
+              )}
 
               <div className="scope-auth-section" aria-label="Auth profiles">
                 <div className="project-reports-head">
