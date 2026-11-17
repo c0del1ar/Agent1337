@@ -266,7 +266,7 @@
 
 .tile-action-btn.is-active {
   color: var(--accent);
-  background: rgba(139, 92, 246, 0.15);
+  background: rgba(205, 245, 82, 0.15);
 }
 
 .compositor-tile-body {
@@ -465,7 +465,7 @@
 
 .sidebar-resize-handle:hover,
 .sidebar-resize-handle.is-resizing {
-  background: rgba(139, 92, 246, 0.08);
+  background: rgba(205, 245, 82, 0.08);
 }
 
 .sidebar-resize-handle:hover .sidebar-resize-handle-bar,
@@ -473,7 +473,7 @@
   background: var(--accent);
   opacity: 1;
   height: 64px;
-  box-shadow: 0 0 8px rgba(139, 92, 246, 0.5);
+  box-shadow: 0 0 8px rgba(205, 245, 82, 0.5);
 }
 
 .sidebar-head-title {
@@ -691,18 +691,18 @@
   gap: 5px;
   padding: 1px 7px;
   border-radius: var(--radius-sm);
-  background: rgba(139, 92, 246, 0.14);
+  background: rgba(205, 245, 82, 0.14);
   color: var(--accent);
   font-weight: 700;
   font-size: calc(11px * var(--font-scale, 1));
   letter-spacing: 0.04em;
   cursor: pointer;
-  border: 1px solid rgba(139, 92, 246, 0.28);
+  border: 1px solid rgba(205, 245, 82, 0.28);
   transition: all var(--dur-fast) var(--ease-compositor);
 }
 
 .statusbar-mode-pill:hover {
-  background: rgba(139, 92, 246, 0.24);
+  background: rgba(205, 245, 82, 0.24);
 }
 
 .statusbar-project-chip {
@@ -1116,7 +1116,7 @@
 }
 
 .approval-diff-line--hunk {
-  background: rgba(139, 92, 246, 0.1);
+  background: rgba(205, 245, 82, 0.1);
   color: var(--accent);
   font-weight: 600;
 }
@@ -1543,8 +1543,8 @@
 }
 
 .palette-tab.is-active {
-  background: rgba(139, 92, 246, 0.15);
-  border-color: rgba(139, 92, 246, 0.4);
+  background: rgba(205, 245, 82, 0.15);
+  border-color: rgba(205, 245, 82, 0.4);
   color: var(--accent);
   font-weight: 600;
 }
@@ -1579,7 +1579,7 @@
 }
 
 .palette-item.is-active {
-  background: rgba(139, 92, 246, 0.12) !important;
+  background: rgba(205, 245, 82, 0.12) !important;
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
@@ -1597,7 +1597,7 @@
 
 .palette-item.is-active .palette-item-icon {
   color: var(--accent);
-  background: rgba(139, 92, 246, 0.2);
+  background: rgba(205, 245, 82, 0.2);
 }
 
 .palette-item-content {
@@ -1678,7 +1678,7 @@
 }
 
 .palette-reset-filter:hover {
-  background: rgba(139, 92, 246, 0.12);
+  background: rgba(205, 245, 82, 0.12);
   border-color: var(--accent);
 }
 
@@ -1696,7 +1696,7 @@
 }
 
 #chat-messages-scroll:focus-visible {
-  outline: 1px solid rgba(139, 92, 246, 0.35) !important;
+  outline: 1px solid rgba(205, 245, 82, 0.35) !important;
   outline-offset: -2px !important;
 }
 
@@ -1711,13 +1711,13 @@
 }
 
 .task-sidebar-list:focus-visible {
-  outline: 1px solid rgba(139, 92, 246, 0.4) !important;
+  outline: 1px solid rgba(205, 245, 82, 0.4) !important;
   border-radius: var(--radius-md);
 }
 
 .task-sidebar-card.is-keyboard-cursor {
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(139, 92, 246, 0.25) !important;
+  box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(205, 245, 82, 0.25) !important;
   background: var(--bg-raised) !important;
 }
 
@@ -2055,7 +2055,7 @@
 }
 
 .settings-nav-item.is-active {
-  background: rgba(139, 92, 246, 0.15);
+  background: rgba(205, 245, 82, 0.15);
   color: var(--accent);
   font-weight: 600;
 }
@@ -2158,7 +2158,7 @@
 .settings-page .input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
+  box-shadow: 0 0 0 3px rgba(205, 245, 82, 0.15);
 }
 .settings-page-title-group svg {
   color: var(--accent);
@@ -2180,7 +2180,7 @@
   width: 28px;
   height: 28px;
   border-radius: var(--radius-sm);
-  background: rgba(139, 92, 246, 0.13);
+  background: rgba(205, 245, 82, 0.13);
   color: var(--accent);
   flex-shrink: 0;
 }
@@ -2318,7 +2318,7 @@
   box-shadow: none;
 }
 .settings-page .settings-segmented .btn:hover {
-  background: rgba(139, 92, 246, 0.1);
+  background: rgba(205, 245, 82, 0.1);
   color: var(--text-primary);
 }
 .settings-page .settings-segmented .btn.is-selected {
@@ -2377,7 +2377,7 @@
   justify-content: space-between;
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
-  background: rgba(139, 92, 246, 0.06);
+  background: rgba(205, 245, 82, 0.06);
 }
 
 .report-compare-title {
@@ -3095,7 +3095,7 @@
   outline: none;
   border-color: var(--accent);
   background: rgba(127, 127, 127, 0.05);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+  box-shadow: 0 0 0 3px rgba(205, 245, 82, 0.18);
 }
 .settings-input::placeholder {
   color: var(--text-muted);
@@ -3163,7 +3163,7 @@ select.settings-input {
 .provider-preset-chip:hover {
   border-color: var(--accent);
   color: var(--text-primary);
-  background: rgba(139, 92, 246, 0.1);
+  background: rgba(205, 245, 82, 0.1);
 }
 
 /* Kolom model di strip tambah provider. */
@@ -3205,11 +3205,11 @@ select.settings-input {
 }
 .provider-card:hover {
   border-color: var(--accent);
-  background: rgba(139, 92, 246, 0.08);
+  background: rgba(205, 245, 82, 0.08);
 }
 .provider-card.is-picked {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
+  box-shadow: 0 0 0 3px rgba(205, 245, 82, 0.15);
 }
 
 .provider-card-name {
@@ -3274,7 +3274,7 @@ select.settings-input {
 
 .provider-item-wrap.is-open > .model-item {
   border-color: var(--accent);
-  background: rgba(139, 92, 246, 0.1);
+  background: rgba(205, 245, 82, 0.1);
 }
 
 .provider-flyout-chevron {
@@ -3456,7 +3456,7 @@ select.settings-input {
 }
 .pb-palette-item:hover {
   border-color: var(--accent);
-  background: rgba(139, 92, 246, 0.1);
+  background: rgba(205, 245, 82, 0.1);
 }
 
 .pb-graph-canvas {
@@ -3510,7 +3510,7 @@ select.settings-input {
 }
 .pb-node.is-selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
+  box-shadow: 0 0 0 3px rgba(205, 245, 82, 0.15);
 }
 .pb-node.is-dragging {
   opacity: 0.55;

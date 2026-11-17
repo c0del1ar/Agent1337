@@ -36,7 +36,7 @@ pre,
 }
 
 ::selection {
-  background: rgba(139, 92, 246, 0.42) !important;
+  background: rgba(205, 245, 82, 0.42) !important;
   color: #fff !important;
 }
 
@@ -133,7 +133,7 @@ pre,
 .rail-btn.is-active {
   background: var(--accent-subtle);
   color: var(--accent);
-  box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(205, 245, 82, 0.22);
 }
 
 /* Active rail item gets a hairline indicator, like a compositor tag. */
@@ -279,7 +279,7 @@ pre,
 }
 
 .sidebar-search:focus-within {
-  border-color: rgba(139, 92, 246, 0.5);
+  border-color: rgba(205, 245, 82, 0.5);
   background: var(--bg-surface);
   box-shadow: 0 0 0 3px var(--accent-subtle);
 }
@@ -505,7 +505,7 @@ pre,
 }
 
 .composer:focus-within {
-  border-color: rgba(139, 92, 246, 0.5);
+  border-color: rgba(205, 245, 82, 0.5);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
     0 0 0 4px var(--accent-subtle),
@@ -551,7 +551,7 @@ pre,
 }
 
 .mode-trigger.is-open {
-  border-color: rgba(139, 92, 246, 0.55);
+  border-color: rgba(205, 245, 82, 0.55);
   background: var(--bg-surface);
   box-shadow: 0 0 0 3px var(--accent-subtle);
 }
@@ -756,7 +756,7 @@ pre,
   border-radius: 12px;
   padding: 7px 14px;
   background: color-mix(in srgb, var(--bg-surface) 78%, var(--accent) 22%);
-  border: 1px solid rgba(139, 92, 246, 0.26);
+  border: 1px solid rgba(205, 245, 82, 0.26);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
@@ -785,7 +785,7 @@ pre,
 
 .zcode-thoughts {
   border-radius: 12px;
-  border-left: 2px solid rgba(139, 92, 246, 0.55);
+  border-left: 2px solid rgba(205, 245, 82, 0.55);
   background: color-mix(in srgb, var(--bg-inset) 88%, var(--accent) 12%);
 }
 
@@ -1153,7 +1153,7 @@ pre,
 
 .palette-tab.is-active {
   background: var(--accent-subtle);
-  border-color: rgba(139, 92, 246, 0.34);
+  border-color: rgba(205, 245, 82, 0.34);
   color: var(--violet-300);
 }
 
@@ -1200,7 +1200,7 @@ pre,
 .palette-item.is-active .palette-item-icon {
   color: var(--violet-300);
   background: var(--accent-subtle);
-  border-color: rgba(139, 92, 246, 0.3);
+  border-color: rgba(205, 245, 82, 0.3);
 }
 
 .palette-label {
@@ -1377,7 +1377,7 @@ pre,
 }
 
 .task-sidebar-quick-btn:hover {
-  border-color: rgba(139, 92, 246, 0.4);
+  border-color: rgba(205, 245, 82, 0.4);
   background: var(--accent-subtle);
 }
 
@@ -1393,14 +1393,14 @@ pre,
 
 .mini-window-card:hover,
 .task-card:hover {
-  border-color: rgba(139, 92, 246, 0.35);
+  border-color: rgba(205, 245, 82, 0.35);
 }
 
 .mini-window-card.is-active-card,
 .task-card--active {
-  border-color: rgba(139, 92, 246, 0.55);
+  border-color: rgba(205, 245, 82, 0.55);
   box-shadow:
-    inset 0 0 0 1px rgba(139, 92, 246, 0.16),
+    inset 0 0 0 1px rgba(205, 245, 82, 0.16),
     0 12px 28px -22px rgba(0, 0, 0, 0.9);
 }
 
@@ -1465,12 +1465,12 @@ pre,
   font-size: calc(10px * var(--font-scale, 1));
   letter-spacing: 0.07em;
   background: var(--accent-subtle);
-  border: 1px solid rgba(139, 92, 246, 0.26);
+  border: 1px solid rgba(205, 245, 82, 0.26);
   color: var(--violet-300);
 }
 
 .statusbar-mode-pill:hover {
-  background: rgba(139, 92, 246, 0.22);
+  background: rgba(205, 245, 82, 0.22);
 }
 
 .statusbar-project-chip {
@@ -1865,9 +1865,9 @@ pre,
 }
 
 .zcode-tool.zcode-tool--running {
-  border-color: rgba(139, 92, 246, 0.3);
+  border-color: rgba(205, 245, 82, 0.3);
   background:
-    linear-gradient(90deg, rgba(139, 92, 246, 0.07), transparent 46%),
+    linear-gradient(90deg, rgba(205, 245, 82, 0.07), transparent 46%),
     color-mix(in srgb, var(--bg-surface) 94%, var(--bg-inset) 6%);
 }
 
@@ -1915,7 +1915,7 @@ pre,
 }
 
 .zcode-tool.is-expanded {
-  border-color: rgba(139, 92, 246, 0.38);
+  border-color: rgba(205, 245, 82, 0.38);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.035),
     0 18px 40px -26px rgba(0, 0, 0, 0.95);
@@ -1960,8 +1960,8 @@ pre,
 }
 
 .zcode-tool--running .zcode-tool-icon {
-  background: rgba(139, 92, 246, 0.1);
-  border-color: rgba(139, 92, 246, 0.26);
+  background: rgba(205, 245, 82, 0.1);
+  border-color: rgba(205, 245, 82, 0.26);
 }
 
 .zcode-tool--error .zcode-tool-icon {
@@ -2494,7 +2494,7 @@ pre,
 .approval-risk-low {
   border-left-width: 3px !important;
   background:
-    linear-gradient(90deg, rgba(139, 92, 246, 0.055), transparent 46%),
+    linear-gradient(90deg, rgba(205, 245, 82, 0.055), transparent 46%),
     var(--bg-surface);
 }
 
@@ -2625,7 +2625,7 @@ pre,
   border-radius: 8px;
   border-color: rgba(167, 139, 250, 0.18);
   background:
-    linear-gradient(180deg, rgba(139, 92, 246, 0.06), transparent 70%),
+    linear-gradient(180deg, rgba(205, 245, 82, 0.06), transparent 70%),
     var(--bg-inset);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
 }
@@ -2714,7 +2714,7 @@ pre,
 }
 
 .approval-diff-line--hunk {
-  background: rgba(139, 92, 246, 0.12);
+  background: rgba(205, 245, 82, 0.12);
   color: var(--violet-300);
   letter-spacing: 0.01em;
 }
@@ -2743,7 +2743,7 @@ pre,
 }
 
 .approval-diff-expand-btn:hover {
-  background: rgba(139, 92, 246, 0.1);
+  background: rgba(205, 245, 82, 0.1);
 }
 
 .approval-meta-row {
@@ -3373,7 +3373,7 @@ pre,
 
 .drawer-copy-id:hover {
   color: var(--violet-300);
-  border-color: rgba(139, 92, 246, 0.28);
+  border-color: rgba(205, 245, 82, 0.28);
 }
 
 .drawer-timeline {
@@ -3668,8 +3668,8 @@ pre,
 .drawer-console .input:focus,
 .drawer-console .select:focus {
   outline: none;
-  border-color: rgba(139, 92, 246, 0.5);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
+  border-color: rgba(205, 245, 82, 0.5);
+  box-shadow: 0 0 0 3px rgba(205, 245, 82, 0.12);
 }
 
 .drawer-page-meta {
@@ -3723,7 +3723,7 @@ pre,
 }
 
 .result-table-wrap .result-table tbody tr:hover {
-  background: rgba(139, 92, 246, 0.055);
+  background: rgba(205, 245, 82, 0.055);
 }
 
 .result-table-wrap .result-table tbody tr:last-child td {
@@ -4136,7 +4136,7 @@ pre,
 }
 
 .drawer-console .log-line:hover {
-  background: rgba(139, 92, 246, 0.075);
+  background: rgba(205, 245, 82, 0.075);
 }
 
 .drawer-console-foot {
@@ -4197,8 +4197,8 @@ pre,
   height: 30px;
   flex-shrink: 0;
   border-radius: 8px;
-  border: 1px solid rgba(139, 92, 246, 0.24);
-  background: rgba(139, 92, 246, 0.09);
+  border: 1px solid rgba(205, 245, 82, 0.24);
+  background: rgba(205, 245, 82, 0.09);
   color: var(--violet-300);
 }
 
@@ -4308,8 +4308,8 @@ pre,
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  border: 1px solid rgba(139, 92, 246, 0.22);
-  background: rgba(139, 92, 246, 0.07);
+  border: 1px solid rgba(205, 245, 82, 0.22);
+  background: rgba(205, 245, 82, 0.07);
   color: var(--violet-300);
 }
 
@@ -4353,7 +4353,7 @@ pre,
 }
 
 .hex-row:hover {
-  background: rgba(139, 92, 246, 0.07);
+  background: rgba(205, 245, 82, 0.07);
 }
 
 .hex-off {
@@ -4411,7 +4411,7 @@ pre,
   align-items: flex-start;
   gap: 12px;
   padding: 14px;
-  border: 1px solid rgba(139, 92, 246, 0.2);
+  border: 1px solid rgba(205, 245, 82, 0.2);
   border-radius: 12px;
   overflow: hidden;
   background:
@@ -4629,10 +4629,10 @@ pre,
 .orchestrator-card {
   position: relative;
   padding: 11px 13px;
-  border: 1px solid rgba(139, 92, 246, 0.24);
+  border: 1px solid rgba(205, 245, 82, 0.24);
   border-radius: 10px;
   background:
-    linear-gradient(90deg, rgba(139, 92, 246, 0.1), transparent 62%),
+    linear-gradient(90deg, rgba(205, 245, 82, 0.1), transparent 62%),
     var(--bg-surface);
 }
 
@@ -5058,7 +5058,7 @@ pre,
 
 .kv-action:hover {
   color: var(--violet-300);
-  border-color: rgba(139, 92, 246, 0.34);
+  border-color: rgba(205, 245, 82, 0.34);
 }
 
 .drawer-code-copy {
@@ -5077,7 +5077,7 @@ pre,
 
 .drawer-code-copy:hover {
   color: #c4b5fd;
-  border-color: rgba(139, 92, 246, 0.34);
+  border-color: rgba(205, 245, 82, 0.34);
 }
 
 .counter-tile--ok::before { background: linear-gradient(180deg, var(--ok), transparent 90%); }
@@ -8092,4 +8092,85 @@ input[type="radio"] {
 .task-gate-head {
   color: var(--text-primary);
   font-weight: 600;
+}
+
+/* ============================================================
+ * Identity — "Obsidian Signal" (DESIGN/UI.md §2.6)
+ *
+ * Signature yang membedakan dari harness lain, tanpa glass/glow:
+ *   1. accent citron di SATU tempat per permukaan (fokus/primary/marker)
+ *   2. Space Grotesk di judul chrome, Inter di body, JetBrains Mono
+ *      sebagai label instrumen (uppercase + tracking)
+ *   3. dot-grid "graph paper" di canvas antar tile
+ *   4. target brackets di tile yang focused (2 sudut, aksen)
+ * ============================================================ */
+
+/* canvas: graph paper — pattern titik, bukan gradient warna */
+.compositor-canvas {
+  background-color: var(--bg-compositor);
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: var(--canvas-dot-size) var(--canvas-dot-size);
+}
+
+/* target brackets: tile focused = sudut TL + BR dengan aksen.
+   Border tile tetap; bracket DI LUAR konten (offset -5px), transform-free. */
+.compositor-tile--focused::before,
+.compositor-tile--focused::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.compositor-tile--focused::before {
+  top: -5px;
+  left: -5px;
+  border-top: 2px solid var(--accent);
+  border-left: 2px solid var(--accent);
+  border-top-left-radius: 6px;
+}
+
+.compositor-tile--focused::after {
+  bottom: -5px;
+  right: -5px;
+  border-bottom: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  border-bottom-right-radius: 6px;
+}
+
+/* judul chrome: display face (chat prose TETAP Inter) */
+.drawer-name,
+.drawer-title,
+.settings-card-title,
+.task-sidebar-title,
+.report-compare-title-main,
+.orchestrator-head,
+.composer-greeting {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* label instrumen: mono uppercase tracking — identitas struktural */
+.section-label,
+.compositor-tile-title,
+.statusbar-left,
+.statusbar-right,
+.drawer-help,
+.task-sidebar-tool-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  letter-spacing: 0.06em;
+}
+
+.compositor-tile-title {
+  text-transform: uppercase;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.statusbar-mode-pill {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }

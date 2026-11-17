@@ -744,7 +744,7 @@
   width: 34px;
   height: 34px;
   border-radius: var(--radius-sm);
-  background: rgba(139, 92, 246, 0.12);
+  background: rgba(205, 245, 82, 0.12);
   color: var(--zcode-violet-400);
   flex-shrink: 0;
 }
@@ -756,9 +756,9 @@
   letter-spacing: 0.05em;
   padding: 2px 7px;
   border-radius: 4px;
-  background: rgba(139, 92, 246, 0.15);
+  background: rgba(205, 245, 82, 0.15);
   color: var(--zcode-violet-300);
-  border: 1px solid rgba(139, 92, 246, 0.25);
+  border: 1px solid rgba(205, 245, 82, 0.25);
 }
 
 .quick-tile-body {
@@ -1129,8 +1129,8 @@
 .zcode-pipeline-step-badge.badge--running {
   border-color: var(--accent);
   color: var(--accent);
-  background: rgba(139, 92, 246, 0.16);
-  box-shadow: 0 0 8px rgba(139, 92, 246, 0.45);
+  background: rgba(205, 245, 82, 0.16);
+  box-shadow: 0 0 8px rgba(205, 245, 82, 0.45);
 }
 
 .zcode-pipeline-step-badge.badge--done {
@@ -1173,8 +1173,8 @@
 }
 
 .zcode-tool--running {
-  border-color: rgba(139, 92, 246, 0.3);
-  background: rgba(139, 92, 246, 0.04);
+  border-color: rgba(205, 245, 82, 0.3);
+  background: rgba(205, 245, 82, 0.04);
 }
 
 .zcode-tool--error {
@@ -1260,9 +1260,9 @@
 }
 
 .zcode-badge--task {
-  background: rgba(139, 92, 246, 0.16);
+  background: rgba(205, 245, 82, 0.16);
   color: var(--accent);
-  border: 1px solid rgba(139, 92, 246, 0.35);
+  border: 1px solid rgba(205, 245, 82, 0.35);
 }
 
 .zcode-badge--tool {
@@ -1426,7 +1426,7 @@
 
 .zcode-inv-tool.is-on {
   color: var(--accent);
-  border-color: rgba(139, 92, 246, 0.4);
+  border-color: rgba(205, 245, 82, 0.4);
   background: var(--accent-subtle);
 }
 
@@ -1493,7 +1493,7 @@
   font-weight: 500;
   color: var(--accent);
   background: transparent;
-  border: 1px solid rgba(139, 92, 246, 0.3);
+  border: 1px solid rgba(205, 245, 82, 0.3);
   transition: all var(--dur-fast) var(--ease);
   cursor: pointer;
 }
@@ -1772,7 +1772,7 @@
 }
 
 .zcode-log--info .zcode-term-level {
-  background: rgba(139, 92, 246, 0.2);
+  background: rgba(205, 245, 82, 0.2);
   color: var(--accent);
 }
 
@@ -1836,9 +1836,9 @@
   max-width: min(680px, 100%);
   padding: 6px 14px;
   border-radius: 20px;
-  background: rgba(139, 92, 246, 0.08);
-  border: 1px solid rgba(139, 92, 246, 0.25);
-  box-shadow: 0 2px 10px rgba(139, 92, 246, 0.1);
+  background: rgba(205, 245, 82, 0.08);
+  border: 1px solid rgba(205, 245, 82, 0.25);
+  box-shadow: 0 2px 10px rgba(205, 245, 82, 0.1);
   font-size: var(--text-xs);
   color: var(--text-primary);
   transition: all var(--dur-fast) var(--ease);
@@ -1856,7 +1856,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  border: 1.5px solid rgba(139, 92, 246, 0.3);
+  border: 1.5px solid rgba(205, 245, 82, 0.3);
   border-top-color: var(--accent);
   animation: spin 0.9s linear infinite;
   flex-shrink: 0;
@@ -1920,7 +1920,7 @@
 
 .zcode-thoughts {
   border: 1px solid var(--border-subtle);
-  border-left: 3px solid rgba(139, 92, 246, 0.5);
+  border-left: 3px solid rgba(205, 245, 82, 0.5);
   border-radius: var(--radius-md);
   background: var(--bg-inset);
   overflow: hidden;
@@ -1945,7 +1945,7 @@
 
 .zcode-thoughts-head:hover {
   color: var(--accent);
-  background: rgba(139, 92, 246, 0.08);
+  background: rgba(205, 245, 82, 0.08);
 }
 
 .zcode-thoughts-label {
@@ -2037,7 +2037,7 @@
 }
 
 .composer:focus-within {
-  border-color: rgba(139, 92, 246, 0.4);
+  border-color: rgba(205, 245, 82, 0.4);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
 }
 
@@ -2217,7 +2217,7 @@
 }
 
 .agent-card:hover {
-  border-color: rgba(139, 92, 246, 0.4);
+  border-color: rgba(205, 245, 82, 0.4);
   background: var(--bg-raised);
 }
 
@@ -2236,7 +2236,7 @@
 }
 
 .agent-branch-connector {
-  color: var(--border-muted, rgba(139, 92, 246, 0.4));
+  color: var(--border-muted, rgba(205, 245, 82, 0.4));
   font-family: var(--font-mono);
   font-size: calc(11px * var(--font-scale, 1));
   flex-shrink: 0;
@@ -2251,9 +2251,9 @@
 }
 
 .agent-role-badge--orchestrator {
-  background: rgba(139, 92, 246, 0.18);
+  background: rgba(205, 245, 82, 0.18);
   color: var(--zcode-violet-300);
-  border: 1px solid rgba(139, 92, 246, 0.35);
+  border: 1px solid rgba(205, 245, 82, 0.35);
 }
 
 .agent-role-badge--worker {
@@ -2294,7 +2294,7 @@
 }
 
 .agent-status-pill--running {
-  background: rgba(139, 92, 246, 0.18);
+  background: rgba(205, 245, 82, 0.18);
   color: var(--zcode-violet-300);
 }
 
@@ -2445,8 +2445,8 @@
   align-items: center;
   gap: var(--space-2);
   padding: 6px var(--space-4);
-  background: rgba(139, 92, 246, 0.08);
-  border-bottom: 1px solid rgba(139, 92, 246, 0.2);
+  background: rgba(205, 245, 82, 0.08);
+  border-bottom: 1px solid rgba(205, 245, 82, 0.2);
   font-size: var(--text-xs);
   color: var(--text-secondary);
   animation: agent-banner-fade var(--dur-fast) var(--ease);
@@ -2797,7 +2797,7 @@
 
 .task-card--active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px rgba(139, 92, 246, 0.12);
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px rgba(205, 245, 82, 0.12);
 }
 
 .task-card-head {
@@ -4432,7 +4432,7 @@ input.input {
 }
 
 .chat-code-block:hover {
-  border-color: rgba(139, 92, 246, 0.4);
+  border-color: rgba(205, 245, 82, 0.4);
 }
 
 .chat-code-header {
@@ -4484,7 +4484,7 @@ input.input {
 }
 
 .chat-code-copy-btn.is-copied {
-  background: rgba(139, 92, 246, 0.15);
+  background: rgba(205, 245, 82, 0.15);
   border-color: var(--ok);
   color: var(--ok);
 }
@@ -4792,8 +4792,8 @@ input.input {
 }
 
 .task-timer--running {
-  background: rgba(139, 92, 246, 0.12);
-  border: 1px solid rgba(139, 92, 246, 0.35);
+  background: rgba(205, 245, 82, 0.12);
+  border: 1px solid rgba(205, 245, 82, 0.35);
   color: var(--accent);
 }
 
@@ -4949,8 +4949,8 @@ input.input {
 }
 
 .playbook-stepper--running {
-  background: rgba(139, 92, 246, 0.08);
-  border-bottom-color: rgba(139, 92, 246, 0.25);
+  background: rgba(205, 245, 82, 0.08);
+  border-bottom-color: rgba(205, 245, 82, 0.25);
 }
 
 .playbook-stepper--done {
@@ -5016,7 +5016,7 @@ input.input {
 }
 
 .playbook-status-pill--running {
-  background: rgba(139, 92, 246, 0.2);
+  background: rgba(205, 245, 82, 0.2);
   color: var(--zcode-violet-300);
 }
 
@@ -5111,7 +5111,7 @@ input.input {
 }
 
 .pb-card:hover {
-  border-color: rgba(139, 92, 246, 0.4);
+  border-color: rgba(205, 245, 82, 0.4);
   background: var(--bg-raised);
 }
 
@@ -5138,7 +5138,7 @@ input.input {
   font-size: calc(10px * var(--font-scale, 1));
   padding: 1px 6px;
   border-radius: 4px;
-  background: rgba(139, 92, 246, 0.15);
+  background: rgba(205, 245, 82, 0.15);
   color: var(--zcode-violet-300);
 }
 

@@ -26,23 +26,24 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Crisp refined text selection across messages, code blocks, and dialogs */
+/* Selection: aksen identitas, teks mengikuti tema (kontras aman di
+   kedua tema — tint citron di atas canvas gelap/terang). */
 *::selection,
 ::selection {
-  background: rgba(139, 92, 246, 0.35) !important;
-  color: #ffffff !important;
+  background: color-mix(in srgb, var(--accent) 30%, transparent) !important;
+  color: var(--text-primary) !important;
 }
 
 *::-moz-selection,
 ::-moz-selection {
-  background: rgba(139, 92, 246, 0.35) !important;
-  color: #ffffff !important;
+  background: color-mix(in srgb, var(--accent) 30%, transparent) !important;
+  color: var(--text-primary) !important;
 }
 
 *::-webkit-selection,
 ::-webkit-selection {
-  background: rgba(139, 92, 246, 0.35) !important;
-  color: #ffffff !important;
+  background: color-mix(in srgb, var(--accent) 30%, transparent) !important;
+  color: var(--text-primary) !important;
 }
 
 /* Angka, path, IP, port, log: selalu monospace dan tidak di-wrap agresif */

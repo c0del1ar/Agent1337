@@ -99,6 +99,45 @@ Neutral-only ramp — no blue tint in surfaces (blue-tinted darks are the
 | `--border` | `rgba(255,255,255,.07)` | `rgba(20,22,26,.10)` | hairlines |
 | `--border-strong` | `rgba(255,255,255,.14)` | `rgba(20,22,26,.18)` | inputs, dividers |
 
+### 2.6 Identity — "Obsidian Signal" (what makes it ours)
+
+Calm-solid risks reading generic. Four signature devices give the shell a
+recognizable face **without** returning to glass/glow/bloom:
+
+**a. Citron accent.** The accent leaves the violet default every AI tool
+uses: **citron `#CDF552`** (dark theme; olive `#4D6A00` on light for
+contrast). One accent, three uses (focus ring, primary action, active
+marker) — the rule from §1 is unchanged. Citron on obsidian reads as
+"instrument panel", not "AI chat". Status colors stay emerald/amber/rose/
+sky — distinct hues from citron, so semantics never blur.
+
+**b. Three-face type system.** Each face has one job:
+
+| Face | Role | Where |
+|---|---|---|
+| **Space Grotesk** (bundled variable) | Display — chrome titles only | drawer names, settings card titles, sidebar title, dialog titles, empty state |
+| **Inter Variable** | Body — all prose | chat, markdown, settings copy, inputs |
+| **JetBrains Mono** | Instrument labels + code | section labels, tile titles, status bar, timestamps, logs, code |
+
+Chat prose is never display-faced — Space Grotesk appears only where the
+app "speaks" as a tool (titles/labels), which is what makes it identity
+instead of decoration.
+
+**c. Instrument labels.** Mono, uppercase, +6% tracking, 12px — used for
+tile titles, section labels, and the status bar. This is the structural
+signature: every surface carries small mono "engravings", like range
+equipment labels. Cap: labels are metadata only; never for actions or
+body copy.
+
+**d. Dot-grid canvas + target brackets.** The compositor gap (the
+"wallpaper") gets an ultra-subtle dot grid (1px dots, 22px pitch, 4.5%
+alpha — pattern, not gradient) so the canvas reads as graph paper for
+marking targets. The focused tile gets **target brackets**: two accent
+corner brackets (top-left, bottom-right, 14px arms, 2px stroke) sitting
+just outside the tile border — the compositor focus signal turned into
+the app's namesake gesture. Transform-free, decorative-only, hidden under
+reduced-motion is unnecessary (static).
+
 ### 2.2 Accent + status (solid, no glow)
 
 | Token | Value | Used only for |

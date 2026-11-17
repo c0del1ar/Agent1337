@@ -1,10 +1,11 @@
 /*
- * Design tokens Agent1337 — "Obsidian Solid" (DESIGN/UI.md v2).
+ * Design tokens Agent1337 — "Obsidian Signal" (DESIGN/UI.md v2.1).
  *
- * Arah visual: permukaan solid netral (tanpa gradient/glass/glow), SATU
- * aksen, tipografi readable-first (body 15px/1.65, floor 12px), kontras
- * teks >= 4.5:1 untuk SEMUA token yang dipakai sebagai teks — dijaga
- * test/DesignTokens.test.ts.
+ * Identitas: permukaan solid netral, SATU aksen citron (kuning-hijau
+ * instrumen), Space Grotesk untuk judul chrome, JetBrains Mono sebagai
+ * label instrumen, canvas dot-grid — kompositor yang jelas beda dari
+ * harness lain tanpa glass/glow/bloom. Kontras teks >= 4.5:1 untuk
+ * SEMUA token teks — dijaga test/DesignTokens.test.ts.
  *
  * Semua nilai visual baru masuk di sini — komponen tidak boleh
  * hardcode warna/ukuran. Urutan muat: tokens → base → shell →
@@ -15,9 +16,12 @@
   /* skala penskalaan UI (bisa disetel via settings/appearance) */
   --font-scale: 1;
 
-  /* tipografi — font variable di-bundle lokal (font-src 'self', tanpa CDN) */
+  /* tipografi — font variable di-bundle lokal (font-src 'self', tanpa
+     CDN). Display face hanya untuk judul chrome, bukan body/chat prose
+     (§2.3 peta font). */
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Space Grotesk Variable", "Space Grotesk", var(--font-sans);
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono",
     "Cascadia Mono", Menlo, Consolas, monospace;
 
@@ -95,12 +99,13 @@
   --dur-workspace: 160ms;
   --ease-compositor: cubic-bezier(0.2, 0, 0, 1);
 
-  /* accent primitives (dipakai lintas tema) */
-  --violet-300: #c9b8ff;
-  --violet-400: #a88bff;
-  --violet-500: #8b5cf6;
-  --violet-600: #7c3aed;
-  --violet-700: #6d28d9;
+  /* accent primitives — citron identitas; tetap dipakai sebagai warna
+     teks di badge/pill/step, jadi kontras dijaga di kedua tema */
+  --violet-300: #d3ec7a;
+  --violet-400: #c6e45c;
+  --violet-500: #cdf552;
+  --violet-600: #b9dd3a;
+  --violet-700: #94b31f;
 
   /* alias token lama yang sebelumnya tidak terdefinisi */
   --zcode-violet-300: var(--violet-300);
@@ -141,12 +146,12 @@
   --text-secondary: #c0c4cc;
   --text-muted: #9ba1ac;
 
-  --accent: #8b5cf6;
-  --accent-hover: #7c4ee8;
-  --accent-fg: #ffffff;
+  --accent: #cdf552;
+  --accent-hover: #bfe33f;
+  --accent-fg: #0b0c0f;
   --accent-gradient: var(--accent);
-  --accent-subtle: rgba(139, 92, 246, 0.12);
-  --accent-ring: rgba(139, 92, 246, 0.3);
+  --accent-subtle: rgba(205, 245, 82, 0.12);
+  --accent-ring: rgba(205, 245, 82, 0.3);
 
   --ok: #2fbf83;
   --warn: #e0a93e;
@@ -168,6 +173,11 @@
   --geo-sea: #0d0f14;
   --geo-land: #262b36;
   --geo-land-line: #3d4452;
+
+  /* Canvas dot-grid — tekstur "graph paper" instrumen di celah tile
+     (§2.6). Pattern, bukan gradient warna. */
+  --canvas-dot: rgba(255, 255, 255, 0.045);
+  --canvas-dot-size: 22px;
 }
 
 /* ============ Light theme (Porcelain, netral hangat) ============ */
@@ -192,17 +202,17 @@
   --text-secondary: #3f4249;
   --text-muted: #666b74;
 
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
+  --accent: #4d6a00;
+  --accent-hover: #3f5600;
   --accent-fg: #ffffff;
   --accent-gradient: var(--accent);
-  --accent-subtle: rgba(124, 58, 237, 0.1);
-  --accent-ring: rgba(124, 58, 237, 0.28);
+  --accent-subtle: rgba(77, 106, 0, 0.12);
+  --accent-ring: rgba(77, 106, 0, 0.28);
 
-  /* Primitif violet dipakai sebagai warna teks (badge/pill/step): di
+  /* Primitif citron dipakai sebagai warna teks (badge/pill/step): di
      atas porcelain harus gelap agar lulus 4.5:1. */
-  --violet-300: #6d28d9;
-  --violet-400: #5b21b6;
+  --violet-300: #4d6a00;
+  --violet-400: #3f5600;
 
   /* Status sebagai warna teks di tema terang — gelap, lulus AA
      di atas permukaan TERANG sekalipun (#ebebe8). */
@@ -226,6 +236,9 @@
   --geo-sea: #dcdcd6;
   --geo-land: #fbfbf9;
   --geo-land-line: #c6c6bf;
+
+  --canvas-dot: rgba(23, 24, 27, 0.07);
+  --canvas-dot-size: 22px;
 }
 
 /* prefers-reduced-motion: transisi ke 0 kecuali opacity (PLAN 05 §2.5 / DESIGN/UI.md §6) */
