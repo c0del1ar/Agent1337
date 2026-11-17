@@ -35,7 +35,7 @@ describe("deriveSteps", () => {
     const steps = deriveSteps(tasks);
     expect(steps.length).toBe(13); // 1 older-summary + 12 visible
     expect(steps[0].id).toBe("__older__");
-    expect(steps[0].label).toBe("+3 task sebelumnya");
+    expect(steps[0].label).toBe("+3 earlier tasks");
     expect(steps[0].tool).toBe("");
     expect(steps[1].id).toBe("t-4");
     expect(steps[12].id).toBe("t-15");
