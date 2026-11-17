@@ -40,5 +40,5 @@ func runBrowserClose(ctx context.Context, in registry.Input, _ registry.Emitter)
 	}
 	return registry.Output{Summary: browserSummarySpec("browser_close",
 		map[string]any{"closed": conv}, nil,
-		[]string{"Sesi ditutup; login tetap tersimpan di profil — browser_open berikutnya tidak perlu login ulang."})}, nil
+		[]string{"Session closed; logins persist in the profile — the next browser_open does not require re-login."})}, nil
 }

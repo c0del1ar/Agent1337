@@ -245,7 +245,7 @@ func (m *Manager) selectBrowser(ctx context.Context) (Detected, error) {
 	v := strings.TrimSpace(settingStr(raw))
 	if v != "" && v != "auto" {
 		if !isExecutable(v) {
-			return Detected{}, fmt.Errorf("browser.binary menunjuk file yang tidak ada/eksekusi: %q — kosongkan atau ganti di Settings", v)
+			return Detected{}, fmt.Errorf("browser.binary points to a missing/non-executable file: %q — clear it or pick another in Settings", v)
 		}
 		return Detected{
 			Name:   strings.TrimSuffix(filepath.Base(v), ".exe"),
@@ -267,7 +267,7 @@ func (m *Manager) selectBrowser(ctx context.Context) (Detected, error) {
 	}
 	list := Detect()
 	if len(list) == 0 {
-		return Detected{}, fmt.Errorf("tidak ada browser yang didukung terdeteksi — pasang Chrome/Chromium/Brave/Edge (CDP) atau Firefox/LibreWolf/Waterfox/Zen/Floorp (BiDi), atau set AGENT1337_CHROMIUM")
+		return Detected{}, fmt.Errorf("no supported browser detected — install Chrome/Chromium/Brave/Edge (CDP) or Firefox/LibreWolf/Waterfox/Zen/Floorp (BiDi), or set AGENT1337_CHROMIUM")
 	}
 	return list[0], nil
 }

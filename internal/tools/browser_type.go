@@ -67,12 +67,12 @@ func runBrowserType(ctx context.Context, in registry.Input, _ registry.Emitter) 
 	if res.Alert != "" {
 		fields["alert"] = res.Alert
 	}
-	notes := []string{fmt.Sprintf("Teks (%d char) terkirim ke %s.", len([]rune(text)), ref)}
+	notes := []string{fmt.Sprintf("Text (%d chars) delivered to %s.", len([]rune(text)), ref)}
 	if pressEnter {
-		notes = append(notes, "Enter ditekan — jika form terkirim, URL/verifikasi di halaman berikutnya.")
+		notes = append(notes, "Enter pressed — if the form submitted, check the next page for confirmation.")
 	}
 	if res.Alert != "" {
-		notes = append(notes, "Dialog JS muncul dan ditutup otomatis — baca field alert (mis. validasi form).")
+		notes = append(notes, "A JS dialog appeared and was auto-dismissed — read the alert field (e.g. form validation).")
 	}
 	return registry.Output{Summary: browserSummarySpec("browser_type", fields, nil, notes)}, nil
 }

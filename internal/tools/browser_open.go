@@ -69,7 +69,7 @@ func runBrowserOpen(ctx context.Context, in registry.Input, _ registry.Emitter) 
 			"Platform hosts (Bugcrowd/HackerOne login windows) are excluded: your own platform login is never overwritten.")
 	}
 	if !info.Reused {
-		notes = append(notes, "Sesi baru dibuka. Profil persisten membawa login platform user — jika halaman minta login, minta user lewat Settings, JANGAN isi kredensial.")
+		notes = append(notes, "New session opened. The persistent profile carries the user's platform logins — if the page asks for login, direct the user to Settings; do NOT enter credentials.")
 	}
 	return registry.Output{Summary: browserSummarySpec("browser_open", fields, nil, notes)}, nil
 }

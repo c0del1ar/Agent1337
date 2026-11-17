@@ -82,7 +82,7 @@ func TestScopeAddRequiresConversationScopeClosure(t *testing.T) {
 	_, err := ScopeAdd().Run(context.Background(), registry.Input{
 		Params: map[string]any{"entries": []map[string]any{{"kind": "domain", "value": "x.com"}}},
 	}, nopEmitter{})
-	if err == nil || !strings.Contains(err.Error(), "percakapan proyek") {
+	if err == nil || !strings.Contains(err.Error(), "project conversation") {
 		t.Fatalf("tanpa closure harus error jujur, got %v", err)
 	}
 	// Extra ada tapi closure tidak di-inject (build tanpa wiring).
@@ -90,7 +90,7 @@ func TestScopeAddRequiresConversationScopeClosure(t *testing.T) {
 		Params: map[string]any{"entries": []map[string]any{{"kind": "domain", "value": "x.com"}}},
 		Extra:  map[string]any{"workspace_path": "x"},
 	}, nopEmitter{})
-	if err == nil || !strings.Contains(err.Error(), "percakapan proyek") {
+	if err == nil || !strings.Contains(err.Error(), "project conversation") {
 		t.Fatalf("closure nil harus error jujur, got %v", err)
 	}
 }

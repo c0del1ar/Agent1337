@@ -162,7 +162,7 @@ func (m *Manager) ensureBrowser(ctx context.Context, headless bool) (driver, err
 		if m.drvHeadless == headless {
 			return m.drv, nil
 		}
-		m.closeBrowserLocked("mode headless berubah (relaunch)")
+		m.closeBrowserLocked("headless mode changed (relaunch)")
 	}
 	det, err := m.selectBrowser(ctx)
 	if err != nil {
@@ -208,7 +208,7 @@ func (m *Manager) closeBrowserIfIdle() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.drv != nil && len(m.sessions) == 0 && len(m.loginTabs) == 0 {
-		m.closeBrowserLocked("tidak ada sesi aktif")
+		m.closeBrowserLocked("no active sessions")
 	}
 }
 
@@ -221,7 +221,7 @@ func (m *Manager) getSession(convID string) (*session, error) {
 	s, ok := m.sessions[convID]
 	m.mu.Unlock()
 	if !ok {
-		return nil, fmt.Errorf("sesi browser tidak ada (mati karena idle/restart/relaunch) — panggil browser_open dulu")
+		return nil, fmt.Errorf("browser session does not exist (closed by idle timeout/restart/relaunch) — call browser_open first")
 	}
 	s.mu.Lock()
 	s.lastUsed = m.now()
@@ -330,7 +330,7 @@ func (m *Manager) reapOnce() {
 	}
 	m.mu.Unlock()
 	if len(expired) > 0 {
-		m.log.Info("browser: sesi idle ditutup", "count", len(expired), "ttl", ttl.String())
+		m.log.Info("browser: idle sessions closed", "count", len(expired), "ttl", ttl.String())
 		m.closeBrowserIfIdle()
 	}
 }

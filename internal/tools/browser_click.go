@@ -67,12 +67,12 @@ func runBrowserClick(ctx context.Context, in registry.Input, _ registry.Emitter)
 	if res.Alert != "" {
 		fields["alert"] = res.Alert
 	}
-	notes := []string{"Satu aksi selesai — observasi murah di atas; untuk detail halaman, snapshot ulang."}
+	notes := []string{"One action done — cheap observation above; re-snapshot for page detail."}
 	if res.Redirected {
-		notes = append(notes, "Klik memicu navigasi (URL berubah) — ref lama mati, snapshot ulang.")
+		notes = append(notes, "The click triggered navigation (URL changed) — old refs died, re-snapshot.")
 	}
 	if res.Alert != "" {
-		notes = append(notes, "Dialog JS (alert/confirm) muncul dan ditutup otomatis — baca field alert.")
+		notes = append(notes, "A JS dialog (alert/confirm) appeared and was auto-dismissed — read the alert field.")
 	}
 	return registry.Output{Summary: browserSummarySpec("browser_click", fields, nil, notes)}, nil
 }

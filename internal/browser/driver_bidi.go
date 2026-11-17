@@ -89,7 +89,7 @@ func newBIDIDriver(bin string, headless bool, profileDir string, log *slog.Logge
 	}
 	port, err := freePort()
 	if err != nil {
-		return nil, fmt.Errorf("port bebas: %w", err)
+		return nil, fmt.Errorf("free port: %w", err)
 	}
 	args := []string{"--no-remote", "--profile", profileDir, "--remote-debugging-port", strconv.Itoa(port)}
 	if headless {
@@ -98,7 +98,7 @@ func newBIDIDriver(bin string, headless bool, profileDir string, log *slog.Logge
 	cmd := exec.Command(bin, args...)
 	proctree.SetProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("menjalankan Firefox (%s): %w", bin, err)
+		return nil, fmt.Errorf("launch Firefox (%s): %w", bin, err)
 	}
 	tree, err := proctree.New(cmd)
 	if err != nil {
@@ -150,7 +150,7 @@ func dialBidiWait(port int, total, every time.Duration) (*websocket.Conn, error)
 			return conn, nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("endpoint BiDi %s tidak siap dalam %v: %w", url, total, err)
+			return nil, fmt.Errorf("BiDi endpoint %s not ready within %v: %w", url, total, err)
 		}
 		time.Sleep(every)
 	}
@@ -162,7 +162,7 @@ func (d *bidiDriver) call(method string, params any) (json.RawMessage, error) {
 	d.mu.Lock()
 	if d.closed {
 		d.mu.Unlock()
-		return nil, errors.New("koneksi browser BiDi sudah tertutup")
+		return nil, errors.New("BiDi browser connection already closed")
 	}
 	d.nextID++
 	id := d.nextID
@@ -178,13 +178,13 @@ func (d *bidiDriver) call(method string, params any) (json.RawMessage, error) {
 		d.mu.Lock()
 		delete(d.pending, id)
 		d.mu.Unlock()
-		return nil, fmt.Errorf("%s: kirim: %w", method, err)
+		return nil, fmt.Errorf("%s: send: %w", method, err)
 	}
 
 	select {
 	case r, ok := <-ch:
 		if !ok {
-			return nil, fmt.Errorf("%s: koneksi browser terputus", method)
+			return nil, fmt.Errorf("%s: browser connection lost", method)
 		}
 		if r.Type == "error" {
 			return nil, fmt.Errorf("%s: %s %s — %s", method, r.Error, r.Message, bidiHint(r.Error))
@@ -197,9 +197,9 @@ func (d *bidiDriver) call(method string, params any) (json.RawMessage, error) {
 		d.mu.Lock()
 		delete(d.pending, id)
 		d.mu.Unlock()
-		return nil, fmt.Errorf("%s: timeout %v", method, bidiCallTimeout)
+		return nil, fmt.Errorf("%s: timeout after %v", method, bidiCallTimeout)
 	case <-d.done:
-		return nil, fmt.Errorf("%s: browser ditutup saat menunggu respons", method)
+		return nil, fmt.Errorf("%s: browser closed while awaiting response", method)
 	}
 }
 
@@ -276,13 +276,13 @@ func (d *bidiDriver) onUserPrompt(params json.RawMessage) {
 func (d *bidiDriver) NewTab(ctx context.Context) (tabHandle, error) {
 	raw, err := d.call("browsingContext.create", map[string]any{"type": "tab"})
 	if err != nil {
-		return nil, fmt.Errorf("membuka tab: %w", err)
+		return nil, fmt.Errorf("open tab: %w", err)
 	}
 	var res struct {
 		Context string `json:"context"`
 	}
 	if err := decodeJSON(raw, &res); err != nil || res.Context == "" {
-		return nil, fmt.Errorf("membuka tab: respons tidak sah")
+		return nil, fmt.Errorf("open tab: invalid response")
 	}
 	return &bidiTab{d: d, ctxID: res.Context}, nil
 }
@@ -293,7 +293,7 @@ func (d *bidiDriver) ClearCookies(_ context.Context, domain string) error {
 		"filter": map[string]any{"domain": domain},
 	})
 	if err != nil {
-		return fmt.Errorf("hapus cookie %s: %w", domain, err)
+		return fmt.Errorf("clear cookies for %s: %w", domain, err)
 	}
 	return nil
 }
@@ -349,7 +349,7 @@ func (t *bidiTab) Navigate(_ context.Context, rawURL string, timeout time.Durati
 	if err != nil {
 		raw, err = t.call("browsingContext.navigate", map[string]any{"url": rawURL, "wait": "interactive"})
 		if err != nil {
-			return "", fmt.Errorf("navigasi %s: %w", rawURL, err)
+			return "", fmt.Errorf("navigate to %s: %w", rawURL, err)
 		}
 	}
 	var res struct {
@@ -388,7 +388,7 @@ func (t *bidiTab) EvalJS(_ context.Context, js string, args ...any) (json.RawMes
 		} `json:"exception"`
 	}
 	if err := decodeJSON(raw, &res); err != nil {
-		return nil, fmt.Errorf("parse hasil callFunction: %w", err)
+		return nil, fmt.Errorf("parse callFunction result: %w", err)
 	}
 	if res.Type == "exception" {
 		return nil, fmt.Errorf("eval js error: %s", res.Exception.Text)
@@ -434,10 +434,10 @@ func (t *bidiTab) locate(ref string) (float64, float64, error) {
 		Y float64 `json:"y"`
 	}
 	if err := decodeJSON(raw, &pos); err != nil {
-		return 0, 0, fmt.Errorf("parse posisi elemen: %w", err)
+		return 0, 0, fmt.Errorf("parse element position: %w", err)
 	}
 	if pos == nil {
-		return 0, 0, fmt.Errorf("elemen sudah tidak ada (ref stale)")
+		return 0, 0, fmt.Errorf("element no longer exists (stale ref)")
 	}
 	return pos.X, pos.Y, nil
 }
@@ -462,7 +462,7 @@ func (t *bidiTab) Click(_ context.Context, ref string) error {
 		}},
 	})
 	if err != nil {
-		return fmt.Errorf("klik: %w", err)
+		return fmt.Errorf("click: %w", err)
 	}
 	return nil
 }
@@ -484,10 +484,10 @@ func (t *bidiTab) Type(_ context.Context, ref, text string, pressEnter bool) err
 		return err
 	}
 	if tag == nil {
-		return fmt.Errorf("elemen sudah tidak ada (ref stale)")
+		return fmt.Errorf("element no longer exists (stale ref)")
 	}
 	if *tag == "select" {
-		return errors.New("elemen adalah <select> — gunakan click (set nilai select belum didukung)")
+		return errors.New("element is a <select> — use click (setting select value not supported yet)")
 	}
 
 	if len([]rune(text)) <= typeKeystrokesMax {
@@ -532,7 +532,7 @@ func (t *bidiTab) Type(_ context.Context, ref, text string, pressEnter bool) err
 	}
 	var ok bool
 	if err := decodeJSON(raw, &ok); err != nil || !ok {
-		return fmt.Errorf("isi teks gagal (elemen hilang?)")
+		return fmt.Errorf("failed to type text (element missing?)")
 	}
 	if pressEnter {
 		_, err = t.d.call("input.performActions", map[string]any{
@@ -555,11 +555,11 @@ func (t *bidiTab) Screenshot(_ context.Context) ([]byte, error) {
 		Data string `json:"data"`
 	}
 	if err := decodeJSON(raw, &res); err != nil || res.Data == "" {
-		return nil, fmt.Errorf("screenshot: respons tidak sah")
+		return nil, fmt.Errorf("screenshot: invalid response")
 	}
 	png, err := base64.StdEncoding.DecodeString(res.Data)
 	if err != nil {
-		return nil, fmt.Errorf("screenshot: decode base64: %w", err)
+		return nil, fmt.Errorf("screenshot: base64 decode: %w", err)
 	}
 	return png, nil
 }
@@ -574,7 +574,7 @@ func (t *bidiTab) Screenshot(_ context.Context) ([]byte, error) {
 func (t *bidiTab) ApplyCookies(ctx context.Context, targetURL string, cookies [][2]string) error {
 	u, err := url.Parse(targetURL)
 	if err != nil {
-		return fmt.Errorf("parse url cookie: %w", err)
+		return fmt.Errorf("parse cookie url: %w", err)
 	}
 	secure := u.Scheme == "https"
 	list := make([]map[string]any, 0, len(cookies))
@@ -595,7 +595,7 @@ func (t *bidiTab) ApplyCookies(ctx context.Context, targetURL string, cookies []
 	if _, navErr := t.call("browsingContext.navigate", map[string]any{
 		"context": t.ctxID, "url": targetURL, "wait": "interactive",
 	}); navErr != nil {
-		return fmt.Errorf("set cookies: fallback origin-first gagal: %w", navErr)
+		return fmt.Errorf("set cookies: origin-first fallback failed: %w", navErr)
 	}
 	pairsJSON, _ := json.Marshal(cookies)
 	raw, err := t.EvalJS(ctx,
@@ -607,11 +607,11 @@ func (t *bidiTab) ApplyCookies(ctx context.Context, targetURL string, cookies []
 		  return pairs.length;
 		}`, string(pairsJSON), secure)
 	if err != nil {
-		return fmt.Errorf("set cookies: fallback document.cookie: %w", err)
+		return fmt.Errorf("set cookies: document.cookie fallback: %w", err)
 	}
 	var n int
 	if err := decodeJSON(raw, &n); err != nil || n != len(cookies) {
-		return fmt.Errorf("set cookies: fallback tidak memasang semua cookie")
+		return fmt.Errorf("set cookies: fallback did not set all cookies")
 	}
 	return nil
 }
@@ -658,7 +658,7 @@ func (t *bidiTab) Close(_ context.Context) error {
 
 func mkProfileDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("membuat profil browser: %w", err)
+		return fmt.Errorf("create browser profile: %w", err)
 	}
 	return nil
 }

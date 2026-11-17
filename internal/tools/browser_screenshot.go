@@ -46,5 +46,5 @@ func runBrowserScreenshot(ctx context.Context, in registry.Input, _ registry.Emi
 	fields := map[string]any{"screenshot": path}
 	counters := map[string]int64{"screenshots": 1}
 	return registry.Output{Summary: browserSummarySpec("browser_screenshot", fields, counters,
-		[]string{"PNG tersimpan sebagai bukti user — bukan input model."})}, nil
+		[]string{"PNG saved as user-facing evidence — not model input."})}, nil
 }

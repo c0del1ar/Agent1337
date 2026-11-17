@@ -25,7 +25,7 @@ func FindChromium() (string, error) {
 		if isExecutable(p) {
 			return p, nil
 		}
-		return "", fmt.Errorf("AGENT1337_CHROMIUM=%q bukan file eksekusi", p)
+		return "", fmt.Errorf("AGENT1337_CHROMIUM=%q is not an executable file", p)
 	}
 
 	for _, name := range chromiumNames() {
@@ -44,7 +44,7 @@ func FindChromium() (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("chromium tidak ditemukan — set AGENT1337_CHROMIUM ke path binary Chrome/Chromium (mis. ~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome)")
+	return "", fmt.Errorf("chromium not found — set AGENT1337_CHROMIUM to a Chrome/Chromium binary path (e.g. ~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome)")
 }
 
 func chromiumNames() []string {

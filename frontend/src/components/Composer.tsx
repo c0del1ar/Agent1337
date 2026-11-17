@@ -726,7 +726,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
 
     const convId = await onEnsureConversation();
     if (!convId) {
-      setChatError("Gagal membuat percakapan");
+      setChatError("Failed to create conversation");
       return;
     }
     if (mode) {
@@ -782,7 +782,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     <div className="composer-bar">
       {queuedHere.length > 0 && (
         <div className="composer-queue">
-          <span className="section-label">Antrean ({queuedHere.length})</span>
+          <span className="section-label">Queue ({queuedHere.length})</span>
           {queuedHere.map((q) => (
             <span key={q.id} className="queue-chip" title={q.text}>
               <span className="queue-pos mono">{q.position}</span>

@@ -138,7 +138,7 @@ export function deriveSteps(tasks: TaskDTO[]): Step[] {
     steps.unshift({
       id: "__older__",
       tool: "",
-      label: `+${hidden} task sebelumnya`,
+      label: `+${hidden} earlier tasks`,
       status: "completed",
       icon: "…",
       tone: "muted",
@@ -224,7 +224,7 @@ export function StepIndicator() {
       </header>
       <ol className="steps-list">
         {/* deriveSteps bisa mengembalikan baris sintetis "__older__"
-            ("+N task sebelumnya") — tidak dirender; daftar cukup
+            ("+N earlier tasks") — tidak dirender; daftar cukup
             memotong pada 12 langkah terakhir. */}
         {steps
           .filter((s) => s.id !== "__older__")

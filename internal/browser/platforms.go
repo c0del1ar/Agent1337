@@ -169,14 +169,14 @@ func (m *Manager) probePlatform(ctx context.Context, p Platform, headless bool) 
 	m.mu.Unlock()
 
 	if !running && !headless {
-		return "unknown", "belum pernah diluncurkan — klik Login untuk masuk"
+		return "unknown", "never launched — click Login to sign in"
 	}
 
 	s, err := m.probeTab(ctx, p)
 	if s != "" || err != nil {
 		return s, errDetail(err)
 	}
-	return "unknown", "penanda login tidak ditemukan"
+	return "unknown", "login marker not found on the probe page"
 }
 
 func errDetail(err error) string {
@@ -195,7 +195,7 @@ func (m *Manager) probeTab(ctx context.Context, p Platform) (string, error) {
 	}
 	tab, err := drv.NewTab(ctx)
 	if err != nil {
-		return "unknown", fmt.Errorf("tab probe: %w", err)
+		return "unknown", fmt.Errorf("probe tab: %w", err)
 	}
 	defer func() { _ = tab.Close(ctx) }()
 
@@ -205,11 +205,11 @@ func (m *Manager) probeTab(ctx context.Context, p Platform) (string, error) {
 
 	raw, err := tab.EvalJS(ctx, `() => document.body ? document.body.innerText.slice(0, 5000) : ''`)
 	if err != nil {
-		return "unknown", fmt.Errorf("eval probe %s: %w", p.ID, err)
+		return "unknown", fmt.Errorf("probe eval %s: %w", p.ID, err)
 	}
 	var body string
 	if err := decodeJSON(raw, &body); err != nil {
-		return "unknown", fmt.Errorf("parse probe %s: %w", p.ID, err)
+		return "unknown", fmt.Errorf("probe parse %s: %w", p.ID, err)
 	}
 	body = strings.ToLower(body)
 	switch {
@@ -232,7 +232,7 @@ func (m *Manager) probeTab(ctx context.Context, p Platform) (string, error) {
 func (m *Manager) LoginStart(ctx context.Context, platformID string) (Platform, error) {
 	p, ok := PlatformByID(platformID)
 	if !ok {
-		return Platform{}, fmt.Errorf("platform tidak dikenal: %q", platformID)
+		return Platform{}, fmt.Errorf("unknown platform: %q", platformID)
 	}
 	drv, err := m.ensureBrowser(ctx, false) // headed
 	if err != nil {
@@ -245,16 +245,16 @@ func (m *Manager) LoginStart(ctx context.Context, platformID string) (Platform, 
 	m.mu.Unlock()
 	tab, err := drv.NewTab(ctx)
 	if err != nil {
-		return p, fmt.Errorf("membuka jendela login: %w", err)
+		return p, fmt.Errorf("open login window: %w", err)
 	}
 	if _, err := tab.Navigate(ctx, p.LoginURL, navTimeoutDef*time.Millisecond); err != nil {
 		_ = tab.Close(ctx)
-		return p, fmt.Errorf("navigasi login %s: %w", p.Name, err)
+		return p, fmt.Errorf("navigate to %s login: %w", p.Name, err)
 	}
 	m.mu.Lock()
 	m.loginTabs[p.ID] = tab
 	m.mu.Unlock()
-	m.log.Info("browser: jendela login dibuka", "platform", p.ID, "family", string(drv.Family()))
+	m.log.Info("browser: login window opened", "platform", p.ID, "family", string(drv.Family()))
 	return p, nil
 }
 
@@ -264,7 +264,7 @@ func (m *Manager) LoginStart(ctx context.Context, platformID string) (Platform, 
 func (m *Manager) LoginDone(ctx context.Context, platformID string) error {
 	p, ok := PlatformByID(platformID)
 	if !ok {
-		return fmt.Errorf("platform tidak dikenal: %q", platformID)
+		return fmt.Errorf("unknown platform: %q", platformID)
 	}
 	m.mu.Lock()
 	tab, ok := m.loginTabs[p.ID]
@@ -273,11 +273,11 @@ func (m *Manager) LoginDone(ctx context.Context, platformID string) error {
 	}
 	m.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("tidak ada jendela login %s yang terbuka", p.Name)
+		return fmt.Errorf("no %s login window is open", p.Name)
 	}
 	_ = tab.Close(ctx)
 	m.closeBrowserIfIdle()
-	m.log.Info("browser: jendela login ditutup", "platform", p.ID)
+	m.log.Info("browser: login window closed", "platform", p.ID)
 	return nil
 }
 
@@ -287,13 +287,13 @@ func (m *Manager) LoginDone(ctx context.Context, platformID string) error {
 func (m *Manager) Logout(ctx context.Context, platformID string) error {
 	p, ok := PlatformByID(platformID)
 	if !ok {
-		return fmt.Errorf("platform tidak dikenal: %q", platformID)
+		return fmt.Errorf("unknown platform: %q", platformID)
 	}
 	m.mu.Lock()
 	drv := m.drv
 	m.mu.Unlock()
 	if drv == nil {
-		return fmt.Errorf("browser tidak berjalan — tidak ada cookie untuk dihapus")
+		return fmt.Errorf("browser is not running — no cookies to clear")
 	}
 
 	// Tutup dulu semua sesi agent: tab yang membuka halaman platform bisa
@@ -308,7 +308,7 @@ func (m *Manager) Logout(ctx context.Context, platformID string) error {
 	if err := drv.ClearCookies(ctx, hostOf(p.BaseURL)); err != nil {
 		return err
 	}
-	m.log.Info("browser: cookie platform dihapus", "platform", p.ID)
+	m.log.Info("browser: platform cookies cleared", "platform", p.ID)
 	return nil
 }
 

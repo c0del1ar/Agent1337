@@ -85,12 +85,12 @@ func (m *Manager) Open(ctx context.Context, convID string, opts registry.Browser
 	if opts.Auth != nil {
 		if opts.Auth.Name != "Cookie" {
 			return registry.BrowserPageInfo{}, fmt.Errorf(
-				"auth profile %s tidak bisa dipakai di browser (hanya kind cookie) — untuk sesi platform, login lewat Settings → Platform sessions",
+				"auth profile %s cannot be used in the browser (cookie kind only) — for platform sessions, log in via Settings → Platform sessions",
 				strings.ToLower(opts.Auth.Name),
 			)
 		}
 		if len(parseCookieHeader(opts.Auth.Value)) == 0 {
-			return registry.BrowserPageInfo{}, fmt.Errorf("auth profile cookie kosong/tidak sah — isi header Cookie lengkap (name=value; …)")
+			return registry.BrowserPageInfo{}, fmt.Errorf("auth profile cookie is empty/invalid — provide a full Cookie header (name=value; …)")
 		}
 		auth = opts.Auth
 	}
@@ -135,9 +135,9 @@ func (m *Manager) Open(ctx context.Context, convID string, opts registry.Browser
 	m.sessions[convID] = s
 	m.mu.Unlock()
 	if auth != nil {
-		m.log.Info("browser: sesi terikat auth profile (cookie)", "conv", convID)
+		m.log.Info("browser: session bound to auth profile (cookie)", "conv", convID)
 	}
-	m.log.Info("browser: sesi dibuka", "conv", convID, "headless", headless, "family", string(drv.Family()))
+	m.log.Info("browser: session opened", "conv", convID, "headless", headless, "family", string(drv.Family()))
 
 	if opts.URL != "" {
 		return m.Navigate(ctx, convID, opts.URL, navTimeoutDef)
@@ -244,10 +244,10 @@ func (m *Manager) Type(ctx context.Context, convID, ref, text string, pressEnter
 		return registry.BrowserActionResult{}, staleErr(ref, desc, err)
 	}
 	if tag, terr := tagNameOf(s.tab, ctx, ref); terr == nil && tag == "select" {
-		return registry.BrowserActionResult{}, fmt.Errorf("elemen %s adalah <select> — gunakan browser_click lalu pilih opsi (belum didukung set langsung)", desc)
+		return registry.BrowserActionResult{}, fmt.Errorf("element %s is a <select> — use browser_click and pick an option (direct set not supported yet)", desc)
 	}
 	if err := s.tab.Type(ctx, ref, text, pressEnter); err != nil {
-		return registry.BrowserActionResult{}, fmt.Errorf("isi %s: %w", desc, err)
+		return registry.BrowserActionResult{}, fmt.Errorf("type into %s: %w", desc, err)
 	}
 	res := registry.BrowserActionResult{
 		BrowserPageInfo: pageInfoOf(s),
@@ -266,7 +266,7 @@ func (m *Manager) Screenshot(ctx context.Context, convID, dir string) (string, e
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("folder screenshot: %w", err)
+		return "", fmt.Errorf("screenshot folder: %w", err)
 	}
 	png, err := s.tab.Screenshot(ctx)
 	if err != nil {
@@ -274,7 +274,7 @@ func (m *Manager) Screenshot(ctx context.Context, convID, dir string) (string, e
 	}
 	path := filepath.Join(dir, fmt.Sprintf("browser_%d.png", m.now().Unix()))
 	if err := os.WriteFile(path, png, 0o600); err != nil {
-		return "", fmt.Errorf("tulis screenshot: %w", err)
+		return "", fmt.Errorf("write screenshot: %w", err)
 	}
 	return path, nil
 }
@@ -289,11 +289,11 @@ func (m *Manager) Close(ctx context.Context, convID string) error {
 	}
 	m.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("sesi browser tidak ada")
+		return fmt.Errorf("browser session does not exist")
 	}
 	_ = s.tab.Close(ctx)
 	m.closeBrowserIfIdle()
-	m.log.Info("browser: sesi ditutup", "conv", convID)
+	m.log.Info("browser: session closed", "conv", convID)
 	return nil
 }
 
@@ -303,13 +303,13 @@ func (m *Manager) Close(ctx context.Context, convID string) error {
 // elemen untuk pesan error dan kartu approval.
 func (s *session) resolveRef(ref string) (string, error) {
 	if !refRe.MatchString(ref) {
-		return "", fmt.Errorf("ref %q tidak valid — pakai ref dari browser_snapshot", ref)
+		return "", fmt.Errorf("ref %q is invalid — use a ref from browser_snapshot", ref)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	desc, ok := s.refs[ref]
 	if !ok {
-		return "", fmt.Errorf("ref %s tidak ada di snapshot terakhir — snapshot ulang dulu", ref)
+		return "", fmt.Errorf("ref %s is not in the latest snapshot — re-snapshot first", ref)
 	}
 	return desc, nil
 }
@@ -320,11 +320,11 @@ func (s *session) resolveRef(ref string) (string, error) {
 func (s *session) ensureRefAlive(ctx context.Context, ref string) error {
 	res, err := s.tab.EvalJS(ctx, "(ref) => !!document.querySelector('[data-a1337-ref='+JSON.stringify(ref)+']')", ref)
 	if err != nil {
-		return fmt.Errorf("halaman tidak bisa di-eval (tab mati/di-reload?): %w", err)
+		return fmt.Errorf("page cannot be evaluated (tab dead/reloaded?): %w", err)
 	}
 	var exists bool
 	if err := decodeJSON(res, &exists); err != nil || !exists {
-		return fmt.Errorf("elemen sudah tidak ada (ref stale)")
+		return fmt.Errorf("element no longer exists (stale ref)")
 	}
 	return nil
 }
@@ -374,20 +374,20 @@ func tagNameOf(tab tabHandle, ctx context.Context, ref string) (string, error) {
 func normalizeNavURL(raw string) (string, error) {
 	u := strings.TrimSpace(raw)
 	if u == "" {
-		return "", fmt.Errorf("url kosong")
+		return "", fmt.Errorf("url is empty")
 	}
 	if u == "about:blank" {
 		return u, nil
 	}
 	parsed, err := url.Parse(u)
 	if err != nil || parsed.Scheme == "" {
-		return "", fmt.Errorf("url tidak valid: %q", raw)
+		return "", fmt.Errorf("invalid url: %q", raw)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", fmt.Errorf("skema %q tidak diizinkan (hanya http/https; file:/javascript:/data: ditolak)", parsed.Scheme)
+		return "", fmt.Errorf("scheme %q not allowed (http/https only; file:/javascript:/data: rejected)", parsed.Scheme)
 	}
 	if parsed.Host == "" {
-		return "", fmt.Errorf("url tanpa host: %q", raw)
+		return "", fmt.Errorf("url without host: %q", raw)
 	}
 	return parsed.String(), nil
 }
@@ -422,5 +422,5 @@ func truncateStr(s string, n int) string {
 
 // staleErr pesan konsisten untuk ref yang DOM-nya berubah.
 func staleErr(ref, desc string, cause error) error {
-	return fmt.Errorf("ref %s (%s) stale — DOM berubah; snapshot ulang: %w", ref, desc, cause)
+	return fmt.Errorf("ref %s (%s) is stale — the DOM changed; re-snapshot: %w", ref, desc, cause)
 }

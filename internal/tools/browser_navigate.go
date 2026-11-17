@@ -51,9 +51,9 @@ func runBrowserNavigate(ctx context.Context, in registry.Input, _ registry.Emitt
 		return registry.Output{}, err
 	}
 	fields := map[string]any{"url": info.URL, "title": info.Title, "redirected": info.Redirected}
-	notes := []string{"Snapshot ulang (browser_snapshot) untuk membaca isi halaman — ref lama mati setelah navigasi."}
+	notes := []string{"Re-snapshot (browser_snapshot) to read the page — old refs die after navigation."}
 	if info.Redirected {
-		notes = append(notes, "URL final beda dari yang diminta (redirect, mis. ke halaman login). Verifikasi dulu sebelum menyimpulkan.")
+		notes = append(notes, "The final URL differs from the requested one (redirect, e.g. to a login page). Verify before drawing conclusions.")
 		notes = append(notes, loginHintNote(""))
 	}
 	return registry.Output{Summary: browserSummarySpec("browser_navigate", fields, nil, notes)}, nil

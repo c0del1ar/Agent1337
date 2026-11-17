@@ -53,7 +53,7 @@ export function detectErrorCategory(msg: string): string {
     lower.includes("connection") ||
     lower.includes("econnrefused") ||
     lower.includes("offline") ||
-    lower.includes("terputus")
+    lower.includes("terputus") // Indonesian "disconnected" (provider message)
   ) {
     return "Network / Connection Error";
   }

@@ -61,21 +61,21 @@ func scopeEntriesSchema() map[string]any {
 // []registry.ScopeEntryDraft) ke draft — pola parseTodoItems.
 func parseScopeEntries(raw any) ([]registry.ScopeEntryDraft, error) {
 	if raw == nil {
-		return nil, errors.New("entries wajib diisi")
+		return nil, errors.New("entries is required")
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {
-		return nil, fmt.Errorf("entries bukan JSON yang valid: %w", err)
+		return nil, fmt.Errorf("entries is not valid JSON: %w", err)
 	}
 	var list []registry.ScopeEntryDraft
 	if err := json.Unmarshal(b, &list); err != nil {
-		return nil, errors.New("entries harus berupa array objek {kind, value, excluded?}")
+		return nil, errors.New("entries must be an array of {kind, value, excluded?} objects")
 	}
 	if len(list) == 0 {
-		return nil, errors.New("entries kosong — baca dulu tabel scope dari halaman program")
+		return nil, errors.New("entries is empty — read the scope table from the program page first")
 	}
 	if len(list) > scopeMaxEntries {
-		return nil, fmt.Errorf("entries maksimal %d item (dikirim %d) — kirim yang paling relevan", scopeMaxEntries, len(list))
+		return nil, fmt.Errorf("entries is capped at %d items (got %d) — send the most relevant ones", scopeMaxEntries, len(list))
 	}
 	for i := range list {
 		d := &list[i]
@@ -84,10 +84,10 @@ func parseScopeEntries(raw any) ([]registry.ScopeEntryDraft, error) {
 		switch d.Kind {
 		case scopeKinds[0], scopeKinds[1], scopeKinds[2], scopeKinds[3], scopeKinds[4], scopeKinds[5]:
 		default:
-			return nil, fmt.Errorf("entries[%d].kind %q tidak dikenal — pakai: domain, wildcard_domain, url, cidr, mobile_app, other", i, d.Kind)
+			return nil, fmt.Errorf("entries[%d].kind %q is unknown — use: domain, wildcard_domain, url, cidr, mobile_app, other", i, d.Kind)
 		}
 		if d.Value == "" {
-			return nil, fmt.Errorf("entries[%d].value kosong", i)
+			return nil, fmt.Errorf("entries[%d].value is empty", i)
 		}
 	}
 	return list, nil
@@ -160,17 +160,17 @@ func runScopeAdd(_ context.Context, in registry.Input, _ registry.Emitter) (regi
 		"total":      res.Total,
 	}
 	notes := []string{
-		fmt.Sprintf("%d entri baru terdaftar (%d duplikat dilewati). Program Scope sekarang %d entri.",
+		fmt.Sprintf("%d new entries registered (%d duplicates skipped). Program Scope now holds %d entries.",
 			res.Added, res.Duplicates, res.Total),
-		"Scope ini otomatis jadi konteks system prompt percakapan proyek ini — target di luar daftar tidak dianggap authorized.",
+		"This scope is automatically injected into the system prompt of this project's conversations — targets outside it are not considered authorized.",
 	}
 	if res.Added > 0 && res.Duplicates == 0 {
-		notes = append(notes, "Target baru terdaftar — konfirmasi ke user bahwa scope sudah siap sebelum mulai scanning.")
+		notes = append(notes, "New targets registered — confirm with the user that the scope is ready before starting scans.")
 	}
 	return registry.Output{Summary: browserSummarySpec("scope_add", fields, counters, notes)}, nil
 }
 
 // errScopeUnavailable pesan untuk pemanggilan di luar percakapan proyek.
 var errScopeUnavailable = fmt.Errorf(
-	"scope_add butuh percakapan proyek (scope disimpan per proyek) — buka/muat project scope dulu, atau jalankan di percakapan dalam project",
+	"scope_add needs a project conversation (scope is stored per project) — open/load the project scope first, or run it in a conversation inside a project",
 )

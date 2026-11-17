@@ -33,7 +33,7 @@ type cdpDriver struct {
 // SATU instance per profil dir — manager di atas menjamin itu).
 func newCDPDriver(bin string, headless bool, profileDir string, log *slog.Logger) (*cdpDriver, error) {
 	if err := os.MkdirAll(profileDir, 0o700); err != nil {
-		return nil, fmt.Errorf("membuat profil browser: %w", err)
+		return nil, fmt.Errorf("create browser profile: %w", err)
 	}
 	launch := launcher.New().
 		Bin(bin).
@@ -46,11 +46,11 @@ func newCDPDriver(bin string, headless bool, profileDir string, log *slog.Logger
 	}
 	controlURL, err := launch.Launch()
 	if err != nil {
-		return nil, fmt.Errorf("gagal menjalankan Chromium: %w", err)
+		return nil, fmt.Errorf("failed to launch Chromium: %w", err)
 	}
 	b := rod.New().ControlURL(controlURL)
 	if err := b.Connect(); err != nil {
-		return nil, fmt.Errorf("koneksi ke Chromium: %w", err)
+		return nil, fmt.Errorf("connect to Chromium: %w", err)
 	}
 	log.Info("browser: chromium diluncurkan", "binary", bin, "headless", headless, "profile", profileDir)
 	return &cdpDriver{bin: bin, headless: headless, profileDir: profileDir, log: log, browser: b}, nil
@@ -59,7 +59,7 @@ func newCDPDriver(bin string, headless bool, profileDir string, log *slog.Logger
 func (d *cdpDriver) NewTab(context.Context) (tabHandle, error) {
 	page, err := d.browser.Page(proto.TargetCreateTarget{})
 	if err != nil {
-		return nil, fmt.Errorf("membuka tab: %w", err)
+		return nil, fmt.Errorf("open tab: %w", err)
 	}
 	return &cdpTab{page: page}, nil
 }
@@ -92,7 +92,7 @@ type cdpTab struct {
 func (t *cdpTab) Navigate(ctx context.Context, rawURL string, timeout time.Duration) (string, error) {
 	p := t.page.Timeout(timeout)
 	if err := p.Navigate(rawURL); err != nil {
-		return "", fmt.Errorf("navigasi %s: %w", rawURL, err)
+		return "", fmt.Errorf("navigate to %s: %w", rawURL, err)
 	}
 	// load event lalu settle — keduanya best-effort di bawah timeout tab;
 	// snapshot berikutnya adalah sumber kebenaran konten.
