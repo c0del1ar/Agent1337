@@ -373,6 +373,11 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// tinggal di system prompt bersama mode. Kosong = guard tidak aktif.
 	if block := programs.GuardBlock(ctx, db, convID); block != "" {
 		sysContent += "\n\n" + block
+	} else if block := programs.ScopeBriefBlock(ctx, db, convID); block != "" {
+		// Guard mati ≠ scope disembunyikan (keluhan lapangan: agent
+		// "tidak tahu scope" lalu mengira butuh API HackerOne). Konteks
+		// program selalu dibagikan; enforcement tetap milik guard.
+		sysContent += "\n\n" + block
 	}
 	// Kelas offensive (ADR 0001): model diberi tahu SEBELUM memanggil —
 	// tanpa ini, tool offline hanya menghasilkan spam penolakan, bukan

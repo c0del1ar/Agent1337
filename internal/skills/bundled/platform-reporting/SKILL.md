@@ -18,6 +18,13 @@ platform credentials.
 2. `browser_snapshot` to read the brief: scope table, out-of-scope list,
    reward tiers, special rules. Raise `max_chars` if `truncated: true`
    instead of guessing what was cut off.
+3. The project's Program Scope (from the Scope panel) is already in your
+   system prompt — you do NOT need a HackerOne API token to know the
+   targets. The API token only powers scope auto-sync and disclosed-
+   report search. If the project has auth profiles, pass one via
+   `browser_open` `auth_profile` to open authenticated target pages
+   (triage, reporting forms) — platform logins are the user's, in
+   Settings → Platform sessions.
 3. Cross-check against the project scope (Scope panel / programs sync):
    platform pages are NOT program scope — they are the venue. The scope
    rules from the engagement brief still bind what you may test and

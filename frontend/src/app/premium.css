@@ -8967,3 +8967,56 @@ select.input,
   box-shadow: var(--shadow-overlay);
   z-index: 50;
 }
+
+/* ---- scope panel: intro + dynamic entries editor ---- */
+
+.scope-intro {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+.scope-intro p {
+  margin: 0 0 var(--space-2);
+}
+
+.scope-intro ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.scope-intro li {
+  margin-bottom: 4px;
+}
+
+.scope-intro strong {
+  color: var(--text-primary);
+}
+
+.scope-entries-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.scope-entry-kind {
+  flex: 0 0 150px;
+}
+
+.scope-entry-excluded {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.scope-entries-empty {
+  font-size: var(--text-meta);
+  color: var(--warn);
+}

@@ -416,3 +416,95 @@ func OffensiveBlock(ctx context.Context, db *store.DB, convID string) string {
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
+
+// ScopeBriefBlock merender blok KONTEKS PROGRAM SCOPE untuk system
+// prompt (keluhan lapangan: guard mati → agent tidak tahu scope sama
+// sekali, lalu mengira butuh API HackerOne). Berbeda dari GuardBlock:
+// blok ini muncul SETIAP proyek dengan scope dimuat — guard aktif atau
+// tidak. Bila guard aktif, GuardBlock sudah membawa informasi yang sama
+// plus kalimat enforcement, jadi blok ini sengaja kosong untuk
+// menghindari duplikasi.
+//
+// Isinya: identitas program, entri scope (in/excluded), eligibility
+// notes, dan cara memakainya (browser session + auth profile). Bound
+// sama dengan GuardBlock (blockMaxEntries/blockInstrChars).
+func ScopeBriefBlock(ctx context.Context, db *store.DB, convID string) string {
+	wsID := WorkspaceIDFor(ctx, db, convID)
+	if wsID == "" {
+		return ""
+	}
+	cfg, ok := Load(ctx, db, wsID)
+	if !ok || !cfg.Guard {
+		// guard mati: blok ini yang membawa konteks. Tanpa entri = tanpa
+		// konteks (ScopeLoaded = false).
+		if !ok || len(cfg.Entries) == 0 {
+			return ""
+		}
+	} else {
+		// guard aktif: GuardBlock sudah membawa scope + enforcement.
+		return ""
+	}
+
+	var b strings.Builder
+	b.WriteString("PROGRAM SCOPE for this project (context — the scope guard is NOT enforcing; these are the targets the user registered for bug hunting):\n")
+	if cfg.Platform != "" {
+		b.WriteString("Platform: " + cfg.Platform + "\n")
+	}
+	if cfg.Name != "" || cfg.Handle != "" {
+		b.WriteString("Program: ")
+		b.WriteString(cfg.Name)
+		if cfg.Handle != "" {
+			b.WriteString(" (handle: " + cfg.Handle + ")")
+		}
+		b.WriteString("\n")
+	}
+	if cfg.PolicyURL != "" {
+		b.WriteString("Policy: " + cfg.PolicyURL + "\n")
+	}
+	incl, excl := 0, 0
+	for _, e := range cfg.Entries {
+		if e.Excluded {
+			excl++
+		} else {
+			incl++
+		}
+	}
+	fmt.Fprintf(&b, "In scope (%d entries, %d exclusions):\n", incl, excl)
+	listed := 0
+	for _, e := range cfg.Entries {
+		if listed >= blockMaxEntries {
+			fmt.Fprintf(&b, "- … and %d more (see the project Scope panel)\n", incl+excl-listed)
+			break
+		}
+		if e.Excluded {
+			continue
+		}
+		line := "- " + e.Kind + " " + e.Value
+		if !e.Bounty {
+			line += " (no bounty)"
+		}
+		b.WriteString(line + "\n")
+		listed++
+	}
+	shown := 0
+	for _, e := range cfg.Entries {
+		if e.Excluded && shown < blockMaxEntries {
+			b.WriteString("- EXCLUDED " + e.Kind + " " + e.Value + "\n")
+			shown++
+		}
+	}
+	n := 0
+	for _, e := range cfg.Entries {
+		if e.Instruction == "" || n >= blockInstrMax {
+			continue
+		}
+		ins := e.Instruction
+		if len(ins) > blockInstrChars {
+			ins = ins[:blockInstrChars] + "…"
+		}
+		fmt.Fprintf(&b, "Eligibility note (%s %s): %s\n", e.Kind, e.Value, ins)
+		n++
+	}
+	b.WriteString("Using this scope: read the engagement page and authenticate with the browser_* tools (the user's platform session lives in the app browser; a project auth profile can be attached via browser_open auth_profile). The HackerOne API token — when set — only powers scope sync and disclosed-report search; manual scope entries above work without it.\n")
+	return strings.TrimRight(b.String(), "\n")
+}

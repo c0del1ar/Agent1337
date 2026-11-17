@@ -45,7 +45,6 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
   const [cfg, setCfg] = useState<ScopeConfig>({ guard: false, entries: [] });
   const [token, setToken] = useState("");
   const [draftKind, setDraftKind] = useState("domain");
-  const [draftValue, setDraftValue] = useState("");
   /** Profil sesi (#28) + form tambah. */
   const [auths, setAuths] = useState<AuthProfile[]>([]);
   const [authAlias, setAuthAlias] = useState("");
@@ -91,18 +90,14 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
 
   const setEntries = (next: ScopeEntry[]) => setCfg({ ...cfg, entries: next });
 
-  const addEntry = () => {
-    const value = draftValue.trim();
-    if (!value) return;
-    setEntries([...entries, { id: newEntryId(), kind: draftKind, value, source: "manual" }]);
-    setDraftValue("");
-  };
-
   const save = async () => {
     setSaving(true);
     setError("");
     try {
-      const next = await scopeSave(project.id, cfg);
+      const next = await scopeSave(project.id, {
+        ...cfg,
+        entries: (cfg.entries ?? []).filter((e) => e.value.trim() !== ""),
+      });
       setCfg({ ...next, entries: next.entries ?? [] });
       // Token disimpan lewat settings generik bila user mengubahnya.
       const current = (await getSettings())[SETTING_H1_TOKEN]?.replace(/^"|"$/g, "") ?? "";
@@ -197,6 +192,31 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
         </div>
 
         <div className="scope-panel-body">
+          {/* Apa gunanya Program Scope — tiga relasi yang sebelumnya
+              membingungkan (keluhan lapangan). */}
+          <div className="scope-intro">
+            <p>
+              Program scope is the <strong>target list the agent reads automatically</strong> —
+              it is injected into the agent's system prompt on every conversation in this project.
+            </p>
+            <ul>
+              <li>
+                <strong>Scope entries</strong> — the authorized targets. The agent sees them without
+                any API token; turn on <strong>Scope guard</strong> to also <em>enforce</em> them at
+                the gateway.
+              </li>
+              <li>
+                <strong>Platform + handle</strong> — only used to auto-sync entries from the
+                platform's API. Manual entries work for any target without it.
+              </li>
+              <li>
+                <strong>Auth profiles</strong> (below) — sessions the agent replays: scanner tools
+                via <code>auth_profile</code>, and the agent browser via{" "}
+                <code>browser_open</code>. Platform logins live in Settings → Platform sessions.
+              </li>
+            </ul>
+          </div>
+
           {loading && <p className="report-compare-muted">Loading scope…</p>}
           {!loading && error && (
             <div className="report-compare-error">
@@ -214,9 +234,10 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   onChange={(e) => setCfg({ ...cfg, guard: e.target.checked })}
                 />
                 <span>
-                  <strong>Scope guard</strong> — reject tool calls whose targets fall outside
-                  this scope, in every autonomy mode (like the tool deny list). With no
-                  entries, everything is out of scope.
+                  <strong>Scope guard</strong> — <em>enforce</em> this scope at the gateway: tool
+                  calls to targets outside it are rejected in every autonomy mode. The scope list
+                  itself is always shared with the agent (see the intro above) — this toggle only
+                  adds enforcement.
                 </span>
               </label>
 
@@ -304,13 +325,19 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                 </div>
               ) : null}
 
+              <div className="settings-sublabel">HackerOne sync (optional)</div>
+              <p className="scope-auth-hint">
+                The HackerOne API token is <strong>only</strong> needed to auto-sync this program's
+                entries and to search disclosed reports. The agent reads the scope entries above
+                without any token — and can read the live program page through its browser session.
+              </p>
               <div className="scope-sync-row">
                 <input
                   className="input mono"
                   type="password"
-                  placeholder="HackerOne API token"
-                  value={token}
+                  placeholder="HackerOne API token (optional)"
                   aria-label="HackerOne API token"
+                  value={token}
                   onChange={(e) => setToken(e.target.value)}
                 />
                 <button
@@ -454,89 +481,76 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                 </div>
               </div>
 
-              <table className="scope-entries-table">
-                <thead>
-                  <tr>
-                    <th>Kind</th>
-                    <th>Value</th>
-                    <th title="Excluded entries always win over inclusions">Excl.</th>
-                    <th>Source</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="scope-entries-empty">
-                        No scope entries yet — sync from HackerOne or add manual entries.
-                      </td>
-                    </tr>
-                  )}
-                  {entries.map((e) => (
-                    <tr key={e.id} className={e.excluded ? "scope-row-excluded" : undefined}>
-                      <td className="mono">{e.kind}</td>
-                      <td className="mono" title={e.instruction || e.value}>
-                        {e.value}
-                      </td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={e.excluded}
-                          aria-label={`Exclude ${e.value}`}
-                          onChange={(ev) =>
-                            setEntries(
-                              entries.map((x) =>
-                                x.id === e.id ? { ...x, excluded: ev.target.checked } : x,
-                              ),
-                            )
-                          }
-                        />
-                      </td>
-                      <td>{e.source === "synced" ? "synced" : "manual"}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          aria-label={`Remove ${e.value}`}
-                          title="Remove entry"
-                          onClick={() => setEntries(entries.filter((x) => x.id !== e.id))}
-                        >
-                          <XIcon size={12} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="scope-add-row">
-                <select
-                  className="input mono"
-                  value={draftKind}
-                  aria-label="Entry kind"
-                  onChange={(e) => setDraftKind(e.target.value)}
+              <div className="scope-entries-editor" aria-label="Scope entries">
+                <div className="section-label">
+                  Scope entries — {entries.length - excluded} in scope · {excluded} excluded
+                </div>
+                {entries.map((e, i) => (
+                  <div className="dyn-field-row scope-entry-row" key={e.id}>
+                    <select
+                      className="input dyn-field-input scope-entry-kind"
+                      aria-label={`Entry kind ${i + 1}`}
+                      value={e.kind}
+                      onChange={(ev) =>
+                        setEntries(entries.map((x) => (x.id === e.id ? { ...x, kind: ev.target.value } : x)))
+                      }
+                    >
+                      {KINDS.map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="input dyn-field-input dyn-field-value mono"
+                      aria-label={`Entry value ${i + 1}`}
+                      value={e.value}
+                      placeholder="*.example.com / 203.0.113.0/24"
+                      onChange={(ev) =>
+                        setEntries(entries.map((x) => (x.id === e.id ? { ...x, value: ev.target.value } : x)))
+                      }
+                    />
+                    <label className="scope-entry-excluded" title="Excluded entries always win over inclusions">
+                      <input
+                        type="checkbox"
+                        checked={e.excluded}
+                        aria-label={`Exclude entry ${i + 1}`}
+                        onChange={(ev) =>
+                          setEntries(entries.map((x) => (x.id === e.id ? { ...x, excluded: ev.target.checked } : x)))
+                        }
+                      />
+                      <span>excl</span>
+                    </label>
+                    {e.source === "synced" && <span className="pill mono">synced</span>}
+                    <button
+                      type="button"
+                      className="icon-btn dyn-field-remove"
+                      aria-label={`Remove entry ${e.value || i + 1}`}
+                      title="Remove entry"
+                      onClick={() => setEntries(entries.filter((x) => x.id !== e.id))}
+                    >
+                      <XIcon size={12} />
+                    </button>
+                  </div>
+                ))}
+                {entries.some((e) => !e.value.trim()) && (
+                  <p className="scope-entries-empty">Rows with an empty value are dropped on save.</p>
+                )}
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm dyn-field-add"
+                  onClick={() =>
+                    setEntries([
+                      ...entries,
+                      { id: newEntryId(), kind: draftKind, value: "", source: "manual" },
+                    ])
+                  }
                 >
-                  {KINDS.map((k) => (
-                    <option key={k} value={k}>
-                      {k}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className="input mono"
-                  placeholder="*.example.com / 203.0.113.0/24 / https://…"
-                  value={draftValue}
-                  aria-label="Entry value"
-                  onChange={(e) => setDraftValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") addEntry();
-                  }}
-                />
-                <button type="button" className="btn btn--ghost" onClick={addEntry} disabled={!draftValue.trim()}>
                   <PlusIcon size={12} />
-                  <span>Add</span>
+                  <span>Add entry</span>
                 </button>
               </div>
+
             </>
           )}
         </div>

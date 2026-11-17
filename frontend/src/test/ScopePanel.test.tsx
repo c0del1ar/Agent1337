@@ -52,28 +52,37 @@ beforeEach(() => {
 });
 
 describe("ScopePanel", () => {
-  it("renders synced entries and exclusion state", async () => {
+  it("renders synced entries as editable rows with exclusion state", async () => {
     render(<ScopePanel open project={project} onClose={() => undefined} />);
-    await waitFor(() => expect(screen.getByText("*.example.com")).toBeTruthy());
-    expect(screen.getByText("staging.example.com")).toBeTruthy();
-    expect(screen.getByText(/1 excluded/)).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByDisplayValue("*.example.com")).toBeTruthy(),
+    );
+    expect(screen.getByDisplayValue("staging.example.com")).toBeTruthy();
+    const editor = document.querySelector(".scope-entries-editor")!;
+    expect(editor.textContent).toContain("1 excluded");
   });
 
   it("toggles guard and adds a manual entry, then saves the edited config", async () => {
     render(<ScopePanel open project={project} onClose={() => undefined} />);
-    await waitFor(() => expect(screen.getByText("*.example.com")).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByDisplayValue("*.example.com")).toBeTruthy(),
+    );
 
     fireEvent.click(screen.getByRole("checkbox", { name: /Scope guard/ }));
-    fireEvent.change(screen.getByLabelText("Entry value"), {
+
+    // Editor dinamis: Add entry menambah baris kosong, lalu diisi.
+    fireEvent.click(screen.getByRole("button", { name: /Add entry/ }));
+    fireEvent.change(screen.getByLabelText("Entry value 3"), {
       target: { value: "203.0.113.0/24" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     fireEvent.click(screen.getByRole("button", { name: /Save scope/ }));
     await waitFor(() => expect(scopeSave).toHaveBeenCalled());
     const saved = vi.mocked(scopeSave).mock.calls[0][1];
     const savedEntries = saved.entries ?? [];
     expect(saved.guard).toBe(true);
+    // baris tanpa value dibuang saat save
+    expect(savedEntries.every((e) => e.value.trim() !== "")).toBe(true);
     expect(savedEntries.some((e) => e.value === "203.0.113.0/24" && e.kind === "domain")).toBe(
       true,
     );

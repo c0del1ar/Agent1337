@@ -181,3 +181,53 @@ func TestAuthProfilesRoundTrip(t *testing.T) {
 		t.Error("kind header tanpa nama ditolak")
 	}
 }
+
+func TestScopeBriefBlock(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "test", "ws_1")
+	if err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+	cfg := ScopeConfig{Guard: false, Platform: "hackerone", Handle: "acme",
+		Name: "Acme", Entries: scopeFixture()}
+	if err := Save(ctx, db, "ws_1", cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	// Guard MATI: blok konteks tetap ada — inilah perbaikan keluhan
+	// lapangan (agent tidak tahu scope bila guard belum dinyalakan).
+	block := ScopeBriefBlock(ctx, db, conv.ID)
+	for _, want := range []string{
+		"PROGRAM SCOPE", "scope guard is NOT enforcing", "hackerone",
+		"*.example.com", "EXCLUDED domain evil.example.com",
+		"auth profile", "HackerOne API token",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("blok scope brief tidak memuat %q:\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "SCOPE GUARD ACTIVE") {
+		t.Error("blok brief tidak boleh mengklaim enforcement")
+	}
+
+	// Guard AKTIF: GuardBlock yang membawa konteks + enforcement — blok
+	// brief sengaja kosong (tidak ada duplikasi).
+	cfg.Guard = true
+	if err := Save(ctx, db, "ws_1", cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if b := ScopeBriefBlock(ctx, db, conv.ID); b != "" {
+		t.Errorf("guard aktif → blok brief harus kosong, got:\n%s", b)
+	}
+
+	// Tanpa entri → kosong.
+	cfg.Guard = false
+	cfg.Entries = nil
+	if err := Save(ctx, db, "ws_1", cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if b := ScopeBriefBlock(ctx, db, conv.ID); b != "" {
+		t.Errorf("scope kosong → blok brief harus kosong, got:\n%s", b)
+	}
+}
