@@ -8432,3 +8432,57 @@ input[type="radio"] {
   background: var(--info-bg);
   border-color: rgba(92, 169, 255, 0.35);
 }
+
+/* ---- live turn strip: pekerjaan terukur (vibe goal-header) ---- */
+
+.zcode-turn-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  font-size: var(--text-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  width: fit-content;
+}
+
+.zcode-turn-strip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: strip-pulse 1.4s var(--ease) infinite;
+}
+
+@keyframes strip-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.zcode-turn-strip-label {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.zcode-turn-strip-stat {
+  color: var(--text-secondary);
+}
+
+.zcode-turn-strip-stat::before {
+  content: "· ";
+  color: var(--text-muted);
+}
+
+.zcode-turn-strip-timer {
+  color: var(--text-muted);
+}
+
+.zcode-turn-strip-timer::before {
+  content: "· ";
+  color: var(--text-muted);
+}

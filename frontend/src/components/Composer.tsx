@@ -1351,8 +1351,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         </div>
       </div>
       <p className="composer-hint">
-        Enter to send · Shift+Enter for a new line · /slash for commands · @ to mention a file —
-        chat drives the scan tools; tasks run locally with live progress.
+        <span className="mono">⌘P</span> palette · <span className="mono">⌘G</span> approvals ·{" "}
+        <span className="mono">⌘N</span> new mission · Enter to send · Shift+Enter newline · /slash
+        commands · @ mention file
       </p>
       {createPortal(
         (() => {

@@ -82,6 +82,11 @@ interface ChatState {
    */
   finalizing: boolean;
   /**
+   * Timestamp mulai giliran (ms) — dipakai strip aktivitas live
+   * (elapsed timer, vibe ZCode goal-header). 0 bila tidak streaming.
+   */
+  turnStartedAt: number;
+  /**
    * Koneksi provider terputus dan loop sedang menunggu backoff
    * (chat:retry). Ditampilkan sebagai status "reconnecting", bukan
    * error — delta berikutnya otomatis membersihkannya.
@@ -200,6 +205,7 @@ function startTurnState() {
     turnCapped: false,
     turnAwaitingGate: false,
     finalizing: false,
+    turnStartedAt: Date.now(),
   };
 }
 
@@ -212,6 +218,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streamingMsgId: null,
   turnTools: [],
   turnSegments: [],
+  turnStartedAt: 0,
   finalizing: false,
   turnRetrying: null,
   chatError: null,
@@ -420,7 +427,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyDone: async (e) => {
     if (e.convId !== get().activeConvId) {
-      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], finalizing: false, turnRetrying: null, turnThoughts: "", asks: [] });
+      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], finalizing: false, turnRetrying: null, turnThoughts: "", asks: [], turnStartedAt: 0 });
       return;
     }
     set((state) => ({

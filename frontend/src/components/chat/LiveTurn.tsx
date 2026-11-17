@@ -2,6 +2,7 @@ import { Suspense, memo, useEffect, useMemo, useRef, useCallback, useState } fro
 import { ChevronRightIcon, HexagonIcon } from "../icons";
 import { useChatStore } from "../../stores/chatStore";
 import { toolDisplayName } from "../TaskCard";
+import { ElapsedTimer } from "../ElapsedTimer";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 
@@ -160,6 +161,7 @@ export const LiveTurn = memo(function LiveTurn({
   const turnTools = useChatStore((s) => s.turnTools);
   const turnRetrying = useChatStore((s) => s.turnRetrying);
   const finalizing = useChatStore((s) => s.finalizing);
+  const turnStartedAt = useChatStore((s) => s.turnStartedAt);
   const openTask = useChatStore((s) => s.onOpenTask);
 
   useEffect(() => {
@@ -173,6 +175,18 @@ export const LiveTurn = memo(function LiveTurn({
           <HexagonIcon size={14} className="logo-mark" />
           Agent1337
         </span>
+      </div>
+      {/* Strip aktivitas (vibe goal-header): status + jumlah tool + jam
+          berjalan — pekerjaan agen terukur, bukan spinner kosong. */}
+      <div className="zcode-turn-strip mono">
+        <span className="zcode-turn-strip-dot" />
+        <span className="zcode-turn-strip-label">Working</span>
+        {turnTools.length > 0 && (
+          <span className="zcode-turn-strip-stat">
+            {turnTools.length} {turnTools.length === 1 ? "tool" : "tools"}
+          </span>
+        )}
+        <ElapsedTimer startedAt={turnStartedAt} active className="zcode-turn-strip-timer" />
       </div>
       {showThinking && turnThoughts && <LiveThoughtBody text={turnThoughts} />}
       {/* Timeline live terjalin: teks dan tool row bergantian

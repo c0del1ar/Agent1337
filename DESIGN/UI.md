@@ -343,6 +343,26 @@ follows the same anatomy:
 
 ---
 
+### 5.1 Vibe — "measured work" (the ZCode lesson)
+
+The reference vibe: *simple, fast, atmospheric* — the transcript is the
+product, and work-in-progress is **measured, never a bare spinner**.
+Concretely:
+
+- **Turn activity strip** (`zcode-turn-strip`): a mono pill at the top of
+  the live turn — `● WORKING · 3 tools · 02:14` (accent dot pulse, tool
+  count, elapsed clock). Data lives in `turnStartedAt`/`turnTools` on the
+  chat store; no backend event needed.
+- **Keyboard hints stay visible**: the composer hint row lists ⌘P / ⌘G /
+  ⌘N — the harness invites keyboard use instead of hiding it in a
+  shortcuts modal.
+- **The transcript carries evidence inline** (tool rows expand to args +
+  results + artifacts) — ZCode shows diffs and terminal output in the
+  transcript; Agent1337 shows the same via tool foldouts. Do not move
+  evidence out of the transcript into separate screens.
+
+---
+
 ## 6. Motion spec
 
 | Interaction | Spec |
