@@ -7482,22 +7482,24 @@ body {
   line-height: var(--leading-body);
 }
 
-/* ---- shell: solid drawer tanpa blur, tanpa width animation ---- */
+/* ---- shell: sidebar drawer glass (scrim blur, panel glass) ---- */
 
 .sidebar {
   transition: none;
 }
 
 .sidebar-drawer-overlay {
-  background: var(--bg-sidebar);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border-right: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--overlay-glass-bg) 95%, transparent);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  border-right: 1px solid var(--overlay-glass-border);
   box-shadow: var(--shadow-overlay);
 }
 
 .sidebar-backdrop {
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(4, 5, 8, 0.55);
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
 }
 
 .sidebar-drawer-pinned {
@@ -7568,10 +7570,10 @@ textarea:focus-visible {
 .scope-panel-modal {
   width: 860px;
   max-width: 96vw;
-  background: var(--bg-surface);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--overlay-glass-bg) 95%, transparent);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  border: 1px solid var(--overlay-glass-border);
   box-shadow: var(--shadow-overlay);
 }
 
@@ -8937,20 +8939,14 @@ select.input,
   margin-left: auto;
 }
 
-/* ---- task drawer: solid, tanpa glass blur; skeleton saat chunk load ---- */
+/* ---- task drawer: glass panel + blurred scrim; skeleton saat chunk load ---- */
 
-/* compositor memaksa glass dengan !important — skin ini menimpanya
-   (urutan premium lebih akhir, sama-specificity !important menang). */
-.task-drawer {
-  background: var(--bg-surface) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  border: 1px solid var(--border-subtle) !important;
-  box-shadow: var(--shadow-overlay) !important;
-}
-
-.task-drawer .drawer-head {
-  background: var(--bg-surface) !important;
+/* scrim BERSAMA semua overlay: blur konsisten. Panel glass kembali
+   (compositor punya !important sendiri — biarkan menang). */
+.drawer-overlay {
+  background: rgba(4, 5, 8, 0.55) !important;
+  backdrop-filter: blur(10px) saturate(1.1) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(1.1) !important;
 }
 
 /* skeleton: panel statis dengan dimensi yang sama — chunk load tidak
@@ -9086,3 +9082,10 @@ select.input,
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* ---- overlay scrim katalog: SEMUA layer terbuka mem-blur konteks ----
+ * drawer-overlay + approval-modal-overlay + palette-overlay sudah blur
+ * (di atas). Sidebar scrim menyusul. Settings fullscreen sengaja solid:
+ * ia menutupi seluruh layar — tidak ada konteks yang terlihat untuk
+ * di-blur, dan menghemat GPU (WebKitGTK constraint, DESIGN/UI.md §6).
+ */
