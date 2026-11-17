@@ -8756,3 +8756,183 @@ select.input,
 .dyn-field-add {
   width: fit-content;
 }
+
+/* ---- providers master-detail (ZCode-style) + page head ---- */
+
+/* card head: TANPA border-bottom/hr — judul kuat + deskripsi cukup */
+.settings-card-head {
+  border-bottom: none;
+  padding-bottom: 0;
+  margin-bottom: var(--space-2);
+}
+
+.settings-card-title {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  letter-spacing: normal;
+}
+
+.settings-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.settings-page-title {
+  font-family: var(--font-display);
+  font-size: calc(22px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.settings-page-desc {
+  margin-top: 4px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-muted);
+  max-width: 60ch;
+}
+
+.providers-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: hidden;
+  min-height: 380px;
+}
+
+.providers-list {
+  background: var(--bg-raised);
+  border-right: 1px solid var(--border-subtle);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.providers-list .section-label {
+  margin: var(--space-3) var(--space-2) var(--space-1);
+}
+
+.provider-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.provider-row:hover {
+  background: var(--bg-surface-3);
+  color: var(--text-primary);
+}
+
+.provider-row.is-selected {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: inset 2px 0 0 var(--accent), 0 0 0 1px var(--border-subtle);
+}
+
+.provider-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.provider-dot.is-on {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-bg);
+}
+
+.provider-list-empty {
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-muted);
+  padding: var(--space-2);
+}
+
+.provider-detail {
+  padding: var(--space-5);
+  min-width: 0;
+}
+
+.provider-detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.provider-detail-name {
+  font-family: var(--font-display);
+  font-size: var(--text-h2);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.provider-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 560px;
+}
+
+.provider-form .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.provider-form .field > span {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.provider-key-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.provider-key-wrap .input {
+  flex: 1;
+}
+
+.provider-key-wrap .icon-btn {
+  color: var(--text-muted);
+}
+
+.provider-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+
+.provider-remove {
+  margin-left: auto;
+}

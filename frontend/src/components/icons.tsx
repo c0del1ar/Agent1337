@@ -321,3 +321,17 @@ export const LayersIcon = (p: IconProps) => (
 
 
 
+
+export const EyeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
+  </Icon>
+);
+
+export const EyeOffIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.1 6.1A17.9 17.9 0 0 0 2 12s3.5 7 10 7a9.9 9.9 0 0 0 5.9-1.9M9.9 9.9a3 3 0 1 0 4.2 4.2" />
+    <path d="m2 2 20 20" />
+  </Icon>
+);

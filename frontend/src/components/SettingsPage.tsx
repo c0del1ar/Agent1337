@@ -38,12 +38,15 @@ import { PlaybooksPanel } from "./PlaybooksPanel";
 import {
   ArrowLeftIcon,
   BoxIcon,
+  EyeIcon,
+  EyeOffIcon,
   GaugeIcon,
   GlobeIcon,
   LayersIcon,
   ListIcon,
   MoonIcon,
   PlugIcon,
+  PlusIcon,
   ShieldIcon,
   SlidersIcon,
   SunIcon,
@@ -118,6 +121,13 @@ export function SettingsPage({
   /** Custom providers (BYO endpoint). */
   const [customs, setCustoms] = useState<CustomProvider[]>([]);
   const [customActive, setCustomActive] = useState("");
+  /** Master-detail provider views (ZCode-style). */
+  const [providerView, setProviderView] = useState<
+    { kind: "builtin" } | { kind: "custom"; id: string } | { kind: "add" }
+  >({ kind: "builtin" });
+  const [providerDraft, setProviderDraft] = useState({ name: "", baseUrl: "", apiKey: "", model: "" });
+  const [showProviderKey, setShowProviderKey] = useState(false);
+  const [savingProvider, setSavingProvider] = useState(false);
   const [cpName, setCpName] = useState("");
   const [cpUrl, setCpUrl] = useState("");
   const [cpKey, setCpKey] = useState("");
@@ -307,6 +317,51 @@ export function SettingsPage({
       setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
     } finally {
       setCpBusy("");
+    }
+  };
+
+  /** Buka detail provider custom: view + draft dari data tersimpan. */
+  const openCustom = (id: string) => {
+    const c = customs.find((x) => x.id === id);
+    setProviderView({ kind: "custom", id });
+    setProviderDraft({
+      name: c?.name ?? "",
+      baseUrl: c?.baseUrl ?? "",
+      apiKey: c?.apiKey ?? "",
+      model: c?.model ?? "",
+    });
+    setShowProviderKey(false);
+  };
+
+  /** Simpan hasil edit detail ke list custom (id tetap — status aktif
+      ikut terjaga), lalu refresh daftar + info provider aktif. */
+  const saveProviderDraft = async () => {
+    if (providerView.kind !== "custom") return;
+    const id = providerView.id;
+    setSavingProvider(true);
+    try {
+      const next = customs.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              name: providerDraft.name.trim(),
+              baseUrl: providerDraft.baseUrl.trim(),
+              apiKey: providerDraft.apiKey,
+              model: providerDraft.model.trim() || undefined,
+            }
+          : c,
+      );
+      await customProvidersSave(next);
+      const r = await customProvidersList();
+      setCustoms(r.list ?? []);
+      setCustomActive(r.active);
+      const p = await providerGet();
+      if (p) setInfo(p);
+      setSaved({ kind: "ok", msg: "Provider saved." });
+    } catch (err) {
+      setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    } finally {
+      setSavingProvider(false);
     }
   };
 
@@ -836,196 +891,281 @@ export function SettingsPage({
               </>
             )}
 
-            {/* API & Provider Cards — registered form + custom providers (ZCode-style split) */}
+            {/* Providers — master-detail (ZCode-style): list kiri, form kanan */}
             {(activeTab === "api") && (
               <>
-              {/* Developer API — the registered/official provider form */}
-              <section className="settings-card" id="settings-api">
-                <div className="settings-card-head">
-                  <div className="settings-card-title">
-                    <span className="settings-card-icon">
-                      <PlugIcon size={16} />
-                    </span>
-                    <span>Developer API — registered provider</span>
+                <div className="settings-page-head">
+                  <div>
+                    <div className="settings-page-title">Providers</div>
+                    <p className="settings-page-desc">
+                      Registered API forms and custom OpenAI-compatible endpoints — the active
+                      provider routes every new conversation.
+                    </p>
                   </div>
-                  {info?.hasKey && (
-                    <span className="pill pill--ok mono settings-card-pill">Active</span>
-                  )}
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={() => {
+                      setProviderView({ kind: "add" });
+                      setCpName("");
+                      setCpUrl("");
+                      setCpKey("");
+                      setCpModel("");
+                    }}
+                  >
+                    <PlusIcon size={14} />
+                    <span>Add provider</span>
+                  </button>
                 </div>
-                <p className="settings-card-desc">
-                  The built-in Agent1337 endpoint. Paste your key to activate; every new
-                  conversation routes through the active provider shown here.
-                </p>
-                <div className="settings-rows">
-                  <div className="settings-row">
-                    <div className="settings-row-text">
-                      <div className="settings-row-title">Active provider</div>
-                      <div className="settings-row-desc">
-                        {info?.custom ? (
-                          <>
-            Custom — <span className="mono">{info.customName}</span>
-            {" "}<span className="mono">{info.baseUrl}</span>
-                          </>
-                        ) : (
-                          <>
-            Agent1337 — <span className="mono">{info?.baseUrl || "…"}</span>
-                          </>
-                        )}
-                        {info?.model ? (
-                          <> · model <span className="mono">{info.model}</span></>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="settings-row-control">
+
+                <div className="providers-layout">
+                  {/* master list */}
+                  <aside className="providers-list">
+                    <div className="section-label">Registered</div>
+                    <button
+                      type="button"
+                      className={`provider-row ${providerView.kind === "builtin" ? "is-selected" : ""}`}
+                      onClick={() => setProviderView({ kind: "builtin" })}
+                    >
+                      <span className="provider-row-name">Agent1337 Developer API</span>
                       <span
-                        className={`pill ${info?.custom || info?.hasKey ? "pill--ok" : "pill--muted"}`}
-                      >
-                        {info?.custom ? "custom" : info?.hasKey ? "active" : "not set"}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="settings-row">
-                    <div className="settings-row-text">
-                      <div className="settings-row-title">Developer API key</div>
-                      <div className="settings-row-desc">
-                        {info?.hasKey ? (
-                          <>
-            Stored <span className="mono">{info.keyMask}</span>
-                            {info.fromEnv ? " · from env" : ""} — paste a new key to re-activate.
-                          </>
-                        ) : (
-                          "Paste your key to activate the built-in Developer API."
-                        )}
-                      </div>
-                    </div>
-                    <div className="settings-row-control">
-                      <input
-                        className="input settings-input mono"
-                        type="password"
-                        placeholder="sk-…"
-                        aria-label="Developer API key"
-                        value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && apiKey.trim()) void activate();
-                        }}
+                        className={`provider-dot ${!info?.custom && info?.hasKey ? "is-on" : ""}`}
+                        title={!info?.custom && info?.hasKey ? "Active" : "Not active"}
                       />
-                      <button
-                        type="button"
-                        className="btn btn--primary btn--sm"
-                        onClick={activate}
-                        disabled={activating || !apiKey.trim()}
-                      >
-                        {activating ? "…" : "Activate"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        onClick={test}
-                        disabled={testing}
-                        title="Test the active provider connection"
-                      >
-                        {testing ? "…" : "Test"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="settings-row">
-                    <div className="settings-row-text">
-                      <div className="settings-row-title">Credits &amp; usage</div>
-                      <div className="settings-row-desc">
-                        {balanceLine ? (
-                          <>
-                            Balance: <strong>{balanceLine}</strong>
-                            {usageLine ? <> — {usageLine}</> : null}
-                          </>
-                        ) : (
-                          <>
-                            {balanceMsg ??
-                              (info?.hasKey
-                                ? "Loading balance…"
-                                : "Not activated yet — paste your developer API key above.")}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <div className="settings-row-control">
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        onClick={refreshBalance}
-                        title="Refresh balance and usage"
-                      >
-                        Refresh
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {saved && (
-                  <p
-                    className={`settings-feedback ${
-                      saved.kind === "ok"
-                        ? "text-ok"
-                        : saved.kind === "warn"
-                        ? "text-warn"
-                        : "text-error"
-                    }`}
-                  >
-                    {saved.msg}
-                  </p>
-                )}
-                {testResult && (
-                  <p
-                    className={`settings-feedback ${
-                      testResult.startsWith("OK") ? "text-ok" : "text-error"
-                    }`}
-                  >
-                    {testResult}
-                  </p>
-                )}
-                <p className="text-muted settings-note">
-                  The key is stored locally in the app settings (plaintext, S11) and sent as a Bearer
-                  token to the gateway only. It is never logged, never placed in the audit trail, and
-                  never leaves the machine except to the endpoint above.
-                </p>
-              </section>
-
-              {/* Custom providers — bring your own endpoint (ZCode-style split) */}
-              <section className="settings-card" id="settings-providers">
-                <div className="settings-card-head">
-                  <div className="settings-card-title">
-                    <span className="settings-card-icon">
-                      <LayersIcon size={16} />
-                    </span>
-                    <span>Custom providers — bring your own endpoint</span>
-                  </div>
-                </div>
-                <p className="settings-card-desc">
-                  Any OpenAI-compatible endpoint (Ollama, LM Studio, OpenRouter, vLLM…). Add one
-                  below, or use a quick-add card; activating a provider routes all new conversations
-                  through it. The key is optional for local servers.
-                </p>
-
-                {customs.length > 0 && (
-                  <div className="custom-providers-list">
+                    </button>
+                    <div className="section-label">Custom providers</div>
                     {customs.map((c) => (
-                      <div key={c.id} className="custom-provider-row">
-                        <div className="custom-provider-main">
-                          <span className="custom-provider-name">
-                            {c.name}
-                            {customActive === c.id && <span className="pill pill--ok">active</span>}
-                          </span>
-                          <span className="mono custom-provider-url">
-                            {c.baseUrl} · {c.model || "model: auto"}
-                          </span>
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`provider-row ${
+                          providerView.kind === "custom" && providerView.id === c.id ? "is-selected" : ""
+                        }`}
+                        onClick={() => openCustom(c.id)}
+                      >
+                        <span className="provider-row-name">{c.name}</span>
+                        <span
+                          className={`provider-dot ${customActive === c.id ? "is-on" : ""}`}
+                          title={customActive === c.id ? "Active" : "Inactive"}
+                        />
+                      </button>
+                    ))}
+                    {customs.length === 0 && (
+                      <p className="provider-list-empty">No custom providers yet — use Add provider.</p>
+                    )}
+                  </aside>
+
+                  {/* detail pane */}
+                  <div className="provider-detail">
+                    {providerView.kind === "builtin" && (
+                      <>
+                        <div className="provider-detail-head">
+                          <span className="provider-detail-name">Agent1337 Developer API</span>
+                          {info?.hasKey ? (
+                            <span className="pill pill--ok mono">Active</span>
+                          ) : (
+                            <span className="pill pill--muted mono">not set</span>
+                          )}
                         </div>
-                        <span className="findings-row-actions">
-                          {customActive === c.id ? (
+                        <div className="settings-rows">
+                          <div className="settings-row">
+                            <div className="settings-row-text">
+                              <div className="settings-row-title">Endpoint</div>
+                              <div className="settings-row-desc">
+                                {info?.custom ? (
+                                  <>
+            Custom — <span className="mono">{info.customName}</span>{" "}
+            <span className="mono">{info.baseUrl}</span>
+                                  </>
+                                ) : (
+                                  <>
+            Agent1337 — <span className="mono">{info?.baseUrl || "…"}</span>
+                                  </>
+                                )}
+                                {info?.model ? (
+                                  <> · model <span className="mono">{info.model}</span></>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="settings-row">
+                            <div className="settings-row-text">
+                              <div className="settings-row-title">API key</div>
+                              <div className="settings-row-desc">
+                                {info?.hasKey ? (
+                                  <>
+            Stored <span className="mono">{info.keyMask}</span>
+                                    {info.fromEnv ? " · from env" : ""} — paste a new key to re-activate.
+                                  </>
+                                ) : (
+                                  "Paste your key to activate the built-in Developer API."
+                                )}
+                              </div>
+                            </div>
+                            <div className="settings-row-control">
+                              <input
+                                className="input settings-input mono"
+                                type="password"
+                                placeholder="sk-…"
+                                aria-label="Developer API key"
+                                value={apiKey}
+                                onChange={(e) => setApiKey(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && apiKey.trim()) void activate();
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn--primary btn--sm"
+                                onClick={activate}
+                                disabled={activating || !apiKey.trim()}
+                              >
+                                {activating ? "…" : "Activate"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--sm"
+                                onClick={test}
+                                disabled={testing}
+                                title="Test the active provider connection"
+                              >
+                                {testing ? "…" : "Test"}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="settings-row">
+                            <div className="settings-row-text">
+                              <div className="settings-row-title">Credits &amp; usage</div>
+                              <div className="settings-row-desc">
+                                {balanceLine ? (
+                                  <>
+                                    Balance: <strong>{balanceLine}</strong>
+                                    {usageLine ? <> — {usageLine}</> : null}
+                                  </>
+                                ) : (
+                                  <>
+                                    {balanceMsg ??
+                                      (info?.hasKey
+                                        ? "Loading balance…"
+                                        : "Not activated yet — paste your developer API key above.")}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <div className="settings-row-control">
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--sm"
+                                onClick={refreshBalance}
+                                title="Refresh balance and usage"
+                              >
+                                Refresh
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {saved && (
+                          <p
+                            className={`settings-feedback ${
+                              saved.kind === "ok" ? "text-ok" : saved.kind === "warn" ? "text-warn" : "text-error"
+                            }`}
+                          >
+                            {saved.msg}
+                          </p>
+                        )}
+                        {testResult && (
+                          <p
+                            className={`settings-feedback ${
+                              testResult.startsWith("OK") ? "text-ok" : "text-error"
+                            }`}
+                          >
+                            {testResult}
+                          </p>
+                        )}
+                        <p className="text-muted settings-note">
+                          The key is stored locally in the app settings (plaintext, S11) and sent as a
+                          Bearer token to the gateway only. It is never logged, never placed in the audit
+                          trail, and never leaves the machine except to the endpoint above.
+                        </p>
+                      </>
+                    )}
+
+                    {providerView.kind === "custom" && (
+                      <>
+                        <div className="provider-detail-head">
+                          <span className="provider-detail-name">{providerDraft.name || "Provider"}</span>
+                          {customActive === providerView.id ? (
+                            <span className="pill pill--ok mono">Active</span>
+                          ) : (
+                            <span className="pill pill--muted mono">inactive</span>
+                          )}
+                        </div>
+                        <div className="provider-form">
+                          <label className="field">
+                            <span>Name</span>
+                            <input
+                              className="input settings-input"
+                              value={providerDraft.name}
+                              aria-label="Provider name"
+                              onChange={(e) => setProviderDraft({ ...providerDraft, name: e.target.value })}
+                            />
+                          </label>
+                          <label className="field">
+                            <span>Base URL</span>
+                            <input
+                              className="input settings-input mono"
+                              value={providerDraft.baseUrl}
+                              aria-label="Provider base URL"
+                              onChange={(e) => setProviderDraft({ ...providerDraft, baseUrl: e.target.value })}
+                            />
+                          </label>
+                          <label className="field">
+                            <span>API key (optional for local servers)</span>
+                            <div className="provider-key-wrap">
+                              <input
+                                className="input settings-input mono"
+                                type={showProviderKey ? "text" : "password"}
+                                value={providerDraft.apiKey}
+                                aria-label="Provider API key"
+                                onChange={(e) => setProviderDraft({ ...providerDraft, apiKey: e.target.value })}
+                              />
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                aria-label={showProviderKey ? "Hide API key" : "Show API key"}
+                                onClick={() => setShowProviderKey((v) => !v)}
+                              >
+                                {showProviderKey ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
+                              </button>
+                            </div>
+                          </label>
+                          <label className="field">
+                            <span>Model (optional)</span>
+                            <input
+                              className="input settings-input mono"
+                              value={providerDraft.model}
+                              aria-label="Provider model"
+                              title="Needed for endpoints without a working /models list"
+                              onChange={(e) => setProviderDraft({ ...providerDraft, model: e.target.value })}
+                            />
+                          </label>
+                        </div>
+                        <div className="settings-actions">
+                          <button
+                            type="button"
+                            className="btn btn--primary"
+                            disabled={savingProvider || !providerDraft.name.trim() || !providerDraft.baseUrl.trim().startsWith("http")}
+                            onClick={() => void saveProviderDraft()}
+                          >
+                            {savingProvider ? "Saving…" : "Save changes"}
+                          </button>
+                          {customActive === providerView.id ? (
                             <button
                               type="button"
-                              className="btn btn--ghost btn--sm"
+                              className="btn btn--ghost"
                               disabled={cpBusy === "off"}
                               onClick={() => void deactivateCustom()}
                             >
@@ -1034,149 +1174,170 @@ export function SettingsPage({
                           ) : (
                             <button
                               type="button"
-                              className="btn btn--ghost btn--sm"
-                              disabled={cpBusy === c.id}
+                              className="btn btn--ghost"
+                              disabled={cpBusy === providerView.id}
                               title="Test GET /models and route chats through this provider"
-                              onClick={() => void activateCustom(c.id)}
+                              onClick={() => void activateCustom(providerView.id)}
                             >
-                              {cpBusy === c.id ? "Testing…" : "Activate"}
+                              {cpBusy === providerView.id ? "Testing…" : "Activate"}
                             </button>
                           )}
                           <button
                             type="button"
-                            className="icon-btn"
-                            aria-label={`Remove ${c.name}`}
-                            title="Remove provider"
-                            onClick={() => void removeCustom(c.id)}
-                          >
-                            <XIcon size={12} />
-                          </button>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="settings-sublabel">Quick add — known providers</div>
-                {presets.length > 0 && (
-                  <div className="provider-cards" role="group" aria-label="Choose a provider">
-                    {presets.map((p) => {
-                      const added = customs.find((c) => c.baseUrl === p.baseUrl);
-                      const picked = pickedPreset?.id === p.id;
-                      return (
-                        <div key={p.id} className="provider-card-wrap">
-                          <button
-                            type="button"
-                            className={"provider-card" + (picked ? " is-picked" : "")}
-                            title={p.docs || p.baseUrl}
+                            className="btn btn--danger btn--sm provider-remove"
                             onClick={() => {
-                              if (picked) {
-                                setPickedPreset(null);
-                                return;
-                              }
-                              setPickedPreset(p);
-                              setPresetModel(p.defaultModel ?? "");
-                              setPresetKey("");
+                              void removeCustom(providerView.id);
+                              setProviderView({ kind: "builtin" });
                             }}
                           >
-                            <span className="provider-card-name">{p.name}</span>
-                            {p.description && (
-                              <span className="provider-card-desc">{p.description}</span>
-                            )}
-                            {customActive && added?.id === customActive ? (
-                              <span className="pill pill--ok">active</span>
-                            ) : added ? (
-                              <span className="pill">added</span>
-                            ) : null}
+                            Remove
                           </button>
-                          {picked && (
-                            <div className="provider-card-config">
+                          {cpMsg && (
+                            <span className={cpMsg.kind === "ok" ? "text-ok" : "text-error"}>
+                              {cpMsg.msg}
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {providerView.kind === "add" && (
+                      <>
+                        <div className="provider-detail-head">
+                          <span className="provider-detail-name">Add provider</span>
+                        </div>
+                        <div className="settings-sublabel">Quick add — known providers</div>
+                        {presets.length > 0 && (
+                          <div className="provider-cards" role="group" aria-label="Choose a provider">
+                            {presets.map((p) => {
+                              const added = customs.find((c) => c.baseUrl === p.baseUrl);
+                              const picked = pickedPreset?.id === p.id;
+                              return (
+                                <div key={p.id} className="provider-card-wrap">
+                                  <button
+                                    type="button"
+                                    className={"provider-card" + (picked ? " is-picked" : "")}
+                                    title={p.docs || p.baseUrl}
+                                    onClick={() => {
+                                      if (picked) {
+                                        setPickedPreset(null);
+                                        return;
+                                      }
+                                      setPickedPreset(p);
+                                      setPresetModel(p.defaultModel ?? "");
+                                      setPresetKey("");
+                                    }}
+                                  >
+                                    <span className="provider-card-name">{p.name}</span>
+                                    {p.description && (
+                                      <span className="provider-card-desc">{p.description}</span>
+                                    )}
+                                    {customActive && added?.id === customActive ? (
+                                      <span className="pill pill--ok">active</span>
+                                    ) : added ? (
+                                      <span className="pill">added</span>
+                                    ) : null}
+                                  </button>
+                                  {picked && (
+                                    <div className="provider-card-config">
+                                      <input
+                                        className="input settings-input mono"
+                                        type="password"
+                                        placeholder={p.keyOptional ? "API key (not needed locally)" : "API key"}
+                                        aria-label={`${p.name} API key`}
+                                        value={presetKey}
+                                        onChange={(e) => setPresetKey(e.target.value)}
+                                      />
+                                      <input
+                                        className="input settings-input mono"
+                                        placeholder="Model"
+                                        aria-label={`${p.name} model`}
+                                        value={presetModel}
+                                        onChange={(e) => setPresetModel(e.target.value)}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="btn btn--primary btn--sm"
+                                        disabled={
+                                          presetBusy || (!added && !presetKey.trim() && !p.keyOptional)
+                                        }
+                                        title={added ? "Activate with the stored key and model" : undefined}
+                                        onClick={() => void addPresetAndActivate()}
+                                      >
+                                        {presetBusy ? "…" : added ? "Activate" : "Add & Activate"}
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className="settings-sublabel">Create custom provider</div>
+                        <div className="provider-form">
+                          <div className="provider-form-grid">
+                            <label className="field">
+                              <span>Name</span>
+                              <input
+                                className="input settings-input"
+                                placeholder="My provider"
+                                aria-label="Custom provider name"
+                                value={cpName}
+                                onChange={(e) => setCpName(e.target.value)}
+                              />
+                            </label>
+                            <label className="field">
+                              <span>Base URL</span>
+                              <input
+                                className="input settings-input mono"
+                                placeholder="http://localhost:11434/v1"
+                                aria-label="Custom provider base URL"
+                                value={cpUrl}
+                                onChange={(e) => setCpUrl(e.target.value)}
+                              />
+                            </label>
+                            <label className="field">
+                              <span>API key (optional)</span>
                               <input
                                 className="input settings-input mono"
                                 type="password"
-                                placeholder={p.keyOptional ? "API key (not needed locally)" : "API key"}
-                                aria-label={`${p.name} API key`}
-                                value={presetKey}
-                                onChange={(e) => setPresetKey(e.target.value)}
+                                placeholder="API key (optional)"
+                                aria-label="Custom provider API key"
+                                value={cpKey}
+                                onChange={(e) => setCpKey(e.target.value)}
                               />
+                            </label>
+                            <label className="field">
+                              <span>Model (optional)</span>
                               <input
                                 className="input settings-input mono"
-                                placeholder="Model"
-                                aria-label={`${p.name} model`}
-                                value={presetModel}
-                                onChange={(e) => setPresetModel(e.target.value)}
+                                placeholder="Model (optional)"
+                                aria-label="Custom provider model"
+                                title="Needed for endpoints without a working /models list"
+                                value={cpModel}
+                                onChange={(e) => setCpModel(e.target.value)}
                               />
-                              <button
-                                type="button"
-                                className="btn btn--primary btn--sm"
-                                disabled={
-                                  presetBusy ||
-                                  (!added && !presetKey.trim() && !p.keyOptional)
-                                }
-                                title={
-                                  added
-                                    ? "Activate with the stored key and model"
-                                    : undefined
-                                }
-                                onClick={() => void addPresetAndActivate()}
-                              >
-                                {presetBusy ? "…" : added ? "Activate" : "Add & Activate"}
-                              </button>
-                            </div>
-                          )}
+                            </label>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn--primary"
+                            disabled={!cpName.trim() || !cpUrl.trim().startsWith("http") || cpBusy === "add"}
+                            onClick={() => void addCustom()}
+                          >
+                            {cpBusy === "add" ? "…" : "Create provider"}
+                          </button>
                         </div>
-                      );
-                    })}
+                        {cpMsg && (
+                          <p className={`settings-feedback ${cpMsg.kind === "ok" ? "text-ok" : "text-error"}`}>
+                            {cpMsg.msg}
+                          </p>
+                        )}
+                      </>
+                    )}
                   </div>
-                )}
-
-                <div className="settings-sublabel">Manual add</div>
-                <div className="custom-provider-add">
-                  <input
-                    className="input settings-input"
-                    placeholder="Name"
-                    aria-label="Custom provider name"
-                    value={cpName}
-                    onChange={(e) => setCpName(e.target.value)}
-                  />
-                  <input
-                    className="input settings-input mono"
-                    placeholder="http://localhost:11434/v1"
-                    aria-label="Custom provider base URL"
-                    value={cpUrl}
-                    onChange={(e) => setCpUrl(e.target.value)}
-                  />
-                  <input
-                    className="input settings-input mono"
-                    type="password"
-                    placeholder="API key (optional)"
-                    aria-label="Custom provider API key"
-                    value={cpKey}
-                    onChange={(e) => setCpKey(e.target.value)}
-                  />
-                  <input
-                    className="input settings-input mono"
-                    placeholder="Model (optional)"
-                    aria-label="Custom provider model"
-                    title="Needed for endpoints without a working /models list — e.g. Anthropic's OpenAI-compat layer"
-                    value={cpModel}
-                    onChange={(e) => setCpModel(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn--primary btn--sm"
-                    disabled={!cpName.trim() || !cpUrl.trim().startsWith("http") || cpBusy === "add"}
-                    onClick={() => void addCustom()}
-                  >
-                    {cpBusy === "add" ? "…" : "Add provider"}
-                  </button>
                 </div>
-                {cpMsg && (
-                  <p className={`settings-feedback ${cpMsg.kind === "ok" ? "text-ok" : "text-error"}`}>
-                    {cpMsg.msg}
-                  </p>
-                )}
-              </section>
               </>
             )}
 
