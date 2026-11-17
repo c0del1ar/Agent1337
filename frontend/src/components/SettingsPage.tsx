@@ -13,7 +13,6 @@ import {
   providerActivate,
   providerBalance,
   providerGet,
-  providerSetModel,
   skillsList,
   skillsOpenFolder,
   skillsToggle,
@@ -40,6 +39,7 @@ import {
   BoxIcon,
   GaugeIcon,
   GlobeIcon,
+  LayersIcon,
   ListIcon,
   MoonIcon,
   PlugIcon,
@@ -837,20 +837,26 @@ export function SettingsPage({
               </>
             )}
 
-            {/* API & Provider Card */}
+            {/* API & Provider Cards — registered form + custom providers (ZCode-style split) */}
             {(activeTab === "api") && (
+              <>
+              {/* Developer API — the registered/official provider form */}
               <section className="settings-card" id="settings-api">
                 <div className="settings-card-head">
                   <div className="settings-card-title">
                     <span className="settings-card-icon">
                       <PlugIcon size={16} />
                     </span>
-                    <span>Agent1337 API &amp; LLM Provider</span>
+                    <span>Developer API — registered provider</span>
                   </div>
                   {info?.hasKey && (
                     <span className="pill pill--ok mono settings-card-pill">Active</span>
                   )}
                 </div>
+                <p className="settings-card-desc">
+                  The built-in Agent1337 endpoint. Paste your key to activate; every new
+                  conversation routes through the active provider shown here.
+                </p>
                 <div className="settings-rows">
                   <div className="settings-row">
                     <div className="settings-row-text">
@@ -872,28 +878,11 @@ export function SettingsPage({
                       </div>
                     </div>
                     <div className="settings-row-control">
-                      {info && info.models && info.models.length > 0 ? (
-                        <select
-                          className="input settings-input"
-                          value={info.model}
-                          aria-label="Active model"
-                          onChange={(e) => {
-                            void providerSetModel(e.target.value).then((n) => n && setInfo(n));
-                          }}
-                        >
-                          {info.models.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span
-                          className={`pill ${info?.custom || info?.hasKey ? "pill--ok" : "pill--muted"}`}
-                        >
-                          {info?.custom ? "custom" : info?.hasKey ? "active" : "not set"}
-                        </span>
-                      )}
+                      <span
+                        className={`pill ${info?.custom || info?.hasKey ? "pill--ok" : "pill--muted"}`}
+                      >
+                        {info?.custom ? "custom" : info?.hasKey ? "active" : "not set"}
+                      </span>
                     </div>
                   </div>
 
@@ -942,6 +931,37 @@ export function SettingsPage({
                       </button>
                     </div>
                   </div>
+
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <div className="settings-row-title">Credits &amp; usage</div>
+                      <div className="settings-row-desc">
+                        {balanceLine ? (
+                          <>
+                            Balance: <strong>{balanceLine}</strong>
+                            {usageLine ? <> — {usageLine}</> : null}
+                          </>
+                        ) : (
+                          <>
+                            {balanceMsg ??
+                              (info?.hasKey
+                                ? "Loading balance…"
+                                : "Not activated yet — paste your developer API key above.")}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <div className="settings-row-control">
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={refreshBalance}
+                        title="Refresh balance and usage"
+                      >
+                        Refresh
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 {saved && (
@@ -966,12 +986,29 @@ export function SettingsPage({
                     {testResult}
                   </p>
                 )}
-
-                <div className="settings-sublabel">Custom providers — bring your own endpoint</div>
-                <p className="settings-note">
-                  Any OpenAI-compatible endpoint (Ollama, LM Studio, OpenRouter, vLLM…). The key is
-                  optional for local servers. Activating one routes all new conversations through it.
+                <p className="text-muted settings-note">
+                  The key is stored locally in the app settings (plaintext, S11) and sent as a Bearer
+                  token to the gateway only. It is never logged, never placed in the audit trail, and
+                  never leaves the machine except to the endpoint above.
                 </p>
+              </section>
+
+              {/* Custom providers — bring your own endpoint (ZCode-style split) */}
+              <section className="settings-card" id="settings-providers">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <span className="settings-card-icon">
+                      <LayersIcon size={16} />
+                    </span>
+                    <span>Custom providers — bring your own endpoint</span>
+                  </div>
+                </div>
+                <p className="settings-card-desc">
+                  Any OpenAI-compatible endpoint (Ollama, LM Studio, OpenRouter, vLLM…). Add one
+                  below, or use a quick-add card; activating a provider routes all new conversations
+                  through it. The key is optional for local servers.
+                </p>
+
                 {customs.length > 0 && (
                   <div className="custom-providers-list">
                     {customs.map((c) => (
@@ -1020,6 +1057,8 @@ export function SettingsPage({
                     ))}
                   </div>
                 )}
+
+                <div className="settings-sublabel">Quick add — known providers</div>
                 {presets.length > 0 && (
                   <div className="provider-cards" role="group" aria-label="Choose a provider">
                     {presets.map((p) => {
@@ -1091,6 +1130,8 @@ export function SettingsPage({
                     })}
                   </div>
                 )}
+
+                <div className="settings-sublabel">Manual add</div>
                 <div className="custom-provider-add">
                   <input
                     className="input settings-input"
@@ -1124,11 +1165,11 @@ export function SettingsPage({
                   />
                   <button
                     type="button"
-                    className="btn btn--ghost btn--sm"
+                    className="btn btn--primary btn--sm"
                     disabled={!cpName.trim() || !cpUrl.trim().startsWith("http") || cpBusy === "add"}
                     onClick={() => void addCustom()}
                   >
-                    {cpBusy === "add" ? "…" : "Add"}
+                    {cpBusy === "add" ? "…" : "Add provider"}
                   </button>
                 </div>
                 {cpMsg && (
@@ -1136,37 +1177,8 @@ export function SettingsPage({
                     {cpMsg.msg}
                   </p>
                 )}
-
-                <div className="settings-sublabel">Credits &amp; Usage</div>
-                <p className="settings-note">
-                  {balanceLine ? (
-                    <>
-                      Balance: <strong>{balanceLine}</strong>
-                      {usageLine ? <> — {usageLine}</> : null}{" "}
-                      <button
-                        type="button"
-                        className="btn btn--ghost"
-                        onClick={refreshBalance}
-                      >
-                        Refresh
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      {balanceMsg ??
-                        (info?.hasKey
-                          ? "Loading balance…"
-                          : "Not activated yet — paste your developer API key above.")}
-                    </>
-                  )}
-                </p>
-                <p className="text-muted settings-note">
-                  The key is stored locally in the app settings (plaintext, S11) and sent as a Bearer
-                  token to the gateway only. It is never logged, never placed in the audit trail, and
-                  never shown in full. Metering happens server-side. For no local storage, set env{" "}
-                  <span className="mono">AGENT1337_API_KEY</span> (overrides settings).
-                </p>
               </section>
+              </>
             )}
 
             {/* Shell & Security Card */}
