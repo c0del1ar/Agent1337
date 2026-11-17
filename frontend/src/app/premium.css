@@ -7487,11 +7487,6 @@ body {
   line-height: var(--leading-body);
 }
 
-.settings-switch {
-  width: 36px;
-  height: 20px;
-}
-
 /* ---- shell: solid drawer tanpa blur, tanpa width animation ---- */
 
 .sidebar {
@@ -7684,4 +7679,95 @@ textarea:focus-visible {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: var(--space-3);
+}
+
+/* ---- settings controls: modern, uniform, solid (DESIGN/UI.md §5) ---- */
+
+/* inputs & selects: 36px, recessed solid, hover + accent focus */
+.settings-input,
+.settings-page .input,
+.settings-page select.input,
+.settings-page textarea.input {
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  line-height: var(--leading-ui);
+  transition: border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+
+.settings-input:hover,
+.settings-page .input:hover {
+  border-color: var(--text-muted);
+}
+
+.settings-input:focus-visible,
+.settings-page .input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+  background: var(--bg-surface);
+}
+
+/* checkbox & radio: native control, aksen token */
+.settings-page input[type="checkbox"],
+.settings-page input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+/* switch: tetap 40x22 milik compositor — state label dirapikan */
+.settings-switch-state {
+  font-size: var(--text-meta);
+}
+
+/* nav: active marker solid + left bar, font naik ke --text-sm */
+.settings-nav-item {
+  font-size: var(--text-sm);
+  padding: 10px 12px;
+  color: var(--text-secondary);
+}
+
+.settings-nav-item.is-active {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.settings-nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* textarea input: proporsional, bukan kotak kecil kaku */
+.settings-page textarea.input {
+  min-height: 88px;
+  line-height: var(--leading-body);
+  resize: vertical;
+}
+
+/* token/secret rows: mono tetap, height sama */
+.settings-page input.settings-input.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+}
+
+/* segmented control: pakai token radius */
+.settings-page .settings-segmented {
+  border-radius: var(--radius-md);
 }
