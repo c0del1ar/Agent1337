@@ -9089,3 +9089,119 @@ select.input,
  * ia menutupi seluruh layar — tidak ada konteks yang terlihat untuk
  * di-blur, dan menghemat GPU (WebKitGTK constraint, DESIGN/UI.md §6).
  */
+
+/* ============================================================
+ * Inline-text simplification (§1: ruang > hiasan)
+ *
+ * Census: 54× .pill (ok/warn/muted/error/info), zcode-badge, chips
+ * (queue/attach/statusbar/settings-card/scope-hint), quick-tag,
+ * drawer-eyebrow, kbd — semuanya border+tint box = tampilan "item",
+ * klasik. Non-interaktif → teks inline: warna status + dot/icon,
+ * TANPA border, TANPA background, TANPA padding-box.
+ * Yang tetap kotak: hanya yang interaktif (button/chip bisa diklik)
+ * dan inline-code (kontras sintaks).
+ * ============================================================ */
+
+/* status pill → teks status berwarna + dot */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  border: none;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  line-height: var(--leading-meta);
+  white-space: nowrap;
+}
+
+.pill--ok,
+.pill--warn,
+.pill--error,
+.pill--info,
+.pill--success {
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.pill--muted {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+/* dot status tetap — sinyal visual tanpa kotak */
+.pill-dot {
+  box-shadow: none;
+}
+
+/* tool badge di tool row → teks mono meta polos */
+.zcode-badge {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-meta);
+}
+
+/* tags & eyebrows → teks mono uppercase polos */
+.quick-tag,
+.drawer-eyebrow,
+.provider-cards .pill {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-meta);
+}
+
+.drawer-eyebrow {
+  letter-spacing: 0.08em;
+}
+
+/* chips non-interaktif di status bar → teks mono dengan pemisah */
+.statusbar-scope-chip,
+.statusbar-project-chip {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+/* queue/attach chips TETAP interaktif (klik = buka/hapus) — kotak
+   ringan dipertahankan tapi lebih tenang: hairline, tanpa fill */
+.queue-chip,
+.attach-chip {
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+}
+
+.queue-chip:hover,
+.attach-chip:hover {
+  border-color: var(--border-strong);
+}
+
+/* kbd → teks mono dengan tanda ⌘ tetap terbaca tanpa kotak */
+.empty-hints kbd,
+.palette-footer kbd,
+.shortcut-kbd,
+.composer-hint .mono {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-meta);
+}
+
+/* inline code TETAP berkotak ringan: kontras sintaks, bukan hiasan */
+.zcode-inline-code {
+  background: var(--bg-raised);
+  border: none;
+}
