@@ -41,31 +41,12 @@ import {
   type MCPResource,
   type MCPSettingsView,
 } from "../lib/wails";
+import { DynamicKVField, DynamicListField } from "./DynamicFieldList";
 import { useChatStore } from "../stores/chatStore";
 
 interface Notice {
   kind: "ok" | "warn" | "error";
   msg: string;
-}
-
-/** envDraft mengubah Record env menjadi baris KEY=VALUE untuk textarea. */
-function envDraft(env: Record<string, string> | undefined): string {
-  return Object.entries(env ?? {})
-    .map(([k, v]) => `${k}=${v}`)
-    .join("\n");
-}
-
-/** parseEnv mengubah baris KEY=VALUE kembali menjadi Record. Baris tanpa '=' dibuang. */
-function parseEnv(text: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq <= 0) continue;
-    out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1);
-  }
-  return out;
 }
 
 const emptyServer = (): MCPServer => ({
@@ -619,17 +600,19 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                   />
                 </label>
                 <label className="field">
-                  <span>Auth headers (KEY=value per line, e.g. Authorization=Bearer …)</span>
-                  <textarea
-                    className="input mono"
-                    rows={2}
-                    value={envDraft(s.headers)}
-                    onChange={(e) => patch(i, { headers: parseEnv(e.target.value) })}
-                    spellCheck={false}
+                  <span>Auth headers (replayed on every request to this server)</span>
+                  <DynamicKVField
+                    value={s.headers ?? {}}
+                    onChange={(h) => patch(i, { headers: h })}
+                    keyPlaceholder="Header (e.g. Authorization)"
+                    valuePlaceholder="Bearer …"
+                    secret
+                    mono
+                    addLabel="Add header"
+                    ariaLabel="Auth headers"
                   />
                   <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-                    Sent on every request to this server only — credentials are
-                    never sent to the AI provider and never into the audit log.
+                    Credentials are never sent to the AI provider and never into the audit log.
                   </span>
                 </label>
                 <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
@@ -684,30 +667,29 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                   />
                 </label>
                 <div className="field-row">
-                  <label className="field">
-                    <span>Arguments (one per line)</span>
-                    <textarea
-                      className="input mono"
-                      rows={2}
-                      value={(s.args ?? []).join("\n")}
-                      onChange={(e) =>
-                        patch(i, {
-                          args: e.target.value.split("\n").filter((x) => x.trim()),
-                        })
-                      }
-                      spellCheck={false}
+                  <div className="field">
+                    <span>Arguments (one per row)</span>
+                    <DynamicListField
+                      value={s.args ?? []}
+                      onChange={(a) => patch(i, { args: a })}
+                      placeholder="e.g. -y"
+                      mono
+                      addLabel="Add argument"
+                      ariaLabel="Server arguments"
                     />
-                  </label>
-                  <label className="field">
-                    <span>Env (KEY=value per line)</span>
-                    <textarea
-                      className="input mono"
-                      rows={2}
-                      value={envDraft(s.env)}
-                      onChange={(e) => patch(i, { env: parseEnv(e.target.value) })}
-                      spellCheck={false}
+                  </div>
+                  <div className="field">
+                    <span>Environment variables</span>
+                    <DynamicKVField
+                      value={s.env ?? {}}
+                      onChange={(env) => patch(i, { env })}
+                      keyPlaceholder="KEY"
+                      valuePlaceholder="value"
+                      mono
+                      addLabel="Add variable"
+                      ariaLabel="Environment variables"
                     />
-                  </label>
+                  </div>
                 </div>
               </>
             )}

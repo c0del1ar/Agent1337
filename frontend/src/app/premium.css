@@ -8689,3 +8689,70 @@ select.input,
   outline: none;
   box-shadow: none;
 }
+
+/* ---- dynamic field lists (env/headers/args/deny patterns) ---- */
+
+.dyn-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dyn-field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dyn-field-input {
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  font-size: var(--text-code);
+  line-height: var(--leading-ui);
+  transition: border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.dyn-field-input:hover:not(:focus) {
+  border-color: var(--text-muted);
+}
+
+.dyn-field-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.dyn-field-key {
+  flex: 2 1 140px;
+  min-width: 0;
+}
+
+.dyn-field-value {
+  flex: 3 1 200px;
+  min-width: 0;
+}
+
+.dyn-field-row > .dyn-field-value:only-of-type,
+.dyn-field-row > .dyn-field-input:only-of-type {
+  flex: 1 1 auto;
+}
+
+.dyn-field-sep {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.dyn-field-remove {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.dyn-field-add {
+  width: fit-content;
+}

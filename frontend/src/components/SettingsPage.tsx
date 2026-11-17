@@ -31,6 +31,7 @@ import {
   type DesktopStatus,
 } from "../lib/wails";
 import { useFocusTrap } from "../lib/focusTrap";
+import { DynamicListField } from "./DynamicFieldList";
 import { MCPPanel } from "./MCPPanel";
 import { PlatformSessionsPanel } from "./PlatformSessionsPanel";
 import { PlaybooksPanel } from "./PlaybooksPanel";
@@ -103,10 +104,10 @@ export function SettingsPage({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
-  const [denyText, setDenyText] = useState("");
+  const [denyList, setDenyList] = useState<string[]>([]);
   const [denyMsg, setDenyMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
   const [savingDeny, setSavingDeny] = useState(false);
-  const [pathDenyText, setPathDenyText] = useState("");
+  const [pathDenyList, setPathDenyList] = useState<string[]>([]);
   const [pathDenyMsg, setPathDenyMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
   const [savingPathDeny, setSavingPathDeny] = useState(false);
   const [wsInfo, setWsInfo] = useState<WorkspaceInfo | null>(null);
@@ -140,8 +141,8 @@ export function SettingsPage({
     });
     refreshBalance();
     setDenyMsg(null);
-    toolDenyGet().then((patterns) => setDenyText(patterns.join("\n")));
-    pathDenyGet().then((patterns) => setPathDenyText(patterns.join("\n")));
+    toolDenyGet().then((patterns) => setDenyList(patterns));
+    pathDenyGet().then((patterns) => setPathDenyList(patterns));
     getWorkspaceInfo().then((w) => w && setWsInfo(w));
     customProvidersList().then((r) => {
       setCustoms(r.list ?? []);
@@ -400,12 +401,11 @@ export function SettingsPage({
     setSavingDeny(true);
     setDenyMsg(null);
     try {
-      const patterns = denyText
-        .split(/[\n,]/)
+      const patterns = denyList
         .map((p) => p.trim())
         .filter((p) => p && !p.startsWith("#"));
       const saved = await toolDenySet(patterns);
-      setDenyText(saved.join("\n"));
+      setDenyList(saved);
       setDenyMsg({
         kind: "ok",
         msg: saved.length
@@ -423,12 +423,11 @@ export function SettingsPage({
     setSavingPathDeny(true);
     setPathDenyMsg(null);
     try {
-      const patterns = pathDenyText
-        .split(/[\n,]/)
+      const patterns = pathDenyList
         .map((p) => p.trim())
         .filter((p) => p && !p.startsWith("#"));
       const saved = await pathDenySet(patterns);
-      setPathDenyText(saved.join("\n"));
+      setPathDenyList(saved);
       setPathDenyMsg({
         kind: "ok",
         msg: saved.length
@@ -1229,19 +1228,18 @@ export function SettingsPage({
 
                 <div className="settings-sublabel">Tool Deny List</div>
                 <p className="text-muted settings-note">
-                  One regex pattern per line. Tools matching these patterns are never offered to the
+                  One regex pattern per row. Tools matching these patterns are never offered to the
                   agent and are rejected even if called directly (audited as{" "}
                   <span className="mono">policy.deny</span>). MCP tools are formatted as{" "}
                   <span className="mono">mcp_&lt;server&gt;__&lt;tool&gt;</span>.
                 </p>
-                <textarea
-                  className="input mono settings-textarea"
-                  rows={4}
-                  value={denyText}
-                  onChange={(e) => setDenyText(e.target.value)}
-                  placeholder={"http_.*\nmcp_untrusted__.*"}
-                  aria-label="Tool deny list patterns"
-                  spellCheck={false}
+                <DynamicListField
+                  value={denyList}
+                  onChange={setDenyList}
+                  placeholder="http_.* / mcp_untrusted__.*"
+                  mono
+                  addLabel="Add pattern"
+                  ariaLabel="Tool deny list patterns"
                 />
                 <div className="settings-actions">
                   <button
@@ -1261,20 +1259,19 @@ export function SettingsPage({
 
                 <div className="settings-sublabel">Protected Paths (file-tool deny list)</div>
                 <p className="text-muted settings-note">
-                  One path prefix per line (<span className="mono">~</span> = home). File tools — read,
+                  One path prefix per row (<span className="mono">~</span> = home). File tools — read,
                   write, edit, grep, and shell working-directory — can never resolve a path under
                   these prefixes, in every autonomy mode including Full Access (audited as{" "}
                   <span className="mono">rejected</span>). Note: a shell command's own text is not
                   constrained by this list.
                 </p>
-                <textarea
-                  className="input mono settings-textarea"
-                  rows={4}
-                  value={pathDenyText}
-                  onChange={(e) => setPathDenyText(e.target.value)}
-                  placeholder={"~/.ssh\n~/.gnupg\n~/.aws"}
-                  aria-label="Protected path prefixes"
-                  spellCheck={false}
+                <DynamicListField
+                  value={pathDenyList}
+                  onChange={setPathDenyList}
+                  placeholder="~/.ssh"
+                  mono
+                  addLabel="Add protected path"
+                  ariaLabel="Protected path prefixes"
                 />
                 <div className="settings-actions">
                   <button
