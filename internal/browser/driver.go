@@ -47,6 +47,10 @@ type tabHandle interface {
 	Type(ctx context.Context, ref, text string, pressEnter bool) error
 	// Screenshot PNG viewport halaman.
 	Screenshot(ctx context.Context) ([]byte, error)
+	// ApplyCookies pasang cookies untuk SATU target URL sebelum navigasi
+	// (replay auth profile, ADR 0002/§9): CDP via Network.setCookie,
+	// BiDi via storage.setCookies. Nilai cookie tidak pernah di-log.
+	ApplyCookies(ctx context.Context, targetURL string, cookies [][2]string) error
 	// URLTitle URL + judul tab saat ini.
 	URLTitle(ctx context.Context) (string, string, error)
 	// WatchPrompts langganan dialog JS (alert/confirm/prompt): teksnya

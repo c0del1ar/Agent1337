@@ -83,6 +83,12 @@ type BrowserOpenOpts struct {
 	// HeadlessOverride nil = ikuti setting browser.headless; terisi =
 	// paksa mode ini (relaunch bila mode beda — sesi lain mati jujur).
 	HeadlessOverride *bool
+	// Auth profile sesi (opsional): di-resolve gateway dari param
+	// auth_profile — nilai (Cookie: …) TIDAK PERNAH param model. Kind
+	// cookie di-parse jadi pasangan name=value dan dipasang per-host
+	// saat navigasi; kind bearer/header TIDAK didukung browser (pakai
+	// login window) — manager menolak dengan pesan jelas.
+	Auth *AuthHeader
 }
 
 // BrowserManager implementasi di-inject gateway ke Input.Extra["browser"].

@@ -7572,3 +7572,116 @@ textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 0;
 }
+
+/* ---- scope panel: solid modal, modern inputs (§5) ---- */
+
+.scope-panel-modal {
+  width: 860px;
+  max-width: 96vw;
+  background: var(--bg-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-overlay);
+}
+
+.scope-panel-body {
+  padding: var(--space-5);
+  gap: var(--space-4);
+}
+
+.scope-panel-modal .input,
+.scope-panel-modal select.input {
+  min-height: 36px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  padding: 6px 12px;
+  font-size: var(--text-sm);
+}
+
+.scope-panel-modal .input:focus-visible {
+  border-color: var(--accent);
+}
+
+.scope-guard-row {
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+  padding: var(--space-2) 0;
+}
+
+.scope-guard-row strong {
+  color: var(--text-primary);
+}
+
+.scope-auth-section {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  background: var(--bg-raised);
+}
+
+.scope-auth-hint {
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-muted);
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.scope-auth-hint strong {
+  color: var(--text-secondary);
+}
+
+.scope-auth-hint code {
+  background: var(--bg-surface);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+}
+
+.scope-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.scope-add-row .input {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.scope-entries-table {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.scope-entries-table th {
+  background: var(--bg-raised);
+  color: var(--text-muted);
+  font-weight: 600;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.scope-entries-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+.scope-entries-table tr:last-child td {
+  border-bottom: none;
+}
+
+.scope-delta {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}

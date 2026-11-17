@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -561,6 +562,58 @@ func (t *bidiTab) Screenshot(_ context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("screenshot: decode base64: %w", err)
 	}
 	return png, nil
+}
+
+// ApplyCookies pasang cookies ter-scope ke target URL sebelum navigasi
+// (replay auth profile). Value cookie tidak pernah di-log. Jalur utama:
+// storage.setCookies BiDi. Firefox (terbukti sampai FF 158) belum
+// mengimplementasikan command itu — fallback dua-fasa: buka origin
+// sekali (request anonim), pasang cookie via document.cookie — tetap
+// hidup di cookie jar origin itu — lalu navigasi Manager berikutnya
+// yang membawanya.
+func (t *bidiTab) ApplyCookies(ctx context.Context, targetURL string, cookies [][2]string) error {
+	u, err := url.Parse(targetURL)
+	if err != nil {
+		return fmt.Errorf("parse url cookie: %w", err)
+	}
+	secure := u.Scheme == "https"
+	list := make([]map[string]any, 0, len(cookies))
+	for _, c := range cookies {
+		list = append(list, map[string]any{
+			"name":     c[0],
+			"value":    c[1],
+			"domain":   u.Hostname(),
+			"path":     "/",
+			"secure":   secure,
+			"httpOnly": false,
+		})
+	}
+	if _, err := t.d.call("storage.setCookies", map[string]any{"cookies": list}); err == nil {
+		return nil
+	}
+
+	if _, navErr := t.call("browsingContext.navigate", map[string]any{
+		"context": t.ctxID, "url": targetURL, "wait": "interactive",
+	}); navErr != nil {
+		return fmt.Errorf("set cookies: fallback origin-first gagal: %w", navErr)
+	}
+	pairsJSON, _ := json.Marshal(cookies)
+	raw, err := t.EvalJS(ctx,
+		`(pairsJSON, secure) => {
+		  const pairs = JSON.parse(pairsJSON);
+		  for (const [n, v] of pairs) {
+		    document.cookie = n + '=' + v + '; path=/' + (secure ? '; Secure' : '');
+		  }
+		  return pairs.length;
+		}`, string(pairsJSON), secure)
+	if err != nil {
+		return fmt.Errorf("set cookies: fallback document.cookie: %w", err)
+	}
+	var n int
+	if err := decodeJSON(raw, &n); err != nil || n != len(cookies) {
+		return fmt.Errorf("set cookies: fallback tidak memasang semua cookie")
+	}
+	return nil
 }
 
 // URLTitle via satu eval — getTree BiDi tidak menyertakan title.

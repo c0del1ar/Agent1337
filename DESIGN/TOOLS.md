@@ -537,3 +537,11 @@ park first and run later in the taskmgr worker with the same Extra):
   (go-rod) and errors honestly when only a Firefox-family browser
   exists. An old fork missing a BiDi command fails with an "update your
   browser" hint, never silent breakage.
+- **Auth profiles ↔ browser session**: `browser_open` accepts the project's
+  `auth_profile` alias (gateway-resolved, forced approval gate like every
+  authenticated replay). Cookie-kind profiles become the session's cookie
+  jar — applied per-host on navigation, with platform hosts (the login
+  windows) excluded so the user's own platform login is never overwritten.
+  Bearer/header profiles remain scanner-only (a browser cannot replay raw
+  headers) and are rejected with guidance. Cookie values never reach the
+  model, logs, or audit.

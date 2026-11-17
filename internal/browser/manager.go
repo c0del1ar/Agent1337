@@ -102,6 +102,13 @@ type session struct {
 	refs     map[string]string // ref → deskripsi elemen (pesan error/stale)
 	lastUsed time.Time
 	alert    string // pesan dialog JS terakhir (alert/confirm/prompt)
+
+	// auth profile sesi (ADR 0002/§9): di-resolve gateway dari param
+	// auth_profile — HANYA kind cookie (header name "Cookie"). Nilai
+	// tidak pernah di-log; cookies dipasang per-host saat navigasi,
+	// host platform bug bounty dikecualikan agar login window yang
+	// diisi user tidak tertimpa.
+	auth *registry.AuthHeader
 }
 
 var _ registry.BrowserManager = (*Manager)(nil)

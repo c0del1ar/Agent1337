@@ -29,6 +29,7 @@ func BrowserOpen() *registry.Tool {
 				Description: "Optional start URL (http/https only) — usually the engagement page, e.g. https://bugcrowd.com/engagements/<id>"},
 			{Name: "headless", Type: registry.ParamBool,
 				Description: "Force headless/headed for this session; overrides the browser.headless setting. Switching mode relaunches the browser and honestly closes other sessions"},
+			authProfileParam(),
 		},
 		Run: runBrowserOpen,
 	}
@@ -50,12 +51,23 @@ func runBrowserOpen(ctx context.Context, in registry.Input, _ registry.Emitter) 
 	if h, ok := in.Params["headless"].(bool); ok {
 		opts.HeadlessOverride = &h
 	}
+	// Auth profile (di-resolve gateway dari alias — nilai TIDAK pernah
+	// param model): kind cookie dijadikan cookie jar sesi dan dipasang
+	// per-host saat navigasi; bearer/header ditolak jujur oleh manager.
+	if ah, ok := authHeaderFromExtra(in.Extra); ok {
+		opts.Auth = &ah
+	}
 	info, err := b.Open(ctx, conv, opts)
 	if err != nil {
 		return registry.Output{}, err
 	}
 	fields := map[string]any{"url": info.URL, "title": info.Title, "reused": info.Reused}
 	notes := []string{loginHintNote("")}
+	if _, ok := authHeaderFromExtra(in.Extra); ok {
+		notes = append(notes,
+			"Session bound to the project's auth profile (kind cookie) — cookies are applied automatically on every navigation to non-platform hosts.",
+			"Platform hosts (Bugcrowd/HackerOne login windows) are excluded: your own platform login is never overwritten.")
+	}
 	if !info.Reused {
 		notes = append(notes, "Sesi baru dibuka. Profil persisten membawa login platform user — jika halaman minta login, minta user lewat Settings, JANGAN isi kredensial.")
 	}

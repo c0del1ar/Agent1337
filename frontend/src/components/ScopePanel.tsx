@@ -335,11 +335,23 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
 
               <div className="scope-auth-section" aria-label="Auth profiles">
                 <div className="project-reports-head">
-                  <span>Auth profiles (session replay)</span>
+                  <span>Auth profiles</span>
                 </div>
                 <p className="scope-auth-hint">
-                  Tools that accept <code>auth_profile</code> replay this header on every request
-                  (needs approval each time). The value never reaches the model, logs, or reports.
+                  Session credentials for this project, usable two ways:
+                  <br />
+                  <strong>Scanner tools</strong> (http_probe, web_crawl, web_fuzz, …) replay
+                  this header on every request via <code>auth_profile</code>.
+                  <br />
+                  <strong>Agent browser</strong> — cookie profiles become the browser session:
+                  the agent calls <code>browser_open</code> with <code>auth_profile</code> and
+                  the cookies are applied to the target host automatically. Bearer/header
+                  profiles are scanner-only (a browser cannot replay raw headers).
+                  <br />
+                  <strong>Platform logins</strong> (Bugcrowd / HackerOne) are separate — log in
+                  once via Settings → Platform sessions; auth profiles never touch the platform.
+                  Values never reach the model, logs, or reports, and every replay requires your
+                  approval.
                 </p>
                 {auths.map((p) => (
                   <div key={p.alias}>

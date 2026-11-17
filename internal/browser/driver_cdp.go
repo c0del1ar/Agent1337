@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"time"
 
@@ -153,6 +154,29 @@ func (t *cdpTab) Type(_ context.Context, ref, text string, pressEnter bool) erro
 
 func (t *cdpTab) Screenshot(_ context.Context) ([]byte, error) {
 	return t.page.Timeout(actionTimeout).Screenshot(false, nil)
+}
+
+// ApplyCookies pasang cookies ter-scope ke target URL sebelum navigasi
+// (replay auth profile). Cookie value tidak pernah di-log di sini.
+func (t *cdpTab) ApplyCookies(_ context.Context, targetURL string, cookies [][2]string) error {
+	u, err := url.Parse(targetURL)
+	if err != nil {
+		return fmt.Errorf("parse url cookie: %w", err)
+	}
+	secure := u.Scheme == "https"
+	for _, c := range cookies {
+		req := proto.NetworkSetCookie{
+			Name:   c[0],
+			Value:  c[1],
+			Domain: u.Hostname(),
+			Path:   "/",
+			Secure: secure,
+		}
+		if _, err := req.Call(t.page); err != nil {
+			return fmt.Errorf("set cookie %s: %w", c[0], err)
+		}
+	}
+	return nil
 }
 
 func (t *cdpTab) URLTitle(_ context.Context) (string, string, error) {

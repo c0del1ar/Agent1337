@@ -21,6 +21,129 @@ export namespace agent {
 
 }
 
+export namespace browser {
+	
+	export class DetectedBrowser {
+	    name: string;
+	    path: string;
+	    family: string;
+	    active: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DetectedBrowser(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.family = source["family"];
+	        this.active = source["active"];
+	    }
+	}
+	export class Platform {
+	    id: string;
+	    name: string;
+	    baseUrl: string;
+	    loginUrl: string;
+	    probeUrl: string;
+	    probeLoggedIn: string;
+	    probeLoggedOut: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Platform(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.baseUrl = source["baseUrl"];
+	        this.loginUrl = source["loginUrl"];
+	        this.probeUrl = source["probeUrl"];
+	        this.probeLoggedIn = source["probeLoggedIn"];
+	        this.probeLoggedOut = source["probeLoggedOut"];
+	    }
+	}
+	export class StatusInfo {
+	    platform: Platform;
+	    status: string;
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.platform = this.convertValues(source["platform"], Platform);
+	        this.status = source["status"];
+	        this.detail = source["detail"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class StatusInfoAll {
+	    profileRoot: string;
+	    active?: string;
+	    family?: string;
+	    headless: boolean;
+	    running: boolean;
+	    detected: DetectedBrowser[];
+	    platforms: StatusInfo[];
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusInfoAll(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profileRoot = source["profileRoot"];
+	        this.active = source["active"];
+	        this.family = source["family"];
+	        this.headless = source["headless"];
+	        this.running = source["running"];
+	        this.detected = this.convertValues(source["detected"], DetectedBrowser);
+	        this.platforms = this.convertValues(source["platforms"], StatusInfo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace desktop {
 	
 	export class Preferences {

@@ -81,8 +81,8 @@
   --rail-w: 52px;
   --status-bar-h: 30px;
   --header-h: 46px;
-  --chat-max-w: 760px;
-  --composer-max-w: 760px;
+  --chat-max-w: 90%;
+  --composer-max-w: 90%;
 
   /* Compositor & Tiles — solid, gap 8px, radius 10px */
   --tile-gap: 8px;

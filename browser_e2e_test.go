@@ -15,6 +15,7 @@ import (
 
 	"agent1337/internal/browser"
 	"agent1337/internal/gateway"
+	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 )
 
@@ -54,7 +55,7 @@ func newFormServer(t *testing.T) (*httptest.Server, *int64, *atomic.Value) {
 // (gw.SetBrowserProvider → Extra injection; profil dir di temp test).
 // Headless dipaksa true untuk test — headed butuh display. binaryPath
 // kosong = auto; terisi = pin browser.binary (dipakai test firefox).
-func newBrowserE2E(t *testing.T, binaryPath string) (*App, *gateway.Gateway, *browser.Manager, string) {
+func newBrowserE2E(t *testing.T, binaryPath string) (*App, *gateway.Gateway, *browser.Manager, string, string) {
 	t.Helper()
 	app, db, _, gw, _ := newE2EApp(t)
 	if err := db.SetSetting(context.Background(), "browser.headless", "true"); err != nil {
@@ -86,7 +87,7 @@ func newBrowserE2E(t *testing.T, binaryPath string) (*App, *gateway.Gateway, *br
 	})
 	gw.SetBrowserProvider(mgr)
 	t.Cleanup(mgr.Shutdown)
-	return app, gw, mgr, conv.ID
+	return app, gw, mgr, conv.ID, entry.ID
 }
 
 // nopEmitter untuk panggilan tool.Run langsung di luar gateway.
@@ -240,7 +241,7 @@ func TestE2EBrowserReportFlow(t *testing.T) {
 		t.Skipf("Chromium tidak tersedia: %v", err)
 	}
 	srv, posted, postedTitle := newFormServer(t)
-	app, gw, mgr, conv := newBrowserE2E(t, "")
+	app, gw, mgr, conv, _ := newBrowserE2E(t, "")
 	exec := func(tool string, args map[string]any) gateway.Result {
 		return gw.Execute(context.Background(), tool, args, conv, nil)
 	}
@@ -256,7 +257,7 @@ func TestE2EBrowserFirefoxReportFlow(t *testing.T) {
 		t.Skip("tidak ada browser firefox-family terpasang")
 	}
 	srv, posted, postedTitle := newFormServer(t)
-	app, gw, mgr, conv := newBrowserE2E(t, firefoxBin)
+	app, gw, mgr, conv, _ := newBrowserE2E(t, firefoxBin)
 	exec := func(tool string, args map[string]any) gateway.Result {
 		return gw.Execute(context.Background(), tool, args, conv, nil)
 	}
@@ -280,7 +281,7 @@ func TestE2EBrowserStaleRef(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	app, gw, mgr, conv := newBrowserE2E(t, "")
+	app, gw, mgr, conv, _ := newBrowserE2E(t, "")
 	exec := func(tool string, args map[string]any) gateway.Result {
 		return gw.Execute(context.Background(), tool, args, conv, nil)
 	}
@@ -363,5 +364,107 @@ func TestE2EBrowserNoWiring(t *testing.T) {
 	}, nopEmitterE2E{})
 	if err == nil || !strings.Contains(err.Error(), "tidak tersedia") {
 		t.Fatalf("tanpa wiring harus error jujur, got %v", err)
+	}
+}
+
+// TestE2EBrowserAuthProfileCookie: skenario dari lapangan — user mendaftar
+// Auth Profile (kind cookie) di panel Scope proyek, lalu browser_open
+// dengan auth_profile harus replay cookie itu: request PERTAMA ke target
+// sudah terautentikasi. Auth profile dipakai berdampingan dengan sesi
+// login platform: cookie TIDAK dipasang di host platform.
+func TestE2EBrowserAuthProfileCookie(t *testing.T) {
+	if _, err := findChromiumForTest(); err != nil {
+		t.Skipf("Chromium tidak tersedia: %v", err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/whoami", func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie("sess")
+		if err != nil || c.Value == "" {
+			fmt.Fprint(w, `<html><body>anonymous</body></html>`)
+			return
+		}
+		fmt.Fprintf(w, `<html><body>session=%s</body></html>`, c.Value)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	app, gw, mgr, conv, projID := newBrowserE2E(t, "")
+	if err := app.AuthProfilesSave(projID, []programs.AuthProfile{
+		{Alias: "tgt-session", Kind: "cookie", Value: "sess=abc123"},
+	}); err != nil {
+		t.Fatalf("AuthProfilesSave: %v", err)
+	}
+
+	exec := func(tool string, args map[string]any) gateway.Result {
+		return gw.Execute(context.Background(), tool, args, conv, nil)
+	}
+	res := exec("browser_open", map[string]any{"url": srv.URL + "/whoami", "auth_profile": "tgt-session"})
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("browser_open dengan auth profile harus parkir (gate sesi terautentikasi), got %+v", res)
+	}
+	approveAndRun(t, app, res.TaskID)
+
+	snap, err := mgr.Snapshot(context.Background(), conv, 8000)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if !strings.Contains(snap.Rendered, "session=abc123") {
+		t.Fatalf("cookie auth profile tidak ter-replay:\n%s", snap.Rendered)
+	}
+
+	// Navigasi berikutnya mewarisi binding yang sama (sesi, bukan sekali).
+	res = exec("browser_navigate", map[string]any{"url": srv.URL + "/whoami"})
+	if res.Status != "ok" {
+		t.Fatalf("navigate: %+v", res)
+	}
+	snap, err = mgr.Snapshot(context.Background(), conv, 8000)
+	if err != nil {
+		t.Fatalf("snapshot 2: %v", err)
+	}
+	if !strings.Contains(snap.Rendered, "session=abc123") {
+		t.Fatalf("cookie hilang setelah navigasi:\n%s", snap.Rendered)
+	}
+}
+
+// Varian firefox (BiDi storage.setCookies) — skenario sama.
+func TestE2EBrowserAuthProfileCookieFirefox(t *testing.T) {
+	firefoxBin := findDetectedFamily(t, browser.FamilyFirefox)
+	if firefoxBin == "" {
+		t.Skip("tidak ada browser firefox-family terpasang")
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/whoami", func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie("sess")
+		if err != nil || c.Value == "" {
+			fmt.Fprint(w, `<html><body>anonymous</body></html>`)
+			return
+		}
+		fmt.Fprintf(w, `<html><body>session=%s</body></html>`, c.Value)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	app, gw, mgr, conv, projID := newBrowserE2E(t, firefoxBin)
+	if err := app.AuthProfilesSave(projID, []programs.AuthProfile{
+		{Alias: "tgt-session", Kind: "cookie", Value: "sess=abc123"},
+	}); err != nil {
+		t.Fatalf("AuthProfilesSave: %v", err)
+	}
+
+	exec := func(tool string, args map[string]any) gateway.Result {
+		return gw.Execute(context.Background(), tool, args, conv, nil)
+	}
+	res := exec("browser_open", map[string]any{"url": srv.URL + "/whoami", "auth_profile": "tgt-session"})
+	if res.Status != "pending_confirmation" {
+		t.Fatalf("browser_open harus parkir, got %+v", res)
+	}
+	approveAndRun(t, app, res.TaskID)
+
+	snap, err := mgr.Snapshot(context.Background(), conv, 8000)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if !strings.Contains(snap.Rendered, "session=abc123") {
+		t.Fatalf("cookie BiDi tidak ter-replay:\n%s", snap.Rendered)
 	}
 }

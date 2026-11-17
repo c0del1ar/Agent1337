@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"agent1337/internal/registry"
 	"time"
 )
 
@@ -249,4 +251,29 @@ func TestNormalizeNavURL(t *testing.T) {
 func TestReapOnceNoSessionsNoPanic(t *testing.T) {
 	m := newTestManager(t, nil)
 	m.reapOnce() // browser nil, sessions kosong — tidak boleh panic/close apa pun
+}
+
+func TestParseCookieHeader(t *testing.T) {
+	pairs := parseCookieHeader("sess=abc123; theme=dark; token=ab==; junk; =bad")
+	if len(pairs) != 3 {
+		t.Fatalf("pairs = %v, want 3", pairs)
+	}
+	want := [][2]string{{"sess", "abc123"}, {"theme", "dark"}, {"token", "ab=="}}
+	for i, p := range pairs {
+		if p != want[i] {
+			t.Errorf("pair %d = %v, want %v", i, p, want[i])
+		}
+	}
+}
+
+func TestOpenRejectsNonCookieAuthKind(t *testing.T) {
+	// Validasi auth terjadi SEBELUM browser diluncurkan — jadi test ini
+	// jalan tanpa Chromium. bearer/header ditolak jujur (§9: cookies only).
+	m := newTestManager(t, nil)
+	_, err := m.Open(context.Background(), "conv-x", registry.BrowserOpenOpts{
+		Auth: &registry.AuthHeader{Name: "Authorization", Value: "Bearer secret"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "cookie") {
+		t.Fatalf("bearer harus ditolak dengan pesan cookie/login-window, got %v", err)
+	}
 }

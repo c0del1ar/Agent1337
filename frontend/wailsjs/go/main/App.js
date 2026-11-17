@@ -58,6 +58,22 @@ export function AuthProfilesSave(arg1, arg2) {
   return window['go']['main']['App']['AuthProfilesSave'](arg1, arg2);
 }
 
+export function BrowserLoginDone(arg1) {
+  return window['go']['main']['App']['BrowserLoginDone'](arg1);
+}
+
+export function BrowserLoginStart(arg1) {
+  return window['go']['main']['App']['BrowserLoginStart'](arg1);
+}
+
+export function BrowserLogout(arg1) {
+  return window['go']['main']['App']['BrowserLogout'](arg1);
+}
+
+export function BrowserStatus() {
+  return window['go']['main']['App']['BrowserStatus']();
+}
+
 export function ChatContinue(arg1) {
   return window['go']['main']['App']['ChatContinue'](arg1);
 }

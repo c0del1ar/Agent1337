@@ -3,6 +3,7 @@
 import {store} from '../models';
 import {main} from '../models';
 import {programs} from '../models';
+import {browser} from '../models';
 import {agent} from '../models';
 import {providerapi} from '../models';
 import {desktop} from '../models';
@@ -38,6 +39,14 @@ export function AuthProfileVerify(arg1:string,arg2:string,arg3:string):Promise<R
 export function AuthProfilesGet(arg1:string):Promise<Array<programs.AuthProfile>>;
 
 export function AuthProfilesSave(arg1:string,arg2:Array<programs.AuthProfile>):Promise<void>;
+
+export function BrowserLoginDone(arg1:string):Promise<void>;
+
+export function BrowserLoginStart(arg1:string):Promise<browser.Platform>;
+
+export function BrowserLogout(arg1:string):Promise<void>;
+
+export function BrowserStatus():Promise<browser.StatusInfoAll>;
 
 export function ChatContinue(arg1:string):Promise<void>;
 

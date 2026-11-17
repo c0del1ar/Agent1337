@@ -31,20 +31,79 @@ const (
 // karakter lain ditolak (bukan di-escape).
 var refRe = regexp.MustCompile(`^e[1-9][0-9]*$`)
 
+// isPlatformHost host dari katalog platform (login window) — cookie
+// auth profile TIDAK dipasang di sana supaya sesi login user yang
+// mengisi jendela login tidak tertimpa cookie target.
+func isPlatformHost(host string) bool {
+	for _, p := range Platforms {
+		if strings.EqualFold(host, hostOf(p.BaseURL)) {
+			return true
+		}
+	}
+	return false
+}
+
+// parseCookieHeader "a=1; b=2" → pasangan [name, value]. Nilai boleh
+// mengandung '=' (base64 padding) — split pada '=' PERTAMA saja.
+func parseCookieHeader(v string) [][2]string {
+	var out [][2]string
+	for _, part := range strings.Split(v, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		eq := strings.Index(part, "=")
+		if eq <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(part[:eq])
+		val := strings.TrimSpace(part[eq+1:])
+		if name == "" {
+			continue
+		}
+		out = append(out, [2]string{name, val})
+	}
+	return out
+}
+
 // Open membuka (atau memakai ulang) sesi percakapan. Idempoten: sesi
 // sudah ada → dipakai ulang (Reused), tidak menumpuk tab. URL awal
 // opsional; browser diluncurkan headless mengikuti setting browser.headless
 // kecuali HeadlessOverride diisi (relaunch — sesi lain mati jujur).
+//
+// opts.Auth (di-resolve gateway dari param auth_profile — nilai tidak
+// pernah param model) mengikat profil sesi ke percakapan: hanya kind
+// cookie yang didukung browser; bearer/header ditolak jujur (pakai
+// login window). Cookies dipasang per-host saat navigasi (§9).
 func (m *Manager) Open(ctx context.Context, convID string, opts registry.BrowserOpenOpts) (registry.BrowserPageInfo, error) {
 	headless := m.settingBool(ctx, SettingHeadless, false)
 	if opts.HeadlessOverride != nil {
 		headless = *opts.HeadlessOverride
 	}
 
+	var auth *registry.AuthHeader
+	if opts.Auth != nil {
+		if opts.Auth.Name != "Cookie" {
+			return registry.BrowserPageInfo{}, fmt.Errorf(
+				"auth profile %s tidak bisa dipakai di browser (hanya kind cookie) — untuk sesi platform, login lewat Settings → Platform sessions",
+				strings.ToLower(opts.Auth.Name),
+			)
+		}
+		if len(parseCookieHeader(opts.Auth.Value)) == 0 {
+			return registry.BrowserPageInfo{}, fmt.Errorf("auth profile cookie kosong/tidak sah — isi header Cookie lengkap (name=value; …)")
+		}
+		auth = opts.Auth
+	}
+
 	m.mu.Lock()
 	if s, ok := m.sessions[convID]; ok && m.drv != nil && m.drvHeadless == headless {
 		s.mu.Lock()
 		s.lastUsed = m.now()
+		// Re-bind auth: open ulang dengan profil lain menggantikan yang
+		// lama; open tanpa auth TIDAK melepas profil yang sudah terikat.
+		if auth != nil {
+			s.auth = auth
+		}
 		s.mu.Unlock()
 		m.mu.Unlock()
 		if opts.URL != "" {
@@ -70,17 +129,44 @@ func (m *Manager) Open(ctx context.Context, convID string, opts registry.Browser
 	if err != nil {
 		return registry.BrowserPageInfo{}, err
 	}
-	s := &session{convID: convID, tab: tab, refs: map[string]string{}, lastUsed: m.now()}
+	s := &session{convID: convID, tab: tab, refs: map[string]string{}, lastUsed: m.now(), auth: auth}
 	m.dialogWatch(s)
 	m.mu.Lock()
 	m.sessions[convID] = s
 	m.mu.Unlock()
+	if auth != nil {
+		m.log.Info("browser: sesi terikat auth profile (cookie)", "conv", convID)
+	}
 	m.log.Info("browser: sesi dibuka", "conv", convID, "headless", headless, "family", string(drv.Family()))
 
 	if opts.URL != "" {
 		return m.Navigate(ctx, convID, opts.URL, navTimeoutDef)
 	}
 	return pageInfoOf(s), nil
+}
+
+// applyAuthCookies pasang cookies auth profile untuk host URL tujuan
+// sebelum navigasi. Host platform (login window) dikecualikan. Nilai
+// cookie tidak pernah masuk log maupun pesan error.
+func (s *session) applyAuthCookies(ctx context.Context, targetURL string) error {
+	s.mu.Lock()
+	auth := s.auth
+	s.mu.Unlock()
+	if auth == nil {
+		return nil
+	}
+	u, err := url.Parse(targetURL)
+	if err != nil || u.Hostname() == "" {
+		return nil // about:blank dan sejenisnya — tidak ada yang dipasang
+	}
+	if isPlatformHost(u.Hostname()) {
+		return nil
+	}
+	pairs := parseCookieHeader(auth.Value)
+	if len(pairs) == 0 {
+		return nil
+	}
+	return s.tab.ApplyCookies(ctx, targetURL, pairs)
 }
 
 // Navigate pindah halaman pada tab sesi. Skema http/https saja (about:blank
@@ -95,6 +181,11 @@ func (m *Manager) Navigate(ctx context.Context, convID, rawURL string, timeoutMS
 		return registry.BrowserPageInfo{}, err
 	}
 	t := clampTimeout(timeoutMS, navTimeoutMin, navTimeoutMax, navTimeoutDef)
+	// Auth profile (kind cookie) dipasang SEBELUM navigasi supaya request
+	// pertama sudah terautentikasi.
+	if err := s.applyAuthCookies(ctx, u); err != nil {
+		return registry.BrowserPageInfo{}, err
+	}
 	finalURL, err := s.tab.Navigate(ctx, u, time.Duration(t)*time.Millisecond)
 	if err != nil {
 		return registry.BrowserPageInfo{}, err
