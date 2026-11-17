@@ -54,6 +54,15 @@ var registerFns = []func() *registry.Tool{
 	func() *registry.Tool { return MastodonProfile() },
 	func() *registry.Tool { return WebCrawl() },
 	func() *registry.Tool { return WebFuzz() },
+	// Keluarga browser_* (ADR 0002): sesi Chromium profil persisten milik
+	// user untuk membaca platform bug bounty dan mengirim laporan.
+	func() *registry.Tool { return BrowserOpen() },
+	func() *registry.Tool { return BrowserNavigate() },
+	func() *registry.Tool { return BrowserSnapshot() },
+	func() *registry.Tool { return BrowserClick() },
+	func() *registry.Tool { return BrowserType() },
+	func() *registry.Tool { return BrowserScreenshot() },
+	func() *registry.Tool { return BrowserClose() },
 	func() *registry.Tool { return ReadInput() },
 	func() *registry.Tool { return ListResults() },
 	func() *registry.Tool { return WorkspaceInfo() },

@@ -1,4 +1,4 @@
-package tools
+package browser
 
 import (
 	"os"
@@ -14,7 +14,7 @@ func TestFindChromiumEnvOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("AGENT1337_CHROMIUM", bin)
-	got, err := findChromium()
+	got, err := FindChromium()
 	if err != nil || got != bin {
 		t.Fatalf("override = %q, %v", got, err)
 	}
@@ -22,7 +22,7 @@ func TestFindChromiumEnvOverride(t *testing.T) {
 
 func TestFindChromiumEnvOverrideBad(t *testing.T) {
 	t.Setenv("AGENT1337_CHROMIUM", "/nonexistent/chrome")
-	if _, err := findChromium(); err == nil {
+	if _, err := FindChromium(); err == nil {
 		t.Fatal("path override invalid harus error")
 	}
 }
@@ -46,9 +46,9 @@ func TestFindChromiumFindsPlaywrightCache(t *testing.T) {
 	lookPath = func(string) (string, error) { return "", os.ErrNotExist }
 	defer func() { lookPath = old }()
 
-	got, err := findChromium()
+	got, err := FindChromium()
 	if err != nil {
-		t.Fatalf("findChromium: %v", err)
+		t.Fatalf("FindChromium: %v", err)
 	}
 	if !strings.Contains(got, "chromium-9999") {
 		t.Fatalf("got %q, want playwright cache path", got)
@@ -66,7 +66,7 @@ func TestFindChromiumNotFoundMessage(t *testing.T) {
 	defer func() { lookPath = old }()
 	// Pada macOS/Windows ada kandidat khas OS; test ini fokus pesan error
 	// hanya bila benar-benar tidak ketemu.
-	_, err := findChromium()
+	_, err := FindChromium()
 	if err == nil {
 		t.Skip("Chromium sistem tersedia — pesan error tidak diuji")
 	}

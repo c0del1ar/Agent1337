@@ -40,6 +40,14 @@ _Avoid_: scope check
 A tool whose operation is restricted to targets inside a loaded program scope, and which always requires operator approval before execution.
 _Avoid_: dangerous tool, red tool
 
+**Browser session**:
+The agent's tab in the app-managed browser (chromium-family via CDP or firefox-family via BiDi, detected from the installed browsers) whose persistent per-family profile holds the operator's platform logins — opened per conversation, closed on idle or restart, while the logins themselves persist on disk (ADR 0002/0003).
+_Avoid_: stealth browser, session hijack
+
+**Snapshot ref**:
+A stable element id (`eN`) issued by a browser snapshot and valid only against the DOM that issued it — mutations make it stale, and the honest failure is "re-snapshot", never a guessed locator.
+_Avoid_: selector, xpath
+
 ### Workflows & simulation
 
 **Exploit verification**:

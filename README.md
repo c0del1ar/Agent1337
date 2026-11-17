@@ -17,7 +17,7 @@ Feature surface:
   `AGENTS.md` (or `CLAUDE.md`) and a `.skills/` folder in the workspace or
   project folder to give the agent team conventions and loadable
   playbooks; only the skill index is in context until one is loaded.
-- **Toolkit** — 121+ deterministic tools across discovery, OSINT
+- **Toolkit** — 153 deterministic tools across discovery, OSINT
   (WHOIS, DNS, certificate transparency, email security, document
   metadata, account/email/phone profiling, social-link discovery,
   Telegram/Bluesky/Discord/Gravatar lookups, wayback URLs, subdomain
@@ -143,6 +143,17 @@ Feature surface:
   streamable-HTTP: their tools join the manifest (validated, gated,
   audited), resources attach through the normal attachment pipeline, and
   prompts render into the composer.
+- **Browser sessions & platform submission** (ADR 0002/0003) — the app
+  keeps one browser with a persistent profile, chosen from the browsers
+  installed on your machine: chromium-family (Chrome, Brave, Edge,
+  Vivaldi — CDP) and firefox-family (Firefox, LibreWolf, Waterfox, Zen
+  — WebDriver BiDi); auto follows your OS default. You log into
+  Bugcrowd / HackerOne via the app's visible login window (credentials
+  never reach the app), and the `browser_*` tool family
+  (open/navigate/snapshot/click/type/screenshot/close) reads engagement
+  scope and submits reports with your session. Reading flows freely;
+  every click/keystroke parks for your approval unless the conversation
+  runs in full mode.
 - **Playbooks** — saved tool chains re-runnable per project, executed
   through the same gateway as model calls.
 - **Projects (multi-workspace)** — group chats per client/engagement; task

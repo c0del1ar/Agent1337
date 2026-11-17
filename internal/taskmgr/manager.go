@@ -752,10 +752,18 @@ func (m *Manager) runTask(t *Task) {
 		Params:  t.params,
 		Workdir: t.Workdir,
 		Extra:   t.extra,
+		// ConvID dibawa juga untuk task fixed-registry yang ber-gate
+		// (browser_click/type parkir dulu — ADR 0002): tool sesi browser
+		// butuh identitas percakapan untuk menemukan sesinya.
+		ConvID: t.ConvID,
 	}, em)
 
 	m.finalize(t, out, runErr, em)
 }
+
+// errMsgNoteMax batas panjang pesan error yang ikut ke summary —
+// stack dari rod/cdp bisa panjang; model butuh pesan inti saja.
+const errMsgNoteMax = 500
 
 // finalize menulis artifact akhir, mengunci status terminal, dan mem-
 // beri tahu UI (PLAN/04 §6). Temuan ≠ failed (M6): error fatal saja.
@@ -770,6 +778,17 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 	case runErr != nil:
 		status = StatusFailed
 		failReason = "tool"
+		// Detail error selama ini hilang begitu saja (fail_reason hanya
+		// "tool") — model tidak tahu KENAPA task gagal, padahal pesan itu
+		// yang ia butuhkan untuk memperbaiki langkah (mis. "ref stale —
+		// snapshot ulang", browser ADR 0002). Ikutkan ter-bound ke summary
+		// (summary.json → TaskSummary → konteks model) + log task.
+		errMsg := runErr.Error()
+		if len(errMsg) > errMsgNoteMax {
+			errMsg = errMsg[:errMsgNoteMax] + "…"
+		}
+		out.Summary.Notes = append(out.Summary.Notes, "error: "+errMsg)
+		em.logErr("tool gagal: " + errMsg)
 	default:
 		if t.Counter("errors", 0) > 0 {
 			status = StatusCompletedWithErrors

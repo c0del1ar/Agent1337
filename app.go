@@ -28,6 +28,7 @@ import (
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
+	"agent1337/internal/browser"
 	"agent1337/internal/desktop"
 	"agent1337/internal/gateway"
 	"agent1337/internal/housekeeping"
@@ -59,6 +60,10 @@ type App struct {
 	agent     *agent.Runtime
 	recovered []string
 	mcp       *mcp.Manager
+	// browser mengelola sesi Chromium profil persisten (ADR 0002):
+	// jendela login platform + sesi tool browser_*. Nil pada build/test
+	// tanpa wiring — binding menolak dengan pesan jelas.
+	browser     *browser.Manager
 	// playbookWG menunggu goroutine run playbook (run produksi async
 	// di bawah a.ctx; test menunggu lewat ini).
 	playbookWG     sync.WaitGroup
@@ -88,6 +93,7 @@ type Deps struct {
 	Agent     *agent.Runtime
 	Recovered []string
 	MCP       *mcp.Manager
+	Browser   *browser.Manager
 }
 
 // NewApp membuat bridge dengan dependensi yang sudah siap.
@@ -106,6 +112,7 @@ func NewApp(d Deps) *App {
 		agent:     d.Agent,
 		recovered: d.Recovered,
 		mcp:       d.MCP,
+		browser:   d.Browser,
 	}
 }
 
@@ -226,6 +233,11 @@ func (a *App) shutdown(ctx context.Context) {
 	// buruk, selamat sebagai proses yatim yang masih memegang stdio.
 	if a.mcp != nil {
 		a.mcp.Close()
+	}
+	// Chromium milik app (profil persisten) ikut ditutup — cookie login
+	// TIDAK hilang (di disk), hanya proses & sesi memory-only.
+	if a.browser != nil {
+		a.browser.Shutdown()
 	}
 	if a.forcedQuit {
 		a.tasks.StopInterrupted()

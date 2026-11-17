@@ -483,6 +483,57 @@ simulation listeners a scanner can check in to by id. Its contract:
   hand-off one-liner in the serve summary carries the cross-machine
   scenario without the listener ever leaving loopback.
 
-No other tool may hold process-scoped state. If a future feature seems
-to need it, extend this registry's contract instead — don't spawn a
-second one.
+No other tool may hold process-scoped state — with ONE further deliberate
+exception below (§9). If a future feature seems to need it, extend these
+registries' contracts instead — don't spawn a third one.
+
+## 9. The browser session registry — the second statefulness exception
+
+The `browser_*` family (ADR 0002) drives ONE app-owned browser with a
+**persistent profile** the user logs into via the Settings login window.
+Unlike everything else in `internal/tools`, a browser session is live
+process state — so it follows the same contract style as §8, implemented
+in `internal/browser` and injected into tools as the
+`registry.BrowserManager` interface via `Input.Extra["browser"]`
+(injected into BOTH `utilityExtra` and `taskExtras`: gated `click`/`type`
+park first and run later in the taskmgr worker with the same Extra):
+
+- **Sessions are memory-only with an idle TTL** (default 15 min, max 2 h,
+  setting `browser.idle_timeout_min`). A restart, idle expiry, or
+  browser/relaunch kills them; the next call fails HONESTLY with
+  "call browser_open first" — never fabricated page state. Logins are NOT
+  process state: they live in the profile dir and survive restarts.
+- **One tab per conversation** (`Input.ConvID` is the session key; the
+  gateway now passes `ConvID` on both the utility path and to taskmgr
+  workers). Browser windows visible by default; `browser.headless`
+  setting can hide it.
+- **Refs, not selectors**: `browser_snapshot` tags visible interactive/
+  structural elements with `data-a1337-ref` and returns a compact
+  role/name tree (≤ `max_chars`, ≤ 400 nodes, values truncated 200
+  chars). `browser_click`/`browser_type` resolve a ref through the
+  session's map; unknown/stale refs error immediately and honestly —
+  the model re-snapshots instead of guessing locators.
+- **Risk policy**: navigate/snapshot/screenshot = medium (flow in
+  `standard`); click/type = high (park for approval — on a logged-in
+  platform account a click can submit a report). Platform URLs are plain
+  string params ON PURPOSE: the scope guard protects program targets,
+  and the platform itself is not program scope (ADR 0002).
+- **Secret hygiene**: the manager never reads or logs cookie values;
+  screenshots (user evidence, 0600) and bounded snapshots are the only
+  page-content exits; login is the user typing in the app's own login
+  window — credentials never enter chat, params, or audit.
+- **Two drivers behind one seam** (ADR 0003): chromium-family via
+  go-rod/CDP (`driver_cdp.go`), firefox-family via a native WebDriver
+  BiDi client (`driver_bidi.go`, gorilla/websocket). The snapshot JS is
+  pure DOM walking — identical on both engines. Browsers are detected
+  from installed binaries; `browser.binary` = auto (OS default first,
+  then chromium-family, then firefox-family) or a pinned path. Profiles
+  are per family (`browser-profile/<family>/`) — cookie stores are
+  incompatible, so a login made in one family's window belongs only to
+  that family's sessions. Input semantics differ honestly per driver:
+  chromium types via `insertText`; firefox uses trusted keystrokes for
+  short text and the prototype value-setter + `input`/`change` dispatch
+  for long text (React/Vue-compatible). `web_crawl` stays CDP-only
+  (go-rod) and errors honestly when only a Firefox-family browser
+  exists. An old fork missing a BiDi command fails with an "update your
+  browser" hint, never silent breakage.

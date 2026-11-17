@@ -20,13 +20,17 @@ import (
 // 122 → 125 oleh tiga tool findings issue #22: finding_create,
 // finding_update, finding_list; 125 → 126 oleh graphql_probe issue #27;
 // 126 → 127 oleh param_mine issue #25; 127 → 128 oleh js_analyze
-// issue #26; 128 → 129 oleh hacktivity_search issue #24).
+// issue #26; 128 → 129 oleh hacktivity_search issue #24; 129 → 146
+// oleh batch Q1–Q5 + T-batch selanjutnya (lihat riwayat file ini);
+// 146 → 153 oleh keluarga browser_* ADR 0002: browser_open,
+// browser_navigate, browser_snapshot, browser_click, browser_type,
+// browser_screenshot, browser_close.
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 146 {
-		t.Fatalf("jumlah tool = %d, ingin 146", n)
+	if n := len(registry.All()); n != 153 {
+		t.Fatalf("jumlah tool = %d, ingin 153", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",
@@ -51,6 +55,9 @@ func TestToolCountS16(t *testing.T) {
 		"skill_load",
 		// Deteksi kredensial terbuka (respons HTTP / file lampiran).
 		"credential_exposed",
+		// Sesi browser + platform submission (ADR 0002).
+		"browser_open", "browser_navigate", "browser_snapshot",
+		"browser_click", "browser_type", "browser_screenshot", "browser_close",
 	} {
 		if _, ok := registry.Get(name); !ok {
 			t.Errorf("tool %s tidak terdaftar", name)

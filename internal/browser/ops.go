@@ -1,0 +1,335 @@
+package browser
+
+// Operasi sesi: open/navigate/click/type/screenshot/close — lapisan tipis
+// di atas driver seam di atas kontrak registry.BrowserManager. Semua path
+// di sini mematuhi aturan §9: ref mati = error jujur "snapshot ulang",
+// bukan menebak locator; setiap aksi satu observasi murah (URL/title) —
+// detail konten hanya lewat Snapshot. Logika khusus protokol (trusted
+// input, dialog, cookie) hidup di driver, bukan di sini.
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"agent1337/internal/registry"
+)
+
+const (
+	navTimeoutMin = 1000
+	navTimeoutMax = 30000
+	navTimeoutDef = 15000
+	echoTextMax   = 200
+)
+
+// refRe format ref yang sah — nilai ref masuk selector CSS, jadi
+// karakter lain ditolak (bukan di-escape).
+var refRe = regexp.MustCompile(`^e[1-9][0-9]*$`)
+
+// Open membuka (atau memakai ulang) sesi percakapan. Idempoten: sesi
+// sudah ada → dipakai ulang (Reused), tidak menumpuk tab. URL awal
+// opsional; browser diluncurkan headless mengikuti setting browser.headless
+// kecuali HeadlessOverride diisi (relaunch — sesi lain mati jujur).
+func (m *Manager) Open(ctx context.Context, convID string, opts registry.BrowserOpenOpts) (registry.BrowserPageInfo, error) {
+	headless := m.settingBool(ctx, SettingHeadless, false)
+	if opts.HeadlessOverride != nil {
+		headless = *opts.HeadlessOverride
+	}
+
+	m.mu.Lock()
+	if s, ok := m.sessions[convID]; ok && m.drv != nil && m.drvHeadless == headless {
+		s.mu.Lock()
+		s.lastUsed = m.now()
+		s.mu.Unlock()
+		m.mu.Unlock()
+		if opts.URL != "" {
+			return m.Navigate(ctx, convID, opts.URL, navTimeoutDef)
+		}
+		return pageInfoOf(s), nil
+	}
+	m.mu.Unlock()
+
+	drv, err := m.ensureBrowser(ctx, headless)
+	if err != nil {
+		return registry.BrowserPageInfo{}, err
+	}
+	// Sesi lama percakapan yang sama (bila ada) ditutup — satu tab per conv.
+	m.mu.Lock()
+	if old, ok := m.sessions[convID]; ok {
+		_ = old.tab.Close(context.Background())
+		delete(m.sessions, convID)
+	}
+	m.mu.Unlock()
+
+	tab, err := drv.NewTab(ctx)
+	if err != nil {
+		return registry.BrowserPageInfo{}, err
+	}
+	s := &session{convID: convID, tab: tab, refs: map[string]string{}, lastUsed: m.now()}
+	m.dialogWatch(s)
+	m.mu.Lock()
+	m.sessions[convID] = s
+	m.mu.Unlock()
+	m.log.Info("browser: sesi dibuka", "conv", convID, "headless", headless, "family", string(drv.Family()))
+
+	if opts.URL != "" {
+		return m.Navigate(ctx, convID, opts.URL, navTimeoutDef)
+	}
+	return pageInfoOf(s), nil
+}
+
+// Navigate pindah halaman pada tab sesi. Skema http/https saja (about:blank
+// diizinkan); file:/javascript:/data: ditolak. Ref snapshot lama mati.
+func (m *Manager) Navigate(ctx context.Context, convID, rawURL string, timeoutMS int) (registry.BrowserPageInfo, error) {
+	s, err := m.getSession(convID)
+	if err != nil {
+		return registry.BrowserPageInfo{}, err
+	}
+	u, err := normalizeNavURL(rawURL)
+	if err != nil {
+		return registry.BrowserPageInfo{}, err
+	}
+	t := clampTimeout(timeoutMS, navTimeoutMin, navTimeoutMax, navTimeoutDef)
+	finalURL, err := s.tab.Navigate(ctx, u, time.Duration(t)*time.Millisecond)
+	if err != nil {
+		return registry.BrowserPageInfo{}, err
+	}
+
+	s.clearRefs()
+	info := registry.BrowserPageInfo{URL: finalURL}
+	if _, title, terr := s.tab.URLTitle(ctx); terr == nil {
+		info.Title = title
+	}
+	info.Redirected = !sameURL(info.URL, u)
+	return info, nil
+}
+
+// Click klik elemen berdasarkan ref snapshot terakhir. Ref tidak dikenal
+// atau DOM berubah → error jujur (model snapshot ulang).
+func (m *Manager) Click(ctx context.Context, convID, ref string) (registry.BrowserActionResult, error) {
+	s, err := m.getSession(convID)
+	if err != nil {
+		return registry.BrowserActionResult{}, err
+	}
+	desc, err := s.resolveRef(ref)
+	if err != nil {
+		return registry.BrowserActionResult{}, err
+	}
+	if err := s.ensureRefAlive(ctx, ref); err != nil {
+		return registry.BrowserActionResult{}, staleErr(ref, desc, err)
+	}
+	pre := pageInfoOf(s)
+	if err := s.tab.Click(ctx, ref); err != nil {
+		return registry.BrowserActionResult{}, staleErr(ref, desc, err)
+	}
+
+	res := registry.BrowserActionResult{BrowserPageInfo: pageInfoOf(s)}
+	res.Redirected = !sameURL(res.URL, pre.URL)
+	res.Alert = s.takeAlert()
+	if res.Redirected {
+		s.clearRefs()
+	}
+	return res, nil
+}
+
+// Type isikan teks ke elemen (ref) dan opsional Enter (submit form).
+// Semantik input (trusted keystroke vs value-set+dispatch) ditangani
+// driver per keluarga; hasilnya sama: form React/Vue menerima nilai.
+func (m *Manager) Type(ctx context.Context, convID, ref, text string, pressEnter bool) (registry.BrowserActionResult, error) {
+	s, err := m.getSession(convID)
+	if err != nil {
+		return registry.BrowserActionResult{}, err
+	}
+	desc, err := s.resolveRef(ref)
+	if err != nil {
+		return registry.BrowserActionResult{}, err
+	}
+	if err := s.ensureRefAlive(ctx, ref); err != nil {
+		return registry.BrowserActionResult{}, staleErr(ref, desc, err)
+	}
+	if tag, terr := tagNameOf(s.tab, ctx, ref); terr == nil && tag == "select" {
+		return registry.BrowserActionResult{}, fmt.Errorf("elemen %s adalah <select> — gunakan browser_click lalu pilih opsi (belum didukung set langsung)", desc)
+	}
+	if err := s.tab.Type(ctx, ref, text, pressEnter); err != nil {
+		return registry.BrowserActionResult{}, fmt.Errorf("isi %s: %w", desc, err)
+	}
+	res := registry.BrowserActionResult{
+		BrowserPageInfo: pageInfoOf(s),
+		TypedText:       truncateStr(text, echoTextMax),
+		Alert:           s.takeAlert(),
+	}
+	return res, nil
+}
+
+// Screenshot simpan PNG viewport halaman sebagai bukti untuk USER
+// (model membaca snapshot, bukan pixel). File 0600 — bisa memuat konten
+// sesi login.
+func (m *Manager) Screenshot(ctx context.Context, convID, dir string) (string, error) {
+	s, err := m.getSession(convID)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("folder screenshot: %w", err)
+	}
+	png, err := s.tab.Screenshot(ctx)
+	if err != nil {
+		return "", fmt.Errorf("screenshot: %w", err)
+	}
+	path := filepath.Join(dir, fmt.Sprintf("browser_%d.png", m.now().Unix()))
+	if err := os.WriteFile(path, png, 0o600); err != nil {
+		return "", fmt.Errorf("tulis screenshot: %w", err)
+	}
+	return path, nil
+}
+
+// Close menutup sesi percakapan. Browser ditutup bila tidak ada sesi/
+// login tab tersisa (lock profil dir dilepas).
+func (m *Manager) Close(ctx context.Context, convID string) error {
+	m.mu.Lock()
+	s, ok := m.sessions[convID]
+	if ok {
+		delete(m.sessions, convID)
+	}
+	m.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("sesi browser tidak ada")
+	}
+	_ = s.tab.Close(ctx)
+	m.closeBrowserIfIdle()
+	m.log.Info("browser: sesi ditutup", "conv", convID)
+	return nil
+}
+
+// ---- helper sesi ---------------------------------------------------------
+
+// resolveRef cek ref dikenal di snapshot terakhir; kembalikan deskripsi
+// elemen untuk pesan error dan kartu approval.
+func (s *session) resolveRef(ref string) (string, error) {
+	if !refRe.MatchString(ref) {
+		return "", fmt.Errorf("ref %q tidak valid — pakai ref dari browser_snapshot", ref)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	desc, ok := s.refs[ref]
+	if !ok {
+		return "", fmt.Errorf("ref %s tidak ada di snapshot terakhir — snapshot ulang dulu", ref)
+	}
+	return desc, nil
+}
+
+// ensureRefAlive cek cepat (tanpa menunggu) bahwa elemen masih ada —
+// ref stale terdeteksi instan, bukan setelah timeout lookup. JS-nya
+// sama untuk kedua keluarga.
+func (s *session) ensureRefAlive(ctx context.Context, ref string) error {
+	res, err := s.tab.EvalJS(ctx, "(ref) => !!document.querySelector('[data-a1337-ref='+JSON.stringify(ref)+']')", ref)
+	if err != nil {
+		return fmt.Errorf("halaman tidak bisa di-eval (tab mati/di-reload?): %w", err)
+	}
+	var exists bool
+	if err := decodeJSON(res, &exists); err != nil || !exists {
+		return fmt.Errorf("elemen sudah tidak ada (ref stale)")
+	}
+	return nil
+}
+
+// takeAlert ambil (sekali) pesan dialog JS yang tercatat sejak aksi
+// terakhir; kosong = tidak ada dialog.
+func (s *session) takeAlert() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.alert
+	s.alert = ""
+	return a
+}
+
+func (s *session) clearRefs() {
+	s.mu.Lock()
+	s.refs = map[string]string{}
+	s.mu.Unlock()
+}
+
+// setRefs pasang peta ref hasil snapshot baru.
+func (s *session) setRefs(refs map[string]string) {
+	s.mu.Lock()
+	s.refs = refs
+	s.mu.Unlock()
+}
+
+// ---- helper DOM ----------------------------------------------------------
+
+// tagNameOf baca tag elemen via eval — dipakai Type untuk menolak <select>.
+func tagNameOf(tab tabHandle, ctx context.Context, ref string) (string, error) {
+	res, err := tab.EvalJS(ctx,
+		"(ref) => { const el = document.querySelector('[data-a1337-ref='+JSON.stringify(ref)+']'); return el ? el.tagName.toLowerCase() : '' }",
+		ref)
+	if err != nil {
+		return "", err
+	}
+	var tag string
+	if err := decodeJSON(res, &tag); err != nil {
+		return "", err
+	}
+	return tag, nil
+}
+
+// ---- helper umum ---------------------------------------------------------
+
+func normalizeNavURL(raw string) (string, error) {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return "", fmt.Errorf("url kosong")
+	}
+	if u == "about:blank" {
+		return u, nil
+	}
+	parsed, err := url.Parse(u)
+	if err != nil || parsed.Scheme == "" {
+		return "", fmt.Errorf("url tidak valid: %q", raw)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", fmt.Errorf("skema %q tidak diizinkan (hanya http/https; file:/javascript:/data: ditolak)", parsed.Scheme)
+	}
+	if parsed.Host == "" {
+		return "", fmt.Errorf("url tanpa host: %q", raw)
+	}
+	return parsed.String(), nil
+}
+
+// sameURL perbandingan longgar untuk deteksi redirect/berpindah halaman.
+func sameURL(a, b string) bool {
+	ta, tb := strings.TrimSuffix(a, "/"), strings.TrimSuffix(b, "/")
+	return strings.EqualFold(ta, tb)
+}
+
+func clampTimeout(v, min, max, def int) int {
+	if v == 0 {
+		return def
+	}
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+// truncateStr aman rune (judul/nilai halaman bisa multibyte).
+func truncateStr(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+// staleErr pesan konsisten untuk ref yang DOM-nya berubah.
+func staleErr(ref, desc string, cause error) error {
+	return fmt.Errorf("ref %s (%s) stale — DOM berubah; snapshot ulang: %w", ref, desc, cause)
+}

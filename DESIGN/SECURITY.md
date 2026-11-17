@@ -91,6 +91,21 @@ sanitized (`sanitizeDetail`).
   `PATH`/`HOME`/`TERM` only — the app environment (provider keys,
   settings) never reaches a wrapped binary. Its stderr reaches the
   model only as a bounded, sanitized tail on non-zero exit.
+- **Browser profile** (ADR 0002/0003, TOOLS.md §9): the persistent
+  profile lives at `<workspace>/browser-profile/<family>/` (mode 0700)
+  and holds the user's platform login cookies — the machine-local
+  secret of this feature. Cookie values are never read, logged, or
+  audited; login happens by the user typing in the app's own visible
+  login window (bridge actions audited as
+  `browser.login_start|login_done|logout` with the platform ID only);
+  the agent's page access exits only through bounded snapshots and 0600
+  screenshots. `browser_click`/`browser_type` are RiskHigh — a
+  submission on a logged-in platform account only happens after an
+  explicit user approval. Both browser families (chromium/CDP,
+  firefox/BiDi) are driven with the same hygiene; the BiDi launcher
+  runs Firefox in its own process group via `internal/proctree` with
+  `--no-remote` and a dedicated profile dir, never touching the user's
+  daily Firefox instance.
 
 ## 6. Audit trail — append-only, central, reconstructable
 
@@ -100,7 +115,8 @@ no loaded scope — ADR 0001), `scope.block` (target out of guard
 scope), `shell.*` (gate + native-first),
 `tool.approval_required|approved|denied`, `mode.change`,
 `settings.change`, `provider.test`, `mcp.invoke|server_saved|
-resource_read|prompt_get`, `agent.spawn|message|collect|cancel|result`,
+resource_read|prompt_get`, `browser.login_start|login_done|logout`,
+`agent.spawn|message|collect|cancel|result`,
 `workspace.add|remove`, `playbook.change|run`, `report.export`
 (task/conversation/project/STIX — detail records kind, project/report
 IDs and counts, never absolute paths). Big target lists are

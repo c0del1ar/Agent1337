@@ -239,7 +239,7 @@ func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 	if treeErr != nil {
 		ev.Log("warn", "process-tree management gagal: "+treeErr.Error())
 	}
-	defer tree.release()
+	defer tree.Release()
 
 	// Cancel / timeout: bunuh SELURUH pohon proses, bukan hanya proses
 	// langsung. Tanpa ini `sh -c "... &"` meninggalkan anak hidup.
@@ -250,7 +250,7 @@ func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 			killedBy = why
 			ev.Log("warn", "membunuh process tree ("+why+")")
 			if treeErr == nil {
-				if err := tree.kill(); err != nil {
+				if err := tree.Kill(); err != nil {
 					ev.Log("error", "kill process tree: "+err.Error())
 				}
 			} else if cmd.Process != nil {

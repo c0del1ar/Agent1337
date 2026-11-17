@@ -115,6 +115,14 @@ const (
 	EventShellNativeRedirect Event = "shell.native_redirect"
 	EventShellNativeOverride Event = "shell.native_override"
 
+	// Sesi browser + platform login (ADR 0002). Aksi USER di bridge
+	// (bukan panggilan model — tool.invoke browser_* tercatat di gateway):
+	// membuka/menutup jendela login dan menghapus cookie platform. Detail
+	// hanya platform ID — kredensial dan isi cookie TIDAK PERNAH masuk.
+	EventBrowserLoginStart Event = "browser.login_start"
+	EventBrowserLoginDone  Event = "browser.login_done"
+	EventBrowserLogout     Event = "browser.logout"
+
 	// Outcome khusus native-first.
 	OutcomeBypassed = "bypassed"
 )

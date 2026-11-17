@@ -21,6 +21,7 @@ import (
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
+	"agent1337/internal/browser"
 	"agent1337/internal/gateway"
 	"agent1337/internal/logging"
 	"agent1337/internal/mcp"
@@ -238,6 +239,26 @@ func main() {
 		logger.Warn("agent: recovery of stale workers failed", "err", err)
 	}
 
+	// Sesi browser multi-keluarga (ADR 0002/0003): SATU proses browser
+	// untuk jendela login platform + sesi tool browser_*. Keluarga
+	// chromium (CDP/go-rod) maupun firefox (WebDriver BiDi) dipilih dari
+	// browser terpasang di mesin user — default OS dulu, lalu urutan
+	// keluarga; profil per keluarga di workspace utama: cookie login
+	// milik USER di mesin USER, bukan state proyek.
+	browserMgr := browser.New(browser.Options{
+		ProfileRoot: filepath.Join(workspace, "browser-profile"),
+		Logger:      logger,
+		SettingsFn: func(ctx context.Context, key string) (string, bool) {
+			v, ok, err := db.GetSetting(ctx, key)
+			if err != nil {
+				logger.Warn("browser: baca setting", "key", key, "err", err)
+				return "", false
+			}
+			return v, ok
+		},
+	})
+	gw.SetBrowserProvider(browserMgr)
+
 	app := NewApp(Deps{
 		Logger:    logger,
 		DB:        db,
@@ -247,6 +268,7 @@ func main() {
 		Gateway:   gw,
 		Agent:     agentRT,
 		MCP:       mcpMgr,
+		Browser:   browserMgr,
 		Recovered: recovered,
 	})
 

@@ -30,6 +30,15 @@ internal/mcp       MCP client: stdio + streamable-HTTP + legacy SSE,
                    tools/resources/prompts, error taxonomy, preset
                    catalog (burp_suite/semgrep/playwright/shodan/censys_platform, dikompilasi
                    ke binary supaya risk overrides bisa direview)
+internal/browser   browser session manager (ADR 0002/0003): ONE app-owned
+                   browser with a persistent profile, sessions per
+                   conversation with idle TTL, snapshot refs, platform
+                   login windows — two drivers behind one seam:
+                   chromium-family via go-rod/CDP, firefox-family via
+                   WebDriver BiDi; browsers detected from installed
+                   binaries, injected to tools as registry.BrowserManager
+internal/proctree  process group/job isolation shared by shell_run,
+                   MCP stdio servers, and the browser driver launcher
 internal/store     SQLite DAOs + migrations (embedded SQL files)
 internal/audit     append-only JSONL + DB mirror
 internal/report    HTML renderers (task / conversation / project) +

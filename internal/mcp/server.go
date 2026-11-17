@@ -503,11 +503,11 @@ func (s *server) shutdownLocked(force bool) {
 		}
 	}
 	if tree != nil {
-		_ = tree.kill()
+		_ = tree.Kill()
 	}
 	<-done
 	if tree != nil {
-		tree.release()
+		tree.Release()
 	}
 }
 

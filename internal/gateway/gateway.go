@@ -137,6 +137,11 @@ type Gateway struct {
 	context ContextProvider
 	agents  AgentOp
 	mcp     MCPProvider
+	// browser menyediakan sesi Chromium profil persisten untuk tool
+	// kategori browser (ADR 0002). Nil berarti tool browser_* menolak
+	// dengan pesan jelas — build tanpa wiring (dev/test) tidak boleh
+	// membuat model mengira sesi terbuka.
+	browser registry.BrowserManager
 	// interact menyediakan todo + ask_user. Nil berarti kedua tool itu
 	// menolak dengan pesan "tidak tersedia" — build tanpa runtime agent
 	// (dev/test) tidak boleh membuat model mengira pertanyaannya terkirim.
@@ -160,6 +165,10 @@ func (g *Gateway) SetAgentOps(ops AgentOp) { g.agents = ops }
 // SetMCPProvider memasang provider tool MCP. Dipanggil setelah Manager MCP
 // dibuat; gateway tidak pernah mengimpor package internal/mcp.
 func (g *Gateway) SetMCPProvider(m MCPProvider) { g.mcp = m }
+
+// SetBrowserProvider memasang manager sesi browser (ADR 0002). Sama
+// seperti MCP: gateway hanya tahu interface registry.BrowserManager.
+func (g *Gateway) SetBrowserProvider(b registry.BrowserManager) { g.browser = b }
 
 // SetInteraction memasang kapabilitas todo/ask_user. Dipanggil dari main
 // setelah runtime agent dibuat.
@@ -429,16 +438,28 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 }
 
 // taskExtras adalah Extra task SATU sumber untuk kedua jalur submit
-// (langsung & parkir): auth header + target terbuang guard + closure
-// findings. Jalur parkir dulu hanya membawa auth — temuan dan daftar
-// omitted hilang diam-diam untuk task yang disetujui; helper ini membuat
-// drift itu mustahil.
+// (langsung & parkir): auth header + daftar terbuang guard + closure
+// findings + manager browser. Jalur parkir dulu hanya membawa auth —
+// temuan dan daftar omitted hilang diam-diam untuk task yang disetujui;
+// helper ini membuat drift itu mustahil. Browser manager wajib di sini
+// (bukan hanya utilityExtra): browser_click/type ber-gate parkir dulu,
+// lalu jalan di worker taskmgr dengan Extra yang sama (ADR 0002).
 func (g *Gateway) taskExtras(convID string, authHdr registry.AuthHeader, hasAuth bool, omitted []string) map[string]any {
 	return mergeExtra(
 		// Path workspace untuk tool yang membaca aset proyek (wordlist
 		// wl:<name>, ticket #66) — kosong untuk percakapan umum.
 		map[string]any{"workspace_path": g.context.WorkspacePath},
-		taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID))
+		taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID),
+		browserExtra(g.browser))
+}
+
+// browserExtra bungkus manager browser untuk Extra; nil → tidak ada
+// yang ditambahkan (tool browser_ menolak dengan pesan jelas).
+func browserExtra(b registry.BrowserManager) map[string]any {
+	if b == nil {
+		return nil
+	}
+	return map[string]any{"browser": b}
 }
 
 // omissionsExtra membungkus daftar target terbuang guard (ScopeOmit)
@@ -674,6 +695,9 @@ func (g *Gateway) executeUtility(ctx context.Context, tool *registry.Tool, clean
 		Params:      clean,
 		Attachments: files,
 		Extra:       mergeExtra(g.utilityExtra(convID), g.findingsExtraFor(convID), omissionsExtra(omitted)),
+		// ConvID identitas percakapan — tool sesi browser (ADR 0002)
+		// memakainya sebagai kunci sesi.
+		ConvID: convID,
 	}
 	out, err := tool.Run(ctx, in, nopEmitter{})
 	if err != nil {
@@ -736,6 +760,11 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	// panel Scope) — bukan param model, tidak masuk args/audit.
 	if tok := g.hackerOneToken(); tok != "" {
 		extra["h1_token"] = tok
+	}
+	// Sesi browser profil persisten (ADR 0002) untuk tool kategori
+	// browser. Tanpa wiring (dev/test), tool browser_ menolak jujur.
+	if b := browserExtra(g.browser); b != nil {
+		extra["browser"] = b["browser"]
 	}
 	return extra
 }

@@ -33,11 +33,13 @@ import {
 } from "../lib/wails";
 import { useFocusTrap } from "../lib/focusTrap";
 import { MCPPanel } from "./MCPPanel";
+import { PlatformSessionsPanel } from "./PlatformSessionsPanel";
 import { PlaybooksPanel } from "./PlaybooksPanel";
 import {
   ArrowLeftIcon,
   BoxIcon,
   GaugeIcon,
+  GlobeIcon,
   ListIcon,
   MoonIcon,
   PlugIcon,
@@ -68,6 +70,7 @@ type SettingsTab =
   | "api"
   | "shell"
   | "mcp"
+  | "platforms"
   | "playbooks"
   | "skills"
   | "privacy"
@@ -547,6 +550,14 @@ export function SettingsPage({
           >
             <BoxIcon size={14} />
             <span>MCP Servers</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "platforms" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("platforms")}
+          >
+            <GlobeIcon size={14} />
+            <span>Platform sessions</span>
           </button>
           <button
             type="button"
@@ -1287,6 +1298,30 @@ export function SettingsPage({
                   resources.
                 </p>
                 <MCPPanel onDismiss={onClose} />
+              </section>
+            )}
+
+            {/* Platform Sessions Card (ADR 0002) */}
+            {activeTab === "platforms" && (
+              <section className="settings-card" id="settings-platforms">
+                <div className="settings-card-head">
+                  <div className="settings-card-title">
+                    <span className="settings-card-icon">
+                      <GlobeIcon size={16} />
+                    </span>
+                    <span>Platform sessions — Bugcrowd / HackerOne</span>
+                  </div>
+                </div>
+                <p className="settings-card-desc">
+                  Log in once to your bug-bounty platforms; the agent&apos;s browser tools reuse
+                  that session to read engagements and submit reports on your behalf. The agent
+                  browser is detected from what&apos;s installed (Chromium-family via CDP,
+                  Firefox-family via BiDi) and follows your OS default unless you pin one. Credentials
+                  are typed by you in the app&apos;s login window — they never reach the app, the
+                  model, or the audit log. Clicks and typing by the agent always require your
+                  approval unless the conversation runs in full mode.
+                </p>
+                <PlatformSessionsPanel />
               </section>
             )}
 

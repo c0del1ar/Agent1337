@@ -3,8 +3,10 @@ package report
 // Render markdown temuan per platform (issue #22): template HackerOne
 // (field judul/severity/asset/steps/impact/supporting), Bugcrowd
 // (description/expected-observed/severity justification VRT/
-// remediation), dan generic. Hunter menyalin hasilnya ke platform —
-// aplikasi tidak pernah mengirim ke mana pun.
+// remediation), dan generic. Jalur DEFAULT pengiriman tetap copy-paste
+// manual oleh hunter; pengiriman otomatis hanya lewat sesi browser yang
+// di-approve user satu per satu (tool browser_*, ADR 0002) — renderer
+// ini sendiri tidak pernah mengirim ke mana pun.
 
 import (
 	"encoding/json"
