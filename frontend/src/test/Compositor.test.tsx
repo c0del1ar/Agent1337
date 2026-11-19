@@ -494,6 +494,7 @@ describe("Compositor: Sidebar (Expandable, Resizable, Dockable)", () => {
           pinned: false,
           width: 280,
           onNewChat: vi.fn(),
+          onOpenTask: vi.fn(),
         })
       );
       container = res.container;
