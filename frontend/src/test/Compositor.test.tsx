@@ -1024,8 +1024,11 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       });
       expect(onClose).toHaveBeenCalledTimes(2);
 
-      // Verify Category navigation: pure category tabs, Basic Settings is the default
-      expect(screen.getByText("Categories")).toBeTruthy();
+      // Verify Category navigation: structured section groups, Basic Settings is the default
+      expect(screen.getByText("General")).toBeTruthy();
+      expect(screen.getByText("AI & Providers")).toBeTruthy();
+      expect(screen.getByText("Capabilities & Extensions")).toBeTruthy();
+      expect(screen.getByText("Admin & Security")).toBeTruthy();
       const basicTab = screen.getByRole("button", { name: /Basic Settings/i });
       expect(basicTab.classList.contains("is-active")).toBe(true);
       expect(screen.getByRole("button", { name: /API & Provider/i })).toBeTruthy();
