@@ -5445,20 +5445,18 @@ pre,
 }
 
 :root[data-theme="light"] .compositor-tile {
-  background:
-    var(--surface-gradient),
-    linear-gradient(180deg, #ffffff, color-mix(in srgb, var(--bg-surface) 94%, var(--bg-raised) 6%));
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   box-shadow:
-    inset 0 1px 0 #ffffff,
-    0 10px 28px -22px rgba(46, 29, 82, 0.28);
+    0 1px 3px rgba(15, 23, 42, 0.06),
+    0 4px 12px -2px rgba(15, 23, 42, 0.04);
 }
 
 :root[data-theme="light"] .compositor-tile--focused {
+  border-color: var(--accent);
   box-shadow:
-    inset 0 0 0 1px rgba(124, 58, 237, 0.45),
-    inset 0 1px 0 #ffffff,
-    0 16px 40px -26px rgba(46, 29, 82, 0.4),
-    0 0 40px -18px rgba(124, 58, 237, 0.3) !important;
+    0 0 0 1px var(--accent),
+    0 8px 24px -6px rgba(124, 58, 237, 0.22) !important;
 }
 
 :root[data-theme="light"] .empty-badge {
@@ -5492,22 +5490,21 @@ pre,
   background:
     linear-gradient(180deg, rgba(124, 58, 237, 0.07), rgba(124, 58, 237, 0.02)),
     var(--bg-raised);
-  border-color: rgba(124, 58, 237, 0.16);
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border-subtle));
 }
 
 :root[data-theme="light"] .btn-new-chat {
-  background:
-    linear-gradient(180deg, rgba(124, 58, 237, 0.09), rgba(124, 58, 237, 0.02)),
-    var(--bg-surface);
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
 }
 
 :root[data-theme="light"] .composer {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 42px),
-    var(--bg-surface);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   box-shadow:
-    inset 0 1px 0 #fff,
-    0 16px 40px -30px rgba(46, 29, 82, 0.4);
+    0 1px 3px rgba(15, 23, 42, 0.06),
+    0 12px 28px -18px rgba(15, 23, 42, 0.15);
 }
 
 :root[data-theme="light"] .palette {
@@ -5540,51 +5537,26 @@ pre,
   background: rgba(124, 58, 237, 0.035);
 }
 
-/* Instrument surfaces in daylight: tint, never a dark slab. */
+/* Instrument surfaces in daylight: borderless rows, distinct foldout well */
 :root[data-theme="light"] .zcode-tool {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.7), transparent 44%),
-    var(--bg-surface);
-  box-shadow: inset 0 1px 0 #fff;
+  background: none;
+  border: none;
+  box-shadow: none;
 }
 
-:root[data-theme="light"] .zcode-tool.zcode-tool--running {
-  background:
-    linear-gradient(90deg, rgba(124, 58, 237, 0.06), transparent 46%),
-    var(--bg-surface);
-}
-
-:root[data-theme="light"] .zcode-tool.zcode-tool--error {
-  background:
-    linear-gradient(90deg, rgba(178, 59, 59, 0.06), transparent 46%),
-    var(--bg-surface);
-}
-
+:root[data-theme="light"] .zcode-tool.zcode-tool--running,
+:root[data-theme="light"] .zcode-tool.zcode-tool--error,
 :root[data-theme="light"] .zcode-tool:has(.zcode-status-tag.tag--warn) {
-  background:
-    linear-gradient(90deg, rgba(138, 90, 18, 0.07), transparent 48%),
-    var(--bg-surface);
-  border-color: color-mix(in srgb, var(--warn) 42%, transparent);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
-:root[data-theme="light"] .zcode-tool:has(.zcode-status-tag.tag--warn)::before {
-  background: linear-gradient(180deg, var(--warn), color-mix(in srgb, var(--warn) 28%, transparent));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--warn) 35%, transparent);
-}
-
-:root[data-theme="light"] .zcode-tool:has(.zcode-status-tag.tag--warn)::after {
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--warn) 65%, transparent),
-    transparent
-  );
-}
-
-:root[data-theme="light"] .zcode-tool-foldout {
-  background:
-    linear-gradient(180deg, rgba(124, 58, 237, 0.02), transparent 72px),
-    var(--bg-inset);
+:root[data-theme="light"] .zcode-tool-foldout,
+:root[data-theme="light"] .zcode-foldout-section {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
 }
 
 :root[data-theme="light"] .zcode-foldout-code {
@@ -5626,14 +5598,14 @@ pre,
 }
 
 :root[data-theme="light"] .approval-diff-box {
-  background: #fbfafd;
-  border-color: rgba(124, 58, 237, 0.12);
-  box-shadow: inset 0 1px 0 #fff;
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: none;
 }
 
 :root[data-theme="light"] .approval-diff-header {
-  background: rgba(124, 58, 237, 0.035);
-  border-bottom-color: rgba(124, 58, 237, 0.1);
+  background: var(--bg-raised);
+  border-bottom-color: var(--border-subtle);
 }
 
 :root[data-theme="light"] .approval-diff-meta {
@@ -5654,22 +5626,22 @@ pre,
 }
 
 :root[data-theme="light"] .approval-diff-line--add {
-  background: rgba(11, 122, 85, 0.1);
+  background: rgba(9, 110, 76, 0.1);
   color: var(--ok);
 }
 
 :root[data-theme="light"] .approval-diff-line--del {
-  background: rgba(178, 59, 59, 0.1);
+  background: rgba(185, 28, 28, 0.1);
   color: var(--error);
 }
 
 :root[data-theme="light"] .approval-diff-linenum {
-  color: rgba(46, 29, 82, 0.32);
+  color: var(--text-muted);
 }
 
 :root[data-theme="light"] .approval-diff-expand-btn {
-  background: rgba(124, 58, 237, 0.03);
-  border-top-color: rgba(124, 58, 237, 0.1);
+  background: var(--bg-raised);
+  border-top-color: var(--border-subtle);
 }
 
 :root[data-theme="light"] .approval-cmd-box {

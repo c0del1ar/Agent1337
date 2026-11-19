@@ -181,27 +181,27 @@
   --canvas-dot-size: 22px;
 }
 
-/* ============ Light theme (Porcelain, netral hangat) ============ */
+/* ============ Light theme (Porcelain, crisp contrast) ============ */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg-app: #f5f5f3;
-  --bg-compositor: #ebebe8;
-  --bg-sidebar: #f0f0ed;
+  --bg-app: #edf0f3;
+  --bg-compositor: #e4e7eb;
+  --bg-sidebar: #f3f5f7;
   --bg-surface: #ffffff;
-  --bg-raised: #fafaf7;
-  --bg-inset: #efefec;
+  --bg-raised: #f8fafc;
+  --bg-inset: #e8ecf0;
 
-  --border-subtle: #e2e2dd;
-  --border-strong: #cdcdd6;
+  --border-subtle: #d0d5dd;
+  --border-strong: #98a2b3;
 
   --tile-glow-focus: 0 0 0 1px var(--accent);
   --overlay-glass-bg: rgba(255, 255, 255, 0.98);
   --overlay-glass-border: var(--border-subtle);
 
-  --text-primary: #17181b;
-  --text-secondary: #3f4249;
-  --text-muted: #666b74;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #525866;
 
   --accent: #7c3aed;
   --accent-hover: #6d28d9;
@@ -216,29 +216,29 @@
   --violet-400: #5b21b6;
 
   /* Status sebagai warna teks di tema terang — gelap, lulus AA
-     di atas permukaan TERANG sekalipun (#ebebe8). */
-  --ok: #0a7150;
-  --warn: #8a5a12;
-  --error: #b23b3b;
-  --info: #4c5bd6;
+     di atas permukaan TERANG sekalipun. */
+  --ok: #096e4c;
+  --warn: #854d0e;
+  --error: #b91c1c;
+  --info: #3b49df;
 
-  --ok-bg: rgba(11, 122, 85, 0.1);
-  --warn-bg: rgba(138, 90, 18, 0.1);
-  --error-bg: rgba(178, 59, 59, 0.1);
-  --info-bg: rgba(76, 91, 214, 0.1);
+  --ok-bg: rgba(9, 110, 76, 0.1);
+  --warn-bg: rgba(133, 77, 14, 0.1);
+  --error-bg: rgba(185, 28, 28, 0.1);
+  --info-bg: rgba(59, 73, 223, 0.1);
 
   --surface-gradient: none;
   --hero-glow-a: transparent;
   --hero-glow-b: transparent;
-  --hero-grid-line: rgba(23, 24, 27, 0.04);
-  --hairline: rgba(23, 24, 27, 0.06);
+  --hero-grid-line: rgba(15, 23, 42, 0.06);
+  --hairline: rgba(15, 23, 42, 0.08);
   /* Peta geo terang: laut lebih gelap dari darat supaya garis pantai
      terbaca; titik aksen tetap kontras di atas keduanya. */
-  --geo-sea: #dcdcd6;
-  --geo-land: #fbfbf9;
-  --geo-land-line: #c6c6bf;
+  --geo-sea: #d5dbe2;
+  --geo-land: #f4f6f8;
+  --geo-land-line: #b8c2cc;
 
-  --canvas-dot: rgba(23, 24, 27, 0.07);
+  --canvas-dot: rgba(15, 23, 42, 0.09);
   --canvas-dot-size: 22px;
 }
 
@@ -259,7 +259,7 @@
   --bg-surface-3: #22262e;
 }
 :root[data-theme="light"] {
-  --bg-surface-3: #ecece7;
+  --bg-surface-3: #eaedf2;
 }
 
 :root {

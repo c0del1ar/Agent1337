@@ -47,10 +47,20 @@ describe("token tema", () => {
   const dark = themeBlock(tokens, ':root[data-theme="dark"]');
   const light = themeBlock(tokens, ':root[data-theme="light"]');
   const themes = { dark: `${base}\n${dark}`, light: `${base}\n${dark}\n${light}` };
-  // Primitif violet dan warna status dipakai sebagai warna teks, jadi harus
+  // Primitif violet, warna status, dan teks inti dipakai sebagai warna teks, jadi harus
   // terbaca di semua permukaan tema masing-masing (AA teks kecil = 4.5:1).
   const surfaces = ["bg-app", "bg-compositor", "bg-sidebar", "bg-surface", "bg-raised", "bg-inset"];
-  const textTokens = ["violet-300", "violet-400", "ok", "warn", "error", "info"];
+  const textTokens = [
+    "text-primary",
+    "text-secondary",
+    "text-muted",
+    "violet-300",
+    "violet-400",
+    "ok",
+    "warn",
+    "error",
+    "info",
+  ];
 
   for (const theme of ["dark", "light"] as const) {
     it(`warna teks terbaca di atas setiap permukaan tema ${theme}`, () => {
