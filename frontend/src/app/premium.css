@@ -1683,40 +1683,49 @@ pre,
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid transparent;
+  gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  border: none;
   font-family: var(--font-mono);
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: var(--text-meta);
+  font-weight: 600;
+  line-height: var(--leading-meta);
+  white-space: nowrap;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  line-height: 1.5;
 }
 
 .pill--ok {
-  border-color: color-mix(in srgb, var(--ok) 28%, transparent);
+  color: var(--ok);
+  background: none;
+  border: none;
 }
 
 .pill--warn {
-  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+  color: var(--warn);
+  background: none;
+  border: none;
 }
 
 .pill--error,
 .pill--danger {
   color: var(--error);
-  background: var(--error-bg);
-  border-color: color-mix(in srgb, var(--error) 32%, transparent);
+  background: none;
+  border: none;
 }
 
 .pill--info {
   color: var(--info);
-  background: var(--info-bg);
-  border-color: color-mix(in srgb, var(--info) 30%, transparent);
+  background: none;
+  border: none;
 }
 
 .pill--muted {
-  border-color: var(--border-subtle);
+  color: var(--text-muted);
+  background: none;
+  border: none;
 }
 
 /* ============ tool instrumentation ============ */
@@ -9155,38 +9164,6 @@ select.input,
  * dan inline-code (kontras sintaks).
  * ============================================================ */
 
-/* status pill → teks status berwarna + dot */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  border: none;
-  font-size: var(--text-meta);
-  font-weight: 600;
-  line-height: var(--leading-meta);
-  white-space: nowrap;
-}
-
-.pill--ok,
-.pill--warn,
-.pill--error,
-.pill--info,
-.pill--success {
-  background: none;
-  border: none;
-  padding: 0;
-}
-
-.pill--muted {
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--text-muted);
-}
-
 /* dot status tetap — sinyal visual tanpa kotak */
 .pill-dot {
   box-shadow: none;
@@ -9270,21 +9247,11 @@ select.input,
  * ikon, dan warna. Expanded body tetap inset (kontras konten).
  * ============================================================ */
 
-/* tool row: chevron + nama + argumen + status dot — tanpa border/bg */
-.zcode-tool {
-  background: none !important;
-  border: none !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  margin: var(--space-1) 0;
-  overflow: visible;
-}
-
+/* tool row header: hover tetap ada (affordance expand) tapi sebagai tint baris */
 .zcode-tool-header {
   border-radius: var(--radius-sm);
 }
 
-/* hover tetap ada (affordance expand) tapi sebagai tint baris */
 .zcode-tool-header:hover {
   background: var(--bg-surface-3);
 }
@@ -9300,16 +9267,6 @@ select.input,
 }
 
 /* thinking: baris teks inline — toggle tanpa kotak */
-.zcode-thinking {
-  background: none !important;
-  border: none !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  padding: 0;
-  max-width: 100%;
-  overflow: visible;
-}
-
 .zcode-thinking-toggle {
   width: fit-content;
   min-height: 30px;
