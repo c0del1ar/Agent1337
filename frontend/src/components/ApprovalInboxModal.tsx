@@ -53,6 +53,26 @@ function riskMeta(level?: RiskLevel | string) {
   };
 }
 
+export function isHighRiskTask(task: TaskDTO): boolean {
+  if (task.gateLevel === "high") return true;
+  const t = (task.tool || "").toLowerCase();
+  if (
+    t.includes("shell") ||
+    t.includes("bash") ||
+    t.includes("exec") ||
+    t.includes("cmd") ||
+    t.includes("exploit") ||
+    t.includes("pwn") ||
+    t.includes("delete") ||
+    t.includes("write")
+  ) {
+    return true;
+  }
+  const cmd = task.params?.command;
+  if (typeof cmd === "string" && cmd.trim()) return true;
+  return false;
+}
+
 function ToolCategoryIcon({ tool }: { tool: string }) {
   const t = tool.toLowerCase();
   if (t.includes("shell") || t.includes("bash") || t.includes("exec") || t.includes("cmd")) {
@@ -211,12 +231,32 @@ export function ApprovalInboxModal({
     }
   }, [selectedIndex, pendingTasks.length]);
 
+  const [confirmHighRisk, setConfirmHighRisk] = useState(false);
+  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const highRiskTasks = useMemo(() => pendingTasks.filter(isHighRiskTask), [pendingTasks]);
+  const lowRiskTasks = useMemo(() => pendingTasks.filter((t) => !isHighRiskTask(t)), [pendingTasks]);
+  const hasHighRisk = highRiskTasks.length > 0;
+
+  useEffect(() => {
+    if (!hasHighRisk) {
+      setConfirmHighRisk(false);
+    }
+  }, [hasHighRisk]);
+
+  useEffect(() => {
+    return () => {
+      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+    };
+  }, []);
+
   const handleApproveAll = useCallback(() => {
     if (onApproveAll) {
       onApproveAll();
     } else {
       pendingTasks.forEach((t) => onApprove(t.id));
     }
+    setConfirmHighRisk(false);
   }, [onApproveAll, onApprove, pendingTasks]);
 
   const handleDenyAll = useCallback(() => {
@@ -225,6 +265,7 @@ export function ApprovalInboxModal({
     } else {
       pendingTasks.forEach((t) => onDeny(t.id));
     }
+    setConfirmHighRisk(false);
   }, [onDenyAll, onDeny, pendingTasks]);
 
   const toggleParams = (id: string, e: React.MouseEvent) => {
@@ -240,10 +281,25 @@ export function ApprovalInboxModal({
 
       const active = pendingTasks[selectedIndex];
 
-      // Shift+A: Batch approve all
+      // Shift+A: Risk-tiered batch approve
       if (e.shiftKey && (e.key === "A" || e.key.toLowerCase() === "a")) {
         e.preventDefault();
+        if (hasHighRisk) {
+          if (lowRiskTasks.length > 0) {
+            // Batch approve low-risk / recon tasks only; hold active / destructive for manual review
+            lowRiskTasks.forEach((t) => onApprove(t.id));
+            return;
+          }
+          // Only high-risk tasks remain: require hold-confirm / second keypress
+          if (!confirmHighRisk) {
+            setConfirmHighRisk(true);
+            if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+            confirmTimerRef.current = setTimeout(() => setConfirmHighRisk(false), 4000);
+            return;
+          }
+        }
         handleApproveAll();
+        setConfirmHighRisk(false);
         return;
       }
 
@@ -280,7 +336,19 @@ export function ApprovalInboxModal({
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, pendingTasks, selectedIndex, onApprove, onDeny, onOpenDetails, handleApproveAll, handleDenyAll]);
+  }, [
+    open,
+    pendingTasks,
+    selectedIndex,
+    onApprove,
+    onDeny,
+    onOpenDetails,
+    handleApproveAll,
+    handleDenyAll,
+    hasHighRisk,
+    lowRiskTasks,
+    confirmHighRisk,
+  ]);
 
   if (!open) return null;
 
@@ -334,6 +402,12 @@ export function ApprovalInboxModal({
             </button>
           </div>
         </div>
+
+        {confirmHighRisk && (
+          <div className="approval-highrisk-confirm-banner mono" role="alert">
+            <span>⚠ {highRiskTasks.length} active/destructive tool(s) require confirmation. Press <kbd>Shift+A</kbd> again or click Approve All.</span>
+          </div>
+        )}
 
         <div className="approval-inbox-body" ref={listRef}>
           {pendingTasks.length === 0 ? (
@@ -507,7 +581,16 @@ export function ApprovalInboxModal({
             <span><kbd style={{ color: "var(--error)" }}>d</kbd> deny</span>
             {pendingTasks.length > 1 && (
               <>
-                <span><kbd style={{ color: "var(--ok)" }}>Shift+A</kbd> all</span>
+                <span>
+                  <kbd style={{ color: "var(--ok)" }}>Shift+A</kbd>{" "}
+                  {hasHighRisk
+                    ? lowRiskTasks.length > 0
+                      ? "safe only"
+                      : confirmHighRisk
+                      ? "confirm high-risk"
+                      : "high-risk (2x)"
+                    : "all"}
+                </span>
                 <span><kbd style={{ color: "var(--error)" }}>Shift+D</kbd> all</span>
               </>
             )}

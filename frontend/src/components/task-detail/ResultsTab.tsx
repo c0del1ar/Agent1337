@@ -469,7 +469,7 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
                 {columns.map(([key, label, hint]) => (
                   <th
                     key={key}
-                    className={sortable ? "th-sort" : undefined}
+                    className={`col-${key}` + (sortable ? " th-sort" : "")}
                     title={sortable ? hint : undefined}
                     onClick={
                       sortable
@@ -488,7 +488,7 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
                     {sortable && sortBy === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
                   </th>
                 ))}
-                <th aria-label="Actions" />
+                <th className="col-actions" aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
@@ -517,14 +517,14 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
                               </button>
                             )}
                           </td>
-                          <td>{r.target}</td>
-                          <td>{r.port || "—"}</td>
-                          <td>
+                          <td className="col-target">{r.target}</td>
+                          <td className="col-port">{r.port || "—"}</td>
+                          <td className="col-state">
                             <span className={`state state--${r.state}`}>{resultStateLabel(r.state)}</span>
                           </td>
-                          <td className="result-detail">{r.detail}</td>
-                          <td>{r.durMs || ""}</td>
-                          <td>
+                          <td className="col-detail result-detail">{r.detail}</td>
+                          <td className="col-dur">{r.durMs || ""}</td>
+                          <td className="col-actions">
                             <button
                               type="button"
                               className="btn btn--ghost"
@@ -592,25 +592,25 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
                                       </button>
                                     )}
                                   </td>
-                                  <td className="result-child-target">{r.target}</td>
-                                  <td>{r.port || "—"}</td>
-                                  <td>
+                                  <td className="col-target result-child-target">{r.target}</td>
+                                  <td className="col-port">{r.port || "—"}</td>
+                                  <td className="col-state">
                                     <span className={`state state--${r.state}`}>
                                       {resultStateLabel(r.state)}
                                     </span>
                                   </td>
-                                  <td className="result-detail">{r.detail}</td>
-                                  <td>{r.durMs || ""}</td>
-<td>
-  <button
-    type="button"
-    className="btn btn--ghost"
-    title="Promote this result row to a structured finding"
-    onClick={() => void promoteRow(r)}
-  >
-    Finding
-  </button>
-</td>
+                                  <td className="col-detail result-detail">{r.detail}</td>
+                                  <td className="col-dur">{r.durMs || ""}</td>
+                                  <td className="col-actions">
+                                    <button
+                                      type="button"
+                                      className="btn btn--ghost"
+                                      title="Promote this result row to a structured finding"
+                                      onClick={() => void promoteRow(r)}
+                                    >
+                                      Finding
+                                    </button>
+                                  </td>
                                 </tr>
                                 <ResultDetailRow
                                   row={r}

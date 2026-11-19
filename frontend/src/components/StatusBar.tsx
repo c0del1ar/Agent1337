@@ -1,9 +1,10 @@
-import type { ProviderStatusEvent } from "../lib/wails";
+import type { AgentMode, ProviderStatusEvent } from "../lib/wails";
 import {
   AlertTriangleIcon,
   CheckIcon,
   FolderIcon,
   LayersIcon,
+  PlayIcon,
   RotateCcwIcon,
   ShieldIcon,
 } from "./icons";
@@ -21,6 +22,7 @@ export interface StatusBarProps {
   runningTasksCount: number;
   onToggleTasks: () => void;
   onOpenPalette: () => void;
+  autonomyMode?: AgentMode;
 }
 
 function formatBytes(n: number): string {
@@ -42,6 +44,7 @@ export function StatusBar({
   runningTasksCount,
   onToggleTasks,
   onOpenPalette,
+  autonomyMode,
 }: StatusBarProps) {
   const wsLabel =
     activeWorkspace === 1
@@ -63,7 +66,11 @@ export function StatusBar({
     : "Provider status unknown";
 
   return (
-    <footer className="compositor-statusbar" role="status" aria-label="System status bar">
+    <footer
+      className={`compositor-statusbar ${autonomyMode === "full" ? "compositor-statusbar--full-access" : ""}`}
+      role="status"
+      aria-label="System status bar"
+    >
       <div className="statusbar-left">
         <button
           type="button"
@@ -75,6 +82,15 @@ export function StatusBar({
           <LayersIcon size={12} className="statusbar-icon" />
           <span>{wsLabel}</span>
         </button>
+
+        {autonomyMode === "full" && (
+          <span
+            className="statusbar-mode-full-tag mono"
+            title="Full autonomy active: all execution gates bypassed (audit trail still active)"
+          >
+            <PlayIcon size={11} /> FULL ACCESS
+          </span>
+        )}
 
         <span className="statusbar-scope-chip mono" title="Scope boundary enforced: local execution containment">
           <ShieldIcon size={12} className="statusbar-icon" />
@@ -99,7 +115,7 @@ export function StatusBar({
             {focusedTile.toUpperCase()}
           </span>
           {soloTile && (
-            <span className="statusbar-solo-tag">SOLO [Ctrl+W]</span>
+            <span className="statusbar-solo-tag">SOLO [Ctrl+\]</span>
           )}
         </span>
       </div>

@@ -14,4 +14,5 @@ gateway/gateway.db
 gateway/gateway.db-*
 gateway/gateway
 .zcode
+.hallmark
 

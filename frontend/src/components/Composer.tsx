@@ -117,7 +117,8 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   const ref = useRef<HTMLTextAreaElement>(null);
 
   // Mode otonomi (PLAN/13): per-conversation, default standard.
-  const [mode, setMode] = useState<AgentMode>("standard");
+  const mode = useChatStore((s) => s.autonomyMode);
+  const setMode = useChatStore((s) => s.setAutonomyMode);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
   const modeSelectRef = useRef<HTMLDivElement>(null);
@@ -779,7 +780,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   };
 
   return (
-    <div className="composer-bar">
+    <div className={`composer-bar ${mode === "full" ? "composer-bar--full-access" : ""}`}>
       {queuedHere.length > 0 && (
         <div className="composer-queue">
           <span className="section-label">Queue ({queuedHere.length})</span>
@@ -861,7 +862,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           ))}
         </div>
       )}
-      <div className="composer">
+      <div className={`composer ${mode === "full" ? "composer--full-access" : ""}`} data-mode={mode}>
         <div className="composer-input-wrap">
           {slashOpen && (
             <div className="slash-menu" role="listbox" aria-label="Slash commands">

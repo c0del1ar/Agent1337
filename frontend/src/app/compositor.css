@@ -27,13 +27,20 @@
   animation-iteration-count: 1 !important;
 }
 
-/* Pengecualian: overlay modal (approval/drawer/palette). Blur di sini
-   hanya menyusun ulang selama modal terbuka — transien, dipicu user —
-   bukan biaya per-frame selama scan yang jadi alasan mode ini. Blur
-   panel dan elemen persisten tetap mati saat mode hemat aktif. */
-[data-smart-agent="on"] .approval-modal-overlay,
-[data-smart-agent="on"] .drawer-overlay,
-[data-smart-agent="on"] .palette-overlay {
+/* Pengecualian: panel modal & drawer (approval/drawer/palette/settings).
+   Blur di sini hanya menyusun ulang selama panel terbuka — transien, dipicu user —
+   bukan biaya per-frame selama scan yang jadi alasan mode ini. Scrim backdrop
+   tidak perlu blur terpisah. */
+[data-smart-agent="on"] .palette,
+[data-smart-agent="on"] .task-drawer,
+[data-smart-agent="on"] .sidebar-drawer-overlay,
+[data-smart-agent="on"] .approval-inbox-modal,
+[data-smart-agent="on"] .settings-modal,
+[data-smart-agent="on"] .shortcuts-modal,
+[data-smart-agent="on"] .report-compare-modal,
+[data-smart-agent="on"] .scope-panel-modal,
+[data-smart-agent="on"] .findings-panel-modal,
+[data-smart-agent="on"] .attack-modal {
   backdrop-filter: blur(10px) saturate(1.1) !important;
   -webkit-backdrop-filter: blur(10px) saturate(1.1) !important;
 }

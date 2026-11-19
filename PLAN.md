@@ -6,7 +6,7 @@
 > *A workspace where operators orchestrate tasks, inspect live intelligence, and work with evidence—not merely prompt an AI to execute tools."*
 
 ### Three Core Pillars
-1. **Compositor-First (Hyprland Feel):** Tiles with 8px gaps, 1px subtle borders, active focus ring as a first-class visual, `react-resizable-panels` splitters, full keyboard navigation (`Ctrl+P`, `Ctrl+;`, `Ctrl+W`, `Ctrl+G`), and Waybar-like status bar.
+1. **Compositor-First (Hyprland Feel):** Tiles with 8px gaps, 1px subtle borders, active focus ring as a first-class visual, `react-resizable-panels` splitters, full keyboard navigation (`Ctrl+P`, `Ctrl+;`, `Ctrl+\`, `Ctrl+G`), and Waybar-like status bar.
 2. **Task-First (Not Chat-First):** The LLM and chat composer are co-pilots and intent supervisors, but the primary atomic units of work are **Tasks, Targets, Playbooks, Scope, and Evidence**. Clicking a workflow launches a structured action or specifies an intent—never just pastes a prompt string into a chat box.
 3. **Intelligence-First:** Results stream into structured security intelligence surfaces: Discovered Assets, Service Fingerprints, Verified Findings with proof, Geo Map, and ATT&CK Coverage Matrix.
 
@@ -69,7 +69,7 @@ Instead of treating the UI as static pages, the compositor dynamically shifts ac
   - Semantic functional colors: Emerald (Live/Success), Amber (Approval/Warning), Rose (Finding/Critical), Slate (Technical metadata).
   - Strict WebKitGTK performance constraints: `transform`/`opacity` transitions only (150ms).
 - [x] **Phase 5: Compositor, Keyboard & Motion Audit** *(Completed)*
-  - Keyboard navigation: `Ctrl+P` (Palette), `Ctrl+;`/`Ctrl+'` (Tile focus traversal), `Ctrl+W` (Solo/Restore), `Ctrl+G` (Approvals), `WhichKeyBar` hint overlay.
+  - Keyboard navigation: `Ctrl+P` (Palette), `Ctrl+;`/`Ctrl+'` (Tile focus traversal), `Ctrl+\` (Solo/Restore), `Ctrl+G` (Approvals), `WhichKeyBar` hint overlay.
   - Waybar-like status bar: Real-time latency, active scope guard badge (`GUARD: ACTIVE`), running task count, and prominent error state when offline.
 - [x] **Phase 6: End-to-End Vertical Slice Validation** *(Completed)*
   - Vertical slice: *Surface Discovery* workflow (`discover_hosts` -> `port_scan` -> `http_probe`).

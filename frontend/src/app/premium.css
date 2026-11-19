@@ -1090,8 +1090,8 @@ pre,
 
 .palette-overlay {
   background: rgba(4, 5, 8, 0.6);
-  backdrop-filter: blur(10px) saturate(1.1);
-  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   padding-top: 13vh;
 }
 
@@ -1256,8 +1256,8 @@ pre,
 .drawer-overlay,
 .approval-modal-overlay {
   background: rgba(4, 5, 8, 0.62) !important;
-  backdrop-filter: blur(10px) saturate(1.1) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(1.1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .task-drawer,
@@ -2821,6 +2821,17 @@ pre,
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.28);
   font-family: var(--font-mono);
   font-size: calc(9px * var(--font-scale, 1));
+}
+
+.approval-highrisk-confirm-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 16px;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
 }
 
 .approval-empty-state {
@@ -5222,11 +5233,13 @@ pre,
   table-layout: fixed;
 }
 
-.task-drawer .result-table-wrap .result-table thead th:nth-child(1) { width: 32%; }
-.task-drawer .result-table-wrap .result-table thead th:nth-child(2) { width: 9%; }
-.task-drawer .result-table-wrap .result-table thead th:nth-child(3) { width: 20%; }
-.task-drawer .result-table-wrap .result-table thead th:nth-child(4) { width: 29%; }
-.task-drawer .result-table-wrap .result-table thead th:nth-child(5) { width: 10%; }
+.task-drawer .result-table-wrap .result-table thead th.result-expand-col { width: 28px; }
+.task-drawer .result-table-wrap .result-table thead th.col-target { width: 28%; }
+.task-drawer .result-table-wrap .result-table thead th.col-port { width: 9%; }
+.task-drawer .result-table-wrap .result-table thead th.col-state { width: 16%; }
+.task-drawer .result-table-wrap .result-table thead th.col-detail { width: 27%; }
+.task-drawer .result-table-wrap .result-table thead th.col-dur { width: 10%; }
+.task-drawer .result-table-wrap .result-table thead th.col-actions { width: 10%; }
 
 .task-drawer .result-table-wrap .result-table thead th {
   font-size: var(--drawer-text-2xs);
@@ -7498,8 +7511,8 @@ body {
 
 .sidebar-backdrop {
   background: rgba(4, 5, 8, 0.55);
-  backdrop-filter: blur(10px) saturate(1.1);
-  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .sidebar-drawer-pinned {
@@ -8337,6 +8350,46 @@ input[type="radio"] {
   border-color: var(--accent);
 }
 
+/* Ambient safety hairline for full autonomy mode: amber/crimson top edge & subtle glow */
+.composer-bar.composer-bar--full-access {
+  border-top: 2px solid var(--warn) !important;
+  box-shadow: 0 -2px 14px rgba(224, 169, 62, 0.28), var(--shadow-float);
+}
+
+.composer-bar.composer-bar--full-access:focus-within {
+  border-color: var(--warn);
+}
+
+.compositor-statusbar--full-access {
+  border-top: 1px solid var(--warn) !important;
+  box-shadow: 0 -2px 10px rgba(224, 169, 62, 0.22);
+}
+
+.statusbar-mode-full-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  font-weight: 700;
+  font-size: var(--text-2xs);
+  letter-spacing: 0.04em;
+  animation: pulse-full-access 2.4s ease-in-out infinite;
+}
+
+@keyframes pulse-full-access {
+  0%, 100% {
+    opacity: 0.88;
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 8px rgba(224, 169, 62, 0.38);
+  }
+}
+
 .composer-input {
   font-size: var(--text-body);
   line-height: var(--leading-body);
@@ -8945,8 +8998,8 @@ select.input,
    (compositor punya !important sendiri — biarkan menang). */
 .drawer-overlay {
   background: rgba(4, 5, 8, 0.55) !important;
-  backdrop-filter: blur(10px) saturate(1.1) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(1.1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* skeleton: panel statis dengan dimensi yang sama — chunk load tidak
@@ -9041,16 +9094,16 @@ select.input,
   vertical-align: top;
 }
 
-/* kolom pendek tetap satu baris */
-.result-table-wrap .result-table td:nth-child(2),
-.result-table-wrap .result-table td:nth-child(3) {
+/* kolom pendek tetap satu baris — pakai kelas semantik alih-alih nth-child */
+.result-table-wrap .result-table td.col-port,
+.result-table-wrap .result-table td.col-state,
+.result-table-wrap .result-table td.col-dur {
   white-space: nowrap;
 }
 
-/* target (kolom pertama setelah expand): mono panjang — boleh break
-   di karakter mana pun, tanpa menindih kolom sebelah */
-.result-table-wrap .result-table td:first-of-type.target-cell,
-.result-table-wrap .result-table tbody td:nth-child(2) {
+/* target: mono panjang — boleh break di karakter mana pun, tanpa menindih kolom sebelah */
+.result-table-wrap .result-table td.col-target,
+.result-table-wrap .result-table td:first-of-type.target-cell {
   min-width: 180px;
   max-width: 320px;
   overflow-wrap: anywhere;
@@ -9187,17 +9240,22 @@ select.input,
   border-color: var(--border-strong);
 }
 
-/* kbd → teks mono dengan tanda ⌘ tetap terbaca tanpa kotak */
+/* kbd: subtle keycap affordance without heavy visual clutter */
 .empty-hints kbd,
 .palette-footer kbd,
 .shortcut-kbd,
 .composer-hint .mono {
-  background: none;
-  border: none;
-  border-radius: 0;
-  padding: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 1px 5px;
   color: var(--text-secondary);
   font-size: var(--text-meta);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.2;
 }
 
 /* inline code TETAP berkotak ringan: kontras sintaks, bukan hiasan */

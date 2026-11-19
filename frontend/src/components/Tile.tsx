@@ -68,7 +68,7 @@ export function Tile({
                 type="button"
                 className={`tile-action-btn ${soloed ? "is-active" : ""}`}
                 onClick={onToggleSolo}
-                title={soloed ? "Restore split layout (Ctrl+W)" : "Solo tile (Ctrl+W)"}
+                title={soloed ? "Restore split layout (Ctrl+\\)" : "Solo tile (Ctrl+\\)"}
                 aria-label={soloed ? "Restore split layout" : "Solo tile"}
               >
                 {soloed ? (

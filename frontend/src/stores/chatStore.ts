@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import {
   conversationGet,
+  type AgentMode,
   type AttachmentInfo,
   type ConversationDetail,
   type ChatDeltaEvent,
@@ -129,6 +130,8 @@ interface ChatState {
   providerStatus: ProviderStatusEvent | null;
   attachments: AttachmentInfo[];
   composerText: string;
+  autonomyMode: AgentMode;
+  setAutonomyMode: (m: AgentMode) => void;
   /** Pesan user yang menunggu giliran (PLAN/13 §5 #2). */
   queue: QueuedMessage[];
   onOpenTask: ((taskId: string) => void) | null;
@@ -230,6 +233,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   providerStatus: null,
   attachments: [],
   composerText: "",
+  autonomyMode: "standard",
+  setAutonomyMode: (m) => set({ autonomyMode: m }),
   pendingWorkspaceId: null,
   queue: [],
   onOpenTask: null,
@@ -269,6 +274,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnThoughts: "",
       turnCapped: false,
       turnAwaitingGate: false,
+      autonomyMode: "standard",
       attachments: [],
       asks: [],
     });
@@ -294,6 +300,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnThoughts: "",
       turnCapped: false,
       turnAwaitingGate: false,
+      autonomyMode: "standard",
       attachments: [],
       asks: [],
       // Percakapan lain dibuka → rencana "chat baru di proyek X" batal.
@@ -343,6 +350,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnThoughts: "",
       turnCapped: false,
       turnAwaitingGate: false,
+      autonomyMode: "standard",
       attachments: [],
       asks: [],
     });

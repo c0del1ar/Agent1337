@@ -132,7 +132,7 @@ describe("Compositor: StatusBar (DESIGN/UI.md §1 & Waybar feel)", () => {
 
     // Tile indicator + solo badge
     expect(screen.getByText("CHAT")).toBeTruthy();
-    expect(screen.getByText("SOLO [Ctrl+W]")).toBeTruthy();
+    expect(screen.getByText("SOLO [Ctrl+\\]")).toBeTruthy();
 
     // Approvals widget
     const apprvWidget = screen.getByRole("button", { name: "3 pending approvals" });
@@ -141,6 +141,27 @@ describe("Compositor: StatusBar (DESIGN/UI.md §1 & Waybar feel)", () => {
 
     // Provider latency
     expect(screen.getByText("142ms")).toBeTruthy();
+  });
+
+  it("renders ambient full-access safety indicator in StatusBar when full autonomy is active", () => {
+    const { container } = render(
+      React.createElement(StatusBar, {
+        activeWorkspace: 2,
+        onCycleWorkspace: vi.fn(),
+        workspacePath: "/home/user/project",
+        focusedTile: "chat",
+        soloTile: null,
+        pendingApprovalsCount: 0,
+        onOpenApprovals: vi.fn(),
+        runningTasksCount: 0,
+        onToggleTasks: vi.fn(),
+        onOpenPalette: vi.fn(),
+        autonomyMode: "full",
+      })
+    );
+
+    expect(screen.getByText("FULL ACCESS")).toBeTruthy();
+    expect(container.querySelector(".compositor-statusbar--full-access")).toBeTruthy();
   });
 });
 
@@ -301,6 +322,58 @@ describe("Compositor: ApprovalInboxModal (DESIGN/UI.md §3 & §4)", () => {
     expect(screen.getByText(/No high-risk actions are pending review/)).toBeTruthy();
   });
 
+  it("risk-tiers Shift+A batch approval to protect active/destructive tools", () => {
+    const onClose = vi.fn();
+    const onApprove = vi.fn();
+    const onDeny = vi.fn();
+    const onOpenDetails = vi.fn();
+
+    const tasks = [
+      mockTask({ id: "safe-1", tool: "port_scan", gateLevel: "low", params: { target: "10.0.0.1" } }),
+      mockTask({ id: "safe-2", tool: "dns_lookup", gateLevel: "medium", params: { host: "example.com" } }),
+      mockTask({ id: "danger-1", tool: "shell_run", gateLevel: "high", params: { command: "rm -rf /" } }),
+    ];
+
+    const { rerender } = render(
+      React.createElement(ApprovalInboxModal, {
+        open: true,
+        onClose,
+        pendingTasks: tasks,
+        onApprove,
+        onDeny,
+        onOpenDetails,
+      })
+    );
+
+    // Initial press of Shift+A with mixed tasks approves only low-risk tasks
+    fireEvent.keyDown(window, { key: "A", shiftKey: true });
+    expect(onApprove).toHaveBeenCalledWith("safe-1");
+    expect(onApprove).toHaveBeenCalledWith("safe-2");
+    expect(onApprove).not.toHaveBeenCalledWith("danger-1");
+
+    // Rerender with only the remaining high-risk task
+    onApprove.mockClear();
+    rerender(
+      React.createElement(ApprovalInboxModal, {
+        open: true,
+        onClose,
+        pendingTasks: [tasks[2]],
+        onApprove,
+        onDeny,
+        onOpenDetails,
+      })
+    );
+
+    // First Shift+A on high-risk asks for confirmation (does not approve yet)
+    fireEvent.keyDown(window, { key: "A", shiftKey: true });
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toBeTruthy();
+
+    // Second Shift+A confirms and approves the high-risk action
+    fireEvent.keyDown(window, { key: "A", shiftKey: true });
+    expect(onApprove).toHaveBeenCalledWith("danger-1");
+  });
+
   it("renders inline diff preview with additions/deletions and expandable raw parameters", () => {
     const taskWithDiff = mockTask({
       id: "g-diff-1",
@@ -410,6 +483,26 @@ describe("Compositor: Sidebar (Expandable, Resizable, Dockable)", () => {
       );
     });
     expect(container!.querySelector(".sidebar")).toBeNull();
+  });
+
+  it("renders as overlay drawer when pinned is false", async () => {
+    let container: HTMLElement;
+    await act(async () => {
+      const res = render(
+        React.createElement(Sidebar, {
+          open: true,
+          pinned: false,
+          width: 280,
+          onNewChat: vi.fn(),
+        })
+      );
+      container = res.container;
+    });
+
+    const sidebar = container!.querySelector(".sidebar");
+    expect(sidebar).toBeTruthy();
+    expect(sidebar?.classList.contains("sidebar-drawer-overlay")).toBe(true);
+    expect(container!.querySelector(".sidebar-backdrop")).toBeTruthy();
   });
 });
 

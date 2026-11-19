@@ -168,11 +168,31 @@ export default function App() {
     }
   });
 
+  // Viewport breakpoint detection for standard laptop width (< 1360px)
+  const [isMediumViewport, setIsMediumViewport] = useState<boolean>(() => {
+    try {
+      return typeof window !== "undefined" && window.matchMedia
+        ? window.matchMedia("(max-width: 1360px)").matches
+        : false;
+    } catch {
+      return false;
+    }
+  });
+
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
     const mql = window.matchMedia("(max-width: 860px)");
     setIsNarrow(mql.matches);
     const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia("(max-width: 1360px)");
+    setIsMediumViewport(mql.matches);
+    const onChange = (e: MediaQueryListEvent) => setIsMediumViewport(e.matches);
     mql.addEventListener("change", onChange);
     return () => mql.removeEventListener("change", onChange);
   }, []);
@@ -218,8 +238,12 @@ export default function App() {
 
   const tasks = useTaskStore((s) => s.tasks);
   const activeConvId = useChatStore((s) => s.activeConvId);
+  const autonomyMode = useChatStore((s) => s.autonomyMode);
   const conversations = useChatStore((s) => s.conversations);
   const setPendingWorkspace = useChatStore((s) => s.setPendingWorkspace);
+
+  // Auto-collapse pinned sidebar into overlay drawer below 1360px when TaskSidebar is open
+  const effectiveSidebarPinned = sidebarPinned && !(isMediumViewport && tasksOpen);
 
   const runningTasksCount = useMemo(
     () =>
@@ -680,8 +704,8 @@ export default function App() {
         return;
       }
 
-      // Ctrl/Cmd + W: Solo / un-solo focused tile (DESIGN/UI.md §3)
-      if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "w") {
+      // Ctrl/Cmd + \: Solo / un-solo focused tile (DESIGN/UI.md §3)
+      if (ctrlOrMeta && !e.shiftKey && (e.key === "\\" || e.code === "Backslash")) {
         e.preventDefault();
         setSoloTile((prev) => (prev ? null : focusedTile));
         return;
@@ -849,7 +873,7 @@ export default function App() {
       { id: "ws-2", label: "Workspace 2: Split View", hint: "Ctrl+2", section: "Actions", run: () => selectWorkspace(2) },
       { id: "ws-3", label: "Workspace 3: Tasks Solo", hint: "Ctrl+3", section: "Actions", run: () => selectWorkspace(3) },
       { id: "toggle-tile-focus", label: "Move focus between tiles", hint: "Ctrl+;", section: "Actions", run: () => switchTileFocus(undefined, true) },
-      { id: "solo-tile", label: "Solo / restore focused tile", hint: "Ctrl+W", section: "Actions", run: () => toggleSolo(focusedTile) },
+      { id: "solo-tile", label: "Solo / restore focused tile", hint: "Ctrl+\\", section: "Actions", run: () => toggleSolo(focusedTile) },
       { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G", section: "Actions", run: () => setApprovalsOpen(true) },
       { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T", section: "Actions", run: toggleTasks },
       { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: toggleSidebar },
@@ -1204,7 +1228,7 @@ export default function App() {
         <Sidebar
           open={sidebarOpen}
           isClosing={sidebarClosing}
-          pinned={sidebarPinned}
+          pinned={effectiveSidebarPinned}
           width={sidebarWidth}
           onResizeWidth={handleResizeSidebarWidth}
           onTogglePin={toggleSidebarPin}
@@ -1236,6 +1260,7 @@ export default function App() {
         runningTasksCount={runningTasksCount + activeAgentsCount}
         onToggleTasks={toggleTasks}
         onOpenPalette={() => setPaletteOpen(true)}
+        autonomyMode={autonomyMode}
       />
 
       <WhichKeyBar visible={whichKeyVisible} />
