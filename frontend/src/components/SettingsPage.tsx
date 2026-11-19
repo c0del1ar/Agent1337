@@ -564,7 +564,7 @@ export function SettingsPage({
       <div className="settings-page-body">
         {/* Navigation Sidebar */}
         <nav className="settings-nav-sidebar" aria-label="Settings categories" ref={navRef}>
-          <div className="settings-nav-section-title">General</div>
+          <div className="settings-nav-section-title">Categories</div>
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "basic" ? "is-active" : ""}`}
@@ -583,24 +583,20 @@ export function SettingsPage({
           </button>
           <button
             type="button"
-            className={`settings-nav-item ${activeTab === "desktop" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("desktop")}
-          >
-            <LayersIcon size={14} />
-            <span>Desktop</span>
-          </button>
-
-          <div className="settings-nav-section-title">AI &amp; Providers</div>
-          <button
-            type="button"
             className={`settings-nav-item ${activeTab === "api" ? "is-active" : ""}`}
             onClick={() => setActiveTab("api")}
           >
             <PlugIcon size={14} />
             <span>API &amp; Provider</span>
           </button>
-
-          <div className="settings-nav-section-title">Capabilities &amp; Extensions</div>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "shell" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("shell")}
+          >
+            <TerminalIcon size={14} />
+            <span>Shell &amp; Security</span>
+          </button>
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "mcp" ? "is-active" : ""}`}
@@ -611,11 +607,11 @@ export function SettingsPage({
           </button>
           <button
             type="button"
-            className={`settings-nav-item ${activeTab === "skills" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("skills")}
+            className={`settings-nav-item ${activeTab === "platforms" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("platforms")}
           >
-            <FileTextIcon size={14} />
-            <span>Skills</span>
+            <GlobeIcon size={14} />
+            <span>Platform sessions</span>
           </button>
           <button
             type="button"
@@ -627,21 +623,11 @@ export function SettingsPage({
           </button>
           <button
             type="button"
-            className={`settings-nav-item ${activeTab === "platforms" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("platforms")}
+            className={`settings-nav-item ${activeTab === "skills" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("skills")}
           >
-            <GlobeIcon size={14} />
-            <span>Platform sessions</span>
-          </button>
-
-          <div className="settings-nav-section-title">Admin &amp; Security</div>
-          <button
-            type="button"
-            className={`settings-nav-item ${activeTab === "shell" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("shell")}
-          >
-            <TerminalIcon size={14} />
-            <span>Shell &amp; Security</span>
+            <FileTextIcon size={14} />
+            <span>Skills</span>
           </button>
           <button
             type="button"
@@ -650,6 +636,14 @@ export function SettingsPage({
           >
             <ShieldIcon size={14} />
             <span>Privacy &amp; Audit</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === "desktop" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("desktop")}
+          >
+            <SlidersIcon size={14} />
+            <span>Desktop</span>
           </button>
         </nav>
 
