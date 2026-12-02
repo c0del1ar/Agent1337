@@ -63,7 +63,7 @@ type App struct {
 	// browser mengelola sesi Chromium profil persisten (ADR 0002):
 	// jendela login platform + sesi tool browser_*. Nil pada build/test
 	// tanpa wiring — binding menolak dengan pesan jelas.
-	browser     *browser.Manager
+	browser *browser.Manager
 	// playbookWG menunggu goroutine run playbook (run produksi async
 	// di bawah a.ctx; test menunggu lewat ini).
 	playbookWG     sync.WaitGroup

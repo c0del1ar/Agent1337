@@ -6,6 +6,7 @@ package browser
 // (browser_e2e_test.go, skip tanpa firefox).
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -259,7 +260,7 @@ func TestBidiTabEvalJS(t *testing.T) {
 		}
 	})
 	tab := &bidiTab{d: d, ctxID: "ctx-1"}
-	raw, err := tab.EvalJS(nil, `() => true`, "e7")
+	raw, err := tab.EvalJS(context.Background(), `() => true`, "e7")
 	if err != nil {
 		t.Fatalf("EvalJS: %v", err)
 	}

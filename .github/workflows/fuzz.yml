@@ -1,0 +1,114 @@
+# Fuzz smoke terjadwal mingguan + manual (workflow_dispatch).
+# Dipisahkan dari ci.yml agar push/PR biasa tidak membakar ~26 menit runner.
+# Regression seed di testdata/fuzz tetap di-replay pada setiap `go test` di ci.yml.
+
+name: fuzz
+
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: "Duration per fuzz target (e.g. 20s or 5s)"
+        required: false
+        default: "20s"
+        type: string
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: Fuzz smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: true
+
+      - name: Fuzz untrusted-input parsers
+        env:
+          FUZZTIME: ${{ inputs.fuzztime || '20s' }}
+        run: |
+          set -euo pipefail
+          for target in \
+            FuzzPCAPSummary \
+            FuzzPEMetadata \
+            FuzzSMBRPCResponse \
+            FuzzCredentialScanText \
+            FuzzDisasmARM64Sweep \
+            FuzzYaraRules \
+            FuzzDecodeLayer \
+            FuzzWebVulnInjectParam \
+            FuzzWhoisResponse \
+            FuzzSpfPolicy \
+            FuzzDocumentMetadata \
+            FuzzUsernameClassify \
+            FuzzEmailSyntax \
+            FuzzGithubUsernameValidation \
+            FuzzWaybackCDX \
+            FuzzTakeoverServiceSuffixMatch \
+            FuzzPhoneParse \
+            FuzzIPGeoBogon \
+            FuzzSocialLinksHTML \
+            FuzzTelegramPreview \
+            FuzzBlueskyHandle \
+            FuzzDiscordInviteCode \
+            FuzzGravatarProfileParse \
+            FuzzInternetDBParse \
+            FuzzGreyNoiseParse \
+            FuzzURLScanParse \
+            FuzzRIPEParse \
+            FuzzPeeringDBParse \
+            FuzzCVEDocParse \
+            FuzzOSVSpecParse \
+            FuzzHashIdentifyClassify \
+            FuzzBlocklistParse \
+            FuzzRobtexParse \
+            FuzzExploitParse \
+            FuzzKeybaseParse \
+            FuzzPgpParse \
+            FuzzGitlabUsernameValidation \
+            FuzzDockerhubUsernameValidation \
+            FuzzDevtoUsernameValidation \
+            FuzzHackernewsUsernameValidation \
+            FuzzMastodonParse \
+            FuzzExploitParamNames \
+            FuzzExploitMarkerExtract \
+            FuzzCVEPocFilter \
+            FuzzOOBCanaryMatch \
+            FuzzExploitIndexFold \
+            FuzzExploitSubset \
+            FuzzNoSQLEncode \
+            FuzzJWTParse \
+            FuzzPHPSessionBody \
+            FuzzPHPVersionFind \
+            FuzzForminatorParseForm \
+            FuzzForminatorBuildBody \
+            FuzzMainWPParseRegister \
+            FuzzMainWPVersionFromBody \
+            FuzzMainWPUserValidation \
+            FuzzNextJSNormalizePaths \
+            FuzzNextJSExposed \
+            FuzzNextJSBaseURL \
+            FuzzViteRawContent \
+            FuzzViteFileContent \
+            FuzzViteOrigin \
+            FuzzN8NFormBody \
+            FuzzN8NFileContent \
+            FuzzN8NEndpoint \
+            FuzzGrafanaOrigin \
+            FuzzGrafanaTraversalURL \
+            FuzzGrafanaFileContent
+          do
+            echo "::group::$target"
+            go test ./internal/tools/ -run='^$' -fuzz="^$target$" -fuzztime="$FUZZTIME"
+            echo "::endgroup::"
+          done
+          go test ./internal/gateway/ -run='^$' -fuzz='^FuzzParseHostlist$' -fuzztime="$FUZZTIME"
+          go test ./internal/gateway/ -run='^$' -fuzz='^FuzzValidateParams$' -fuzztime="$FUZZTIME"

@@ -8,7 +8,6 @@ import (
 	"agent1337/internal/registry"
 )
 
-
 // scope_add menulis lewat closure registry.ScopeSaveFunc di Extra —
 // mock di sini menangkap panggilan untuk asersi.
 

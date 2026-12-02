@@ -28,14 +28,14 @@ import "context"
 
 // BrowserPageInfo info halaman setelah open/navigate/aksi.
 type BrowserPageInfo struct {
-	URL       string `json:"url"`
-	Title     string `json:"title"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
 	// Redirected true bila URL final beda dari yang diminta (mis. login
 	// redirect). Model harus re-snapshot sebelum menyimpulkan sesi berakhir.
-	Redirected bool   `json:"redirected,omitempty"`
+	Redirected bool `json:"redirected,omitempty"`
 	// Reused true bila sesi percakapan sudah ada dan dipakai ulang
 	// (browser_open idempoten — tidak menumpuk tab).
-	Reused    bool   `json:"reused,omitempty"`
+	Reused bool `json:"reused,omitempty"`
 }
 
 // BrowserNode satu entri snapshot: elemen interaktif/struktural dengan

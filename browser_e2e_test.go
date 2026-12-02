@@ -362,7 +362,7 @@ func TestE2EBrowserNoWiring(t *testing.T) {
 		Params: map[string]any{},
 		Extra:  map[string]any{"workspace_path": "x"},
 	}, nopEmitterE2E{})
-	if err == nil || !strings.Contains(err.Error(), "tidak tersedia") {
+	if err == nil || !strings.Contains(err.Error(), "unavailable") {
 		t.Fatalf("tanpa wiring harus error jujur, got %v", err)
 	}
 }

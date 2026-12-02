@@ -1,0 +1,152 @@
+# Release Agent1337 — Build binary per OS & publish GitHub Release pada tag v*.
+# Tidak mengulang job test CI (backend/frontend/fuzz); langsung membangun
+# release artifact untuk Linux, Windows, dan macOS.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version override (e.g. v0.1.3-beta; defaults to ref name)"
+        required: false
+        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    env:
+      # Tag v1.2.3 → versi "v1.2.3" untuk penamaan dmg/deb/installer.
+      RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+      # secrets.* tidak boleh dipakai langsung di `if:` step (workflow
+      # invalid saat parse — job tidak pernah dibuat). Pola resmi: salurkan
+      # lewat env job-level, lalu cek `env.X != ''` di step.
+      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_PFX_BASE64 != '' }}
+      HAS_MACOS_CERT: ${{ secrets.MACOS_P12_BASE64 != '' }}
+      HAS_APPLE_CREDS: ${{ secrets.APPLE_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux WebView dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev nsis
+
+      - name: Install Wails CLI + Garble
+        shell: bash
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
+          go install mvdan.cc/garble@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build frontend dist
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      # Windows: NSIS untuk installer; sertifikat dari secret (opsional).
+      - name: Install NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append
+          }
+
+      - name: Decode code-signing certificate (Windows)
+        if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "agent1337.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String("${{ secrets.WINDOWS_PFX_BASE64 }}"))
+          "WINDOWS_PFX_FILE=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "WINDOWS_PFX_PASSWORD=${{ secrets.WINDOWS_PFX_PASSWORD }}" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      # macOS: import p12 ke keychain sementara (opsional, dari secret).
+      # Password keychain sementara dibuat acak per run dan tidak disimpan.
+      - name: Import code-signing identity (macOS)
+        if: runner.os == 'macOS' && env.HAS_MACOS_CERT == 'true'
+        shell: bash
+        env:
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+        run: |
+          p12="$RUNNER_TEMP/agent1337.p12"
+          keychain="$RUNNER_TEMP/agent1337.keychain-db"
+          kcpass="$RUNNER_TEMP/kc.pass"
+          head -c 32 /dev/urandom | base64 > "$kcpass"
+          # BSD base64 di macOS: -D untuk decode.
+          echo -n "${{ secrets.MACOS_P12_BASE64 }}" | base64 -D -o "$p12"
+          security create-keychain -p "$(cat "$kcpass")" "$keychain"
+          security default-keychain -s "$keychain"
+          security unlock-keychain -p "$(cat "$kcpass")" "$keychain"
+          security import "$p12" -k "$keychain" -P "$MACOS_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$(cat "$kcpass")" "$keychain"
+          rm -f "$kcpass" "$p12"
+          echo "MACOS_CODESIGN_IDENT=${{ secrets.MACOS_CODESIGN_IDENT }}" >> "$GITHUB_ENV"
+
+      - name: Notarization credentials (macOS)
+        if: runner.os == 'macOS' && env.HAS_APPLE_CREDS == 'true'
+        shell: bash
+        run: |
+          {
+            echo "APPLE_ID=${{ secrets.APPLE_ID }}"
+            echo "APPLE_APP_SPECIFIC_PASSWORD=${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}"
+            echo "APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID }}"
+          } >> "$GITHUB_ENV"
+
+      # -s: frontend dist sudah dibangun di atas; bindings tetap digenerate.
+      - name: Obfuscated release build + packaging (garble + seed)
+        shell: bash
+        env:
+          RELEASE_NSIS: "1"
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pwsh build/release.ps1 -s
+          else
+            bash build/release.sh -s
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent1337-${{ runner.os }}
+          path: |
+            build/bin/agent1337*
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/bin/agent1337*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
