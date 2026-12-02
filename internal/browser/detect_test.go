@@ -26,11 +26,14 @@ func fakeBin(t *testing.T, dir, name string) string {
 func withFakePath(t *testing.T, dirs ...string) {
 	t.Helper()
 	t.Setenv("PATH", strings.Join(dirs, string(os.PathListSeparator)))
-	// Playwright cache scan membaca HOME — isolasi dari cache nyata.
+	// Playwright cache & lokasi khas OS membaca env ini — isolasi dari mesin nyata.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	old := lookPath
+	t.Setenv("ProgramFiles", "")
+	t.Setenv("ProgramFiles(x86)", "")
+	t.Setenv("LocalAppData", "")
+	oldLookPath := lookPath
 	lookPath = func(name string) (string, error) {
 		for _, d := range dirs {
 			p := filepath.Join(d, name)
@@ -40,7 +43,12 @@ func withFakePath(t *testing.T, dirs ...string) {
 		}
 		return "", os.ErrNotExist
 	}
-	t.Cleanup(func() { lookPath = old })
+	oldSys := systemSpecificCandidates
+	systemSpecificCandidates = func() []string { return nil }
+	t.Cleanup(func() {
+		lookPath = oldLookPath
+		systemSpecificCandidates = oldSys
+	})
 }
 
 func TestFamilyOf(t *testing.T) {
@@ -64,9 +72,13 @@ func TestFamilyOf(t *testing.T) {
 
 func TestDetectOrderChromiumFirst(t *testing.T) {
 	dir := t.TempDir()
+	chromeName, firefoxName := "google-chrome", "firefox"
+	if runtime.GOOS == "windows" {
+		chromeName, firefoxName = "chrome.exe", "firefox.exe"
+	}
 	// Firefox dan chrome tersedia — chromium harus di depan.
-	chrome := fakeBin(t, dir, "google-chrome")
-	firefoxBin := fakeBin(t, dir, "firefox")
+	chrome := fakeBin(t, dir, chromeName)
+	firefoxBin := fakeBin(t, dir, firefoxName)
 	withFakePath(t, dir)
 
 	list := Detect()
@@ -147,7 +159,7 @@ func TestSelectBrowserAutoPicksOSDefault(t *testing.T) {
 func TestSelectBrowserExplicitPath(t *testing.T) {
 	dir := t.TempDir()
 	bin := fakeBin(t, dir, "my-firefox-fork")
-	m := newTestManager(t, map[string]string{SettingBinary: `"` + bin + `"`})
+	m := newTestManager(t, map[string]string{SettingBinary: fmt.Sprintf("%q", bin)})
 	det, err := m.selectBrowser(context.Background())
 	if err != nil {
 		t.Fatalf("selectBrowser: %v", err)

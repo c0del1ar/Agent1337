@@ -67,6 +67,10 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           "$(go env GOPATH)/bin/govulncheck" ./...
 
+      # Verifikasi compile lintas-OS untuk macOS tanpa menyalakan runner macos (10x menit).
+      - name: Darwin cross-compile check
+        run: GOOS=darwin CGO_ENABLED=0 go build ./internal/...
+
   backend:
     name: Backend (${{ matrix.os }})
     needs: [lint]

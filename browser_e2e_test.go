@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -74,8 +75,12 @@ func newBrowserE2E(t *testing.T, binaryPath string) (*App, *gateway.Gateway, *br
 	if err != nil {
 		t.Fatalf("ConversationCreate: %v", err)
 	}
+	profileParent, err := os.MkdirTemp("", "agent1337-browser-e2e-*")
+	if err != nil {
+		t.Fatalf("mkdirtemp browser-profile: %v", err)
+	}
 	mgr := browser.New(browser.Options{
-		ProfileRoot: filepath.Join(t.TempDir(), "browser-profile"),
+		ProfileRoot: filepath.Join(profileParent, "browser-profile"),
 		Logger:      slog.Default(),
 		SettingsFn: func(ctx context.Context, key string) (string, bool) {
 			v, ok, err := db.GetSetting(ctx, key)
@@ -86,7 +91,17 @@ func newBrowserE2E(t *testing.T, binaryPath string) (*App, *gateway.Gateway, *br
 		},
 	})
 	gw.SetBrowserProvider(mgr)
-	t.Cleanup(mgr.Shutdown)
+	t.Cleanup(func() {
+		mgr.Shutdown()
+		// Chromium helper/crashpad processes may still hold profile files briefly after Browser.close.
+		for i := 0; i < 20; i++ {
+			if os.RemoveAll(profileParent) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		_ = os.RemoveAll(profileParent)
+	})
 	return app, gw, mgr, conv.ID, entry.ID
 }
 
@@ -327,7 +342,7 @@ func TestE2EBrowserStaleRef(t *testing.T) {
 			// Dua varian pesan jujur: map ref sudah dibersihkan navigasi
 			// ("tidak ada di snapshot terakhir") atau elemen hilang
 			// ("stale"). Keduanya memerintah snapshot ulang.
-			if !strings.Contains(joined, "snapshot ulang") && !strings.Contains(joined, "stale") {
+			if !strings.Contains(joined, "re-snapshot") && !strings.Contains(joined, "stale") {
 				t.Fatalf("summary tidak menjelaskan stale: %q", joined)
 			}
 			// Sesi tetap hidup: snapshot ulang memulihkan.

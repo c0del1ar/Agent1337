@@ -131,7 +131,7 @@ func Detect() []Detected {
 	for _, p := range playwrightCandidates() {
 		add("", p)
 	}
-	for _, p := range append(osSpecificCandidates(), firefoxSpecificCandidates()...) {
+	for _, p := range systemSpecificCandidates() {
 		add("", p)
 	}
 
@@ -142,6 +142,12 @@ func Detect() []Detected {
 		return out[i].Name < out[j].Name
 	})
 	return out
+}
+
+// systemSpecificCandidates bisa ditukar test agar deteksi terisolasi dari
+// browser yang terpasang di mesin host/runner.
+var systemSpecificCandidates = func() []string {
+	return append(osSpecificCandidates(), firefoxSpecificCandidates()...)
 }
 
 // runCmd bisa ditukar test (deteksi default OS dipanggil tanpa shell).
