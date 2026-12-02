@@ -290,10 +290,6 @@ func TestSpawnWorkerAndCollect(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 
-	if !script.sawWorkerSystem {
-		t.Error("worker tidak pernah dipanggil — tidak ada giliran dengan system prompt worker")
-	}
-
 	// Pohon agen harus terekam: orchestrator dibuat lebih dulu dan worker
 	// harus menunjuknya lewat parent_id.
 	agents, err := db.ListAgentsByConversation(context.Background(), convID)
@@ -347,12 +343,15 @@ func TestSpawnWorkerAndCollect(t *testing.T) {
 
 	// Collect yang dilakukan orchestrator SEBELUM worker selesai harus
 	// melaporkan "masih berjalan", bukan hasil kosong.
-	if script.collectedID != w.ID {
-		t.Errorf("collect dipanggil untuk %q, ingin %q", script.collectedID, w.ID)
+	script.mu.Lock()
+	sawWorkerSys := script.sawWorkerSystem
+	collectedID := script.collectedID
+	script.mu.Unlock()
+	if !sawWorkerSys {
+		t.Error("worker tidak pernah dipanggil — tidak ada giliran dengan system prompt worker")
 	}
-
-	if script.collectedID != w.ID {
-		t.Errorf("collect dipanggil untuk %q, ingin %q", script.collectedID, w.ID)
+	if collectedID != w.ID {
+		t.Errorf("collect dipanggil untuk %q, ingin %q", collectedID, w.ID)
 	}
 }
 
