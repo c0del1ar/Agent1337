@@ -85,11 +85,13 @@ func TestDetectOrderChromiumFirst(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("detected = %v (%d), want 2", list, len(list))
 	}
-	if list[0].Family != FamilyChromium || list[0].Path != chrome {
-		t.Errorf("urutan pertama = %+v, want chromium %s", list[0], chrome)
+	wantChrome := resolveSymlink(chrome)
+	wantFirefox := resolveSymlink(firefoxBin)
+	if list[0].Family != FamilyChromium || list[0].Path != wantChrome {
+		t.Errorf("urutan pertama = %+v, want chromium %s", list[0], wantChrome)
 	}
-	if list[1].Family != FamilyFirefox || list[1].Path != firefoxBin {
-		t.Errorf("urutan kedua = %+v, want firefox %s", list[1], firefoxBin)
+	if list[1].Family != FamilyFirefox || list[1].Path != wantFirefox {
+		t.Errorf("urutan kedua = %+v, want firefox %s", list[1], wantFirefox)
 	}
 }
 

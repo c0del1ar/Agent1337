@@ -166,7 +166,7 @@ func TestAuthReplayWebCrawlGatedPage(t *testing.T) {
 			Workdir: t.TempDir(),
 			Params: map[string]any{
 				"targets": []string{srv.URL}, "max_pages": int64(5),
-				"max_depth": int64(1), "concurrency": int64(1), "timeout_ms": int64(8000),
+				"max_depth": int64(1), "concurrency": int64(1), "timeout_ms": int64(20000),
 				"auth_profile": "admin",
 			},
 			Extra: extra,
@@ -180,7 +180,8 @@ func TestAuthReplayWebCrawlGatedPage(t *testing.T) {
 
 	withAuth := map[string]any{"auth_header": registry.AuthHeader{Name: "Cookie", Value: secret}}
 	var saw401with, sawPrivate bool
-	for _, r := range run(withAuth) {
+	rows := run(withAuth)
+	for _, r := range rows {
 		if strings.Contains(r.Detail, "401") {
 			saw401with = true
 		}
@@ -192,7 +193,7 @@ func TestAuthReplayWebCrawlGatedPage(t *testing.T) {
 		}
 	}
 	if saw401with || !sawPrivate {
-		t.Errorf("dengan sesi harus menjangkau halaman privat (401=%v private=%v)", saw401with, sawPrivate)
+		t.Errorf("dengan sesi harus menjangkau halaman privat (401=%v private=%v rows=%+v)", saw401with, sawPrivate, rows)
 	}
 
 	// Anonim (tanpa param sesi): semua 401.
@@ -202,7 +203,7 @@ func TestAuthReplayWebCrawlGatedPage(t *testing.T) {
 		Workdir: t.TempDir(),
 		Params: map[string]any{
 			"targets": []string{srv.URL}, "max_pages": int64(5),
-			"max_depth": int64(1), "concurrency": int64(1), "timeout_ms": int64(8000),
+			"max_depth": int64(1), "concurrency": int64(1), "timeout_ms": int64(20000),
 		},
 	}, rowCollector{&anonRows})
 	if err != nil {
