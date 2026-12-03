@@ -251,7 +251,7 @@ func ToolDefinitions(tools []*registry.Tool) []llm.ToolDefinition {
 	out := make([]llm.ToolDefinition, 0, len(tools))
 	for _, t := range tools {
 		props := map[string]any{}
-		var required []string
+		required := []string{}
 		for _, p := range t.Params {
 			schema := map[string]any{"description": p.Description}
 			switch p.Type {
@@ -267,7 +267,9 @@ func ToolDefinitions(tools []*registry.Tool) []llm.ToolDefinition {
 				schema["type"] = "boolean"
 			case registry.ParamEnum:
 				schema["type"] = "string"
-				schema["enum"] = p.Enum
+				if len(p.Enum) > 0 {
+					schema["enum"] = p.Enum
+				}
 			case registry.ParamHostlist:
 				schema["type"] = "string"
 				schema["description"] = p.Description +
