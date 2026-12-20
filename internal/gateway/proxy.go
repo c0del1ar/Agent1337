@@ -88,14 +88,18 @@ func (g *Gateway) projectExtrasFor(ctx context.Context, convID string) map[strin
 }
 
 // sandboxPolicyFor membangun Policy kontainmen dari scope program
-// proyek. ok=false bila scope guard mati — tanpa opt-in eksplisit,
-// subprocess berjalan seperti sebelumnya. Saat guard aktif, allowlist
+// proyek. ok=false bila mode Bug Hunting MATI atau scope belum dimuat —
+// tanpa opt-in eksplisit, subprocess berjalan seperti sebelumnya. Saat
+// aktif, allowlist
 // egress = domain/wildcard/URL/CIDR yang INCLUDED (exclusion dibuang;
 // domain di-resolve dengan timeout pendek supaya task tidak tertahan
 // resolusi DNS yang mati).
 func (g *Gateway) sandboxPolicyFor(ctx context.Context, wsID string) (proctree.Policy, bool) {
+	if !programs.BugHuntingEnabled(ctx, g.db, wsID) {
+		return proctree.Policy{}, false
+	}
 	cfg, ok := programs.Load(ctx, g.db, wsID)
-	if !ok || !cfg.Guard {
+	if !ok || len(cfg.Entries) == 0 {
 		return proctree.Policy{}, false
 	}
 	var targets []string
@@ -131,8 +135,11 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 		return nil
 	}
 	allow := func(method, targetURL string) error {
+		if !programs.BugHuntingEnabled(ctx, g.db, wsID) {
+			return nil
+		}
 		cfg, ok := programs.Load(ctx, g.db, wsID)
-		if !ok || !cfg.Guard {
+		if !ok || len(cfg.Entries) == 0 {
 			return nil
 		}
 		inScope, excluded := programs.Evaluate(targetURL, cfg.Entries)
@@ -212,15 +219,18 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 				g.record(audit.EventProxyReplay, "proxy_replay", "", audit.Detail{"flowId": t.FlowID, "url": t.URL}, audit.OutcomeError)
 				return registry.ProxyReplayResult{}, err
 			}
-			if cfg, ok := programs.Load(ctx, g.db, wsID); ok && cfg.Guard {
-				if inScope, excluded := programs.Evaluate(targetURL, cfg.Entries); !inScope {
-					g.record(audit.EventProxyReplay, "proxy_replay", "", audit.Detail{
-						"flowId": t.FlowID, "method": method, "url": targetURL,
-					}, audit.OutcomeRejected)
-					if excluded {
-						return registry.ProxyReplayResult{}, fmt.Errorf("scope guard aktif: %q ada di EXCLUSION scope program — replay ditolak", targetURL)
+			if programs.BugHuntingEnabled(ctx, g.db, wsID) {
+				cfg, ok := programs.Load(ctx, g.db, wsID)
+				if ok && len(cfg.Entries) > 0 {
+					if inScope, excluded := programs.Evaluate(targetURL, cfg.Entries); !inScope {
+						g.record(audit.EventProxyReplay, "proxy_replay", "", audit.Detail{
+							"flowId": t.FlowID, "method": method, "url": targetURL,
+						}, audit.OutcomeRejected)
+						if excluded {
+							return registry.ProxyReplayResult{}, fmt.Errorf("scope guard aktif: %q ada di EXCLUSION scope program — replay ditolak", targetURL)
+						}
+						return registry.ProxyReplayResult{}, fmt.Errorf("scope guard aktif: %q di luar scope program — replay ditolak", targetURL)
 					}
-					return registry.ProxyReplayResult{}, fmt.Errorf("scope guard aktif: %q di luar scope program — replay ditolak", targetURL)
 				}
 			}
 			res := g.proxy.Replay(ctx, method, targetURL, headers, body)

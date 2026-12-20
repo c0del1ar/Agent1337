@@ -3,6 +3,7 @@ import {
   auditExport,
   desktopGet,
   desktopSave,
+  getSettings,
   getWorkspaceInfo,
   pathDenyGet,
   pathDenySet,
@@ -16,6 +17,9 @@ import {
   skillsList,
   skillsOpenFolder,
   skillsToggle,
+  parseSetting,
+  saveSettings,
+  SETTING_BUG_HUNTING,
   type SkillInfo,
   providerPresets,
   type ProviderPreset,
@@ -143,6 +147,9 @@ export function SettingsPage({
   const [desktopPrefs, setDesktopPrefs] = useState<DesktopPreferences>({ notifications: false, closeToTray: false, startAtLogin: false });
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus | null>(null);
   const [desktopError, setDesktopError] = useState("");
+  /** Mode Bug Hunting Platform global (workspace-wide). */
+  const [bugHuntingMode, setBugHuntingMode] = useState(false);
+  const [bugHuntingMsg, setBugHuntingMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -165,6 +172,9 @@ export function SettingsPage({
         setDesktopPrefs(view.preferences);
         setDesktopStatus(view.status);
       }
+    });
+    getSettings().then((settings) => {
+      setBugHuntingMode(parseSetting(settings[SETTING_BUG_HUNTING]) === "true");
     });
   }, [open]);
 
@@ -419,6 +429,22 @@ export function SettingsPage({
     }
   };
 
+  const toggleBugHuntingMode = async () => {
+    const next = !bugHuntingMode;
+    setBugHuntingMode(next);
+    setBugHuntingMsg(null);
+    try {
+      await saveSettings({ [SETTING_BUG_HUNTING]: next ? "true" : "false" });
+      setBugHuntingMsg({
+        kind: "ok",
+        msg: next ? "Bug Hunting Platform mode enabled globally." : "Bug Hunting Platform mode disabled — neutral toolkit.",
+      });
+    } catch (err) {
+      setBugHuntingMode(!next);
+      setBugHuntingMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    }
+  };
+
   if (!open) return null;
 
   const activate = async () => {
@@ -611,7 +637,7 @@ export function SettingsPage({
             onClick={() => setActiveTab("platforms")}
           >
             <GlobeIcon size={14} />
-            <span>Platform sessions</span>
+            <span>Bug Hunting Platform</span>
           </button>
           <button
             type="button"
@@ -1471,7 +1497,7 @@ export function SettingsPage({
               </section>
             )}
 
-            {/* Platform Sessions Card (ADR 0002) */}
+            {/* Bug Hunting Platform (ADR 0002 + mode opt-in) */}
             {activeTab === "platforms" && (
               <section className="settings-card" id="settings-platforms">
                 <div className="settings-card-head">
@@ -1479,9 +1505,49 @@ export function SettingsPage({
                     <span className="settings-card-icon">
                       <GlobeIcon size={16} />
                     </span>
-                    <span>Platform sessions — Bugcrowd / HackerOne</span>
+                    <span>Bug Hunting Platform — Bugcrowd / HackerOne</span>
                   </div>
                 </div>
+                <p className="settings-card-desc">
+                  Bug Hunting Platform mode is an opt-in layer on top of the neutral toolkit.
+                  When ON, the agent gets scope-first prompting, the per-project scope guard is
+                  enforced automatically whenever a scope is loaded, and offensive-class tools
+                  require a loaded program scope. When OFF (default), Agent1337 is a neutral
+                  toolkit — tools stay available and safety boundaries are left to the model /
+                  provider. Projects can override this setting in their Scope panel.
+                </p>
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <div className="settings-row-title">Bug Hunting Platform mode (global default)</div>
+                    <div className="settings-row-desc">
+                      Workspace-wide default for every project that inherits it.
+                    </div>
+                  </div>
+                  <div className="settings-switch-group">
+                    <span className={`settings-switch-state ${bugHuntingMode ? "is-on" : "is-off"}`}>
+                      {bugHuntingMode ? "On" : "Off"}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={bugHuntingMode}
+                      className="settings-switch"
+                      aria-label="Toggle Bug Hunting Platform mode globally"
+                      onClick={() => void toggleBugHuntingMode()}
+                    >
+                      <span className="settings-switch-track">
+                        <span className="settings-switch-thumb" />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+                {bugHuntingMsg && (
+                  <p className={bugHuntingMsg.kind === "ok" ? "text-ok" : "text-error"}>
+                    {bugHuntingMsg.msg}
+                  </p>
+                )}
+
+                <div className="settings-sublabel">Platform sessions</div>
                 <p className="settings-card-desc">
                   Log in once to your bug-bounty platforms; the agent&apos;s browser tools reuse
                   that session to read engagements and submit reports on your behalf. The agent

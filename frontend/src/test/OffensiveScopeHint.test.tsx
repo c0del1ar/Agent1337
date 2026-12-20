@@ -54,6 +54,7 @@ describe("Offensive scope hint (ADR 0001, ticket #63)", () => {
       { name: "offensive_probe", offensive: true },
     ] as unknown as wails.ToolInfo[]);
     useChatStore.setState({ pendingWorkspaceId: "ws_bare" });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({ "bugbounty.enabled": `"true"` });
     vi.spyOn(wails, "scopeGet").mockResolvedValue({
       guard: false,
       entries: [],
@@ -61,6 +62,22 @@ describe("Offensive scope hint (ADR 0001, ticket #63)", () => {
 
     render(<Probe />);
     await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("on"));
+  });
+
+  it("stays off when Bug Hunting Platform mode is disabled", async () => {
+    vi.spyOn(wails, "toolList").mockResolvedValue([
+      { name: "offensive_probe", offensive: true },
+    ] as unknown as wails.ToolInfo[]);
+    useChatStore.setState({ pendingWorkspaceId: "ws_bare" });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    vi.spyOn(wails, "scopeGet").mockResolvedValue({
+      guard: false,
+      bugHunting: "off",
+      entries: [],
+    } as wails.ScopeConfig);
+
+    render(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("off"));
   });
 
   it("stays off when the project has loaded scope entries", async () => {
@@ -71,6 +88,7 @@ describe("Offensive scope hint (ADR 0001, ticket #63)", () => {
       activeConvId: "c1",
       conversations: [{ id: "c1", workspaceId: "ws_guard" } as never],
     });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
     vi.spyOn(wails, "scopeGet").mockResolvedValue({
       guard: true,
       entries: [{ kind: "domain", value: "example.com" }],
@@ -84,8 +102,9 @@ describe("Offensive scope hint (ADR 0001, ticket #63)", () => {
     vi.spyOn(wails, "toolList").mockResolvedValue([
       { name: "offensive_probe", offensive: true },
     ] as unknown as wails.ToolInfo[]);
-    // Tanpa pendingWorkspaceId dan tanpa percakapan: tidak ada tempat
-    // memuat scope — hint on.
+    // Tanpa pendingWorkspaceId dan tanpa percakapan: mode efektif
+    // mengikuti default global (ON di sini) — hint on.
+    vi.spyOn(wails, "getSettings").mockResolvedValue({ "bugbounty.enabled": `"true"` });
     vi.spyOn(wails, "scopeGet").mockResolvedValue({
       guard: false,
       entries: [],

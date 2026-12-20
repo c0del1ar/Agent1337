@@ -5,10 +5,12 @@ import {
   authProfilesGet,
   authProfilesSave,
   getSettings,
+  parseSetting,
   saveSettings,
   scopeGet,
   scopeSave,
   scopeSyncHackerOne,
+  SETTING_BUG_HUNTING,
   SETTING_H1_TOKEN,
   type AuthProfile,
   type ScopeConfig,
@@ -43,6 +45,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(panelRef, open);
   const [cfg, setCfg] = useState<ScopeConfig>({ guard: false, entries: [] });
+  const [globalBugHunting, setGlobalBugHunting] = useState(false);
   const [token, setToken] = useState("");
   const [draftKind, setDraftKind] = useState("domain");
   /** Profil sesi (#28) + form tambah. */
@@ -77,6 +80,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
     Promise.all([scopeGet(project.id), getSettings(), authProfilesGet(project.id)])
       .then(([loaded, settings, profiles]) => {
         setCfg({ ...loaded, entries: loaded.entries ?? [] });
+        setGlobalBugHunting(parseSetting(settings[SETTING_BUG_HUNTING]) === "true");
         setToken(settings[SETTING_H1_TOKEN]?.replace(/^"|"$/g, "") ?? "");
         setAuths(profiles);
       })
@@ -87,6 +91,10 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
   if (!open || !project) return null;
 
   const entries = cfg.entries ?? [];
+  const bugHuntingValue = cfg.bugHunting ?? "inherit";
+  const effectiveBugHunting =
+    bugHuntingValue === "on" ||
+    (bugHuntingValue === "inherit" && (cfg.guard || globalBugHunting));
 
   const setEntries = (next: ScopeEntry[]) => setCfg({ ...cfg, entries: next });
 
@@ -198,14 +206,15 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
               membingungkan (keluhan lapangan). */}
           <div className="scope-intro">
             <p>
-              Program scope is the <strong>target list the agent reads automatically</strong> —
-              it is injected into the agent's system prompt on every conversation in this project.
+              Program scope is the <strong>target list the agent reads when Bug Hunting Platform
+              mode is ON</strong> for this project — it is injected into the agent's system prompt
+              on every conversation in this project.
             </p>
             <ul>
               <li>
-                <strong>Scope entries</strong> — the authorized targets. The agent sees them without
-                any API token; turn on <strong>Scope guard</strong> to also <em>enforce</em> them at
-                the gateway.
+                <strong>Scope entries</strong> — the authorized targets. In mode ON the scope guard
+                is enforced automatically at the gateway whenever entries are loaded; in mode OFF
+                (neutral toolkit) this list is not enforced.
               </li>
               <li>
                 <strong>Platform + handle</strong> — identity and the auto-sync source only
@@ -215,7 +224,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
               <li>
                 <strong>Auth profiles</strong> (below) — sessions the agent replays: scanner tools
                 via <code>auth_profile</code>, and the agent browser via{" "}
-                <code>browser_open</code>. Platform logins live in Settings → Platform sessions.
+                <code>browser_open</code>. Platform logins live in Settings → Bug Hunting Platform.
               </li>
             </ul>
           </div>
@@ -230,19 +239,36 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
 
           {!loading && (
             <>
-              <label className="scope-guard-row">
-                <input
-                  type="checkbox"
-                  checked={cfg.guard}
-                  onChange={(e) => setCfg({ ...cfg, guard: e.target.checked })}
-                />
+              <div className="scope-guard-row">
                 <span>
-                  <strong>Scope guard</strong> — <em>enforce</em> this scope at the gateway: tool
-                  calls to targets outside it are rejected in every autonomy mode. The scope list
-                  itself is always shared with the agent (see the intro above) — this toggle only
-                  adds enforcement.
+                  <strong>Bug Hunting Platform mode</strong> — override the global default for
+                  this project. <em>On</em> enables scope-first prompting, auto-enforces the scope
+                  guard whenever scope is loaded, and requires loaded scope for offensive-class
+                  tools. <em>Off</em> runs this project as a neutral toolkit.
                 </span>
-              </label>
+                <select
+                  className="input"
+                  aria-label="Bug Hunting Platform mode"
+                  value={bugHuntingValue}
+                  onChange={(e) =>
+                    setCfg({
+                      ...cfg,
+                      bugHunting: e.target.value as ScopeConfig["bugHunting"],
+                    })
+                  }
+                >
+                  <option value="inherit">Inherit global ({globalBugHunting ? "On" : "Off"})</option>
+                  <option value="on">On</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+              <p className="scope-auth-hint">
+                Effective for this project:{" "}
+                <strong>{effectiveBugHunting ? "ON — Bug Hunting Platform" : "OFF — neutral toolkit"}</strong>
+                {bugHuntingValue === "inherit" && cfg.guard && !globalBugHunting
+                  ? " (legacy guard=true projects default to On)"
+                  : ""}
+              </p>
 
               <div className="scope-meta-grid">
                 <label>
@@ -393,7 +419,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   profiles are scanner-only (a browser cannot replay raw headers).
                   <br />
                   <strong>Platform logins</strong> (Bugcrowd / HackerOne) are separate — log in
-                  once via Settings → Platform sessions; auth profiles never touch the platform.
+                  once via Settings → Bug Hunting Platform; auth profiles never touch the platform.
                   Values never reach the model, logs, or reports, and every replay requires your
                   approval.
                 </p>

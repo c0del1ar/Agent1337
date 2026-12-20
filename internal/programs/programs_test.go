@@ -86,6 +86,14 @@ func TestValidate(t *testing.T) {
 	if err := Validate(ScopeConfig{Entries: []ScopeEntry{{Kind: KindDomain}}}); err == nil {
 		t.Error("value kosong harus ditolak")
 	}
+	if err := Validate(ScopeConfig{BugHunting: "maybe"}); err == nil {
+		t.Error("bugHunting tak dikenal harus ditolak")
+	}
+	for _, v := range []string{"", BugHuntingInherit, BugHuntingOn, BugHuntingOff} {
+		if err := Validate(ScopeConfig{BugHunting: v}); err != nil {
+			t.Errorf("bugHunting %q harus valid: %v", v, err)
+		}
+	}
 }
 
 func TestGuardBlock(t *testing.T) {
@@ -182,52 +190,128 @@ func TestAuthProfilesRoundTrip(t *testing.T) {
 	}
 }
 
-func TestScopeBriefBlock(t *testing.T) {
+func TestBugHuntingModeResolution(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
-	conv, err := db.CreateConversation(ctx, "test", "ws_1")
+	setGlobal := func(on bool) {
+		t.Helper()
+		raw := `"false"`
+		if on {
+			raw = `"true"`
+		}
+		if err := db.SetSetting(ctx, SettingBugHunting, raw); err != nil {
+			t.Fatalf("SetSetting: %v", err)
+		}
+	}
+	save := func(wsID string, cfg ScopeConfig) {
+		t.Helper()
+		if err := Save(ctx, db, wsID, cfg); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+	}
+
+	// Default: semua MATI (termasuk percakapan tanpa proyek).
+	if GlobalBugHunting(ctx, db) {
+		t.Fatal("default global harus OFF")
+	}
+	if BugHuntingEnabled(ctx, db, "ws_a") {
+		t.Fatal("default proyek tanpa override harus OFF")
+	}
+	if BugHuntingEnabled(ctx, db, "") {
+		t.Fatal("tanpa proyek harus OFF")
+	}
+
+	// Global ON → proyek inherit ON, percakapan tanpa proyek ON.
+	setGlobal(true)
+	if !BugHuntingEnabled(ctx, db, "ws_a") {
+		t.Error("global ON → proyek inherit harus ON")
+	}
+	if !BugHuntingEnabled(ctx, db, "") {
+		t.Error("global ON → tanpa proyek harus ON")
+	}
+
+	// Override proyek OFF menang atas global ON.
+	save("ws_off", ScopeConfig{BugHunting: BugHuntingOff, Entries: scopeFixture()})
+	if BugHuntingEnabled(ctx, db, "ws_off") {
+		t.Error("override off harus menang atas global ON")
+	}
+
+	// Global OFF → override proyek ON menang.
+	setGlobal(false)
+	save("ws_on", ScopeConfig{BugHunting: BugHuntingOn, Entries: scopeFixture()})
+	if !BugHuntingEnabled(ctx, db, "ws_on") {
+		t.Error("override on harus menang atas global OFF")
+	}
+
+	// Back-compat: Guard=true tanpa override = override on.
+	save("ws_legacy", ScopeConfig{Guard: true, Entries: scopeFixture()})
+	if !BugHuntingEnabled(ctx, db, "ws_legacy") {
+		t.Error("guard=true lama harus dibaca sebagai ON")
+	}
+	// Guard=false + override off tetap OFF walau global ON.
+	setGlobal(true)
+	save("ws_legacy_off", ScopeConfig{Guard: false, BugHunting: BugHuntingOff, Entries: scopeFixture()})
+	if BugHuntingEnabled(ctx, db, "ws_legacy_off") {
+		t.Error("override off harus menang walau guard=false")
+	}
+
+	// Conv helper memakai resolver yang sama.
+	conv, err := db.CreateConversation(ctx, "test", "ws_on")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
-	cfg := ScopeConfig{Guard: false, Platform: "hackerone", Handle: "acme",
-		Name: "Acme", Entries: scopeFixture()}
-	if err := Save(ctx, db, "ws_1", cfg); err != nil {
+	setGlobal(false)
+	if !BugHuntingEnabledForConv(ctx, db, conv.ID) {
+		t.Error("BugHuntingEnabledForConv harus ON untuk proyek override on")
+	}
+	general, _ := db.CreateConversation(ctx, "umum", "")
+	if BugHuntingEnabledForConv(ctx, db, general.ID) {
+		t.Error("percakapan umum mengikuti global OFF")
+	}
+}
+
+func TestScopeBlocksOnlyInBugHuntingMode(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "test", "ws_mode")
+	if err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+	cfg := ScopeConfig{Platform: "hackerone", Handle: "acme", Name: "Acme", Entries: scopeFixture()}
+	if err := Save(ctx, db, "ws_mode", cfg); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
-	// Guard MATI: blok konteks tetap ada — inilah perbaikan keluhan
-	// lapangan (agent tidak tahu scope bila guard belum dinyalakan).
-	block := ScopeBriefBlock(ctx, db, conv.ID)
-	for _, want := range []string{
-		"PROGRAM SCOPE", "scope guard is NOT enforcing", "hackerone",
-		"*.example.com", "EXCLUDED domain evil.example.com",
-		"auth profile", "HackerOne API token",
-	} {
-		if !strings.Contains(block, want) {
-			t.Errorf("blok scope brief tidak memuat %q:\n%s", want, block)
+	// Mode OFF (default): tidak ada blok scope/offensive sama sekali.
+	if b := GuardBlock(ctx, db, conv.ID); b != "" {
+		t.Errorf("mode OFF → GuardBlock harus kosong, dapat:\n%s", b)
+	}
+	if b := OffensiveBlock(ctx, db, conv.ID); b != "" {
+		t.Errorf("mode OFF → OffensiveBlock harus kosong, dapat:\n%s", b)
+	}
+
+	// Mode ON: guard otomatis aktif selama scope dimuat; offensive
+	// offline block kosong karena scope sudah dimuat.
+	cfg.BugHunting = BugHuntingOn
+	if err := Save(ctx, db, "ws_mode", cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	b := GuardBlock(ctx, db, conv.ID)
+	for _, want := range []string{"SCOPE GUARD ACTIVE", "*.example.com", "EXCLUDED domain evil.example.com"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("GuardBlock mode ON tidak memuat %q:\n%s", want, b)
 		}
 	}
-	if strings.Contains(block, "SCOPE GUARD ACTIVE") {
-		t.Error("blok brief tidak boleh mengklaim enforcement")
+	if b := OffensiveBlock(ctx, db, conv.ID); b != "" {
+		t.Errorf("scope dimuat di mode ON → OffensiveBlock kosong, dapat: %q", b)
 	}
 
-	// Guard AKTIF: GuardBlock yang membawa konteks + enforcement — blok
-	// brief sengaja kosong (tidak ada duplikasi).
-	cfg.Guard = true
-	if err := Save(ctx, db, "ws_1", cfg); err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-	if b := ScopeBriefBlock(ctx, db, conv.ID); b != "" {
-		t.Errorf("guard aktif → blok brief harus kosong, got:\n%s", b)
-	}
-
-	// Tanpa entri → kosong.
-	cfg.Guard = false
+	// Mode ON tanpa entri scope → OffensiveBlock offline, GuardBlock kosong.
 	cfg.Entries = nil
-	if err := Save(ctx, db, "ws_1", cfg); err != nil {
+	if err := Save(ctx, db, "ws_mode", cfg); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if b := ScopeBriefBlock(ctx, db, conv.ID); b != "" {
-		t.Errorf("scope kosong → blok brief harus kosong, got:\n%s", b)
+	if b := GuardBlock(ctx, db, conv.ID); b != "" {
+		t.Errorf("scope kosong → GuardBlock kosong, dapat: %q", b)
 	}
 }

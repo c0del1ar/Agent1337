@@ -380,10 +380,11 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 			Subject: gateSubject(tool, clean),
 		}
 	}
-	// Kelas offensive tidak pernah kehilangan gate-nya (ADR 0001):
-	// persetujuan kelas adalah kebijakan platform, bukan preferensi
-	// risiko yang boleh dilepas mode full.
-	if mode == ModeFull && !tool.Offensive {
+	// Full access melewati SEMUA gate persetujuan — termasuk kelas
+	// offensive. Konteks mode full sudah eksplisit memberi otorisasi
+	// otomatis; scope guard (mode Bug Hunting) tetap penolakan hard
+	// yang tidak bisa dilewati mode otonomi.
+	if mode == ModeFull {
 		gated = false
 	}
 	if mode == ModeCautious && !gated && (tool.Kind == registry.KindScanner || tool.RiskLevel == registry.RiskMedium || tool.RiskLevel == registry.RiskHigh) {

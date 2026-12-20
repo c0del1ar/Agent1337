@@ -100,3 +100,52 @@ func TestScopeGuardCheckScopeAllows(t *testing.T) {
 		t.Errorf("percakapan umum tidak tersentuh guard: %v", v.target)
 	}
 }
+
+// TestScopeGuardAutoEnforcedInBugHuntingMode: mode ON menegakkan scope
+// otomatis selama scope dimuat, walau field Guard lama false.
+func TestScopeGuardAutoEnforcedInBugHuntingMode(t *testing.T) {
+	g := newTestGateway(t)
+	registerPortScan()
+	ctx := context.Background()
+	conv, _ := g.db.CreateConversation(ctx, "test", "ws_mode_auto")
+	if err := programs.Save(ctx, g.db, "ws_mode_auto", programs.ScopeConfig{
+		BugHunting: programs.BugHuntingOn,
+		Entries: []programs.ScopeEntry{
+			{Kind: programs.KindDomain, Value: "example.com"},
+		},
+	}); err != nil {
+		t.Fatalf("programs.Save: %v", err)
+	}
+
+	res := g.Execute(ctx, "port_scan", map[string]any{
+		"targets": "scanme.nmap.org",
+	}, conv.ID, nil)
+	if res.Status != "rejected" || !strings.Contains(res.Error, "scope") {
+		t.Fatalf("mode ON harus auto-enforce scope: %+v", res)
+	}
+}
+
+// TestScopeGuardInactiveWhenModeOff: override off mematikan enforcement
+// walau field Guard lama true dan scope berisi entri.
+func TestScopeGuardInactiveWhenModeOff(t *testing.T) {
+	g := newTestGateway(t)
+	registerPortScan()
+	ctx := context.Background()
+	conv, _ := g.db.CreateConversation(ctx, "test", "ws_mode_off")
+	if err := programs.Save(ctx, g.db, "ws_mode_off", programs.ScopeConfig{
+		Guard: true, BugHunting: programs.BugHuntingOff,
+		Entries: []programs.ScopeEntry{
+			{Kind: programs.KindDomain, Value: "example.com"},
+		},
+	}); err != nil {
+		t.Fatalf("programs.Save: %v", err)
+	}
+
+	tool, ok := registry.Get("port_scan")
+	if !ok {
+		t.Fatal("port_scan tidak terdaftar")
+	}
+	if v := g.applyScopeGuard(ctx, conv.ID, tool, map[string]any{"targets": []string{"anything.net"}}); !v.ok {
+		t.Fatalf("mode OFF harus mematikan scope guard: %v", v.target)
+	}
+}

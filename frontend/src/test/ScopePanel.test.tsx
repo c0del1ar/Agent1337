@@ -11,9 +11,9 @@ import {
 } from "../lib/wails";
 
 /**
- * Panel scope (issue #21): render entri, toggle guard menyalakan config,
- * tambah entri manual masuk daftar, dan Save memanggil scopeSave dengan
- * config hasil edit.
+ * Panel scope (issue #21): render entri, pilih override mode Bug Hunting
+ * Platform, tambah entri manual masuk daftar, dan Save memanggil
+ * scopeSave dengan config hasil edit.
  */
 
 vi.mock("../lib/wails", async (importOriginal) => {
@@ -62,13 +62,15 @@ describe("ScopePanel", () => {
     expect(editor.textContent).toContain("1 excluded");
   });
 
-  it("toggles guard and adds a manual entry, then saves the edited config", async () => {
+  it("sets Bug Hunting Platform override and adds a manual entry, then saves the edited config", async () => {
     render(<ScopePanel open project={project} onClose={() => undefined} />);
     await waitFor(() =>
       expect(screen.getByDisplayValue("*.example.com")).toBeTruthy(),
     );
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /Scope guard/ }));
+    fireEvent.change(screen.getByLabelText("Bug Hunting Platform mode"), {
+      target: { value: "on" },
+    });
 
     // Editor dinamis: Add entry menambah baris kosong, lalu diisi.
     fireEvent.click(screen.getByRole("button", { name: /Add entry/ }));
@@ -80,7 +82,7 @@ describe("ScopePanel", () => {
     await waitFor(() => expect(scopeSave).toHaveBeenCalled());
     const saved = vi.mocked(scopeSave).mock.calls[0][1];
     const savedEntries = saved.entries ?? [];
-    expect(saved.guard).toBe(true);
+    expect(saved.bugHunting).toBe("on");
     // baris tanpa value dibuang saat save
     expect(savedEntries.every((e) => e.value.trim() !== "")).toBe(true);
     expect(savedEntries.some((e) => e.value === "203.0.113.0/24" && e.kind === "domain")).toBe(

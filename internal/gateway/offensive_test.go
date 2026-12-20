@@ -77,9 +77,17 @@ func auditHasEvent(t *testing.T, dir, event string) bool {
 	return false
 }
 
+// enableBugHunting menyalakan mode Bug Hunting Platform global untuk
+// test yang menguji perilaku bug-hunting (scope/offensive class).
+func enableBugHunting(t *testing.T, g *Gateway) {
+	t.Helper()
+	setModeSetting(t, g, g.db, programs.SettingBugHunting, `"true"`)
+}
+
 func TestOffensiveClassBlockedWithoutLoadedScope(t *testing.T) {
 	registerOffensiveProbe()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	// Percakapan umum (tanpa proyek) DAN proyek tanpa scope: dua-duanya
@@ -224,15 +232,42 @@ func TestOffensiveClassAutoDeniesOnApprovalTimeout(t *testing.T) {
 	t.Fatal("task parkir tidak auto-deny sebelum batas waktu")
 }
 
-func TestOffensiveClassGatesEvenInFullMode(t *testing.T) {
+func TestOffensiveClassSkipsApprovalInFullMode(t *testing.T) {
 	registerOffensiveProbe()
 	g, _ := newTestGatewayDir(t)
 	convID := mustGuardConv(t, g)
 	setModeSetting(t, g, g.db, settingModePerConv+convID, string(ModeFull))
 
 	res := g.Execute(context.Background(), "offensive_probe", nil, convID, nil)
+	if res.Status == "pending_confirmation" {
+		t.Fatalf("mode full harus melewati approval kelas, dapat pending_confirmation")
+	}
+	if res.Status != "ok" {
+		t.Fatalf("status = %s (%s), ingin ok", res.Status, res.Error)
+	}
+}
+
+// TestOffensiveClassModeOffNoScope: mode Bug Hunting MATI = toolkit
+// netral — prasyarat program scope dilewati; gate approval mengikuti
+// mode otonomi (standard parkir, full langsung jalan).
+func TestOffensiveClassModeOffNoScope(t *testing.T) {
+	registerOffensiveProbe()
+	g, dir := newTestGatewayDir(t)
+	ctx := context.Background()
+	conv, _ := g.db.CreateConversation(ctx, "probe-neutral", "")
+
+	res := g.Execute(ctx, "offensive_probe", map[string]any{"note": "x"}, conv.ID, nil)
 	if res.Status != "pending_confirmation" {
-		t.Fatalf("status = %s, ingin pending_confirmation — mode full tidak boleh melepas gate kelas", res.Status)
+		t.Fatalf("mode OFF standard: status = %s (%s), ingin pending_confirmation (gate normal)", res.Status, res.Error)
+	}
+	if auditHasEvent(t, dir, "class.block") {
+		t.Error("mode OFF tidak boleh merekam class.block")
+	}
+
+	setModeSetting(t, g, g.db, settingModePerConv+conv.ID, string(ModeFull))
+	res = g.Execute(ctx, "offensive_probe", map[string]any{"note": "x"}, conv.ID, nil)
+	if res.Status != "ok" {
+		t.Fatalf("mode OFF full: status = %s (%s), ingin ok", res.Status, res.Error)
 	}
 }
 
@@ -255,6 +290,7 @@ func TestDenyListBeatsOffensiveClass(t *testing.T) {
 func TestOffensiveBlockPromptText(t *testing.T) {
 	registerOffensiveProbe()
 	g, _ := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	convGeneral, _ := g.db.CreateConversation(ctx, "prompt-umum", "")

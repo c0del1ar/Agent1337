@@ -1,0 +1,69 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import React from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { SettingsPage } from "../components/SettingsPage";
+import * as wails from "../lib/wails";
+
+function renderSettings() {
+  return render(
+    React.createElement(SettingsPage, {
+      open: true,
+      theme: "dark" as const,
+      nativeBypass: false,
+      showThinking: true,
+      smartAgent: false,
+      onClose: vi.fn(),
+      onToggleTheme: vi.fn(),
+      onToggleNativeBypass: vi.fn(),
+      onToggleShowThinking: vi.fn(),
+      onToggleSmartAgent: vi.fn(),
+    }),
+  );
+}
+
+describe("Settings: Bug Hunting Platform mode", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renames the tab and exposes the global toggle off by default", async () => {
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    renderSettings();
+
+    fireEvent.click(screen.getByRole("button", { name: /Bug Hunting Platform/i }));
+
+    const toggle = await screen.findByRole("switch", {
+      name: /Toggle Bug Hunting Platform mode globally/i,
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("Bug Hunting Platform — Bugcrowd / HackerOne")).toBeTruthy();
+  });
+
+  it("persists the global toggle to bugbounty.enabled", async () => {
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    const save = vi.spyOn(wails, "saveSettings").mockResolvedValue({});
+    renderSettings();
+
+    fireEvent.click(screen.getByRole("button", { name: /Bug Hunting Platform/i }));
+    const toggle = await screen.findByRole("switch", {
+      name: /Toggle Bug Hunting Platform mode globally/i,
+    });
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({ "bugbounty.enabled": "true" }),
+    );
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("reads a stored true value on open", async () => {
+    vi.spyOn(wails, "getSettings").mockResolvedValue({ "bugbounty.enabled": `"true"` });
+    renderSettings();
+
+    fireEvent.click(screen.getByRole("button", { name: /Bug Hunting Platform/i }));
+    const toggle = await screen.findByRole("switch", {
+      name: /Toggle Bug Hunting Platform mode globally/i,
+    });
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  });
+});

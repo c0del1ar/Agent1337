@@ -164,7 +164,7 @@ func SyncAndDiff(ctx context.Context, db *store.DB, wsID, token string, client *
 	}
 	now := time.Now().Unix()
 	merged := ScopeConfig{
-		Guard: old.Guard, Watch: old.Watch, Platform: synced.Platform,
+		Guard: old.Guard, BugHunting: old.BugHunting, Watch: old.Watch, Platform: synced.Platform,
 		Handle: synced.Handle, Name: synced.Name, PolicyURL: synced.PolicyURL,
 		SyncedAt: synced.SyncedAt, WatchIntervalS: old.WatchIntervalS,
 		LastCheckAt: now, LastDelta: old.LastDelta,

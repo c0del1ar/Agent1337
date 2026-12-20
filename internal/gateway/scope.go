@@ -27,14 +27,13 @@ import (
 // benar, hostlist/URL well-formed) dan ekspansi referensi task, bukan
 // pembatasan tujuan.
 //
-// SCOPE GUARD OPSIONAL PER PROYEK (issue #21): untuk engagement bug
-// bounty, proyek boleh menyalakan guard yang membatasi target ke scope
-// program (disinkron dari Hacker One atau diisi manual). Guard adalah
-// pilihan proyek, bukan kebijakan global — percakapan tanpa proyek /
-// proyek tanpa guard tidak tersentuh. Guard dievaluasi SETELAH
-// finalizeTargets (target sudah diekspansi penuh, termasuk hasil
-// task:<id> chaining) dan SEBELUM audit invoke — seperti deny list,
-// tidak bisa dilewati mode otonomi apa pun, termasuk full access.
+// SCOPE GUARD (issue #21 + mode Bug Hunting Platform): di mode Bug
+// Hunting ON, guard menegakkan scope program proyek secara otomatis
+// selama scope dimuat; di mode OFF (toolkit netral) guard tidak aktif.
+// Guard dievaluasi SETELAH finalizeTargets (target sudah diekspansi
+// penuh, termasuk hasil task:<id> chaining) dan SEBELUM audit invoke —
+// seperti deny list, tidak bisa dilewati mode otonomi apa pun, termasuk
+// full access.
 //
 // shortcut: shell_run tidak dicek guard (perintah shell tidak punya
 // param host/url); perintah itu sudah melewati Gate-nya sendiri.
@@ -582,19 +581,19 @@ type scopeVerdict struct {
 // ini kepatuhan platform (menyentuh aset di luar program = ban), bukan
 // preferensi risiko yang boleh disetujui sekali lalu dilewati.
 func (g *Gateway) applyScopeGuard(ctx context.Context, convID string, tool *registry.Tool, clean map[string]any) scopeVerdict {
+	// Mode Bug Hunting Platform MATI = toolkit netral: tidak ada
+	// enforcement scope. Mode ON menegakkan scope secara otomatis
+	// selama scope proyek dimuat (field Guard lama tidak lagi menjadi
+	// saklar enforcement).
+	if !programs.BugHuntingEnabledForConv(ctx, g.db, convID) {
+		return scopeVerdict{ok: true}
+	}
 	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
 	if wsID == "" {
 		return scopeVerdict{ok: true}
 	}
 	cfg, ok := programs.Load(ctx, g.db, wsID)
-	if !ok {
-		return scopeVerdict{ok: true}
-	}
-	// Guard adalah pilihan proyek — KECUALI untuk tool offensive-class
-	// (ADR 0001, GLOSSARY "Offensive tool class"): begitu scope program
-	// dimuat, targetnya dibatasi ke dalam scope terlepas dari flag guard
-	// proyek. Tool lama tidak menyatakan kelas, jadi tidak tersentuh.
-	if !cfg.Guard && !tool.Offensive {
+	if !ok || len(cfg.Entries) == 0 {
 		return scopeVerdict{ok: true}
 	}
 	var omitted []string

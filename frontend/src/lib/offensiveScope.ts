@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { onEvent, scopeGet, toolList } from "./wails";
+import { getSettings, onEvent, parseSetting, scopeGet, SETTING_BUG_HUNTING, toolList } from "./wails";
 import { useChatStore } from "../stores/chatStore";
 
 // ToolList hanya berubah antar build — satu fetch dipakai seluruh
@@ -66,17 +66,32 @@ export function useOffensiveScopeHint(): boolean {
         if (alive) setHint(false);
         return;
       }
+      let globalOn = false;
+      try {
+        globalOn = parseSetting((await getSettings())[SETTING_BUG_HUNTING]) === "true";
+      } catch {
+        globalOn = false;
+      }
       if (!workspaceId) {
-        if (alive) setHint(true);
+        // Tanpa proyek mode efektif mengikuti default global.
+        if (alive) setHint(globalOn);
         return;
       }
       try {
         const cfg = await scopeGet(workspaceId);
+        const override = cfg.bugHunting ?? "inherit";
+        const effective =
+          override === "on" ||
+          (override === "inherit" && (cfg.guard || globalOn));
+        if (!effective) {
+          if (alive) setHint(false);
+          return;
+        }
         if (alive) setHint(!cfg.entries || cfg.entries.length === 0);
       } catch {
         // Gagal baca scope diperlakukan belum-dimuat — hint aman, bukan
         // janji kosong.
-        if (alive) setHint(true);
+        if (alive) setHint(globalOn);
       }
     })();
     return () => {

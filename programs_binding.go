@@ -39,7 +39,7 @@ func (a *App) ScopeSave(projectID string, cfg programs.ScopeConfig) (programs.Sc
 		return programs.ScopeConfig{}, err
 	}
 	a.audit.Record(audit.EventScopeChange, "", "", audit.Detail{
-		"project": projectID, "guard": cfg.Guard,
+		"project": projectID, "guard": cfg.Guard, "bugHunting": cfg.BugHunting,
 		"platform": cfg.Platform, "entries": len(cfg.Entries),
 	}, audit.OutcomeOk)
 	return cfg, nil
@@ -61,12 +61,13 @@ func (a *App) ScopeSyncHackerOne(projectID, handle string) (programs.ScopeConfig
 	}
 	cfg, _ := programs.Load(a.ctx, a.db, projectID)
 	merged := programs.ScopeConfig{
-		Guard:     cfg.Guard, // keputusan user, bukan sinkron
-		Platform:  synced.Platform,
-		Handle:    synced.Handle,
-		Name:      synced.Name,
-		PolicyURL: synced.PolicyURL,
-		SyncedAt:  synced.SyncedAt,
+		Guard:      cfg.Guard, // keputusan user, bukan sinkron
+		BugHunting: cfg.BugHunting,
+		Platform:   synced.Platform,
+		Handle:     synced.Handle,
+		Name:       synced.Name,
+		PolicyURL:  synced.PolicyURL,
+		SyncedAt:   synced.SyncedAt,
 	}
 	for _, e := range cfg.Entries {
 		if e.Source != "synced" {

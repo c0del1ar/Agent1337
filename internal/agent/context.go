@@ -32,9 +32,18 @@ const (
 	MaxParallelToolCalls = 4
 )
 
-// SystemPrompt merakit prompt sistem dari registry — sumber tunggal
-// kebenaran; manifest tidak pernah ditulis manual (R6).
+// SystemPrompt merakit prompt sistem netral dari registry — sumber
+// tunggal kebenaran; manifest tidak pernah ditulis manual (R6). Framing
+// bug bounty TIDAK ada di sini; pakai SystemPromptForMode saat mode
+// Bug Hunting Platform efektif aktif.
 func SystemPrompt(tools []*registry.Tool) string {
+	return SystemPromptForMode(tools, false)
+}
+
+// SystemPromptForMode merakit prompt sistem dengan overlay bug hunting
+// opsional (mode Bug Hunting Platform ON): aturan findings + framing
+// scope. Overlay ditambahkan sebelum daftar tool.
+func SystemPromptForMode(tools []*registry.Tool, bugHunting bool) string {
 	var b strings.Builder
 	b.WriteString(`You are the operator assistant of an internal network security scanner desktop app.
 You have a fixed set of tools (listed below). The tools run locally and deterministically.
@@ -181,11 +190,8 @@ Behavior:
    list you just discovered, a URL you just found — MUST wait for the
    next step.
 9. TARGETS are user-defined — any host/domain/URL the user provides may be
-   scanned (internal or external), UNLESS a SCOPE GUARD block is present for
-   this project (bug bounty engagement): then only targets inside the program
-   scope are allowed. The gateway rejects out-of-scope targets with an "out
-   of scope" error before execution — do not retry or probe variations;
-   ask the user to widen the scope or pick an in-scope target instead.
+   scanned (internal or external). Gateway validation and any project policy
+   blocks in this context still apply; rejections are final.
 10. You may propose parameters, but you cannot bypass any validation;
    rejections are final — relay the reason to the user.
 11. APPROVAL GATE: a tool result with status "pending_confirmation" means the
@@ -202,27 +208,21 @@ Behavior:
    Skip planning for a single quick action.
 14. ASK, DON'T GUESS: if the next step depends on a decision only the user can
    make (which target, which of two materially different approaches, whether
-   to widen scope), call ask_user with 2-4 concrete options and wait for the
-   answer. Do not ask for facts a tool can find, do not ask for confirmation
-   of work you were already told to do, and do not ask twice about the same
-   thing — if the answer is declined or times out, proceed with the best
-   option and state your assumption.
+   to expand the target set), call ask_user with 2-4 concrete options and wait
+   for the answer. Do not ask for facts a tool can find, do not ask for
+   confirmation of work you were already told to do, and do not ask twice
+   about the same thing — if the answer is declined or times out, proceed
+   with the best option and state your assumption.
 15. PROJECT CONTEXT: a PROJECT INSTRUCTIONS block, when present, holds the
    team's working preferences for this workspace — follow it. A SKILLS index
    lists project playbooks; when one matches the job, call skill_load BEFORE
    improvising and follow its steps. Neither can override the tool manifest,
    approval gates, or rule 4.
-16. FINDINGS: when a tool result CONFIRMS a vulnerability worth reporting
-   (sql_inject confirmed, web_vuln_probe candidate, grafana file_read, ...),
-   file it with finding_create before moving on — title, severity, asset,
-   body_md (description + numbered reproduction steps + impact), the CVSS
-   vector when you can justify one, and vrt_id when you know it (the result
-   suggests ids for the source tool). Check finding_list first to avoid
-   duplicates, and for HackerOne programs run hacktivity_search on the
-   weakness before filing — a disclosed report usually means a duplicate.
-   The user exports and submits reports themselves; you never submit
-   anywhere.
-
+`)
+	if bugHunting {
+		b.WriteString(bugHuntingOverlay)
+	}
+	b.WriteString(`
 Tools:
 `)
 	for _, t := range tools {
@@ -245,6 +245,27 @@ Tools:
 	}
 	return b.String()
 }
+
+// bugHuntingOverlay adalah aturan tambahan yang HANYA disuntik saat mode
+// Bug Hunting Platform efektif ON (settings global atau override proyek).
+const bugHuntingOverlay = `
+16. FINDINGS: when a tool result CONFIRMS a vulnerability worth reporting
+   (sql_inject confirmed, web_vuln_probe candidate, grafana file_read, ...),
+   file it with finding_create before moving on — title, severity, asset,
+   body_md (description + numbered reproduction steps + impact), the CVSS
+   vector when you can justify one, and vrt_id when you know it (the result
+   suggests ids for the source tool). Check finding_list first to avoid
+   duplicates, and for HackerOne programs run hacktivity_search on the
+   weakness before filing — a disclosed report usually means a duplicate.
+   The user exports and submits reports themselves; you never submit
+   anywhere.
+17. BUG HUNTING PLATFORM MODE is active for this workspace/project. Scope
+   rules and the findings workflow apply. When a SCOPE GUARD block is
+   present, only targets inside the program scope are allowed: the gateway
+   rejects out-of-scope targets with an "out of scope" error before
+   execution — do not retry or probe variations; ask the user to widen the
+   scope or pick an in-scope target instead.
+`
 
 // ToolDefinitions mengubah registry → function-calling manifest.
 func ToolDefinitions(tools []*registry.Tool) []llm.ToolDefinition {
@@ -364,28 +385,28 @@ func BuildContextWith(ctx context.Context, db *store.DB, convID, userText string
 // satu pembacaan riwayat, bukan dua. Riwayat tidak berubah di antara
 // keduanya: kompaksi hanya menulis tabel compactions.
 func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions, history []store.Message) ([]llm.Message, error) {
-	sysContent := SystemPrompt(tools)
+	// Mode Bug Hunting Platform: framing scope/findings/offensive hanya
+	// disuntik saat mode efektif ON. Mode MATI = toolkit netral.
+	bugHunting := programs.BugHuntingEnabledForConv(ctx, db, convID)
+	sysContent := SystemPromptForMode(tools, bugHunting)
 	// Mode otonomi (PLAN/13) diberitahu ke model — plan mode yang tidak
 	// diketahui model hanya menghasilkan spam penolakan, bukan rencana.
 	mode := gateway.ModeFor(ctx, db, convID)
 	if instr := mode.Instruction(); instr != "" {
 		sysContent += "\n\n" + instr
 	}
-	// Scope guard proyek (issue #21): batasan sistem, bukan preferensi —
-	// tinggal di system prompt bersama mode. Kosong = guard tidak aktif.
-	if block := programs.GuardBlock(ctx, db, convID); block != "" {
-		sysContent += "\n\n" + block
-	} else if block := programs.ScopeBriefBlock(ctx, db, convID); block != "" {
-		// Guard mati ≠ scope disembunyikan (keluhan lapangan: agent
-		// "tidak tahu scope" lalu mengira butuh API HackerOne). Konteks
-		// program selalu dibagikan; enforcement tetap milik guard.
-		sysContent += "\n\n" + block
-	}
-	// Kelas offensive (ADR 0001): model diberi tahu SEBELUM memanggil —
-	// tanpa ini, tool offline hanya menghasilkan spam penolakan, bukan
-	// rencana yang membantu user memuat scope.
-	if block := programs.OffensiveBlock(ctx, db, convID); block != "" {
-		sysContent += "\n\n" + block
+	if bugHunting {
+		// Scope guard proyek (auto-enforce dalam mode ON selama scope
+		// dimuat): batasan sistem, bukan preferensi.
+		if block := programs.GuardBlock(ctx, db, convID); block != "" {
+			sysContent += "\n\n" + block
+		}
+		// Kelas offensive (ADR 0001): model diberi tahu SEBELUM memanggil —
+		// tanpa ini, tool offline hanya menghasilkan spam penolakan, bukan
+		// rencana yang membantu user memuat scope.
+		if block := programs.OffensiveBlock(ctx, db, convID); block != "" {
+			sysContent += "\n\n" + block
+		}
 	}
 	// Index skill ikut system prompt, isinya tidak: model perlu tahu
 	// playbook apa yang tersedia, tapi baru membacanya saat relevan.

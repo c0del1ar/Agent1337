@@ -14,15 +14,17 @@ import (
 )
 
 // checkOffensiveScope mengizinkan panggilan tool offensive-class hanya
-// bila proyek sudah memuat program scope (programs.ScopeLoaded — satu
-// definisi "dimuat" bersama blok prompt). Pemanggil (Execute) meletakkan
-// ini SETELAH deny list — larangan kebijakan user tetap menang — dan
-// SEBELUM mode, sehingga tidak bisa dilewati mode otonomi apa pun,
-// termasuk full access: seperti scope guard, ini kepatuhan platform
-// (berjalan tanpa otorisasi program = pelanggaran), bukan preferensi
-// risiko yang bisa disetujui sekali lalu dilewati.
+// bila mode Bug Hunting Platform aktif untuk proyek ini DAN proyek sudah
+// memuat program scope (programs.ScopeLoaded — satu definisi "dimuat"
+// bersama blok prompt). Mode MATI = toolkit netral: prasyarat program
+// scope dilewati (tool tetap mengikuti gate persetujuan otonomi biasa).
+// Pemanggil (Execute) meletakkan ini SETELAH deny list — larangan
+// kebijakan user tetap menang — dan SEBELUM mode.
 func (g *Gateway) checkOffensiveScope(ctx context.Context, convID string, tool *registry.Tool) bool {
 	if !tool.Offensive {
+		return true
+	}
+	if !programs.BugHuntingEnabledForConv(ctx, g.db, convID) {
 		return true
 	}
 	return programs.ScopeLoaded(ctx, g.db, programs.WorkspaceIDFor(ctx, g.db, convID))

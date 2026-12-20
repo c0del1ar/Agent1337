@@ -46,6 +46,7 @@ func registerProductionClassTools() {
 func TestPayloadCraftBlockedWithoutScopeAtGateway(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 	conv, _ := g.db.CreateConversation(ctx, "pc-umum", "")
 
@@ -104,6 +105,7 @@ func TestEncodeChainNeedsNoScopeAnywhere(t *testing.T) {
 func TestHashCrackClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	// Tanpa scope: ditolak kelas + teraudit — meski binary engine juga
@@ -158,6 +160,7 @@ func TestHashCrackClassGating(t *testing.T) {
 func TestListenerClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	// Tanpa scope: listener_control ditolak kelas + teraudit.
@@ -272,6 +275,7 @@ func TestBeaconRowsEndToEnd(t *testing.T) {
 func TestPayloadGenerateClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	// Tanpa scope: ditolak kelas + teraudit — sebelum sempat menyentuh
@@ -392,6 +396,7 @@ func TestDeliverySliceEndToEnd(t *testing.T) {
 func TestPrivescLinuxClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	conv, _ := g.db.CreateConversation(ctx, "pl-umum", "")
@@ -414,6 +419,7 @@ func TestPrivescLinuxClassGating(t *testing.T) {
 func TestPrivescVerifyClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	conv, _ := g.db.CreateConversation(ctx, "pv-umum", "")
@@ -440,6 +446,7 @@ func TestPrivescVerifyClassGating(t *testing.T) {
 func TestPasswordSprayClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	conv, _ := g.db.CreateConversation(ctx, "ps-umum", "")
@@ -498,6 +505,7 @@ func TestPasswordSprayClassGating(t *testing.T) {
 func TestCredDumpClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	// Tanpa scope: ditolak kelas + teraudit.
@@ -527,6 +535,7 @@ func TestCredDumpClassGating(t *testing.T) {
 func TestPrivescWindowsClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	conv, _ := g.db.CreateConversation(ctx, "pw-umum", "")
@@ -549,6 +558,7 @@ func TestPrivescWindowsClassGating(t *testing.T) {
 func TestSSHAccessVerifyClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	conv, _ := g.db.CreateConversation(ctx, "sv-umum", "")
@@ -590,6 +600,7 @@ func TestSSHAccessVerifyClassGating(t *testing.T) {
 func TestSMBShareEnumClassGating(t *testing.T) {
 	registerProductionClassTools()
 	g, dir := newTestGatewayDir(t)
+	enableBugHunting(t, g)
 	ctx := context.Background()
 
 	conv, _ := g.db.CreateConversation(ctx, "se-umum", "")

@@ -43,6 +43,19 @@ var ValidKinds = []string{
 // model-visible.
 const SettingHackerOneToken = "programs.hackerone.token"
 
+// SettingBugHunting adalah kunci settings global untuk mode Bug Hunting
+// Platform (workspace-wide). Default MATI — agent adalah toolkit umum;
+// mode ini menyalakan framing scope, scope guard, dan prasyarat program
+// scope untuk tool offensive-class.
+const SettingBugHunting = "bugbounty.enabled"
+
+// Nilai tri-state override per proyek untuk mode Bug Hunting.
+const (
+	BugHuntingInherit = "inherit"
+	BugHuntingOn      = "on"
+	BugHuntingOff     = "off"
+)
+
 // MaxEntries membatasi satu scope (sink H1 + manual) supaya blok prompt
 // dan evaluasi guard tetap terkendala.
 const MaxEntries = 1000
@@ -61,15 +74,20 @@ type ScopeEntry struct {
 
 // ScopeConfig seluruh konfigurasi scope satu proyek.
 type ScopeConfig struct {
-	// Guard menyalakan penolakan gateway untuk target di luar scope.
-	// Default MATI: tanpa opt-in eksplisit, perilaku app tidak berubah.
-	Guard     bool         `json:"guard"`
-	Platform  string       `json:"platform,omitempty"` // hackerone | bugcrowd | other
-	Handle    string       `json:"handle,omitempty"`
-	Name      string       `json:"name,omitempty"`
-	PolicyURL string       `json:"policyUrl,omitempty"`
-	SyncedAt  int64        `json:"syncedAt,omitempty"`
-	Entries   []ScopeEntry `json:"entries"`
+	// Guard adalah field historis (issue #21). Sejak mode Bug Hunting
+	// Platform: guard=true pada proyek lama dibaca sebagai override mode
+	// `on` (back-compat); mode ON selalu menegakkan guard selama scope
+	// dimuat.
+	Guard bool `json:"guard"`
+	// BugHunting adalah override per proyek untuk mode Bug Hunting
+	// Platform: "" / "inherit" (default), "on", atau "off".
+	BugHunting string       `json:"bugHunting,omitempty"`
+	Platform   string       `json:"platform,omitempty"` // hackerone | bugcrowd | other
+	Handle     string       `json:"handle,omitempty"`
+	Name       string       `json:"name,omitempty"`
+	PolicyURL  string       `json:"policyUrl,omitempty"`
+	SyncedAt   int64        `json:"syncedAt,omitempty"`
+	Entries    []ScopeEntry `json:"entries"`
 	// Watch (issue #30): sinkron ulang berkala + delta scope terakhir.
 	Watch          bool       `json:"watch,omitempty"`
 	WatchIntervalS int64      `json:"watchIntervalS,omitempty"`
@@ -117,6 +135,10 @@ func Validate(cfg ScopeConfig) error {
 	if len(cfg.Entries) > MaxEntries {
 		return fmt.Errorf("scope: maksimum %d entri", MaxEntries)
 	}
+	if cfg.BugHunting != "" && cfg.BugHunting != BugHuntingInherit &&
+		cfg.BugHunting != BugHuntingOn && cfg.BugHunting != BugHuntingOff {
+		return fmt.Errorf("scope: bugHunting %q tidak dikenal (inherit|on|off)", cfg.BugHunting)
+	}
 	for _, e := range cfg.Entries {
 		if !validKind(e.Kind) {
 			return fmt.Errorf("scope: kind %q tidak dikenal", e.Kind)
@@ -153,6 +175,69 @@ func WorkspaceIDFor(ctx context.Context, db *store.DB, convID string) string {
 		return ""
 	}
 	return conv.WorkspaceID
+}
+
+// settingBool membaca setting boolean yang bisa tersimpan sebagai JSON
+// bool atau JSON string ("true"/"1"/"on"/"yes").
+func settingBool(ctx context.Context, db *store.DB, key string) bool {
+	if db == nil {
+		return false
+	}
+	raw, ok, err := db.GetSetting(ctx, key)
+	if err != nil || !ok {
+		return false
+	}
+	var v any
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		v = raw
+	}
+	switch x := v.(type) {
+	case bool:
+		return x
+	case string:
+		switch strings.ToLower(strings.TrimSpace(x)) {
+		case "true", "1", "on", "yes":
+			return true
+		}
+	}
+	return false
+}
+
+// GlobalBugHunting membaca default global mode Bug Hunting Platform
+// (settings `bugbounty.enabled`). Default MATI.
+func GlobalBugHunting(ctx context.Context, db *store.DB) bool {
+	return settingBool(ctx, db, SettingBugHunting)
+}
+
+// BugHuntingEnabled me-resolve mode efektif untuk satu proyek:
+// override proyek → default global → MATI. Back-compat: proyek lama
+// dengan Guard=true (tanpa override eksplisit) dianggap override `on`.
+// wsID kosong (percakapan tanpa proyek) mengikuti default global.
+func BugHuntingEnabled(ctx context.Context, db *store.DB, wsID string) bool {
+	if db == nil {
+		return false
+	}
+	if wsID != "" {
+		if cfg, ok := Load(ctx, db, wsID); ok {
+			switch cfg.BugHunting {
+			case BugHuntingOn:
+				return true
+			case BugHuntingOff:
+				return false
+			default:
+				if cfg.Guard {
+					return true
+				}
+			}
+		}
+	}
+	return GlobalBugHunting(ctx, db)
+}
+
+// BugHuntingEnabledForConv adalah bentuk conversation-scoped dari
+// BugHuntingEnabled: proyek percakapan → resolver yang sama.
+func BugHuntingEnabledForConv(ctx context.Context, db *store.DB, convID string) bool {
+	return BugHuntingEnabled(ctx, db, WorkspaceIDFor(ctx, db, convID))
 }
 
 // Evaluate memeriksa satu target (host, IP, CIDR, atau URL) terhadap
@@ -284,11 +369,11 @@ const (
 // percakapan umum) — pemanggil tidak menambahkan apa pun.
 func GuardBlock(ctx context.Context, db *store.DB, convID string) string {
 	wsID := WorkspaceIDFor(ctx, db, convID)
-	if wsID == "" {
+	if wsID == "" || !BugHuntingEnabled(ctx, db, wsID) {
 		return ""
 	}
 	cfg, ok := Load(ctx, db, wsID)
-	if !ok || !cfg.Guard {
+	if !ok || len(cfg.Entries) == 0 {
 		return ""
 	}
 	var b strings.Builder
@@ -396,7 +481,7 @@ func offensiveToolNames() []string {
 // proyek berarti tidak ada tempat memuat scope.
 func OffensiveBlock(ctx context.Context, db *store.DB, convID string) string {
 	names := offensiveToolNames()
-	if len(names) == 0 {
+	if len(names) == 0 || !BugHuntingEnabledForConv(ctx, db, convID) {
 		return ""
 	}
 	if wsID := WorkspaceIDFor(ctx, db, convID); wsID != "" && ScopeLoaded(ctx, db, wsID) {
@@ -414,97 +499,5 @@ func OffensiveBlock(ctx context.Context, db *store.DB, convID string) string {
 		b.WriteString("- " + name + "\n")
 		listed++
 	}
-	return strings.TrimRight(b.String(), "\n")
-}
-
-// ScopeBriefBlock merender blok KONTEKS PROGRAM SCOPE untuk system
-// prompt (keluhan lapangan: guard mati → agent tidak tahu scope sama
-// sekali, lalu mengira butuh API HackerOne). Berbeda dari GuardBlock:
-// blok ini muncul SETIAP proyek dengan scope dimuat — guard aktif atau
-// tidak. Bila guard aktif, GuardBlock sudah membawa informasi yang sama
-// plus kalimat enforcement, jadi blok ini sengaja kosong untuk
-// menghindari duplikasi.
-//
-// Isinya: identitas program, entri scope (in/excluded), eligibility
-// notes, dan cara memakainya (browser session + auth profile). Bound
-// sama dengan GuardBlock (blockMaxEntries/blockInstrChars).
-func ScopeBriefBlock(ctx context.Context, db *store.DB, convID string) string {
-	wsID := WorkspaceIDFor(ctx, db, convID)
-	if wsID == "" {
-		return ""
-	}
-	cfg, ok := Load(ctx, db, wsID)
-	if !ok || !cfg.Guard {
-		// guard mati: blok ini yang membawa konteks. Tanpa entri = tanpa
-		// konteks (ScopeLoaded = false).
-		if !ok || len(cfg.Entries) == 0 {
-			return ""
-		}
-	} else {
-		// guard aktif: GuardBlock sudah membawa scope + enforcement.
-		return ""
-	}
-
-	var b strings.Builder
-	b.WriteString("PROGRAM SCOPE for this project (context — the scope guard is NOT enforcing; these are the targets the user registered for bug hunting):\n")
-	if cfg.Platform != "" {
-		b.WriteString("Platform: " + cfg.Platform + "\n")
-	}
-	if cfg.Name != "" || cfg.Handle != "" {
-		b.WriteString("Program: ")
-		b.WriteString(cfg.Name)
-		if cfg.Handle != "" {
-			b.WriteString(" (handle: " + cfg.Handle + ")")
-		}
-		b.WriteString("\n")
-	}
-	if cfg.PolicyURL != "" {
-		b.WriteString("Policy: " + cfg.PolicyURL + "\n")
-	}
-	incl, excl := 0, 0
-	for _, e := range cfg.Entries {
-		if e.Excluded {
-			excl++
-		} else {
-			incl++
-		}
-	}
-	fmt.Fprintf(&b, "In scope (%d entries, %d exclusions):\n", incl, excl)
-	listed := 0
-	for _, e := range cfg.Entries {
-		if listed >= blockMaxEntries {
-			fmt.Fprintf(&b, "- … and %d more (see the project Scope panel)\n", incl+excl-listed)
-			break
-		}
-		if e.Excluded {
-			continue
-		}
-		line := "- " + e.Kind + " " + e.Value
-		if !e.Bounty {
-			line += " (no bounty)"
-		}
-		b.WriteString(line + "\n")
-		listed++
-	}
-	shown := 0
-	for _, e := range cfg.Entries {
-		if e.Excluded && shown < blockMaxEntries {
-			b.WriteString("- EXCLUDED " + e.Kind + " " + e.Value + "\n")
-			shown++
-		}
-	}
-	n := 0
-	for _, e := range cfg.Entries {
-		if e.Instruction == "" || n >= blockInstrMax {
-			continue
-		}
-		ins := e.Instruction
-		if len(ins) > blockInstrChars {
-			ins = ins[:blockInstrChars] + "…"
-		}
-		fmt.Fprintf(&b, "Eligibility note (%s %s): %s\n", e.Kind, e.Value, ins)
-		n++
-	}
-	b.WriteString("Using this scope: read the engagement page and authenticate with the browser_* tools (the user's platform session lives in the app browser; a project auth profile can be attached via browser_open auth_profile). The HackerOne API token — when set — only powers scope sync and disclosed-report search; manual scope entries above work without it. Register targets you discover on a program page with scope_add (the write parks for user approval).\n")
 	return strings.TrimRight(b.String(), "\n")
 }

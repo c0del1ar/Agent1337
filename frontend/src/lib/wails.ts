@@ -1403,6 +1403,8 @@ export interface ScopeDelta {
 
 export interface ScopeConfig {
   guard: boolean;
+  /** Tri-state override mode Bug Hunting Platform: inherit | on | off */
+  bugHunting?: "inherit" | "on" | "off";
   platform?: string;
   handle?: string;
   name?: string;
@@ -1442,6 +1444,7 @@ export async function scopeSyncHackerOne(
 
 /** Key settings token Hacker One (global, satu akun). */
 export const SETTING_H1_TOKEN = "programs.hackerone.token";
+export const SETTING_BUG_HUNTING = "bugbounty.enabled";
 
 /** Profil sesi per proyek (#28): replay header via param auth_profile. */
 export interface AuthProfile {
