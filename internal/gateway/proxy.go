@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
 	"agent1337/internal/audit"
 	"agent1337/internal/proctree"
 	"agent1337/internal/programs"
@@ -61,6 +63,78 @@ type ProxyProvider interface {
 // SetProxyProvider memasang provider traffic capture. Dipanggil main
 // setelah manager proxy dibuat.
 func (g *Gateway) SetProxyProvider(p ProxyProvider) { g.proxy = p }
+
+// isEphemeralConv melapor apakah percakapan adalah sesi Private/Ephemeral.
+func (g *Gateway) isEphemeralConv(ctx context.Context, convID string) bool {
+	if g.db == nil || convID == "" {
+		return false
+	}
+	conv, err := g.db.GetConversation(ctx, convID)
+	return err == nil && conv.Ephemeral
+}
+
+// DropEphemeralTraffic membuang flow in-memory milik percakapan private
+// yang sudah ditutup.
+func (g *Gateway) DropEphemeralTraffic(convID string) {
+	g.ephMu.Lock()
+	delete(g.ephFlows, convID)
+	g.ephMu.Unlock()
+}
+
+func (g *Gateway) appendEphemeralTraffic(convID string, f store.TrafficFlow) store.TrafficFlow {
+	if f.ID == "" {
+		f.ID = "tf_" + ulid.Make().String()
+	}
+	if f.StartedAt == 0 {
+		f.StartedAt = time.Now().Unix()
+	}
+	g.ephMu.Lock()
+	if g.ephFlows == nil {
+		g.ephFlows = map[string][]store.TrafficFlow{}
+	}
+	g.ephFlows[convID] = append(g.ephFlows[convID], f)
+	g.ephMu.Unlock()
+	return f
+}
+
+// listEphemeralTraffic mengembalikan flow terbaru dulu (meniru ListTrafficFlows).
+func (g *Gateway) listEphemeralTraffic(convID, wsID string, f registry.TrafficFilter) []store.TrafficFlow {
+	g.ephMu.Lock()
+	src := append([]store.TrafficFlow(nil), g.ephFlows[convID]...)
+	g.ephMu.Unlock()
+	out := make([]store.TrafficFlow, 0, len(src))
+	for i := len(src) - 1; i >= 0; i-- {
+		row := src[i]
+		if row.ProjectID != wsID {
+			continue
+		}
+		if f.Host != "" && !strings.EqualFold(row.Host, f.Host) {
+			continue
+		}
+		if f.Method != "" && !strings.EqualFold(row.Method, f.Method) {
+			continue
+		}
+		if f.Search != "" && !strings.Contains(strings.ToLower(row.URL), strings.ToLower(f.Search)) {
+			continue
+		}
+		out = append(out, row)
+		if f.Limit > 0 && len(out) >= f.Limit {
+			break
+		}
+	}
+	return out
+}
+
+func (g *Gateway) getEphemeralTraffic(convID, wsID, id string) (store.TrafficFlow, bool) {
+	g.ephMu.Lock()
+	defer g.ephMu.Unlock()
+	for _, row := range g.ephFlows[convID] {
+		if row.ID == id && row.ProjectID == wsID {
+			return row, true
+		}
+	}
+	return store.TrafficFlow{}, false
+}
 
 // projectExtrasFor merakit seluruh closure project-scoped yang dipakai
 // tool utility (proxy, aset/coverage, retest). Nil bila percakapan
@@ -152,7 +226,7 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 		return fmt.Errorf("%q di luar scope program proyek", targetURL)
 	}
 	record := func(f ProxyFlow) {
-		flow, err := g.db.InsertTrafficFlow(context.Background(), store.TrafficFlow{
+		row := store.TrafficFlow{
 			ProjectID:      wsID,
 			ConversationID: convID,
 			Source:         "proxy",
@@ -169,12 +243,14 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 			RespBodySHA256: bodySHA256(f.RespBody),
 			DurationMS:     f.DurationMS,
 			StartedAt:      f.StartedAt,
-		})
-		if err != nil {
-			g.log.Warn("gateway: record traffic flow", "err", err)
+		}
+		if g.isEphemeralConv(context.Background(), convID) {
+			g.appendEphemeralTraffic(convID, row)
 			return
 		}
-		_ = flow
+		if _, err := g.db.InsertTrafficFlow(context.Background(), row); err != nil {
+			g.log.Warn("gateway: record traffic flow", "err", err)
+		}
 	}
 	return map[string]any{
 		"proxy_start": registry.ProxyStartFunc(func(addr string, rewrites []registry.ProxyRewrite) (registry.ProxyStartResult, error) {
@@ -194,11 +270,17 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 			return stopped, addr, nil
 		}),
 		"proxy_flows": registry.ProxyFlowsFunc(func(f registry.TrafficFilter) ([]registry.TrafficSummary, error) {
-			rows, err := g.db.ListTrafficFlows(ctx, wsID, store.TrafficFilter{
-				Host: f.Host, Method: f.Method, Search: f.Search, Limit: f.Limit,
-			})
-			if err != nil {
-				return nil, err
+			var rows []store.TrafficFlow
+			var err error
+			if g.isEphemeralConv(ctx, convID) {
+				rows = g.listEphemeralTraffic(convID, wsID, f)
+			} else {
+				rows, err = g.db.ListTrafficFlows(ctx, wsID, store.TrafficFilter{
+					Host: f.Host, Method: f.Method, Search: f.Search, Limit: f.Limit,
+				})
+				if err != nil {
+					return nil, err
+				}
 			}
 			out := make([]registry.TrafficSummary, 0, len(rows))
 			for _, r := range rows {
@@ -207,6 +289,13 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 			return out, nil
 		}),
 		"traffic_get": registry.TrafficGetFunc(func(id string) (registry.TrafficDetail, error) {
+			if g.isEphemeralConv(ctx, convID) {
+				row, ok := g.getEphemeralTraffic(convID, wsID, strings.TrimSpace(id))
+				if !ok {
+					return registry.TrafficDetail{}, fmt.Errorf("store: traffic flow %s not found", id)
+				}
+				return trafficDetailOf(row), nil
+			}
 			row, err := g.db.GetTrafficFlow(ctx, wsID, strings.TrimSpace(id))
 			if err != nil {
 				return registry.TrafficDetail{}, err
@@ -214,7 +303,7 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 			return trafficDetailOf(row), nil
 		}),
 		"proxy_replay": registry.ProxyReplayFunc(func(t registry.ReplayTarget) (registry.ProxyReplayResult, error) {
-			method, targetURL, headers, body, err := g.replayTarget(ctx, wsID, t)
+			method, targetURL, headers, body, err := g.replayTarget(ctx, wsID, convID, t)
 			if err != nil {
 				g.record(audit.EventProxyReplay, "proxy_replay", "", audit.Detail{"flowId": t.FlowID, "url": t.URL}, audit.OutcomeError)
 				return registry.ProxyReplayResult{}, err
@@ -249,7 +338,7 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 				Err:     res.Err,
 			}
 			if res.Err == "" {
-				flow, err := g.db.InsertTrafficFlow(ctx, store.TrafficFlow{
+				row := store.TrafficFlow{
 					ProjectID:      wsID,
 					ConversationID: convID,
 					Source:         "replay",
@@ -265,8 +354,10 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 					RespBody:       string(res.Body),
 					RespBodySHA256: bodySHA256(res.Body),
 					StartedAt:      time.Now().Unix(),
-				})
-				if err == nil {
+				}
+				if g.isEphemeralConv(ctx, convID) {
+					out.FlowID = g.appendEphemeralTraffic(convID, row).ID
+				} else if flow, err := g.db.InsertTrafficFlow(ctx, row); err == nil {
 					out.FlowID = flow.ID
 				}
 			}
@@ -275,11 +366,21 @@ func (g *Gateway) proxyExtras(ctx context.Context, convID, wsID string) map[stri
 	}
 }
 
-func (g *Gateway) replayTarget(ctx context.Context, wsID string, t registry.ReplayTarget) (method, targetURL string, headers map[string][]string, body []byte, err error) {
+func (g *Gateway) replayTarget(ctx context.Context, wsID, convID string, t registry.ReplayTarget) (method, targetURL string, headers map[string][]string, body []byte, err error) {
 	if t.FlowID != "" {
-		row, err2 := g.db.GetTrafficFlow(ctx, wsID, strings.TrimSpace(t.FlowID))
-		if err2 != nil {
-			return "", "", nil, nil, err2
+		var row store.TrafficFlow
+		if g.isEphemeralConv(ctx, convID) {
+			var ok bool
+			row, ok = g.getEphemeralTraffic(convID, wsID, strings.TrimSpace(t.FlowID))
+			if !ok {
+				return "", "", nil, nil, fmt.Errorf("store: traffic flow %s not found", t.FlowID)
+			}
+		} else {
+			var err2 error
+			row, err2 = g.db.GetTrafficFlow(ctx, wsID, strings.TrimSpace(t.FlowID))
+			if err2 != nil {
+				return "", "", nil, nil, err2
+			}
 		}
 		method = row.Method
 		targetURL = row.URL

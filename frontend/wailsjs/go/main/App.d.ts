@@ -64,6 +64,8 @@ export function ChatStop(arg1:string):Promise<void>;
 
 export function ConversationCreate(arg1:string):Promise<store.Conversation>;
 
+export function ConversationCreatePrivate(arg1:string):Promise<store.Conversation>;
+
 export function ConversationDelete(arg1:string):Promise<void>;
 
 export function ConversationExportReport(arg1:string):Promise<string>;

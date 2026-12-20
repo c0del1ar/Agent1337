@@ -256,6 +256,7 @@ export namespace main {
 	    createdAt: number;
 	    updatedAt: number;
 	    workspaceId: string;
+	    ephemeral?: boolean;
 	    messages: store.Message[];
 	
 	    static createFrom(source: any = {}) {
@@ -269,6 +270,7 @@ export namespace main {
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
 	        this.workspaceId = source["workspaceId"];
+	        this.ephemeral = source["ephemeral"];
 	        this.messages = this.convertValues(source["messages"], store.Message);
 	    }
 	
@@ -1176,6 +1178,7 @@ export namespace programs {
 	
 	export class ScopeConfig {
 	    guard: boolean;
+	    bugHunting?: string;
 	    platform?: string;
 	    handle?: string;
 	    name?: string;
@@ -1194,6 +1197,7 @@ export namespace programs {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.guard = source["guard"];
+	        this.bugHunting = source["bugHunting"];
 	        this.platform = source["platform"];
 	        this.handle = source["handle"];
 	        this.name = source["name"];
@@ -1634,6 +1638,7 @@ export namespace store {
 	    createdAt: number;
 	    updatedAt: number;
 	    workspaceId: string;
+	    ephemeral?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Conversation(source);
@@ -1646,6 +1651,7 @@ export namespace store {
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
 	        this.workspaceId = source["workspaceId"];
+	        this.ephemeral = source["ephemeral"];
 	    }
 	}
 	export class CoverageEntry {

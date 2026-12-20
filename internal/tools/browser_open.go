@@ -45,6 +45,9 @@ func runBrowserOpen(ctx context.Context, in registry.Input, _ registry.Emitter) 
 		return registry.Output{}, err
 	}
 	opts := registry.BrowserOpenOpts{}
+	if priv, ok := in.Extra["private_session"].(bool); ok && priv {
+		opts.Private = true
+	}
 	if u := strParam(in.Params, "url", ""); u != "" {
 		opts.URL = u
 	}
@@ -67,6 +70,9 @@ func runBrowserOpen(ctx context.Context, in registry.Input, _ registry.Emitter) 
 		notes = append(notes,
 			"Session bound to the project's auth profile (kind cookie) — cookies are applied automatically on every navigation to non-platform hosts.",
 			"Platform hosts (Bugcrowd/HackerOne login windows) are excluded: your own platform login is never overwritten.")
+	}
+	if opts.Private {
+		notes = append(notes, "Private session: this browser runs with a temporary empty profile (no saved platform logins/cookies). The profile is discarded when the private session closes.")
 	}
 	if !info.Reused {
 		notes = append(notes, "New session opened. The persistent profile carries the user's platform logins — if the page asks for login, direct the user to Settings; do NOT enter credentials.")

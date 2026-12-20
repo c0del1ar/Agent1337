@@ -20,6 +20,7 @@ import {
   parseSetting,
   saveSettings,
   SETTING_BUG_HUNTING,
+  SETTING_COMPUTER_ENABLED,
   type SkillInfo,
   providerPresets,
   type ProviderPreset,
@@ -150,6 +151,9 @@ export function SettingsPage({
   /** Mode Bug Hunting Platform global (workspace-wide). */
   const [bugHuntingMode, setBugHuntingMode] = useState(false);
   const [bugHuntingMsg, setBugHuntingMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
+  /** Opt-in kontrol komputer (computer_* tools). */
+  const [computerEnabled, setComputerEnabled] = useState(false);
+  const [computerMsg, setComputerMsg] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -175,6 +179,7 @@ export function SettingsPage({
     });
     getSettings().then((settings) => {
       setBugHuntingMode(parseSetting(settings[SETTING_BUG_HUNTING]) === "true");
+      setComputerEnabled(parseSetting(settings[SETTING_COMPUTER_ENABLED]) === "true");
     });
   }, [open]);
 
@@ -442,6 +447,22 @@ export function SettingsPage({
     } catch (err) {
       setBugHuntingMode(!next);
       setBugHuntingMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+    }
+  };
+
+  const toggleComputerControl = async () => {
+    const next = !computerEnabled;
+    setComputerEnabled(next);
+    setComputerMsg(null);
+    try {
+      await saveSettings({ [SETTING_COMPUTER_ENABLED]: next ? "true" : "false" });
+      setComputerMsg({
+        kind: "ok",
+        msg: next ? "Computer control enabled — computer_* tools are now callable (approval-gated)." : "Computer control disabled.",
+      });
+    } catch (err) {
+      setComputerEnabled(!next);
+      setComputerMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
     }
   };
 
@@ -1412,6 +1433,44 @@ export function SettingsPage({
                 <p className="text-muted settings-note">
                   Disabling native-first is logged in the audit trail.
                 </p>
+
+                <div className="settings-sublabel">Computer Control (opt-in)</div>
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <div className="settings-row-title">Allow computer control</div>
+                    <div className="settings-row-desc">
+                      Enables the <span className="mono">computer_*</span> tools (screen capture,
+                      mouse, keyboard, window list) so the agent can drive this computer when you
+                      ask it to. Disabled by default. Every action is risk-high and requires your
+                      approval unless the conversation runs in full access mode; hardware input
+                      needs <span className="mono">xdotool</span> /{" "}
+                      <span className="mono">wtype</span> / <span className="mono">grim</span> on
+                      Linux. Every action is audited.
+                    </div>
+                  </div>
+                  <div className="settings-switch-group">
+                    <span className={`settings-switch-state ${computerEnabled ? "is-on" : "is-off"}`}>
+                      {computerEnabled ? "On" : "Off"}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={computerEnabled}
+                      className="settings-switch"
+                      aria-label="Allow computer control"
+                      onClick={() => void toggleComputerControl()}
+                    >
+                      <span className="settings-switch-track">
+                        <span className="settings-switch-thumb" />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+                {computerMsg && (
+                  <p className={computerMsg.kind === "ok" ? "text-ok" : "text-error"}>
+                    {computerMsg.msg}
+                  </p>
+                )}
 
                 <div className="settings-sublabel">Tool Deny List</div>
                 <p className="text-muted settings-note">

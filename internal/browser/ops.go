@@ -96,24 +96,42 @@ func (m *Manager) Open(ctx context.Context, convID string, opts registry.Browser
 	}
 
 	m.mu.Lock()
-	if s, ok := m.sessions[convID]; ok && m.drv != nil && m.drvHeadless == headless {
-		s.mu.Lock()
-		s.lastUsed = m.now()
-		// Re-bind auth: open ulang dengan profil lain menggantikan yang
-		// lama; open tanpa auth TIDAK melepas profil yang sudah terikat.
-		if auth != nil {
-			s.auth = auth
+	if s, ok := m.sessions[convID]; ok && s.private == opts.Private {
+		var drvReady, headlessMatch bool
+		if opts.Private {
+			drvReady = m.privateDrv != nil
+			headlessMatch = m.privateHeadless == headless
+		} else {
+			drvReady = m.drv != nil
+			headlessMatch = m.drvHeadless == headless
 		}
-		s.mu.Unlock()
-		m.mu.Unlock()
-		if opts.URL != "" {
-			return m.Navigate(ctx, convID, opts.URL, navTimeoutDef)
+		if drvReady && headlessMatch {
+			s.mu.Lock()
+			s.lastUsed = m.now()
+			// Re-bind auth: open ulang dengan profil lain menggantikan yang
+			// lama; open tanpa auth TIDAK melepas profil yang sudah terikat.
+			if auth != nil {
+				s.auth = auth
+			}
+			s.mu.Unlock()
+			m.mu.Unlock()
+			if opts.URL != "" {
+				return m.Navigate(ctx, convID, opts.URL, navTimeoutDef)
+			}
+			return pageInfoOf(s), nil
 		}
-		return pageInfoOf(s), nil
 	}
 	m.mu.Unlock()
 
-	drv, err := m.ensureBrowser(ctx, headless)
+	var drv driver
+	var err error
+	if opts.Private {
+		m.mu.Lock()
+		drv, err = m.ensurePrivateBrowserLocked(ctx, headless)
+		m.mu.Unlock()
+	} else {
+		drv, err = m.ensureBrowser(ctx, headless)
+	}
 	if err != nil {
 		return registry.BrowserPageInfo{}, err
 	}
@@ -129,7 +147,7 @@ func (m *Manager) Open(ctx context.Context, convID string, opts registry.Browser
 	if err != nil {
 		return registry.BrowserPageInfo{}, err
 	}
-	s := &session{convID: convID, tab: tab, refs: map[string]string{}, lastUsed: m.now(), auth: auth}
+	s := &session{convID: convID, tab: tab, private: opts.Private, refs: map[string]string{}, lastUsed: m.now(), auth: auth}
 	m.dialogWatch(s)
 	m.mu.Lock()
 	m.sessions[convID] = s
@@ -137,7 +155,7 @@ func (m *Manager) Open(ctx context.Context, convID string, opts registry.Browser
 	if auth != nil {
 		m.log.Info("browser: session bound to auth profile (cookie)", "conv", convID)
 	}
-	m.log.Info("browser: session opened", "conv", convID, "headless", headless, "family", string(drv.Family()))
+	m.log.Info("browser: session opened", "conv", convID, "headless", headless, "private", opts.Private, "family", string(drv.Family()))
 
 	if opts.URL != "" {
 		return m.Navigate(ctx, convID, opts.URL, navTimeoutDef)

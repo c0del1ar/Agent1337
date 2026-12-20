@@ -89,6 +89,10 @@ type BrowserOpenOpts struct {
 	// saat navigasi; kind bearer/header TIDAK didukung browser (pakai
 	// login window) — manager menolak dengan pesan jelas.
 	Auth *AuthHeader
+	// Private = sesi Private/Ephemeral: browser dijalankan dengan profil
+	// sementara (dir temp, kosong dari cookie/login user) yang dihapus
+	// saat sesi private terakhir ditutup — tidak menyentuh profil persisten.
+	Private bool
 }
 
 // BrowserManager implementasi di-inject gateway ke Input.Extra["browser"].

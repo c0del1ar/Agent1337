@@ -408,21 +408,36 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 			sysContent += "\n\n" + block
 		}
 	}
-	// Index skill ikut system prompt, isinya tidak: model perlu tahu
-	// playbook apa yang tersedia, tapi baru membacanya saat relevan.
-	discovered := skills.Discover(opts.Roots)
-	if all, err := db.AllSettings(ctx); err == nil {
-		discovered = skills.WithoutDisabled(discovered, skills.ParseDisabled(all[skills.SettingDisabled]))
+	ephemeral := false
+	if conv, err := db.GetConversation(ctx, convID); err == nil {
+		ephemeral = conv.Ephemeral
 	}
-	if idx := skills.Index(discovered); idx != "" {
-		sysContent += "\n\n" + idx
+	if ephemeral {
+		sysContent += "\n\nPRIVATE SESSION: this conversation is ephemeral. History, task artifacts, " +
+			"attachments, traffic captures, and the browser profile are discarded when the session " +
+			"closes (the browser uses a temporary empty profile — no saved platform logins). Project " +
+			"instruction/memory blocks (AGENTS.md/CLAUDE.md) and the skills index are not injected. " +
+			"Approval gates and the audit trail still apply."
+	} else {
+		// Index skill ikut system prompt, isinya tidak: model perlu tahu
+		// playbook apa yang tersedia, tapi baru membacanya saat relevan.
+		discovered := skills.Discover(opts.Roots)
+		if all, err := db.AllSettings(ctx); err == nil {
+			discovered = skills.WithoutDisabled(discovered, skills.ParseDisabled(all[skills.SettingDisabled]))
+		}
+		if idx := skills.Index(discovered); idx != "" {
+			sysContent += "\n\n" + idx
+		}
 	}
 	msgs := []llm.Message{{Role: llm.RoleSystem, Content: sysContent}}
 
 	// Instruksi proyek sebelum daftar kerja: aturan tim (scope, format
-	// laporan) membentuk rencana, bukan sebaliknya.
-	if block := instructionBlock(opts.Roots); block != "" {
-		msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: block})
+	// laporan) membentuk rencana, bukan sebaliknya. Sesi Private tidak
+	// menyuntik memory/instruksi proyek (mode incognito).
+	if !ephemeral {
+		if block := instructionBlock(opts.Roots); block != "" {
+			msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: block})
+		}
 	}
 
 	// Daftar kerja percakapan ikut tiap giliran: rencana yang hanya hidup

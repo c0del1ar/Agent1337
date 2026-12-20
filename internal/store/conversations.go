@@ -19,16 +19,33 @@ type Conversation struct {
 	// WorkspaceID: proyek yang percakapan ini ikuti (PLAN/08 post-MVP
 	// multi-workspace). Kosong = percakapan umum ("Tasks") tanpa proyek.
 	WorkspaceID string `json:"workspaceId"`
+	// Ephemeral menandai sesi Private: berjalan normal selama aktif,
+	// tetapi seluruh state/artifact dibersihkan saat ditutup/restart.
+	Ephemeral bool `json:"ephemeral,omitempty"`
 }
 
 // CreateConversation membuat percakapan baru (title kosong → diisi dari
 // pesan pertama). workspaceID kosong = percakapan umum.
 func (d *DB) CreateConversation(ctx context.Context, title, workspaceID string) (Conversation, error) {
+	return d.createConversation(ctx, title, workspaceID, false)
+}
+
+// CreatePrivateConversation membuat percakapan ephemeral (sesi Private):
+// lihat Ephemeral pada Conversation.
+func (d *DB) CreatePrivateConversation(ctx context.Context, title, workspaceID string) (Conversation, error) {
+	return d.createConversation(ctx, title, workspaceID, true)
+}
+
+func (d *DB) createConversation(ctx context.Context, title, workspaceID string, ephemeral bool) (Conversation, error) {
 	now := time.Now().Unix()
-	c := Conversation{ID: "c_" + ulid.Make().String(), Title: title, CreatedAt: now, UpdatedAt: now, WorkspaceID: workspaceID}
+	c := Conversation{ID: "c_" + ulid.Make().String(), Title: title, CreatedAt: now, UpdatedAt: now, WorkspaceID: workspaceID, Ephemeral: ephemeral}
+	eph := 0
+	if ephemeral {
+		eph = 1
+	}
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO conversations (id, title, created_at, updated_at, workspace_id) VALUES (?, ?, ?, ?, ?)`,
-		c.ID, c.Title, c.CreatedAt, c.UpdatedAt, c.WorkspaceID)
+		INSERT INTO conversations (id, title, created_at, updated_at, workspace_id, ephemeral) VALUES (?, ?, ?, ?, ?, ?)`,
+		c.ID, c.Title, c.CreatedAt, c.UpdatedAt, c.WorkspaceID, eph)
 	if err != nil {
 		return Conversation{}, fmt.Errorf("store: create conversation: %w", err)
 	}
@@ -50,7 +67,7 @@ func (d *DB) TouchConversation(ctx context.Context, id, title string) error {
 // ListConversations terurut terbaru dulu.
 func (d *DB) ListConversations(ctx context.Context, limit int) ([]Conversation, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT id, title, created_at, updated_at, workspace_id FROM conversations
+		SELECT id, title, created_at, updated_at, workspace_id, ephemeral FROM conversations
 		ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list conversations: %w", err)
@@ -59,9 +76,11 @@ func (d *DB) ListConversations(ctx context.Context, limit int) ([]Conversation, 
 	out := make([]Conversation, 0, limit)
 	for rows.Next() {
 		var c Conversation
-		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID); err != nil {
+		var eph int
+		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID, &eph); err != nil {
 			return nil, err
 		}
+		c.Ephemeral = eph != 0
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -71,7 +90,7 @@ func (d *DB) ListConversations(ctx context.Context, limit int) ([]Conversation, 
 // (multi-workspace), terbaru dulu.
 func (d *DB) ListConversationsByWorkspace(ctx context.Context, workspaceID string, limit int) ([]Conversation, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT id, title, created_at, updated_at, workspace_id FROM conversations
+		SELECT id, title, created_at, updated_at, workspace_id, ephemeral FROM conversations
 		WHERE workspace_id = ?
 		ORDER BY updated_at DESC LIMIT ?`, workspaceID, limit)
 	if err != nil {
@@ -81,9 +100,11 @@ func (d *DB) ListConversationsByWorkspace(ctx context.Context, workspaceID strin
 	out := make([]Conversation, 0, limit)
 	for rows.Next() {
 		var c Conversation
-		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID); err != nil {
+		var eph int
+		if err := rows.Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID, &eph); err != nil {
 			return nil, err
 		}
+		c.Ephemeral = eph != 0
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -202,11 +223,13 @@ func (d *DB) GetConversationAttachmentIDs(ctx context.Context, conversationID st
 // GetConversation by ID.
 func (d *DB) GetConversation(ctx context.Context, id string) (Conversation, error) {
 	var c Conversation
+	var eph int
 	err := d.QueryRowContext(ctx, `
-		SELECT id, title, created_at, updated_at, workspace_id FROM conversations WHERE id = ?`, id).
-		Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID)
+		SELECT id, title, created_at, updated_at, workspace_id, ephemeral FROM conversations WHERE id = ?`, id).
+		Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.WorkspaceID, &eph)
 	if err == sql.ErrNoRows {
 		return Conversation{}, fmt.Errorf("store: conversation %s not found", id)
 	}
+	c.Ephemeral = eph != 0
 	return c, err
 }

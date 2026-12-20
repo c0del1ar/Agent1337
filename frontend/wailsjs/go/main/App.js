@@ -106,6 +106,10 @@ export function ConversationCreate(arg1) {
   return window['go']['main']['App']['ConversationCreate'](arg1);
 }
 
+export function ConversationCreatePrivate(arg1) {
+  return window['go']['main']['App']['ConversationCreatePrivate'](arg1);
+}
+
 export function ConversationDelete(arg1) {
   return window['go']['main']['App']['ConversationDelete'](arg1);
 }

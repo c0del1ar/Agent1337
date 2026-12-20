@@ -3,6 +3,7 @@ import {
   Agent1337Logo,
   ChevronDownIcon,
   ChevronRightIcon,
+  EyeOffIcon,
   FolderIcon,
   PanelLeftIcon,
   PinIcon,
@@ -39,6 +40,7 @@ const FindingsPanel = lazy(() =>
 );
 import {
   conversationCreate,
+  conversationCreatePrivate,
   conversationDelete,
   conversationList,
   playbookList,
@@ -218,6 +220,19 @@ export function Sidebar({
   const newChatIn = (wsId: string | null) => {
     setPendingWorkspace(wsId);
     onNewChat();
+  };
+
+  /** Sesi Private: percakapan ephemeral (browser profil temp, tanpa
+   * memory/instruction proyek, state dibuang saat ditutup). */
+  const newPrivateChatIn = async (wsId: string | null) => {
+    try {
+      const conv = await conversationCreatePrivate(wsId ?? "");
+      const list = await conversationList();
+      setConversationsOuter(list);
+      await openConversation(conv.id);
+    } catch (err) {
+      toast.error("Could not start private session", errorText(err));
+    }
   };
 
   /** Jalankan playbook: buat percakapan baru di proyek ini, lalu run. */
@@ -467,7 +482,14 @@ export function Sidebar({
                 onKeyDown={handleConvKeyDown}
                 title={c.title || "New chat"}
               >
-                <span className="task-list-name">{c.title || "New chat"}</span>
+                <span className="task-list-name">
+                  {c.title || "New chat"}
+                  {c.ephemeral && (
+                    <span className="pill" title="Private session — state is discarded when closed">
+                      private
+                    </span>
+                  )}
+                </span>
               </button>
               <button
                 type="button"
@@ -567,6 +589,18 @@ export function Sidebar({
           <PlusIcon />
           {!isCollapsed && <span>New chat</span>}
         </button>
+        {!isCollapsed && (
+          <button
+            type="button"
+            className="btn-new-chat"
+            onClick={() => void newPrivateChatIn(null)}
+            title="New private session — ephemeral state, temporary browser profile"
+            aria-label="New private session"
+          >
+            <EyeOffIcon />
+            <span>Private session</span>
+          </button>
+        )}
 
         {isCollapsed && pendingGates.length > 0 && (
           <button
@@ -725,6 +759,15 @@ export function Sidebar({
                         >
                           <PlusIcon size={11} />
                           <span>New chat</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="project-new-chat"
+                          onClick={() => void newPrivateChatIn(ws.id)}
+                          title="New private session in this project — ephemeral state"
+                        >
+                          <EyeOffIcon size={11} />
+                          <span>Private session</span>
                         </button>
                         <button
                           type="button"

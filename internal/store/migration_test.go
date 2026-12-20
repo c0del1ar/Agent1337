@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-const latestMigrationVersion = 14
+const latestMigrationVersion = 15
 
 func openAtPath(t *testing.T, path string) *DB {
 	t.Helper()
@@ -126,7 +126,7 @@ func TestPendingMigrationsOrderingAndNames(t *testing.T) {
 	if len(all) != latestMigrationVersion {
 		t.Fatalf("jumlah migrasi = %d, ingin %d", len(all), latestMigrationVersion)
 	}
-	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction", "workspaces", "reasoning", "reports", "findings", "findings_lifecycle", "traffic", "graph", "findings_retest"}
+	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction", "workspaces", "reasoning", "reports", "findings", "findings_lifecycle", "traffic", "graph", "findings_retest", "private_sessions"}
 	for i, m := range all {
 		if m.version != i+1 {
 			t.Errorf("migrasi[%d].version = %d, ingin %d (harus terurut naik)", i, m.version, i+1)

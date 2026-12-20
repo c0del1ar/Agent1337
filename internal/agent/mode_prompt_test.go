@@ -81,3 +81,54 @@ func TestBuildContextGatesBugHuntingFraming(t *testing.T) {
 		}
 	}
 }
+
+// TestPrivateSessionPromptSkipsMemoryAndInstructions: sesi ephemeral
+// tidak menyuntik PROJECT INSTRUCTIONS/SKILLS dan memberi catatan PRIVATE.
+func TestPrivateSessionPromptSkipsMemoryAndInstructions(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "app.db"), nil)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	ctx := context.Background()
+	root := t.TempDir()
+	writeAt(t, filepath.Join(root, "AGENTS.md"), "SCOPE: secret team rule")
+
+	normal, _ := db.CreateConversation(ctx, "normal", "")
+	priv, _ := db.CreatePrivateConversation(ctx, "private", "")
+
+	msgs, err := BuildContextWith(ctx, db, normal.ID, "hi", nil, nil, ContextOptions{Roots: []string{root}})
+	if err != nil {
+		t.Fatalf("BuildContext normal: %v", err)
+	}
+	joined := ""
+	for _, m := range msgs {
+		joined += m.Content + "\n"
+	}
+	if !strings.Contains(joined, "PROJECT INSTRUCTIONS") || !strings.Contains(joined, "secret team rule") {
+		t.Fatalf("normal session harus membawa instruksi proyek")
+	}
+	if strings.Contains(msgs[0].Content, "PRIVATE SESSION") {
+		t.Error("normal session tidak boleh punya PRIVATE SESSION")
+	}
+
+	msgs, err = BuildContextWith(ctx, db, priv.ID, "hi", nil, nil, ContextOptions{Roots: []string{root}})
+	if err != nil {
+		t.Fatalf("BuildContext private: %v", err)
+	}
+	joined = ""
+	for _, m := range msgs {
+		joined += m.Content + "\n"
+	}
+	if !strings.Contains(msgs[0].Content, "PRIVATE SESSION") {
+		t.Error("private session harus punya catatan PRIVATE SESSION")
+	}
+	if strings.Contains(joined, "secret team rule") {
+		t.Error("private session tidak boleh menyuntik instruksi proyek (AGENTS.md)")
+	}
+	for _, m := range msgs[1:] {
+		if strings.Contains(m.Content, "PROJECT INSTRUCTIONS") {
+			t.Errorf("private session tidak boleh punya blok instruksi proyek: %q", m.Content)
+		}
+	}
+}

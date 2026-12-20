@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -151,6 +152,12 @@ type Gateway struct {
 	// menolak dengan pesan "tidak tersedia" — build tanpa runtime agent
 	// (dev/test) tidak boleh membuat model mengira pertanyaannya terkirim.
 	interact Interaction
+
+	// Traffic flow untuk sesi Private/Ephemeral hidup di memori saja
+	// (tidak pernah ditulis ke SQLite): proxy_flows/traffic_get/proxy_replay
+	// tetap berfungsi selama sesi, lalu hilang saat sesi ditutup.
+	ephMu    sync.Mutex
+	ephFlows map[string][]store.TrafficFlow
 }
 
 func New(db *store.DB, aud *audit.Recorder, tasks *taskmgr.Manager, logger *slog.Logger) *Gateway {
@@ -239,6 +246,18 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 			"args": auditArgs(toolName, args)["args"], "reason": reason,
 		}, audit.OutcomeRejected)
 		g.log.Warn("gateway: tool call denied by deny list", "tool", toolName)
+		return Result{Status: "rejected", Error: reason}
+	}
+
+	// Kontrol komputer lokal (opsional): opt-in lewat setting
+	// computer.enabled. Ditolak sebelum gate/mode — user harus menyalakan
+	// setting dulu (bukan sekadar prod approval sekali jalan).
+	if strings.HasPrefix(toolName, "computer_") && !g.computerControlEnabled(ctx) {
+		reason := "computer control is disabled — enable \"Allow computer control\" in Settings → Shell & Security first"
+		g.record(audit.EventPolicyDeny, toolName, "", audit.Detail{
+			"args": auditArgs(toolName, args)["args"], "reason": "computer control disabled",
+		}, audit.OutcomeRejected)
+		g.log.Warn("gateway: computer tool blocked, setting disabled", "tool", toolName)
 		return Result{Status: "rejected", Error: reason}
 	}
 
@@ -455,10 +474,20 @@ func (g *Gateway) taskExtras(convID string, authHdr registry.AuthHeader, hasAuth
 		// Path workspace untuk tool yang membaca aset proyek (wordlist
 		// wl:<name>, ticket #66) — kosong untuk percakapan umum.
 		map[string]any{"workspace_path": g.context.WorkspacePath},
+		g.privateSessionExtra(convID),
 		taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID),
 		g.projectExtrasFor(context.Background(), convID),
 		browserExtra(g.browser),
 		g.scopeSaveExtra(context.Background(), convID))
+}
+
+// privateSessionExtra menandai tool bahwa percakapan ini sesi Private
+// (ephemeral) — browser_open memakai profil temp terpisah.
+func (g *Gateway) privateSessionExtra(convID string) map[string]any {
+	if !g.isEphemeralConv(context.Background(), convID) {
+		return nil
+	}
+	return map[string]any{"private_session": true}
 }
 
 // browserExtra bungkus manager browser untuk Extra; nil → tidak ada
@@ -761,6 +790,9 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	// Harness interaktif: closure terikat percakapan, supaya tool tidak
 	// perlu tahu store/UI. Tool tetap utility murni — efek sampingnya
 	// hidup di implementasi yang disuntikkan.
+	if g.isEphemeralConv(context.Background(), convID) {
+		extra["private_session"] = true
+	}
 	if g.interact != nil && convID != "" {
 		extra["todo_list"] = registry.TodoListFunc(func() ([]registry.TodoItem, error) {
 			return g.interact.TodoList(convID)

@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -86,6 +87,13 @@ type Manager struct {
 	sessions    map[string]*session
 	loginTabs   map[string]tabHandle // platform id → tab jendela login
 
+	// Private/Ephemeral: proses browser terpisah dengan profil dir
+	// sementara — cookies/login user tidak pernah bernoda ke sesi private
+	// dan seluruh jejak profil hilang saat sesi private terakhir tutup.
+	privateDrv        driver
+	privateHeadless   bool
+	privateProfileDir string
+
 	reaperStop chan struct{}
 	reaperOnce sync.Once
 
@@ -95,8 +103,9 @@ type Manager struct {
 
 // session satu percakapan: SATU tab + peta ref snapshot terakhir.
 type session struct {
-	convID string
-	tab    tabHandle
+	convID  string
+	tab     tabHandle
+	private bool
 
 	mu       sync.Mutex
 	refs     map[string]string // ref → deskripsi elemen (pesan error/stale)
@@ -162,7 +171,7 @@ func (m *Manager) ensureBrowser(ctx context.Context, headless bool) (driver, err
 		if m.drvHeadless == headless {
 			return m.drv, nil
 		}
-		m.closeBrowserLocked("headless mode changed (relaunch)")
+		m.closePersistentLocked("headless mode changed (relaunch)")
 	}
 	det, err := m.selectBrowser(ctx)
 	if err != nil {
@@ -184,10 +193,20 @@ func (m *Manager) ensureBrowser(ctx context.Context, headless bool) (driver, err
 	return drv, nil
 }
 
-// closeBrowserLocked menutup seluruh sesi + login tab + proses browser.
-// m.mu HARUS terkunci.
+// closeBrowserLocked menutup seluruh sesi + login tab + proses browser
+// (termasuk proses private + profil temp-nya). m.mu HARUS terkunci.
 func (m *Manager) closeBrowserLocked(reason string) {
+	m.closePersistentLocked(reason)
+	m.closePrivateLocked(reason)
+}
+
+// closePersistentLocked menutup sesi non-private + login tab + proses
+// browser persisten saja (proses private tidak disentuh). m.mu HARUS terkunci.
+func (m *Manager) closePersistentLocked(reason string) {
 	for id, s := range m.sessions {
+		if s.private {
+			continue
+		}
 		_ = s.tab.Close(context.Background())
 		delete(m.sessions, id)
 	}
@@ -201,15 +220,91 @@ func (m *Manager) closeBrowserLocked(reason string) {
 	}
 }
 
-// closeBrowserIfIdle menutup browser bila tidak ada sesi maupun login tab.
-// Dipanggil setelah sesi ditutup (reaper/close) agar lock profil dir
-// tidak dipegang tanpa alasan.
+// closePrivateLocked menutup proses browser private + sesi private yang
+// tersisa, lalu menghapus folder profil sementara. m.mu HARUS terkunci.
+func (m *Manager) closePrivateLocked(reason string) {
+	closed := false
+	for id, s := range m.sessions {
+		if s.private {
+			_ = s.tab.Close(context.Background())
+			delete(m.sessions, id)
+			closed = true
+		}
+	}
+	if m.privateDrv != nil {
+		m.privateDrv.Close(reason)
+		m.privateDrv = nil
+		closed = true
+	}
+	if m.privateProfileDir != "" {
+		_ = os.RemoveAll(m.privateProfileDir)
+		m.privateProfileDir = ""
+		closed = true
+	}
+	if closed {
+		m.log.Info("browser: private browser closed", "reason", reason)
+	}
+}
+
+// closeBrowserIfIdle menutup browser bila tidak ada sesi maupun login tab,
+// dan menutup proses private bila tidak ada sesi private tersisa.
 func (m *Manager) closeBrowserIfIdle() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.drv != nil && len(m.sessions) == 0 && len(m.loginTabs) == 0 {
-		m.closeBrowserLocked("no active sessions")
+	hasPrivate, hasPersistent := false, len(m.loginTabs) > 0
+	for _, s := range m.sessions {
+		if s.private {
+			hasPrivate = true
+		} else {
+			hasPersistent = true
+		}
 	}
+	if m.privateDrv != nil && !hasPrivate {
+		m.closePrivateLocked("no active private sessions")
+	}
+	if m.drv != nil && !hasPersistent {
+		m.closePersistentLocked("no active sessions")
+	}
+}
+
+// ensurePrivateBrowser mengembalikan driver browser private, meluncurkan
+// proses terpisah dengan profil dir sementara bila perlu. m.mu HARUS
+// terkunci saat keluar dari helper internal ini (dipanggil dengan lock).
+func (m *Manager) ensurePrivateBrowserLocked(ctx context.Context, headless bool) (driver, error) {
+	if m.privateDrv != nil {
+		if m.privateHeadless == headless {
+			return m.privateDrv, nil
+		}
+		m.closePrivateLocked("private headless mode changed (relaunch)")
+	}
+	det, err := m.selectBrowser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "agent1337-browser-private-")
+	if err != nil {
+		return nil, fmt.Errorf("browser: private profile dir: %w", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	var drv driver
+	switch det.Family {
+	case FamilyFirefox:
+		drv, err = newBIDIDriver(det.Path, headless, dir, m.log)
+	case FamilyChromium, "":
+		drv, err = newCDPDriver(det.Path, headless, dir, m.log)
+	}
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	m.privateDrv = drv
+	m.privateHeadless = headless
+	m.privateProfileDir = dir
+	m.log.Info("browser: private browser launched", "headless", headless, "family", string(det.Family))
+	return drv, nil
 }
 
 // ---- sesi ---------------------------------------------------------------

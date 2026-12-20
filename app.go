@@ -157,6 +157,9 @@ func (a *App) startup(ctx context.Context) {
 		a.mcp.SetEmitter(sink)
 	}
 	a.logger.Info("app: startup", "workspace", a.workspace)
+	// Sesi Private tidak boleh bertahan melewati restart — sisa crash
+	// dibersihkan sebelum UI membaca daftar percakapan.
+	a.purgeStaleEphemeralSessions(ctx)
 	// Retensi & kebersihan workspace (PLAN/06 §5): prune task_logs > 7
 	// hari + sapu folder Results yatim, sekarang lalu tiap 24 jam.
 	housekeeping.Start(ctx, a.db, a.workspace, a.logger)
@@ -253,6 +256,8 @@ func (a *App) shutdown(ctx context.Context) {
 	} else {
 		a.tasks.Stop()
 	}
+	// Sesi Private tidak boleh bertahan melewati shutdown.
+	a.purgeStaleEphemeralSessions(context.Background())
 	if err := a.db.Close(); err != nil {
 		a.logger.Error("app: close db", "err", err)
 	}
@@ -1120,11 +1125,18 @@ type ConversationDetail struct {
 }
 
 // ConversationDelete menghapus percakapan (artifact file tetap).
+// Untuk percakapan Private/Ephemeral, seluruh state + artifact ikut
+// dibersihkan.
 func (a *App) ConversationDelete(id string) error {
 	// Giliran antrean untuk percakapan ini dibuang lebih dulu: kalau
 	// tidak, giliran tertunda bisa menyala untuk percakapan yang sudah
 	// dihapus.
-	a.agent.QueueDropConversation(a.ctx, id)
+	if a.agent != nil {
+		a.agent.QueueDropConversation(a.ctx, id)
+	}
+	if conv, err := a.db.GetConversation(a.ctx, id); err == nil && conv.Ephemeral {
+		return a.purgeEphemeralConversation(a.ctx, id)
+	}
 	return a.db.DeleteConversation(a.ctx, id)
 }
 

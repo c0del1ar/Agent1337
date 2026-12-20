@@ -26,6 +26,9 @@ import (
 // browser_navigate, browser_snapshot, browser_click, browser_type,
 // browser_screenshot, browser_close; 153 → 154 oleh scope_add
 // (auto-fill target scope dari halaman program, flow bug bounty);
+// 162 → 169 oleh tujuh tool kontrol komputer (opt-in): computer_screenshot,
+// computer_click, computer_move, computer_type, computer_key,
+// computer_scroll, computer_windows;
 // 154 → 162 oleh P0+P1 core-gaps: proxy_listen, proxy_stop,
 // proxy_flows, proxy_replay, asset_upsert, asset_list, coverage_mark,
 // finding_retest.
@@ -33,10 +36,12 @@ import (
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 162 {
-		t.Fatalf("jumlah tool = %d, ingin 162", n)
+	if n := len(registry.All()); n != 169 {
+		t.Fatalf("jumlah tool = %d, ingin 169", n)
 	}
 	for _, name := range []string{
+		"computer_screenshot", "computer_click", "computer_move", "computer_type",
+		"computer_key", "computer_scroll", "computer_windows",
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",
 		"devto_profile", "hackernews_profile", "mastodon_profile",
 		// Batch lanjutan (Q1–Q5).

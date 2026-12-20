@@ -67,3 +67,33 @@ describe("Settings: Bug Hunting Platform mode", () => {
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
   });
 });
+
+describe("Settings: computer control opt-in", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("exposes the Allow computer control switch and persists computer.enabled", async () => {
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    const save = vi.spyOn(wails, "saveSettings").mockResolvedValue({});
+    renderSettings();
+
+    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    const toggle = await screen.findByRole("switch", { name: /Allow computer control/i });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({ "computer.enabled": "true" }),
+    );
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("reads a stored true value on open", async () => {
+    vi.spyOn(wails, "getSettings").mockResolvedValue({ "computer.enabled": `"true"` });
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    const toggle = await screen.findByRole("switch", { name: /Allow computer control/i });
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  });
+});

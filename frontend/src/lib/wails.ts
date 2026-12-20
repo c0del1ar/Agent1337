@@ -331,6 +331,8 @@ export interface Conversation {
   updatedAt: number;
   /** Proyek yang percakapan ini ikuti; kosong = percakapan umum. */
   workspaceId?: string;
+  /** Sesi Private/Ephemeral: state & artifact dibuang saat ditutup. */
+  ephemeral?: boolean;
 }
 
 /** Satu proyek (workspace) terdaftar — folder data Results/Attachments. */
@@ -1208,6 +1210,14 @@ export async function conversationCreate(
   return callBinding<Conversation>("ConversationCreate", workspaceId);
 }
 
+/** Buat percakapan Private/Ephemeral (state dibersihkan saat ditutup). */
+export async function conversationCreatePrivate(
+  workspaceId = "",
+): Promise<Conversation> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<Conversation>("ConversationCreatePrivate", workspaceId);
+}
+
 export async function conversationList(): Promise<Conversation[]> {
   if (!hasBackend()) return [];
   return asArray(await callBinding<Conversation[] | null>("ConversationList"));
@@ -1445,6 +1455,7 @@ export async function scopeSyncHackerOne(
 /** Key settings token Hacker One (global, satu akun). */
 export const SETTING_H1_TOKEN = "programs.hackerone.token";
 export const SETTING_BUG_HUNTING = "bugbounty.enabled";
+export const SETTING_COMPUTER_ENABLED = "computer.enabled";
 
 /** Profil sesi per proyek (#28): replay header via param auth_profile. */
 export interface AuthProfile {
