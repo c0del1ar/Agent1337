@@ -23,30 +23,13 @@ type Tree struct {
 	cmd *exec.Cmd
 }
 
-// New tidak melakukan apa-apa di Unix: setpgid sudah dipasang sebelum
-// Start, jadi group-nya siap begitu proses hidup. WAJIB dipanggil SESUDAH
-// cmd.Start() berhasil.
-func New(cmd *exec.Cmd) (*Tree, error) {
-	return &Tree{cmd: cmd}, nil
-}
+// New WAJIB dipanggil SESUDAH cmd.Start() berhasil.
+func New(cmd *exec.Cmd) (*Tree, error) { return newTree(cmd) }
 
 // Kill membunuh SELURUH process group dengan SIGKILL. PID negatif berarti
 // "group dengan pid itu" — inilah yang membuat anak-anak proses ikut
 // mati, sesuatu yang tidak bisa dilakukan dengan cmd.Process.Kill() saja.
-func (t *Tree) Kill() error {
-	if t == nil || t.cmd == nil || t.cmd.Process == nil {
-		return nil
-	}
-	pid := t.cmd.Process.Pid
-	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
-		// Group mungkin sudah tidak ada (proses selesai normal); coba
-		// proses langsung sebagai jaring pengaman.
-		if err2 := t.cmd.Process.Kill(); err2 != nil {
-			return err
-		}
-	}
-	return nil
-}
+func (t *Tree) Kill() error { return killTree(t) }
 
 // Release tidak melakukan apa-apa di Unix: tidak ada handle job yang perlu
 // ditutup, dan group sudah mati bersama prosesnya.

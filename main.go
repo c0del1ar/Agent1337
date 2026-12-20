@@ -26,6 +26,7 @@ import (
 	"agent1337/internal/logging"
 	"agent1337/internal/mcp"
 	"agent1337/internal/memlimit"
+	"agent1337/internal/proxy"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
@@ -259,6 +260,22 @@ func main() {
 	})
 	gw.SetBrowserProvider(browserMgr)
 
+	// Traffic capture proxy (P0 core-gaps): CA per proyek disimpan di
+	// folder data proyek (folder proyek terdaftar bila ada, jatuh ke
+	// workspace utama untuk state non-proyek).
+	proxyMgr := proxy.NewManager(func(projectID string) string {
+		entries, err := loadWorkspaceEntries(context.Background(), db)
+		if err == nil {
+			for _, w := range entries {
+				if w.ID == projectID && w.Path != "" {
+					return filepath.Join(w.Path, ".agent1337", "proxy-ca")
+				}
+			}
+		}
+		return filepath.Join(workspace, "proxy-ca", projectID)
+	})
+	gw.SetProxyProvider(newProxyProvider(proxyMgr))
+
 	app := NewApp(Deps{
 		Logger:    logger,
 		DB:        db,
@@ -269,6 +286,7 @@ func main() {
 		Agent:     agentRT,
 		MCP:       mcpMgr,
 		Browser:   browserMgr,
+		Proxy:     proxyMgr,
 		Recovered: recovered,
 	})
 

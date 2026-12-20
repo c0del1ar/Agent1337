@@ -1,9 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangleIcon, CheckIcon, DownloadIcon } from "../icons";
-import { conversationExportReport, engagementSummary, type EngagementSummary } from "../../lib/wails";
+import { conversationExportReport, coverageCounts, engagementSummary, type EngagementSummary } from "../../lib/wails";
 import { hasEngagementSignal } from "../../lib/engagement";
 import { toast, errorText } from "../../stores/toastStore";
+import { useChatStore } from "../../stores/chatStore";
 import { useTaskStore } from "../../stores/taskStore";
+
+const COVERAGE_STATUSES = ["tested", "finding", "skipped", "planned"] as const;
+
+/** Ringkasan ledger coverage proyek untuk kartu assessment. */
+function coverageSummaryText(counts: Record<string, number>): string {
+  const total = COVERAGE_STATUSES.reduce((n, s) => n + (counts[s] ?? 0), 0);
+  if (total <= 0) return "";
+  const parts = COVERAGE_STATUSES.filter((s) => (counts[s] ?? 0) > 0).map(
+    (s) => `${counts[s]} ${s}`,
+  );
+  return parts.join(" · ");
+}
 
 export interface AssessmentSummaryCardProps {
   conversationId: string | null;
@@ -11,8 +24,17 @@ export interface AssessmentSummaryCardProps {
 
 export function AssessmentSummaryCard({ conversationId }: AssessmentSummaryCardProps) {
   const [summary, setSummary] = useState<EngagementSummary | null>(null);
+  const [coverage, setCoverage] = useState<Record<string, number>>({});
   const tasks = useTaskStore((s) => s.tasks);
   const order = useTaskStore((s) => s.order);
+  const conversations = useChatStore((s) => s.conversations);
+  const pendingWorkspaceId = useChatStore((s) => s.pendingWorkspaceId);
+  const projectId = useMemo(() => {
+    const convWs = conversationId
+      ? conversations.find((c) => c.id === conversationId)?.workspaceId
+      : "";
+    return convWs || pendingWorkspaceId || "";
+  }, [conversationId, conversations, pendingWorkspaceId]);
 
   const convTasks = useMemo(() => {
     if (!conversationId) return [];
@@ -41,9 +63,29 @@ export function AssessmentSummaryCard({ conversationId }: AssessmentSummaryCardP
     };
   }, [conversationId, convTasks.length, isRunning]);
 
+  useEffect(() => {
+    if (!projectId || !summary || isRunning) {
+      setCoverage({});
+      return;
+    }
+    let cancelled = false;
+    coverageCounts(projectId)
+      .then((c) => {
+        if (!cancelled) setCoverage(c);
+      })
+      .catch(() => {
+        if (!cancelled) setCoverage({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, summary, isRunning]);
+
   if (!summary || !hasEngagementSignal(summary) || isRunning) {
     return null;
   }
+
+  const coverageText = coverageSummaryText(coverage);
 
   const handleExport = () => {
     if (!conversationId) return;
@@ -97,6 +139,13 @@ export function AssessmentSummaryCard({ conversationId }: AssessmentSummaryCardP
           <span className="assessment-metric-lbl">Total Tasks</span>
         </div>
       </div>
+
+      {coverageText && (
+        <div className="assessment-summary-coverage" data-testid="assessment-coverage-summary">
+          <span className="assessment-coverage-label">Coverage</span>
+          <span className="mono assessment-coverage-value">{coverageText}</span>
+        </div>
+      )}
 
       <div className="assessment-summary-actions">
         <button

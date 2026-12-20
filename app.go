@@ -35,6 +35,7 @@ import (
 	"agent1337/internal/mcp"
 	"agent1337/internal/programs"
 	"agent1337/internal/providerapi"
+	"agent1337/internal/proxy"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
 	"agent1337/internal/skills"
@@ -64,6 +65,9 @@ type App struct {
 	// jendela login platform + sesi tool browser_*. Nil pada build/test
 	// tanpa wiring — binding menolak dengan pesan jelas.
 	browser *browser.Manager
+	// proxy mengelola listener traffic capture per proyek (P0 core-gaps).
+	// Nil pada test tanpa wiring.
+	proxy *proxy.Manager
 	// playbookWG menunggu goroutine run playbook (run produksi async
 	// di bawah a.ctx; test menunggu lewat ini).
 	playbookWG     sync.WaitGroup
@@ -94,6 +98,7 @@ type Deps struct {
 	Recovered []string
 	MCP       *mcp.Manager
 	Browser   *browser.Manager
+	Proxy     *proxy.Manager
 }
 
 // NewApp membuat bridge dengan dependensi yang sudah siap.
@@ -113,6 +118,7 @@ func NewApp(d Deps) *App {
 		recovered: d.Recovered,
 		mcp:       d.MCP,
 		browser:   d.Browser,
+		proxy:     d.Proxy,
 	}
 }
 
@@ -239,6 +245,9 @@ func (a *App) shutdown(ctx context.Context) {
 	if a.browser != nil {
 		a.browser.Shutdown()
 	}
+	if a.proxy != nil {
+		a.proxy.StopAll()
+	}
 	if a.forcedQuit {
 		a.tasks.StopInterrupted()
 	} else {
@@ -251,16 +260,25 @@ func (a *App) shutdown(ctx context.Context) {
 
 // ============ settings ============
 
-// SettingsGet mengembalikan seluruh settings (non-rahasia) aplikasi.
+// SettingsGet mengembalikan seluruh settings aplikasi dengan nilai
+// rahasia ditutup — UI hanya perlu tahu keberadaannya, bukan isinya.
 func (a *App) SettingsGet() (map[string]string, error) {
-	return a.db.AllSettings(a.ctx)
+	all, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	return store.RedactSecrets(all), nil
 }
 
 // SettingsSave menerapkan patch pada settings, mem-persist, merekam
 // audit settings.change, lalu mengembalikan settings hasil merge.
 func (a *App) SettingsSave(patch map[string]string) (map[string]string, error) {
 	if len(patch) == 0 {
-		return a.db.AllSettings(a.ctx)
+		all, err := a.db.AllSettings(a.ctx)
+		if err != nil {
+			return nil, err
+		}
+		return store.RedactSecrets(all), nil
 	}
 	for k, v := range patch {
 		if !json.Valid([]byte(v)) {
@@ -275,7 +293,11 @@ func (a *App) SettingsSave(patch map[string]string) (map[string]string, error) {
 	}, audit.OutcomeOk); err != nil {
 		a.logger.Error("app: audit settings change", "err", err)
 	}
-	return a.db.AllSettings(a.ctx)
+	all, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	return store.RedactSecrets(all), nil
 }
 
 // ============ tools (manifest untuk UI) ============
@@ -1648,7 +1670,18 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	filled, err := report.RenderProjectFrom(dst, entry.Name, groups, &reportExporter{app: a}, findings)
+	traffic := make(map[string][]store.TrafficFlow, len(findings))
+	for _, f := range findings {
+		flows, err := a.db.FindingTrafficFlows(a.ctx, projectID, f.ID)
+		if err != nil {
+			a.logger.Warn("app: report finding traffic", "finding", f.ID, "err", err)
+			continue
+		}
+		if len(flows) > 0 {
+			traffic[f.ID] = flows
+		}
+	}
+	filled, err := report.RenderProjectFromTraffic(dst, entry.Name, groups, &reportExporter{app: a}, findings, traffic)
 	if err != nil {
 		return "", err
 	}

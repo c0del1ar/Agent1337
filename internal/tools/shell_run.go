@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"agent1337/internal/nativefirst"
+	"agent1337/internal/proctree"
 	"agent1337/internal/registry"
 	"agent1337/internal/shellrisk"
 )
@@ -138,6 +139,7 @@ type shellMeta struct {
 	StderrSize int64  `json:"stderrBytes"`
 	StartedAt  string `json:"startedAt"`
 	EnvExtra   int    `json:"envExtraCount"`
+	Sandboxed  bool   `json:"sandboxed,omitempty"`
 }
 
 func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
@@ -193,6 +195,28 @@ func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 		return registry.Output{}, err
 	}
 	setProcessGroup(cmd)
+
+	// Kontainmen (proctree sandbox): policy datang dari gateway sebagai
+	// Extra["sandbox_policy"] (scope guard proyek) — dipasang SEBELUM
+	// cmd.Start() supaya wrapper/seccomp ikut proses anak. Tanpa policy
+	// (dev/test/percakapan umum) perilaku tetap seperti dulu.
+	policy, sandboxRequested := in.Extra["sandbox_policy"].(proctree.Policy)
+	sandboxNotes := []string{}
+	sandboxed := false
+	if sandboxRequested && policy.Enabled() {
+		if len(policy.ReadOnlyPaths) == 0 && len(policy.ReadWritePaths) == 0 {
+			policy.ReadOnlyPaths = proctree.DefaultReadOnlyPaths()
+			policy.ReadWritePaths = proctree.DefaultReadWritePaths(cwd, in.Workdir)
+		}
+		notes, applied := proctree.ApplySandbox(cmd, policy)
+		sandboxNotes = append(sandboxNotes, notes...)
+		sandboxed = applied
+		if applied {
+			ev.Log("info", "sandbox: kontainmen aktif (scope guard proyek)")
+		} else {
+			ev.Log("warn", "sandbox: policy diminta tetapi tidak diterapkan")
+		}
+	}
 
 	stdoutPath := filepath.Join(in.Workdir, "stdout.txt")
 	stderrPath := filepath.Join(in.Workdir, "stderr.txt")
@@ -293,6 +317,7 @@ func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 		Killed: killedBy != "", KilledBy: killedBy,
 		StdoutSize: outBytes, StderrSize: errBytes,
 		StartedAt: started.UTC().Format(time.RFC3339), EnvExtra: envCount,
+		Sandboxed: sandboxed,
 	}
 	if b, err := json.MarshalIndent(meta, "", "  "); err == nil {
 		if err := os.WriteFile(filepath.Join(in.Workdir, "command.meta.json"), append(b, '\n'), 0o644); err != nil {
@@ -314,10 +339,15 @@ func runShellRun(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 	samples := []string{
 		fmt.Sprintf("exit=%d duration=%dms risk=%s", exitCode, duration.Milliseconds(), verdict.Level),
 	}
+	sandboxNote := "shell_run bukan sandbox: perintah berjalan dengan hak akses user yang menjalankan aplikasi"
+	if sandboxed {
+		sandboxNote = "shell_run berjalan di sandbox proctree (kontainmen kernel + egress allowlist scope proyek)"
+	}
 	notes := []string{
-		"shell_run bukan sandbox: perintah berjalan dengan hak akses user yang menjalankan aplikasi",
+		sandboxNote,
 		fmt.Sprintf("klasifikasi risiko=%s (%s)", verdict.Level, verdict.Reason),
 	}
+	notes = append(notes, sandboxNotes...)
 	if killedBy != "" {
 		notes = append(notes, "proses dihentikan oleh "+killedBy)
 	}

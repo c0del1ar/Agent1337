@@ -1596,6 +1596,38 @@ export namespace store {
 	        this.createdAt = source["createdAt"];
 	    }
 	}
+	export class Asset {
+	    id: string;
+	    projectId: string;
+	    kind: string;
+	    value: string;
+	    host?: string;
+	    ip?: string;
+	    service?: string;
+	    tech?: string;
+	    firstSeen: number;
+	    lastSeen: number;
+	    metaJson?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Asset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.kind = source["kind"];
+	        this.value = source["value"];
+	        this.host = source["host"];
+	        this.ip = source["ip"];
+	        this.service = source["service"];
+	        this.tech = source["tech"];
+	        this.firstSeen = source["firstSeen"];
+	        this.lastSeen = source["lastSeen"];
+	        this.metaJson = source["metaJson"];
+	    }
+	}
 	export class Conversation {
 	    id: string;
 	    title: string;
@@ -1614,6 +1646,36 @@ export namespace store {
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
 	        this.workspaceId = source["workspaceId"];
+	    }
+	}
+	export class CoverageEntry {
+	    id: string;
+	    projectId: string;
+	    asset: string;
+	    technique: string;
+	    status: string;
+	    note?: string;
+	    sourceTool?: string;
+	    taskId?: string;
+	    createdAt: number;
+	    updatedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CoverageEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.asset = source["asset"];
+	        this.technique = source["technique"];
+	        this.status = source["status"];
+	        this.note = source["note"];
+	        this.sourceTool = source["sourceTool"];
+	        this.taskId = source["taskId"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
 	    }
 	}
 	export class EngagementTarget {
@@ -1694,6 +1756,7 @@ export namespace store {
 	    vrtId?: string;
 	    cwe?: string;
 	    asset: string;
+	    assetId?: string;
 	    platform?: string;
 	    bodyMd: string;
 	    remediationMd?: string;
@@ -1725,6 +1788,7 @@ export namespace store {
 	        this.vrtId = source["vrtId"];
 	        this.cwe = source["cwe"];
 	        this.asset = source["asset"];
+	        this.assetId = source["assetId"];
 	        this.platform = source["platform"];
 	        this.bodyMd = source["bodyMd"];
 	        this.remediationMd = source["remediationMd"];

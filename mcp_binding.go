@@ -27,12 +27,69 @@ type MCPSettingsView struct {
 	Status  []mcp.ServerStatus `json:"status"`
 }
 
+// maskKVMap menyalin map kredensial dengan nilai tersamar.
+func maskKVMap(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return m
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = maskKey(v)
+	}
+	return out
+}
+
+// maskMCPServers menyalin config dengan Env/Headers tersamar — nilai
+// kredensial tidak pernah keluar utuh ke UI.
+func maskMCPServers(list []mcp.ServerConfig) []mcp.ServerConfig {
+	out := make([]mcp.ServerConfig, len(list))
+	for i, s := range list {
+		s.Env = maskKVMap(s.Env)
+		s.Headers = maskKVMap(s.Headers)
+		out[i] = s
+	}
+	return out
+}
+
+// preserveMCPSecrets memulihkan Env/Headers tersimpan bila UI mengirim
+// balik bentuk tersamar yang tidak berubah.
+func preserveMCPSecrets(incoming, stored []mcp.ServerConfig) []mcp.ServerConfig {
+	byName := make(map[string]mcp.ServerConfig, len(stored))
+	for _, s := range stored {
+		byName[s.Name] = s
+	}
+	restore := func(m, old map[string]string) map[string]string {
+		if len(m) == 0 || len(old) == 0 {
+			return m
+		}
+		out := make(map[string]string, len(m))
+		for k, v := range m {
+			if prev, ok := old[k]; ok && prev != "" && v == maskKey(prev) {
+				v = prev
+			}
+			out[k] = v
+		}
+		return out
+	}
+	out := make([]mcp.ServerConfig, len(incoming))
+	for i, s := range incoming {
+		if old, ok := byName[s.Name]; ok {
+			s.Env = restore(s.Env, old.Env)
+			s.Headers = restore(s.Headers, old.Headers)
+		}
+		out[i] = s
+	}
+	return out
+}
+
 // MCPSettings mengembalikan konfigurasi server MCP beserta statusnya.
+// Env/Headers dikembalikan tersamar — kredensial hanya ditampilkan
+// sebagai bentuk tersamar di UI.
 func (a *App) MCPSettings() (MCPSettingsView, error) {
 	if a.mcp == nil {
 		return MCPSettingsView{}, fmt.Errorf("MCP tidak diaktifkan pada build ini")
 	}
-	return MCPSettingsView{Servers: a.mcp.Servers(), Status: a.mcp.Status()}, nil
+	return MCPSettingsView{Servers: maskMCPServers(a.mcp.Servers()), Status: a.mcp.Status()}, nil
 }
 
 // MCPSettingsSave memvalidasi, mem-persist, lalu me-refresh daftar tool.
@@ -45,13 +102,14 @@ func (a *App) MCPSettingsSave(servers []mcp.ServerConfig) (MCPSettingsView, erro
 	if a.mcp == nil {
 		return MCPSettingsView{}, fmt.Errorf("MCP tidak diaktifkan pada build ini")
 	}
+	servers = preserveMCPSecrets(servers, a.mcp.Servers())
 	cfg := mcp.Config{Servers: servers}
 	if err := a.mcp.Save(a.ctx, cfg); err != nil {
 		a.auditMCPSave(servers, err)
 		return MCPSettingsView{}, err
 	}
 	a.auditMCPSave(servers, nil)
-	return MCPSettingsView{Servers: a.mcp.Servers(), Status: a.mcp.Status()}, nil
+	return MCPSettingsView{Servers: maskMCPServers(a.mcp.Servers()), Status: a.mcp.Status()}, nil
 }
 
 // MCPPresets mengembalikan katalog server MCP populer (Burp Suite,

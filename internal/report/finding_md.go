@@ -180,7 +180,7 @@ func renderGenericMD(f store.Finding) string {
 // report proyek. Body markdown ditampilkan apa adanya (escaped, blok
 // pre) — hunter mengekspor markdown asli lewat panel Findings, report
 // HTML adalah gambaran.
-func writeFindingsSection(w htmlWriter, findings []store.Finding) {
+func writeFindingsSection(w htmlWriter, findings []store.Finding, traffic map[string][]store.TrafficFlow) {
 	if len(findings) == 0 {
 		return
 	}
@@ -214,7 +214,36 @@ func writeFindingsSection(w htmlWriter, findings []store.Finding) {
 			w.WriteString(`<h3>Remediation</h3>`)
 			fmt.Fprintf(w, `<pre class="mono">%s</pre>`, html.EscapeString(f.RemediationMD))
 		}
+		writeFindingTraffic(w, traffic[f.ID])
 		w.WriteString(`</details>`)
 	}
 	w.WriteString(`</section>`)
+}
+
+// writeFindingTraffic merender bukti traffic capture (P0 core-gaps) yang
+// ditautkan ke temuan: request/response HTTP mentah inline, lengkap dengan
+// header dan body, supaya laporan berdiri sendiri tanpa buka app.
+func writeFindingTraffic(w htmlWriter, flows []store.TrafficFlow) {
+	if len(flows) == 0 {
+		return
+	}
+	w.WriteString(`<h3>Captured traffic</h3>`)
+	for _, f := range flows {
+		fmt.Fprintf(w, `<details><summary class="mono">%s %s → %d (%dms) <span class="pill">%s</span></summary>`,
+			html.EscapeString(f.Method), html.EscapeString(f.URL),
+			f.RespStatus, f.DurationMS, html.EscapeString(f.ID))
+		w.WriteString(`<h4>Request</h4>`)
+		req := f.Method + " " + f.URL + "\n" + f.ReqHeaders
+		if f.ReqBody != "" {
+			req += "\n\n" + f.ReqBody
+		}
+		fmt.Fprintf(w, `<pre class="mono">%s</pre>`, html.EscapeString(req))
+		w.WriteString(`<h4>Response</h4>`)
+		resp := fmt.Sprintf("HTTP %d\n%s", f.RespStatus, f.RespHeaders)
+		if f.RespBody != "" {
+			resp += "\n\n" + f.RespBody
+		}
+		fmt.Fprintf(w, `<pre class="mono">%s</pre>`, html.EscapeString(resp))
+		w.WriteString(`</details>`)
+	}
 }

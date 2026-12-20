@@ -29,7 +29,7 @@ function mockSummary(over: Partial<EngagementSummary> = {}): EngagementSummary {
   };
 }
 
-describe("Vertical Slice: Surface Discovery End-to-End Lifecycle (PLAN.md Phase 6)", () => {
+describe("Vertical Slice: Surface Discovery End-to-End Lifecycle", () => {
   beforeEach(() => {
     act(() => {
       useChatStore.getState().reset();

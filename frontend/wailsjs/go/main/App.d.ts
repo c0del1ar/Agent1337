@@ -26,6 +26,10 @@ export function ArtifactPreview(arg1:string):Promise<string>;
 
 export function AskUserRespond(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
 
+export function AssetCounts(arg1:string):Promise<Record<string, number>>;
+
+export function AssetsList(arg1:string):Promise<Array<store.Asset>>;
+
 export function AttachmentPick(arg1:string,arg2:string):Promise<main.AttachmentInfo>;
 
 export function AttachmentPickFolder(arg1:string):Promise<main.AttachmentInfo>;
@@ -69,6 +73,10 @@ export function ConversationGet(arg1:string):Promise<main.ConversationDetail>;
 export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function ConversationMentions(arg1:string,arg2:string,arg3:Array<string>):Promise<Array<main.MentionInfo>>;
+
+export function CoverageCounts(arg1:string):Promise<Record<string, number>>;
+
+export function CoverageList(arg1:string):Promise<Array<store.CoverageEntry>>;
 
 export function CustomProviderActivate(arg1:string):Promise<providerapi.CustomProvider>;
 

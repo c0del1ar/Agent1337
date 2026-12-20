@@ -123,6 +123,20 @@ const (
 	EventBrowserLoginDone  Event = "browser.login_done"
 	EventBrowserLogout     Event = "browser.logout"
 
+	// Traffic capture proxy (P0 core-gaps): siklus hidup listener proxy
+	// proyek + replay request. Detail hanya alamat/proyek/flow id — isi
+	// body tidak pernah masuk audit (bisa memuat kredensial/secret).
+	EventProxyStart  Event = "proxy.start"
+	EventProxyStop   Event = "proxy.stop"
+	EventProxyReplay Event = "proxy.replay"
+
+	// Retest temuan (P1 core-gaps): verifikasi ulang lewat task baru.
+	EventFindingRetest Event = "finding.retest"
+
+	// Graf aset + coverage ledger (P1 core-gaps).
+	EventAssetUpsert  Event = "asset.upsert"
+	EventCoverageMark Event = "coverage.mark"
+
 	// Outcome khusus native-first.
 	OutcomeBypassed = "bypassed"
 )

@@ -3751,6 +3751,107 @@ select.settings-input {
   gap: var(--space-2);
 }
 
+/* ============ Surface asset graph + coverage ledger (P1 core-gaps) ============ */
+
+.surface-assets-panel,
+.surface-coverage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-2);
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.surface-assets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.surface-assets-title {
+  font-size: calc(11px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.surface-assets-count {
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.surface-assets-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.surface-assets-list,
+.surface-coverage-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.surface-asset-row,
+.surface-coverage-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: var(--bg-inset);
+  font-size: calc(10.5px * var(--font-scale, 1));
+}
+
+.surface-asset-kind {
+  flex: none;
+  min-width: 44px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  font-size: calc(9px * var(--font-scale, 1));
+  letter-spacing: 0.05em;
+}
+
+.surface-asset-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.surface-asset-meta {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: calc(9.5px * var(--font-scale, 1));
+}
+
+.surface-assets-empty {
+  padding: 6px;
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+
+.surface-coverage-status.is-finding {
+  color: var(--accent);
+}
+
+.surface-coverage-status.is-skipped,
+.surface-coverage-status.is-planned {
+  color: var(--warn);
+}
+
 /* ============ Assessment Summary Card (State 03 Completed) ============ */
 
 .assessment-summary-card {
@@ -3852,6 +3953,29 @@ select.settings-input {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.assessment-summary-coverage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+}
+
+.assessment-coverage-label {
+  font-size: calc(10px * var(--font-scale, 1));
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.assessment-coverage-value {
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-secondary);
 }
 
 

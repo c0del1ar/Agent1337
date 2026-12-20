@@ -685,6 +685,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                       onChange={(env) => patch(i, { env })}
                       keyPlaceholder="KEY"
                       valuePlaceholder="value"
+                      secret
                       mono
                       addLabel="Add variable"
                       ariaLabel="Environment variables"

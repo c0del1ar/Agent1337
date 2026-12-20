@@ -970,7 +970,7 @@ func TestRenderProjectFindingsSection(t *testing.T) {
 		ID: "f_1", ProjectID: "ws_1", Title: "SQLi /login", Severity: "critical",
 		Asset: "https://x/login", BodyMD: "1. send payload", VRTID: "server_side_injection.sql_injection",
 	}}
-	if err := renderProject(dst, "clientA", nil, identityDetail, findings); err != nil {
+	if err := renderProject(dst, "clientA", nil, identityDetail, findings, nil); err != nil {
 		t.Fatalf("renderProject: %v", err)
 	}
 	raw, err := os.ReadFile(dst)
@@ -982,5 +982,79 @@ func TestRenderProjectFindingsSection(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Errorf("section findings kehilangan %q", want)
 		}
+	}
+}
+
+func TestRenderProjectFindingsTrafficEvidence(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "r.html")
+	findings := []store.Finding{{
+		ID: "f_1", ProjectID: "ws_1", Title: "SQLi /login", Severity: "high",
+		Asset: "https://x/login", BodyMD: "payload", SourceTool: "sql_inject",
+	}}
+	traffic := map[string][]store.TrafficFlow{
+		"f_1": {{
+			ID: "tf_1", Method: "POST", URL: "https://x/login",
+			ReqHeaders: "Host: x\r\n", ReqBody: `{"u":"' OR 1=1--"}`,
+			RespStatus: 500, RespHeaders: "Content-Type: text/plain\r\n",
+			RespBody: "SQL syntax error", DurationMS: 42,
+		}},
+	}
+	if err := renderProject(dst, "clientA", nil, identityDetail, findings, traffic); err != nil {
+		t.Fatalf("renderProject: %v", err)
+	}
+	raw, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+	for _, want := range []string{
+		"Captured traffic", "POST https://x/login", "tf_1",
+		"OR 1=1--", "SQL syntax error", "HTTP 500", "Captured traffic", "Request", "Response",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("bukti traffic kehilangan %q", want)
+		}
+	}
+}
+
+// TestShellTraceSandboxedNote: task shell_run yang berjalan di sandbox
+// proctree menyatakan kontainmen di laporan, bukan klaim "not a sandbox".
+func TestShellTraceSandboxedNote(t *testing.T) {
+	dir := t.TempDir()
+	meta := strings.Replace(metaFixture, `"killed": false,`, `"killed": false,`+"\n"+`  "sandboxed": true,`, 1)
+	arts := writeShellFixtures(t, dir, meta, "sandbox output\n", "")
+	dst := filepath.Join(t.TempDir(), "task.html")
+	if err := RenderTask(dst, shellTask("t_sb", "echo sandbox output"), shellCounters(0), nil, arts); err != nil {
+		t.Fatalf("RenderTask: %v", err)
+	}
+	b, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	out := string(b)
+	if !strings.Contains(out, "proctree sandbox") {
+		t.Errorf("laporan sandboxed tidak menyebut proctree sandbox: %s", out)
+	}
+	if strings.Contains(out, "not a sandbox") {
+		t.Errorf("laporan sandboxed masih mengklaim not a sandbox")
+	}
+}
+
+// TestShellTraceNonSandboxedNote: task tanpa flag sandbox tetap jujur
+// bahwa shell_run bukan sandbox.
+func TestShellTraceNonSandboxedNote(t *testing.T) {
+	dir := t.TempDir()
+	arts := writeShellFixtures(t, dir, metaFixture, "plain output\n", "")
+	dst := filepath.Join(t.TempDir(), "task.html")
+	if err := RenderTask(dst, shellTask("t_ns", "echo plain output"), shellCounters(0), nil, arts); err != nil {
+		t.Fatalf("RenderTask: %v", err)
+	}
+	b, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	out := string(b)
+	if !strings.Contains(out, "not a sandbox") {
+		t.Errorf("laporan non-sandbox harus tetap menyatakan bukan sandbox")
 	}
 }

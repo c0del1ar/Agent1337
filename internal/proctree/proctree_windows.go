@@ -21,7 +21,8 @@ type Tree struct {
 }
 
 // New membuat job lalu memasukkan cmd ke dalamnya. WAJIB dipanggil
-// SESUDAH cmd.Start() berhasil.
+// SESUDAH cmd.Start() berhasil. Bila ApplySandbox menyimpan policy
+// untuk cmd ini, limit memori/CPU/proses dipasang pada Job Object.
 func New(cmd *exec.Cmd) (*Tree, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -32,6 +33,14 @@ func New(cmd *exec.Cmd) (*Tree, error) {
 			LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 		},
 	}
+	policy, hasPolicy := takeCmdPolicy(cmd)
+	if hasPolicy && policy.MaxMemoryMB > 0 {
+		bytes := uintptr(policy.MaxMemoryMB) << 20
+		info.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_JOB_MEMORY
+		info.JobMemoryLimit = bytes
+		info.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_PROCESS_MEMORY
+		info.ProcessMemoryLimit = bytes
+	}
 	if _, err := windows.SetInformationJobObject(
 		job,
 		windows.JobObjectExtendedLimitInformation,
@@ -40,6 +49,9 @@ func New(cmd *exec.Cmd) (*Tree, error) {
 	); err != nil {
 		windows.CloseHandle(job)
 		return nil, fmt.Errorf("proctree: SetInformationJobObject: %w", err)
+	}
+	if hasPolicy && policy.MaxCPUPercent > 0 {
+		applyCPURate(job, policy.MaxCPUPercent)
 	}
 
 	t := &Tree{cmd: cmd, job: job}
@@ -56,6 +68,35 @@ func New(cmd *exec.Cmd) (*Tree, error) {
 	return t, nil
 }
 
+// jobObjectCPURateControlInfo = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION.
+type jobObjectCPURateControlInfo struct {
+	ControlFlags uint32
+	CPURate      uint32
+}
+
+const (
+	jobCPUControlEnable       = 0x1
+	jobCPUControlHardCap      = 0x4
+	jobObjectCPURateInfoClass = 15
+)
+
+// applyCPURate membatasi CPU job ke persentase MaxCPUPercent (0-100).
+func applyCPURate(job windows.Handle, percent int) {
+	if percent <= 0 || percent > 100 {
+		return
+	}
+	info := jobObjectCPURateControlInfo{
+		ControlFlags: jobCPUControlEnable | jobCPUControlHardCap,
+		CPURate:      uint32(percent * 100), // dalam 1/100 persen
+	}
+	_, _ = windows.SetInformationJobObject(
+		job,
+		jobObjectCPURateInfoClass,
+		uintptr(unsafe.Pointer(&info)),
+		uint32(unsafe.Sizeof(info)),
+	)
+}
+
 // Kill menutup job sehingga seluruh isinya mati, lalu memastikan proses
 // utama ikut mati bila somehow masih hidup.
 func (t *Tree) Kill() error {
@@ -63,20 +104,23 @@ func (t *Tree) Kill() error {
 		return nil
 	}
 	if t.job != 0 {
-		windows.CloseHandle(t.job) // KILL_ON_JOB_CLOSE melakukan sisanya
+		windows.CloseHandle(t.job)
 		t.job = 0
 	}
 	if t.cmd != nil && t.cmd.Process != nil {
-		_ = t.cmd.Process.Kill()
+		if err := t.cmd.Process.Kill(); err != nil && err != windows.ERROR_PROCESS_ABORTED {
+			return err
+		}
 	}
 	return nil
 }
 
-// Release menutup job tanpa membunuh (dipanggil setelah proses selesai
-// normal, agar handle tidak bocor).
+// Release menutup handle job tanpa membunuh isinya (dipanggil setelah
+// proses selesai normal).
 func (t *Tree) Release() {
-	if t != nil && t.job != 0 {
-		windows.CloseHandle(t.job)
-		t.job = 0
+	if t == nil || t.job == 0 {
+		return
 	}
+	windows.CloseHandle(t.job)
+	t.job = 0
 }

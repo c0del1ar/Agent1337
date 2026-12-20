@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"agent1337/internal/proctree"
 	"agent1337/internal/registry"
 )
 
@@ -369,6 +371,12 @@ func (s *server) ensureStdioLocked(ctx context.Context) error {
 	cmd := exec.Command(s.cfg.Command, s.cfg.Args...)
 	cmd.Env = buildEnv(s.cfg.Env)
 	setProcessGroup(cmd)
+	// Kontainmen proctree untuk MCP stdio: server tidak terikat scope
+	// program, jadi egress tidak dibatasi; yang dipasang adalah
+	// kontainmen filesystem (system + HOME baca, tmp/cache/home-npm
+	// tulis) dan process tree. Gagal pada platform/kernel tanpa
+	// dukungan = degradasi anggun (server tetap jalan).
+	s.applyStdioSandbox(cmd)
 	stderr := &stderrTail{}
 	cmd.Stderr = stderr
 
@@ -414,6 +422,31 @@ func (s *server) ensureStdioLocked(ctx context.Context) error {
 	s.tools = res.Tools
 	s.refreshExtrasLocked(ctx)
 	return nil
+}
+
+// applyStdioSandbox memasang kontainmen proctree pada server stdio.
+// Server MCP tidak terikat scope program, jadi egress dibiarkan; yang
+// dibatasi adalah filesystem: system + HOME boleh dibaca, dir sementara
+// dan cache/npm di HOME boleh ditulis (server npx/uvx butuh itu), plus
+// rlimit proses. Kegagalan diterima diam-diam: server tetap harus bisa
+// start di kernel/platform tanpa Landlock.
+func (s *server) applyStdioSandbox(cmd *exec.Cmd) {
+	home, _ := os.UserHomeDir()
+	ro := proctree.DefaultReadOnlyPaths()
+	rw := proctree.DefaultReadWritePaths(os.TempDir())
+	if home != "" {
+		ro = append(ro, home)
+		for _, d := range []string{".npm", ".cache", ".local", ".config"} {
+			p := filepath.Join(home, d)
+			if _, err := os.Stat(p); err == nil {
+				rw = append(rw, p)
+			}
+		}
+	}
+	_, _ = proctree.ApplySandbox(cmd, proctree.Policy{
+		ReadOnlyPaths:  ro,
+		ReadWritePaths: rw,
+	})
 }
 
 // call menjalankan satu tool dengan timeout keras. convID diteruskan

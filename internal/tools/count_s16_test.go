@@ -25,13 +25,16 @@ import (
 // 146 → 153 oleh keluarga browser_* ADR 0002: browser_open,
 // browser_navigate, browser_snapshot, browser_click, browser_type,
 // browser_screenshot, browser_close; 153 → 154 oleh scope_add
-// (auto-fill target scope dari halaman program, flow bug bounty).
+// (auto-fill target scope dari halaman program, flow bug bounty);
+// 154 → 162 oleh P0+P1 core-gaps: proxy_listen, proxy_stop,
+// proxy_flows, proxy_replay, asset_upsert, asset_list, coverage_mark,
+// finding_retest.
 // RegisterAll mem-panic pada duplicate, jadi lewat registerAllOnce seperti
 // test lain di paket ini.
 func TestToolCountS16(t *testing.T) {
 	registerAllOnce.Do(RegisterAll)
-	if n := len(registry.All()); n != 154 {
-		t.Fatalf("jumlah tool = %d, ingin 154", n)
+	if n := len(registry.All()); n != 162 {
+		t.Fatalf("jumlah tool = %d, ingin 162", n)
 	}
 	for _, name := range []string{
 		"keybase_lookup", "pgp_keyserver", "gitlab_profile", "dockerhub_profile",
@@ -60,6 +63,12 @@ func TestToolCountS16(t *testing.T) {
 		"browser_open", "browser_navigate", "browser_snapshot",
 		"browser_click", "browser_type", "browser_screenshot", "browser_close",
 		"scope_add",
+		// Traffic capture proxy (P0 core-gaps).
+		"proxy_listen", "proxy_stop", "proxy_flows", "proxy_replay",
+		// Graf aset + ledger coverage (P1 core-gaps).
+		"asset_upsert", "asset_list", "coverage_mark",
+		// Retest temuan (P1 core-gaps).
+		"finding_retest",
 	} {
 		if _, ok := registry.Get(name); !ok {
 			t.Errorf("tool %s tidak terdaftar", name)

@@ -1557,6 +1557,71 @@ export async function findingsExport(
   return callBinding<string>("FindingsExport", projectId, id, template);
 }
 
+/** Aset proyek dari graf persisten (P1 core-gaps). */
+export interface Asset {
+  id: string;
+  projectId: string;
+  kind: string; // host|ip|url|domain|service|tech|other
+  value: string;
+  host?: string;
+  ip?: string;
+  service?: string;
+  tech?: string;
+  firstSeen: number;
+  lastSeen: number;
+  metaJson?: string;
+}
+
+/** Satu baris ledger coverage proyek (aset × teknik). */
+export interface CoverageEntry {
+  id: string;
+  projectId: string;
+  asset: string;
+  technique: string;
+  status: string; // tested|finding|skipped|planned
+  note?: string;
+  sourceTool?: string;
+  taskId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export async function assetsList(projectId: string): Promise<Asset[]> {
+  if (!hasBackend() || !projectId) return [];
+  try {
+    return asArray(await callBinding<Asset[] | null>("AssetsList", projectId));
+  } catch {
+    return [];
+  }
+}
+
+export async function assetCounts(projectId: string): Promise<Record<string, number>> {
+  if (!hasBackend() || !projectId) return {};
+  try {
+    return (await callBinding<Record<string, number> | null>("AssetCounts", projectId)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export async function coverageList(projectId: string): Promise<CoverageEntry[]> {
+  if (!hasBackend() || !projectId) return [];
+  try {
+    return asArray(await callBinding<CoverageEntry[] | null>("CoverageList", projectId));
+  } catch {
+    return [];
+  }
+}
+
+export async function coverageCounts(projectId: string): Promise<Record<string, number>> {
+  if (!hasBackend() || !projectId) return {};
+  try {
+    return (await callBinding<Record<string, number> | null>("CoverageCounts", projectId)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Ekspor laporan HTML seluruh proyek (agregat semua percakapan).
  * Hasilnya disimpan di <folder proyek>/Reports/ dan langsung dibuka

@@ -4,6 +4,7 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { AgentTree } from "./AgentTree";
 import { EngagementTile } from "./EngagementTile";
+import { SurfaceAssetsList } from "./SurfaceAssetsList";
 import { statusLabel, statusPillClass, toolDisplayName, trafficDotClass, TaskTrafficLights } from "./TaskCard";
 import { taskCancel, type TaskDTO } from "../lib/wails";
 
@@ -164,6 +165,7 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
       {activeTab === "surface" && chatTasks.length > 0 ? (
         <div className="task-sidebar-surface-panel">
           <EngagementTile conversationId={activeConvId} />
+          <SurfaceAssetsList />
         </div>
       ) : activeTab === "findings" && chatTasks.length > 0 ? (
         <div className="task-sidebar-findings-panel">

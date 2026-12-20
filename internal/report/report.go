@@ -272,7 +272,7 @@ type ConvGroup struct {
 // dirangkan di level proyek; task dikelompokkan per percakapan di
 // bawahnya. Ini deliverable yang dibawa ke klien.
 func RenderProject(dst, projectName string, groups []ConvGroup) error {
-	return renderProject(dst, projectName, groups, identityDetail, nil)
+	return renderProject(dst, projectName, groups, identityDetail, nil, nil)
 }
 
 // RenderProjectFrom adalah jalur exporter untuk proyek besar: tiap
@@ -281,6 +281,13 @@ func RenderProject(dst, projectName string, groups []ConvGroup) error {
 // supaya pemanggil bisa menyusun snapshot tanpa query ulang. Findings
 // (issue #22) dirender sebagai section sebelum agregat task.
 func RenderProjectFrom(dst, projectName string, groups []ConvGroup, p TaskProvider, findings []store.Finding) ([]ConvGroup, error) {
+	return RenderProjectFromTraffic(dst, projectName, groups, p, findings, nil)
+}
+
+// RenderProjectFromTraffic seperti RenderProjectFrom, ditambah bukti
+// traffic capture per temuan (P0 core-gaps): mapa finding ID → flow yang
+// ditautkan lewat evidence `traffic:<id>`.
+func RenderProjectFromTraffic(dst, projectName string, groups []ConvGroup, p TaskProvider, findings []store.Finding, traffic map[string][]store.TrafficFlow) ([]ConvGroup, error) {
 	filled := make([]ConvGroup, 0, len(groups))
 	for _, g := range groups {
 		tasks, err := p.Summary(g.Conv.ID)
@@ -289,13 +296,13 @@ func RenderProjectFrom(dst, projectName string, groups []ConvGroup, p TaskProvid
 		}
 		filled = append(filled, ConvGroup{Conv: g.Conv, Tasks: tasks})
 	}
-	if err := renderProject(dst, projectName, filled, p.Detail, findings); err != nil {
+	if err := renderProject(dst, projectName, filled, p.Detail, findings, traffic); err != nil {
 		return nil, err
 	}
 	return filled, nil
 }
 
-func renderProject(dst, projectName string, groups []ConvGroup, detail detailFunc, findings []store.Finding) error {
+func renderProject(dst, projectName string, groups []ConvGroup, detail detailFunc, findings []store.Finding, traffic map[string][]store.TrafficFlow) error {
 	var all []TaskReport
 	totalTasks := 0
 	for _, g := range groups {
@@ -321,7 +328,7 @@ func renderProject(dst, projectName string, groups []ConvGroup, detail detailFun
 
 	// Temuan terstruktur (issue #22) duluan — itu inti deliverable bug
 	// bounty; agregat task menyusul.
-	writeFindingsSection(w, findings)
+	writeFindingsSection(w, findings, traffic)
 
 	// Agregat lintas percakapan: severity, coverage, hardening, shell trace.
 	writeSeveritySummary(w, all)
@@ -628,6 +635,7 @@ type shellMetaLite struct {
 	RiskReason string `json:"riskReason"`
 	Killed     bool   `json:"killed"`
 	KilledBy   string `json:"killedBy"`
+	Sandboxed  bool   `json:"sandboxed"`
 }
 
 // ShellTrace adalah jejak satu task shell_run.
@@ -642,6 +650,7 @@ type ShellTrace struct {
 	RiskReason string
 	Killed     bool
 	KilledBy   string
+	Sandboxed  bool
 	// Gate = confirmation gate (PLAN/11 §2.2). Kosong untuk perintah yang
 	// tidak pernah lewat gate (low/medium).
 	GateLevel    string
@@ -696,6 +705,7 @@ func shellTraceOf(t store.Task, counters map[string]int64, arts []store.Artifact
 		tr.RiskReason = meta.RiskReason
 		tr.Killed = meta.Killed
 		tr.KilledBy = meta.KilledBy
+		tr.Sandboxed = meta.Sandboxed
 	} else if t.GateLevel == "high" {
 		// Task ber-gate tinggi yang dibatalkan/ditolak mungkin tidak pernah
 		// exec — level dari keputusan gate tetap lebih jujur daripada
@@ -854,10 +864,17 @@ func riskClass(level string) string {
 // writeShellTrace menulis section jejak shell detail untuk satu task.
 func writeShellTrace(b htmlWriter, st *ShellTrace) {
 	b.WriteString(`<section><h2>Shell trace</h2>`)
-	b.WriteString(`<p class="note">Shell output is <strong>not deterministic</strong> — ` +
-		`what follows is a record of this execution, not a reproducible procedure ` +
-		`(native tools are deterministic; shell is not). shell_run is not a sandbox: ` +
-		`the command ran with the invoking user's privileges.</p>`)
+	if st.Sandboxed {
+		b.WriteString(`<p class="note">Shell output is <strong>not deterministic</strong> — ` +
+			`what follows is a record of this execution, not a reproducible procedure ` +
+			`(native tools are deterministic; shell is not). This command ran inside the ` +
+			`proctree sandbox (filesystem containment + scope egress allowlist).</p>`)
+	} else {
+		b.WriteString(`<p class="note">Shell output is <strong>not deterministic</strong> — ` +
+			`what follows is a record of this execution, not a reproducible procedure ` +
+			`(native tools are deterministic; shell is not). shell_run is not a sandbox: ` +
+			`the command ran with the invoking user's privileges.</p>`)
+	}
 
 	b.WriteString(`<pre class="shell-cmd">$ ` + html.EscapeString(st.Command) + `</pre>`)
 	b.WriteString(`<div class="meta">`)

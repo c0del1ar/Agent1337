@@ -99,9 +99,11 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
         entries: (cfg.entries ?? []).filter((e) => e.value.trim() !== ""),
       });
       setCfg({ ...next, entries: next.entries ?? [] });
-      // Token disimpan lewat settings generik bila user mengubahnya.
+      // Token disimpan lewat settings generik bila user mengisi nilainya.
+      // SettingsGet menutup nilai rahasia ("") — kosong berarti "tidak
+      // diubah", bukan "hapus token tersimpan".
       const current = (await getSettings())[SETTING_H1_TOKEN]?.replace(/^"|"$/g, "") ?? "";
-      if (token !== current) {
+      if (token !== "" && token !== current) {
         await saveSettings({ [SETTING_H1_TOKEN]: token });
       }
     } catch (err) {

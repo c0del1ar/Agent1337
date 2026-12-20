@@ -173,6 +173,17 @@ var registerFns = []func() *registry.Tool{
 	func() *registry.Tool { return FindingsList() },
 	func() *registry.Tool { return SkillLoad() },
 	func() *registry.Tool { return ShellRun() },
+	// Traffic capture proxy (P0 core-gaps).
+	func() *registry.Tool { return ProxyListen() },
+	func() *registry.Tool { return ProxyStop() },
+	func() *registry.Tool { return ProxyFlows() },
+	func() *registry.Tool { return ProxyReplay() },
+	// Graf aset + ledger coverage (P1 core-gaps).
+	func() *registry.Tool { return AssetUpsert() },
+	func() *registry.Tool { return AssetList() },
+	func() *registry.Tool { return CoverageMark() },
+	// Retest temuan (P1 core-gaps).
+	func() *registry.Tool { return FindingRetest() },
 }
 
 // RegisterFns daftar constructor seluruh tool fixed — diekspor agar test

@@ -14,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,6 +144,9 @@ type Gateway struct {
 	// dengan pesan jelas — build tanpa wiring (dev/test) tidak boleh
 	// membuat model mengira sesi terbuka.
 	browser registry.BrowserManager
+	// proxy menyediakan traffic capture (P0 core-gaps) untuk tool
+	// proxy_*. Nil berarti tool proxy_* menolak dengan pesan jelas.
+	proxy ProxyProvider
 	// interact menyediakan todo + ask_user. Nil berarti kedua tool itu
 	// menolak dengan pesan "tidak tersedia" — build tanpa runtime agent
 	// (dev/test) tidak boleh membuat model mengira pertanyaannya terkirim.
@@ -450,6 +455,7 @@ func (g *Gateway) taskExtras(convID string, authHdr registry.AuthHeader, hasAuth
 		// wl:<name>, ticket #66) — kosong untuk percakapan umum.
 		map[string]any{"workspace_path": g.context.WorkspacePath},
 		taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID),
+		g.projectExtrasFor(context.Background(), convID),
 		browserExtra(g.browser),
 		g.scopeSaveExtra(context.Background(), convID))
 }
@@ -705,7 +711,7 @@ func (g *Gateway) executeUtility(ctx context.Context, tool *registry.Tool, clean
 		TaskID:      "u_" + ulid.Make().String(),
 		Params:      clean,
 		Attachments: files,
-		Extra:       mergeExtra(g.utilityExtra(convID), g.findingsExtraFor(convID), omissionsExtra(omitted)),
+		Extra:       mergeExtra(g.utilityExtra(convID), g.findingsExtraFor(convID), g.projectExtrasFor(ctx, convID), omissionsExtra(omitted)),
 		// ConvID identitas percakapan — tool sesi browser (ADR 0002)
 		// memakainya sebagai kunci sesi.
 		ConvID: convID,
@@ -825,13 +831,16 @@ func (g *Gateway) findingSave(convID, wsID string) func(registry.FindingDraft) (
 			row, err := g.db.InsertFinding(ctx, store.Finding{
 				ProjectID: wsID, ConversationID: convID,
 				Title: d.Title, Severity: d.Severity, CVSSVector: d.CVSSVector,
-				VRTID: d.VRTID, CWE: d.CWE, Asset: d.Asset, Platform: d.Platform,
-				BodyMD: d.BodyMD, RemediationMD: d.RemediationMD,
+				VRTID: d.VRTID, CWE: d.CWE, Asset: d.Asset,
+				AssetID:  g.resolveFindingAssetID(ctx, wsID, d.Asset),
+				Platform: d.Platform,
+				BodyMD:   d.BodyMD, RemediationMD: d.RemediationMD,
 				Evidence: string(ev), SourceTool: d.SourceTool,
 			})
 			if err != nil {
 				return registry.FindingSummary{}, err
 			}
+			g.linkFindingEvidenceTraffic(ctx, wsID, row.ID, row.Evidence)
 			return findingSummaryOf(row), nil
 		}
 		old, err := g.db.GetFinding(ctx, wsID, d.ID)
@@ -852,6 +861,7 @@ func (g *Gateway) findingSave(convID, wsID string) func(registry.FindingDraft) (
 		}
 		if d.Asset != "" {
 			old.Asset = d.Asset
+			old.AssetID = g.resolveFindingAssetID(ctx, wsID, d.Asset)
 		}
 		if d.Platform != "" {
 			old.Platform = d.Platform
@@ -872,7 +882,57 @@ func (g *Gateway) findingSave(convID, wsID string) func(registry.FindingDraft) (
 		if err := g.db.UpdateFinding(ctx, old); err != nil {
 			return registry.FindingSummary{}, err
 		}
+		g.linkFindingEvidenceTraffic(ctx, wsID, old.ID, old.Evidence)
 		return findingSummaryOf(old), nil
+	}
+}
+
+// resolveFindingAssetID memetakan string asset temuan ke simpul graf
+// aset (bila ada) — diupsert dengan kind ditebak dari bentuk nilai.
+// Kegagalan tidak membatalkan simpan temuan: asset_id opsional.
+func (g *Gateway) resolveFindingAssetID(ctx context.Context, wsID, asset string) string {
+	asset = strings.TrimSpace(asset)
+	if asset == "" || wsID == "" {
+		return ""
+	}
+	kind := store.AssetDomain
+	host := asset
+	if strings.Contains(asset, "://") {
+		kind = store.AssetURL
+		if u, err := url.Parse(asset); err == nil {
+			host = u.Hostname()
+		}
+	} else if ip := net.ParseIP(asset); ip != nil {
+		kind = store.AssetIP
+	} else if strings.Contains(asset, "/") {
+		kind = store.AssetHost
+	}
+	row, err := g.db.UpsertAsset(ctx, store.Asset{
+		ProjectID: wsID, Kind: kind, Value: asset, Host: host,
+	})
+	if err != nil {
+		return ""
+	}
+	return row.ID
+}
+
+// linkFindingEvidenceTraffic menautkan ref evidence "traffic:<flow_id>"
+// ke join finding_traffic. Ref yang flow-nya tidak ada diabaikan.
+func (g *Gateway) linkFindingEvidenceTraffic(ctx context.Context, wsID, findingID, evidenceJSON string) {
+	var ev []string
+	if err := json.Unmarshal([]byte(evidenceJSON), &ev); err != nil {
+		return
+	}
+	for _, ref := range ev {
+		ref = strings.TrimSpace(ref)
+		if !strings.HasPrefix(ref, "traffic:") {
+			continue
+		}
+		flowID := strings.TrimSpace(strings.TrimPrefix(ref, "traffic:"))
+		if flowID == "" {
+			continue
+		}
+		_ = g.db.LinkFindingTraffic(ctx, wsID, findingID, flowID)
 	}
 }
 
@@ -926,6 +986,17 @@ func (g *Gateway) TaskSummary(ctx context.Context, taskID string) (registry.Summ
 		spec.Samples = file.Samples
 		spec.Notes = file.Notes
 		spec.Fields = file.Fields
+	}
+	// Auto-upsert aset proyek dari sampel recon (P1 core-gaps).
+	// onlyTerminal: task yang masih berjalan/paused bisa dibaca berulang
+	// dan sampelnya belum lengkap.
+	if row.Status == string(taskmgr.StatusCompleted) ||
+		row.Status == string(taskmgr.StatusCompletedWithErrors) {
+		if row.ConversationID != nil {
+			if wsID := programs.WorkspaceIDFor(ctx, g.db, *row.ConversationID); wsID != "" {
+				g.ingestReconAssets(ctx, wsID, row.Tool, spec.Samples)
+			}
+		}
 	}
 	return spec, arts, nil
 }

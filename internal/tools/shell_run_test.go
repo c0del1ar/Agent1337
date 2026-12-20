@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"agent1337/internal/proctree"
 	"agent1337/internal/registry"
 	"agent1337/internal/shellrisk"
 )
@@ -537,5 +538,53 @@ func TestShellRunSummaryTailEmptyOutput(t *testing.T) {
 	}
 	if _, ok := out.Summary.Fields["stdout_tail"]; ok {
 		t.Errorf("stdout_tail = %v, ingin tidak ada untuk command diam", out.Summary.Fields["stdout_tail"])
+	}
+}
+
+// TestShellRunSandboxPolicyWiring: Extra["sandbox_policy"] (dari gateway,
+// scope guard proyek) dipasang sebelum Start; meta menandai sandboxed bila
+// platform menerapkan, dan catatan ringkasan tidak lagi bilang "bukan
+// sandbox" untuk perintah yang terkontain.
+func TestShellRunSandboxPolicyWiring(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("perintah uji memakai POSIX shell")
+	}
+	dir := t.TempDir()
+	em := &collectEmitter{}
+	_, err := ShellRun().Run(context.Background(), registry.Input{
+		TaskID:  "t_shell",
+		Workdir: dir,
+		Params:  map[string]any{"command": "echo sandbox-ok"},
+		Extra: map[string]any{"sandbox_policy": proctree.Policy{
+			ScopeGuard:     true,
+			ReadOnlyPaths:  proctree.DefaultReadOnlyPaths(),
+			ReadWritePaths: proctree.DefaultReadWritePaths(dir),
+		}},
+	}, em)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	so, _ := os.ReadFile(filepath.Join(dir, "stdout.txt"))
+	if !strings.Contains(string(so), "sandbox-ok") {
+		t.Fatalf("perintah dalam sandbox tidak jalan: %q", so)
+	}
+	meta := readMeta(t, dir)
+	if !meta.Sandboxed {
+		t.Errorf("meta.Sandboxed harus true pada %s; meta=%+v", runtime.GOOS, meta)
+	}
+}
+
+// TestShellRunNoSandboxWithoutPolicy: tanpa Extra sandbox_policy perilaku
+// lama dipertahankan (meta.Sandboxed false).
+func TestShellRunNoSandboxWithoutPolicy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("perintah uji memakai POSIX shell")
+	}
+	dir := t.TempDir()
+	if _, err := shellRunIn(t, dir, map[string]any{"command": "echo plain"}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if meta := readMeta(t, dir); meta.Sandboxed {
+		t.Errorf("tanpa policy meta.Sandboxed harus false: %+v", meta)
 	}
 }

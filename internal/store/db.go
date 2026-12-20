@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // driver pure-Go, tanpa CGO
@@ -40,6 +41,9 @@ type DB struct {
 	*sql.DB
 	path   string
 	logger *slog.Logger
+
+	secretsMu      sync.Mutex
+	secretKeyCache []byte
 }
 
 type migration struct {
@@ -76,6 +80,10 @@ func Open(path string, logger *slog.Logger) (*DB, error) {
 	sqlDB.SetMaxOpenConns(1)
 	d := &DB{DB: sqlDB, path: path, logger: logger}
 	if err := d.migrate(); err != nil {
+		sqlDB.Close()
+		return nil, err
+	}
+	if err := d.sealLegacySecrets(); err != nil {
 		sqlDB.Close()
 		return nil, err
 	}

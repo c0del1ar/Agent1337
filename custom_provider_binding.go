@@ -71,7 +71,35 @@ type CustomProvidersView struct {
 	Active string                       `json:"active"`
 }
 
-// CustomProvidersList mengembalikan daftar provider custom user.
+// maskCustomProviders menyalin daftar dengan API key tersamar untuk UI.
+func maskCustomProviders(list []providerapi.CustomProvider) []providerapi.CustomProvider {
+	out := make([]providerapi.CustomProvider, len(list))
+	for i, p := range list {
+		p.APIKey = maskKey(p.APIKey)
+		out[i] = p
+	}
+	return out
+}
+
+// preserveCustomKeys memulihkan key tersimpan bila UI mengirim balik
+// bentuk tersamar yang tidak berubah (UI tidak pernah melihat key utuh).
+func preserveCustomKeys(incoming, stored []providerapi.CustomProvider) []providerapi.CustomProvider {
+	byID := make(map[string]string, len(stored))
+	for _, p := range stored {
+		byID[p.ID] = p.APIKey
+	}
+	out := make([]providerapi.CustomProvider, len(incoming))
+	for i, p := range incoming {
+		if old, ok := byID[p.ID]; ok && old != "" && p.APIKey == maskKey(old) {
+			p.APIKey = old
+		}
+		out[i] = p
+	}
+	return out
+}
+
+// CustomProvidersList mengembalikan daftar provider custom user dengan
+// API key tersamar — key utuh tidak pernah keluar ke UI.
 func (a *App) CustomProvidersList() (CustomProvidersView, error) {
 	settings, err := a.db.AllSettings(a.ctx)
 	if err != nil {
@@ -88,12 +116,19 @@ func (a *App) CustomProvidersList() (CustomProvidersView, error) {
 	if cp, ok := providerapi.ActiveCustom(settings); ok {
 		active = cp.ID
 	}
-	return CustomProvidersView{List: list, Active: active}, nil
+	return CustomProvidersView{List: maskCustomProviders(list), Active: active}, nil
 }
 
 // CustomProvidersSave menyimpan daftar provider custom (validasi bentuk
 // di ParseCustomProviders). Audit hanya nama — key tidak pernah masuk.
 func (a *App) CustomProvidersSave(list []providerapi.CustomProvider) (CustomProvidersView, error) {
+	// UI tidak pernah menerima key utuh: bila field key dikirim balik
+	// dalam bentuk tersamar untuk id yang sama, pakai key tersimpan.
+	if settings, err := a.db.AllSettings(a.ctx); err == nil {
+		if stored, err := providerapi.LoadCustomProviders(settings); err == nil {
+			list = preserveCustomKeys(list, stored)
+		}
+	}
 	// Simpan hasil VALIDASI, bukan input: ParseCustomProviders mengisi
 	// id yang kosong — input mentah punya id kosong dan tiap pembacaan
 	// akan menghasilkan ulang id berbeda.
@@ -181,6 +216,7 @@ func (a *App) CustomProviderActivate(id string) (providerapi.CustomProvider, err
 		"name": cp.Name, "model": model, "models": len(models),
 		"verified": err == nil,
 	}, audit.OutcomeOk)
+	cp.APIKey = maskKey(cp.APIKey)
 	return cp, nil
 }
 

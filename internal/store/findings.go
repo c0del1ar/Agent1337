@@ -39,6 +39,7 @@ type Finding struct {
 	VRTID          string `json:"vrtId,omitempty"`
 	CWE            string `json:"cwe,omitempty"`
 	Asset          string `json:"asset"`
+	AssetID        string `json:"assetId,omitempty"`
 	Platform       string `json:"platform,omitempty"`
 	BodyMD         string `json:"bodyMd"`
 	RemediationMD  string `json:"remediationMd,omitempty"`
@@ -183,7 +184,7 @@ func (d *DB) FindingsBountyTotal(ctx context.Context, projectID string) (int64, 
 // findingColumns daftar kolom SELECT satu baris temuan (dipakai
 // GetFinding dan ListFindingsByProject — satu sumber kebenaran).
 const findingColumns = `id, project_id, conversation_id, task_seq, title, severity,
-	cvss_vector, vrt_id, cwe, asset, platform, body_md, remediation_md,
+	cvss_vector, vrt_id, cwe, asset, asset_id, platform, body_md, remediation_md,
 	evidence, source_tool, state, submitted_at, platform_report_url,
 	platform_report_id, bounty_amount, currency, resolved_at,
 	created_at, updated_at`
@@ -191,17 +192,18 @@ const findingColumns = `id, project_id, conversation_id, task_seq, title, severi
 // scanFinding memindai satu baris hasil ke struct.
 func scanFinding(scan func(...any) error) (Finding, error) {
 	var f Finding
-	var convID, cvss, vrt, cwe, platform, rem, tool,
+	var convID, cvss, vrt, cwe, assetID, platform, rem, tool,
 		reportURL, reportID, currency *string
 	var taskSeq, submittedAt, bounty, resolvedAt *int64
 	if err := scan(&f.ID, &f.ProjectID, &convID, &taskSeq, &f.Title, &f.Severity,
-		&cvss, &vrt, &cwe, &f.Asset, &platform, &f.BodyMD, &rem,
+		&cvss, &vrt, &cwe, &f.Asset, &assetID, &platform, &f.BodyMD, &rem,
 		&f.Evidence, &tool, &f.State, &submittedAt, &reportURL,
 		&reportID, &bounty, &currency, &resolvedAt,
 		&f.CreatedAt, &f.UpdatedAt); err != nil {
 		return Finding{}, err
 	}
 	f.ConversationID, f.CVSSVector, f.VRTID, f.CWE = derefStr(convID), derefStr(cvss), derefStr(vrt), derefStr(cwe)
+	f.AssetID = derefStr(assetID)
 	f.Platform, f.RemediationMD, f.SourceTool = derefStr(platform), derefStr(rem), derefStr(tool)
 	f.PlatformReportURL, f.PlatformReportID, f.Currency = derefStr(reportURL), derefStr(reportID), derefStr(currency)
 	if submittedAt != nil {
@@ -240,12 +242,12 @@ func (d *DB) InsertFinding(ctx context.Context, f Finding) (Finding, error) {
 	f.State = FindingDraft
 	_, err := d.ExecContext(ctx, `
 		INSERT INTO findings (id, project_id, conversation_id, task_seq, title,
-			severity, cvss_vector, vrt_id, cwe, asset, platform, body_md,
+			severity, cvss_vector, vrt_id, cwe, asset, asset_id, platform, body_md,
 			remediation_md, evidence, source_tool, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		f.ID, f.ProjectID, nullStr(f.ConversationID), nullInt(f.TaskSeq), f.Title,
 		f.Severity, nullStr(f.CVSSVector), nullStr(f.VRTID), nullStr(f.CWE),
-		f.Asset, nullStr(f.Platform), f.BodyMD, nullStr(f.RemediationMD),
+		f.Asset, nullStr(f.AssetID), nullStr(f.Platform), f.BodyMD, nullStr(f.RemediationMD),
 		f.Evidence, nullStr(f.SourceTool), f.CreatedAt, f.UpdatedAt)
 	if err != nil {
 		return Finding{}, fmt.Errorf("store: insert finding: %w", err)
@@ -258,12 +260,12 @@ func (d *DB) UpdateFinding(ctx context.Context, f Finding) error {
 	f.UpdatedAt = time.Now().Unix()
 	res, err := d.ExecContext(ctx, `
 		UPDATE findings SET conversation_id=?, task_seq=?, title=?, severity=?,
-			cvss_vector=?, vrt_id=?, cwe=?, asset=?, platform=?, body_md=?,
+			cvss_vector=?, vrt_id=?, cwe=?, asset=?, asset_id=?, platform=?, body_md=?,
 			remediation_md=?, evidence=?, source_tool=?, updated_at=?
 		WHERE id=? AND project_id=?`,
 		nullStr(f.ConversationID), nullInt(f.TaskSeq), f.Title, f.Severity,
 		nullStr(f.CVSSVector), nullStr(f.VRTID), nullStr(f.CWE), f.Asset,
-		nullStr(f.Platform), f.BodyMD, nullStr(f.RemediationMD), f.Evidence,
+		nullStr(f.AssetID), nullStr(f.Platform), f.BodyMD, nullStr(f.RemediationMD), f.Evidence,
 		nullStr(f.SourceTool), f.UpdatedAt, f.ID, f.ProjectID)
 	if err != nil {
 		return fmt.Errorf("store: update finding: %w", err)

@@ -30,6 +30,14 @@ export function AskUserRespond(arg1, arg2, arg3) {
   return window['go']['main']['App']['AskUserRespond'](arg1, arg2, arg3);
 }
 
+export function AssetCounts(arg1) {
+  return window['go']['main']['App']['AssetCounts'](arg1);
+}
+
+export function AssetsList(arg1) {
+  return window['go']['main']['App']['AssetsList'](arg1);
+}
+
 export function AttachmentPick(arg1, arg2) {
   return window['go']['main']['App']['AttachmentPick'](arg1, arg2);
 }
@@ -116,6 +124,14 @@ export function ConversationList() {
 
 export function ConversationMentions(arg1, arg2, arg3) {
   return window['go']['main']['App']['ConversationMentions'](arg1, arg2, arg3);
+}
+
+export function CoverageCounts(arg1) {
+  return window['go']['main']['App']['CoverageCounts'](arg1);
+}
+
+export function CoverageList(arg1) {
+  return window['go']['main']['App']['CoverageList'](arg1);
 }
 
 export function CustomProviderActivate(arg1) {
