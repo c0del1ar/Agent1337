@@ -1654,6 +1654,18 @@ export interface EvidenceRef {
   id: string;
   found: boolean;
   summary?: string;
+  origin?: string;
+  timestamp?: number;
+  taskId?: string;
+  conversationId?: string;
+}
+
+export interface AttachmentEvidencePreview {
+  attachmentId: string;
+  filename: string;
+  sizeBytes: number;
+  lines: string[];
+  truncated: boolean;
 }
 
 export async function trafficList(
@@ -1671,6 +1683,18 @@ export async function trafficGet(projectId: string, flowId: string): Promise<Tra
 export async function evidenceResolve(projectId: string, refs: string[]): Promise<EvidenceRef[]> {
   if (!hasBackend()) return [];
   return asArray(await callBinding<EvidenceRef[] | null>("EvidenceResolve", projectId, refs));
+}
+
+/** Explicit, project-scoped attachment preview (bounded lines). */
+export async function evidenceAttachmentPreview(
+  projectId: string,
+  attachmentId: string,
+): Promise<AttachmentEvidencePreview> {
+  return callBinding<AttachmentEvidencePreview>(
+    "EvidenceAttachmentPreview",
+    projectId,
+    attachmentId,
+  );
 }
 
 /** Profil sesi per proyek (#28): replay header via param auth_profile. */
@@ -1716,11 +1740,16 @@ export interface Finding {
   vrtId?: string;
   cwe?: string;
   asset: string;
+  assetId?: string;
+  /** Explicit additional/affected asset links from the finding_assets junction. */
+  affectedAssetIds?: string[];
   platform?: string;
   bodyMd: string;
   remediationMd?: string;
   evidence: string; // JSON array string
   sourceTool?: string;
+  /** Confidence is separate from severity; empty = unrated. */
+  confidence?: string; // low|medium|high
   // Lifecycle (#23): transisi hanya lewat findingSetState.
   state?: string; // draft|submitted|triaged|resolved|duplicate|not_applicable|informative
   submittedAt?: number;
@@ -1787,6 +1816,35 @@ export async function findingsExport(
   return callBinding<string>("FindingsExport", projectId, id, template);
 }
 
+export interface AffectedAssetView {
+  asset: Asset;
+  role: "primary" | "affected" | string;
+  source?: string;
+}
+
+export interface FindingDetailView {
+  finding: Finding;
+  asset?: Asset;
+  assets: AffectedAssetView[];
+  evidence: EvidenceRef[];
+  events: { findingId: string; fromState: string; toState: string; at: number }[];
+  retests: {
+    id: string;
+    findingId: string;
+    projectId: string;
+    taskId?: string;
+    tool?: string;
+    result: string;
+    note?: string;
+    at: number;
+  }[];
+}
+
+/** Project-scoped finding detail with asset, evidence metadata, and history. */
+export async function findingDetail(projectId: string, id: string): Promise<FindingDetailView> {
+  return callBinding<FindingDetailView>("FindingDetail", projectId, id);
+}
+
 /** Aset proyek dari graf persisten (P1 core-gaps). */
 export interface Asset {
   id: string;
@@ -1800,6 +1858,40 @@ export interface Asset {
   firstSeen: number;
   lastSeen: number;
   metaJson?: string;
+}
+
+export interface AssetObservation {
+  id: string;
+  projectId: string;
+  assetId: string;
+  taskId?: string;
+  conversationId?: string;
+  sourceTool?: string;
+  observedAt: number;
+  detail?: string;
+}
+
+export interface AssetEdgeView {
+  relation: string;
+  direction: "outgoing" | "incoming";
+  asset: Asset;
+}
+
+export interface AssetFindingView {
+  finding: Finding;
+  evidence: EvidenceRef[];
+}
+
+export interface AssetDetailView {
+  asset: Asset;
+  relatedFindings: AssetFindingView[];
+  coverage: CoverageEntry[];
+  observations: AssetObservation[];
+  edges: AssetEdgeView[];
+}
+
+export async function assetDetail(projectId: string, assetId: string): Promise<AssetDetailView> {
+  return callBinding<AssetDetailView>("AssetDetail", projectId, assetId);
 }
 
 /** Satu baris ledger coverage proyek (aset × teknik). */

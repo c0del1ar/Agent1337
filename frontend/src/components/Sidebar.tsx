@@ -69,6 +69,11 @@ export interface SidebarProps {
   onOpenTask: (id: string) => void;
   onCreateProject?: () => void;
   onOpenProjectWorkspace?: (project: WorkspaceEntry) => void;
+  onOpenProjectDestination?: (
+    projectId: string,
+    tab: "assets" | "findings",
+    findingId?: string,
+  ) => void;
   onOpenConversation?: (id: string) => void;
   devPanel?: ReactNode;
 }
@@ -86,6 +91,7 @@ export function Sidebar({
   onOpenTask,
   onCreateProject,
   onOpenProjectWorkspace,
+  onOpenProjectDestination,
   onOpenConversation,
   devPanel,
 }: SidebarProps) {
@@ -799,8 +805,11 @@ export function Sidebar({
                               <button
                                 type="button"
                                 className="project-new-chat"
-                                onClick={() => setFindingsProject(ws)}
-                                title="Findings: structured vulnerability reports with platform markdown export"
+                                onClick={() => {
+                                  if (onOpenProjectDestination) onOpenProjectDestination(ws.id, "findings");
+                                  else setFindingsProject(ws);
+                                }}
+                                title="Findings: investigate findings, evidence, and asset relationships"
                               >
                                 <ShieldIcon size={11} />
                                 <span>Findings</span>

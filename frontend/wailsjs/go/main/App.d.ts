@@ -28,6 +28,8 @@ export function AskUserRespond(arg1:string,arg2:Array<string>,arg3:boolean):Prom
 
 export function AssetCounts(arg1:string):Promise<Record<string, number>>;
 
+export function AssetDetail(arg1:string,arg2:string):Promise<main.AssetDetailView>;
+
 export function AssetsList(arg1:string):Promise<Array<store.Asset>>;
 
 export function AttachmentPick(arg1:string,arg2:string):Promise<main.AttachmentInfo>;
@@ -108,7 +110,11 @@ export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway
 
 export function EngagementSummary(arg1:string):Promise<store.EngagementSummary>;
 
+export function EvidenceAttachmentPreview(arg1:string,arg2:string):Promise<main.AttachmentEvidencePreview>;
+
 export function EvidenceResolve(arg1:string,arg2:Array<string>):Promise<Array<main.EvidenceRef>>;
+
+export function FindingDetail(arg1:string,arg2:string):Promise<main.FindingDetailView>;
 
 export function FindingSetState(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:string):Promise<store.Finding>;
 

@@ -206,7 +206,7 @@ func validateManagedProjectName(name string) (displayName, slug string, err erro
 		return "", "", fmt.Errorf("project name is too long (max %d characters)", managedMaxNameRunes)
 	}
 	if displayName == "." || displayName == ".." {
-		return "", "", fmt.Errorf("project name cannot be . or ..")
+		return "", "", fmt.Errorf("project name cannot be dot or dot-dot")
 	}
 	if strings.ContainsAny(displayName, `/\`) {
 		return "", "", fmt.Errorf("project name cannot contain path separators")

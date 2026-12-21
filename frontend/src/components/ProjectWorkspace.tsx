@@ -26,6 +26,8 @@ import {
   scopeTargetView,
 } from "../lib/scopeStatus";
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
+import { ProjectAssetsPanel, type AssetFocus } from "./ProjectAssetsPanel";
+import { ProjectFindingsPanel } from "./ProjectFindingsPanel";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -45,7 +47,7 @@ const ReportCompareModal = lazy(() =>
   import("./ReportCompareModal").then((m) => ({ default: m.ReportCompareModal })),
 );
 
-export type ProjectWorkspaceTab = "overview" | "chats" | "reports";
+export type ProjectWorkspaceTab = "overview" | "chats" | "assets" | "findings" | "reports";
 
 export interface ProjectWorkspaceProps {
   project: WorkspaceEntry;
@@ -53,6 +55,9 @@ export interface ProjectWorkspaceProps {
   onOpenConversation: (id: string) => void;
   onNewChatInProject: (projectId: string) => void;
   onOpenTask?: (taskId: string) => void;
+  initialTab?: ProjectWorkspaceTab;
+  initialFindingId?: string | null;
+  initialAssetFocus?: AssetFocus | null;
 }
 
 function fmtDate(ts?: number): string {
@@ -78,8 +83,13 @@ export function ProjectWorkspace({
   onOpenConversation,
   onNewChatInProject,
   onOpenTask,
+  initialTab,
+  initialFindingId,
+  initialAssetFocus,
 }: ProjectWorkspaceProps) {
-  const [tab, setTab] = useState<ProjectWorkspaceTab>("overview");
+  const [tab, setTab] = useState<ProjectWorkspaceTab>(initialTab ?? "overview");
+  const [findingFocus, setFindingFocus] = useState<string | null>(initialFindingId ?? null);
+  const [assetFocus, setAssetFocus] = useState<AssetFocus | null>(initialAssetFocus ?? null);
   const conversations = useChatStore((s) => s.conversations);
   const tasks = useTaskStore((s) => s.tasks);
 
@@ -172,7 +182,9 @@ export function ProjectWorkspace({
     reportReqRef.current++;
     targetReqRef.current++;
     compareReqRef.current++;
-    setTab("overview");
+    setTab(initialTab ?? "overview");
+    setFindingFocus(initialFindingId ?? null);
+    setAssetFocus(initialAssetFocus ?? null);
     setScope(null);
     setScopeLoading(true);
     setScopeError("");
@@ -355,6 +367,8 @@ export function ProjectWorkspace({
   const tabs: { id: ProjectWorkspaceTab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
     { id: "chats", label: "Chats", count: projectConvs.length },
+    { id: "assets", label: "Assets" },
+    { id: "findings", label: "Findings" },
     { id: "reports", label: "Reports", count: reports?.length },
   ];
 
@@ -713,6 +727,32 @@ export function ProjectWorkspace({
               </ul>
             )}
           </section>
+        )}
+
+        {tab === "assets" && (
+          <ProjectAssetsPanel
+            project={project}
+            focusAsset={assetFocus}
+            onOpenFinding={(findingId) => {
+              setFindingFocus(findingId);
+              setAssetFocus(null);
+              setTab("findings");
+            }}
+            onOpenTask={onOpenTask}
+          />
+        )}
+
+        {tab === "findings" && (
+          <ProjectFindingsPanel
+            project={project}
+            focusFindingId={findingFocus}
+            onOpenAsset={(focus) => {
+              setAssetFocus(focus);
+              setFindingFocus(null);
+              setTab("assets");
+            }}
+            onOpenTask={onOpenTask}
+          />
         )}
 
         {tab === "reports" && (

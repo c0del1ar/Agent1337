@@ -133,3 +133,128 @@ func TestFindingsRenderWithoutFile(t *testing.T) {
 		t.Error("template asing harus ditolak")
 	}
 }
+
+func TestFindingDetailConfidenceAndAssetLink(t *testing.T) {
+	app, ws := newFindingsApp(t)
+	ctx := context.Background()
+
+	bad := store.Finding{Title: "x", Severity: "high", Confidence: "certain", Asset: "api.example.com", BodyMD: "b"}
+	if _, err := app.FindingsSave(ws, bad); err == nil {
+		t.Fatal("invalid confidence accepted")
+	}
+	saved, err := app.FindingsSave(ws, store.Finding{
+		Title: "TLS issue", Severity: "medium", Confidence: "low",
+		Asset: "https://api.example.com/login", BodyMD: "body", Evidence: `["task:missing"]`,
+	})
+	if err != nil {
+		t.Fatalf("FindingsSave: %v", err)
+	}
+	if saved.Confidence != "low" || saved.AssetID == "" {
+		t.Fatalf("saved finding missing confidence/asset link: %+v", saved)
+	}
+	asset, err := app.db.GetAsset(ctx, ws, saved.AssetID)
+	if err != nil || asset.ProjectID != ws {
+		t.Fatalf("linked asset = %+v/%v", asset, err)
+	}
+
+	// Add a real task evidence ref in the project.
+	conv, err := app.db.CreateConversation(ctx, "finding chat", ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	convID := conv.ID
+	if err := app.db.CreateTask(ctx, store.Task{
+		ID: "t_finding", ConversationID: &convID, Tool: "http_probe",
+		ToolVersion: "1.0.0", Status: "completed", CreatedAt: 10, Workdir: "/tmp/t_finding",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saved.Evidence = `["task:t_finding","traffic:tf_missing"]`
+	if _, err := app.FindingsSave(ws, saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.db.UpdateFindingState(ctx, ws, saved.ID, store.FindingSubmitted, "https://example.test/report", "1", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.db.InsertFindingRetest(ctx, store.FindingRetest{
+		FindingID: saved.ID, ProjectID: ws, TaskID: "t_finding", Tool: "http_probe", Result: store.RetestVerified,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	detail, err := app.FindingDetail(ws, saved.ID)
+	if err != nil {
+		t.Fatalf("FindingDetail: %v", err)
+	}
+	if detail.Asset == nil || detail.Asset.ID != saved.AssetID {
+		t.Fatalf("detail asset = %+v", detail.Asset)
+	}
+	if len(detail.Evidence) != 2 || !detail.Evidence[0].Found || detail.Evidence[0].TaskID != "t_finding" || detail.Evidence[0].Origin == "" {
+		t.Fatalf("detail evidence = %+v", detail.Evidence)
+	}
+	if detail.Evidence[1].Found {
+		t.Fatalf("missing traffic evidence marked found: %+v", detail.Evidence[1])
+	}
+	if len(detail.Events) != 1 || len(detail.Retests) != 1 {
+		t.Fatalf("detail history events=%d retests=%d", len(detail.Events), len(detail.Retests))
+	}
+	if _, err := app.FindingDetail("ws_missing", saved.ID); err == nil {
+		t.Fatal("FindingDetail accepted unregistered project")
+	}
+	other, err := app.WorkspaceCreate("Other Finding Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.FindingDetail(other.ID, saved.ID); err == nil {
+		t.Fatal("FindingDetail leaked finding across projects in the same database")
+	}
+}
+
+func TestFindingsSaveMultiAssetLinksAndCrossProjectRejection(t *testing.T) {
+	app, ws := newFindingsApp(t)
+	ctx := context.Background()
+	second, err := app.db.UpsertAsset(ctx, store.Asset{ProjectID: ws, Kind: store.AssetIP, Value: "192.0.2.77", IP: "192.0.2.77"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := app.WorkspaceCreate("Other Links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := app.db.UpsertAsset(ctx, store.Asset{ProjectID: other.ID, Kind: store.AssetHost, Value: "foreign.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := app.FindingsSave(ws, store.Finding{
+		Title: "Credential reuse", Severity: "high", Asset: "https://api.example.com/login",
+		BodyMD: "body", AffectedAssetIDs: []string{second.ID},
+	})
+	if err != nil {
+		t.Fatalf("FindingsSave multi-asset: %v", err)
+	}
+	detail, err := app.FindingDetail(ws, saved.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Assets) != 2 {
+		t.Fatalf("detail assets = %+v, want 2", detail.Assets)
+	}
+	if detail.Assets[0].Role != store.FindingAssetRolePrimary || detail.Assets[1].Asset.ID != second.ID {
+		t.Fatalf("detail asset roles = %+v", detail.Assets)
+	}
+	if len(detail.Finding.AffectedAssetIDs) != 2 {
+		t.Fatalf("affected asset ids = %+v", detail.Finding.AffectedAssetIDs)
+	}
+
+	// A caller cannot attach another project's asset.
+	before := saved
+	before.AffectedAssetIDs = []string{second.ID, foreign.ID}
+	if _, err := app.FindingsSave(ws, before); err == nil {
+		t.Fatal("FindingsSave accepted cross-project affected asset")
+	}
+	after, _ := app.FindingDetail(ws, saved.ID)
+	if len(after.Assets) != 2 {
+		t.Fatalf("rejected update mutated asset links: %+v", after.Assets)
+	}
+}

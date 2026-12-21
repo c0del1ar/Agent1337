@@ -7,7 +7,9 @@ package main
 // bodies in list/summary responses.
 
 import (
+	"bufio"
 	"fmt"
+	"os"
 	"strings"
 
 	"agent1337/internal/store"
@@ -79,11 +81,15 @@ func (a *App) TrafficGet(projectID, flowID string) (store.TrafficFlow, error) {
 // att:<id>, traffic:<id>). Summary is metadata only: no file contents,
 // headers, or bodies.
 type EvidenceRef struct {
-	Ref     string `json:"ref"`
-	Kind    string `json:"kind"` // task | attachment | traffic | unknown
-	ID      string `json:"id"`
-	Found   bool   `json:"found"`
-	Summary string `json:"summary,omitempty"`
+	Ref            string `json:"ref"`
+	Kind           string `json:"kind"` // task | attachment | traffic | unknown
+	ID             string `json:"id"`
+	Found          bool   `json:"found"`
+	Summary        string `json:"summary,omitempty"`
+	Origin         string `json:"origin,omitempty"`
+	Timestamp      int64  `json:"timestamp,omitempty"`
+	TaskID         string `json:"taskId,omitempty"`
+	ConversationID string `json:"conversationId,omitempty"`
 }
 
 const maxEvidenceRefs = 200
@@ -104,6 +110,12 @@ func (a *App) EvidenceResolve(projectID string, refs []string) ([]EvidenceRef, e
 	if len(refs) > maxEvidenceRefs {
 		return nil, fmt.Errorf("too many evidence references (max %d)", maxEvidenceRefs)
 	}
+	return a.resolveEvidenceRefs(projectID, refs), nil
+}
+
+// resolveEvidenceRefs is shared by EvidenceResolve, FindingDetail and
+// AssetDetail so metadata shape and ownership checks stay identical.
+func (a *App) resolveEvidenceRefs(projectID string, refs []string) []EvidenceRef {
 	out := make([]EvidenceRef, 0, len(refs))
 	for _, raw := range refs {
 		ref := strings.TrimSpace(raw)
@@ -121,15 +133,22 @@ func (a *App) EvidenceResolve(projectID string, refs []string) ([]EvidenceRef, e
 				conv, cerr := a.db.GetConversation(a.ctx, *task.ConversationID)
 				if cerr == nil && conv.WorkspaceID == projectID {
 					item.Found = true
+					item.Origin = "Task execution"
+					item.Timestamp = task.CreatedAt
+					item.TaskID = task.ID
+					item.ConversationID = *task.ConversationID
 					item.Summary = fmt.Sprintf("%s · %s", task.Tool, task.Status)
 				}
 			}
 		case "attachment":
-			belongs, err := a.db.AttachmentBelongsToProject(a.ctx, projectID, id)
-			if err == nil && belongs {
+			convID, err := a.db.FindAttachmentConversation(a.ctx, projectID, id)
+			if err == nil && convID != "" {
 				att, err := a.db.GetAttachment(a.ctx, id)
 				if err == nil {
 					item.Found = true
+					item.Origin = "Attachment"
+					item.Timestamp = att.CreatedAt
+					item.ConversationID = convID
 					item.Summary = fmt.Sprintf("%s · %d bytes", att.Filename, att.SizeBytes)
 				}
 			}
@@ -137,10 +156,78 @@ func (a *App) EvidenceResolve(projectID string, refs []string) ([]EvidenceRef, e
 			flow, err := a.db.GetTrafficFlow(a.ctx, projectID, id)
 			if err == nil {
 				item.Found = true
+				item.Origin = "Captured traffic"
+				item.Timestamp = flow.StartedAt
+				item.ConversationID = flow.ConversationID
 				item.Summary = fmt.Sprintf("%s %s · %d", flow.Method, flow.Host, flow.RespStatus)
 			}
 		}
 		out = append(out, item)
+	}
+	return out
+}
+
+// AttachmentEvidencePreview is the explicit, project-scoped attachment
+// reveal path. It returns a bounded preview only after the caller names
+// both the project and attachment.
+type AttachmentEvidencePreview struct {
+	AttachmentID string   `json:"attachmentId"`
+	Filename     string   `json:"filename"`
+	SizeBytes    int64    `json:"sizeBytes"`
+	Lines        []string `json:"lines"`
+	Truncated    bool     `json:"truncated"`
+}
+
+const (
+	evidencePreviewMaxLines = 200
+	evidencePreviewMaxBytes = 32 * 1024
+)
+
+// EvidenceAttachmentPreview reads a bounded preview of an attachment only
+// when it belongs to projectID. Content is returned only on explicit user
+// action, never injected into model/task context.
+func (a *App) EvidenceAttachmentPreview(projectID, attachmentID string) (AttachmentEvidencePreview, error) {
+	if _, err := a.workspaceEntry(projectID); err != nil {
+		return AttachmentEvidencePreview{}, err
+	}
+	if strings.TrimSpace(attachmentID) == "" {
+		return AttachmentEvidencePreview{}, fmt.Errorf("attachment id is required")
+	}
+	convID, err := a.db.FindAttachmentConversation(a.ctx, projectID, attachmentID)
+	if err != nil || convID == "" {
+		return AttachmentEvidencePreview{}, fmt.Errorf("attachment %q not found in this project", attachmentID)
+	}
+	att, err := a.db.GetAttachment(a.ctx, attachmentID)
+	if err != nil {
+		return AttachmentEvidencePreview{}, err
+	}
+	f, err := os.Open(att.Path)
+	if err != nil {
+		return AttachmentEvidencePreview{}, fmt.Errorf("attachment file unavailable: %w", err)
+	}
+	defer f.Close()
+	out := AttachmentEvidencePreview{
+		AttachmentID: att.ID, Filename: att.Filename, SizeBytes: att.SizeBytes,
+		Lines: make([]string, 0, 32),
+	}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	total := 0
+	for sc.Scan() {
+		if len(out.Lines) >= evidencePreviewMaxLines || total >= evidencePreviewMaxBytes {
+			out.Truncated = true
+			break
+		}
+		line := sc.Text()
+		if len(line) > 500 {
+			line = line[:500] + "…"
+			out.Truncated = true
+		}
+		out.Lines = append(out.Lines, line)
+		total += len(line) + 1
+	}
+	if err := sc.Err(); err != nil {
+		return AttachmentEvidencePreview{}, err
 	}
 	return out, nil
 }

@@ -6,7 +6,7 @@ import { AgentTree } from "./AgentTree";
 import { EngagementTile } from "./EngagementTile";
 import { SurfaceAssetsList } from "./SurfaceAssetsList";
 import { statusLabel, statusPillClass, toolDisplayName, trafficDotClass, TaskTrafficLights } from "./TaskCard";
-import { taskCancel, type TaskDTO } from "../lib/wails";
+import { findingsList, taskCancel, type Finding, type TaskDTO } from "../lib/wails";
 import { useBugHuntingStatus } from "../lib/bugHuntingStatus";
 import { providerStatusView } from "../lib/providerStatus";
 
@@ -14,6 +14,12 @@ export interface TaskSidebarProps {
   onClose?: () => void;
   onOpenTask: (id: string) => void;
   embedded?: boolean;
+  /** Contextual shortcut into the full Project Workspace destination. */
+  onOpenProjectDestination?: (
+    projectId: string,
+    tab: "assets" | "findings",
+    findingId?: string,
+  ) => void;
 }
 
 const QUICK_SCANS = [
@@ -58,7 +64,12 @@ function taskProgressText(t: TaskDTO): string {
   return "";
 }
 
-export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSidebarProps) {
+export function TaskSidebar({
+  onClose,
+  onOpenTask,
+  embedded = false,
+  onOpenProjectDestination,
+}: TaskSidebarProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const conversations = useChatStore((s) => s.conversations);
   const workspaceId = useMemo(
@@ -74,7 +85,32 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
 
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<"tasks" | "surface" | "findings">("tasks");
+  const [panelFindings, setPanelFindings] = useState<Finding[] | null>(null);
+  const [panelFindingsError, setPanelFindingsError] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    if (activeTab !== "findings" || !workspaceId) {
+      setPanelFindings(null);
+      setPanelFindingsError(false);
+      return;
+    }
+    setPanelFindingsError(false);
+    findingsList(workspaceId)
+      .then((list) => {
+        if (alive) setPanelFindings(list);
+      })
+      .catch(() => {
+        if (alive) {
+          setPanelFindings([]);
+          setPanelFindingsError(true);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeTab, workspaceId]);
 
   // Strictly display only tasks belonging to the current conversation
   const chatTasks = useMemo(() => {
@@ -176,10 +212,62 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
         <div className="task-sidebar-surface-panel">
           <EngagementTile conversationId={activeConvId} />
           <SurfaceAssetsList />
+          {workspaceId && onOpenProjectDestination && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm task-sidebar-project-link"
+              onClick={() => onOpenProjectDestination(workspaceId, "assets")}
+            >
+              Open Assets in Project Workspace
+            </button>
+          )}
         </div>
       ) : activeTab === "findings" && chatTasks.length > 0 ? (
         <div className="task-sidebar-findings-panel">
           <EngagementTile conversationId={activeConvId} />
+          <div className="task-sidebar-findings-preview">
+            <div className="surface-assets-head">
+              <span className="surface-assets-title">Findings</span>
+              <span className="mono surface-assets-count">{panelFindings?.length ?? 0}</span>
+            </div>
+            {panelFindings === null && <p className="surface-assets-empty">Loading findings…</p>}
+            {panelFindingsError && (
+              <p className="surface-assets-empty">Findings unavailable — open the Project Workspace to retry.</p>
+            )}
+            {panelFindings !== null && !panelFindingsError && panelFindings.length === 0 && (
+              <p className="surface-assets-empty">No findings for this project yet.</p>
+            )}
+            {panelFindings !== null && panelFindings.length > 0 && (
+              <ul className="task-sidebar-finding-preview-list">
+                {panelFindings.slice(0, 4).map((f) => (
+                  <li key={f.id}>
+                    <button
+                      type="button"
+                      className="task-sidebar-finding-preview-row"
+                      onClick={() =>
+                        workspaceId &&
+                        onOpenProjectDestination?.(workspaceId, "findings", f.id)
+                      }
+                    >
+                      <span className={`pill ${f.severity === "critical" || f.severity === "high" ? "pill--warn" : "pill--muted"}`}>
+                        {f.severity}
+                      </span>
+                      <span className="task-sidebar-finding-preview-title">{f.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {workspaceId && onOpenProjectDestination && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm task-sidebar-project-link"
+                onClick={() => onOpenProjectDestination(workspaceId, "findings")}
+              >
+                Open Findings in Project Workspace
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <>

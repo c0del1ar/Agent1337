@@ -91,10 +91,10 @@ describe("ProjectWorkspace", () => {
 
     expect(screen.getByRole("tab", { name: /Overview/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Chats/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Assets/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Findings/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Reports/ })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /Runs/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Assets/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Findings/ })).toBeNull();
 
     await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
     expect(screen.getByText(/2 included · 1 excluded/)).toBeTruthy();
@@ -406,5 +406,75 @@ describe("ProjectWorkspace visual polish states", () => {
     await waitFor(() => expect(screen.getByText("recovered.html")).toBeTruthy());
     expect(loadReports).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/task, detection, and finding changes for this project/)).toBeTruthy();
+  });
+});
+
+describe("ProjectWorkspace Assets ↔ Findings investigation flow", () => {
+  const asset = {
+    id: "as_1", projectId: project.id, kind: "host", value: "api.example.com",
+    host: "api.example.com", firstSeen: 10, lastSeen: 20,
+  };
+  const finding: wails.Finding = {
+    id: "f_flow", projectId: project.id, title: "Flow finding", severity: "high",
+    confidence: "medium", asset: "api.example.com", bodyMd: "detail", evidence: "[]",
+    state: "draft", createdAt: 1, updatedAt: 2,
+  };
+
+  beforeEach(() => {
+    useChatStore.getState().reset();
+    useChatStore.setState({ conversations: [] });
+    useTaskStore.setState({ tasks: {}, order: [] });
+    vi.restoreAllMocks();
+    vi.spyOn(wails, "authorizedScopeStatus").mockResolvedValue({
+      projectId: project.id,
+      definition: { configured: false, loaded: false, included: 0, excluded: 0 },
+      enforcement: { modeEnabled: false, active: false, reason: "mode_off" },
+    });
+    vi.spyOn(wails, "projectReports").mockResolvedValue([]);
+    vi.spyOn(wails, "assetsList").mockResolvedValue([asset]);
+    vi.spyOn(wails, "assetDetail").mockResolvedValue({
+      asset,
+      relatedFindings: [{
+        finding,
+        evidence: [{ ref: "task:t1", kind: "task", id: "t1", found: true, summary: "http_probe · completed", origin: "Task execution", taskId: "t1" }],
+      }],
+      coverage: [],
+      observations: [],
+      edges: [],
+    });
+    vi.spyOn(wails, "findingsList").mockResolvedValue([finding]);
+    vi.spyOn(wails, "findingDetail").mockResolvedValue({
+      finding,
+      asset,
+      assets: [{ asset, role: "primary", source: "finding" }],
+      evidence: [{ ref: "task:t1", kind: "task", id: "t1", found: true, summary: "http_probe · completed", origin: "Task execution", taskId: "t1" }],
+      events: [],
+      retests: [],
+    });
+  });
+
+  it("navigates Asset → Finding → Affected Asset without losing project context", async () => {
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Assets/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /api\.example\.com/ })).toBeTruthy());
+    await waitFor(() => expect(wails.assetDetail).toHaveBeenCalledWith(project.id, "as_1"));
+    fireEvent.click(await screen.findByRole("button", { name: /Flow finding/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Findings/ }).getAttribute("aria-selected")).toBe("true"),
+    );
+    await waitFor(() => expect(wails.findingDetail).toHaveBeenCalledWith(project.id, "f_flow"));
+    expect(await screen.findByText("Supporting evidence (1)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "api.example.com" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Assets/ }).getAttribute("aria-selected")).toBe("true"),
+    );
+    await waitFor(() => expect(wails.assetDetail).toHaveBeenCalledWith(project.id, "as_1"));
   });
 });

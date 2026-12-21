@@ -228,6 +228,194 @@ export namespace gateway {
 
 export namespace main {
 	
+	export class AffectedAssetView {
+	    asset: store.Asset;
+	    role: string;
+	    source: string;
+
+	    static createFrom(source: any = {}) {
+	        return new AffectedAssetView(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.asset = this.convertValues(source["asset"], store.Asset);
+	        this.role = source["role"];
+	        this.source = source["source"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AssetEdgeView {
+	    relation: string;
+	    direction: string;
+	    asset: store.Asset;
+
+	    static createFrom(source: any = {}) {
+	        return new AssetEdgeView(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.relation = source["relation"];
+	        this.direction = source["direction"];
+	        this.asset = this.convertValues(source["asset"], store.Asset);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class EvidenceRef {
+	    ref: string;
+	    kind: string;
+	    id: string;
+	    found: boolean;
+	    summary?: string;
+	    origin?: string;
+	    timestamp?: number;
+	    taskId?: string;
+	    conversationId?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new EvidenceRef(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ref = source["ref"];
+	        this.kind = source["kind"];
+	        this.id = source["id"];
+	        this.found = source["found"];
+	        this.summary = source["summary"];
+	        this.origin = source["origin"];
+	        this.timestamp = source["timestamp"];
+	        this.taskId = source["taskId"];
+	        this.conversationId = source["conversationId"];
+	    }
+	}
+	export class AssetFindingView {
+	    finding: store.Finding;
+	    evidence: EvidenceRef[];
+
+	    static createFrom(source: any = {}) {
+	        return new AssetFindingView(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.finding = this.convertValues(source["finding"], store.Finding);
+	        this.evidence = this.convertValues(source["evidence"], EvidenceRef);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AssetDetailView {
+	    asset: store.Asset;
+	    relatedFindings: AssetFindingView[];
+	    coverage: store.CoverageEntry[];
+	    observations: store.AssetObservation[];
+	    edges: AssetEdgeView[];
+
+	    static createFrom(source: any = {}) {
+	        return new AssetDetailView(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.asset = this.convertValues(source["asset"], store.Asset);
+	        this.relatedFindings = this.convertValues(source["relatedFindings"], AssetFindingView);
+	        this.coverage = this.convertValues(source["coverage"], store.CoverageEntry);
+	        this.observations = this.convertValues(source["observations"], store.AssetObservation);
+	        this.edges = this.convertValues(source["edges"], AssetEdgeView);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+
+	export class AttachmentEvidencePreview {
+	    attachmentId: string;
+	    filename: string;
+	    sizeBytes: number;
+	    lines: string[];
+	    truncated: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new AttachmentEvidencePreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.attachmentId = source["attachmentId"];
+	        this.filename = source["filename"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.lines = source["lines"];
+	        this.truncated = source["truncated"];
+	    }
+	}
 	export class AttachmentInfo {
 	    id: string;
 	    filename: string;
@@ -452,25 +640,46 @@ export namespace main {
 		    return a;
 		}
 	}
-	export class EvidenceRef {
-	    ref: string;
-	    kind: string;
-	    id: string;
-	    found: boolean;
-	    summary?: string;
+
+	export class FindingDetailView {
+	    finding: store.Finding;
+	    asset?: store.Asset;
+	    assets: AffectedAssetView[];
+	    evidence: EvidenceRef[];
+	    events: store.FindingEvent[];
+	    retests: store.FindingRetest[];
 	
 	    static createFrom(source: any = {}) {
-	        return new EvidenceRef(source);
+	        return new FindingDetailView(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.ref = source["ref"];
-	        this.kind = source["kind"];
-	        this.id = source["id"];
-	        this.found = source["found"];
-	        this.summary = source["summary"];
+	        this.finding = this.convertValues(source["finding"], store.Finding);
+	        this.asset = this.convertValues(source["asset"], store.Asset);
+	        this.assets = this.convertValues(source["assets"], AffectedAssetView);
+	        this.evidence = this.convertValues(source["evidence"], EvidenceRef);
+	        this.events = this.convertValues(source["events"], store.FindingEvent);
+	        this.retests = this.convertValues(source["retests"], store.FindingRetest);
 	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class HexRow {
 	    offset: number;
@@ -1867,6 +2076,32 @@ export namespace store {
 	        this.metaJson = source["metaJson"];
 	    }
 	}
+	export class AssetObservation {
+	    id: string;
+	    projectId: string;
+	    assetId: string;
+	    taskId?: string;
+	    conversationId?: string;
+	    sourceTool?: string;
+	    observedAt: number;
+	    detail?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new AssetObservation(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.assetId = source["assetId"];
+	        this.taskId = source["taskId"];
+	        this.conversationId = source["conversationId"];
+	        this.sourceTool = source["sourceTool"];
+	        this.observedAt = source["observedAt"];
+	        this.detail = source["detail"];
+	    }
+	}
 	export class Conversation {
 	    id: string;
 	    title: string;
@@ -2003,6 +2238,8 @@ export namespace store {
 	    remediationMd?: string;
 	    evidence: string;
 	    sourceTool?: string;
+	    confidence?: string;
+	    affectedAssetIds?: string[];
 	    state: string;
 	    submittedAt?: number;
 	    platformReportUrl?: string;
@@ -2035,6 +2272,8 @@ export namespace store {
 	        this.remediationMd = source["remediationMd"];
 	        this.evidence = source["evidence"];
 	        this.sourceTool = source["sourceTool"];
+	        this.confidence = source["confidence"];
+	        this.affectedAssetIds = source["affectedAssetIds"];
 	        this.state = source["state"];
 	        this.submittedAt = source["submittedAt"];
 	        this.platformReportUrl = source["platformReportUrl"];
@@ -2044,6 +2283,50 @@ export namespace store {
 	        this.resolvedAt = source["resolvedAt"];
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class FindingEvent {
+	    findingId: string;
+	    fromState: string;
+	    toState: string;
+	    at: number;
+
+	    static createFrom(source: any = {}) {
+	        return new FindingEvent(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.findingId = source["findingId"];
+	        this.fromState = source["fromState"];
+	        this.toState = source["toState"];
+	        this.at = source["at"];
+	    }
+	}
+	export class FindingRetest {
+	    id: string;
+	    findingId: string;
+	    projectId: string;
+	    taskId?: string;
+	    tool?: string;
+	    result: string;
+	    note?: string;
+	    at: number;
+
+	    static createFrom(source: any = {}) {
+	        return new FindingRetest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.findingId = source["findingId"];
+	        this.projectId = source["projectId"];
+	        this.taskId = source["taskId"];
+	        this.tool = source["tool"];
+	        this.result = source["result"];
+	        this.note = source["note"];
+	        this.at = source["at"];
 	    }
 	}
 	export class LogRow {

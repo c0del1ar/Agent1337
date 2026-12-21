@@ -33,3 +33,26 @@ func (d *DB) AttachmentBelongsToProject(ctx context.Context, projectID, attachme
 	}
 	return true, nil
 }
+
+// FindAttachmentConversation returns a project-owned conversation that
+// references attachmentID, or "" when the attachment is not in the project.
+func (d *DB) FindAttachmentConversation(ctx context.Context, projectID, attachmentID string) (string, error) {
+	if projectID == "" || attachmentID == "" {
+		return "", nil
+	}
+	var convID string
+	err := d.QueryRowContext(ctx, `
+		SELECT c.id
+		FROM conversations c
+		JOIN messages m ON m.conversation_id = c.id
+		JOIN json_each(CASE WHEN json_valid(m.attachments) THEN m.attachments ELSE '[]' END) a
+		WHERE c.workspace_id = ? AND a.value = ?
+		LIMIT 1`, projectID, attachmentID).Scan(&convID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: attachment conversation lookup: %w", err)
+	}
+	return convID, nil
+}

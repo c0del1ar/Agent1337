@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -45,6 +46,11 @@ type Finding struct {
 	RemediationMD  string `json:"remediationMd,omitempty"`
 	Evidence       string `json:"evidence"` // JSON array string
 	SourceTool     string `json:"sourceTool,omitempty"`
+	// Confidence is deliberately separate from severity (empty = unrated).
+	Confidence string `json:"confidence,omitempty"`
+	// AffectedAssetIDs is populated by detail/save surfaces from the explicit
+	// finding_assets junction; it is not a findings-table column.
+	AffectedAssetIDs []string `json:"affectedAssetIds,omitempty"`
 	// Lifecycle (issue #23). State transitions hanya lewat
 	// UpdateFindingState — InsertFinding/UpdateFinding tidak pernah
 	// menyentuh state.
@@ -60,6 +66,16 @@ type Finding struct {
 }
 
 // State temuan (issue #23). Graf transisi di findingTransitions.
+// ValidFindingConfidence reports whether a confidence value is supported.
+// Empty means unrated for legacy/manual findings.
+func ValidFindingConfidence(s string) bool {
+	switch s {
+	case "", "low", "medium", "high":
+		return true
+	}
+	return false
+}
+
 const (
 	FindingDraft         = "draft"
 	FindingSubmitted     = "submitted"
@@ -185,7 +201,7 @@ func (d *DB) FindingsBountyTotal(ctx context.Context, projectID string) (int64, 
 // GetFinding dan ListFindingsByProject — satu sumber kebenaran).
 const findingColumns = `id, project_id, conversation_id, task_seq, title, severity,
 	cvss_vector, vrt_id, cwe, asset, asset_id, platform, body_md, remediation_md,
-	evidence, source_tool, state, submitted_at, platform_report_url,
+	evidence, source_tool, confidence, state, submitted_at, platform_report_url,
 	platform_report_id, bounty_amount, currency, resolved_at,
 	created_at, updated_at`
 
@@ -197,7 +213,7 @@ func scanFinding(scan func(...any) error) (Finding, error) {
 	var taskSeq, submittedAt, bounty, resolvedAt *int64
 	if err := scan(&f.ID, &f.ProjectID, &convID, &taskSeq, &f.Title, &f.Severity,
 		&cvss, &vrt, &cwe, &f.Asset, &assetID, &platform, &f.BodyMD, &rem,
-		&f.Evidence, &tool, &f.State, &submittedAt, &reportURL,
+		&f.Evidence, &tool, &f.Confidence, &f.State, &submittedAt, &reportURL,
 		&reportID, &bounty, &currency, &resolvedAt,
 		&f.CreatedAt, &f.UpdatedAt); err != nil {
 		return Finding{}, err
@@ -240,17 +256,30 @@ func (d *DB) InsertFinding(ctx context.Context, f Finding) (Finding, error) {
 		f.Evidence = "[]"
 	}
 	f.State = FindingDraft
-	_, err := d.ExecContext(ctx, `
+	if err := d.validateFindingAssetOwnership(ctx, f.ProjectID, f.AssetID); err != nil {
+		return Finding{}, err
+	}
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return Finding{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO findings (id, project_id, conversation_id, task_seq, title,
 			severity, cvss_vector, vrt_id, cwe, asset, asset_id, platform, body_md,
-			remediation_md, evidence, source_tool, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			remediation_md, evidence, source_tool, confidence, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		f.ID, f.ProjectID, nullStr(f.ConversationID), nullInt(f.TaskSeq), f.Title,
 		f.Severity, nullStr(f.CVSSVector), nullStr(f.VRTID), nullStr(f.CWE),
 		f.Asset, nullStr(f.AssetID), nullStr(f.Platform), f.BodyMD, nullStr(f.RemediationMD),
-		f.Evidence, nullStr(f.SourceTool), f.CreatedAt, f.UpdatedAt)
-	if err != nil {
+		f.Evidence, nullStr(f.SourceTool), f.Confidence, f.CreatedAt, f.UpdatedAt); err != nil {
 		return Finding{}, fmt.Errorf("store: insert finding: %w", err)
+	}
+	if err := syncFindingPrimaryAssetLink(ctx, tx, f); err != nil {
+		return Finding{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Finding{}, err
 	}
 	return f, nil
 }
@@ -258,22 +287,33 @@ func (d *DB) InsertFinding(ctx context.Context, f Finding) (Finding, error) {
 // UpdateFinding menimpa isi temuan (updatedAt diperbarui).
 func (d *DB) UpdateFinding(ctx context.Context, f Finding) error {
 	f.UpdatedAt = time.Now().Unix()
-	res, err := d.ExecContext(ctx, `
+	if err := d.validateFindingAssetOwnership(ctx, f.ProjectID, f.AssetID); err != nil {
+		return err
+	}
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `
 		UPDATE findings SET conversation_id=?, task_seq=?, title=?, severity=?,
 			cvss_vector=?, vrt_id=?, cwe=?, asset=?, asset_id=?, platform=?, body_md=?,
-			remediation_md=?, evidence=?, source_tool=?, updated_at=?
+			remediation_md=?, evidence=?, source_tool=?, confidence=?, updated_at=?
 		WHERE id=? AND project_id=?`,
 		nullStr(f.ConversationID), nullInt(f.TaskSeq), f.Title, f.Severity,
 		nullStr(f.CVSSVector), nullStr(f.VRTID), nullStr(f.CWE), f.Asset,
 		nullStr(f.AssetID), nullStr(f.Platform), f.BodyMD, nullStr(f.RemediationMD), f.Evidence,
-		nullStr(f.SourceTool), f.UpdatedAt, f.ID, f.ProjectID)
+		nullStr(f.SourceTool), f.Confidence, f.UpdatedAt, f.ID, f.ProjectID)
 	if err != nil {
 		return fmt.Errorf("store: update finding: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("store: temuan %s tidak ditemukan di proyek %s", f.ID, f.ProjectID)
 	}
-	return nil
+	if err := syncFindingPrimaryAssetLink(ctx, tx, f); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // GetFinding by id, terikat proyek.
@@ -312,7 +352,16 @@ func (d *DB) ListFindingsByProject(ctx context.Context, projectID string, limit 
 
 // DeleteFinding menghapus temuan, terikat proyek.
 func (d *DB) DeleteFinding(ctx context.Context, projectID, id string) error {
-	res, err := d.ExecContext(ctx,
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM finding_assets WHERE finding_id = ? AND project_id = ?`, id, projectID); err != nil {
+		return fmt.Errorf("store: delete finding asset links: %w", err)
+	}
+	res, err := tx.ExecContext(ctx,
 		`DELETE FROM findings WHERE id = ? AND project_id = ?`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("store: delete finding: %w", err)
@@ -320,7 +369,7 @@ func (d *DB) DeleteFinding(ctx context.Context, projectID, id string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("store: temuan %s tidak ditemukan di proyek %s", id, projectID)
 	}
-	return nil
+	return tx.Commit()
 }
 
 // SeverityCounts agregat severity temuan satu proyek (rollup UI/report).
@@ -364,4 +413,166 @@ func nullInt(n int64) any {
 		return nil
 	}
 	return n
+}
+
+// ListFindingsByAsset returns findings explicitly linked to one asset through
+// finding_assets. No hostname/value heuristic is used, so distinct assets are
+// never associated implicitly.
+func (d *DB) ListFindingsByAsset(ctx context.Context, projectID string, a Asset, limit int) ([]Finding, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := d.QueryContext(ctx,
+		`SELECT `+findingColumns+` FROM findings
+		 WHERE project_id = ?
+		   AND id IN (SELECT finding_id FROM finding_assets WHERE project_id = ? AND asset_id = ?)
+		 ORDER BY updated_at DESC, id DESC LIMIT ?`,
+		projectID, projectID, a.ID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list findings by asset: %w", err)
+	}
+	defer rows.Close()
+	out := make([]Finding, 0, 16)
+	for rows.Next() {
+		f, err := scanFinding(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// FindingAssetLink one explicit finding→asset relationship row.
+type FindingAssetLink struct {
+	FindingID string `json:"findingId"`
+	AssetID   string `json:"assetId"`
+	ProjectID string `json:"projectId"`
+	Role      string `json:"role"`   // primary | affected
+	Source    string `json:"source"` // finding | manual | legacy_migration
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// ListFindingAssets returns explicit asset links for one project-owned finding.
+func (d *DB) ListFindingAssets(ctx context.Context, projectID, findingID string) ([]FindingAssetLink, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT finding_id, asset_id, project_id, role, source, created_at
+		FROM finding_assets
+		WHERE project_id = ? AND finding_id = ?
+		ORDER BY CASE WHEN role = 'primary' THEN 0 ELSE 1 END, asset_id ASC`,
+		projectID, findingID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list finding assets: %w", err)
+	}
+	defer rows.Close()
+	out := make([]FindingAssetLink, 0, 4)
+	for rows.Next() {
+		var l FindingAssetLink
+		if err := rows.Scan(&l.FindingID, &l.AssetID, &l.ProjectID, &l.Role, &l.Source, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// SetFindingAssets replaces explicit asset links for a finding. Every asset
+// must belong to projectID; the finding's primary asset is always retained.
+func (d *DB) SetFindingAssets(ctx context.Context, projectID, findingID string, assetIDs []string) error {
+	f, err := d.GetFinding(ctx, projectID, findingID)
+	if err != nil {
+		return err
+	}
+	unique := make([]string, 0, len(assetIDs)+1)
+	seen := map[string]bool{}
+	primary := strings.TrimSpace(f.AssetID)
+	add := func(id string) error {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			return nil
+		}
+		if err := d.validateFindingAssetOwnership(ctx, projectID, id); err != nil {
+			return err
+		}
+		seen[id] = true
+		unique = append(unique, id)
+		return nil
+	}
+	if primary != "" {
+		if err := add(primary); err != nil {
+			return err
+		}
+	}
+	for _, id := range assetIDs {
+		if err := add(id); err != nil {
+			return err
+		}
+	}
+	existing, _ := d.ListFindingAssets(ctx, projectID, findingID)
+	existingSource := map[string]string{}
+	for _, l := range existing {
+		existingSource[l.AssetID] = l.Source
+	}
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM finding_assets WHERE project_id = ? AND finding_id = ?`, projectID, findingID); err != nil {
+		return fmt.Errorf("store: clear finding assets: %w", err)
+	}
+	now := time.Now().Unix()
+	for _, id := range unique {
+		role, source := FindingAssetRoleAffected, "manual"
+		if id == primary {
+			role, source = FindingAssetRolePrimary, "finding"
+		}
+		if prev := existingSource[id]; prev != "" {
+			source = prev
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO finding_assets (finding_id, asset_id, project_id, role, source, created_at)
+			VALUES (?, ?, ?, ?, ?, ?)`, findingID, id, projectID, role, source, now); err != nil {
+			return fmt.Errorf("store: insert finding asset: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+const (
+	FindingAssetRolePrimary  = "primary"
+	FindingAssetRoleAffected = "affected"
+)
+
+func (d *DB) validateFindingAssetOwnership(ctx context.Context, projectID, assetID string) error {
+	if strings.TrimSpace(assetID) == "" {
+		return nil
+	}
+	if _, err := d.GetAsset(ctx, projectID, assetID); err != nil {
+		return fmt.Errorf("store: asset %s tidak ditemukan di proyek %s", assetID, projectID)
+	}
+	return nil
+}
+
+func syncFindingPrimaryAssetLink(ctx context.Context, tx *sql.Tx, f Finding) error {
+	// Primary asset changed: remove old primary role rows, then upsert the
+	// new primary. Explicit additional affected links remain intact.
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM finding_assets
+		WHERE project_id = ? AND finding_id = ? AND role = 'primary' AND asset_id <> ?`,
+		f.ProjectID, f.ID, f.AssetID); err != nil {
+		return fmt.Errorf("store: clear old primary asset: %w", err)
+	}
+	if strings.TrimSpace(f.AssetID) == "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO finding_assets (finding_id, asset_id, project_id, role, source, created_at)
+		VALUES (?, ?, ?, 'primary', 'finding', ?)
+		ON CONFLICT(finding_id, asset_id) DO UPDATE SET role = 'primary'`,
+		f.ID, f.AssetID, f.ProjectID, f.UpdatedAt); err != nil {
+		return fmt.Errorf("store: link primary finding asset: %w", err)
+	}
+	return nil
 }

@@ -16,7 +16,7 @@ import (
 	"agent1337/internal/store"
 )
 
-func (g *Gateway) graphExtras(ctx context.Context, wsID string) map[string]any {
+func (g *Gateway) graphExtras(ctx context.Context, convID, wsID string) map[string]any {
 	return map[string]any{
 		"asset_upsert": registry.AssetUpsertFunc(func(a registry.AssetDraft) (registry.AssetSummary, error) {
 			row, err := g.db.UpsertAsset(ctx, store.Asset{
@@ -26,6 +26,12 @@ func (g *Gateway) graphExtras(ctx context.Context, wsID string) map[string]any {
 			if err != nil {
 				g.record(audit.EventAssetUpsert, "asset_upsert", "", audit.Detail{"kind": a.Kind}, audit.OutcomeError)
 				return registry.AssetSummary{}, err
+			}
+			if _, err := g.db.RecordAssetObservation(ctx, store.AssetObservation{
+				ProjectID: wsID, AssetID: row.ID, ConversationID: convID,
+				SourceTool: "asset_upsert", ObservedAt: row.LastSeen,
+			}); err != nil {
+				g.log.Warn("gateway: record asset observation", "tool", "asset_upsert", "err", err)
 			}
 			g.record(audit.EventAssetUpsert, "asset_upsert", "", audit.Detail{"kind": row.Kind, "value": row.Value}, audit.OutcomeOk)
 			return assetSummaryOf(row), nil

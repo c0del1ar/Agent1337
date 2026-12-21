@@ -17,7 +17,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { CreateProjectModal } from "./components/CreateProjectModal";
-import { ProjectWorkspace } from "./components/ProjectWorkspace";
+import { ProjectWorkspace, type ProjectWorkspaceTab } from "./components/ProjectWorkspace";
 import { usePlaybookStore } from "./stores/playbookStore";
 import {
   FONT_SCALE_DEFAULT,
@@ -129,6 +129,12 @@ export default function App() {
   const [whichKeyVisible, setWhichKeyVisible] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<string | null>(null);
+  const [projectDestination, setProjectDestination] = useState<{
+    tab: ProjectWorkspaceTab;
+    findingId?: string;
+    assetId?: string;
+    assetValue?: string;
+  } | null>(null);
   const projectReloadSeq = useRef(0);
   const reloadProjects = useCallback(() => {
     const seq = ++projectReloadSeq.current;
@@ -575,6 +581,7 @@ export default function App() {
 
   const ensureChatSurface = useCallback(() => {
     setProjectWorkspaceId(null);
+    setProjectDestination(null);
     if (activeWorkspace === 3 || soloTile === "tasks") {
       setActiveWorkspace(2);
       setSoloTile(null);
@@ -651,7 +658,20 @@ export default function App() {
     triggerCanvasSwitch();
     ensureChatSurface();
     setProjectWorkspaceId(project.id);
+    setProjectDestination({ tab: "overview" });
   }, [ensureChatSurface, triggerCanvasSwitch]);
+
+  const openProjectDestination = useCallback(
+    (projectId: string, tab: "assets" | "findings", findingId?: string) => {
+      const project = projects.find((p) => p.id === projectId);
+      if (!project) return;
+      triggerCanvasSwitch();
+      ensureChatSurface();
+      setProjectWorkspaceId(project.id);
+      setProjectDestination({ tab, findingId });
+    },
+    [ensureChatSurface, projects, triggerCanvasSwitch],
+  );
 
   const handleOpenConversation = useCallback(
     async (id: string) => {
@@ -1229,12 +1249,19 @@ export default function App() {
 
   const chatTileContent = projectWorkspace ? (
     <ProjectWorkspace
-      key={projectWorkspace.id}
+      key={`${projectWorkspace.id}:${projectDestination?.tab ?? "overview"}:${projectDestination?.findingId ?? ""}:${projectDestination?.assetId ?? projectDestination?.assetValue ?? ""}`}
       project={projectWorkspace}
       onBack={goHome}
       onOpenConversation={(id) => void handleOpenConversation(id)}
       onNewChatInProject={newChatInProject}
       onOpenTask={setDrawerTaskId}
+      initialTab={projectDestination?.tab ?? "overview"}
+      initialFindingId={projectDestination?.findingId ?? null}
+      initialAssetFocus={
+        projectDestination?.assetId || projectDestination?.assetValue
+          ? { id: projectDestination.assetId, value: projectDestination.assetValue }
+          : null
+      }
     />
   ) : (
     <>
@@ -1345,7 +1372,7 @@ export default function App() {
           onToggleSolo={() => toggleSolo("tasks")}
           actions={tasksTileActions}
         >
-          <TaskSidebar embedded onOpenTask={setDrawerTaskId} />
+          <TaskSidebar embedded onOpenTask={setDrawerTaskId} onOpenProjectDestination={openProjectDestination} />
         </Tile>
       );
     }
@@ -1417,7 +1444,7 @@ export default function App() {
             onToggleSolo={() => toggleSolo("tasks")}
             actions={tasksTileActions}
           >
-            <TaskSidebar embedded onOpenTask={setDrawerTaskId} />
+            <TaskSidebar embedded onOpenTask={setDrawerTaskId} onOpenProjectDestination={openProjectDestination} />
           </Tile>
         </Panel>
       </Group>
@@ -1461,6 +1488,7 @@ export default function App() {
           onOpenTask={setDrawerTaskId}
           onCreateProject={() => setCreateProjectOpen(true)}
           onOpenProjectWorkspace={openProjectWorkspace}
+          onOpenProjectDestination={openProjectDestination}
           onOpenConversation={(id) => void handleOpenConversation(id)}
           devPanel={
             <Suspense fallback={null}>

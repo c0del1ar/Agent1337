@@ -151,7 +151,7 @@ func (g *Gateway) projectExtrasFor(ctx context.Context, convID string) map[strin
 	for k, v := range g.proxyExtras(ctx, convID, wsID) {
 		extra[k] = v
 	}
-	for k, v := range g.graphExtras(ctx, wsID) {
+	for k, v := range g.graphExtras(ctx, convID, wsID) {
 		extra[k] = v
 	}
 	extra["finding_retest"] = registry.FindingRetestFunc(g.findingRetestFor(convID, wsID))

@@ -14,8 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -865,7 +863,7 @@ func (g *Gateway) findingSave(convID, wsID string) func(registry.FindingDraft) (
 				ProjectID: wsID, ConversationID: convID,
 				Title: d.Title, Severity: d.Severity, CVSSVector: d.CVSSVector,
 				VRTID: d.VRTID, CWE: d.CWE, Asset: d.Asset,
-				AssetID:  g.resolveFindingAssetID(ctx, wsID, d.Asset),
+				AssetID:  g.resolveFindingAssetID(ctx, wsID, convID, d.SourceTool, d.Asset),
 				Platform: d.Platform,
 				BodyMD:   d.BodyMD, RemediationMD: d.RemediationMD,
 				Evidence: string(ev), SourceTool: d.SourceTool,
@@ -894,7 +892,7 @@ func (g *Gateway) findingSave(convID, wsID string) func(registry.FindingDraft) (
 		}
 		if d.Asset != "" {
 			old.Asset = d.Asset
-			old.AssetID = g.resolveFindingAssetID(ctx, wsID, d.Asset)
+			old.AssetID = g.resolveFindingAssetID(ctx, wsID, convID, d.SourceTool, old.Asset)
 		}
 		if d.Platform != "" {
 			old.Platform = d.Platform
@@ -923,28 +921,23 @@ func (g *Gateway) findingSave(convID, wsID string) func(registry.FindingDraft) (
 // resolveFindingAssetID memetakan string asset temuan ke simpul graf
 // aset (bila ada) — diupsert dengan kind ditebak dari bentuk nilai.
 // Kegagalan tidak membatalkan simpan temuan: asset_id opsional.
-func (g *Gateway) resolveFindingAssetID(ctx context.Context, wsID, asset string) string {
-	asset = strings.TrimSpace(asset)
-	if asset == "" || wsID == "" {
+func (g *Gateway) resolveFindingAssetID(ctx context.Context, wsID, convID, sourceTool, asset string) string {
+	if strings.TrimSpace(asset) == "" || wsID == "" {
 		return ""
 	}
-	kind := store.AssetDomain
-	host := asset
-	if strings.Contains(asset, "://") {
-		kind = store.AssetURL
-		if u, err := url.Parse(asset); err == nil {
-			host = u.Hostname()
-		}
-	} else if ip := net.ParseIP(asset); ip != nil {
-		kind = store.AssetIP
-	} else if strings.Contains(asset, "/") {
-		kind = store.AssetHost
-	}
-	row, err := g.db.UpsertAsset(ctx, store.Asset{
-		ProjectID: wsID, Kind: kind, Value: asset, Host: host,
-	})
+	row, err := g.db.ResolveAssetByValue(ctx, wsID, asset)
 	if err != nil {
 		return ""
+	}
+	source := strings.ToLower(strings.TrimSpace(sourceTool))
+	if source == "" {
+		source = "finding"
+	}
+	if _, err := g.db.RecordAssetObservation(ctx, store.AssetObservation{
+		ProjectID: wsID, AssetID: row.ID, ConversationID: convID,
+		SourceTool: source, ObservedAt: row.LastSeen,
+	}); err != nil {
+		g.log.Warn("gateway: record finding asset observation", "err", err)
 	}
 	return row.ID
 }
@@ -1027,7 +1020,7 @@ func (g *Gateway) TaskSummary(ctx context.Context, taskID string) (registry.Summ
 		row.Status == string(taskmgr.StatusCompletedWithErrors) {
 		if row.ConversationID != nil {
 			if wsID := programs.WorkspaceIDFor(ctx, g.db, *row.ConversationID); wsID != "" {
-				g.ingestReconAssets(ctx, wsID, row.Tool, spec.Samples)
+				g.ingestReconAssets(ctx, wsID, row.ID, *row.ConversationID, row.Tool, spec.Samples)
 			}
 		}
 	}

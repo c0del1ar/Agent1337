@@ -7,6 +7,8 @@ package store
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -325,6 +327,194 @@ func (d *DB) CoverageCounts(ctx context.Context, projectID string) (map[string]i
 			return nil, err
 		}
 		out[s] = n
+	}
+	return out, rows.Err()
+}
+
+// AssetFromValue builds the canonical asset draft for a finding/asset value.
+// It mirrors the gateway's safe value-shape inference without changing the
+// original observed string (apart from UpsertAsset's lowercase/trim).
+func AssetFromValue(projectID, value string) Asset {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return Asset{}
+	}
+	kind := AssetDomain
+	host := value
+	if strings.Contains(value, "://") {
+		kind = AssetURL
+		if u, err := url.Parse(value); err == nil {
+			host = u.Hostname()
+		}
+	} else if ip := net.ParseIP(value); ip != nil {
+		kind = AssetIP
+		host = value
+	} else if strings.Contains(value, "/") {
+		kind = AssetHost
+	}
+	return Asset{ProjectID: projectID, Kind: kind, Value: value, Host: host}
+}
+
+// GetAsset returns one asset scoped to its owning project.
+func (d *DB) GetAsset(ctx context.Context, projectID, id string) (Asset, error) {
+	row := d.QueryRowContext(ctx, `
+		SELECT id, project_id, kind, value, host, ip, service, tech,
+			first_seen, last_seen, meta_json
+		FROM assets WHERE id = ? AND project_id = ?`, id, projectID)
+	a, err := scanAssetRow(row.Scan)
+	if err != nil {
+		return Asset{}, fmt.Errorf("store: get asset: %w", err)
+	}
+	return a, nil
+}
+
+// ResolveAssetByValue finds an existing project asset with the same exact
+// normalized value (preferring the inferred kind) before creating a new one.
+// This keeps finding links attached to the asset that recon already observed,
+// without collapsing distinct kinds/values.
+func (d *DB) ResolveAssetByValue(ctx context.Context, projectID, value string) (Asset, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" {
+		return Asset{}, fmt.Errorf("store: asset value wajib diisi")
+	}
+	inferred := AssetFromValue(projectID, value)
+	row := d.QueryRowContext(ctx, `
+		SELECT id, project_id, kind, value, host, ip, service, tech,
+			first_seen, last_seen, meta_json
+		FROM assets
+		WHERE project_id = ? AND lower(value) = ?
+		ORDER BY CASE WHEN kind = ? THEN 0 ELSE 1 END, id ASC
+		LIMIT 1`, projectID, value, inferred.Kind)
+	if a, err := scanAssetRow(row.Scan); err == nil {
+		return a, nil
+	}
+	return d.UpsertAsset(ctx, inferred)
+}
+
+// FindAssetByValue finds an asset in one project by normalized exact value.
+func (d *DB) FindAssetByValue(ctx context.Context, projectID, value string) (Asset, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	row := d.QueryRowContext(ctx, `
+		SELECT id, project_id, kind, value, host, ip, service, tech,
+			first_seen, last_seen, meta_json
+		FROM assets WHERE project_id = ? AND lower(value) = ? LIMIT 1`, projectID, value)
+	a, err := scanAssetRow(row.Scan)
+	if err != nil {
+		return Asset{}, fmt.Errorf("store: find asset: %w", err)
+	}
+	return a, nil
+}
+
+// AssetObservation one observed instance of an asset (source task/tool/time).
+type AssetObservation struct {
+	ID             string `json:"id"`
+	ProjectID      string `json:"projectId"`
+	AssetID        string `json:"assetId"`
+	TaskID         string `json:"taskId,omitempty"`
+	ConversationID string `json:"conversationId,omitempty"`
+	SourceTool     string `json:"sourceTool,omitempty"`
+	ObservedAt     int64  `json:"observedAt"`
+	Detail         string `json:"detail,omitempty"`
+}
+
+// RecordAssetObservation stores provenance for an asset observation. Repeated
+// observations with the same task/conversation/tool are deduplicated.
+func (d *DB) RecordAssetObservation(ctx context.Context, o AssetObservation) (AssetObservation, error) {
+	if o.ProjectID == "" || o.AssetID == "" {
+		return AssetObservation{}, fmt.Errorf("store: asset observation needs project and asset")
+	}
+	if _, err := d.GetAsset(ctx, o.ProjectID, o.AssetID); err != nil {
+		return AssetObservation{}, err
+	}
+	if o.ObservedAt == 0 {
+		o.ObservedAt = time.Now().Unix()
+	}
+	o.SourceTool = strings.ToLower(strings.TrimSpace(o.SourceTool))
+	// Dedupe repeated ingestion/summary reads for the same observation edge.
+	var existingID string
+	err := d.QueryRowContext(ctx, `
+		SELECT id FROM asset_observations
+		WHERE project_id = ? AND asset_id = ? AND COALESCE(task_id, '') = ?
+		  AND COALESCE(conversation_id, '') = ? AND source_tool = ?
+		LIMIT 1`, o.ProjectID, o.AssetID, o.TaskID, o.ConversationID, o.SourceTool).Scan(&existingID)
+	if err == nil {
+		var existing AssetObservation
+		err = d.QueryRowContext(ctx, `
+			SELECT id, project_id, asset_id, COALESCE(task_id, ''), COALESCE(conversation_id, ''),
+			       source_tool, observed_at, COALESCE(detail, '')
+			FROM asset_observations WHERE id = ?`, existingID).
+			Scan(&existing.ID, &existing.ProjectID, &existing.AssetID, &existing.TaskID,
+				&existing.ConversationID, &existing.SourceTool, &existing.ObservedAt, &existing.Detail)
+		return existing, err
+	}
+	if o.ID == "" {
+		o.ID = "ao_" + ulid.Make().String()
+	}
+	_, err = d.ExecContext(ctx, `
+		INSERT INTO asset_observations (id, project_id, asset_id, task_id,
+			conversation_id, source_tool, observed_at, detail)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		o.ID, o.ProjectID, o.AssetID, nullStr(o.TaskID), nullStr(o.ConversationID),
+		o.SourceTool, o.ObservedAt, nullStr(o.Detail))
+	if err != nil {
+		return AssetObservation{}, fmt.Errorf("store: insert asset observation: %w", err)
+	}
+	return o, nil
+}
+
+// ListAssetObservations returns provenance for one asset in a project.
+func (d *DB) ListAssetObservations(ctx context.Context, projectID, assetID string, limit int) ([]AssetObservation, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := d.QueryContext(ctx, `
+		SELECT id, project_id, asset_id, COALESCE(task_id, ''), COALESCE(conversation_id, ''),
+		       source_tool, observed_at, COALESCE(detail, '')
+		FROM asset_observations
+		WHERE project_id = ? AND asset_id = ?
+		ORDER BY observed_at DESC, id DESC LIMIT ?`, projectID, assetID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list asset observations: %w", err)
+	}
+	defer rows.Close()
+	out := make([]AssetObservation, 0, 8)
+	for rows.Next() {
+		var o AssetObservation
+		if err := rows.Scan(&o.ID, &o.ProjectID, &o.AssetID, &o.TaskID, &o.ConversationID,
+			&o.SourceTool, &o.ObservedAt, &o.Detail); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// ListCoverageForAsset returns coverage rows connected to an asset by exact
+// normalized value or host (no aggressive collapsing across URLs/services).
+func (d *DB) ListCoverageForAsset(ctx context.Context, projectID string, a Asset, limit int) ([]CoverageEntry, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	value := strings.ToLower(strings.TrimSpace(a.Value))
+	host := strings.ToLower(strings.TrimSpace(a.Host))
+	rows, err := d.QueryContext(ctx, `
+		SELECT id, project_id, asset, technique, status, COALESCE(note, ''),
+		       COALESCE(source_tool, ''), COALESCE(task_id, ''), created_at, updated_at
+		FROM coverage_entries
+		WHERE project_id = ? AND (lower(asset) = ? OR (? <> '' AND lower(asset) = ?))
+		ORDER BY updated_at DESC, id DESC LIMIT ?`, projectID, value, host, host, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list asset coverage: %w", err)
+	}
+	defer rows.Close()
+	out := make([]CoverageEntry, 0, 8)
+	for rows.Next() {
+		var c CoverageEntry
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Asset, &c.Technique, &c.Status,
+			&c.Note, &c.SourceTool, &c.TaskID, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }

@@ -16,14 +16,22 @@ import (
 
 // ingestReconAssets meng-upsert aset yang ditemukan ringkasan task recon
 // milik proyek wsID. Dipanggil saat ringkasan dibaca (TaskSummary).
-func (g *Gateway) ingestReconAssets(ctx context.Context, wsID, tool string, samples []string) {
+func (g *Gateway) ingestReconAssets(ctx context.Context, wsID, taskID, convID, tool string, samples []string) {
 	if wsID == "" || len(samples) == 0 {
 		return
 	}
 	for _, a := range assetsFromSamples(tool, samples) {
 		a.ProjectID = wsID
-		if _, err := g.db.UpsertAsset(ctx, a); err != nil {
+		row, err := g.db.UpsertAsset(ctx, a)
+		if err != nil {
 			g.log.Warn("gateway: auto-upsert asset", "tool", tool, "value", a.Value, "err", err)
+			continue
+		}
+		if _, err := g.db.RecordAssetObservation(ctx, store.AssetObservation{
+			ProjectID: wsID, AssetID: row.ID, TaskID: taskID, ConversationID: convID,
+			SourceTool: tool, ObservedAt: row.LastSeen,
+		}); err != nil {
+			g.log.Warn("gateway: record asset observation", "tool", tool, "value", a.Value, "err", err)
 		}
 	}
 }

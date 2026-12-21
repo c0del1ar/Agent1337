@@ -34,6 +34,10 @@ export function AssetCounts(arg1) {
   return window['go']['main']['App']['AssetCounts'](arg1);
 }
 
+export function AssetDetail(arg1, arg2) {
+  return window['go']['main']['App']['AssetDetail'](arg1, arg2);
+}
+
 export function AssetsList(arg1) {
   return window['go']['main']['App']['AssetsList'](arg1);
 }
@@ -194,8 +198,16 @@ export function EngagementSummary(arg1) {
   return window['go']['main']['App']['EngagementSummary'](arg1);
 }
 
+export function EvidenceAttachmentPreview(arg1, arg2) {
+  return window['go']['main']['App']['EvidenceAttachmentPreview'](arg1, arg2);
+}
+
 export function EvidenceResolve(arg1, arg2) {
   return window['go']['main']['App']['EvidenceResolve'](arg1, arg2);
+}
+
+export function FindingDetail(arg1, arg2) {
+  return window['go']['main']['App']['FindingDetail'](arg1, arg2);
 }
 
 export function FindingSetState(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {

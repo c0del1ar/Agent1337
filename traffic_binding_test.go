@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -225,4 +226,74 @@ func mustTrafficList(t *testing.T, app *App, projectID string) []TrafficSummary 
 		t.Fatal(err)
 	}
 	return list
+}
+
+func TestEvidenceAttachmentPreviewIsProjectScopedAndBounded(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	project, err := app.WorkspaceCreate("Attachment Evidence")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := app.WorkspaceCreate("Other Attachment")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := app.db.CreateConversation(app.ctx, "evidence", project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := dir + "/bulk.txt"
+	var content strings.Builder
+	for i := 0; i < 230; i++ {
+		content.WriteString("line-")
+		content.WriteString(strings.Repeat("x", 20))
+		content.WriteByte('\n')
+	}
+	if err := os.WriteFile(path, []byte(content.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	att := store.Attachment{
+		ID: "att_preview", Filename: "bulk.txt", Path: path, SHA256: "abc",
+		SizeBytes: int64(content.Len()), CreatedAt: 1,
+	}
+	if err := app.db.InsertAttachment(app.ctx, att); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.db.InsertMessage(app.ctx, store.Message{
+		ID: "m_att", ConversationID: conv.ID, Role: "user", Content: "attached",
+		Attachments: []string{att.ID}, CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := app.EvidenceAttachmentPreview(project.ID, att.ID)
+	if err != nil || preview.Filename != "bulk.txt" || len(preview.Lines) != 200 || !preview.Truncated {
+		t.Fatalf("preview = len %d truncated=%v err=%v", len(preview.Lines), preview.Truncated, err)
+	}
+	if _, err := app.EvidenceAttachmentPreview(other.ID, att.ID); err == nil {
+		t.Fatal("attachment preview leaked across projects")
+	}
+	if _, err := app.EvidenceAttachmentPreview(project.ID, "att_missing"); err == nil {
+		t.Fatal("preview accepted missing attachment")
+	}
+
+	// Evidence metadata now carries provenance fields without content.
+	taskConv := conv.ID
+	if err := app.db.CreateTask(app.ctx, store.Task{
+		ID: "t_meta", ConversationID: &taskConv, Tool: "http_probe", ToolVersion: "1.0.0",
+		Status: "completed", CreatedAt: 30, Workdir: "/tmp/t_meta",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := app.EvidenceResolve(project.ID, []string{"task:t_meta", "att:" + att.ID})
+	if err != nil || len(res) != 2 {
+		t.Fatalf("EvidenceResolve = %+v/%v", res, err)
+	}
+	if res[0].Origin == "" || res[0].Timestamp != 30 || res[0].TaskID != "t_meta" {
+		t.Fatalf("task metadata = %+v", res[0])
+	}
+	if res[1].Origin == "" || res[1].Timestamp != 1 || res[1].ConversationID != conv.ID {
+		t.Fatalf("attachment metadata = %+v", res[1])
+	}
 }
