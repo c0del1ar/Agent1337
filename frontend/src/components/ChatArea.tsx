@@ -26,9 +26,27 @@ export interface ChatAreaProps {
    * terbesar saat giliran berjalan.
    */
   showThinking?: boolean;
+  /** Home / Command Center actions forwarded to the unified EmptyState. */
+  homeProjects?: import("../lib/wails").WorkspaceEntry[];
+  onOpenProject?: (project: import("../lib/wails").WorkspaceEntry) => void;
+  onCreateProject?: () => void;
+  onOpenSettings?: () => void;
+  onOpenConversation?: (id: string) => void;
+  onOpenTask?: (id: string) => void;
 }
 
-export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: ChatAreaProps) {
+export function ChatArea({
+  busy,
+  onRetry,
+  onContinue,
+  showThinking = true,
+  homeProjects,
+  onOpenProject,
+  onCreateProject,
+  onOpenSettings,
+  onOpenConversation,
+  onOpenTask,
+}: ChatAreaProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const loadingConv = useChatStore((s) => s.loadingConv);
   const messages = useChatStore((s) => s.messages);
@@ -276,7 +294,14 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
         <div className="chat-scroll" ref={scrollRef} key={activeConvId || "empty"}>
           <div className="chat-inner">
             <StepIndicator />
-            <EmptyState />
+            <EmptyState
+              projects={homeProjects}
+              onOpenProject={onOpenProject}
+              onCreateProject={onCreateProject}
+              onOpenSettings={onOpenSettings}
+              onOpenConversation={onOpenConversation}
+              onOpenTask={onOpenTask}
+            />
           </div>
         </div>
         {stickyError}

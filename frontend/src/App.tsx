@@ -16,6 +16,8 @@ import { errorText, toast } from "./stores/toastStore";
 import { ContextMenu } from "./components/ContextMenu";
 import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { PlaybookStepper } from "./components/PlaybookStepper";
+import { CreateProjectModal } from "./components/CreateProjectModal";
+import { ProjectWorkspace } from "./components/ProjectWorkspace";
 import { usePlaybookStore } from "./stores/playbookStore";
 import {
   FONT_SCALE_DEFAULT,
@@ -23,6 +25,7 @@ import {
   useSettings,
 } from "./features/settings/useSettings";
 import { createStreamBatcher } from "./lib/streamBatch";
+import { PROJECTS_CHANGED_EVENT } from "./lib/projectEvents";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
@@ -124,6 +127,19 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [whichKeyVisible, setWhichKeyVisible] = useState(false);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [projectWorkspaceId, setProjectWorkspaceId] = useState<string | null>(null);
+  const projectReloadSeq = useRef(0);
+  const reloadProjects = useCallback(() => {
+    const seq = ++projectReloadSeq.current;
+    return workspaceList()
+      .then((list) => {
+        if (seq !== projectReloadSeq.current) return;
+        setProjects(list);
+        setProjectWorkspaceId((cur) => (cur && list.some((p) => p.id === cur) ? cur : null));
+      })
+      .catch(() => undefined);
+  }, []);
 
   // Compositor & Tile state (DESIGN/UI.md §1 & §3)
   const [activeWorkspace, setActiveWorkspace] = useState<1 | 2 | 3>(2);
@@ -499,15 +515,27 @@ export default function App() {
   });
 
   useEffect(() => {
-    getWorkspaceInfo().then(setWorkspace);
-    workspaceList().then(setProjects).catch(() => undefined);
-  }, []);
+    let alive = true;
+    getWorkspaceInfo()
+      .then((info) => {
+        if (alive) setWorkspace(info);
+      })
+      .catch(() => undefined);
+    void reloadProjects();
+    const onChange = () => {
+      void reloadProjects();
+    };
+    window.addEventListener(PROJECTS_CHANGED_EVENT, onChange);
+    return () => {
+      alive = false;
+      projectReloadSeq.current++;
+      window.removeEventListener(PROJECTS_CHANGED_EVENT, onChange);
+    };
+  }, [reloadProjects]);
 
   useEffect(() => {
-    if (paletteOpen) {
-      workspaceList().then(setProjects).catch(() => undefined);
-    }
-  }, [paletteOpen]);
+    if (paletteOpen) void reloadProjects();
+  }, [paletteOpen, reloadProjects]);
 
   // Focus composer helper
   const focusComposer = useCallback(() => {
@@ -545,13 +573,25 @@ export default function App() {
     });
   }, []);
 
+  const ensureChatSurface = useCallback(() => {
+    setProjectWorkspaceId(null);
+    if (activeWorkspace === 3 || soloTile === "tasks") {
+      setActiveWorkspace(2);
+      setSoloTile(null);
+      setTasksOpen(true);
+    }
+    setFocusedTile("chat");
+  }, [activeWorkspace, soloTile]);
+
   const newChat = useCallback(() => {
+    ensureChatSurface();
     resetChat();
     switchTileFocus("chat", true);
-  }, [resetChat, switchTileFocus]);
+  }, [ensureChatSurface, resetChat, switchTileFocus]);
 
   const newPrivateChat = useCallback(async () => {
     try {
+      ensureChatSurface();
       const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
       const conv = await conversationCreatePrivate(wsId);
       useChatStore.getState().setPendingWorkspace(null);
@@ -571,7 +611,7 @@ export default function App() {
     } catch (err) {
       toast.error("Could not start private session", errorText(err));
     }
-  }, [setConversations, switchTileFocus]);
+  }, [ensureChatSurface, setConversations, switchTileFocus]);
 
   // Canvas crossfade on workspace switch or tile solo (DESIGN/UI.md §2)
   const [canvasSwitching, setCanvasSwitching] = useState(false);
@@ -606,6 +646,64 @@ export default function App() {
       return next;
     });
   }, [selectWorkspace]);
+
+  const openProjectWorkspace = useCallback((project: WorkspaceEntry) => {
+    triggerCanvasSwitch();
+    ensureChatSurface();
+    setProjectWorkspaceId(project.id);
+  }, [ensureChatSurface, triggerCanvasSwitch]);
+
+  const handleOpenConversation = useCallback(
+    async (id: string) => {
+      ensureChatSurface();
+      await openConversation(id);
+    },
+    [ensureChatSurface, openConversation],
+  );
+
+  const newChatInProject = useCallback(
+    (projectId: string) => {
+      setPendingWorkspace(projectId);
+      ensureChatSurface();
+      resetChat();
+      switchTileFocus("chat", true);
+    },
+    [ensureChatSurface, resetChat, setPendingWorkspace, switchTileFocus],
+  );
+
+  const goHome = useCallback(() => {
+    setPendingWorkspace(null);
+    ensureChatSurface();
+    resetChat();
+    requestAnimationFrame(() => {
+      const input =
+        document.getElementById("chat-composer-input") ??
+        document.querySelector<HTMLTextAreaElement>(".composer-input");
+      input?.focus();
+    });
+  }, [ensureChatSurface, resetChat, setPendingWorkspace]);
+
+  const openProjectsDestination = useCallback(() => {
+    if (projects.length === 0) {
+      setCreateProjectOpen(true);
+      return;
+    }
+    const currentWsId = activeConvId
+      ? conversations.find((c) => c.id === activeConvId)?.workspaceId
+      : pendingWorkspaceId;
+    const preferred =
+      (currentWsId && projects.find((p) => p.id === currentWsId)) || projects[0];
+    openProjectWorkspace(preferred);
+  }, [activeConvId, conversations, openProjectWorkspace, pendingWorkspaceId, projects]);
+
+  const handleProjectCreated = useCallback(
+    (entry: WorkspaceEntry) => {
+      setProjects((prev) => (prev.some((p) => p.id === entry.id) ? prev : [...prev, entry]));
+      void reloadProjects();
+      openProjectWorkspace(entry);
+    },
+    [openProjectWorkspace, reloadProjects],
+  );
 
   const toggleSolo = useCallback((tile: "chat" | "tasks") => {
     triggerCanvasSwitch();
@@ -914,6 +1012,8 @@ export default function App() {
     };
 
     const actions: Command[] = [
+      { id: "home", label: "Home / Command Center", section: "Actions", run: goHome },
+      { id: "create-project", label: "Create project", section: "Actions", run: () => setCreateProjectOpen(true) },
       { id: "new-chat", label: "New chat", hint: modKeyLabel("N"), section: "Actions", run: newChat },
       {
         id: "new-private-chat",
@@ -967,17 +1067,23 @@ export default function App() {
         },
       }));
 
-    const projectCommands: Command[] = projects.map((ws) => ({
-      id: `project-${ws.id}`,
-      label: ws.name,
-      sublabel: ws.path,
-      hint: "Open project",
-      section: "Projects" as const,
-      run: () => {
-        setPendingWorkspace(ws.id);
-        newChat();
+    const projectCommands: Command[] = projects.flatMap((ws) => [
+      {
+        id: `project-${ws.id}`,
+        label: ws.name,
+        sublabel: ws.path,
+        hint: "Open workspace",
+        section: "Projects" as const,
+        run: () => openProjectWorkspace(ws),
       },
-    }));
+      {
+        id: `project-new-chat-${ws.id}`,
+        label: `New chat in ${ws.name}`,
+        sublabel: ws.path,
+        section: "Projects" as const,
+        run: () => newChatInProject(ws.id),
+      },
+    ]);
 
     const taskCommands: Command[] = Object.values(tasks)
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
@@ -1010,9 +1116,12 @@ export default function App() {
     exportConversationReport,
     focusComposer,
     focusedTile,
+    goHome,
     newChat,
+    newChatInProject,
     newPrivateChat,
     openConversation,
+    openProjectWorkspace,
     projects,
     selectWorkspace,
     setPendingWorkspace,
@@ -1076,11 +1185,16 @@ export default function App() {
   }, [conversations, activeConvId]);
 
   const activeConvTitle = activeConv?.title || (activeConvId ? "Chat" : "Agent1337");
+  const projectWorkspace = useMemo(
+    () => (projectWorkspaceId ? projects.find((p) => p.id === projectWorkspaceId) ?? null : null),
+    [projects, projectWorkspaceId],
+  );
+  const tileTitle = projectWorkspace ? projectWorkspace.name : activeConvTitle;
 
   const isChatSolo = soloTile === "chat" || activeWorkspace === 1 || (!tasksOpen && activeWorkspace !== 3);
   const isTasksSolo = soloTile === "tasks" || activeWorkspace === 3;
 
-  const chatTileActions = (
+  const conversationTileActions = (
     <>
       <button
         type="button"
@@ -1111,7 +1225,18 @@ export default function App() {
     </>
   );
 
-  const chatTileContent = (
+  const chatTileActions = projectWorkspace ? undefined : conversationTileActions;
+
+  const chatTileContent = projectWorkspace ? (
+    <ProjectWorkspace
+      key={projectWorkspace.id}
+      project={projectWorkspace}
+      onBack={goHome}
+      onOpenConversation={(id) => void handleOpenConversation(id)}
+      onNewChatInProject={newChatInProject}
+      onOpenTask={setDrawerTaskId}
+    />
+  ) : (
     <>
       {recovered && recovered.length > 0 && (
         <div className="banner banner--warn" role="alert" style={{ margin: "var(--space-2)" }}>
@@ -1154,6 +1279,12 @@ export default function App() {
         onRetry={resendLast}
         onContinue={continueCappedTurn}
         showThinking={settings.showThinking}
+        homeProjects={projects}
+        onOpenProject={openProjectWorkspace}
+        onCreateProject={() => setCreateProjectOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenConversation={(id) => void handleOpenConversation(id)}
+        onOpenTask={setDrawerTaskId}
       />
       <Composer
         disabled={false}
@@ -1179,7 +1310,7 @@ export default function App() {
   );
 
   const chatTileBadge =
-    activeConv?.ephemeral || chatStreaming ? (
+    !projectWorkspace && (activeConv?.ephemeral || chatStreaming) ? (
       <>
         {activeConv?.ephemeral && (
           <span className="pill pill--warn tile-private-badge" title="Private session — discarded on close">
@@ -1223,7 +1354,7 @@ export default function App() {
       return (
         <Tile
           id="chat"
-          title={activeConvTitle}
+          title={tileTitle}
           icon={<Agent1337Logo size={16} className="logo-mark" />}
           badge={chatTileBadge}
           focused={focusedTile === "chat"}
@@ -1253,7 +1384,7 @@ export default function App() {
         <Panel id="chat" minSize={isNarrow ? "30%" : "30%"} defaultSize={isNarrow ? "60%" : "65%"}>
           <Tile
             id="chat"
-            title={activeConvTitle}
+            title={tileTitle}
             icon={<Agent1337Logo size={16} className="logo-mark" />}
             badge={chatTileBadge}
             focused={focusedTile === "chat"}
@@ -1313,6 +1444,9 @@ export default function App() {
           }
           onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          activeView={projectWorkspace ? "project" : !activeConvId ? "home" : "workbench"}
+          onOpenHome={goHome}
+          onOpenProjects={openProjectsDestination}
         />
 
         <Sidebar
@@ -1325,6 +1459,9 @@ export default function App() {
           onClose={toggleSidebar}
           onNewChat={newChat}
           onOpenTask={setDrawerTaskId}
+          onCreateProject={() => setCreateProjectOpen(true)}
+          onOpenProjectWorkspace={openProjectWorkspace}
+          onOpenConversation={(id) => void handleOpenConversation(id)}
           devPanel={
             <Suspense fallback={null}>
               <DevPanel onSubmitted={(taskId) => taskId && setDrawerTaskId(taskId)} />
@@ -1424,6 +1561,12 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <CreateProjectModal
+        open={createProjectOpen}
+        onClose={() => setCreateProjectOpen(false)}
+        onCreated={handleProjectCreated}
+      />
 
       <ToastHost />
     </div>

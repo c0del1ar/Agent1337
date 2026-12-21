@@ -219,7 +219,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Program scope"
+        aria-label="Authorized Scope"
         tabIndex={-1}
       >
         <div className="report-compare-head">
@@ -228,7 +228,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
               <ShieldIcon size={14} />
             </span>
             <div>
-              <div className="report-compare-title-main" role="heading" aria-level={2}>Program scope</div>
+              <div className="report-compare-title-main" role="heading" aria-level={2}>Authorized Scope</div>
               <div className="report-compare-title-sub mono">{project.name}</div>
             </div>
           </div>
@@ -239,7 +239,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
 
         <div className="scope-panel-body">
           <p className="scope-intro-line">
-            Program scope is the <strong>target list the agent reads when Bug Hunting Platform
+            Authorized Scope is the <strong>target list the agent reads when Bug Hunting Platform
             mode is ON</strong> for this project; in mode ON the scope guard is enforced
             automatically whenever entries are loaded.
           </p>
@@ -285,7 +285,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   : ""}
               </p>
               <details className="scope-help">
-                <summary>How program scope works</summary>
+                <summary>How Authorized Scope works</summary>
                 <ul>
                   <li>
                     <strong>Scope entries</strong> — authorized targets. In mode ON the scope guard

@@ -62,7 +62,7 @@ describe("Vertical Slice: Surface Discovery End-to-End Lifecycle", () => {
     expect(screen.getByText("SQLite Ready")).toBeTruthy();
 
     // Operator enters a specific target CIDR
-    const targetInput = screen.getByLabelText("Target Scope") as HTMLInputElement;
+    const targetInput = screen.getByLabelText("Assessment Target") as HTMLInputElement;
     fireEvent.change(targetInput, { target: { value: "10.0.0.0/24" } });
 
     // Operator clicks "Host Discovery" workflow tile

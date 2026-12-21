@@ -3,6 +3,7 @@ import {
   FileTextIcon,
   FolderIcon,
   HexagonIcon,
+  HomeIcon,
   KeyboardIcon,
   MoonIcon,
   PanelLeftIcon,
@@ -27,6 +28,10 @@ export interface NavigationRailProps {
   onToggleTheme: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
+  /** Active primary destination (Home, Workbench chats, Project workspace). */
+  activeView?: "home" | "workbench" | "project";
+  onOpenHome?: () => void;
+  onOpenProjects?: () => void;
 }
 
 export function NavigationRail({
@@ -44,6 +49,9 @@ export function NavigationRail({
   onToggleTheme,
   onOpenShortcuts,
   onOpenSettings,
+  activeView = "workbench",
+  onOpenHome,
+  onOpenProjects,
 }: NavigationRailProps) {
   return (
     <nav className="compositor-rail" aria-label="Compositor navigation rail">
@@ -51,6 +59,16 @@ export function NavigationRail({
         <div className="rail-logo" title="Agent1337 Compositor">
           <Agent1337Logo size={26} />
         </div>
+
+        <button
+          type="button"
+          className={`rail-btn ${activeView === "home" ? "is-active" : ""}`}
+          onClick={onOpenHome}
+          title="Home / Command Center"
+          aria-label="Home"
+        >
+          <HomeIcon size={18} />
+        </button>
 
         <button
           type="button"
@@ -75,11 +93,10 @@ export function NavigationRail({
 
         <button
           type="button"
-          className={`rail-btn ${drawerOpen ? "is-active" : ""}`}
-          onClick={onToggleDrawer}
-          title="Projects & Chats (Ctrl+B / Ctrl+Shift+S)"
-          aria-label="Open projects and chats"
-          aria-expanded={drawerOpen}
+          className={`rail-btn ${activeView === "project" ? "is-active" : ""}`}
+          onClick={onOpenProjects ?? onToggleDrawer}
+          title="Projects workspace"
+          aria-label="Projects workspace"
         >
           <FolderIcon size={17} />
         </button>

@@ -1,0 +1,795 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useChatStore } from "../stores/chatStore";
+import { useTaskStore } from "../stores/taskStore";
+import { errorText, toast } from "../stores/toastStore";
+import {
+  authorizedScopeStatus,
+  onEvent,
+  projectCompareReports,
+  projectExportReport,
+  projectExportStix,
+  projectReportOpen,
+  projectReports,
+  scopeEvaluate,
+  type AuthorizedScopeStatus,
+  type ReportComparison,
+  type ReportListItem,
+  type ScopeEvaluateResult,
+  type WorkspaceEntry,
+} from "../lib/wails";
+import {
+  BUG_HUNTING_CHANGED_EVENT,
+} from "../lib/bugHuntingStatus";
+import { PROJECT_REPORTS_CHANGED_EVENT } from "../lib/projectEvents";
+import {
+  scopeStatusView,
+  scopeTargetView,
+} from "../lib/scopeStatus";
+import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
+import {
+  AlertTriangleIcon,
+  ArrowLeftIcon,
+  ChevronRightIcon,
+  FileTextIcon,
+  FolderIcon,
+  PlusIcon,
+  ShieldIcon,
+} from "./icons";
+
+const ScopePanel = lazy(() =>
+  import("./ScopePanel").then((m) => ({ default: m.ScopePanel })),
+);
+const ReportCompareModal = lazy(() =>
+  import("./ReportCompareModal").then((m) => ({ default: m.ReportCompareModal })),
+);
+
+export type ProjectWorkspaceTab = "overview" | "chats" | "reports";
+
+export interface ProjectWorkspaceProps {
+  project: WorkspaceEntry;
+  onBack: () => void;
+  onOpenConversation: (id: string) => void;
+  onNewChatInProject: (projectId: string) => void;
+  onOpenTask?: (taskId: string) => void;
+}
+
+function fmtDate(ts?: number): string {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * Functional Phase 1 project workspace: only Overview, Chats, and Reports
+ * are exposed. Runs/Assets/Findings remain deferred and are not rendered
+ * as placeholder destinations.
+ */
+export function ProjectWorkspace({
+  project,
+  onBack,
+  onOpenConversation,
+  onNewChatInProject,
+  onOpenTask,
+}: ProjectWorkspaceProps) {
+  const [tab, setTab] = useState<ProjectWorkspaceTab>("overview");
+  const conversations = useChatStore((s) => s.conversations);
+  const tasks = useTaskStore((s) => s.tasks);
+
+  const [scope, setScope] = useState<AuthorizedScopeStatus | null>(null);
+  const [scopeError, setScopeError] = useState("");
+  const [scopePanelOpen, setScopePanelOpen] = useState(false);
+
+  const [target, setTarget] = useState("");
+  const [targetResult, setTargetResult] = useState<ScopeEvaluateResult | null>(null);
+  const [targetError, setTargetError] = useState("");
+  const [checkingTarget, setCheckingTarget] = useState(false);
+
+  const [reports, setReports] = useState<ReportListItem[] | null>(null);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [reportsError, setReportsError] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportingStix, setExportingStix] = useState(false);
+  const [selectedReports, setSelectedReports] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [comparison, setComparison] = useState<ReportComparison | null>(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState("");
+
+  // Request guards: switching projects must never let an old project's
+  // async response populate the newly selected project's scope/reports.
+  const projectIdRef = useRef(project.id);
+  projectIdRef.current = project.id;
+  const scopeReqRef = useRef(0);
+  const reportReqRef = useRef(0);
+  const targetReqRef = useRef(0);
+  const compareReqRef = useRef(0);
+  useEffect(() => {
+    return () => {
+      // Invalidate any in-flight responses if this component unmounts.
+      projectIdRef.current = "";
+      scopeReqRef.current++;
+      reportReqRef.current++;
+      targetReqRef.current++;
+      compareReqRef.current++;
+    };
+  }, []);
+
+  const loadReports = useCallback(async () => {
+    const pid = project.id;
+    const req = ++reportReqRef.current;
+    setReportsLoading(true);
+    setReportsError("");
+    try {
+      const list = await projectReports(pid);
+      if (projectIdRef.current !== pid || reportReqRef.current !== req) return;
+      setReports(list);
+    } catch (err) {
+      if (projectIdRef.current !== pid || reportReqRef.current !== req) return;
+      setReports(null);
+      setReportsError(errorText(err));
+    } finally {
+      if (projectIdRef.current === pid && reportReqRef.current === req) {
+        setReportsLoading(false);
+      }
+    }
+  }, [project.id]);
+
+  const refreshScope = useCallback(() => {
+    const pid = project.id;
+    const req = ++scopeReqRef.current;
+    setScopeError("");
+    authorizedScopeStatus(pid)
+      .then((next) => {
+        if (projectIdRef.current !== pid || scopeReqRef.current !== req) return;
+        setScope(next);
+      })
+      .catch((err) => {
+        if (projectIdRef.current !== pid || scopeReqRef.current !== req) return;
+        setScopeError(errorText(err));
+      });
+  }, [project.id]);
+
+  useEffect(() => {
+    // Invalidate all in-flight work from the previous project before
+    // starting loads for the newly selected project.
+    scopeReqRef.current++;
+    reportReqRef.current++;
+    targetReqRef.current++;
+    compareReqRef.current++;
+    setTab("overview");
+    setScope(null);
+    setScopeError("");
+    setScopePanelOpen(false);
+    setTarget("");
+    setTargetResult(null);
+    setTargetError("");
+    setCheckingTarget(false);
+    setReports(null);
+    setReportsError("");
+    setReportsLoading(false);
+    setExporting(false);
+    setExportingStix(false);
+    setSelectedReports([]);
+    setCompareOpen(false);
+    setComparison(null);
+    setCompareLoading(false);
+    setCompareError("");
+    refreshScope();
+    void loadReports();
+  }, [project.id, refreshScope, loadReports]);
+
+  useEffect(() => {
+    const onReportsChanged = (e: Event) => {
+      const pid = (e as CustomEvent<{ projectId?: string }>).detail?.projectId;
+      if (!pid || pid === project.id) void loadReports();
+    };
+    window.addEventListener(PROJECT_REPORTS_CHANGED_EVENT, onReportsChanged);
+    return () => window.removeEventListener(PROJECT_REPORTS_CHANGED_EVENT, onReportsChanged);
+  }, [project.id, loadReports]);
+
+  useEffect(() => {
+    const onChange = () => {
+      refreshScope();
+      setTargetResult(null);
+    };
+    window.addEventListener(BUG_HUNTING_CHANGED_EVENT, onChange);
+    const offDelta = onEvent("programs:delta", onChange);
+    return () => {
+      window.removeEventListener(BUG_HUNTING_CHANGED_EVENT, onChange);
+      offDelta();
+    };
+  }, [refreshScope]);
+
+  const projectConvs = useMemo(
+    () =>
+      conversations
+        .filter((c) => c.workspaceId === project.id)
+        .slice()
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+    [conversations, project.id],
+  );
+  const convIds = useMemo(() => new Set(projectConvs.map((c) => c.id)), [projectConvs]);
+  const projectTasks = useMemo(
+    () =>
+      Object.values(tasks)
+        .filter((t) => Boolean(t.conversationId && convIds.has(t.conversationId)))
+        .slice()
+        .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)),
+    [tasks, convIds],
+  );
+  const activeTasks = projectTasks.filter((t) =>
+    ["running", "queued", "pending_confirmation", "canceling", "paused"].includes(t.status),
+  );
+  const recentDone = projectTasks
+    .filter((t) => t.status === "completed" || t.status === "completed_with_errors")
+    .slice(0, 4);
+  const recentTasks = projectTasks.slice(0, 4);
+
+  const statusView = scopeStatusView(scope);
+
+  const checkTarget = async () => {
+    const trimmed = target.trim();
+    if (!trimmed) {
+      targetReqRef.current++;
+      setTargetResult(null);
+      setCheckingTarget(false);
+      setTargetError("Enter an Assessment Target to check against Authorized Scope.");
+      return;
+    }
+    const pid = project.id;
+    const req = ++targetReqRef.current;
+    setCheckingTarget(true);
+    setTargetError("");
+    try {
+      const res = await scopeEvaluate(pid, [trimmed]);
+      if (projectIdRef.current !== pid || targetReqRef.current !== req) return;
+      setTargetResult(res);
+    } catch (err) {
+      if (projectIdRef.current !== pid || targetReqRef.current !== req) return;
+      setTargetResult(null);
+      setTargetError(errorText(err));
+    } finally {
+      if (projectIdRef.current === pid && targetReqRef.current === req) {
+        setCheckingTarget(false);
+      }
+    }
+  };
+
+  const exportHtml = async () => {
+    const pid = project.id;
+    setExporting(true);
+    try {
+      const path = await projectExportReport(pid);
+      toast.success("Project report exported", path);
+      if (projectIdRef.current !== pid) return;
+      await loadReports();
+    } catch (err) {
+      toast.error("Could not export project report", errorText(err));
+    } finally {
+      if (projectIdRef.current === pid) setExporting(false);
+    }
+  };
+
+  const exportStix = async () => {
+    const pid = project.id;
+    setExportingStix(true);
+    try {
+      const path = await projectExportStix(pid);
+      toast.success("STIX 2.1 bundle exported", path);
+    } catch (err) {
+      toast.error("Could not export STIX bundle", errorText(err));
+    } finally {
+      if (projectIdRef.current === pid) setExportingStix(false);
+    }
+  };
+
+  const openReport = async (report: ReportListItem) => {
+    try {
+      await projectReportOpen(project.id, report.id);
+    } catch (err) {
+      toast.error("Could not open report", errorText(err));
+    }
+  };
+
+  const toggleReportChoice = (reportId: string) => {
+    setSelectedReports((cur) => {
+      if (cur.includes(reportId)) return cur.filter((id) => id !== reportId);
+      return [...cur, reportId].slice(-2);
+    });
+  };
+
+  const compareReports = async () => {
+    if (selectedReports.length !== 2 || !reports) return;
+    const pid = project.id;
+    const req = ++compareReqRef.current;
+    const all = [...selectedReports].sort((a, b) => {
+      const ta = reports.find((r) => r.id === a)?.createdAt ?? 0;
+      const tb = reports.find((r) => r.id === b)?.createdAt ?? 0;
+      return ta - tb;
+    });
+    setCompareOpen(true);
+    setCompareLoading(true);
+    setCompareError("");
+    setComparison(null);
+    try {
+      const cmp = await projectCompareReports(pid, all[0], all[1]);
+      if (projectIdRef.current !== pid || compareReqRef.current !== req) return;
+      setComparison(cmp);
+    } catch (err) {
+      if (projectIdRef.current !== pid || compareReqRef.current !== req) return;
+      setCompareError(errorText(err));
+    } finally {
+      if (projectIdRef.current === pid && compareReqRef.current === req) {
+        setCompareLoading(false);
+      }
+    }
+  };
+
+  const tabs: { id: ProjectWorkspaceTab; label: string; count?: number }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "chats", label: "Chats", count: projectConvs.length },
+    { id: "reports", label: "Reports", count: reports?.length },
+  ];
+
+  return (
+    <div className="project-workspace">
+      <header className="project-ws-head">
+        <div className="project-ws-identity">
+          <button type="button" className="project-back-btn" onClick={onBack}>
+            <ArrowLeftIcon size={12} />
+            <span>Home</span>
+          </button>
+          <div className="project-ws-name-row">
+            <span className="project-ws-icon" aria-hidden="true">
+              <FolderIcon size={16} />
+            </span>
+            <div className="project-ws-name-block">
+              <h2 className="project-ws-name">{project.name}</h2>
+              <span className="project-ws-path mono" title={project.path}>
+                Project storage · {project.path}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="project-ws-head-actions">
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => setScopePanelOpen(true)}
+          >
+            <ShieldIcon size={12} />
+            <span>Authorized Scope</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={() => onNewChatInProject(project.id)}
+          >
+            <PlusIcon size={12} />
+            <span>New chat</span>
+          </button>
+        </div>
+      </header>
+
+      <nav className="project-ws-tabs" role="tablist" aria-label="Project workspace sections">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`project-ws-tab ${tab === t.id ? "is-active" : ""}`}
+            onClick={() => setTab(t.id)}
+          >
+            <span>{t.label}</span>
+            {typeof t.count === "number" && t.count > 0 && (
+              <span className="project-ws-tab-count mono">{t.count}</span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      <div className="project-ws-body" role="tabpanel">
+        {tab === "overview" && (
+          <div className="project-overview">
+            <section className="project-panel" aria-label="Authorized Scope context">
+              <div className="project-panel-head">
+                <div>
+                  <div className="section-label">Authorized Scope</div>
+                  <p className="project-panel-sub">
+                    Authorization policy for this project. The backend evaluates targets; a
+                    project, chat, or discovered asset never authorizes one by itself.
+                  </p>
+                </div>
+                <span className={`project-scope-status project-scope-status--${statusView.tone}`}>
+                  {statusView.label}
+                </span>
+              </div>
+              {scopeError && (
+                <div className="project-inline-error" role="alert">
+                  <AlertTriangleIcon size={13} /> {scopeError}
+                </div>
+              )}
+              <p className="project-scope-detail">{statusView.detail}</p>
+              <div className="project-scope-actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => setScopePanelOpen(true)}
+                >
+                  <ShieldIcon size={12} />
+                  <span>Configure Authorized Scope</span>
+                </button>
+              </div>
+              <div className="project-target-check">
+                <label className="project-target-label" htmlFor="project-assessment-target">
+                  Assessment Target
+                </label>
+                <div className="project-target-row">
+                  <input
+                    id="project-assessment-target"
+                    type="text"
+                    className="input mono"
+                    value={target}
+                    onChange={(e) => {
+                      targetReqRef.current++;
+                      setCheckingTarget(false);
+                      setTarget(e.target.value);
+                      setTargetResult(null);
+                      setTargetError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void checkTarget();
+                      }
+                    }}
+                    placeholder="host, domain, URL, or CIDR"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => void checkTarget()}
+                    disabled={checkingTarget}
+                  >
+                    {checkingTarget ? "Checking…" : "Check scope"}
+                  </button>
+                </div>
+                {targetError && (
+                  <div className="project-inline-error" role="alert">
+                    <AlertTriangleIcon size={13} /> {targetError}
+                  </div>
+                )}
+                {targetResult && (
+                  <div className="project-target-result" aria-live="polite">
+                    {targetResult.targets.map((item, idx) => {
+                      const view = scopeTargetView(item);
+                      return (
+                        <div
+                          key={`${item.target}-${idx}`}
+                          className={`project-target-status project-target-status--${view.tone}`}
+                        >
+                          <span className="mono">{item.target || "(empty)"}</span>
+                          <span className="project-target-badge">{view.label}</span>
+                          <span className="project-target-detail">{view.detail}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="project-term-note">
+                  <strong>Assessment Target</strong> is what you intend to assess.{" "}
+                  <strong>Authorized Scope</strong> is what the project is explicitly permitted to
+                  test. <strong>Scope Status</strong> is the backend-reported enforcement state.
+                  <strong> Discovered Asset</strong> is an observed asset, not automatically authorized.
+                </p>
+              </div>
+            </section>
+
+            <section className="project-panel" aria-label="Project activity">
+              <div className="project-panel-head">
+                <div>
+                  <div className="section-label">Project context</div>
+                  <p className="project-panel-sub">
+                    Real data from this project only. Activity belongs to conversations linked to
+                    this project.
+                  </p>
+                </div>
+              </div>
+              <div className="project-context-facts" aria-label="Project facts">
+                <span>{projectConvs.length} chat{projectConvs.length === 1 ? "" : "s"}</span>
+                <span>
+                  {reports
+                    ? `${reports.length} report${reports.length === 1 ? "" : "s"}`
+                    : reportsError
+                      ? "Reports unavailable"
+                      : "Reports loading…"}
+                </span>
+                <span>{activeTasks.length} active task{activeTasks.length === 1 ? "" : "s"}</span>
+                <span>{recentDone.length > 0 ? `${recentDone.length} completed` : "No completed tasks yet"}</span>
+              </div>
+
+              {activeTasks.length > 0 && (
+                <div className="project-subsection">
+                  <div className="section-label">Active work</div>
+                  <ul className="project-row-list">
+                    {activeTasks.slice(0, 4).map((t) => (
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          className="project-ws-row"
+                          onClick={() => onOpenTask?.(t.id)}
+                          disabled={!onOpenTask}
+                        >
+                          <span className="project-row-main">{toolDisplayName(t.tool)}</span>
+                          <span className={`pill ${statusPillClass(t.status)}`}>{statusLabel(t.status)}</span>
+                          <ChevronRightIcon size={12} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="project-two-col">
+                <div className="project-subsection">
+                  <div className="section-label">Recent chats</div>
+                  {projectConvs.length === 0 ? (
+                    <div className="project-mini-empty">
+                      <p>No chats in this project yet.</p>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => onNewChatInProject(project.id)}
+                      >
+                        <PlusIcon size={12} /> Start a chat
+                      </button>
+                    </div>
+                  ) : (
+                    <ul className="project-row-list">
+                      {projectConvs.slice(0, 4).map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            className="project-ws-row"
+                            onClick={() => onOpenConversation(c.id)}
+                          >
+                            <span className="project-row-main">{c.title || "Untitled chat"}</span>
+                            <span className="project-row-meta mono">{fmtDate(c.updatedAt)}</span>
+                            <ChevronRightIcon size={12} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div className="project-subsection">
+                  <div className="section-label">Recent tasks</div>
+                  {recentTasks.length === 0 ? (
+                    <p className="project-panel-sub">No recorded tasks for this project yet.</p>
+                  ) : (
+                    <ul className="project-row-list">
+                      {recentTasks.map((t) => (
+                        <li key={t.id}>
+                          <button
+                            type="button"
+                            className="project-ws-row"
+                            onClick={() => onOpenTask?.(t.id)}
+                            disabled={!onOpenTask}
+                          >
+                            <span className="project-row-main">{toolDisplayName(t.tool)}</span>
+                            <span className={`pill ${statusPillClass(t.status)}`}>{statusLabel(t.status)}</span>
+                            <span className="project-row-meta mono">{fmtDate(t.createdAt)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {tab === "chats" && (
+          <section className="project-panel" aria-label="Project chats">
+            <div className="project-panel-head">
+              <div>
+                <div className="section-label">Chats</div>
+                <p className="project-panel-sub">
+                  Conversations linked to {project.name}. Opening one returns to the chat workspace.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                onClick={() => onNewChatInProject(project.id)}
+              >
+                <PlusIcon size={12} /> New chat
+              </button>
+            </div>
+            {projectConvs.length === 0 ? (
+              <div className="project-empty">
+                <div className="project-empty-title">No chats in this project yet</div>
+                <p>Start a conversation to attach work and results to this project.</p>
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => onNewChatInProject(project.id)}
+                >
+                  <PlusIcon size={12} /> Start a chat
+                </button>
+              </div>
+            ) : (
+              <ul className="project-chat-list">
+                {projectConvs.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      className="project-chat-row"
+                      onClick={() => onOpenConversation(c.id)}
+                    >
+                      <span className="project-chat-title">
+                        {c.title || "Untitled chat"}
+                        {c.ephemeral && <span className="pill pill--warn">private</span>}
+                      </span>
+                      <span className="project-chat-meta mono">{fmtDate(c.updatedAt)}</span>
+                      <ChevronRightIcon size={13} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {tab === "reports" && (
+          <section className="project-panel" aria-label="Project reports">
+            <div className="project-panel-head">
+              <div>
+                <div className="section-label">Reports</div>
+                <p className="project-panel-sub">
+                  Exports generated for this project live in its folder. Select up to two reports to
+                  compare changes across engagements.
+                </p>
+              </div>
+              <div className="project-report-actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => void exportStix()}
+                  disabled={exportingStix}
+                >
+                  {exportingStix ? "Exporting STIX…" : "Export STIX 2.1"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => void exportHtml()}
+                  disabled={exporting}
+                >
+                  <FileTextIcon size={12} />
+                  {exporting ? "Exporting…" : "Export report (HTML)"}
+                </button>
+              </div>
+            </div>
+
+            {reportsLoading && <p className="project-panel-sub">Loading report history…</p>}
+            {reportsError && (
+              <div className="project-inline-error" role="alert">
+                <AlertTriangleIcon size={13} /> {reportsError}
+              </div>
+            )}
+            {!reportsLoading && !reportsError && reports && reports.length === 0 && (
+              <div className="project-empty">
+                <div className="project-empty-title">No reports yet</div>
+                <p>
+                  Export the first project report to capture task coverage, detections, and findings
+                  for this project.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => void exportHtml()}
+                  disabled={exporting}
+                >
+                  <FileTextIcon size={12} /> {exporting ? "Exporting…" : "Export first report"}
+                </button>
+              </div>
+            )}
+            {!reportsLoading && reports && reports.length > 0 && (
+              <>
+                <div className="project-reports-toolbar">
+                  <span className="project-panel-sub">
+                    {reports.length} report{reports.length === 1 ? "" : "s"} · newest first
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => void compareReports()}
+                    disabled={selectedReports.length !== 2 || compareLoading}
+                  >
+                    {compareLoading ? "Comparing…" : `Compare (${selectedReports.length}/2)`}
+                  </button>
+                </div>
+                <ul className="project-report-list">
+                  {reports.map((r) => {
+                    const selected = selectedReports.includes(r.id);
+                    return (
+                      <li key={r.id} className="project-report-card">
+                        <label className="project-report-select" title="Select for comparison">
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => toggleReportChoice(r.id)}
+                            aria-label={`Select report ${r.file} for comparison`}
+                          />
+                        </label>
+                        <div className="project-report-info">
+                          <div className="project-report-title-row">
+                            <span className="project-report-date">{fmtDate(r.createdAt)}</span>
+                            <span className="pill">{r.taskCount} task{r.taskCount === 1 ? "" : "s"}</span>
+                          </div>
+                          <div className="project-report-file mono" title={r.path}>
+                            {r.file}
+                          </div>
+                          <div className="project-report-path mono" title={r.path}>
+                            {r.path}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          onClick={() => void openReport(r)}
+                          aria-label={`Open report ${r.file}`}
+                        >
+                          Open report
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+          </section>
+        )}
+      </div>
+
+      {scopePanelOpen && (
+        <Suspense fallback={null}>
+          <ScopePanel
+            open
+            project={project}
+            onClose={() => {
+              setScopePanelOpen(false);
+              refreshScope();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {compareOpen && (
+        <Suspense fallback={null}>
+          <ReportCompareModal
+            open
+            projectName={project.name}
+            comparison={comparison}
+            loading={compareLoading}
+            error={compareError}
+            onClose={() => {
+              setCompareOpen(false);
+              setComparison(null);
+              setCompareError("");
+            }}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}

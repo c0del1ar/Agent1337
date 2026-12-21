@@ -54,6 +54,6 @@ export function useBugHuntingStatus(workspaceId?: string | null): BugHuntingStat
 /** Label posture ringkas yang dipakai konsisten di beberapa surface. */
 export function postureLabel(s: BugHuntingStatus): string {
   if (s.guardActive) return "Scope enforced";
-  if (s.enabled) return "Scope: load program scope";
+  if (s.enabled) return "Scope: load Authorized Scope";
   return "Neutral toolkit";
 }

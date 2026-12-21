@@ -59,9 +59,9 @@ export function StatusBar({
     ? "statusbar-scope-chip statusbar-scope-chip--pending"
     : "statusbar-scope-chip statusbar-scope-chip--off";
   const guardTitle = bh.guardActive
-    ? "Scope guard enforced: only targets inside the loaded program scope are allowed"
+    ? "Scope guard enforced: only targets inside the loaded Authorized Scope are allowed"
     : bh.enabled
-    ? "Bug Hunting mode is ON but no program scope is loaded yet — load a scope in the project Scope panel"
+    ? "Bug Hunting mode is ON but no Authorized Scope is loaded yet — load it in the project Overview"
     : "Neutral toolkit: scope guard is inactive (enable Bug Hunting Platform mode in Settings to enforce scope)";
   const wsLabel =
     activeWorkspace === 1

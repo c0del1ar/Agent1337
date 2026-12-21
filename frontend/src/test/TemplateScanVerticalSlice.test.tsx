@@ -49,7 +49,7 @@ describe("Vertical Slice: Template Scan End-to-End Lifecycle (ticket #70)", () =
     );
 
     // Operator enters a target and clicks the "Template Scan" intent tile.
-    const targetInput = screen.getByLabelText("Target Scope") as HTMLInputElement;
+    const targetInput = screen.getByLabelText("Assessment Target") as HTMLInputElement;
     fireEvent.change(targetInput, { target: { value: "example.com" } });
 
     const tile = screen.getByText("Template Scan");

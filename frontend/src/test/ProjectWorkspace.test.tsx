@@ -1,0 +1,302 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import React from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { ProjectWorkspace } from "../components/ProjectWorkspace";
+import { useChatStore } from "../stores/chatStore";
+import { useTaskStore } from "../stores/taskStore";
+import * as wails from "../lib/wails";
+import type { ReportComparison, ReportListItem, TaskDTO, WorkspaceEntry } from "../lib/wails";
+
+const project: WorkspaceEntry = { id: "ws_1", name: "Acme", path: "/w/Projects/acme" };
+
+function task(partial: Partial<TaskDTO>): TaskDTO {
+  return {
+    id: "t1",
+    tool: "port_scan",
+    toolVersion: "1.0",
+    status: "running",
+    workdir: "/tmp",
+    createdAt: 100,
+    counters: {},
+    params: {},
+    ...partial,
+  };
+}
+
+function report(partial: Partial<ReportListItem>): ReportListItem {
+  return {
+    id: "r1",
+    projectId: project.id,
+    path: "/w/Projects/acme/Reports/report-2026.html",
+    file: "report-2026.html",
+    createdAt: 200,
+    taskCount: 3,
+    ...partial,
+  };
+}
+
+const emptyComparison: ReportComparison = {
+  from: { id: "r1", path: "/a", createdAt: 100, taskCount: 1 },
+  to: { id: "r2", path: "/b", createdAt: 200, taskCount: 2 },
+  fromCoverage: { total: 1, rated: 1, detected: 0 },
+  toCoverage: { total: 1, rated: 1, detected: 1 },
+  tasksAdded: [],
+  tasksRemoved: [],
+  techniquesGained: [],
+  techniquesLost: [],
+  transitions: [],
+  counterDeltas: [],
+  stateDeltas: [],
+};
+
+describe("ProjectWorkspace", () => {
+  beforeEach(() => {
+    useChatStore.getState().reset();
+    useChatStore.setState({ conversations: [] });
+    useTaskStore.setState({ tasks: {}, order: [] });
+    vi.restoreAllMocks();
+    vi.spyOn(wails, "authorizedScopeStatus").mockResolvedValue({
+      projectId: project.id,
+      definition: { configured: true, loaded: true, included: 2, excluded: 1, name: "Acme" },
+      enforcement: { modeEnabled: true, active: true, reason: "active" },
+    });
+    vi.spyOn(wails, "projectReports").mockResolvedValue([
+      report({ id: "r1", file: "report-old.html", createdAt: 100 }),
+      report({ id: "r2", file: "report-new.html", createdAt: 200 }),
+    ]);
+  });
+
+  it("shows only functional tabs and real project context", async () => {
+    useChatStore.setState({
+      conversations: [
+        { id: "c1", title: "Initial recon", createdAt: 10, updatedAt: 200, workspaceId: project.id },
+        { id: "c2", title: "Other project", createdAt: 10, updatedAt: 100, workspaceId: "ws_2" },
+      ],
+    });
+    const active = task({ id: "active", tool: "port_scan", status: "running", conversationId: "c1" });
+    useTaskStore.setState({ tasks: { [active.id]: active }, order: [active.id] });
+    const onOpenConversation = vi.fn();
+    const onNewChatInProject = vi.fn();
+    const onOpenTask = vi.fn();
+
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={onOpenConversation}
+        onNewChatInProject={onNewChatInProject}
+        onOpenTask={onOpenTask}
+      />,
+    );
+
+    expect(screen.getByRole("tab", { name: /Overview/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Chats/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Reports/ })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /Runs/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Assets/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Findings/ })).toBeNull();
+
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    expect(screen.getByText(/2 included · 1 excluded/)).toBeTruthy();
+    expect(screen.getByText(/project, chat, or discovered asset never authorizes/i)).toBeTruthy();
+    expect(screen.queryByText("Other project")).toBeNull();
+    await waitFor(() => expect(screen.getByText("2 reports")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: /Initial recon/ }));
+    expect(onOpenConversation).toHaveBeenCalledWith("c1");
+    fireEvent.click(screen.getAllByRole("button", { name: /Port Scan/ })[0]);
+    expect(onOpenTask).toHaveBeenCalledWith("active");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Chats/ }));
+    expect(screen.queryByText("Other project")).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: /New chat/ })[0]);
+    expect(onNewChatInProject).toHaveBeenCalledWith(project.id);
+  });
+
+  it("evaluates assessment targets only through the backend ScopeEvaluate binding", async () => {
+    const evalScope = vi.spyOn(wails, "scopeEvaluate").mockResolvedValue({
+      projectId: project.id,
+      scopeLoaded: true,
+      targets: [
+        { target: "example.com", status: "in_scope", inScope: true, excluded: false },
+      ],
+    });
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Assessment Target"), {
+      target: { value: "example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check scope" }));
+    await waitFor(() =>
+      expect(evalScope).toHaveBeenCalledWith(project.id, ["example.com"]),
+    );
+    expect(await screen.findByText("In authorized scope")).toBeTruthy();
+    expect(screen.getByText(/Backend matched this target/)).toBeTruthy();
+  });
+
+  it("shows scope-disabled posture from backend status without client authorization", async () => {
+    vi.spyOn(wails, "authorizedScopeStatus").mockResolvedValue({
+      projectId: project.id,
+      definition: { configured: true, loaded: true, included: 1, excluded: 0 },
+      enforcement: { modeEnabled: false, active: false, reason: "mode_off" },
+    });
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Scope disabled")).toBeTruthy());
+    expect(screen.getByText(/enforcement is off/)).toBeTruthy();
+  });
+
+  it("manages reports through existing export, open, and compare bindings", async () => {
+    const exportReport = vi.spyOn(wails, "projectExportReport").mockResolvedValue("/w/Projects/acme/Reports/new.html");
+    const openReport = vi.spyOn(wails, "projectReportOpen").mockResolvedValue(undefined);
+    const compare = vi.spyOn(wails, "projectCompareReports").mockResolvedValue(emptyComparison);
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText("report-old.html")).toBeTruthy());
+    expect(screen.getByText("report-new.html")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open report report-old.html" }));
+    await waitFor(() => expect(openReport).toHaveBeenCalledWith(project.id, "r1"));
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select report report-old.html for comparison" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select report report-new.html for comparison" }),
+    );
+    const compareBtn = screen.getByRole("button", { name: /Compare \(2\/2\)/ });
+    expect((compareBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(compareBtn);
+    await waitFor(() =>
+      expect(compare).toHaveBeenCalledWith(project.id, "r1", "r2"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Export report \(HTML\)/ }));
+    await waitFor(() => expect(exportReport).toHaveBeenCalledWith(project.id));
+  });
+
+  it("shows a useful empty reports state and exports the first report", async () => {
+    vi.spyOn(wails, "projectReports").mockResolvedValue([]);
+    const exportReport = vi.spyOn(wails, "projectExportReport").mockResolvedValue("/w/Projects/acme/Reports/first.html");
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText("No reports yet")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Export first report/ }));
+    await waitFor(() => expect(exportReport).toHaveBeenCalledWith(project.id));
+  });
+});
+
+describe("ProjectWorkspace stale async protection", () => {
+  beforeEach(() => {
+    useChatStore.getState().reset();
+    useChatStore.setState({ conversations: [] });
+    useTaskStore.setState({ tasks: {}, order: [] });
+    vi.restoreAllMocks();
+  });
+
+  it("ignores scope, report, and target responses from a previously selected project", async () => {
+    const projectB: WorkspaceEntry = { id: "ws_2", name: "Beta", path: "/w/Projects/beta" };
+    let resolveScopeA!: (v: Awaited<ReturnType<typeof wails.authorizedScopeStatus>>) => void;
+    let resolveReportsA!: (v: ReportListItem[]) => void;
+    let resolveTargetA!: (v: Awaited<ReturnType<typeof wails.scopeEvaluate>>) => void;
+    const scopeA = new Promise<Awaited<ReturnType<typeof wails.authorizedScopeStatus>>>((r) => {
+      resolveScopeA = r;
+    });
+    const reportsA = new Promise<ReportListItem[]>((r) => {
+      resolveReportsA = r;
+    });
+    const targetA = new Promise<Awaited<ReturnType<typeof wails.scopeEvaluate>>>((r) => {
+      resolveTargetA = r;
+    });
+    vi.spyOn(wails, "authorizedScopeStatus").mockImplementation(async (id = "") => {
+      if (id === project.id) return scopeA;
+      return {
+        projectId: id,
+        definition: { configured: true, loaded: true, included: 1, excluded: 0 },
+        enforcement: { modeEnabled: true, active: true, reason: "active" },
+      };
+    });
+    vi.spyOn(wails, "projectReports").mockImplementation(async (id) => {
+      if (id === project.id) return reportsA;
+      return [report({ id: "rb", projectId: id, file: "beta-report.html" })];
+    });
+    vi.spyOn(wails, "scopeEvaluate").mockImplementation(async (id) => {
+      if (id === project.id) return targetA;
+      return {
+        projectId: id,
+        scopeLoaded: true,
+        targets: [{ target: "beta.example", status: "out_of_scope", inScope: false, excluded: false }],
+      };
+    });
+
+    const { rerender } = render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Assessment Target"), { target: { value: "old.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check scope" }));
+
+    // Switch to project B before project A's requests settle.
+    rerender(
+      <ProjectWorkspace
+        project={projectB}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+
+    // Late project A responses must not overwrite project B.
+    resolveScopeA({
+      projectId: project.id,
+      definition: { configured: false, loaded: false, included: 0, excluded: 0 },
+      enforcement: { modeEnabled: false, active: false, reason: "mode_off" },
+    });
+    resolveReportsA([report({ id: "ra", projectId: project.id, file: "alpha-report.html" })]);
+    resolveTargetA({
+      projectId: project.id,
+      scopeLoaded: true,
+      targets: [{ target: "old.example", status: "excluded", inScope: false, excluded: true }],
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByText("Active scope")).toBeTruthy();
+    expect(screen.queryByText("Scope disabled")).toBeNull();
+    expect(screen.queryByText("Excluded from authorized scope")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText("beta-report.html")).toBeTruthy());
+    expect(screen.queryByText("alpha-report.html")).toBeNull();
+  });
+});

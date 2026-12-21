@@ -40,13 +40,13 @@ describe("EmptyState: Tactical Mission Launcher (DESIGN/UI.md §4)", () => {
       guardActive: false,
     });
     render(React.createElement(EmptyState));
-    await waitFor(() => expect(screen.getByText("Scope: load program scope")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Scope: load Authorized Scope")).toBeTruthy());
   });
 
   it("provides target scope input", () => {
     render(React.createElement(EmptyState));
 
-    const targetInput = screen.getByLabelText("Target Scope") as HTMLInputElement;
+    const targetInput = screen.getByLabelText("Assessment Target") as HTMLInputElement;
     expect(targetInput).toBeTruthy();
     expect(targetInput.value).toBe("127.0.0.1/32");
 
@@ -57,7 +57,7 @@ describe("EmptyState: Tactical Mission Launcher (DESIGN/UI.md §4)", () => {
   it("prepares a mission prompt when Use prompt is clicked", () => {
     render(React.createElement(EmptyState));
 
-    const targetInput = screen.getByLabelText("Target Scope") as HTMLInputElement;
+    const targetInput = screen.getByLabelText("Assessment Target") as HTMLInputElement;
     fireEvent.change(targetInput, { target: { value: "api.corp.internal" } });
 
     const usePromptBtn = screen.getByTitle("Prepare the surface scan prompt in the composer");
@@ -70,7 +70,7 @@ describe("EmptyState: Tactical Mission Launcher (DESIGN/UI.md §4)", () => {
   it("formats workflow preset prompt using current target input", () => {
     render(React.createElement(EmptyState));
 
-    const targetInput = screen.getByLabelText("Target Scope") as HTMLInputElement;
+    const targetInput = screen.getByLabelText("Assessment Target") as HTMLInputElement;
     fireEvent.change(targetInput, { target: { value: "10.0.5.0/24" } });
 
     const topPortsChip = screen.getByTitle("Use preset: Top 20 Ports");
