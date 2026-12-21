@@ -30,9 +30,11 @@ import {
   AlertTriangleIcon,
   ArrowLeftIcon,
   ChevronRightIcon,
+  DownloadIcon,
   FileTextIcon,
   FolderIcon,
   PlusIcon,
+  ShareIcon,
   ShieldIcon,
 } from "./icons";
 
@@ -82,6 +84,7 @@ export function ProjectWorkspace({
   const tasks = useTaskStore((s) => s.tasks);
 
   const [scope, setScope] = useState<AuthorizedScopeStatus | null>(null);
+  const [scopeLoading, setScopeLoading] = useState(true);
   const [scopeError, setScopeError] = useState("");
   const [scopePanelOpen, setScopePanelOpen] = useState(false);
 
@@ -143,6 +146,7 @@ export function ProjectWorkspace({
   const refreshScope = useCallback(() => {
     const pid = project.id;
     const req = ++scopeReqRef.current;
+    setScopeLoading(true);
     setScopeError("");
     authorizedScopeStatus(pid)
       .then((next) => {
@@ -151,7 +155,13 @@ export function ProjectWorkspace({
       })
       .catch((err) => {
         if (projectIdRef.current !== pid || scopeReqRef.current !== req) return;
+        setScope(null);
         setScopeError(errorText(err));
+      })
+      .finally(() => {
+        if (projectIdRef.current === pid && scopeReqRef.current === req) {
+          setScopeLoading(false);
+        }
       });
   }, [project.id]);
 
@@ -164,6 +174,7 @@ export function ProjectWorkspace({
     compareReqRef.current++;
     setTab("overview");
     setScope(null);
+    setScopeLoading(true);
     setScopeError("");
     setScopePanelOpen(false);
     setTarget("");
@@ -232,6 +243,16 @@ export function ProjectWorkspace({
   const recentTasks = projectTasks.slice(0, 4);
 
   const statusView = scopeStatusView(scope);
+  const scopeDisplayLabel = scope
+    ? statusView.label
+    : scopeError
+      ? "Scope status unavailable"
+      : "Checking scope…";
+  const scopeDisplayTone = scope
+    ? statusView.tone
+    : scopeError
+      ? "warn"
+      : "muted";
 
   const checkTarget = async () => {
     const trimmed = target.trim();
@@ -346,14 +367,20 @@ export function ProjectWorkspace({
             <span>Home</span>
           </button>
           <div className="project-ws-name-row">
-            <span className="project-ws-icon" aria-hidden="true">
+            <span className="project-ws-icon" title={`Project storage: ${project.path}`}>
               <FolderIcon size={16} />
             </span>
             <div className="project-ws-name-block">
               <h2 className="project-ws-name">{project.name}</h2>
-              <span className="project-ws-path mono" title={project.path}>
-                Project storage · {project.path}
-              </span>
+              <details className="project-ws-details">
+                <summary>Project details</summary>
+                <div className="project-ws-details-body">
+                  <span className="project-ws-details-label">Storage path</span>
+                  <code className="project-ws-details-path mono" title={project.path}>
+                    {project.path}
+                  </code>
+                </div>
+              </details>
             </div>
           </div>
         </div>
@@ -400,33 +427,52 @@ export function ProjectWorkspace({
           <div className="project-overview">
             <section className="project-panel" aria-label="Authorized Scope context">
               <div className="project-panel-head">
-                <div>
+                <div className="project-scope-intro">
                   <div className="section-label">Authorized Scope</div>
                   <p className="project-panel-sub">
-                    Authorization policy for this project. The backend evaluates targets; a
-                    project, chat, or discovered asset never authorizes one by itself.
+                    Authorization policy for this project. Backend evaluation is authoritative: a
+                    project, chat, or discovered asset never authorizes a target by itself.
                   </p>
                 </div>
-                <span className={`project-scope-status project-scope-status--${statusView.tone}`}>
-                  {statusView.label}
-                </span>
+                <div className="project-scope-head-side">
+                  <span
+                    className={`project-scope-status project-scope-status--${scopeDisplayTone}`}
+                    aria-live="polite"
+                  >
+                    {scopeDisplayLabel}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => setScopePanelOpen(true)}
+                  >
+                    <ShieldIcon size={12} />
+                    <span>Configure Authorized Scope</span>
+                  </button>
+                </div>
               </div>
               {scopeError && (
-                <div className="project-inline-error" role="alert">
-                  <AlertTriangleIcon size={13} /> {scopeError}
+                <div className="project-inline-error project-inline-error--action" role="alert">
+                  <span className="project-inline-error-text">
+                    <AlertTriangleIcon size={13} />
+                    <span>
+                      Could not load Authorized Scope status.
+                      <span className="project-error-detail"> {scopeError}</span>
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={refreshScope}
+                    disabled={scopeLoading}
+                  >
+                    Retry
+                  </button>
                 </div>
               )}
-              <p className="project-scope-detail">{statusView.detail}</p>
-              <div className="project-scope-actions">
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => setScopePanelOpen(true)}
-                >
-                  <ShieldIcon size={12} />
-                  <span>Configure Authorized Scope</span>
-                </button>
-              </div>
+              {scope && !scopeError && (
+                <p className="project-scope-detail">{statusView.detail}</p>
+              )}
               <div className="project-target-check">
                 <label className="project-target-label" htmlFor="project-assessment-target">
                   Assessment Target
@@ -461,6 +507,10 @@ export function ProjectWorkspace({
                     {checkingTarget ? "Checking…" : "Check scope"}
                   </button>
                 </div>
+                <p className="project-target-helper">
+                  Backend check only — checking a target never authorizes it or changes Authorized
+                  Scope.
+                </p>
                 {targetError && (
                   <div className="project-inline-error" role="alert">
                     <AlertTriangleIcon size={13} /> {targetError}
@@ -483,12 +533,28 @@ export function ProjectWorkspace({
                     })}
                   </div>
                 )}
-                <p className="project-term-note">
-                  <strong>Assessment Target</strong> is what you intend to assess.{" "}
-                  <strong>Authorized Scope</strong> is what the project is explicitly permitted to
-                  test. <strong>Scope Status</strong> is the backend-reported enforcement state.
-                  <strong> Discovered Asset</strong> is an observed asset, not automatically authorized.
-                </p>
+                <details className="project-scope-terms">
+                  <summary>Scope terminology &amp; rules</summary>
+                  <dl>
+                    <div>
+                      <dt>Assessment Target</dt>
+                      <dd>What you intend to assess.</dd>
+                    </div>
+                    <div>
+                      <dt>Authorized Scope</dt>
+                      <dd>Targets the project is explicitly permitted to test.</dd>
+                    </div>
+                    <div>
+                      <dt>Scope Status</dt>
+                      <dd>Backend-reported definition and enforcement state.</dd>
+                    </div>
+                    <div>
+                      <dt>Discovered Asset</dt>
+                      <dd>Observed by tools; never automatically authorized.</dd>
+                    </div>
+                  </dl>
+                  <p>Exclusions always win over inclusions.</p>
+                </details>
               </div>
             </section>
 
@@ -655,55 +721,81 @@ export function ProjectWorkspace({
               <div>
                 <div className="section-label">Reports</div>
                 <p className="project-panel-sub">
-                  Exports generated for this project live in its folder. Select up to two reports to
-                  compare changes across engagements.
+                  Reports are generated into this project&apos;s folder. Select up to two reports to
+                  compare task, detection, and finding changes for this project.
                 </p>
               </div>
               <div className="project-report-actions">
                 <button
                   type="button"
-                  className="btn btn--ghost btn--sm"
+                  className="btn btn--ghost btn--sm project-report-export"
                   onClick={() => void exportStix()}
                   disabled={exportingStix}
+                  title="Export a STIX 2.1 bundle for threat-intelligence tools"
                 >
+                  <ShareIcon size={12} />
                   {exportingStix ? "Exporting STIX…" : "Export STIX 2.1"}
                 </button>
                 <button
                   type="button"
-                  className="btn btn--primary btn--sm"
+                  className="btn btn--primary btn--sm project-report-export"
                   onClick={() => void exportHtml()}
                   disabled={exporting}
+                  title="Export the project report as an HTML file"
                 >
-                  <FileTextIcon size={12} />
+                  <DownloadIcon size={12} />
                   {exporting ? "Exporting…" : "Export report (HTML)"}
                 </button>
               </div>
             </div>
 
-            {reportsLoading && <p className="project-panel-sub">Loading report history…</p>}
+            {reportsLoading && reports === null && (
+              <p className="project-panel-sub" role="status">
+                Loading report history…
+              </p>
+            )}
             {reportsError && (
-              <div className="project-inline-error" role="alert">
-                <AlertTriangleIcon size={13} /> {reportsError}
+              <div className="project-inline-error project-inline-error--action" role="alert">
+                <span className="project-inline-error-text">
+                  <AlertTriangleIcon size={13} />
+                  <span>
+                    Could not load report history.
+                    <span className="project-error-detail"> {reportsError}</span>
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => void loadReports()}
+                  disabled={reportsLoading}
+                >
+                  Retry
+                </button>
               </div>
             )}
-            {!reportsLoading && !reportsError && reports && reports.length === 0 && (
-              <div className="project-empty">
-                <div className="project-empty-title">No reports yet</div>
-                <p>
-                  Export the first project report to capture task coverage, detections, and findings
-                  for this project.
-                </p>
+            {!reportsError && reports && reports.length === 0 && (
+              <div className="project-empty project-empty--reports">
+                <span className="project-empty-icon" aria-hidden="true">
+                  <FileTextIcon size={18} />
+                </span>
+                <div className="project-empty-copy">
+                  <div className="project-empty-title">No reports yet</div>
+                  <p>
+                    Export a report to capture task coverage, detections, and findings for this
+                    project. Reports stay in the project folder and can be opened or compared here.
+                  </p>
+                </div>
                 <button
                   type="button"
                   className="btn btn--primary btn--sm"
                   onClick={() => void exportHtml()}
                   disabled={exporting}
                 >
-                  <FileTextIcon size={12} /> {exporting ? "Exporting…" : "Export first report"}
+                  <DownloadIcon size={12} /> {exporting ? "Exporting…" : "Export first report"}
                 </button>
               </div>
             )}
-            {!reportsLoading && reports && reports.length > 0 && (
+            {reports && reports.length > 0 && (
               <>
                 <div className="project-reports-toolbar">
                   <span className="project-panel-sub">

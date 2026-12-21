@@ -341,7 +341,7 @@ export function EmptyState({
       ? scopeStatusView(firstScope).detail
       : firstScopeChecked
         ? "Could not read scope status from the backend; review the project workspace."
-        : "Loading scope status from backend.";
+        : "Authorized Scope belongs to this project and is evaluated by the backend.";
 
   const openConv = (id: string) => {
     if (onOpenConversation) onOpenConversation(id);

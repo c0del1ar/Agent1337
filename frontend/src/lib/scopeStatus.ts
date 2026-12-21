@@ -15,7 +15,11 @@ export interface ScopeStatusView {
 
 export function scopeStatusView(status: AuthorizedScopeStatus | null): ScopeStatusView {
   if (!status) {
-    return { label: "Checking scope…", detail: "Loading scope status from backend.", tone: "muted" };
+    return {
+      label: "Checking scope…",
+      detail: "Scope status has not been reported by the backend yet.",
+      tone: "muted",
+    };
   }
   const { definition, enforcement } = status;
   const definitionDetail = definition.loaded

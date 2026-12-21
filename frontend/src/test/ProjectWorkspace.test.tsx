@@ -300,3 +300,111 @@ describe("ProjectWorkspace stale async protection", () => {
     expect(screen.queryByText("alpha-report.html")).toBeNull();
   });
 });
+
+describe("ProjectWorkspace visual polish states", () => {
+  beforeEach(() => {
+    useChatStore.getState().reset();
+    useChatStore.setState({ conversations: [] });
+    useTaskStore.setState({ tasks: {}, order: [] });
+    vi.restoreAllMocks();
+    vi.spyOn(wails, "projectReports").mockResolvedValue([]);
+  });
+
+  it("collapses raw storage paths behind Project details", () => {
+    vi.spyOn(wails, "authorizedScopeStatus").mockResolvedValue({
+      projectId: project.id,
+      definition: { configured: true, loaded: true, included: 1, excluded: 0 },
+      enforcement: { modeEnabled: true, active: true, reason: "active" },
+    });
+    const { container } = render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    const details = container.querySelector(".project-ws-details") as HTMLDetailsElement;
+    expect(details).toBeTruthy();
+    expect(details.open).toBe(false);
+    expect(screen.getByText("Project details")).toBeTruthy();
+    expect(screen.getByText("Storage path")).toBeTruthy();
+    expect(screen.getByText(project.path)).toBeTruthy();
+  });
+
+  it("shows one scope loading state and transition to loaded content", async () => {
+    let resolveScope!: (v: Awaited<ReturnType<typeof wails.authorizedScopeStatus>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof wails.authorizedScopeStatus>>>((r) => {
+      resolveScope = r;
+    });
+    vi.spyOn(wails, "authorizedScopeStatus").mockReturnValue(pending);
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Checking scope…")).toBeTruthy();
+    expect(screen.queryByText(/Loading scope status from backend/i)).toBeNull();
+
+    resolveScope({
+      projectId: project.id,
+      definition: { configured: true, loaded: true, included: 2, excluded: 0 },
+      enforcement: { modeEnabled: true, active: true, reason: "active" },
+    });
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    expect(screen.getByText(/2 included · 0 excluded/)).toBeTruthy();
+  });
+
+  it("offers a recoverable scope error state with Retry", async () => {
+    const scope = vi
+      .spyOn(wails, "authorizedScopeStatus")
+      .mockRejectedValueOnce(new Error("backend unavailable"))
+      .mockResolvedValue({
+        projectId: project.id,
+        definition: { configured: true, loaded: true, included: 1, excluded: 0 },
+        enforcement: { modeEnabled: true, active: true, reason: "active" },
+      });
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Scope status unavailable")).toBeTruthy());
+    expect(screen.getByText(/Could not load Authorized Scope status/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    expect(scope).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers a recoverable report-history error state with Retry", async () => {
+    const loadReports = vi
+      .spyOn(wails, "projectReports")
+      .mockRejectedValueOnce(new Error("report index unavailable"))
+      .mockResolvedValue([report({ id: "r1", file: "recovered.html" })]);
+    vi.spyOn(wails, "authorizedScopeStatus").mockResolvedValue({
+      projectId: project.id,
+      definition: { configured: true, loaded: true, included: 1, excluded: 0 },
+      enforcement: { modeEnabled: true, active: true, reason: "active" },
+    });
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText(/Could not load report history/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("recovered.html")).toBeTruthy());
+    expect(loadReports).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/task, detection, and finding changes for this project/)).toBeTruthy();
+  });
+});
