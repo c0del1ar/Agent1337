@@ -4017,3 +4017,43 @@ select.settings-input {
   color: var(--warn);
   font-size: calc(9.5px * var(--font-scale, 1));
 }
+
+/* Expand switch hit target to >=44x44 without changing visual size (F12). */
+.settings-switch::before {
+  content: "";
+  position: absolute;
+  inset: -11px -2px;
+}
+
+/* Collapsible help blocks keep detailed semantics out of the primary flow (F7). */
+.settings-help,
+.scope-help {
+  margin: 4px 0 10px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.settings-help > summary,
+.scope-help > summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-weight: 600;
+  width: fit-content;
+}
+
+.settings-help > p,
+.scope-help > ul {
+  margin: 4px 0 0;
+}
+
+.scope-help > ul {
+  padding-left: 18px;
+}
+
+.scope-intro-line {
+  margin: 0 0 10px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}

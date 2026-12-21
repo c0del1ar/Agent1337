@@ -76,6 +76,7 @@ describe("Settings: computer control opt-in", () => {
 
   it("exposes the Allow computer control switch and persists computer.enabled", async () => {
     vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const save = vi.spyOn(wails, "saveSettings").mockResolvedValue({});
     renderSettings();
 
@@ -84,10 +85,23 @@ describe("Settings: computer control opt-in", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
 
     fireEvent.click(toggle);
+    expect(confirmSpy).toHaveBeenCalled();
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({ "computer.enabled": "true" }),
     );
     expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("does not enable computer control when the confirmation is cancelled", async () => {
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    const save = vi.spyOn(wails, "saveSettings").mockResolvedValue({});
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    const toggle = await screen.findByRole("switch", { name: /Allow computer control/i });
+    fireEvent.click(toggle);
+    expect(save).not.toHaveBeenCalled();
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
   it("reads a stored true value on open", async () => {

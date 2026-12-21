@@ -5382,3 +5382,36 @@ input.input {
   line-height: 1.4;
   letter-spacing: 0.05em;
 }
+
+.btn-new-chat--secondary {
+  background: transparent;
+  border-style: dashed;
+  color: var(--text-secondary);
+}
+
+.sidebar-private-hint {
+  margin: -2px 2px 6px;
+  font-size: var(--text-meta);
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.project-action-menu {
+  margin: 2px 0 4px;
+}
+
+.project-action-menu > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.project-action-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.project-action-menu-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 10px;
+}

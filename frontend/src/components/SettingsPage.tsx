@@ -448,23 +448,40 @@ export function SettingsPage({
       });
     } catch (err) {
       setBugHuntingMode(!next);
-      setBugHuntingMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      const detail = String(err).replace(/^Error:\s*/, "");
+      setBugHuntingMsg({
+        kind: "error",
+        msg: `Could not save Bug Hunting mode. Check workspace storage and retry (${detail}).`,
+      });
     }
   };
 
   const toggleComputerControl = async () => {
     const next = !computerEnabled;
+    if (next) {
+      const ok = window.confirm(
+        "Enable computer control? The agent will be able to see your screen and control the mouse and keyboard on this computer. Actions are high risk and ask for approval unless the conversation runs in Full Access mode. All actions are audited.",
+      );
+      if (!ok) return;
+    }
     setComputerEnabled(next);
     setComputerMsg(null);
     try {
       await saveSettings({ [SETTING_COMPUTER_ENABLED]: next ? "true" : "false" });
+      notifyBugHuntingChanged();
       setComputerMsg({
         kind: "ok",
-        msg: next ? "Computer control enabled — computer_* tools are now callable (approval-gated)." : "Computer control disabled.",
+        msg: next
+          ? "Computer control enabled — computer-control tools are callable (approval-gated in Standard/Cautious; skipped in Full Access; audited)."
+          : "Computer control disabled.",
       });
     } catch (err) {
       setComputerEnabled(!next);
-      setComputerMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      const detail = String(err).replace(/^Error:\s*/, "");
+      setComputerMsg({
+        kind: "error",
+        msg: `Could not save computer control. Check workspace storage and retry (${detail}).`,
+      });
     }
   };
 
@@ -617,6 +634,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "basic" ? "is-active" : ""}`}
+            aria-current={activeTab === "basic" ? "page" : undefined}
             onClick={() => setActiveTab("basic")}
           >
             <SlidersIcon size={14} />
@@ -625,6 +643,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "performance" ? "is-active" : ""}`}
+            aria-current={activeTab === "performance" ? "page" : undefined}
             onClick={() => setActiveTab("performance")}
           >
             <GaugeIcon size={14} />
@@ -633,6 +652,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "api" ? "is-active" : ""}`}
+            aria-current={activeTab === "api" ? "page" : undefined}
             onClick={() => setActiveTab("api")}
           >
             <PlugIcon size={14} />
@@ -641,6 +661,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "shell" ? "is-active" : ""}`}
+            aria-current={activeTab === "shell" ? "page" : undefined}
             onClick={() => setActiveTab("shell")}
           >
             <TerminalIcon size={14} />
@@ -649,6 +670,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "mcp" ? "is-active" : ""}`}
+            aria-current={activeTab === "mcp" ? "page" : undefined}
             onClick={() => setActiveTab("mcp")}
           >
             <BoxIcon size={14} />
@@ -657,6 +679,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "platforms" ? "is-active" : ""}`}
+            aria-current={activeTab === "platforms" ? "page" : undefined}
             onClick={() => setActiveTab("platforms")}
           >
             <GlobeIcon size={14} />
@@ -665,6 +688,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "playbooks" ? "is-active" : ""}`}
+            aria-current={activeTab === "playbooks" ? "page" : undefined}
             onClick={() => setActiveTab("playbooks")}
           >
             <ListIcon size={14} />
@@ -673,6 +697,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "skills" ? "is-active" : ""}`}
+            aria-current={activeTab === "skills" ? "page" : undefined}
             onClick={() => setActiveTab("skills")}
           >
             <FileTextIcon size={14} />
@@ -681,6 +706,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "privacy" ? "is-active" : ""}`}
+            aria-current={activeTab === "privacy" ? "page" : undefined}
             onClick={() => setActiveTab("privacy")}
           >
             <ShieldIcon size={14} />
@@ -689,6 +715,7 @@ export function SettingsPage({
           <button
             type="button"
             className={`settings-nav-item ${activeTab === "desktop" ? "is-active" : ""}`}
+            aria-current={activeTab === "desktop" ? "page" : undefined}
             onClick={() => setActiveTab("desktop")}
           >
             <SlidersIcon size={14} />
@@ -704,7 +731,7 @@ export function SettingsPage({
               <>
                 <section className="settings-card" id="settings-basic-info">
                   <div className="settings-card-head">
-                    <div className="settings-card-title">
+                    <div className="settings-card-title" role="heading" aria-level={2}>
                       <span className="settings-card-icon">
                         <SlidersIcon size={16} />
                       </span>
@@ -764,7 +791,7 @@ export function SettingsPage({
 
                 <section className="settings-card" id="settings-appearance">
                   <div className="settings-card-head">
-                    <div className="settings-card-title">
+                    <div className="settings-card-title" role="heading" aria-level={2}>
                       <span className="settings-card-icon">
                         <SunIcon size={16} />
                       </span>
@@ -844,7 +871,7 @@ export function SettingsPage({
               <>
                 <section className="settings-card" id="settings-performance">
                   <div className="settings-card-head">
-                    <div className="settings-card-title">
+                    <div className="settings-card-title" role="heading" aria-level={2}>
                       <span className="settings-card-icon">
                         <GaugeIcon size={16} />
                       </span>
@@ -895,7 +922,7 @@ export function SettingsPage({
 
                 <section className="settings-card" id="settings-performance-detail">
                   <div className="settings-card-head">
-                    <div className="settings-card-title">
+                    <div className="settings-card-title" role="heading" aria-level={2}>
                       <span className="settings-card-icon">
                         <SlidersIcon size={16} />
                       </span>
@@ -1394,7 +1421,7 @@ export function SettingsPage({
             {(activeTab === "shell") && (
               <section className="settings-card" id="settings-shell">
                 <div className="settings-card-head">
-                  <div className="settings-card-title">
+                  <div className="settings-card-title" role="heading" aria-level={2}>
                     <span className="settings-card-icon">
                       <TerminalIcon size={16} />
                     </span>
@@ -1441,13 +1468,10 @@ export function SettingsPage({
                   <div className="settings-row-text">
                     <div className="settings-row-title">Allow computer control</div>
                     <div className="settings-row-desc">
-                      Enables the <span className="mono">computer_*</span> tools (screen capture,
-                      mouse, keyboard, window list) so the agent can drive this computer when you
-                      ask it to. Disabled by default. Every action is risk-high and requires your
-                      approval unless the conversation runs in full access mode; hardware input
-                      needs <span className="mono">xdotool</span> /{" "}
-                      <span className="mono">wtype</span> / <span className="mono">grim</span> on
-                      Linux. Every action is audited.
+                      Enables computer-control tools (screen capture, mouse, keyboard, window list)
+                      so the agent can drive this computer when asked. Disabled by default. Actions
+                      are high risk and require approval unless the conversation runs in{" "}
+                      <strong>Full Access</strong> mode; every action is audited.
                     </div>
                   </div>
                   <div className="settings-switch-group">
@@ -1469,10 +1493,24 @@ export function SettingsPage({
                   </div>
                 </div>
                 {computerMsg && (
-                  <p className={computerMsg.kind === "ok" ? "text-ok" : "text-error"}>
+                  <p
+                    className={computerMsg.kind === "ok" ? "text-ok" : "text-error"}
+                    role={computerMsg.kind === "ok" ? "status" : "alert"}
+                    aria-live="polite"
+                  >
                     {computerMsg.msg}
                   </p>
                 )}
+                <details className="settings-help">
+                  <summary>Requirements &amp; safety details</summary>
+                  <p>
+                    Linux needs xdotool + wtype (plus grim/import/scrot for screenshots and
+                    wmctrl/ydotool for windows/pointer depending on session type). Windows uses
+                    PowerShell and built-in keyboard/mouse APIs. Full Access mode skips approval
+                    prompts — enable computer control only when you intend unattended control. Every
+                    call is recorded in the local audit log.
+                  </p>
+                </details>
 
                 <div className="settings-sublabel">Tool Deny List</div>
                 <p className="text-muted settings-note">
@@ -1543,7 +1581,7 @@ export function SettingsPage({
             {(activeTab === "mcp") && (
               <section className="settings-card" id="settings-mcp">
                 <div className="settings-card-head">
-                  <div className="settings-card-title">
+                  <div className="settings-card-title" role="heading" aria-level={2}>
                     <span className="settings-card-icon">
                       <BoxIcon size={16} />
                     </span>
@@ -1562,7 +1600,7 @@ export function SettingsPage({
             {activeTab === "platforms" && (
               <section className="settings-card" id="settings-platforms">
                 <div className="settings-card-head">
-                  <div className="settings-card-title">
+                  <div className="settings-card-title" role="heading" aria-level={2}>
                     <span className="settings-card-icon">
                       <GlobeIcon size={16} />
                     </span>
@@ -1578,9 +1616,9 @@ export function SettingsPage({
                   <div className="settings-row-text">
                     <div className="settings-row-title">Bug Hunting Platform mode (global default)</div>
                     <div className="settings-row-desc">
-                      When ON: scope-first prompting, auto-enforced scope guard when a scope is
-                      loaded, and offensive tools require loaded program scope. OFF (default):
-                      neutral toolkit. Workspace-wide default for projects that inherit it.
+                      ON: scope-first prompting, automatic scope enforcement when scope is loaded,
+                      and restricted exploit tools require loaded scope. OFF (default): neutral
+                      toolkit. Projects can override this default.
                     </div>
                   </div>
                   <div className="settings-switch-group">
@@ -1602,21 +1640,30 @@ export function SettingsPage({
                   </div>
                 </div>
                 {bugHuntingMsg && (
-                  <p className={bugHuntingMsg.kind === "ok" ? "text-ok" : "text-error"}>
+                  <p
+                    className={bugHuntingMsg.kind === "ok" ? "text-ok" : "text-error"}
+                    role={bugHuntingMsg.kind === "ok" ? "status" : "alert"}
+                    aria-live="polite"
+                  >
                     {bugHuntingMsg.msg}
                   </p>
                 )}
 
                 <div className="settings-sublabel">Platform sessions</div>
                 <p className="settings-card-desc">
-                  Log in once to your bug-bounty platforms; the agent&apos;s browser tools reuse
-                  that session to read engagements and submit reports on your behalf. The agent
-                  browser is detected from what&apos;s installed (Chromium-family via CDP,
-                  Firefox-family via BiDi) and follows your OS default unless you pin one. Credentials
-                  are typed by you in the app&apos;s login window — they never reach the app, the
-                  model, or the audit log. Clicks and typing by the agent always require your
-                  approval unless the conversation runs in full mode.
+                  Log in once to Bugcrowd / HackerOne; the agent&apos;s browser reuses that session
+                  to read engagements and draft reports. Credentials are typed by you in the login
+                  window — never by the agent, model, or audit log.
                 </p>
+                <details className="settings-help">
+                  <summary>Browser behavior &amp; approval details</summary>
+                  <p>
+                    The agent browser is detected from what&apos;s installed (Chromium-family via CDP,
+                    Firefox-family via BiDi) and follows your OS default unless you pin one. Clicks
+                    and typing by the agent always require your approval unless the conversation
+                    runs in Full Access mode. Switching browser or headless mode closes open sessions.
+                  </p>
+                </details>
                 <PlatformSessionsPanel />
               </section>
             )}
@@ -1625,7 +1672,7 @@ export function SettingsPage({
             {(activeTab === "skills") && (
               <section className="settings-card" id="settings-skills">
                 <div className="settings-card-head">
-                  <div className="settings-card-title">
+                  <div className="settings-card-title" role="heading" aria-level={2}>
                     <span className="settings-card-icon">
                       <FileTextIcon size={16} />
                     </span>
@@ -1710,7 +1757,7 @@ export function SettingsPage({
             {(activeTab === "playbooks") && (
               <section className="settings-card" id="settings-playbooks">
                 <div className="settings-card-head">
-                  <div className="settings-card-title">
+                  <div className="settings-card-title" role="heading" aria-level={2}>
                     <span className="settings-card-icon">
                       <ListIcon size={16} />
                     </span>
@@ -1727,7 +1774,7 @@ export function SettingsPage({
             {activeTab === "desktop" && (
               <section className="settings-card" id="settings-desktop">
                 <div className="settings-card-head">
-                  <div className="settings-card-title"><SlidersIcon size={16} /><span>Desktop behavior</span></div>
+                  <div className="settings-card-title" role="heading" aria-level={2}><SlidersIcon size={16} /><span>Desktop behavior</span></div>
                 </div>
                 {desktopStatus?.devMode && <p className="settings-note text-muted">Native desktop features are unavailable in browser development mode.</p>}
                 {!desktopStatus?.devMode && <p className="settings-note text-muted">Platform: {desktopStatus?.platform ?? "checking"} · Notifications: {desktopStatus?.permission ?? "checking"}</p>}
@@ -1753,7 +1800,7 @@ export function SettingsPage({
             {(activeTab === "privacy") && (
               <section className="settings-card" id="settings-privacy">
                 <div className="settings-card-head">
-                  <div className="settings-card-title">
+                  <div className="settings-card-title" role="heading" aria-level={2}>
                     <span className="settings-card-icon">
                       <ShieldIcon size={16} />
                     </span>

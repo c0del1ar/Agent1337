@@ -599,15 +599,31 @@ export function Sidebar({
           {!isCollapsed && <span>New chat</span>}
         </button>
         {!isCollapsed && (
+          <>
+            <button
+              type="button"
+              className="btn-new-chat btn-new-chat--secondary"
+              onClick={() => void newPrivateChatIn(null)}
+              title="New private session — ephemeral state, temporary browser profile"
+              aria-label="New private session"
+            >
+              <EyeOffIcon />
+              <span>Private session</span>
+            </button>
+            <p className="sidebar-private-hint">
+              Ephemeral — history and artifacts are discarded on close.
+            </p>
+          </>
+        )}
+        {isCollapsed && (
           <button
             type="button"
             className="btn-new-chat"
             onClick={() => void newPrivateChatIn(null)}
-            title="New private session — ephemeral state, temporary browser profile"
+            title="New private session — ephemeral state"
             aria-label="New private session"
           >
             <EyeOffIcon />
-            <span>Private session</span>
           </button>
         )}
 
@@ -769,36 +785,43 @@ export function Sidebar({
                           <PlusIcon size={11} />
                           <span>New chat</span>
                         </button>
-                        <button
-                          type="button"
-                          className="project-new-chat"
-                          onClick={() => void newPrivateChatIn(ws.id)}
-                          title="New private session in this project — ephemeral state"
-                        >
-                          <EyeOffIcon size={11} />
-                          <span>Private session</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="project-new-chat"
-                          onClick={() => {
-                            clearBadge(ws.id);
-                            setScopeProject(ws);
-                          }}
-                          title="Program scope: sync HackerOne scope, manage entries, toggle the scope guard"
-                        >
-                          <ShieldIcon size={11} />
-                          <span>Scope</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="project-new-chat"
-                          onClick={() => setFindingsProject(ws)}
-                          title="Findings: structured vulnerability reports with platform markdown export"
-                        >
-                          <ShieldIcon size={11} />
-                          <span>Findings</span>
-                        </button>
+                        <details className="project-action-menu">
+                          <summary className="project-new-chat" title="More project actions">
+                            <span>More actions</span>
+                          </summary>
+                          <div className="project-action-menu-body">
+                            <button
+                              type="button"
+                              className="project-new-chat"
+                              onClick={() => void newPrivateChatIn(ws.id)}
+                              title="New private session in this project — ephemeral state"
+                            >
+                              <EyeOffIcon size={11} />
+                              <span>Private session</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="project-new-chat"
+                              onClick={() => {
+                                clearBadge(ws.id);
+                                setScopeProject(ws);
+                              }}
+                              title="Program scope: sync HackerOne scope, manage entries, and set Bug Hunting Platform mode"
+                            >
+                              <ShieldIcon size={11} />
+                              <span>Scope</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="project-new-chat"
+                              onClick={() => setFindingsProject(ws)}
+                              title="Findings: structured vulnerability reports with platform markdown export"
+                            >
+                              <ShieldIcon size={11} />
+                              <span>Findings</span>
+                            </button>
+                          </div>
+                        </details>
                         {playbooks.length > 0 && (
                           <div className="project-run-row">
                             <select

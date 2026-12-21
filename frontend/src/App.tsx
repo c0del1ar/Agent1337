@@ -58,6 +58,7 @@ import {
   chatSend,
   chatContinue,
   conversationCreate,
+  conversationCreatePrivate,
   conversationList,
   conversationExportReport,
   desktopWindowState,
@@ -547,6 +548,29 @@ export default function App() {
     switchTileFocus("chat", true);
   }, [resetChat, switchTileFocus]);
 
+  const newPrivateChat = useCallback(async () => {
+    try {
+      const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
+      const conv = await conversationCreatePrivate(wsId);
+      useChatStore.getState().setPendingWorkspace(null);
+      useChatStore.getState().setActive({
+        id: conv.id,
+        title: conv.title,
+        createdAt: conv.createdAt,
+        updatedAt: conv.updatedAt,
+        workspaceId: conv.workspaceId,
+        ephemeral: conv.ephemeral,
+        messages: [],
+      });
+      conversationList()
+        .then(setConversations)
+        .catch(() => undefined);
+      switchTileFocus("chat", true);
+    } catch (err) {
+      toast.error("Could not start private session", errorText(err));
+    }
+  }, [setConversations, switchTileFocus]);
+
   // Canvas crossfade on workspace switch or tile solo (DESIGN/UI.md §2)
   const [canvasSwitching, setCanvasSwitching] = useState(false);
 
@@ -738,6 +762,13 @@ export default function App() {
         return;
       }
 
+      // Ctrl/Cmd + Shift + N: New private (ephemeral) conversation
+      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        void newPrivateChat();
+        return;
+      }
+
       // Ctrl/Cmd + N: New conversation
       if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
@@ -822,6 +853,7 @@ export default function App() {
     focusComposer,
     focusedTile,
     newChat,
+    newPrivateChat,
     paletteOpen,
     selectWorkspace,
     settingsOpen,
@@ -881,6 +913,13 @@ export default function App() {
 
     const actions: Command[] = [
       { id: "new-chat", label: "New chat", hint: "Ctrl+N", section: "Actions", run: newChat },
+      {
+        id: "new-private-chat",
+        label: "New private session",
+        hint: "Ctrl+Shift+N",
+        section: "Actions",
+        run: () => void newPrivateChat(),
+      },
       { id: "focus-composer", label: "Focus composer prompt", hint: "Ctrl+I", section: "Actions", run: focusComposer },
       { id: "ws-1", label: "Workspace 1: Chat Solo", hint: "Ctrl+1", section: "Actions", run: () => selectWorkspace(1) },
       { id: "ws-2", label: "Workspace 2: Split View", hint: "Ctrl+2", section: "Actions", run: () => selectWorkspace(2) },
@@ -970,6 +1009,7 @@ export default function App() {
     focusComposer,
     focusedTile,
     newChat,
+    newPrivateChat,
     openConversation,
     projects,
     selectWorkspace,

@@ -64,11 +64,36 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
+  const [saveMsg, setSaveMsg] = useState("");
+  const baselineRef = useRef("");
+  const dirtyRef = useRef(false);
+
+  const serializeCfg = (c: ScopeConfig) =>
+    JSON.stringify({ ...c, entries: c.entries ?? [] });
+
+  const requestClose = () => {
+    if (dirtyRef.current) {
+      const ok = window.confirm(
+        "Discard unsaved scope changes? Changes to mode, metadata, or entries will be lost.",
+      );
+      if (!ok) return;
+    }
+    onClose();
+  };
 
   useEffect(() => {
     if (!open || !project) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (dirtyRef.current) {
+          const ok = window.confirm(
+            "Discard unsaved scope changes? Changes to mode, metadata, or entries will be lost.",
+          );
+          if (!ok) return;
+        }
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -78,9 +103,12 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
     if (!open || !project) return;
     setLoading(true);
     setError("");
+    setSaveMsg("");
     Promise.all([scopeGet(project.id), getSettings(), authProfilesGet(project.id)])
       .then(([loaded, settings, profiles]) => {
-        setCfg({ ...loaded, entries: loaded.entries ?? [] });
+        const normalized = { ...loaded, entries: loaded.entries ?? [] };
+        setCfg(normalized);
+        baselineRef.current = serializeCfg(normalized);
         setGlobalBugHunting(parseSetting(settings[SETTING_BUG_HUNTING]) === "true");
         setToken(settings[SETTING_H1_TOKEN]?.replace(/^"|"$/g, "") ?? "");
         setAuths(profiles);
@@ -89,25 +117,29 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
       .finally(() => setLoading(false));
   }, [open, project]);
 
-  if (!open || !project) return null;
-
   const entries = cfg.entries ?? [];
   const bugHuntingValue = cfg.bugHunting ?? "inherit";
   const effectiveBugHunting =
     bugHuntingValue === "on" ||
     (bugHuntingValue === "inherit" && (cfg.guard || globalBugHunting));
+  const dirty = baselineRef.current !== "" && baselineRef.current !== serializeCfg(cfg);
+  dirtyRef.current = dirty;
+  if (!open || !project) return null;
 
   const setEntries = (next: ScopeEntry[]) => setCfg({ ...cfg, entries: next });
 
   const save = async () => {
     setSaving(true);
     setError("");
+    setSaveMsg("");
     try {
       const next = await scopeSave(project.id, {
         ...cfg,
         entries: (cfg.entries ?? []).filter((e) => e.value.trim() !== ""),
       });
-      setCfg({ ...next, entries: next.entries ?? [] });
+      const normalized = { ...next, entries: next.entries ?? [] };
+      setCfg(normalized);
+      baselineRef.current = serializeCfg(normalized);
       notifyBugHuntingChanged();
       // Token disimpan lewat settings generik bila user mengisi nilainya.
       // SettingsGet menutup nilai rahasia ("") — kosong berarti "tidak
@@ -116,8 +148,9 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
       if (token !== "" && token !== current) {
         await saveSettings({ [SETTING_H1_TOKEN]: token });
       }
+      setSaveMsg("Scope saved.");
     } catch (err) {
-      setError(String(err));
+      setError(`Could not save scope. Check workspace storage and retry (${String(err).replace(/^Error:\s*/, "")}).`);
     } finally {
       setSaving(false);
     }
@@ -169,7 +202,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
       setCfg({ ...next, entries: next.entries ?? [] });
       notifyBugHuntingChanged();
     } catch (err) {
-      setError(String(err));
+      setError(`Could not sync HackerOne scope. Check the token/handle and retry (${String(err).replace(/^Error:\s*/, "")}).`);
     } finally {
       setSyncing(false);
     }
@@ -179,7 +212,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
   const excluded = entries.filter((e) => e.excluded).length;
 
   return createPortal(
-    <div className="approval-modal-overlay" onClick={onClose}>
+    <div className="approval-modal-overlay" onClick={requestClose}>
       <div
         ref={panelRef}
         className="scope-panel-modal"
@@ -195,46 +228,25 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
               <ShieldIcon size={14} />
             </span>
             <div>
-              <div className="report-compare-title-main">Program scope</div>
+              <div className="report-compare-title-main" role="heading" aria-level={2}>Program scope</div>
               <div className="report-compare-title-sub mono">{project.name}</div>
             </div>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close scope panel" title="Close (Esc)">
+          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close scope panel" title="Close (Esc)">
             <XIcon size={14} />
           </button>
         </div>
 
         <div className="scope-panel-body">
-          {/* Apa gunanya Program Scope — tiga relasi yang sebelumnya
-              membingungkan (keluhan lapangan). */}
-          <div className="scope-intro">
-            <p>
-              Program scope is the <strong>target list the agent reads when Bug Hunting Platform
-              mode is ON</strong> for this project — it is injected into the agent's system prompt
-              on every conversation in this project.
-            </p>
-            <ul>
-              <li>
-                <strong>Scope entries</strong> — the authorized targets. In mode ON the scope guard
-                is enforced automatically at the gateway whenever entries are loaded; in mode OFF
-                (neutral toolkit) this list is not enforced.
-              </li>
-              <li>
-                <strong>Platform + handle</strong> — identity and the auto-sync source only
-                (sync supports HackerOne). Manual entries work for any platform, including
-                Bugcrowd, without any API token.
-              </li>
-              <li>
-                <strong>Auth profiles</strong> (below) — sessions the agent replays: scanner tools
-                via <code>auth_profile</code>, and the agent browser via{" "}
-                <code>browser_open</code>. Platform logins live in Settings → Bug Hunting Platform.
-              </li>
-            </ul>
-          </div>
+          <p className="scope-intro-line">
+            Program scope is the <strong>target list the agent reads when Bug Hunting Platform
+            mode is ON</strong> for this project; in mode ON the scope guard is enforced
+            automatically whenever entries are loaded.
+          </p>
 
           {loading && <p className="report-compare-muted">Loading scope…</p>}
           {!loading && error && (
-            <div className="report-compare-error">
+            <div className="report-compare-error" role="alert">
               <AlertTriangleIcon size={14} />
               <span>{error}</span>
             </div>
@@ -245,9 +257,9 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
               <div className="scope-guard-row">
                 <span>
                   <strong>Bug Hunting Platform mode</strong> — override the global default for
-                  this project. <em>On</em> enables scope-first prompting, auto-enforces the scope
-                  guard whenever scope is loaded, and requires loaded scope for offensive-class
-                  tools. <em>Off</em> runs this project as a neutral toolkit.
+                  this project. <em>On</em>: scope-first prompting, automatic scope enforcement
+                  when scope is loaded, and restricted exploit tools require loaded scope.
+                  <em>Off</em>: neutral toolkit.
                 </span>
                 <select
                   className="input"
@@ -265,13 +277,31 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   <option value="off">Off</option>
                 </select>
               </div>
-              <p className="scope-auth-hint">
-                Effective for this project:{" "}
+              <p className="scope-auth-hint" aria-live="polite">
+                {dirty ? "After save" : "Effective"} for this project:{" "}
                 <strong>{effectiveBugHunting ? "ON — Bug Hunting Platform" : "OFF — neutral toolkit"}</strong>
                 {bugHuntingValue === "inherit" && cfg.guard && !globalBugHunting
-                  ? " (legacy guard=true projects default to On)"
+                  ? " (older projects with scope guard enabled default to On)"
                   : ""}
               </p>
+              <details className="scope-help">
+                <summary>How program scope works</summary>
+                <ul>
+                  <li>
+                    <strong>Scope entries</strong> — authorized targets. In mode ON the scope guard
+                    rejects out-of-scope targets at the gateway; in mode OFF this list is not enforced.
+                  </li>
+                  <li>
+                    <strong>Platform + handle</strong> — identity and auto-sync source only (sync
+                    supports HackerOne); manual entries work for any platform without an API token.
+                  </li>
+                  <li>
+                    <strong>Auth profiles</strong> — scanner sessions replayed via{" "}
+                    <code>auth_profile</code>, and cookies for the agent browser via{" "}
+                    <code>browser_open</code>. Platform logins live in Settings → Bug Hunting Platform.
+                  </li>
+                </ul>
+              </details>
 
               <div className="scope-meta-grid">
                 <label>
@@ -613,6 +643,11 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
           >
             {saving ? "Saving…" : "Save scope"}
           </button>
+          {saveMsg && (
+            <span className="text-ok" role="status">
+              {saveMsg}
+            </span>
+          )}
         </div>
       </div>
     </div>,

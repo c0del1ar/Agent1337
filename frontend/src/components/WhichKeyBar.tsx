@@ -10,6 +10,7 @@ const HINTS = [
   { key: "G", label: "Approvals" },
   { key: "I", label: "Composer" },
   { key: "N", label: "New chat" },
+  { key: "⇧N", label: "Private chat" },
   { key: "B", label: "Sidebar" },
   { key: "+/-", label: "Font size" },
   { key: "/", label: "Cheatsheet" },
