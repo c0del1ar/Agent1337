@@ -89,7 +89,10 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
       setHasNewMessages(false);
       prevMsgCountRef.current = messages.length;
       if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        // EmptyState (no messages) starts at the top so its posture bar and
+        // scope hint are visible; conversations with messages jump to bottom.
+        scrollRef.current.scrollTop =
+          messages.length === 0 ? 0 : scrollRef.current.scrollHeight;
       }
     }
   }, [activeConvId, messages.length]);
@@ -127,7 +130,11 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
 
     if (isPinnedRef.current) {
       if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        if (messages.length === 0 && !streaming) {
+          scrollRef.current.scrollTop = 0;
+        } else {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
       }
     } else {
       if (messages.length > prevMsgCountRef.current || streaming) {

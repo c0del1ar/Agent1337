@@ -102,6 +102,10 @@ export function ChatStop(arg1) {
   return window['go']['main']['App']['ChatStop'](arg1);
 }
 
+export function BugHuntingStatus(arg1) {
+  return window['go']['main']['App']['BugHuntingStatus'](arg1);
+}
+
 export function ConversationCreate(arg1) {
   return window['go']['main']['App']['ConversationCreate'](arg1);
 }

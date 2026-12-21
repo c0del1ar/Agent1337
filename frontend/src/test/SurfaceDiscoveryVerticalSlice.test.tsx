@@ -55,7 +55,7 @@ describe("Vertical Slice: Surface Discovery End-to-End Lifecycle", () => {
     // Main Tile: New Mission title, target input, posture bar
     expect(screen.getByText("New Mission")).toBeTruthy();
     expect(screen.getByText(/AGENT1337 · Tactical Investigation Compositor/)).toBeTruthy();
-    expect(screen.getAllByText("Scope enforced").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Neutral toolkit").length).toBeGreaterThan(0);
 
     // Side Tile: Shows real Workspace Context posture, zero fake charts
     expect(screen.getByText("Workspace Context")).toBeTruthy();

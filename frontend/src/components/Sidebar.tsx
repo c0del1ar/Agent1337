@@ -212,6 +212,13 @@ export function Sidebar({
 
   const deleteConv = async (id: string, ev: React.MouseEvent) => {
     ev.stopPropagation();
+    const target = conversations.find((c) => c.id === id);
+    if (target?.ephemeral) {
+      const confirmed = window.confirm(
+        "Close this private session? Its history, artifacts, traffic, and browser profile will be discarded.",
+      );
+      if (!confirmed) return;
+    }
     await conversationDelete(id);
     setConversations(conversations.filter((c) => c.id !== id));
     if (activeConvId === id) reset();
@@ -482,14 +489,16 @@ export function Sidebar({
                 onKeyDown={handleConvKeyDown}
                 title={c.title || "New chat"}
               >
-                <span className="task-list-name">
-                  {c.title || "New chat"}
-                  {c.ephemeral && (
-                    <span className="pill" title="Private session — state is discarded when closed">
-                      private
-                    </span>
-                  )}
-                </span>
+                <span className="task-list-name">{c.title || "New chat"}</span>
+                {c.ephemeral && (
+                  <span
+                    className="pill conv-private-pill"
+                    title="Private session — not saved; discarded when closed"
+                  >
+                    <EyeOffIcon size={9} />
+                    private
+                  </span>
+                )}
               </button>
               <button
                 type="button"

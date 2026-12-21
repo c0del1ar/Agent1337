@@ -5356,3 +5356,29 @@ input.input {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Conversation row: title truncates, status pill stays visible (F2/F9). */
+.conv-row .conv-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.conv-row .conv-btn .task-list-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.pill.conv-private-pill {
+  flex-shrink: 0;
+  gap: 3px;
+  padding: 1px 5px;
+  border: 1px solid rgba(245, 181, 71, 0.35);
+  border-radius: 4px;
+  background: rgba(245, 181, 71, 0.08);
+  color: var(--warn);
+  font-size: calc(9.5px * var(--font-scale, 1));
+  line-height: 1.4;
+  letter-spacing: 0.05em;
+}

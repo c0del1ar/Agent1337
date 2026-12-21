@@ -36,6 +36,7 @@ import {
   type DesktopStatus,
 } from "../lib/wails";
 import { useFocusTrap } from "../lib/focusTrap";
+import { notifyBugHuntingChanged } from "../lib/bugHuntingStatus";
 import { DynamicListField } from "./DynamicFieldList";
 import { MCPPanel } from "./MCPPanel";
 import { PlatformSessionsPanel } from "./PlatformSessionsPanel";
@@ -440,6 +441,7 @@ export function SettingsPage({
     setBugHuntingMsg(null);
     try {
       await saveSettings({ [SETTING_BUG_HUNTING]: next ? "true" : "false" });
+      notifyBugHuntingChanged();
       setBugHuntingMsg({
         kind: "ok",
         msg: next ? "Bug Hunting Platform mode enabled globally." : "Bug Hunting Platform mode disabled — neutral toolkit.",
@@ -1564,22 +1566,21 @@ export function SettingsPage({
                     <span className="settings-card-icon">
                       <GlobeIcon size={16} />
                     </span>
-                    <span>Bug Hunting Platform — Bugcrowd / HackerOne</span>
+                    <span>Bug Hunting Platform</span>
                   </div>
                 </div>
                 <p className="settings-card-desc">
-                  Bug Hunting Platform mode is an opt-in layer on top of the neutral toolkit.
-                  When ON, the agent gets scope-first prompting, the per-project scope guard is
-                  enforced automatically whenever a scope is loaded, and offensive-class tools
-                  require a loaded program scope. When OFF (default), Agent1337 is a neutral
-                  toolkit — tools stay available and safety boundaries are left to the model /
-                  provider. Projects can override this setting in their Scope panel.
+                  An opt-in layer on top of the neutral toolkit. Projects can override the global
+                  default in their Scope panel.
                 </p>
+                <div className="settings-sublabel">Mode</div>
                 <div className="settings-row">
                   <div className="settings-row-text">
                     <div className="settings-row-title">Bug Hunting Platform mode (global default)</div>
                     <div className="settings-row-desc">
-                      Workspace-wide default for every project that inherits it.
+                      When ON: scope-first prompting, auto-enforced scope guard when a scope is
+                      loaded, and offensive tools require loaded program scope. OFF (default):
+                      neutral toolkit. Workspace-wide default for projects that inherit it.
                     </div>
                   </div>
                   <div className="settings-switch-group">

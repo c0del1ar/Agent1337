@@ -1457,6 +1457,19 @@ export const SETTING_H1_TOKEN = "programs.hackerone.token";
 export const SETTING_BUG_HUNTING = "bugbounty.enabled";
 export const SETTING_COMPUTER_ENABLED = "computer.enabled";
 
+/** Posture efektif Bug Hunting Platform untuk satu proyek/percakapan. */
+export interface BugHuntingStatus {
+  enabled: boolean;
+  scopeLoaded: boolean;
+  guardActive: boolean;
+}
+
+/** Posture efektif dari backend (projectId kosong = percakapan umum). */
+export async function bugHuntingStatus(projectId = ""): Promise<BugHuntingStatus> {
+  if (!hasBackend()) return { enabled: false, scopeLoaded: false, guardActive: false };
+  return callBinding<BugHuntingStatus>("BugHuntingStatus", projectId);
+}
+
 /** Profil sesi per proyek (#28): replay header via param auth_profile. */
 export interface AuthProfile {
   alias: string;

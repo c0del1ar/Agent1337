@@ -7,6 +7,7 @@ import { EngagementTile } from "./EngagementTile";
 import { SurfaceAssetsList } from "./SurfaceAssetsList";
 import { statusLabel, statusPillClass, toolDisplayName, trafficDotClass, TaskTrafficLights } from "./TaskCard";
 import { taskCancel, type TaskDTO } from "../lib/wails";
+import { useBugHuntingStatus } from "../lib/bugHuntingStatus";
 
 export interface TaskSidebarProps {
   onClose?: () => void;
@@ -58,6 +59,12 @@ function taskProgressText(t: TaskDTO): string {
 
 export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSidebarProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
+  const conversations = useChatStore((s) => s.conversations);
+  const workspaceId = useMemo(
+    () => (activeConvId ? conversations.find((c) => c.id === activeConvId)?.workspaceId ?? "" : ""),
+    [activeConvId, conversations],
+  );
+  const bugHunting = useBugHuntingStatus(workspaceId);
   const providerStatus = useChatStore((s) => s.providerStatus);
   const taskOrder = useTaskStore((s) => s.order);
   const tasks = useTaskStore((s) => s.tasks);
@@ -182,9 +189,19 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
                 <span className="workspace-context-title">Workspace Context</span>
                 <div className="workspace-context-row">
                   <span className="text-secondary">Scope Policy</span>
-                  <span className="pill pill--success mono" style={{ fontSize: "10px" }}>
-                    Enforced
-                  </span>
+                  {bugHunting.guardActive ? (
+                    <span className="pill pill--success mono" style={{ fontSize: "10px" }}>
+                      Enforced
+                    </span>
+                  ) : bugHunting.enabled ? (
+                    <span className="pill pill--warn mono" style={{ fontSize: "10px" }}>
+                      Needs scope
+                    </span>
+                  ) : (
+                    <span className="pill pill--muted mono" style={{ fontSize: "10px" }}>
+                      Neutral
+                    </span>
+                  )}
                 </div>
                 <div className="workspace-context-row">
                   <span className="text-secondary">Gateway</span>

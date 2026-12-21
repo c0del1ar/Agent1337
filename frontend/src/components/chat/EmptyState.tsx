@@ -16,6 +16,8 @@ import {
 } from "../../lib/offensiveScope";
 import { OffensiveScopeHintChip } from "../OffensiveScopeHintChip";
 import { Agent1337Logo } from "../Agent1337Logo";
+import { postureLabel, useBugHuntingStatus } from "../../lib/bugHuntingStatus";
+import type { BugHuntingStatus } from "../../lib/wails";
 
 interface QuickPreset {
   label: string;
@@ -89,7 +91,7 @@ const TARGET_PRESETS = [
   "target.domain",
 ];
 
-function HeroStatus() {
+function HeroStatus({ status }: { status: BugHuntingStatus }) {
   const providerStatus = useChatStore((s) => s.providerStatus);
   const runningTasks = useTaskStore(
     (s) =>
@@ -111,9 +113,15 @@ function HeroStatus() {
         {gatewayLabel}
       </span>
       <span className="hero-status-sep" />
-      <span className="hero-status-item">
+      <span className="hero-status-item" title={
+        status.guardActive
+          ? "Program scope guard is enforced in every autonomy mode"
+          : status.enabled
+          ? "Bug Hunting mode is ON — load program scope in the project Scope panel"
+          : "Neutral toolkit — scope guard is inactive"
+      }>
         <ShieldIcon size={12} />
-        Scope enforced
+        {postureLabel(status)}
       </span>
       <span className="hero-status-sep" />
       <span className="hero-status-item">
@@ -127,11 +135,19 @@ function HeroStatus() {
 
 export function EmptyState() {
   const setComposerText = useChatStore((s) => s.setComposerText);
+  const activeConvId = useChatStore((s) => s.activeConvId);
+  const conversations = useChatStore((s) => s.conversations);
+  const pendingWorkspaceId = useChatStore((s) => s.pendingWorkspaceId);
+  const workspaceId =
+    (activeConvId ? conversations.find((c) => c.id === activeConvId)?.workspaceId : "") ||
+    pendingWorkspaceId ||
+    "";
+  const status = useBugHuntingStatus(workspaceId);
   // Kelas offensive (ADR 0001): launcher memberi tahu operator SEBELUM
   // misi disusun bila tool kelas pasti ditolak gateway.
-  // Warning auto-dismiss setelah 5 detik atau dapat ditutup manual.
+  // Timer dismiss baru mulai saat hint benar-benar aktif.
   const offensiveHint = useOffensiveScopeHint();
-  const showScopeBanner = useOffensiveScopeBannerVisible(5000);
+  const showScopeBanner = useOffensiveScopeBannerVisible(5000, offensiveHint);
   const [target, setTarget] = useState("127.0.0.1/32");
 
   const applyPrompt = (text: string) => {
@@ -158,7 +174,7 @@ export function EmptyState() {
         Define target scope and select an investigation workflow, or enter an objective in the
         operator console.
       </p>
-      <HeroStatus />
+      <HeroStatus status={status} />
 
       {offensiveHint && showScopeBanner && (
         <div className="mission-scope-hint">
@@ -271,8 +287,11 @@ export function EmptyState() {
       </div>
 
       <p className="empty-note">
-        Tools execute locally under strict scope containment. Chat instructions and task summaries
-        are routed through your configured LLM gateway.
+        {status.guardActive
+          ? "Tools execute locally under strict scope containment. Chat instructions and task summaries are routed through your configured LLM gateway."
+          : status.enabled
+          ? "Tools execute locally. Load program scope in the project Scope panel to enforce scope containment. Chat instructions and task summaries are routed through your configured LLM gateway."
+          : "Tools execute locally. Chat instructions and task summaries are routed through your configured LLM gateway."}
       </p>
     </div>
   );

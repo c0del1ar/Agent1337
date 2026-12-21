@@ -1,4 +1,4 @@
-import type { AgentMode, ProviderStatusEvent } from "../lib/wails";
+import type { AgentMode, BugHuntingStatus, ProviderStatusEvent } from "../lib/wails";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -23,6 +23,7 @@ export interface StatusBarProps {
   onToggleTasks: () => void;
   onOpenPalette: () => void;
   autonomyMode?: AgentMode;
+  bugHuntingStatus?: BugHuntingStatus;
 }
 
 function formatBytes(n: number): string {
@@ -45,7 +46,20 @@ export function StatusBar({
   onToggleTasks,
   onOpenPalette,
   autonomyMode,
+  bugHuntingStatus,
 }: StatusBarProps) {
+  const bh = bugHuntingStatus ?? { enabled: false, scopeLoaded: false, guardActive: false };
+  const guardLabel = bh.guardActive ? "GUARD: ACTIVE" : bh.enabled ? "GUARD: NO SCOPE" : "GUARD: OFF";
+  const guardClass = bh.guardActive
+    ? "statusbar-scope-chip"
+    : bh.enabled
+    ? "statusbar-scope-chip statusbar-scope-chip--pending"
+    : "statusbar-scope-chip statusbar-scope-chip--off";
+  const guardTitle = bh.guardActive
+    ? "Scope guard enforced: only targets inside the loaded program scope are allowed"
+    : bh.enabled
+    ? "Bug Hunting mode is ON but no program scope is loaded yet — load a scope in the project Scope panel"
+    : "Neutral toolkit: scope guard is inactive (enable Bug Hunting Platform mode in Settings to enforce scope)";
   const wsLabel =
     activeWorkspace === 1
       ? "WS 1: CHAT"
@@ -92,9 +106,9 @@ export function StatusBar({
           </span>
         )}
 
-        <span className="statusbar-scope-chip mono" title="Scope boundary enforced: local execution containment">
+        <span className={guardClass + " mono"} title={guardTitle}>
           <ShieldIcon size={12} className="statusbar-icon" />
-          <span>GUARD: ACTIVE</span>
+          <span>{guardLabel}</span>
         </span>
 
         {workspacePath && (

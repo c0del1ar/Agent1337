@@ -3979,3 +3979,41 @@ select.settings-input {
 }
 
 
+
+/* Truthful scope posture chip: neutral/off must not look green-active. */
+.statusbar-scope-chip--off {
+  color: var(--text-muted);
+}
+
+.statusbar-scope-chip--pending {
+  color: var(--warn);
+}
+
+/* Persistent private-session indicator above the chat stream. */
+.private-session-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(245, 181, 71, 0.28);
+  background: rgba(245, 181, 71, 0.08);
+  color: var(--warn);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+
+.private-session-banner strong {
+  color: var(--text-primary);
+}
+
+.pill.tile-private-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 5px;
+  border: 1px solid rgba(245, 181, 71, 0.35);
+  border-radius: 4px;
+  color: var(--warn);
+  font-size: calc(9.5px * var(--font-scale, 1));
+}

@@ -62,6 +62,8 @@ export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<voi
 
 export function ChatStop(arg1:string):Promise<void>;
 
+export function BugHuntingStatus(arg1:string):Promise<main.BugHuntingStatus>;
+
 export function ConversationCreate(arg1:string):Promise<store.Conversation>;
 
 export function ConversationCreatePrivate(arg1:string):Promise<store.Conversation>;

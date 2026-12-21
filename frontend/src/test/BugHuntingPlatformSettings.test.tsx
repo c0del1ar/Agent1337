@@ -36,7 +36,8 @@ describe("Settings: Bug Hunting Platform mode", () => {
       name: /Toggle Bug Hunting Platform mode globally/i,
     });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText("Bug Hunting Platform — Bugcrowd / HackerOne")).toBeTruthy();
+    expect(screen.getAllByText("Bug Hunting Platform").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Mode")).toBeTruthy();
   });
 
   it("persists the global toggle to bugbounty.enabled", async () => {

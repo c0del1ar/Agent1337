@@ -18,8 +18,8 @@ function Probe() {
   return <div data-testid="hint">{hint ? "on" : "off"}</div>;
 }
 
-function BannerProbe({ duration }: { duration?: number }) {
-  const visible = useOffensiveScopeBannerVisible(duration);
+function BannerProbe({ duration, active = true }: { duration?: number; active?: boolean }) {
+  const visible = useOffensiveScopeBannerVisible(duration, active);
   return <div data-testid="banner">{visible ? "visible" : "hidden"}</div>;
 }
 
@@ -113,6 +113,23 @@ describe("Offensive scope hint (ADR 0001, ticket #63)", () => {
     render(<Probe />);
     await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("on"));
     expect(wails.scopeGet).not.toHaveBeenCalled();
+  });
+
+  it("does not start the auto-dismiss timer while the hint is inactive", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<BannerProbe duration={5000} active={false} />);
+    expect(screen.getByTestId("banner").textContent).toBe("hidden");
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(screen.getByTestId("banner").textContent).toBe("hidden");
+    // Activating later must reveal it with a fresh 5s timer.
+    rerender(<BannerProbe duration={5000} active={true} />);
+    expect(screen.getByTestId("banner").textContent).toBe("visible");
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByTestId("banner").textContent).toBe("hidden");
   });
 
   it("shows scope banner initially and auto-dismisses after duration (5s)", async () => {

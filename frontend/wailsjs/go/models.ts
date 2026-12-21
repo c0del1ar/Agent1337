@@ -227,6 +227,23 @@ export namespace gateway {
 }
 
 export namespace main {
+	export class BugHuntingStatus {
+	    enabled: boolean;
+	    scopeLoaded: boolean;
+	    guardActive: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BugHuntingStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.scopeLoaded = source["scopeLoaded"];
+	        this.guardActive = source["guardActive"];
+	    }
+	}
+
 	
 	export class AttachmentInfo {
 	    id: string;

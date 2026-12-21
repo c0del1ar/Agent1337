@@ -16,6 +16,27 @@ import (
 	"agent1337/internal/programs"
 )
 
+// BugHuntingStatus adalah posture efektif untuk UI (status bar, hero,
+// TaskSidebar): mode Bug Hunting aktif atau tidak, scope program proyek
+// dimuat atau tidak, dan apakah scope guard sedang menegakkan.
+type BugHuntingStatus struct {
+	Enabled     bool `json:"enabled"`
+	ScopeLoaded bool `json:"scopeLoaded"`
+	GuardActive bool `json:"guardActive"`
+}
+
+// BugHuntingStatus mengembalikan posture efektif untuk projectID (kosong =
+// percakapan umum, mengikuti default global).
+func (a *App) BugHuntingStatus(projectID string) (BugHuntingStatus, error) {
+	enabled := programs.BugHuntingEnabled(a.ctx, a.db, projectID)
+	loaded := projectID != "" && programs.ScopeLoaded(a.ctx, a.db, projectID)
+	return BugHuntingStatus{
+		Enabled:     enabled,
+		ScopeLoaded: loaded,
+		GuardActive: enabled && loaded,
+	}, nil
+}
+
 // ScopeGet mengembalikan scope proyek (zero-value bila belum ada).
 func (a *App) ScopeGet(projectID string) (programs.ScopeConfig, error) {
 	if _, err := a.workspaceEntry(projectID); err != nil {

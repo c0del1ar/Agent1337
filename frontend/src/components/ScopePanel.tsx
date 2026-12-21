@@ -18,6 +18,7 @@ import {
   type WorkspaceEntry,
 } from "../lib/wails";
 import { useFocusTrap } from "../lib/focusTrap";
+import { notifyBugHuntingChanged } from "../lib/bugHuntingStatus";
 import { AlertTriangleIcon, PlusIcon, ShieldIcon, XIcon } from "./icons";
 
 /**
@@ -107,6 +108,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
         entries: (cfg.entries ?? []).filter((e) => e.value.trim() !== ""),
       });
       setCfg({ ...next, entries: next.entries ?? [] });
+      notifyBugHuntingChanged();
       // Token disimpan lewat settings generik bila user mengisi nilainya.
       // SettingsGet menutup nilai rahasia ("") — kosong berarti "tidak
       // diubah", bukan "hapus token tersimpan".
@@ -165,6 +167,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
       }
       const next = await scopeSyncHackerOne(project.id, cfg.handle ?? "");
       setCfg({ ...next, entries: next.entries ?? [] });
+      notifyBugHuntingChanged();
     } catch (err) {
       setError(String(err));
     } finally {

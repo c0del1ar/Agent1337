@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { EmptyState } from "../components/chat/EmptyState";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
+import * as wails from "../lib/wails";
 
 describe("EmptyState: Tactical Mission Launcher (DESIGN/UI.md §4)", () => {
   beforeEach(() => {
@@ -17,8 +18,29 @@ describe("EmptyState: Tactical Mission Launcher (DESIGN/UI.md §4)", () => {
 
     expect(screen.getByText("New Mission")).toBeTruthy();
     expect(screen.getByText(/AGENT1337 · Tactical Investigation Compositor/)).toBeTruthy();
-    expect(screen.getByText("Scope enforced")).toBeTruthy();
+    expect(screen.getByText("Neutral toolkit")).toBeTruthy();
     expect(screen.getByText("Audit trail ready")).toBeTruthy();
+  });
+
+  it("shows enforced scope posture only when the backend reports it", async () => {
+    vi.spyOn(wails, "bugHuntingStatus").mockResolvedValue({
+      enabled: true,
+      scopeLoaded: true,
+      guardActive: true,
+    });
+    render(React.createElement(EmptyState));
+    await waitFor(() => expect(screen.getByText("Scope enforced")).toBeTruthy());
+    expect(screen.getByText(/strict scope containment/)).toBeTruthy();
+  });
+
+  it("shows needs-scope posture in Bug Hunting mode without loaded scope", async () => {
+    vi.spyOn(wails, "bugHuntingStatus").mockResolvedValue({
+      enabled: true,
+      scopeLoaded: false,
+      guardActive: false,
+    });
+    render(React.createElement(EmptyState));
+    await waitFor(() => expect(screen.getByText("Scope: load program scope")).toBeTruthy());
   });
 
   it("provides target scope input and target chips", () => {

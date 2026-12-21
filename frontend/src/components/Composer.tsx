@@ -68,7 +68,12 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   // pasti menolak panggilan kelas saat proyek belum memuat program scope.
   // Warning auto-dismiss setelah 5 detik atau dapat ditutup manual.
   const offensiveHint = useOffensiveScopeHint();
-  const showScopeBanner = useOffensiveScopeBannerVisible(5000);
+  // EmptyState owns the hint while the timeline is empty; Composer owns it
+  // once messages/live turn exist — avoids duplicate chips/timers.
+  const hasTimeline = useChatStore(
+    (s) => s.messages.length > 0 || s.streaming || s.finalizing || s.loadingConv,
+  );
+  const showScopeBanner = useOffensiveScopeBannerVisible(5000, offensiveHint && hasTimeline);
   const queue = useChatStore((s) => s.queue);
   const setQueue = useChatStore((s) => s.setQueue);
   const dropQueued = useChatStore((s) => s.dropQueued);
@@ -407,7 +412,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           </span>
         </div>
       )}
-      {offensiveHint && showScopeBanner && (
+      {offensiveHint && hasTimeline && showScopeBanner && (
         <div className="composer-attachments">
           <OffensiveScopeHintChip onDismiss={dismissOffensiveScopeBanner} />
         </div>

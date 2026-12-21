@@ -47,11 +47,13 @@ const DevPanel = lazy(() =>
 
 import {
   Agent1337Logo,
+  EyeOffIcon,
   FileTextIcon,
   HexagonIcon,
   PanelRightIcon,
   XIcon,
 } from "./components/icons";
+import { useBugHuntingStatus } from "./lib/bugHuntingStatus";
 import {
   chatSend,
   chatContinue,
@@ -240,7 +242,18 @@ export default function App() {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const autonomyMode = useChatStore((s) => s.autonomyMode);
   const conversations = useChatStore((s) => s.conversations);
+  const pendingWorkspaceId = useChatStore((s) => s.pendingWorkspaceId);
   const setPendingWorkspace = useChatStore((s) => s.setPendingWorkspace);
+  const activeConvWorkspaceId = useMemo(
+    () =>
+      activeConvId
+        ? conversations.find((c) => c.id === activeConvId)?.workspaceId ?? ""
+        : "",
+    [activeConvId, conversations],
+  );
+  const bugHuntingStatus = useBugHuntingStatus(
+    activeConvId ? activeConvWorkspaceId : pendingWorkspaceId ?? "",
+  );
 
   // Auto-collapse pinned sidebar into overlay drawer below 1360px when TaskSidebar is open
   const effectiveSidebarPinned = sidebarPinned && !(isMediumViewport && tasksOpen);
@@ -887,6 +900,11 @@ export default function App() {
         run: () => {
           const convId = useChatStore.getState().activeConvId;
           if (!convId) return;
+          const conv = conversations.find((c) => c.id === convId);
+          if (conv?.ephemeral) {
+            toast.error("Export unavailable", "Private sessions are discarded on close and cannot be exported.");
+            return;
+          }
           exportConversationReport(convId);
         },
       },
@@ -1026,11 +1044,15 @@ export default function App() {
         type="button"
         className="tile-action-btn"
         onClick={() => {
-          if (!activeConvId) return;
+          if (!activeConvId || activeConv?.ephemeral) return;
           exportConversationReport(activeConvId);
         }}
-        disabled={!activeConvId}
-        title="Export conversation report (HTML)"
+        disabled={!activeConvId || !!activeConv?.ephemeral}
+        title={
+          activeConv?.ephemeral
+            ? "Export is unavailable for private sessions (state is discarded on close)"
+            : "Export conversation report (HTML)"
+        }
         aria-label="Export conversation report"
       >
         <FileTextIcon size={14} />
@@ -1058,6 +1080,15 @@ export default function App() {
         </div>
       )}
       <PlaybookStepper onOpenTask={setDrawerTaskId} />
+      {activeConv?.ephemeral && (
+        <div className="private-session-banner" role="status" aria-label="Private session active">
+          <EyeOffIcon size={13} />
+          <span>
+            <strong>Private session</strong> — not saved; history, artifacts, traffic, and browser
+            profile are discarded on close.
+          </span>
+        </div>
+      )}
       {activeAgentsCount > 0 && !tasksOpen && (
         <div className="agent-compact-banner">
           <span className="agent-compact-dot" />
@@ -1105,6 +1136,23 @@ export default function App() {
     </button>
   );
 
+  const chatTileBadge =
+    activeConv?.ephemeral || chatStreaming ? (
+      <>
+        {activeConv?.ephemeral && (
+          <span className="pill pill--warn tile-private-badge" title="Private session — discarded on close">
+            <EyeOffIcon size={10} /> private
+          </span>
+        )}
+        {chatStreaming && (
+          <span className="tile-live-badge">
+            <span className="tile-live-dot" />
+            LIVE
+          </span>
+        )}
+      </>
+    ) : undefined;
+
   const renderTiles = () => {
     if (isTasksSolo) {
       return (
@@ -1135,7 +1183,7 @@ export default function App() {
           id="chat"
           title={activeConvTitle}
           icon={<Agent1337Logo size={16} className="logo-mark" />}
-          badge={chatStreaming ? <span className="tile-live-badge"><span className="tile-live-dot" />LIVE</span> : undefined}
+          badge={chatTileBadge}
           focused={focusedTile === "chat"}
           onFocus={() => switchTileFocus("chat", false)}
           soloed={soloTile === "chat"}
@@ -1165,7 +1213,7 @@ export default function App() {
             id="chat"
             title={activeConvTitle}
             icon={<Agent1337Logo size={16} className="logo-mark" />}
-            badge={chatStreaming ? <span className="tile-live-badge"><span className="tile-live-dot" />LIVE</span> : undefined}
+            badge={chatTileBadge}
             focused={focusedTile === "chat"}
             onFocus={() => switchTileFocus("chat", false)}
             soloed={false}
@@ -1261,6 +1309,7 @@ export default function App() {
         onToggleTasks={toggleTasks}
         onOpenPalette={() => setPaletteOpen(true)}
         autonomyMode={autonomyMode}
+        bugHuntingStatus={bugHuntingStatus}
       />
 
       <WhichKeyBar visible={whichKeyVisible} />

@@ -7,8 +7,9 @@
  * awal, bukan dari error setelah kirim.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getSettings, onEvent, parseSetting, scopeGet, SETTING_BUG_HUNTING, toolList } from "./wails";
+import { BUG_HUNTING_CHANGED_EVENT } from "./bugHuntingStatus";
 import { useChatStore } from "../stores/chatStore";
 
 // ToolList hanya berubah antar build — satu fetch dipakai seluruh
@@ -56,7 +57,13 @@ export function useOffensiveScopeHint(): boolean {
   // ulang; subscription murah bila tidak ada tool kelas.
   useEffect(() => {
     if (offensiveKnown === false) return undefined;
-    return onEvent("programs:delta", () => setRefreshTick((n) => n + 1));
+    const refresh = () => setRefreshTick((n) => n + 1);
+    const offDelta = onEvent("programs:delta", refresh);
+    window.addEventListener(BUG_HUNTING_CHANGED_EVENT, refresh);
+    return () => {
+      offDelta();
+      window.removeEventListener(BUG_HUNTING_CHANGED_EVENT, refresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -133,23 +140,49 @@ export function resetOffensiveScopeBannerForTests(): void {
 }
 
 /**
- * Hook untuk auto-dismiss banner/chip scope warning setelah durasi tertentu (default 5000ms).
- * Muncul saat app dibuka pertama kali, lalu menghilang sendiri setelah 5 detik.
+ * Visibilitas banner scope. Timer auto-dismiss HANYA mulai saat `active`
+ * true (hint benar-benar tampil) — tanpa ini timer habis saat mode mati
+ * dan hint tidak pernah muncul ketika mode dinyalakan belakangan.
+ * Saat `active` kembali false, dismissal/timer direset agar perubahan
+ * mode/scope berikutnya memunculkan hint lagi.
  */
-export function useOffensiveScopeBannerVisible(durationMs: number = 5000): boolean {
-  const [visible, setVisible] = useState<boolean>(() => !bannerDismissed);
+export function useOffensiveScopeBannerVisible(
+  durationMs: number = 5000,
+  active: boolean = true,
+): boolean {
+  const [visible, setVisible] = useState<boolean>(() => active && !bannerDismissed);
+  const wasActive = useRef(active);
 
   useEffect(() => {
+    const becameActive = active && !wasActive.current;
+    wasActive.current = active;
+    if (!active) {
+      if (bannerTimerId) {
+        clearTimeout(bannerTimerId);
+        bannerTimerId = null;
+      }
+      bannerTimerStarted = false;
+      bannerDismissed = false;
+      setVisible(false);
+      return;
+    }
+    if (becameActive) {
+      bannerDismissed = false;
+      if (bannerTimerId) {
+        clearTimeout(bannerTimerId);
+        bannerTimerId = null;
+      }
+      bannerTimerStarted = false;
+    }
     if (bannerDismissed) {
       setVisible(false);
       return;
     }
-
+    setVisible(true);
     const handler = () => {
       setVisible(!bannerDismissed);
     };
     bannerListeners.add(handler);
-
     if (!bannerTimerStarted) {
       bannerTimerStarted = true;
       bannerTimerId = setTimeout(() => {
@@ -158,12 +191,10 @@ export function useOffensiveScopeBannerVisible(durationMs: number = 5000): boole
         notifyBannerListeners();
       }, durationMs);
     }
-
     return () => {
       bannerListeners.delete(handler);
     };
-  }, [durationMs]);
+  }, [active, durationMs]);
 
-  return visible && !bannerDismissed;
+  return active && visible && !bannerDismissed;
 }
-
