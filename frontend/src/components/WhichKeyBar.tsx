@@ -1,3 +1,5 @@
+import { isMacPlatform } from "../lib/platform";
+
 export interface WhichKeyBarProps {
   visible: boolean;
 }
@@ -26,7 +28,7 @@ export function WhichKeyBar({ visible }: WhichKeyBarProps) {
       aria-label="Ctrl keyboard continuations"
     >
       <span style={{ fontWeight: 700, color: "var(--accent)", marginRight: 4 }}>
-        Ctrl +
+        {isMacPlatform() ? "⌘" : "Ctrl +"}
       </span>
       {HINTS.map((h, i) => (
         <span key={h.key} className="which-key-item">

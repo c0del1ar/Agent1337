@@ -62,9 +62,9 @@ describe("turn start from a non-composer trigger", () => {
       <ChatArea busy={false} onRetry={() => undefined} onContinue={() => undefined} />,
     );
 
-    // Bukan layar kosong: timeline live tampil dengan indikator kerja.
-    expect(container.querySelector(".zcode-thinking")).not.toBeNull();
-    expect(container.querySelector(".zcode-thinking-spin")).not.toBeNull();
+    // Bukan layar kosong: timeline live tampil dengan satu strip status kerja.
+    expect(container.querySelector(".zcode-turn-strip")).not.toBeNull();
+    expect(container.querySelector(".zcode-turn-strip-dot")).not.toBeNull();
     expect(screen.queryByText(/What do you want/i)).toBeNull();
   });
 
@@ -79,7 +79,7 @@ describe("turn start from a non-composer trigger", () => {
     );
 
     expect(screen.queryByText(/hit the iteration cap/i)).toBeNull();
-    expect(container.querySelector(".zcode-thinking")).not.toBeNull();
+    expect(container.querySelector(".zcode-turn-strip")).not.toBeNull();
   });
 });
 

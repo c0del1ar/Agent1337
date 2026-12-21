@@ -719,6 +719,7 @@ func (r *Runtime) failTurn(ctx context.Context, convID, msgID, kind, errMsg stri
 		ConversationID: convID,
 		Role:           "system_error",
 		Content:        errMsg,
+		ErrorKind:      kind,
 	}
 	if err := r.db.InsertMessage(ctx, msg); err != nil {
 		r.log.Error("agent: persist error message", "err", err)

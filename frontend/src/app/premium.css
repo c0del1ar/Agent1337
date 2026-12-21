@@ -9275,3 +9275,398 @@ select.input,
   background: none;
   padding: 0;
 }
+
+/* ============ chat-flow critique fixes (F1/F2/F16/F19/F21) ============ */
+
+/* Gate row: a static amber interlock — never the running scan animation. */
+.zcode-tool.zcode-tool--gate {
+  border-color: rgba(245, 181, 71, 0.42);
+  background:
+    linear-gradient(90deg, rgba(245, 181, 71, 0.1), transparent 52%),
+    color-mix(in srgb, var(--bg-surface) 94%, var(--bg-inset) 6%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.035),
+    0 10px 26px -22px rgba(245, 181, 71, 0.55);
+}
+
+.zcode-tool.zcode-tool--gate::before {
+  background: linear-gradient(180deg, var(--warn), rgba(245, 181, 71, 0.28));
+  box-shadow: 0 0 10px rgba(245, 181, 71, 0.42);
+  opacity: 1;
+}
+
+.zcode-tool.zcode-tool--gate::after {
+  content: none;
+  display: none;
+  animation: none;
+}
+
+.zcode-tool--gate .zcode-status-tag.tag--warn::before {
+  animation: none;
+}
+
+.zcode-tool-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.zcode-tool-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.zcode-tool-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.zcode-gate-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 0 14px 10px 36px;
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.zcode-gate-reason-text {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.zcode-gate-subject {
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--warn);
+}
+
+.zcode-gate-consequence {
+  flex-basis: 100%;
+  color: var(--text-muted);
+}
+
+.zcode-gate-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 14px 10px 36px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--error-bg) 70%, transparent);
+  color: var(--error);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+/* Readable critical metadata (F19 — 12px floor). */
+.zcode-status-tag {
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.zcode-tool-param {
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.zcode-tool-open-btn {
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.composer-hint {
+  font-size: calc(12px * var(--font-scale, 1));
+  opacity: 1;
+}
+
+.zcode-thoughts-meta {
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+/* Live turn: single status + visually-hidden polite live region (F16/F17). */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.gate-paused-banner {
+  align-items: flex-start;
+  border: 1px solid rgba(245, 181, 71, 0.3);
+  border-radius: 10px;
+  background: rgba(245, 181, 71, 0.08);
+  color: var(--text-secondary);
+  padding: 10px 12px;
+}
+
+/* Message nav rail: stable 24px hit targets, no hover width shift (F18). */
+.chat-nav-mark {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.chat-nav-mark-bar {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 16px;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    to right,
+    var(--text-muted) 0 4px,
+    transparent 4px 7px
+  );
+  transition: background var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease);
+}
+
+.chat-nav-mark:hover .chat-nav-mark-bar,
+.chat-nav-mark--active .chat-nav-mark-bar {
+  width: 20px;
+  background: var(--accent);
+}
+
+.chat-nav-mark--active .chat-nav-mark-bar {
+  background: var(--accent);
+}
+
+.chat-nav-count {
+  font-size: calc(10px * var(--font-scale, 1));
+  color: var(--text-muted);
+  padding-bottom: 2px;
+  line-height: 1;
+}
+
+/* ============ worktree/sidebar critique fixes (F6/F7/F8/F9/F10/F12) ============ */
+
+.project-actions-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.project-actions-menu > summary {
+  list-style: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.project-actions-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.project-actions-menu-body {
+  position: absolute;
+  right: 0;
+  top: 28px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 196px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.project-action-item {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-action-item:hover:not(:disabled) {
+  background: var(--bg-raised);
+}
+
+.project-action-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.project-action-item.is-danger {
+  color: var(--error);
+}
+
+.project-chats {
+  margin: 2px 0 4px 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.project-chats-list {
+  margin: 0;
+}
+
+.project-chats .project-new-chat,
+.project-chats .project-action-menu > summary {
+  margin-left: 4px;
+}
+
+.project-chats .project-action-menu-body .project-new-chat {
+  margin-left: 0;
+}
+
+.project-reports-disclosure {
+  margin: 4px 0 4px 28px;
+}
+
+.project-reports-disclosure > summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 2px 4px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.project-reports-disclosure .project-reports {
+  margin-left: 0;
+}
+
+.conv-draft-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+  flex-shrink: 0;
+}
+
+.conv-row .conv-btn {
+  padding-right: 32px !important;
+}
+
+.conv-delete {
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.conv-row:focus-within .conv-delete,
+.conv-active .conv-delete {
+  opacity: 1;
+}
+
+.conv-delete:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* EmptyState progressive disclosure (F15) + existing-empty chat (F13). */
+.quick-tile {
+  align-items: stretch;
+}
+
+.quick-tile-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.quick-tile-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+.quick-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quick-presets-details {
+  margin-top: 8px;
+}
+
+.quick-presets-details > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.quick-presets-details .quick-presets {
+  padding-top: 6px;
+}
+
+.chat-empty-existing {
+  max-width: 520px;
+  margin: 48px auto 0;
+  padding: 20px 24px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  text-align: center;
+}
+
+.chat-empty-existing-title {
+  margin: 0 0 6px;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.chat-empty-existing-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* Approval-pill contrast: amber text on amber fill was 1:1 (B evidence). */
+.sidebar-gate-pill {
+  background: rgba(245, 181, 71, 0.12);
+  border: 1px solid rgba(245, 181, 71, 0.35);
+  color: var(--warn);
+}

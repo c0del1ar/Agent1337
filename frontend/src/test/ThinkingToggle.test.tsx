@@ -48,12 +48,11 @@ describe("ChatArea — thinking output toggle", () => {
       }),
     );
 
-    // Live thinking kini COLLAPSIBLE tertutup secara default (DESIGN/UI.md
-    // §4.2): toggle terlihat, baris terakhir reasoning tetap terbaca di
-    // label, dan isi penuh muncul setelah di-expand.
+    // Live thinking collapsible dan tertutup default: label "Thought
+    // process" terlihat, isi penuh muncul setelah di-expand.
     const toggle = container.querySelector<HTMLButtonElement>(".zcode-thinking-toggle");
     expect(toggle).toBeTruthy();
-    expect(container.textContent).toContain("menimbang langkah berikutnya");
+    expect(toggle?.textContent).toContain("Thought process");
     fireEvent.click(toggle!);
     expect(container.querySelector(".zcode-thoughts-body")).toBeTruthy();
     expect(container.querySelector(".zcode-thoughts-body")?.textContent).toContain(
@@ -83,8 +82,8 @@ describe("ChatArea — thinking output toggle", () => {
     expect(container.querySelector(".zcode-thoughts")).toBeNull();
     expect(container.textContent).not.toContain("pikiran yang tersimpan");
 
-    // Status giliran tetap terlihat: user masih tahu agen sedang bekerja.
-    expect(container.querySelector(".zcode-thinking-row")).toBeTruthy();
+    // Status giliran tetap terlihat: satu strip status di atas timeline.
+    expect(container.querySelector(".zcode-turn-strip")).toBeTruthy();
     // Jawaban tetap dirender.
     expect(container.textContent).toContain("final answer");
   });

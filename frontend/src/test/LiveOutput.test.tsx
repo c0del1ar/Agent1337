@@ -33,7 +33,7 @@ function renderRow(taskId: string, status = "completed") {
 }
 
 function expand(container: HTMLElement) {
-  fireEvent.click(container.querySelector(".zcode-tool-header")!);
+  fireEvent.click(container.querySelector(".zcode-tool-toggle")!);
 }
 
 beforeEach(() => {

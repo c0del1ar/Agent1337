@@ -115,3 +115,27 @@ func TestCreatePrivateConversationAndPurge(t *testing.T) {
 		t.Errorf("percakapan normal ikut hilang: %v", err)
 	}
 }
+
+func TestMessageErrorKindRoundTripAndSearch(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "app.db"), nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	conv, _ := db.CreateConversation(ctx, "err", "")
+	if err := db.InsertMessage(ctx, Message{
+		ConversationID: conv.ID, Role: "system_error",
+		Content: "Connection lost while contacting the provider", ErrorKind: "network",
+	}); err != nil {
+		t.Fatalf("InsertMessage: %v", err)
+	}
+	msgs, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(msgs) != 1 || msgs[0].ErrorKind != "network" {
+		t.Fatalf("ErrorKind round-trip = %+v err=%v", msgs, err)
+	}
+	ids, err := db.SearchConversationIDsByContent(ctx, "connection lost", 10)
+	if err != nil || len(ids) != 1 || ids[0] != conv.ID {
+		t.Fatalf("SearchConversationIDsByContent = %v err=%v", ids, err)
+	}
+}

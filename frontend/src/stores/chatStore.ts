@@ -34,6 +34,12 @@ export interface ChatError {
   canContinue: boolean;
 }
 
+/** Draft composer (teks + attachment) per percakapan (F20). */
+export interface ChatDraft {
+  text: string;
+  attachments: AttachmentInfo[];
+}
+
 /**
  * Satu potongan timeline giliran berjalan (chatflow terjalin ala agent
  * modern): teks yang dialirkan model dan baris tool BERDAMPING dalam
@@ -128,8 +134,12 @@ interface ChatState {
   turnAwaitingGate: boolean;
   /** Detak kesehatan provider terakhir (provider:status, PLAN/01 §5). */
   providerStatus: ProviderStatusEvent | null;
+  providerConfigured: boolean | null;
+  setProviderConfigured: (configured: boolean | null) => void;
   attachments: AttachmentInfo[];
   composerText: string;
+  /** Draft tersimpan per conversation id (kunci "__new__" untuk chat baru). */
+  drafts: Record<string, ChatDraft>;
   autonomyMode: AgentMode;
   setAutonomyMode: (m: AgentMode) => void;
   /** Pesan user yang menunggu giliran (PLAN/13 §5 #2). */
@@ -186,6 +196,7 @@ interface ChatState {
   applyQueueEvent: (e: QueuedMessage) => void;
   dropQueued: (id: string) => void;
   setOpenTaskHandler: (fn: (taskId: string) => void) => void;
+  dropDraft: (convId: string) => void;
 }
 
 let loadToken = 0;
@@ -231,8 +242,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   turnCapped: false,
   turnAwaitingGate: false,
   providerStatus: null,
+  providerConfigured: null,
   attachments: [],
   composerText: "",
+  drafts: {},
   autonomyMode: "standard",
   setAutonomyMode: (m) => set({ autonomyMode: m }),
   pendingWorkspaceId: null,
@@ -260,23 +273,41 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setActive: (conv) => {
     loadToken++;
-    set({
-      activeConvId: conv.id,
-      messages: Array.isArray(conv.messages) ? conv.messages : [],
-      loadingConv: false,
-      streaming: false,
-      streamingMsgId: null,
-      turnTools: [],
-      turnSegments: [],
-      finalizing: false,
-      turnRetrying: null,
-      chatError: null,
-      turnThoughts: "",
-      turnCapped: false,
-      turnAwaitingGate: false,
-      autonomyMode: "standard",
-      attachments: [],
-      asks: [],
+    set((state) => {
+      const prevKey = state.activeConvId ?? "__new__";
+      const drafts: Record<string, ChatDraft> = { ...state.drafts };
+      const prevDraft: ChatDraft = { text: state.composerText, attachments: state.attachments };
+      let nextDraft = drafts[conv.id];
+      if (!nextDraft && prevKey === "__new__") {
+        // New conversation created from the unsent new-chat draft: move it
+        // to the real conversation id instead of leaving it behind.
+        nextDraft = prevDraft;
+        drafts[conv.id] = prevDraft;
+        delete drafts["__new__"];
+      } else {
+        drafts[prevKey] = prevDraft;
+      }
+      if (!nextDraft) nextDraft = { text: "", attachments: [] };
+      return {
+        activeConvId: conv.id,
+        messages: Array.isArray(conv.messages) ? conv.messages : [],
+        loadingConv: false,
+        streaming: false,
+        streamingMsgId: null,
+        turnTools: [],
+        turnSegments: [],
+        finalizing: false,
+        turnRetrying: null,
+        chatError: null,
+        turnThoughts: "",
+        turnCapped: false,
+        turnAwaitingGate: false,
+        autonomyMode: "standard",
+        composerText: nextDraft.text,
+        attachments: nextDraft.attachments,
+        drafts,
+        asks: [],
+      };
     });
   },
 
@@ -286,25 +317,34 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     const token = ++loadToken;
-    // Set immediate active conversation ID & loading state to prevent UI freeze/race
-    set({
-      activeConvId: id,
-      loadingConv: true,
-      streaming: false,
-      streamingMsgId: null,
-      turnTools: [],
-      turnSegments: [],
-      finalizing: false,
-      turnRetrying: null,
-      chatError: null,
-      turnThoughts: "",
-      turnCapped: false,
-      turnAwaitingGate: false,
-      autonomyMode: "standard",
-      attachments: [],
-      asks: [],
-      // Percakapan lain dibuka → rencana "chat baru di proyek X" batal.
-      pendingWorkspaceId: null,
+    // Set immediate active conversation ID & loading state to prevent UI freeze/race.
+    // Simpan draft percakapan lama dan pulihkan draft percakapan tujuan.
+    set((state) => {
+      const prevKey = state.activeConvId ?? "__new__";
+      const drafts: Record<string, ChatDraft> = { ...state.drafts };
+      drafts[prevKey] = { text: state.composerText, attachments: state.attachments };
+      const nextDraft = drafts[id] ?? { text: "", attachments: [] };
+      return {
+        activeConvId: id,
+        loadingConv: true,
+        streaming: false,
+        streamingMsgId: null,
+        turnTools: [],
+        turnSegments: [],
+        finalizing: false,
+        turnRetrying: null,
+        chatError: null,
+        turnThoughts: "",
+        turnCapped: false,
+        turnAwaitingGate: false,
+        autonomyMode: "standard",
+        composerText: nextDraft.text,
+        attachments: nextDraft.attachments,
+        drafts,
+        asks: [],
+        // Percakapan lain dibuka → rencana "chat baru di proyek X" batal.
+        pendingWorkspaceId: null,
+      };
     });
 
     try {
@@ -336,23 +376,31 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   reset: () => {
     loadToken++;
-    set({
-      activeConvId: null,
-      loadingConv: false,
-      messages: [],
-      streaming: false,
-      streamingMsgId: null,
-      turnTools: [],
-      turnSegments: [],
-      finalizing: false,
-      turnRetrying: null,
-      chatError: null,
-      turnThoughts: "",
-      turnCapped: false,
-      turnAwaitingGate: false,
-      autonomyMode: "standard",
-      attachments: [],
-      asks: [],
+    set((state) => {
+      const drafts: Record<string, ChatDraft> = { ...state.drafts };
+      if (state.activeConvId) {
+        drafts[state.activeConvId] = { text: state.composerText, attachments: state.attachments };
+      }
+      return {
+        activeConvId: null,
+        loadingConv: false,
+        messages: [],
+        streaming: false,
+        streamingMsgId: null,
+        turnTools: [],
+        turnSegments: [],
+        finalizing: false,
+        turnRetrying: null,
+        chatError: null,
+        turnThoughts: "",
+        turnCapped: false,
+        turnAwaitingGate: false,
+        autonomyMode: "standard",
+        composerText: "",
+        attachments: [],
+        drafts,
+        asks: [],
+      };
     });
   },
 
@@ -583,16 +631,38 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyProviderStatus: (e) => set({ providerStatus: { ...e, at: Date.now() } }),
 
+  setProviderConfigured: (configured) => set({ providerConfigured: configured }),
+
   addAttachment: (a) =>
-    set((state) => ({ ...state, attachments: [...state.attachments, a] })),
+    set((state) => {
+      const attachments = [...state.attachments, a];
+      const key = state.activeConvId ?? "__new__";
+      return {
+        ...state,
+        attachments,
+        drafts: { ...state.drafts, [key]: { text: state.composerText, attachments } },
+      };
+    }),
 
   removeAttachment: (id) =>
-    set((state) => ({
-      ...state,
-      attachments: state.attachments.filter((a) => a.id !== id),
-    })),
+    set((state) => {
+      const attachments = state.attachments.filter((a) => a.id !== id);
+      const key = state.activeConvId ?? "__new__";
+      return {
+        ...state,
+        attachments,
+        drafts: { ...state.drafts, [key]: { text: state.composerText, attachments } },
+      };
+    }),
 
-  setComposerText: (text) => set({ composerText: text }),
+  setComposerText: (text) =>
+    set((state) => {
+      const key = state.activeConvId ?? "__new__";
+      return {
+        composerText: text,
+        drafts: { ...state.drafts, [key]: { text, attachments: state.attachments } },
+      };
+    }),
 
   setPendingWorkspace: (wsId) => set({ pendingWorkspaceId: wsId }),
 
@@ -613,6 +683,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((state) => ({ ...state, queue: state.queue.filter((q) => q.id !== id) })),
 
   setOpenTaskHandler: (fn) => set({ onOpenTask: fn }),
+
+  dropDraft: (convId) =>
+    set((state) => {
+      const drafts = { ...state.drafts };
+      delete drafts[convId];
+      return { drafts };
+    }),
 }));
 
 // Debug handle khusus build dev (inspeksi state dari devtools/e2e).

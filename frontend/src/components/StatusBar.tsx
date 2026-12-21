@@ -1,4 +1,5 @@
 import type { AgentMode, BugHuntingStatus, ProviderStatusEvent } from "../lib/wails";
+import { providerStatusView } from "../lib/providerStatus";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -17,6 +18,7 @@ export interface StatusBarProps {
   focusedTile: "chat" | "tasks";
   soloTile: "chat" | "tasks" | null;
   providerStatus?: ProviderStatusEvent | null;
+  providerConfigured?: boolean | null;
   pendingApprovalsCount: number;
   onOpenApprovals: () => void;
   runningTasksCount: number;
@@ -40,6 +42,7 @@ export function StatusBar({
   focusedTile,
   soloTile,
   providerStatus,
+  providerConfigured,
   pendingApprovalsCount,
   onOpenApprovals,
   runningTasksCount,
@@ -67,17 +70,14 @@ export function StatusBar({
       ? "WS 2: SPLIT"
       : "WS 3: TASKS";
 
-  const dotClass = providerStatus
-    ? providerStatus.ok
+  const providerView = providerStatusView(providerStatus, providerConfigured);
+  const dotClass =
+    providerView.tone === "ok"
       ? "provider-dot--ok"
-      : "provider-dot--error"
-    : "";
-
-  const providerTooltip = providerStatus
-    ? providerStatus.ok
-      ? `Provider OK · ${providerStatus.latencyMs}ms`
-      : `Provider error: ${providerStatus.error ?? "unknown"}`
-    : "Provider status unknown";
+      : providerView.tone === "error"
+        ? "provider-dot--error"
+        : "";
+  const providerTooltip = providerView.detail;
 
   return (
     <footer
@@ -166,14 +166,12 @@ export function StatusBar({
         </button>
 
         <div
-          className={`statusbar-widget statusbar-widget--provider mono ${providerStatus && !providerStatus.ok ? "is-error" : ""}`}
+          className={`statusbar-widget statusbar-widget--provider mono ${providerView.tone === "error" ? "is-error" : ""}`}
           title={providerTooltip}
           aria-label={providerTooltip}
         >
           <span className={`provider-dot ${dotClass}`} style={{ display: "inline-block" }} />
-          <span>
-            {providerStatus?.ok ? `${providerStatus.latencyMs ?? 0}ms` : "OFFLINE"}
-          </span>
+          <span>{providerView.label}</span>
         </div>
 
         <button

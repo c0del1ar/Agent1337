@@ -35,6 +35,7 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
     items: [
       { keys: ["Ctrl/⌘", "K"], desc: "Command palette (alternative)" },
       { keys: ["Ctrl/⌘", "N"], desc: "Start new conversation" },
+      { keys: ["Ctrl/⌘", "Shift", "N"], desc: "Start new private session" },
       { keys: ["Enter"], desc: "Send message" },
       { keys: ["Shift", "Enter"], desc: "Insert new line in prompt" },
     ],

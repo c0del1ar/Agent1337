@@ -1,4 +1,4 @@
-import { Suspense, memo, useEffect, useMemo, useRef, useCallback, useState } from "react";
+import { Suspense, memo, useEffect, useRef, useCallback, useState } from "react";
 import { ChevronRightIcon, HexagonIcon } from "../icons";
 import { useChatStore } from "../../stores/chatStore";
 import { toolDisplayName } from "../TaskCard";
@@ -81,11 +81,6 @@ function LiveThoughtBody({ text }: { text: string }) {
   const pinnedRef = useRef(true);
   const rafRef = useRef(0);
 
-  const lastLine = useMemo(() => {
-    const lines = text.split("\n").filter((l) => l.trim());
-    return lines[lines.length - 1] ?? "";
-  }, [text]);
-
   // Auto-follow ter-batch rAF; hanya saat pinned (kontrak §4.1).
   useEffect(() => {
     if (!open || !pinnedRef.current) return;
@@ -118,9 +113,7 @@ function LiveThoughtBody({ text }: { text: string }) {
         aria-expanded={open}
       >
         <ChevronRightIcon size={12} className="zcode-thinking-chevron" />
-        <span className="zcode-thinking-label">
-          {open ? "Thought process" : lastLine ? `Thinking — ${lastLine}` : "Thinking"}
-        </span>
+        <span className="zcode-thinking-label">Thought process</span>
       </button>
       {open && (
         <div
@@ -168,6 +161,25 @@ export const LiveTurn = memo(function LiveTurn({
     onActivity();
   }, [turnSegments, turnThoughts, onActivity]);
 
+  const activeToolSeg = [...turnSegments]
+    .reverse()
+    .find(
+      (seg) =>
+        seg.kind === "tool" &&
+        (!seg.status || seg.status === "running" || seg.status === "queued"),
+    );
+  const liveStatus = turnRetrying
+    ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})`
+    : finalizing
+      ? "Finalizing response"
+      : activeToolSeg && activeToolSeg.kind === "tool"
+        ? `Running ${toolDisplayName(activeToolSeg.tool)}`
+        : showThinking && turnThoughts && turnSegments.length === 0
+          ? "Thinking"
+          : turnTools.length > 0
+            ? `Working — ${turnTools.length} tool${turnTools.length === 1 ? "" : "s"}`
+            : "Working";
+
   return (
     <div className="zcode-msg zcode-msg--assistant">
       <div className="zcode-assistant-head">
@@ -180,13 +192,16 @@ export const LiveTurn = memo(function LiveTurn({
           berjalan — pekerjaan agen terukur, bukan spinner kosong. */}
       <div className="zcode-turn-strip mono">
         <span className="zcode-turn-strip-dot" />
-        <span className="zcode-turn-strip-label">Working</span>
+        <span className="zcode-turn-strip-label">{liveStatus}</span>
         {turnTools.length > 0 && (
           <span className="zcode-turn-strip-stat">
             {turnTools.length} {turnTools.length === 1 ? "tool" : "tools"}
           </span>
         )}
         <ElapsedTimer startedAt={turnStartedAt} active className="zcode-turn-strip-timer" />
+      </div>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveStatus}
       </div>
       {showThinking && turnThoughts && <LiveThoughtBody text={turnThoughts} />}
       {/* Timeline live terjalin: teks dan tool row bergantian
@@ -208,29 +223,6 @@ export const LiveTurn = memo(function LiveTurn({
             onOpenTask={openTask}
           />
         ),
-      )}
-      {/* Giliran sudah selesai tapi riwayat DB belum tiba: teks di atas
-          adalah jawaban final, jadi indikator kerja justru salah. */}
-      {!finalizing && (
-        <div className="zcode-thinking zcode-thinking--working">
-          <div className="zcode-thinking-row">
-            <span className="zcode-thinking-spin" />
-            <span className="zcode-thinking-label">
-              {turnRetrying
-                ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})…`
-                : turnTools.length > 0
-                  ? `Running ${toolDisplayName(turnTools[turnTools.length - 1].tool)}…`
-                  : showThinking && !turnThoughts
-                    ? "Thinking & Reasoning"
-                    : "Thinking"}
-            </span>
-            <span className="zcode-thinking-dots" aria-label="Working">
-              <span className="dot" />
-              <span className="dot" />
-              <span className="dot" />
-            </span>
-          </div>
-        </div>
       )}
     </div>
   );

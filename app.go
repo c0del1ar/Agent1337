@@ -1100,6 +1100,12 @@ func (a *App) ConversationCreate(workspaceID string) (store.Conversation, error)
 	return a.db.CreateConversation(a.ctx, "", workspaceID)
 }
 
+// ConversationSearch mengembalikan id percakapan yang pesannya cocok
+// dengan query (pencarian judul dilakukan di frontend; ini melengkapi isi).
+func (a *App) ConversationSearch(query string) ([]string, error) {
+	return a.db.SearchConversationIDsByContent(a.ctx, query, 200)
+}
+
 // ConversationList mengembalikan percakapan terbaru.
 func (a *App) ConversationList() ([]store.Conversation, error) {
 	return a.db.ListConversations(a.ctx, 100)

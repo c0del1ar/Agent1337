@@ -2,7 +2,7 @@ import { memo, Suspense, useCallback, useMemo, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, HexagonIcon } from "../icons";
 import type { ChatMessageRow, ToolCallRecord, ToolResultRecord } from "../../lib/wails";
 import { useChatStore } from "../../stores/chatStore";
-import { ChatErrorCard } from "../ChatErrorCard";
+import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 
@@ -24,9 +24,13 @@ export function messageKey(m: ChatMessageRow, idx: number): string {
 export const MessageView = memo(function MessageView({
   m,
   showThinking,
+  onRetry,
+  retryText,
 }: {
   m: ChatMessageRow;
   showThinking: boolean;
+  onRetry?: (text: string) => void;
+  retryText?: string;
 }) {
   const openTask = useChatStore((s) => s.onOpenTask);
   const [copiedMsg, setCopiedMsg] = useState(false);
@@ -106,13 +110,31 @@ export const MessageView = memo(function MessageView({
   }, [m.createdAt]);
 
   if (m.role === "system_error") {
+    const title = m.errorKind ? ERROR_KIND_TITLES[m.errorKind] : undefined;
     return (
       <div
         className="zcode-msg zcode-msg--error"
         data-message-content={m.content}
         data-message-role="error"
       >
-        <ChatErrorCard message={m.content} />
+        <ChatErrorCard
+          title={title}
+          message={m.content}
+          live={false}
+          extraActions={
+            onRetry && retryText ? (
+              <button
+                type="button"
+                className="chat-error-btn chat-error-btn--retry"
+                onClick={() => onRetry(retryText)}
+                title="Retry last message"
+                aria-label="Retry last message"
+              >
+                Retry
+              </button>
+            ) : undefined
+          }
+        />
       </div>
     );
   }
@@ -204,7 +226,6 @@ export const MessageView = memo(function MessageView({
           >
             {thoughtsOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
             <span className="zcode-thoughts-label">Thought process</span>
-            <span className="zcode-thoughts-meta mono">{m.reasoning.length} chars</span>
           </button>
           {thoughtsOpen && <div className="zcode-thoughts-body mono">{m.reasoning}</div>}
         </div>

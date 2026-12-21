@@ -10,6 +10,17 @@ import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
  * hasil persist). Judul diambil dari klasifikasi backend, aksi lanjutan
  * dari `canContinue`.
  */
+/** Judul kartu untuk error lokal yang tidak membawa kind backend. */
+function errorTitle(error: ChatError): string {
+  if (error.kind) return ERROR_KIND_TITLES[error.kind] ?? ERROR_KIND_TITLES.unknown;
+  const msg = (error.message || "").toLowerCase();
+  if (msg.includes("conversation") || msg.includes("percakapan")) return "Conversation Error";
+  if (msg.includes("command") || msg.includes("slash") || msg.includes("unknown")) return "Command Error";
+  if (msg.includes("connection") || msg.includes("network") || msg.includes("timeout")) return "Connection Lost";
+  if (msg.includes("send") || msg.includes("message")) return "Message Not Sent";
+  return ERROR_KIND_TITLES.unknown;
+}
+
 export function ChatErrorPanel({
   error,
   onDismiss,
@@ -23,7 +34,7 @@ export function ChatErrorPanel({
   onRetry: (text: string) => void;
   hasUserMessage: boolean;
 }) {
-  const title = ERROR_KIND_TITLES[error.kind ?? "unknown"] ?? ERROR_KIND_TITLES.unknown;
+  const title = errorTitle(error);
   // Giliran yang putus mid-work sudah menyimpan partial work: Continue
   // melanjutkan dari titik terakhir. Kegagalan sebelum giliran berjalan
   // (kirim/muat gagal) tidak punya titik lanjut — tawarkan kirim ulang.

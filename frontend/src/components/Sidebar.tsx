@@ -18,6 +18,7 @@ import { toolDisplayName } from "./TaskCard";
 import { errorText, toast } from "../stores/toastStore";
 import { usePromoteStore } from "../stores/promoteStore";
 import { useScopeBadgeStore } from "../stores/scopeBadgeStore";
+import { modKeyLabel } from "../lib/platform";
 
 /**
  * Modal perbandingan report hanya dipakai dari menu konteks proyek, jadi
@@ -43,6 +44,7 @@ import {
   conversationCreatePrivate,
   conversationDelete,
   conversationList,
+  conversationSearch,
   playbookList,
   playbookRun,
   projectCompareReports,
@@ -94,6 +96,8 @@ export function Sidebar({
   const activeConvId = useChatStore((s) => s.activeConvId);
   const setConversations = useChatStore((s) => s.setConversations);
   const reset = useChatStore((s) => s.reset);
+  const drafts = useChatStore((s) => s.drafts);
+  const dropDraft = useChatStore((s) => s.dropDraft);
   const setPendingWorkspace = useChatStore((s) => s.setPendingWorkspace);
   const tasks = useTaskStore((s) => s.tasks);
 
@@ -132,6 +136,7 @@ export function Sidebar({
   const [running, setRunning] = useState<string | null>(null);
   /** Filter judul percakapan (sidebar search). */
   const [query, setQuery] = useState("");
+  const [contentMatches, setContentMatches] = useState<Set<string>>(() => new Set());
   const [isResizing, setIsResizing] = useState(false);
 
   // Promote-to-finding: drawer menaruh draft; sidebar (pemilik panel)
@@ -213,13 +218,13 @@ export function Sidebar({
   const deleteConv = async (id: string, ev: React.MouseEvent) => {
     ev.stopPropagation();
     const target = conversations.find((c) => c.id === id);
-    if (target?.ephemeral) {
-      const confirmed = window.confirm(
-        "Close this private session? Its history, artifacts, traffic, and browser profile will be discarded.",
-      );
-      if (!confirmed) return;
-    }
+    const label = target?.title || "New chat";
+    const message = target?.ephemeral
+      ? "Close this private session? Its history, artifacts, traffic, and browser profile will be discarded."
+      : `Delete conversation "${label}"? This cannot be undone.`;
+    if (!window.confirm(message)) return;
     await conversationDelete(id);
+    dropDraft(id);
     setConversations(conversations.filter((c) => c.id !== id));
     if (activeConvId === id) reset();
   };
@@ -412,7 +417,11 @@ export function Sidebar({
     const q = query.trim().toLowerCase();
     if (!q) return true;
     const title = (c.title || "new chat").toLowerCase();
-    return title.includes(q);
+    return title.includes(q) || contentMatches.has(c.id);
+  };
+  const projectNameMatches = (ws: WorkspaceEntry) => {
+    const q = query.trim().toLowerCase();
+    return !q || ws.name.toLowerCase().includes(q) || ws.path.toLowerCase().includes(q);
   };
   const projectConvs = (wsId: string) =>
     conversations.filter((c) => c.workspaceId === wsId && matches(c));
@@ -423,6 +432,11 @@ export function Sidebar({
   // Saat mencari: proyek tanpa hasil disembunyikan supaya daftar hasil
   // rapat; proyek yang punya hasil dipaksa terbuka.
   const searching = query.trim() !== "";
+
+  const anyProjectMatches = projects.some(
+    (ws) => projectConvs(ws.id).length > 0 || (searching && projectNameMatches(ws)),
+  );
+  const anySearchMatches = anyProjectMatches || generalConvs.length > 0;
 
   // Proyek yang terbuka (manual atau dipaksa search) memuat riwayatnya
   // sekali; proyek baru yang langsung di-expand ikut termuat.
@@ -438,6 +452,28 @@ export function Sidebar({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searching, expanded, projects, reports, loadingReports]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setContentMatches(new Set());
+      return;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      conversationSearch(q)
+        .then((ids) => {
+          if (alive) setContentMatches(new Set(ids));
+        })
+        .catch(() => {
+          if (alive) setContentMatches(new Set());
+        });
+    }, 180);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
@@ -478,8 +514,11 @@ export function Sidebar({
 
   const convList = (list: typeof conversations) =>
     list.length === 0 ? null : (
-      <ul className="task-list">
-        {list.map((c) => (
+      <ul className="task-list project-chats-list">
+        {list.map((c) => {
+          const draft = drafts[c.id];
+          const hasDraft = Boolean(draft && (draft.text.trim() !== "" || draft.attachments.length > 0));
+          return (
           <li key={c.id} className={c.id === activeConvId ? "conv-active" : ""}>
             <div className="conv-row">
               <button
@@ -490,6 +529,9 @@ export function Sidebar({
                 title={c.title || "New chat"}
               >
                 <span className="task-list-name">{c.title || "New chat"}</span>
+                {hasDraft && (
+                  <span className="conv-draft-dot" title="Unsent draft" aria-label="Has unsent draft" />
+                )}
                 {c.ephemeral && (
                   <span
                     className="pill conv-private-pill"
@@ -503,7 +545,7 @@ export function Sidebar({
               <button
                 type="button"
                 className="conv-delete"
-                aria-label="Delete conversation"
+                aria-label={`Delete conversation ${c.title || "New chat"}`}
                 title="Delete conversation"
                 onClick={(e) => void deleteConv(c.id, e)}
               >
@@ -511,7 +553,8 @@ export function Sidebar({
               </button>
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
     );
 
@@ -592,7 +635,7 @@ export function Sidebar({
         <button
           className="btn-new-chat"
           onClick={onNewChat}
-          title="New chat (Ctrl+N)"
+          title={`New chat (${modKeyLabel("N")})`}
           aria-label="New chat"
         >
           <PlusIcon />
@@ -699,7 +742,7 @@ export function Sidebar({
                 const convs = projectConvs(ws.id);
                 // Saat mencari: proyek tanpa hasil disembunyikan, yang
                 // punya hasil dipaksa terbuka.
-                if (searching && convs.length === 0) return null;
+                if (searching && convs.length === 0 && !projectNameMatches(ws)) return null;
                 const open = searching || !!expanded[ws.id];
                 return (
                   <div key={ws.id} className="sidebar-project">
@@ -708,7 +751,7 @@ export function Sidebar({
                         type="button"
                         className="task-list-item conv-btn project-btn"
                         onClick={() => toggleProject(ws, open)}
-                        title={ws.path}
+                        title={`${ws.name}\n${ws.path}`}
                         aria-expanded={open}
                       >
                         {open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
@@ -719,177 +762,170 @@ export function Sidebar({
                         )}
                         {convs.length > 0 && <span className="pill">{convs.length}</span>}
                       </button>
-                      <span className="project-actions">
-                        <button
-                          type="button"
+                      <details className="project-actions-menu" onClick={(e) => e.stopPropagation()}>
+                        <summary
                           className="project-action-btn"
-                          aria-label="Export project report"
-                          title="Export report — aggregate HTML of every chat in this project, saved to <project>/Reports/ and opened in your browser"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void exportReport(ws, e);
-                          }}
-                          disabled={exporting === ws.id}
+                          aria-label={`Project actions for ${ws.name}`}
+                          title="Project actions"
                         >
-                          {exporting === ws.id ? "…" : <DownloadIcon size={12} />}
-                        </button>
-                        <button
-                          type="button"
-                          className="project-action-btn"
-                          aria-label="Export STIX 2.1 bundle"
-                          title="Export STIX 2.1 — IOCs from ioc_extract, blocklist_check and subdomain_takeover in this project, saved to <project>/Reports/*.stix.json for MISP/OpenCTI/CERT"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void exportStix(ws, e);
-                          }}
-                          disabled={exportingStix === ws.id}
-                        >
-                          {exportingStix === ws.id ? "…" : <ShareIcon size={12} />}
-                        </button>
-                        <button
-                          type="button"
-                          className="project-action-btn"
-                          aria-label="Open project folder"
-                          title={`Open folder: ${ws.path}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void workspaceOpenRoot(ws.id).catch((err) =>
-                              toast.error("Could not open project folder", errorText(err)),
-                            );
-                          }}
-                        >
-                          <FolderIcon size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          className="project-action-btn"
-                          aria-label="Remove project from list"
-                          title="Remove project from list (folder is not deleted)"
-                          onClick={(e) => void removeProject(ws, e)}
-                        >
-                          <XIcon size={11} />
-                        </button>
-                      </span>
+                          <ChevronDownIcon size={12} />
+                        </summary>
+                        <div className="project-actions-menu-body" role="menu" aria-label={`Actions for ${ws.name}`}>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="project-action-item"
+                            onClick={(e) => void exportReport(ws, e)}
+                            disabled={exporting === ws.id}
+                          >
+                            {exporting === ws.id ? "Exporting…" : "Export report (HTML)"}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="project-action-item"
+                            onClick={(e) => void exportStix(ws, e)}
+                            disabled={exportingStix === ws.id}
+                          >
+                            {exportingStix === ws.id ? "Exporting STIX…" : "Export STIX 2.1 bundle"}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="project-action-item"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void workspaceOpenRoot(ws.id).catch((err) =>
+                                toast.error("Could not open project folder", errorText(err)),
+                              );
+                            }}
+                          >
+                            Open folder
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="project-action-item is-danger"
+                            onClick={(e) => void removeProject(ws, e)}
+                          >
+                            Remove project…
+                          </button>
+                        </div>
+                      </details>
                     </div>
                     {open && (
                       <>
-                        {convList(convs) ?? (
-                          <p className="sidebar-empty">No chats in this project yet</p>
-                        )}
-                        <button
-                          type="button"
-                          className="project-new-chat"
-                          onClick={() => newChatIn(ws.id)}
-                          title="New chat in this project"
-                        >
-                          <PlusIcon size={11} />
-                          <span>New chat</span>
-                        </button>
-                        <details className="project-action-menu">
-                          <summary className="project-new-chat" title="More project actions">
-                            <span>More actions</span>
-                          </summary>
-                          <div className="project-action-menu-body">
-                            <button
-                              type="button"
-                              className="project-new-chat"
-                              onClick={() => void newPrivateChatIn(ws.id)}
-                              title="New private session in this project — ephemeral state"
-                            >
-                              <EyeOffIcon size={11} />
-                              <span>Private session</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="project-new-chat"
-                              onClick={() => {
-                                clearBadge(ws.id);
-                                setScopeProject(ws);
-                              }}
-                              title="Program scope: sync HackerOne scope, manage entries, and set Bug Hunting Platform mode"
-                            >
-                              <ShieldIcon size={11} />
-                              <span>Scope</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="project-new-chat"
-                              onClick={() => setFindingsProject(ws)}
-                              title="Findings: structured vulnerability reports with platform markdown export"
-                            >
-                              <ShieldIcon size={11} />
-                              <span>Findings</span>
-                            </button>
-                          </div>
-                        </details>
-                        {playbooks.length > 0 && (
-                          <div className="project-run-row">
-                            <select
-                              className="input mono"
-                              style={{ fontSize: "var(--text-xs)" }}
-                              value={runSelection[ws.id] ?? ""}
-                              onChange={(e) =>
-                                setRunSelection((r) => ({ ...r, [ws.id]: e.target.value }))
-                              }
-                              aria-label={`Run playbook in ${ws.name}`}
-                            >
-                              <option value="">Run playbook…</option>
-                              {playbooks.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              className="btn btn--ghost"
-                              style={{ fontSize: "var(--text-xs)" }}
-                              disabled={!runSelection[ws.id] || running !== null}
-                              onClick={() => void runPlaybook(ws)}
-                            >
-                              {running === ws.id ? "Running…" : "Run"}
-                            </button>
-                          </div>
-                        )}
-                        {(() => {
-                          const history = reports[ws.id];
-                          const chosen = compareSelection[ws.id] ?? [];
-                          return (
-                            <div className="project-reports" aria-label={`Report history for ${ws.name}`}>
-                              <div className="project-reports-head">
-                                <span>Reports</span>
-                                <span className="project-reports-head-actions">
-                                  {loadingReports[ws.id] && <span>…</span>}
+                        <div className="project-chats">
+                          {convList(convs) ?? (
+                            <p className="sidebar-empty">No chats in this project yet</p>
+                          )}
+                          <button
+                            type="button"
+                            className="project-new-chat"
+                            onClick={() => newChatIn(ws.id)}
+                            title="New chat in this project"
+                          >
+                            <PlusIcon size={11} />
+                            <span>New chat</span>
+                          </button>
+                          <details className="project-action-menu">
+                            <summary className="project-new-chat" title="More project actions">
+                              <span>More actions</span>
+                            </summary>
+                            <div className="project-action-menu-body">
+                              <button
+                                type="button"
+                                className="project-new-chat"
+                                onClick={() => void newPrivateChatIn(ws.id)}
+                                title="New private session in this project — ephemeral state"
+                              >
+                                <EyeOffIcon size={11} />
+                                <span>Private session</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="project-new-chat"
+                                onClick={() => {
+                                  clearBadge(ws.id);
+                                  setScopeProject(ws);
+                                }}
+                                title="Program scope: sync HackerOne scope, manage entries, and set Bug Hunting Platform mode"
+                              >
+                                <ShieldIcon size={11} />
+                                <span>Scope</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="project-new-chat"
+                                onClick={() => setFindingsProject(ws)}
+                                title="Findings: structured vulnerability reports with platform markdown export"
+                              >
+                                <ShieldIcon size={11} />
+                                <span>Findings</span>
+                              </button>
+                              {playbooks.length > 0 && (
+                                <div className="project-run-row">
+                                  <select
+                                    className="input mono"
+                                    style={{ fontSize: "var(--text-xs)" }}
+                                    value={runSelection[ws.id] ?? ""}
+                                    onChange={(e) =>
+                                      setRunSelection((r) => ({ ...r, [ws.id]: e.target.value }))
+                                    }
+                                    aria-label={`Run playbook in ${ws.name}`}
+                                  >
+                                    <option value="">Run playbook…</option>
+                                    {playbooks.map((p) => (
+                                      <option key={p.id} value={p.id}>
+                                        {p.name}
+                                      </option>
+                                    ))}
+                                  </select>
                                   <button
                                     type="button"
-                                    className="project-compare-btn"
-                                    disabled={chosen.length !== 2 || comparing}
-                                    title={
-                                      chosen.length === 2
-                                        ? "Compare the two selected reports"
-                                        : "Select two reports to compare"
-                                    }
-                                    onClick={() => void compareReports(ws)}
+                                    className="btn btn--ghost"
+                                    style={{ fontSize: "var(--text-xs)" }}
+                                    disabled={!runSelection[ws.id] || running !== null}
+                                    onClick={() => void runPlaybook(ws)}
                                   >
-                                    {comparing && compareProject?.id === ws.id ? "Comparing…" : "Compare"}
+                                    {running === ws.id ? "Running…" : "Run"}
                                   </button>
-                                </span>
-                              </div>
-                              {!history ? (
-                                <p className="project-reports-empty">Loading reports…</p>
-                              ) : history.length === 0 ? (
-                                <p className="project-reports-empty">
-                                  No reports yet — use the download button to export one.
-                                </p>
-                              ) : (
-                                history.map((r) => {
+                                </div>
+                              )}
+                            </div>
+                          </details>
+                        </div>
+                        {(() => {
+                          const history = reports[ws.id];
+                          if (!history || history.length === 0) return null;
+                          const chosen = compareSelection[ws.id] ?? [];
+                          return (
+                            <details className="project-reports-disclosure">
+                              <summary>Reports ({history.length})</summary>
+                              <div className="project-reports" aria-label={`Report history for ${ws.name}`}>
+                                <div className="project-reports-head">
+                                  <span>Report history</span>
+                                  <span className="project-reports-head-actions">
+                                    {loadingReports[ws.id] && <span>…</span>}
+                                    <button
+                                      type="button"
+                                      className="project-compare-btn"
+                                      disabled={chosen.length !== 2 || comparing}
+                                      title={
+                                        chosen.length === 2
+                                          ? "Compare the two selected reports"
+                                          : "Select two reports to compare"
+                                      }
+                                      onClick={() => void compareReports(ws)}
+                                    >
+                                      {comparing && compareProject?.id === ws.id ? "Comparing…" : "Compare"}
+                                    </button>
+                                  </span>
+                                </div>
+                                {history.map((r) => {
                                   const checked = chosen.includes(r.id);
                                   return (
-                                    <div
-                                      key={r.id}
-                                      className="project-report-row"
-                                      title={r.path}
-                                    >
+                                    <div key={r.id} className="project-report-row" title={r.path}>
                                       <input
                                         type="checkbox"
                                         className="project-report-check"
@@ -921,9 +957,9 @@ export function Sidebar({
                                       </button>
                                     </div>
                                   );
-                                })
-                              )}
-                            </div>
+                                })}
+                              </div>
+                            </details>
                           );
                         })()}
                       </>
@@ -933,13 +969,17 @@ export function Sidebar({
               })
             )}
 
-            <div className="section-label sidebar-section-title">Tasks</div>
-            {generalConvs.length === 0 ? (
-              <p className="sidebar-empty">
-                {searching ? "No chats match the search" : "No conversations yet"}
-              </p>
-            ) : (
-              convList(generalConvs)
+            {(!searching || generalConvs.length > 0 || !anySearchMatches) && (
+              <>
+                <div className="section-label sidebar-section-title">Chats</div>
+                {generalConvs.length === 0 ? (
+                  <p className="sidebar-empty">
+                    {searching ? "No chats match the search" : "No conversations yet"}
+                  </p>
+                ) : (
+                  convList(generalConvs)
+                )}
+              </>
             )}
           </nav>
         )}

@@ -42,6 +42,10 @@ function resetStore(messages: ChatMessageRow[]) {
 const TIMEOUT_TEXT =
   "llm: gagal setelah retry: llm: stream read: context deadline exceeded " +
   "(Client.Timeout or context cancellation while reading body)";
+const EXPECTED_TIMEOUT_TEXT = TIMEOUT_TEXT.replace(
+  /context deadline exceeded/gi,
+  "the model provider did not respond in time",
+);
 
 describe("single error surface", () => {
   beforeEach(() =>
@@ -70,7 +74,7 @@ describe("single error surface", () => {
     expect(container.querySelectorAll(".chat-error-dock")).toHaveLength(1);
     // Judul dari kind backend, bukan tebakan dari teks pesan.
     expect(screen.getByText(ERROR_KIND_TITLES.network)).toBeInTheDocument();
-    expect(screen.getByText(TIMEOUT_TEXT)).toBeInTheDocument();
+    expect(screen.getByText(EXPECTED_TIMEOUT_TEXT)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Continue where it stopped/i }),
     ).toBeInTheDocument();
@@ -99,7 +103,7 @@ describe("single error surface", () => {
     );
 
     expect(container.querySelectorAll(".chat-error-card")).toHaveLength(1);
-    expect(screen.getAllByText(TIMEOUT_TEXT)).toHaveLength(1);
+    expect(screen.getAllByText(EXPECTED_TIMEOUT_TEXT)).toHaveLength(1);
   });
 
   it("keeps older, unrelated error rows visible as history", () => {
@@ -153,7 +157,7 @@ describe("single error surface", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("dismisses the panel and leaves the persisted row visible again", () => {
+  it("dismisses the panel and keeps the dismissed persisted row hidden", () => {
     act(() => {
       useChatStore.setState({
         messages: [
@@ -178,8 +182,8 @@ describe("single error surface", () => {
     fireEvent.click(screen.getByRole("button", { name: /Dismiss error/i }));
 
     expect(container.querySelectorAll(".chat-error-dock")).toHaveLength(0);
-    // Riwayat tetap memuat kegagalannya — dismiss hanya menutup panel.
-    expect(container.querySelectorAll(".chat-error-card")).toHaveLength(1);
+    // Dismiss menutup panel DAN tidak memindahkan error yang sama ke timeline.
+    expect(container.querySelectorAll(".chat-error-card")).toHaveLength(0);
     expect(useChatStore.getState().chatError).toBeNull();
   });
 

@@ -33,6 +33,7 @@ export interface ModelFlyoutProps {
 
 export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
   const setChatError = useChatStore((s) => s.setChatError);
+  const setProviderConfigured = useChatStore((s) => s.setProviderConfigured);
 
   // Model picker state
   const [model, setModel] = useState<string>("");
@@ -77,6 +78,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
           if (info.model) setModel(info.model);
           setProviderLabel(info.custom ? info.customName || "Custom" : "Agent1337");
           setHasKey(Boolean(info.hasKey || info.custom));
+          setProviderConfigured(Boolean(info.hasKey || info.custom));
           if (!info.custom && info.models && info.models.length > 0) {
             setBuiltinModels(info.models);
           }
@@ -127,6 +129,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       if (info.model) setModel(info.model);
       setProviderLabel(info.custom ? info.customName || "Custom" : "Agent1337");
       setHasKey(Boolean(info.hasKey || info.custom));
+      setProviderConfigured(Boolean(info.hasKey || info.custom));
       if (!info.custom && info.models && info.models.length > 0) {
         setBuiltinModels(info.models);
       }
@@ -405,7 +408,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
           ) : model ? (
             <span className="model-trigger-label mono">{model}</span>
           ) : !hasKey && customActive === "" ? (
-            <span className="model-trigger-label mono text-muted">No API key</span>
+            <span className="model-trigger-label mono text-muted">Not configured</span>
           ) : (
             <span className="model-trigger-label mono">Select model</span>
           )}

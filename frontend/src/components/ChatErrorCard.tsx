@@ -17,6 +17,9 @@ export interface ChatErrorCardProps {
   /** Menampilkan tombol tutup; tanpa ini kartu bersifat permanen. */
   onDismiss?: () => void;
   className?: string;
+  /** true untuk error aktif (sticky/live); false untuk riwayat agar tidak
+      re-announce assertive saat percakapan dibuka ulang. */
+  live?: boolean;
 }
 
 /**
@@ -37,6 +40,19 @@ export const ERROR_KIND_TITLES: Record<string, string> = {
 
 export function detectErrorCategory(msg: string): string {
   const lower = (msg || "").toLowerCase();
+  // Connection/timeout language wins over the word "provider": a provider
+  // timeout is a network failure, not an API-key/provider policy error.
+  if (
+    lower.includes("network") ||
+    lower.includes("timeout") ||
+    lower.includes("connection") ||
+    lower.includes("deadline") ||
+    lower.includes("econnrefused") ||
+    lower.includes("offline") ||
+    lower.includes("terputus") // Indonesian "disconnected" (provider message)
+  ) {
+    return "Network / Connection Error";
+  }
   if (
     lower.includes("provider") ||
     lower.includes("model") ||
@@ -46,16 +62,6 @@ export function detectErrorCategory(msg: string): string {
     lower.includes("unauthorized")
   ) {
     return "Provider API Error";
-  }
-  if (
-    lower.includes("network") ||
-    lower.includes("timeout") ||
-    lower.includes("connection") ||
-    lower.includes("econnrefused") ||
-    lower.includes("offline") ||
-    lower.includes("terputus") // Indonesian "disconnected" (provider message)
-  ) {
-    return "Network / Connection Error";
   }
   if (
     lower.includes("denied") ||
@@ -84,9 +90,16 @@ export function ChatErrorCard({
   extraActions,
   onDismiss,
   className = "",
+  live = true,
 }: ChatErrorCardProps) {
   const [copied, setCopied] = useState(false);
   const displayTitle = title || detectErrorCategory(message);
+  // Raw Go/transport jargon in historical errors → plain language while
+  // keeping the actionable remainder intact.
+  const displayMessage = (message || "").replace(
+    /context deadline exceeded/gi,
+    "the model provider did not respond in time",
+  );
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -100,8 +113,9 @@ export function ChatErrorCard({
   return (
     <div
       className={`chat-error-card ${className}`}
-      role="alert"
-      aria-live="assertive"
+      role={live ? "alert" : "group"}
+      aria-live={live ? "assertive" : undefined}
+      aria-label={live ? undefined : displayTitle}
       data-message-content={message}
       data-message-role="error"
     >
@@ -158,7 +172,7 @@ export function ChatErrorCard({
           )}
         </div>
       </div>
-      <div className="chat-error-body mono">{message}</div>
+      <div className="chat-error-body mono">{displayMessage}</div>
     </div>
   );
 }

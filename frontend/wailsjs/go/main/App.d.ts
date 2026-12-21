@@ -52,6 +52,8 @@ export function BrowserLogout(arg1:string):Promise<void>;
 
 export function BrowserStatus():Promise<browser.StatusInfoAll>;
 
+export function BugHuntingStatus(arg1:string):Promise<main.BugHuntingStatus>;
+
 export function ChatContinue(arg1:string):Promise<void>;
 
 export function ChatQueueList():Promise<Array<agent.QueueInfo>>;
@@ -61,8 +63,6 @@ export function ChatQueueRemove(arg1:string):Promise<boolean>;
 export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
 export function ChatStop(arg1:string):Promise<void>;
-
-export function BugHuntingStatus(arg1:string):Promise<main.BugHuntingStatus>;
 
 export function ConversationCreate(arg1:string):Promise<store.Conversation>;
 
@@ -77,6 +77,8 @@ export function ConversationGet(arg1:string):Promise<main.ConversationDetail>;
 export function ConversationList():Promise<Array<store.Conversation>>;
 
 export function ConversationMentions(arg1:string,arg2:string,arg3:Array<string>):Promise<Array<main.MentionInfo>>;
+
+export function ConversationSearch(arg1:string):Promise<Array<string>>;
 
 export function CoverageCounts(arg1:string):Promise<Record<string, number>>;
 

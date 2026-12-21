@@ -285,7 +285,7 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
     expect(container.querySelector(".zcode-tool-foldout")).toBeNull();
 
     // Click header to expand
-    const header = container.querySelector(".zcode-tool-header");
+    const header = container.querySelector(".zcode-tool-toggle");
     fireEvent.click(header!);
 
     expect(row?.classList.contains("is-expanded")).toBe(true);
@@ -313,7 +313,7 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
       React.createElement(ZCodeToolRow, { call, result })
     );
 
-    const header = container.querySelector(".zcode-tool-header");
+    const header = container.querySelector(".zcode-tool-toggle");
     fireEvent.click(header!);
 
     const errBanner = container.querySelector(".zcode-foldout-error");
@@ -356,7 +356,7 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
       React.createElement(ZCodeToolRow, { call, result, onOpenTask })
     );
 
-    const header = container.querySelector(".zcode-tool-header");
+    const header = container.querySelector(".zcode-tool-toggle");
     fireEvent.click(header!);
 
     const foldout = container.querySelector(".zcode-tool-foldout");
@@ -375,7 +375,7 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
     expect(foldout?.textContent).toContain("Port 443 filtered");
 
     // Click "Open in drawer ↗"
-    const drawerBtn = screen.getByRole("button", { name: "Open task in drawer" });
+    const drawerBtn = screen.getByRole("button", { name: "Open task details" });
     fireEvent.click(drawerBtn);
     expect(onOpenTask).toHaveBeenCalledWith(taskId);
     // Clicking action button should not collapse foldout

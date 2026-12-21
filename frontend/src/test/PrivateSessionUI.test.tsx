@@ -68,12 +68,12 @@ describe("Private session UI", () => {
         onOpenTask: vi.fn(),
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Delete conversation" }));
+    fireEvent.click(screen.getByRole("button", { name: /Delete conversation/ }));
     expect(confirmSpy).toHaveBeenCalled();
     expect(del).not.toHaveBeenCalled();
 
     confirmSpy.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Delete conversation" }));
+    fireEvent.click(screen.getByRole("button", { name: /Delete conversation/ }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("c_priv2"));
   });
 });

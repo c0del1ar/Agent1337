@@ -449,6 +449,8 @@ export interface ChatMessageRow {
   toolCalls?: ToolCallRecord[];
   toolResults?: ToolResultRecord[];
   attachments?: string[];
+  /** Klasifikasi error backend untuk baris system_error. */
+  errorKind?: string;
   createdAt: number;
 }
 
@@ -1233,6 +1235,12 @@ export async function conversationGet(
   } catch {
     return null;
   }
+}
+
+/** Id percakapan yang isi pesannya cocok query (F29). */
+export async function conversationSearch(query: string): Promise<string[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<string[] | null>("ConversationSearch", query));
 }
 
 export async function conversationDelete(id: string): Promise<void> {

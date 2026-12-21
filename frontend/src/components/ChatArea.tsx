@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownIcon } from "./icons";
 import { useChatStore } from "../stores/chatStore";
+import { useTaskStore } from "../stores/taskStore";
 import { StepIndicator } from "./StepIndicator";
 import { MessageNavRail, type MessageNavItem } from "./MessageNavRail";
 import { ChatErrorPanel } from "./chat/ChatErrorPanel";
@@ -31,6 +32,7 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
   const activeConvId = useChatStore((s) => s.activeConvId);
   const loadingConv = useChatStore((s) => s.loadingConv);
   const messages = useChatStore((s) => s.messages);
+  const conversations = useChatStore((s) => s.conversations);
   const streaming = useChatStore((s) => s.streaming);
   const finalizing = useChatStore((s) => s.finalizing);
   const chatError = useChatStore((s) => s.chatError);
@@ -48,6 +50,18 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
 
   const [isPinned, setIsPinned] = useState(true);
   const [hasNewMessages, setHasNewMessages] = useState(false);
+  const [dismissedErrorKeys, setDismissedErrorKeys] = useState<Set<string>>(() => new Set());
+  const taskMap = useTaskStore((s) => s.tasks);
+  const pendingGateTasks = useMemo(
+    () =>
+      Object.values(taskMap).filter(
+        (t) =>
+          t.conversationId === activeConvId &&
+          t.status === "pending_confirmation" &&
+          !t.gateDecision,
+      ),
+    [taskMap, activeConvId],
+  );
   const isPinnedRef = useRef(true);
   // Follow stream ter-batch rAF: satu penulisan scrollTop per frame,
   // bukan per fragmen (kontrak scroll DESIGN/UI.md §4.1).
@@ -84,6 +98,7 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
   useEffect(() => {
     if (prevConvIdRef.current !== activeConvId) {
       prevConvIdRef.current = activeConvId;
+      setDismissedErrorKeys(new Set());
       isPinnedRef.current = true;
       setIsPinned(true);
       setHasNewMessages(false);
@@ -169,12 +184,44 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
     [messages],
   );
 
+  const renderedMessages = useMemo(() => {
+    const list: Array<{ m: (typeof messages)[number]; key: string; retryText?: string }> = [];
+    let lastUser = "";
+    messages.forEach((m, idx) => {
+      if (!m) return;
+      if (m.role === "user") lastUser = m.content;
+      const key = messageKey(m, idx);
+      const isActiveError = Boolean(
+        chatError && m.role === "system_error" && m.content === chatError.message,
+      );
+      if (m.role === "system_error" && (isActiveError || dismissedErrorKeys.has(key))) return;
+      list.push({ m, key, retryText: m.role === "system_error" ? lastUser : undefined });
+    });
+    return list;
+  }, [messages, chatError, dismissedErrorKeys]);
+
+  const dismissStickyError = useCallback(() => {
+    if (!chatError) return;
+    const idx = messages.findIndex(
+      (m) => m && m.role === "system_error" && m.content === chatError.message,
+    );
+    if (idx >= 0 && messages[idx]) {
+      const key = messageKey(messages[idx], idx);
+      setDismissedErrorKeys((prev) => {
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
+    }
+    dismissChatError();
+  }, [chatError, messages, dismissChatError]);
+
   // Panel sticky dirender di SEMUA jalur (percakapan kosong, memuat,
   // normal) supaya satu kegagalan tidak berpindah tempat atau hilang.
   const stickyError = chatError ? (
     <ChatErrorPanel
       error={chatError}
-      onDismiss={dismissChatError}
+      onDismiss={dismissStickyError}
       onContinue={onContinue}
       onRetry={onRetry}
       hasUserMessage={messages.some((m) => m.role === "user")}
@@ -202,6 +249,28 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
   // live — bukan layar kosong. finalizing juga: jawaban sudah dialirkan
   // tapi baris DB-nya belum tiba.
   if (messages.length === 0 && !busy && !streaming && !finalizing) {
+    const activeConv = activeConvId
+      ? conversations.find((c) => c.id === activeConvId)
+      : undefined;
+    if (activeConvId) {
+      return (
+        <div className="chat-area-wrapper">
+          <div className="chat-scroll" ref={scrollRef} key={activeConvId || "empty"}>
+            <div className="chat-inner">
+              <div className="chat-empty-existing" role="region" aria-label="Empty conversation">
+                <h2 className="chat-empty-existing-title">This chat is empty</h2>
+                <p className="chat-empty-existing-sub">
+                  {activeConv?.title ? `“${activeConv.title}”` : "This conversation"} has no
+                  messages yet. Describe what to investigate below — the agent will use this
+                  conversation&apos;s project scope and settings.
+                </p>
+              </div>
+            </div>
+          </div>
+          {stickyError}
+        </div>
+      );
+    }
     return (
       <div className="chat-area-wrapper">
         <div className="chat-scroll" ref={scrollRef} key={activeConvId || "empty"}>
@@ -235,35 +304,28 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
           key={activeConvId || "active"}
         >
           <div className="chat-inner">
-            {messages
-              .filter(Boolean)
-              // Baris system_error yang SAMA dengan error aktif tidak
-              // dirender lagi di timeline: panel sticky sudah
-              // menampilkannya. Baris error lama (giliran sebelumnya)
-              // tetap tampil sebagai riwayat.
-              .filter(
-                (m) => !(m.role === "system_error" && chatError && m.content === chatError.message),
-              )
-              .map((m, idx) => {
-                const key = messageKey(m, idx);
-                return (
-                  // Anchor rail riwayat: pembungkus ini satu-satunya
-                  // penanda posisi pesan di DOM. Dibersihkan saat elemen
-                  // dilepas supaya peta tidak menahan node mati.
-                  <div
-                    key={key}
-                    data-nav-anchor={key}
-                    ref={(el) => {
-                      if (el) anchorsRef.current.set(key, el);
-                      else anchorsRef.current.delete(key);
-                    }}
-                  >
-                    <MessageErrorBoundary>
-                      <MessageView m={m} showThinking={showThinking} />
-                    </MessageErrorBoundary>
-                  </div>
-                );
-              })}
+            {renderedMessages.map(({ m, key, retryText }) => (
+              // Anchor rail riwayat: pembungkus ini satu-satunya
+              // penanda posisi pesan di DOM. Dibersihkan saat elemen
+              // dilepas supaya peta tidak menahan node mati.
+              <div
+                key={key}
+                data-nav-anchor={key}
+                ref={(el) => {
+                  if (el) anchorsRef.current.set(key, el);
+                  else anchorsRef.current.delete(key);
+                }}
+              >
+                <MessageErrorBoundary>
+                  <MessageView
+                    m={m}
+                    showThinking={showThinking}
+                    onRetry={onRetry}
+                    retryText={retryText}
+                  />
+                </MessageErrorBoundary>
+              </div>
+            ))}
             {/* finalizing = giliran sudah selesai, riwayat DB belum tiba:
                 timeline live tetap tampil (tanpa spinner) sampai baris
                 final menggantikannya dalam satu update. */}
@@ -289,10 +351,14 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
                 </button>
               </div>
             )}
-            {turnAwaitingGate && !streaming && (
-              <div className="banner banner--info" role="status">
-                The agent is waiting for your approval — use Allow / Deny on the tool row above, or
-                open the approval inbox (Ctrl+G). It resumes automatically once you decide.
+            {!streaming && (turnAwaitingGate || pendingGateTasks.length > 0) && (
+              <div className="banner banner--warn gate-paused-banner" role="status">
+                <strong>The agent is paused — approval needed.</strong>{" "}
+                {pendingGateTasks.length > 0
+                  ? `${pendingGateTasks.length} tool call${pendingGateTasks.length === 1 ? "" : "s"} waiting for your decision.`
+                  : "A tool call is waiting for your decision."}{" "}
+                Use Allow / Deny on the tool row above, or open the approval inbox (Ctrl+G). It
+                resumes automatically once you decide.
               </div>
             )}
             {!streaming && !finalizing && !busy && (
@@ -308,7 +374,7 @@ export function ChatArea({ busy, onRetry, onContinue, showThinking = true }: Cha
             scroll dan ResizeObserver tetap menempel ke node lama yang sudah
             tidak di DOM — tanda aktif berhenti mengikuti scroll. */}
         <MessageNavRail
-          key={activeConvId || "active"}
+          key={`nav-${activeConvId || "active"}`}
           items={navItems}
           scrollRef={scrollRef}
           anchors={anchorsRef}

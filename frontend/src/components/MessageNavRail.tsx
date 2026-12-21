@@ -84,10 +84,11 @@ export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProp
   }, [visible, scrollRef]);
 
   const jumpTo = useCallback(
-    (item: MessageNavItem) => {
+    (item: MessageNavItem, index: number) => {
       const container = scrollRef.current;
       const el = anchors.current?.get(item.key);
       if (!container || !el) return;
+      setActive(index);
       // Judul pesan diletakkan sedikit di bawah tepi atas, bukan tepat di
       // tepi — pesan yang menempel di border terbaca seperti terpotong.
       const offset =
@@ -109,11 +110,13 @@ export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProp
           key={item.key}
           type="button"
           className={`chat-nav-mark ${i === active ? "chat-nav-mark--active" : ""}`}
-          onClick={() => jumpTo(item)}
+          onClick={() => jumpTo(item, i)}
           title={item.text || "Jump to message"}
           aria-label={`Jump to message ${i + 1}: ${item.text || "attachment"}`}
           aria-current={i === active ? "true" : undefined}
-        />
+        >
+          <span className="chat-nav-mark-bar" aria-hidden="true" />
+        </button>
       )),
     [items, active, jumpTo],
   );
@@ -121,7 +124,8 @@ export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProp
   if (!visible || tooNarrow) return null;
 
   return (
-    <nav className="chat-nav-rail" aria-label="Message history">
+    <nav className="chat-nav-rail" aria-label={`Message history — ${items.length} messages`}>
+      <span className="chat-nav-count mono" aria-hidden="true">{items.length}</span>
       {marks}
     </nav>
   );

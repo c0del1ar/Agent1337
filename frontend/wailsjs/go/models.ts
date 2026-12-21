@@ -227,23 +227,6 @@ export namespace gateway {
 }
 
 export namespace main {
-	export class BugHuntingStatus {
-	    enabled: boolean;
-	    scopeLoaded: boolean;
-	    guardActive: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new BugHuntingStatus(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.enabled = source["enabled"];
-	        this.scopeLoaded = source["scopeLoaded"];
-	        this.guardActive = source["guardActive"];
-	    }
-	}
-
 	
 	export class AttachmentInfo {
 	    id: string;
@@ -265,6 +248,22 @@ export namespace main {
 	        this.sizeBytes = source["sizeBytes"];
 	        this.lineCount = source["lineCount"];
 	        this.kind = source["kind"];
+	    }
+	}
+	export class BugHuntingStatus {
+	    enabled: boolean;
+	    scopeLoaded: boolean;
+	    guardActive: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BugHuntingStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.scopeLoaded = source["scopeLoaded"];
+	        this.guardActive = source["guardActive"];
 	    }
 	}
 	export class ConversationDetail {
@@ -1913,6 +1912,7 @@ export namespace store {
 	    toolCalls?: ToolCallRecord[];
 	    toolResults?: ToolResultRecord[];
 	    attachments?: string[];
+	    errorKind?: string;
 	    createdAt: number;
 	
 	    static createFrom(source: any = {}) {
@@ -1929,6 +1929,7 @@ export namespace store {
 	        this.toolCalls = this.convertValues(source["toolCalls"], ToolCallRecord);
 	        this.toolResults = this.convertValues(source["toolResults"], ToolResultRecord);
 	        this.attachments = source["attachments"];
+	        this.errorKind = source["errorKind"];
 	        this.createdAt = source["createdAt"];
 	    }
 	

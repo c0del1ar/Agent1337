@@ -17,6 +17,8 @@ import {
 import { OffensiveScopeHintChip } from "../OffensiveScopeHintChip";
 import { Agent1337Logo } from "../Agent1337Logo";
 import { postureLabel, useBugHuntingStatus } from "../../lib/bugHuntingStatus";
+import { providerStatusView } from "../../lib/providerStatus";
+import { modKeyLabel } from "../../lib/platform";
 import type { BugHuntingStatus } from "../../lib/wails";
 
 interface QuickPreset {
@@ -84,27 +86,19 @@ const QUICK_ACTIONS: QuickAction[] = [
   },
 ];
 
-const TARGET_PRESETS = [
-  "127.0.0.1/32",
-  "192.168.1.0/24",
-  "api.target.internal",
-  "target.domain",
-];
-
 function HeroStatus({ status }: { status: BugHuntingStatus }) {
   const providerStatus = useChatStore((s) => s.providerStatus);
+  const providerConfigured = useChatStore((s) => s.providerConfigured);
   const runningTasks = useTaskStore(
     (s) =>
       Object.values(s.tasks).filter((t) => t.status === "running" || t.status === "queued").length,
   );
 
-  const gatewayLabel = providerStatus
-    ? providerStatus.ok
-      ? `Gateway ${providerStatus.latencyMs ?? 0}ms`
-      : "Gateway offline"
-    : "Gateway standby";
+  const providerView = providerStatusView(providerStatus, providerConfigured);
+  const gatewayLabel = providerView.label;
 
-  const dotClass = providerStatus ? (providerStatus.ok ? "is-ok" : "is-error") : "is-idle";
+  const dotClass =
+    providerView.tone === "ok" ? "is-ok" : providerView.tone === "error" ? "is-error" : "is-idle";
 
   return (
     <div className="hero-status" aria-label="Runtime posture">
@@ -206,70 +200,52 @@ export function EmptyState() {
             type="button"
             className="btn btn--primary zcode-btn-sm"
             onClick={handleLaunchTarget}
-            title="Launch surface scan with this target"
+            title="Prepare the surface scan prompt in the composer"
           >
             <PlayIcon size={12} />
-            <span>Launch (⏎)</span>
+            <span>Use prompt</span>
           </button>
-        </div>
-        <div className="mission-target-chips" aria-label="Target presets">
-          {TARGET_PRESETS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="mission-target-chip"
-              onClick={() => setTarget(p)}
-              title={`Set target to ${p}`}
-            >
-              {p}
-            </button>
-          ))}
         </div>
       </div>
 
       <div className="quick-grid" role="group" aria-label="Quick reconnaissance workflows">
         {QUICK_ACTIONS.map((a) => (
-          <div
-            key={a.title}
-            className="quick-tile"
-            onClick={() => applyPrompt(a.defaultPrompt(target))}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                applyPrompt(a.defaultPrompt(target));
-              }
-            }}
-          >
-            <div className="quick-tile-header">
-              <div className="quick-icon-box">
-                <a.icon size={18} />
+          <div key={a.title} className="quick-tile">
+            <button
+              type="button"
+              className="quick-tile-main"
+              onClick={() => applyPrompt(a.defaultPrompt(target))}
+            >
+              <span className="quick-tile-header">
+                <span className="quick-icon-box">
+                  <a.icon size={18} />
+                </span>
+                <span className="quick-tag">{a.tag}</span>
+              </span>
+              <span className="quick-tile-body">
+                <span className="quick-title">{a.title}</span>
+                <span className="quick-sub">{a.sub}</span>
+              </span>
+            </button>
+            <details className="quick-presets-details">
+              <summary>Variants</summary>
+              <div className="quick-presets" aria-label={`${a.title} parameter presets`}>
+                {a.presets.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    className="quick-preset-chip"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      applyPrompt(p.template(target));
+                    }}
+                    title={`Use preset: ${p.label}`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
               </div>
-              <span className="quick-tag">{a.tag}</span>
-            </div>
-
-            <div className="quick-tile-body">
-              <div className="quick-title">{a.title}</div>
-              <div className="quick-sub">{a.sub}</div>
-            </div>
-
-            <div className="quick-presets" aria-label={`${a.title} parameter presets`}>
-              {a.presets.map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  className="quick-preset-chip"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    applyPrompt(p.template(target));
-                  }}
-                  title={`Use preset: ${p.label}`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+            </details>
           </div>
         ))}
       </div>
@@ -282,7 +258,7 @@ export function EmptyState() {
           <kbd className="mono">@</kbd> Mention Files
         </span>
         <span>
-          <kbd className="mono">Ctrl+I</kbd> Focus Console
+          <kbd className="mono">{modKeyLabel("I")}</kbd> Focus Console
         </span>
       </div>
 

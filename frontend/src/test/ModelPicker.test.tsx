@@ -39,7 +39,7 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     const trigger = screen.getByRole("button", { name: /Model:/i });
     expect(trigger).toBeTruthy();
     expect(screen.getByText("Agent1337")).toBeTruthy();
-    expect(screen.getByText("No API key")).toBeTruthy();
+    expect(screen.getByText("Not configured")).toBeTruthy();
   });
 
   it("opens menu and shows unconfigured message with Configure in Settings button", async () => {

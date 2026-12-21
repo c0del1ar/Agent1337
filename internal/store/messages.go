@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -46,7 +47,10 @@ type Message struct {
 	ToolCalls   []ToolCallRecord   `json:"toolCalls,omitempty"`
 	ToolResults []ToolResultRecord `json:"toolResults,omitempty"`
 	Attachments []string           `json:"attachments,omitempty"`
-	CreatedAt   int64              `json:"createdAt"`
+	// ErrorKind klasifikasi error backend untuk system_error (auth|quota|
+	// rate_limit|network|interrupted|provider|unknown).
+	ErrorKind string `json:"errorKind,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
 // InsertMessage menyimpan pesan.
@@ -74,9 +78,9 @@ func (d *DB) InsertMessage(ctx context.Context, m Message) error {
 		m.CreatedAt = time.Now().Unix()
 	}
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO messages (id, conversation_id, role, content, reasoning, tool_calls, tool_results, attachments, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.ConversationID, m.Role, m.Content, m.Reasoning, tc, tr, att, m.CreatedAt)
+		INSERT INTO messages (id, conversation_id, role, content, reasoning, tool_calls, tool_results, attachments, error_kind, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.ConversationID, m.Role, m.Content, m.Reasoning, tc, tr, att, m.ErrorKind, m.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("store: insert message: %w", err)
 	}
@@ -91,6 +95,7 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 		       COALESCE(tool_calls, '[]'),
 		       COALESCE(tool_results, '[]'),
 		       COALESCE(attachments, '[]'),
+		       COALESCE(error_kind, ''),
 		       created_at
 		FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, id ASC`, conversationID)
 	if err != nil {
@@ -101,7 +106,7 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 	for rows.Next() {
 		var m Message
 		var tc, tr, att string
-		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Reasoning, &tc, &tr, &att, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Reasoning, &tc, &tr, &att, &m.ErrorKind, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		if tc != "" && tc != "null" {
@@ -154,4 +159,34 @@ func (d *DB) DeleteMessage(ctx context.Context, id string) error {
 		return fmt.Errorf("store: delete message: %w", err)
 	}
 	return nil
+}
+
+// SearchConversationIDsByContent mengembalikan id percakapan yang
+// memiliki pesan dengan isi cocok query (LIKE, case-insensitive), untuk
+// pencarian sidebar yang juga menjangkau isi chat (F29).
+func (d *DB) SearchConversationIDsByContent(ctx context.Context, query string, limit int) ([]string, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := d.QueryContext(ctx, `
+		SELECT DISTINCT conversation_id FROM messages
+		WHERE content LIKE ? COLLATE NOCASE
+		LIMIT ?`, "%"+q+"%", limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: search messages: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

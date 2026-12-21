@@ -43,27 +43,25 @@ describe("EmptyState: Tactical Mission Launcher (DESIGN/UI.md §4)", () => {
     await waitFor(() => expect(screen.getByText("Scope: load program scope")).toBeTruthy());
   });
 
-  it("provides target scope input and target chips", () => {
+  it("provides target scope input", () => {
     render(React.createElement(EmptyState));
 
     const targetInput = screen.getByLabelText("Target Scope") as HTMLInputElement;
     expect(targetInput).toBeTruthy();
     expect(targetInput.value).toBe("127.0.0.1/32");
 
-    // Click target chip via title
-    const subnetChip = screen.getByTitle("Set target to 192.168.1.0/24");
-    fireEvent.click(subnetChip);
+    fireEvent.change(targetInput, { target: { value: "192.168.1.0/24" } });
     expect(targetInput.value).toBe("192.168.1.0/24");
   });
 
-  it("launches mission with target when Launch button is clicked", () => {
+  it("prepares a mission prompt when Use prompt is clicked", () => {
     render(React.createElement(EmptyState));
 
     const targetInput = screen.getByLabelText("Target Scope") as HTMLInputElement;
     fireEvent.change(targetInput, { target: { value: "api.corp.internal" } });
 
-    const launchBtn = screen.getByTitle("Launch surface scan with this target");
-    fireEvent.click(launchBtn);
+    const usePromptBtn = screen.getByTitle("Prepare the surface scan prompt in the composer");
+    fireEvent.click(usePromptBtn);
 
     expect(useChatStore.getState().composerText).toContain("api.corp.internal");
     expect(useChatStore.getState().composerText).toContain("surface discovery");

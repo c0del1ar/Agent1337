@@ -49,6 +49,7 @@ import {
 import { OffensiveScopeHintChip } from "./OffensiveScopeHintChip";
 import { AutonomySelector } from "./composer/AutonomySelector";
 import { ModelFlyout } from "./composer/ModelFlyout";
+import { modKeyLabel } from "../lib/platform";
 
 export interface ComposerProps {
   disabled: boolean;
@@ -622,9 +623,10 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         </div>
       </div>
       <p className="composer-hint">
-        <span className="mono">⌘P</span> palette · <span className="mono">⌘G</span> approvals ·{" "}
-        <span className="mono">⌘N</span> new mission · Enter to send · Shift+Enter newline · /slash
-        commands · @ mention file
+        <span className="mono">{modKeyLabel("P")}</span> palette ·{" "}
+        <span className="mono">{modKeyLabel("G")}</span> approvals ·{" "}
+        <span className="mono">{modKeyLabel("N")}</span> New chat · Enter to send · Shift+Enter
+        newline · /slash commands · @ mention file
       </p>
     </div>
   );

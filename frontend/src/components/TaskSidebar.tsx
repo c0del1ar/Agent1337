@@ -8,6 +8,7 @@ import { SurfaceAssetsList } from "./SurfaceAssetsList";
 import { statusLabel, statusPillClass, toolDisplayName, trafficDotClass, TaskTrafficLights } from "./TaskCard";
 import { taskCancel, type TaskDTO } from "../lib/wails";
 import { useBugHuntingStatus } from "../lib/bugHuntingStatus";
+import { providerStatusView } from "../lib/providerStatus";
 
 export interface TaskSidebarProps {
   onClose?: () => void;
@@ -66,6 +67,8 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
   );
   const bugHunting = useBugHuntingStatus(workspaceId);
   const providerStatus = useChatStore((s) => s.providerStatus);
+  const providerConfigured = useChatStore((s) => s.providerConfigured);
+  const providerView = providerStatusView(providerStatus, providerConfigured);
   const taskOrder = useTaskStore((s) => s.order);
   const tasks = useTaskStore((s) => s.tasks);
 
@@ -205,9 +208,7 @@ export function TaskSidebar({ onClose, onOpenTask, embedded = false }: TaskSideb
                 </div>
                 <div className="workspace-context-row">
                   <span className="text-secondary">Gateway</span>
-                  <span className="workspace-context-val">
-                    {providerStatus ? (providerStatus.ok ? `${providerStatus.latencyMs ?? 0}ms` : "Offline") : "Standby"}
-                  </span>
+                  <span className="workspace-context-val">{providerView.label}</span>
                 </div>
                 <div className="workspace-context-row">
                   <span className="text-secondary">Local Ledger</span>

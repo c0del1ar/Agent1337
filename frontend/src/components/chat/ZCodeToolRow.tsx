@@ -33,6 +33,9 @@ export function ZCodeToolRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [copiedInfo, setCopiedInfo] = useState(false);
+  const [gateBusy, setGateBusy] = useState<"approved" | "denied" | null>(null);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [gateFailed, setGateFailed] = useState<"approved" | "denied" | null>(null);
 
   const taskId = result?.taskId;
   const task = useTaskStore((s) => (taskId ? s.tasks[taskId] : undefined));
@@ -136,26 +139,59 @@ export function ZCodeToolRow({
   const invocation = useMemo(() => buildInvocation(call.name, call.args), [call.name, call.args]);
   const isBackgroundTask = Boolean(taskId);
 
+  const handleGateDecision = useCallback(
+    async (decision: "approved" | "denied") => {
+      if (!taskId || gateBusy) return;
+      const prevTask = useTaskStore.getState().tasks[taskId];
+      setGateBusy(decision);
+      setGateError(null);
+      setGateFailed(null);
+      useTaskStore.getState().applyGateDecision({
+        taskId,
+        decision,
+        reason: decision === "denied" ? "denied_by_user" : undefined,
+      });
+      try {
+        if (decision === "approved") {
+          await taskApprove(taskId);
+        } else {
+          await taskDeny(taskId, "denied_by_user");
+        }
+      } catch (err) {
+        // Roll back the optimistic decision — a security gate must never
+        // claim Approved/Denied when the backend did not acknowledge it.
+        if (prevTask) {
+          useTaskStore.getState().applyCreated(prevTask);
+        } else {
+          const fresh = await taskGet(taskId).catch(() => null);
+          if (fresh) useTaskStore.getState().applyCreated(fresh);
+        }
+        setGateFailed(decision);
+        const detail = String(err).replace(/^Error:\s*/, "");
+        setGateError(
+          `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(call.name)} — ${detail || "the backend did not respond"}.`,
+        );
+      } finally {
+        setGateBusy(null);
+      }
+    },
+    [taskId, gateBusy, call.name],
+  );
+
   const handleAllow = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
-      if (!taskId) return;
-      useTaskStore.getState().applyGateDecision({ taskId, decision: "approved" });
-      taskApprove(taskId).catch(() => undefined);
+      void handleGateDecision("approved");
     },
-    [taskId],
+    [handleGateDecision],
   );
 
   const handleDeny = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
-      if (!taskId) return;
-      useTaskStore
-        .getState()
-        .applyGateDecision({ taskId, decision: "denied", reason: "denied_by_user" });
-      taskDeny(taskId, "denied_by_user").catch(() => undefined);
+      void handleGateDecision("denied");
     },
-    [taskId],
+    [handleGateDecision],
   );
 
   const handleCopyInfo = useCallback(
@@ -180,10 +216,36 @@ export function ZCodeToolRow({
     [call, result, task, taskId],
   );
 
+  const statusText = isGate
+    ? "Needs approval"
+    : task?.gateDecision === "denied" || task?.status === "canceled"
+      ? "Denied by user"
+      : isError
+        ? task?.failReason || result?.error || "failed"
+        : isDone
+          ? task?.status === "completed_with_errors"
+            ? "done (errors)"
+            : "completed"
+          : task?.gateDecision === "approved" &&
+              (task?.status === "queued" || !task?.status)
+            ? "Approved · Queued"
+            : task?.status === "running" || (!result && isRunning)
+              ? "running…"
+              : task?.status ||
+                (result?.status && result.status !== "pending_confirmation"
+                  ? result.status
+                  : "running…");
+
   return (
     <div
       className={`zcode-tool ${
-        isError ? "zcode-tool--error" : isDone ? "zcode-tool--done" : "zcode-tool--running"
+        isError
+          ? "zcode-tool--error"
+          : isGate
+            ? "zcode-tool--gate"
+            : isDone
+              ? "zcode-tool--done"
+              : "zcode-tool--running"
       } ${expanded ? "is-expanded" : ""} ${isPipeline ? "zcode-tool--pipeline" : ""}`}
       data-testid="zcode-tool-row"
     >
@@ -197,33 +259,17 @@ export function ZCodeToolRow({
           {stepIndex}
         </span>
       )}
-      <div
-        className="zcode-tool-header"
-        onClick={() => setExpanded((prev) => !prev)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            setExpanded((prev) => !prev);
-          }
-        }}
-        aria-expanded={expanded}
-        aria-label={`${toolDisplayName(call.name)} details`}
-      >
-        <div className="zcode-tool-main">
-          <button
-            type="button"
-            className={`zcode-tool-chevron ${expanded ? "is-expanded" : ""}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setExpanded((prev) => !prev);
-            }}
-            aria-label={expanded ? "Collapse details" : "Expand details"}
-            title={expanded ? "Collapse details" : "Expand output & arguments"}
-          >
+      <div className="zcode-tool-header">
+        <button
+          type="button"
+          className="zcode-tool-main zcode-tool-toggle"
+          onClick={() => setExpanded((prev) => !prev)}
+          aria-expanded={expanded}
+          aria-label={`${toolDisplayName(call.name)} — ${statusText}. ${expanded ? "Collapse" : "Expand"} details`}
+        >
+          <span className={`zcode-tool-chevron ${expanded ? "is-expanded" : ""}`} aria-hidden="true">
             {expanded ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
-          </button>
+          </span>
           <span className="zcode-tool-icon">
             {isRunning ? (
               <span className="zcode-spin">⟳</span>
@@ -247,7 +293,7 @@ export function ZCodeToolRow({
           </span>
           <span className="zcode-tool-name">{toolDisplayName(call.name)}</span>
           <InvocationLine invocation={invocation} />
-        </div>
+        </button>
         <div className="zcode-tool-actions" onClick={(e) => e.stopPropagation()}>
           {isBackgroundTask && (
             <ElapsedTimer
@@ -263,33 +309,25 @@ export function ZCodeToolRow({
               isError ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
             }`}
           >
-            {isGate
-              ? "Needs approval"
-              : task?.gateDecision === "denied" || task?.status === "canceled"
-                ? "Denied by user"
-                : isError
-                  ? task?.failReason || result?.error || "failed"
-                  : isDone
-                    ? task?.status === "completed_with_errors"
-                      ? "done (errors)"
-                      : "completed"
-                    : task?.gateDecision === "approved" &&
-                        (task?.status === "queued" || !task?.status)
-                      ? "Approved · Queued"
-                      : task?.status === "running" || (!result && isRunning)
-                        ? "running…"
-                        : task?.status ||
-                          (result?.status && result.status !== "pending_confirmation"
-                            ? result.status
-                            : "running…")}
+            {statusText}
           </span>
           {isGate && taskId && (
             <div className="zcode-gate-btns">
-              <button type="button" className="btn btn--primary zcode-btn-sm" onClick={handleAllow}>
-                Allow
+              <button
+                type="button"
+                className="btn btn--primary zcode-btn-sm"
+                onClick={handleAllow}
+                disabled={gateBusy !== null}
+              >
+                {gateBusy === "approved" ? "Approving…" : "Allow"}
               </button>
-              <button type="button" className="btn btn--danger zcode-btn-sm" onClick={handleDeny}>
-                Deny
+              <button
+                type="button"
+                className="btn btn--danger zcode-btn-sm"
+                onClick={handleDeny}
+                disabled={gateBusy !== null}
+              >
+                {gateBusy === "denied" ? "Denying…" : "Deny"}
               </button>
             </div>
           )}
@@ -306,6 +344,38 @@ export function ZCodeToolRow({
           )}
         </div>
       </div>
+
+      {isGate && taskId && (
+        <div className="zcode-gate-reason" role="status">
+          <span className="zcode-gate-reason-text">
+            {task?.gateReason || "This tool needs your approval before it can run."}
+          </span>
+          {task?.gateSubject && (
+            <span className="zcode-gate-subject mono">{task.gateSubject}</span>
+          )}
+          <span className="zcode-gate-consequence">
+            Allow runs {toolDisplayName(call.name)}; Deny cancels it. The agent resumes
+            automatically after your decision.
+          </span>
+        </div>
+      )}
+      {gateError && (
+        <div className="zcode-gate-error" role="alert">
+          <span>{gateError}</span>
+          {gateFailed && (
+            <button
+              type="button"
+              className="btn btn--ghost zcode-btn-sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleGateDecision(gateFailed);
+              }}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
       {typeof task?.done === "number" &&
         typeof task?.total === "number" &&
@@ -433,9 +503,9 @@ export function ZCodeToolRow({
                 className="btn btn--secondary zcode-foldout-action-btn"
                 onClick={() => onOpenTask(taskId)}
                 title="Inspect full details, artifacts, and complete log stream in drawer"
-                aria-label="Open task in drawer"
+                aria-label="Open task details"
               >
-                Open in drawer ↗
+                Task details ↗
               </button>
             )}
             <button

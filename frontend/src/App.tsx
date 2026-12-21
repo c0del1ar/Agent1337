@@ -54,6 +54,7 @@ import {
   XIcon,
 } from "./components/icons";
 import { useBugHuntingStatus } from "./lib/bugHuntingStatus";
+import { modKeyLabel } from "./lib/platform";
 import {
   chatSend,
   chatContinue,
@@ -353,6 +354,7 @@ export default function App() {
   const applyProviderStatus = useChatStore((s) => s.applyProviderStatus);
   const applyQueueEvent = useChatStore((s) => s.applyQueueEvent);
   const providerStatus = useChatStore((s) => s.providerStatus);
+  const providerConfigured = useChatStore((s) => s.providerConfigured);
   const chatStreaming = useChatStore((s) => s.streaming);
   const setConversations = useChatStore((s) => s.setConversations);
   const resetChat = useChatStore((s) => s.reset);
@@ -912,11 +914,11 @@ export default function App() {
     };
 
     const actions: Command[] = [
-      { id: "new-chat", label: "New chat", hint: "Ctrl+N", section: "Actions", run: newChat },
+      { id: "new-chat", label: "New chat", hint: modKeyLabel("N"), section: "Actions", run: newChat },
       {
         id: "new-private-chat",
         label: "New private session",
-        hint: "Ctrl+Shift+N",
+        hint: `${modKeyLabel("Shift+N")}`,
         section: "Actions",
         run: () => void newPrivateChat(),
       },
@@ -1343,6 +1345,7 @@ export default function App() {
         focusedTile={focusedTile}
         soloTile={soloTile}
         providerStatus={providerStatus}
+        providerConfigured={providerConfigured}
         pendingApprovalsCount={pendingGates.length}
         onOpenApprovals={() => setApprovalsOpen(true)}
         runningTasksCount={runningTasksCount + activeAgentsCount}
