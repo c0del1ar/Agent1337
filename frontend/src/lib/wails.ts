@@ -314,6 +314,49 @@ export interface ToolInfo {
   tacticRank: number;
   /** Kelas offensive (ADR 0001): panggilan ditolak gateway sampai proyek memuat program scope. */
   offensive?: boolean;
+  /** External binary requirements; an entry may contain alternatives "a|b". */
+  binaries?: string[];
+  /** Manifest metadata: tool needs elevated privileges on the target platform. */
+  requiresPrivilege?: boolean;
+}
+
+/** Backend-computed availability for one registered tool's binary requirements. */
+export interface ToolAvailabilityInfo {
+  name: string;
+  available: boolean;
+  binaries?: string[];
+  missing?: string[];
+  requiresPrivilege: boolean;
+}
+
+/** Agent Run projection (Phase 0 contract; no runtime wiring yet). */
+export type RunStatus =
+  | "planning"
+  | "executing"
+  | "waiting_approval"
+  | "pausing"
+  | "paused"
+  | "canceling"
+  | "completed"
+  | "capped"
+  | "failed"
+  | "canceled";
+
+export interface AgentRun {
+  id: string;
+  conversationId?: string;
+  projectId?: string;
+  trigger: string;
+  parentRunId?: string;
+  initiatingMessageId?: string;
+  playbookId?: string;
+  resumedTaskId?: string;
+  status: RunStatus;
+  errorKind?: string;
+  outcomeJson?: string;
+  createdAt: number;
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 export interface GatewayResult {
@@ -1164,6 +1207,23 @@ export async function toolList(): Promise<ToolInfo[]> {
   return asArray(await callBinding<ToolInfo[] | null>("ToolList"));
 }
 
+/** Read-only binary availability check for one tool (a|b alternatives supported). */
+export async function toolAvailability(name: string): Promise<ToolAvailabilityInfo | null> {
+  if (!hasBackend()) return null;
+  return callBinding<ToolAvailabilityInfo>("ToolAvailability", name);
+}
+
+/** Read-only persisted Runs (Phase 0). Empty projectId lists across projects. */
+export async function runList(projectId = "", limit = 50): Promise<AgentRun[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<AgentRun[] | null>("RunList", projectId, limit));
+}
+
+export async function runGet(id: string): Promise<AgentRun | null> {
+  if (!hasBackend()) return null;
+  return callBinding<AgentRun>("RunGet", id);
+}
+
 export async function devRunTool(
   tool: string,
   args: Record<string, unknown>,
@@ -1377,6 +1437,12 @@ export async function workspaceAdd(): Promise<WorkspaceEntry | null> {
   return callBinding<WorkspaceEntry | null>("WorkspaceAdd");
 }
 
+/** Create a managed project below <workspace>/Projects (filesystem + registry only). */
+export async function workspaceCreate(name: string): Promise<WorkspaceEntry | null> {
+  if (!hasBackend()) return null;
+  return callBinding<WorkspaceEntry | null>("WorkspaceCreate", name);
+}
+
 export async function workspaceRemove(id: string): Promise<void> {
   return callBinding<void>("WorkspaceRemove", id);
 }
@@ -1476,6 +1542,135 @@ export interface BugHuntingStatus {
 export async function bugHuntingStatus(projectId = ""): Promise<BugHuntingStatus> {
   if (!hasBackend()) return { enabled: false, scopeLoaded: false, guardActive: false };
   return callBinding<BugHuntingStatus>("BugHuntingStatus", projectId);
+}
+
+/** Authorized Scope definition (what the project is authorized to test). */
+export interface ScopeDefinition {
+  configured: boolean;
+  loaded: boolean;
+  included: number;
+  excluded: number;
+  platform?: string;
+  handle?: string;
+  name?: string;
+  policyUrl?: string;
+  syncedAt?: number;
+  bugHuntingMode?: string;
+}
+
+/** Scope Enforcement state (whether enforcement is currently active). */
+export interface ScopeEnforcement {
+  modeEnabled: boolean;
+  active: boolean;
+  reason: "active" | "mode_off" | "no_scope" | "no_project";
+}
+
+export interface AuthorizedScopeStatus {
+  projectId: string;
+  definition: ScopeDefinition;
+  enforcement: ScopeEnforcement;
+}
+
+export interface ScopeTargetStatus {
+  target: string;
+  status: "in_scope" | "excluded" | "out_of_scope" | "no_scope";
+  inScope: boolean;
+  excluded: boolean;
+}
+
+export interface ScopeEvaluateResult {
+  projectId: string;
+  scopeLoaded: boolean;
+  targets: ScopeTargetStatus[];
+}
+
+/** Backend projection: scope definition separate from enforcement state. */
+export async function authorizedScopeStatus(projectId = ""): Promise<AuthorizedScopeStatus> {
+  if (!hasBackend()) {
+    return {
+      projectId,
+      definition: { configured: false, loaded: false, included: 0, excluded: 0 },
+      enforcement: { modeEnabled: false, active: false, reason: "mode_off" },
+    };
+  }
+  return callBinding<AuthorizedScopeStatus>("AuthorizedScopeStatus", projectId);
+}
+
+/** Backend-evaluated target status via programs.Evaluate (never frontend authority). */
+export async function scopeEvaluate(
+  projectId: string,
+  targets: string[],
+): Promise<ScopeEvaluateResult> {
+  if (!hasBackend()) {
+    return {
+      projectId,
+      scopeLoaded: false,
+      targets: targets.map((target) => ({
+        target,
+        status: "no_scope",
+        inScope: false,
+        excluded: false,
+      })),
+    };
+  }
+  return callBinding<ScopeEvaluateResult>("ScopeEvaluate", projectId, targets);
+}
+
+/** Read-only project traffic contracts (Phase 0). */
+export interface TrafficFilter {
+  host?: string;
+  method?: string;
+  search?: string;
+  limit?: number;
+}
+
+export interface TrafficSummary {
+  id: string;
+  conversationId?: string;
+  source: string;
+  method: string;
+  url: string;
+  host: string;
+  scheme?: string;
+  respStatus?: number;
+  durationMs?: number;
+  startedAt: number;
+  hasReqBody: boolean;
+  hasRespBody: boolean;
+  reqBodySha256?: string;
+  respBodySha256?: string;
+}
+
+export interface TrafficFlowDetail extends TrafficSummary {
+  reqHeaders?: string;
+  reqBody?: string;
+  respHeaders?: string;
+  respBody?: string;
+}
+
+export interface EvidenceRef {
+  ref: string;
+  kind: "task" | "attachment" | "traffic" | "unknown";
+  id: string;
+  found: boolean;
+  summary?: string;
+}
+
+export async function trafficList(
+  projectId: string,
+  filter: TrafficFilter = {},
+): Promise<TrafficSummary[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<TrafficSummary[] | null>("TrafficList", projectId, filter));
+}
+
+export async function trafficGet(projectId: string, flowId: string): Promise<TrafficFlowDetail> {
+  return callBinding<TrafficFlowDetail>("TrafficGet", projectId, flowId);
+}
+
+export async function evidenceResolve(projectId: string, refs: string[]): Promise<EvidenceRef[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<EvidenceRef[] | null>("EvidenceResolve", projectId, refs));
 }
 
 /** Profil sesi per proyek (#28): replay header via param auth_profile. */

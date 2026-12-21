@@ -66,6 +66,10 @@ export function AuthProfilesSave(arg1, arg2) {
   return window['go']['main']['App']['AuthProfilesSave'](arg1, arg2);
 }
 
+export function AuthorizedScopeStatus(arg1) {
+  return window['go']['main']['App']['AuthorizedScopeStatus'](arg1);
+}
+
 export function BrowserLoginDone(arg1) {
   return window['go']['main']['App']['BrowserLoginDone'](arg1);
 }
@@ -188,6 +192,10 @@ export function DevRunTool(arg1, arg2) {
 
 export function EngagementSummary(arg1) {
   return window['go']['main']['App']['EngagementSummary'](arg1);
+}
+
+export function EvidenceResolve(arg1, arg2) {
+  return window['go']['main']['App']['EvidenceResolve'](arg1, arg2);
 }
 
 export function FindingSetState(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
@@ -350,6 +358,18 @@ export function ProviderTest() {
   return window['go']['main']['App']['ProviderTest']();
 }
 
+export function RunGet(arg1) {
+  return window['go']['main']['App']['RunGet'](arg1);
+}
+
+export function RunList(arg1, arg2) {
+  return window['go']['main']['App']['RunList'](arg1, arg2);
+}
+
+export function ScopeEvaluate(arg1, arg2) {
+  return window['go']['main']['App']['ScopeEvaluate'](arg1, arg2);
+}
+
 export function ScopeGet(arg1) {
   return window['go']['main']['App']['ScopeGet'](arg1);
 }
@@ -434,6 +454,10 @@ export function TaskSetDetection(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['TaskSetDetection'](arg1, arg2, arg3, arg4);
 }
 
+export function ToolAvailability(arg1) {
+  return window['go']['main']['App']['ToolAvailability'](arg1);
+}
+
 export function ToolDenyGet() {
   return window['go']['main']['App']['ToolDenyGet']();
 }
@@ -446,8 +470,20 @@ export function ToolList() {
   return window['go']['main']['App']['ToolList']();
 }
 
+export function TrafficGet(arg1, arg2) {
+  return window['go']['main']['App']['TrafficGet'](arg1, arg2);
+}
+
+export function TrafficList(arg1, arg2) {
+  return window['go']['main']['App']['TrafficList'](arg1, arg2);
+}
+
 export function WorkspaceAdd() {
   return window['go']['main']['App']['WorkspaceAdd']();
+}
+
+export function WorkspaceCreate(arg1) {
+  return window['go']['main']['App']['WorkspaceCreate'](arg1);
 }
 
 export function WorkspaceInfo() {

@@ -112,6 +112,8 @@ func (a *App) WorkspaceAdd() (*WorkspaceEntry, error) {
 // workspaceAddPath adalah inti WorkspaceAdd tanpa dialog — jalur yang
 // bisa dites. Nama proyek = nama folder.
 func (a *App) workspaceAddPath(path string) (*WorkspaceEntry, error) {
+	a.workspaceMu.Lock()
+	defer a.workspaceMu.Unlock()
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -163,6 +165,8 @@ func within(child, dir string) bool {
 // isinya TIDAK disentuh — percakapan yang masih menunjuk proyek ini
 // kembali menulis di workspace utama (resolver tidak menemukan ID).
 func (a *App) WorkspaceRemove(id string) error {
+	a.workspaceMu.Lock()
+	defer a.workspaceMu.Unlock()
 	list, err := a.loadWorkspaces()
 	if err != nil {
 		return err
@@ -182,6 +186,14 @@ func (a *App) WorkspaceRemove(id string) error {
 	}
 	if err := a.saveWorkspaces(out); err != nil {
 		return err
+	}
+	// Managed project folders keep their marker so startup reconciliation
+	// can distinguish intentional detachment from interrupted creation.
+	if m, ok := readManagedMarker(removed.Path); ok && m.ID == removed.ID {
+		m.Status = managedMarkerDetached
+		if err := writeManagedMarker(removed.Path, m); err != nil {
+			a.logger.Warn("app: mark detached project", "project", id, "err", err)
+		}
 	}
 	// Riwayat report milik proyek ini tidak akan pernah bisa diakses
 	// lagi (binding memvalidasi proyek terdaftar), jadi hapus barisnya.

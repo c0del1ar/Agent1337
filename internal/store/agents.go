@@ -34,6 +34,7 @@ const (
 type Agent struct {
 	ID             string `json:"id"`
 	ConversationID string `json:"conversationId"`
+	RunID          string `json:"runId,omitempty"`
 	// ParentID kosong untuk orchestrator.
 	ParentID  *string `json:"parentId,omitempty"`
 	Role      string  `json:"role"`
@@ -72,10 +73,10 @@ type AgentMessage struct {
 func (d *DB) InsertAgent(ctx context.Context, a Agent) error {
 	_, err := d.ExecContext(ctx, `
 		INSERT INTO agents (id, conversation_id, parent_id, role, objective,
-		                    status, created_at, finished_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		                    status, created_at, finished_at, run_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.ConversationID, a.ParentID, a.Role, a.Objective,
-		a.Status, a.CreatedAt, a.Finished)
+		a.Status, a.CreatedAt, a.Finished, NullString(a.RunID))
 	if err != nil {
 		return fmt.Errorf("store: insert agent: %w", err)
 	}
@@ -88,10 +89,10 @@ func (d *DB) GetAgent(ctx context.Context, id string) (Agent, error) {
 	var finished sql.NullInt64
 	err := d.QueryRowContext(ctx, `
 		SELECT id, conversation_id, parent_id, role, objective, status,
-		       created_at, finished_at
+		       created_at, finished_at, COALESCE(run_id, '')
 		FROM agents WHERE id = ?`, id).
 		Scan(&a.ID, &a.ConversationID, &a.ParentID, &a.Role, &a.Objective,
-			&a.Status, &a.CreatedAt, &finished)
+			&a.Status, &a.CreatedAt, &finished, &a.RunID)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return Agent{}, fmt.Errorf("store: agent %q tidak ditemukan", id)
@@ -168,7 +169,7 @@ func (d *DB) AgentDepth(ctx context.Context, id string) (int, error) {
 func (d *DB) ListChildAgents(ctx context.Context, parentID string) ([]Agent, error) {
 	rows, err := d.QueryContext(ctx, `
 		SELECT id, conversation_id, parent_id, role, objective, status,
-		       created_at, finished_at
+		       created_at, finished_at, COALESCE(run_id, '')
 		FROM agents WHERE parent_id = ? ORDER BY created_at ASC`, parentID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list child agents: %w", err)
@@ -183,7 +184,7 @@ func scanAgents(rows *sql.Rows) ([]Agent, error) {
 		var a Agent
 		var finished sql.NullInt64
 		if err := rows.Scan(&a.ID, &a.ConversationID, &a.ParentID, &a.Role,
-			&a.Objective, &a.Status, &a.CreatedAt, &finished); err != nil {
+			&a.Objective, &a.Status, &a.CreatedAt, &finished, &a.RunID); err != nil {
 			return nil, fmt.Errorf("store: scan agent: %w", err)
 		}
 		if finished.Valid {
@@ -260,7 +261,7 @@ func (d *DB) WorkerResult(ctx context.Context, workerID string) (string, bool, e
 func (d *DB) ListUnfinishedAgents(ctx context.Context) ([]Agent, error) {
 	rows, err := d.QueryContext(ctx, `
 		SELECT id, conversation_id, parent_id, role, objective, status,
-		       created_at, finished_at
+		       created_at, finished_at, COALESCE(run_id, '')
 		FROM agents
 		WHERE status NOT IN (?, ?, ?)
 		ORDER BY created_at ASC`,
@@ -277,7 +278,7 @@ func (d *DB) ListUnfinishedAgents(ctx context.Context) ([]Agent, error) {
 func (d *DB) ListAgentsByConversation(ctx context.Context, convID string) ([]Agent, error) {
 	rows, err := d.QueryContext(ctx, `
 		SELECT id, conversation_id, parent_id, role, objective, status,
-		       created_at, finished_at
+		       created_at, finished_at, COALESCE(run_id, '')
 		FROM agents WHERE conversation_id = ? ORDER BY created_at ASC, id ASC`, convID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list agents by conversation: %w", err)

@@ -44,6 +44,8 @@ export function AuthProfilesGet(arg1:string):Promise<Array<programs.AuthProfile>
 
 export function AuthProfilesSave(arg1:string,arg2:Array<programs.AuthProfile>):Promise<void>;
 
+export function AuthorizedScopeStatus(arg1:string):Promise<main.AuthorizedScopeStatus>;
+
 export function BrowserLoginDone(arg1:string):Promise<void>;
 
 export function BrowserLoginStart(arg1:string):Promise<browser.Platform>;
@@ -105,6 +107,8 @@ export function DesktopWindowState(arg1:boolean,arg2:boolean):Promise<void>;
 export function DevRunTool(arg1:string,arg2:Record<string, any>):Promise<gateway.Result>;
 
 export function EngagementSummary(arg1:string):Promise<store.EngagementSummary>;
+
+export function EvidenceResolve(arg1:string,arg2:Array<string>):Promise<Array<main.EvidenceRef>>;
 
 export function FindingSetState(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:string):Promise<store.Finding>;
 
@@ -186,6 +190,12 @@ export function ProviderSetModel(arg1:string):Promise<main.ProviderInfo>;
 
 export function ProviderTest():Promise<main.ProviderTestResult>;
 
+export function RunGet(arg1:string):Promise<store.Run>;
+
+export function RunList(arg1:string,arg2:number):Promise<Array<store.Run>>;
+
+export function ScopeEvaluate(arg1:string,arg2:Array<string>):Promise<main.ScopeEvaluateResult>;
+
 export function ScopeGet(arg1:string):Promise<programs.ScopeConfig>;
 
 export function ScopeSave(arg1:string,arg2:programs.ScopeConfig):Promise<programs.ScopeConfig>;
@@ -228,13 +238,21 @@ export function TaskResume(arg1:string):Promise<void>;
 
 export function TaskSetDetection(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
+export function ToolAvailability(arg1:string):Promise<main.ToolAvailabilityInfo>;
+
 export function ToolDenyGet():Promise<Array<string>>;
 
 export function ToolDenySet(arg1:Array<string>):Promise<Array<string>>;
 
 export function ToolList():Promise<Array<main.ToolInfo>>;
 
+export function TrafficGet(arg1:string,arg2:string):Promise<store.TrafficFlow>;
+
+export function TrafficList(arg1:string,arg2:store.TrafficFilter):Promise<Array<main.TrafficSummary>>;
+
 export function WorkspaceAdd():Promise<main.WorkspaceEntry>;
+
+export function WorkspaceCreate(arg1:string):Promise<main.WorkspaceEntry>;
 
 export function WorkspaceInfo():Promise<main.WorkspaceInfo>;
 

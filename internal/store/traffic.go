@@ -97,10 +97,10 @@ func (d *DB) GetTrafficFlow(ctx context.Context, projectID, id string) (TrafficF
 
 // TrafficFilter menyaring daftar flow (kosong = semua).
 type TrafficFilter struct {
-	Host   string
-	Method string
-	Search string // substring URL
-	Limit  int
+	Host   string `json:"host,omitempty"`
+	Method string `json:"method,omitempty"`
+	Search string `json:"search,omitempty"` // substring URL
+	Limit  int    `json:"limit,omitempty"`
 }
 
 // ListTrafficFlows daftar flow proyek, terbaru dulu.

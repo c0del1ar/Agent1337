@@ -250,6 +250,86 @@ export namespace main {
 	        this.kind = source["kind"];
 	    }
 	}
+	export class ScopeEnforcement {
+	    modeEnabled: boolean;
+	    active: boolean;
+	    reason: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScopeEnforcement(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.modeEnabled = source["modeEnabled"];
+	        this.active = source["active"];
+	        this.reason = source["reason"];
+	    }
+	}
+	export class ScopeDefinition {
+	    configured: boolean;
+	    loaded: boolean;
+	    included: number;
+	    excluded: number;
+	    platform?: string;
+	    handle?: string;
+	    name?: string;
+	    policyUrl?: string;
+	    syncedAt?: number;
+	    bugHuntingMode?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScopeDefinition(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.configured = source["configured"];
+	        this.loaded = source["loaded"];
+	        this.included = source["included"];
+	        this.excluded = source["excluded"];
+	        this.platform = source["platform"];
+	        this.handle = source["handle"];
+	        this.name = source["name"];
+	        this.policyUrl = source["policyUrl"];
+	        this.syncedAt = source["syncedAt"];
+	        this.bugHuntingMode = source["bugHuntingMode"];
+	    }
+	}
+	export class AuthorizedScopeStatus {
+	    projectId: string;
+	    definition: ScopeDefinition;
+	    enforcement: ScopeEnforcement;
+	
+	    static createFrom(source: any = {}) {
+	        return new AuthorizedScopeStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.definition = this.convertValues(source["definition"], ScopeDefinition);
+	        this.enforcement = this.convertValues(source["enforcement"], ScopeEnforcement);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class BugHuntingStatus {
 	    enabled: boolean;
 	    scopeLoaded: boolean;
@@ -371,6 +451,26 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class EvidenceRef {
+	    ref: string;
+	    kind: string;
+	    id: string;
+	    found: boolean;
+	    summary?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new EvidenceRef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ref = source["ref"];
+	        this.kind = source["kind"];
+	        this.id = source["id"];
+	        this.found = source["found"];
+	        this.summary = source["summary"];
+	    }
 	}
 	export class HexRow {
 	    offset: number;
@@ -727,6 +827,61 @@ export namespace main {
 		    return a;
 		}
 	}
+	
+	
+	export class ScopeTargetStatus {
+	    target: string;
+	    status: string;
+	    inScope: boolean;
+	    excluded: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScopeTargetStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.target = source["target"];
+	        this.status = source["status"];
+	        this.inScope = source["inScope"];
+	        this.excluded = source["excluded"];
+	    }
+	}
+	export class ScopeEvaluateResult {
+	    projectId: string;
+	    scopeLoaded: boolean;
+	    targets: ScopeTargetStatus[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ScopeEvaluateResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.scopeLoaded = source["scopeLoaded"];
+	        this.targets = this.convertValues(source["targets"], ScopeTargetStatus);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class SkillInfo {
 	    name: string;
 	    description: string;
@@ -749,6 +904,26 @@ export namespace main {
 	        this.loadCount = source["loadCount"];
 	    }
 	}
+	export class ToolAvailabilityInfo {
+	    name: string;
+	    available: boolean;
+	    binaries?: string[];
+	    missing?: string[];
+	    requiresPrivilege: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ToolAvailabilityInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.available = source["available"];
+	        this.binaries = source["binaries"];
+	        this.missing = source["missing"];
+	        this.requiresPrivilege = source["requiresPrivilege"];
+	    }
+	}
 	export class ToolInfo {
 	    name: string;
 	    version: string;
@@ -762,6 +937,8 @@ export namespace main {
 	    tactic?: string;
 	    tacticRank: number;
 	    offensive: boolean;
+	    binaries?: string[];
+	    requiresPrivilege: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ToolInfo(source);
@@ -781,6 +958,8 @@ export namespace main {
 	        this.tactic = source["tactic"];
 	        this.tacticRank = source["tacticRank"];
 	        this.offensive = source["offensive"];
+	        this.binaries = source["binaries"];
+	        this.requiresPrivilege = source["requiresPrivilege"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -800,6 +979,44 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class TrafficSummary {
+	    id: string;
+	    conversationId?: string;
+	    source: string;
+	    method: string;
+	    url: string;
+	    host: string;
+	    scheme?: string;
+	    respStatus?: number;
+	    durationMs?: number;
+	    startedAt: number;
+	    hasReqBody: boolean;
+	    hasRespBody: boolean;
+	    reqBodySha256?: string;
+	    respBodySha256?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TrafficSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.conversationId = source["conversationId"];
+	        this.source = source["source"];
+	        this.method = source["method"];
+	        this.url = source["url"];
+	        this.host = source["host"];
+	        this.scheme = source["scheme"];
+	        this.respStatus = source["respStatus"];
+	        this.durationMs = source["durationMs"];
+	        this.startedAt = source["startedAt"];
+	        this.hasReqBody = source["hasReqBody"];
+	        this.hasRespBody = source["hasRespBody"];
+	        this.reqBodySha256 = source["reqBodySha256"];
+	        this.respBodySha256 = source["respBodySha256"];
+	    }
 	}
 	export class WorkspaceEntry {
 	    id: string;
@@ -1563,6 +1780,7 @@ export namespace store {
 	export class Agent {
 	    id: string;
 	    conversationId: string;
+	    runId?: string;
 	    parentId?: string;
 	    role: string;
 	    objective: string;
@@ -1580,6 +1798,7 @@ export namespace store {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.conversationId = source["conversationId"];
+	        this.runId = source["runId"];
 	        this.parentId = source["parentId"];
 	        this.role = source["role"];
 	        this.objective = source["objective"];
@@ -1906,6 +2125,7 @@ export namespace store {
 	export class Message {
 	    id: string;
 	    conversationId: string;
+	    runId?: string;
 	    role: string;
 	    content: string;
 	    reasoning?: string;
@@ -1923,6 +2143,7 @@ export namespace store {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.conversationId = source["conversationId"];
+	        this.runId = source["runId"];
 	        this.role = source["role"];
 	        this.content = source["content"];
 	        this.reasoning = source["reasoning"];
@@ -1975,7 +2196,108 @@ export namespace store {
 	        this.durMs = source["durMs"];
 	    }
 	}
+	export class Run {
+	    id: string;
+	    conversationId?: string;
+	    projectId?: string;
+	    trigger: string;
+	    parentRunId?: string;
+	    initiatingMessageId?: string;
+	    playbookId?: string;
+	    resumedTaskId?: string;
+	    status: string;
+	    errorKind?: string;
+	    outcomeJson?: string;
+	    createdAt: number;
+	    startedAt?: number;
+	    finishedAt?: number;
 	
+	    static createFrom(source: any = {}) {
+	        return new Run(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.conversationId = source["conversationId"];
+	        this.projectId = source["projectId"];
+	        this.trigger = source["trigger"];
+	        this.parentRunId = source["parentRunId"];
+	        this.initiatingMessageId = source["initiatingMessageId"];
+	        this.playbookId = source["playbookId"];
+	        this.resumedTaskId = source["resumedTaskId"];
+	        this.status = source["status"];
+	        this.errorKind = source["errorKind"];
+	        this.outcomeJson = source["outcomeJson"];
+	        this.createdAt = source["createdAt"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	    }
+	}
+	
+	
+	export class TrafficFilter {
+	    host?: string;
+	    method?: string;
+	    search?: string;
+	    limit?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TrafficFilter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.method = source["method"];
+	        this.search = source["search"];
+	        this.limit = source["limit"];
+	    }
+	}
+	export class TrafficFlow {
+	    id: string;
+	    projectId: string;
+	    conversationId?: string;
+	    source: string;
+	    method: string;
+	    url: string;
+	    host: string;
+	    scheme?: string;
+	    reqHeaders?: string;
+	    reqBody?: string;
+	    reqBodySha256?: string;
+	    respStatus?: number;
+	    respHeaders?: string;
+	    respBody?: string;
+	    respBodySha256?: string;
+	    durationMs?: number;
+	    startedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TrafficFlow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.projectId = source["projectId"];
+	        this.conversationId = source["conversationId"];
+	        this.source = source["source"];
+	        this.method = source["method"];
+	        this.url = source["url"];
+	        this.host = source["host"];
+	        this.scheme = source["scheme"];
+	        this.reqHeaders = source["reqHeaders"];
+	        this.reqBody = source["reqBody"];
+	        this.reqBodySha256 = source["reqBodySha256"];
+	        this.respStatus = source["respStatus"];
+	        this.respHeaders = source["respHeaders"];
+	        this.respBody = source["respBody"];
+	        this.respBodySha256 = source["respBodySha256"];
+	        this.durationMs = source["durationMs"];
+	        this.startedAt = source["startedAt"];
+	    }
+	}
 
 }
 

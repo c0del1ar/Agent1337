@@ -68,6 +68,9 @@ type App struct {
 	// proxy mengelola listener traffic capture per proyek (P0 core-gaps).
 	// Nil pada test tanpa wiring.
 	proxy *proxy.Manager
+	// workspaceMu serializes managed project creation/removal and startup
+	// reconciliation so registry updates cannot race each other.
+	workspaceMu sync.Mutex
 	// playbookWG menunggu goroutine run playbook (run produksi async
 	// di bawah a.ctx; test menunggu lewat ini).
 	playbookWG     sync.WaitGroup
@@ -160,6 +163,11 @@ func (a *App) startup(ctx context.Context) {
 	// Sesi Private tidak boleh bertahan melewati restart — sisa crash
 	// dibersihkan sebelum UI membaca daftar percakapan.
 	a.purgeStaleEphemeralSessions(ctx)
+	// Reconcile interrupted managed-project creation before the UI reads
+	// the registry or housekeeping starts.
+	if err := a.reconcileManagedProjects(); err != nil {
+		a.logger.Warn("app: reconcile managed projects", "err", err)
+	}
 	// Retensi & kebersihan workspace (PLAN/06 §5): prune task_logs > 7
 	// hari + sapu folder Results yatim, sekarang lalu tiap 24 jam.
 	housekeeping.Start(ctx, a.db, a.workspace, a.logger)
@@ -317,7 +325,7 @@ func (a *App) ToolList() []ToolInfo {
 			Params: t.Params, MaxTargets: t.MaxTargets,
 			MitreID: t.MitreID, MitreName: t.MitreName,
 			Tactic: string(registry.TacticFor(t.MitreID)), TacticRank: registry.TacticRankOf(t.MitreID),
-			Offensive: t.Offensive,
+			Offensive: t.Offensive, Binaries: t.Binaries, RequiresPrivilege: t.RequiresPrivilege,
 		})
 	}
 	return out
@@ -345,6 +353,12 @@ type ToolInfo struct {
 	// butuh-scope sebelum submit — panggilannya ditolak gateway sampai
 	// proyek memuat program scope.
 	Offensive bool `json:"offensive"`
+	// Binaries adalah persyaratan binary eksternal dari registry; entri
+	// boleh berisi alternatif "a|b" (cukup satu terpasang).
+	Binaries []string `json:"binaries,omitempty"`
+	// RequiresPrivilege menandai tool yang butuh hak akses lebih tinggi
+	// pada platform target (metadata manifest, bukan gate eksekusi).
+	RequiresPrivilege bool `json:"requiresPrivilege"`
 }
 
 // DevRunTool adalah "direct mode" dev (PLAN/08 Phase 1): menjalankan tool

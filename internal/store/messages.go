@@ -39,6 +39,7 @@ type ToolResultRecord struct {
 type Message struct {
 	ID             string `json:"id"`
 	ConversationID string `json:"conversationId"`
+	RunID          string `json:"runId,omitempty"`
 	Role           string `json:"role"` // user|assistant|system_error
 	Content        string `json:"content"`
 	// Reasoning: thinking model (reasoning_content) untuk baris assistant —
@@ -78,9 +79,9 @@ func (d *DB) InsertMessage(ctx context.Context, m Message) error {
 		m.CreatedAt = time.Now().Unix()
 	}
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO messages (id, conversation_id, role, content, reasoning, tool_calls, tool_results, attachments, error_kind, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.ConversationID, m.Role, m.Content, m.Reasoning, tc, tr, att, m.ErrorKind, m.CreatedAt)
+		INSERT INTO messages (id, conversation_id, role, content, reasoning, tool_calls, tool_results, attachments, error_kind, run_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.ConversationID, m.Role, m.Content, m.Reasoning, tc, tr, att, m.ErrorKind, NullString(m.RunID), m.CreatedAt)
 	if err != nil {
 		return fmt.Errorf("store: insert message: %w", err)
 	}
@@ -96,6 +97,7 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 		       COALESCE(tool_results, '[]'),
 		       COALESCE(attachments, '[]'),
 		       COALESCE(error_kind, ''),
+		       COALESCE(run_id, ''),
 		       created_at
 		FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, id ASC`, conversationID)
 	if err != nil {
@@ -106,7 +108,7 @@ func (d *DB) ListMessages(ctx context.Context, conversationID string) ([]Message
 	for rows.Next() {
 		var m Message
 		var tc, tr, att string
-		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Reasoning, &tc, &tr, &att, &m.ErrorKind, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Reasoning, &tc, &tr, &att, &m.ErrorKind, &m.RunID, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		if tc != "" && tc != "null" {

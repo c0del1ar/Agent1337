@@ -82,7 +82,7 @@ func defaultWorkspaceRoot() (string, error) {
 // ensureWorkspaceLayout membuat struktur direktori workspace sesuai
 // PLAN/06-DATA-MODEL.md §2.
 func ensureWorkspaceLayout(root string) error {
-	for _, dir := range []string{"", "audit", "Attachments", "Results", "logs"} {
+	for _, dir := range []string{"", "audit", "Attachments", "Results", "logs", "Projects"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			return fmt.Errorf("workspace: create %s: %w", dir, err)
 		}

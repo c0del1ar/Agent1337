@@ -10,6 +10,7 @@ import (
 type Task struct {
 	ID             string  `json:"id"`
 	ConversationID *string `json:"conversationId,omitempty"`
+	RunID          string  `json:"runId,omitempty"`
 	Tool           string  `json:"tool"`
 	ToolVersion    string  `json:"toolVersion"`
 	Status         string  `json:"status"`
@@ -36,11 +37,11 @@ func (d *DB) CreateTask(ctx context.Context, t Task) error {
 	_, err := d.ExecContext(ctx, `
 		INSERT INTO tasks (id, conversation_id, tool, tool_version, status, fail_reason,
 		                   params, workdir, created_at, started_at, finished_at,
-		                   gate_level, gate_reason, gate_subject)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                   gate_level, gate_reason, gate_subject, run_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.ConversationID, t.Tool, t.ToolVersion, t.Status, t.FailReason,
 		t.Params, t.Workdir, t.CreatedAt, t.StartedAt, t.FinishedAt,
-		t.GateLevel, t.GateReason, t.GateSubject)
+		t.GateLevel, t.GateReason, t.GateSubject, NullString(t.RunID))
 	if err != nil {
 		return fmt.Errorf("store: create task: %w", err)
 	}
@@ -134,7 +135,7 @@ func taskSelect() string {
 		params, workdir, created_at, started_at, finished_at,
 		detection, detection_note, detection_rule,
 		gate_level, gate_reason, gate_subject, gate_decision,
-		gate_decided_at FROM tasks`
+		gate_decided_at, COALESCE(run_id, '') FROM tasks`
 }
 
 func scanTask(row *sql.Row) (Task, error) {
@@ -143,7 +144,7 @@ func scanTask(row *sql.Row) (Task, error) {
 		&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt,
 		&t.Detection, &t.DetectionNote, &t.DetectionRule,
 		&t.GateLevel, &t.GateReason, &t.GateSubject, &t.GateDecision,
-		&t.GateDecidedAt)
+		&t.GateDecidedAt, &t.RunID)
 	return t, err
 }
 
@@ -155,7 +156,7 @@ func scanTasks(rows *sql.Rows) ([]Task, error) {
 			&t.FailReason, &t.Params, &t.Workdir, &t.CreatedAt, &t.StartedAt, &t.FinishedAt,
 			&t.Detection, &t.DetectionNote, &t.DetectionRule,
 			&t.GateLevel, &t.GateReason, &t.GateSubject, &t.GateDecision,
-			&t.GateDecidedAt); err != nil {
+			&t.GateDecidedAt, &t.RunID); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

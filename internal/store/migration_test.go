@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-const latestMigrationVersion = 16
+const latestMigrationVersion = 18
 
 func openAtPath(t *testing.T, path string) *DB {
 	t.Helper()
@@ -38,7 +38,7 @@ func TestMigrationFreshOpenAppliesEverything(t *testing.T) {
 	}
 
 	// Tabel inti hasil migrasi harus benar-benar ada.
-	for _, table := range []string{"tasks", "messages", "agents", "task_logs", "artifacts", "task_results", "compaction", "reports", "traffic_flows", "finding_traffic", "assets", "asset_edges", "exploration_nodes", "coverage_entries", "finding_retests"} {
+	for _, table := range []string{"tasks", "messages", "agents", "task_logs", "artifacts", "task_results", "compaction", "reports", "traffic_flows", "finding_traffic", "assets", "asset_edges", "exploration_nodes", "coverage_entries", "finding_retests", "runs"} {
 		var n int
 		err := db.QueryRow(
 			`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n)
@@ -126,7 +126,7 @@ func TestPendingMigrationsOrderingAndNames(t *testing.T) {
 	if len(all) != latestMigrationVersion {
 		t.Fatalf("jumlah migrasi = %d, ingin %d", len(all), latestMigrationVersion)
 	}
-	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction", "workspaces", "reasoning", "reports", "findings", "findings_lifecycle", "traffic", "graph", "findings_retest", "private_sessions", "message_error_kind"}
+	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction", "workspaces", "reasoning", "reports", "findings", "findings_lifecycle", "traffic", "graph", "findings_retest", "private_sessions", "message_error_kind", "runs", "evidence_lookup"}
 	for i, m := range all {
 		if m.version != i+1 {
 			t.Errorf("migrasi[%d].version = %d, ingin %d (harus terurut naik)", i, m.version, i+1)
