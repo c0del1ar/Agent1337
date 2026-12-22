@@ -16,6 +16,7 @@ import (
 
 	"agent1337/internal/perf"
 	"agent1337/internal/registry"
+	"agent1337/internal/runstate"
 	"agent1337/internal/store"
 )
 
@@ -45,6 +46,10 @@ type Manager struct {
 	// terikat proyek (multi-workspace, PLAN/08 post-MVP). Nil = semua
 	// task menulis di workspace utama (perilaku lama).
 	workspaceFor func(convID string) (string, bool)
+	// workspaceForProject resolves project → folder root for Playbook Runs
+	// that have no fake conversation (RunID → project_id).
+	workspaceForProject func(projectID string) (string, bool)
+	runs                *runstate.Service
 
 	mu      sync.Mutex
 	tasks   map[string]*Task
@@ -201,6 +206,8 @@ func New(db *store.DB, workspace string, logger *slog.Logger) *Manager {
 		batchStop: make(chan struct{}),
 	}
 	m.limCond = sync.NewCond(&m.limMu)
+	m.runs = runstate.New(db, logger)
+	m.runs.SetEmitter(m.emit)
 	return m
 }
 
@@ -268,6 +275,12 @@ func (m *Manager) SetSink(s EventSink) { m.sink.Set(s) }
 // dipanggil sekali dari startup app.
 func (m *Manager) SetWorkspaceResolver(fn func(convID string) (string, bool)) {
 	m.workspaceFor = fn
+}
+
+// SetProjectWorkspaceResolver memasang resolver projectID → folder root
+// proyek. Dipakai task dari Playbook Run tanpa percakapan (Run → project).
+func (m *Manager) SetProjectWorkspaceResolver(fn func(projectID string) (string, bool)) {
+	m.workspaceForProject = fn
 }
 
 // Start menjalankan worker pool + aggregator batching 200ms. Manager
@@ -338,8 +351,14 @@ func (m *Manager) stopWithStatus(final Status, fail string) {
 			}
 			t.setStatus(final, fail)
 			m.finalizeDir(t)
+			if t.RunID != "" {
+				m.runs.TaskFinished(ctxB, t.RunID, t.ID, t.Tool, string(final), fail)
+			}
 			m.emit("task:status", statusPayload{t.ID, string(final), fail})
 		}
+		// Shutdown ends bounded execution attempts; no Run stays active in
+		// a closed process. Startup recovery remains idempotent for crashes.
+		_, _ = m.runs.Recover(context.Background())
 	})
 }
 
@@ -352,7 +371,12 @@ func (m *Manager) Submit(tool *registry.Tool, params map[string]any, convID stri
 // SubmitExtra varian Submit dengan Input.Extra data-only (issue #28) —
 // dipakai gateway untuk header sesi; extra tidak pernah dipersist.
 func (m *Manager) SubmitExtra(tool *registry.Tool, params map[string]any, convID string, extra map[string]any) (*Task, error) {
-	t, err := m.create(tool, params, convID, nil, extra)
+	return m.SubmitExtraWithRun(tool, params, convID, "", extra)
+}
+
+// SubmitExtraWithRun is SubmitExtra with an explicit Run association.
+func (m *Manager) SubmitExtraWithRun(tool *registry.Tool, params map[string]any, convID, runID string, extra map[string]any) (*Task, error) {
+	t, err := m.create(tool, params, convID, runID, nil, extra)
 	if err != nil {
 		return nil, err
 	}
@@ -369,18 +393,25 @@ func (m *Manager) SubmitExtra(tool *registry.Tool, params map[string]any, convID
 // create membuat task + folder kerja + baris DB tanpa mengantrekan,
 // lalu mendaftarkannya di memori. Dipakai Submit (langsung jalan) dan
 // SubmitPending (parkir menunggu persetujuan). gate non-nil ditulis ke
-func (m *Manager) create(tool *registry.Tool, params map[string]any, convID string, gate *registry.GateVerdict, extra map[string]any) (*Task, error) {
+func (m *Manager) create(tool *registry.Tool, params map[string]any, convID, runID string, gate *registry.GateVerdict, extra map[string]any) (*Task, error) {
 	id := "t_" + ulid.Make().String()
 	now := time.Now().Unix()
 	date := time.Now().Format("2006-01-02")
 	// Multi-workspace (PLAN/08 post-MVP): task milik percakapan yang
 	// terikat proyek menulis Results di folder proyeknya — bukti file
-	// per klien terpisah total. Tanpa resolver (atau percakapan umum),
-	// root workspace utama yang dipakai seperti dulu.
+	// per klien terpisah total. Playbook Runs without a conversation resolve
+	// the project through the Run, still writing inside the project root.
 	root := m.workspace
+	ctxB := context.Background()
 	if m.workspaceFor != nil && convID != "" {
 		if ws, ok := m.workspaceFor(convID); ok && ws != "" {
 			root = ws
+		}
+	} else if runID != "" && m.workspaceForProject != nil {
+		if run, err := m.db.GetRun(ctxB, runID); err == nil && run.ProjectID != "" {
+			if ws, ok := m.workspaceForProject(run.ProjectID); ok && ws != "" {
+				root = ws
+			}
 		}
 	}
 	workdir := filepath.Join(root, "Results", date, id+".tmp")
@@ -388,7 +419,7 @@ func (m *Manager) create(tool *registry.Tool, params map[string]any, convID stri
 		return nil, fmt.Errorf("taskmgr: create workdir: %w", err)
 	}
 
-	t := newTask(id, tool.Name, tool.Version, convID, params, workdir, now, extra)
+	t := newTask(id, tool.Name, tool.Version, convID, runID, params, workdir, now, extra)
 	if gate != nil {
 		t.setGate(gate.Level, gate.Reason, gate.Subject)
 	}
@@ -398,8 +429,11 @@ func (m *Manager) create(tool *registry.Tool, params map[string]any, convID stri
 	if gate != nil {
 		row.GateLevel, row.GateReason, row.GateSubject = gate.Level, gate.Reason, gate.Subject
 	}
-	if err := m.db.CreateTask(context.Background(), row); err != nil {
+	if err := m.db.CreateTask(ctxB, row); err != nil {
 		return nil, err
+	}
+	if runID != "" {
+		m.runs.TaskCreated(ctxB, runID, id, tool.Name)
 	}
 
 	m.mu.Lock()
@@ -429,7 +463,13 @@ func (m *Manager) SubmitPending(tool *registry.Tool, params map[string]any, conv
 // (issue #28) — task ber-gate yang membawa header sesi tetap
 // menyimpannya di memori saat menunggu persetujuan user.
 func (m *Manager) SubmitPendingExtra(tool *registry.Tool, params map[string]any, convID string, req registry.GateVerdict, extra map[string]any) (*Task, error) {
-	t, err := m.create(tool, params, convID, &req, extra)
+	return m.SubmitPendingExtraWithRun(tool, params, convID, "", req, extra)
+}
+
+// SubmitPendingExtraWithRun is SubmitPendingExtra with an explicit Run
+// association; pending_gate_count is incremented on the Run.
+func (m *Manager) SubmitPendingExtraWithRun(tool *registry.Tool, params map[string]any, convID, runID string, req registry.GateVerdict, extra map[string]any) (*Task, error) {
+	t, err := m.create(tool, params, convID, runID, &req, extra)
 	if err != nil {
 		return nil, err
 	}
@@ -440,6 +480,10 @@ func (m *Manager) SubmitPendingExtra(tool *registry.Tool, params map[string]any,
 	t.setStatus(StatusPendingConfirmation, "")
 	if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusPendingConfirmation), nil, nil, nil); err != nil {
 		m.logger.Error("taskmgr: park task", "err", err)
+	}
+
+	if runID != "" {
+		m.runs.PendingGateAdded(ctxB, runID, t.ID, tool.Name)
 	}
 
 	m.emit("task:created", t.SnapshotDTO())
@@ -486,6 +530,9 @@ func (m *Manager) Approve(id string) error {
 		m.logger.Error("taskmgr: un-park task", "err", err)
 	}
 
+	if t.RunID != "" {
+		m.runs.PendingGateResolved(ctxB, t.RunID, id, t.Tool, "approved", "")
+	}
 	t.setStatus(StatusQueued, "")
 	m.emit("task:gate_decision", gateDecisionPayload{TaskID: id, Decision: "approved"})
 	m.emit("task:status", statusPayload{id, string(StatusQueued), ""})
@@ -538,6 +585,9 @@ func (m *Manager) finishDenied(t *Task, reason string) {
 	if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusCanceled), &fail, nil, &now); err != nil {
 		m.logger.Error("taskmgr: cancel denied task", "err", err)
 	}
+	if t.RunID != "" {
+		m.runs.PendingGateResolved(ctxB, t.RunID, t.ID, t.Tool, "denied", reason)
+	}
 	t.setStatus(StatusCanceled, reason)
 	m.finalizeDir(t)
 	m.emit("task:gate_decision", gateDecisionPayload{TaskID: t.ID, Decision: "denied", Reason: reason})
@@ -576,12 +626,22 @@ func (m *Manager) Cancel(id string) error {
 	switch {
 	case prev == StatusPendingConfirmation:
 		// Belum ada yang berjalan; cukup batalkan tanpa sentuhan worker.
+		// CAS gate pertama-menang: cancel mengunci keputusan sehingga
+		// approve/deny yang datang belakangan (UI basi/timer) ditolak.
+		if !t.decideGate("denied") {
+			return fmt.Errorf("taskmgr: task %s sudah diputuskan", id)
+		}
 		m.stopGateTimer(t)
-		t.setStatus(StatusCanceled, "canceled_by_user")
 		ctx := context.Background()
 		fin := time.Now().Unix()
+		_ = m.db.SetGateDecision(ctx, id, "denied", fin)
+		t.setStatus(StatusCanceled, "canceled_by_user")
 		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceled), strPtr("canceled_by_user"), nil, &fin)
 		m.finalizeDir(t)
+		if t.RunID != "" {
+			m.runs.PendingGateResolved(ctx, t.RunID, t.ID, t.Tool, "canceled", "canceled_by_user")
+		}
+		m.emit("task:gate_decision", gateDecisionPayload{TaskID: id, Decision: "denied", Reason: "canceled_by_user"})
 		m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), "canceled_by_user"})
 		// Task ber-gate dibatalkan sebelum diputuskan: model tetap harus
 		// diberi tahu, kalau tidak giliran lanjutannya tidak pernah tahu.
@@ -632,6 +692,32 @@ func (m *Manager) Cancel(id string) error {
 // Pool berukuran ≥2, jadi satu task paused tidak pernah membekukan
 // antrean; bila SEMUA slot paused, task lain menunggu di queue —
 // keterbatasan yang disengaja agar state tool tidak perlu dibangun ulang.
+
+// runHasActiveUnpausedTask reports whether another task for the same Run is
+// still live and not paused. The Run only becomes paused once every live
+// task in it is paused; independent running work keeps the Run executing.
+func (m *Manager) runHasActiveUnpausedTask(runID, excludeID string) bool {
+	if runID == "" {
+		return false
+	}
+	m.mu.Lock()
+	var others []*Task
+	for id, t := range m.tasks {
+		if id == excludeID || t.RunID != runID {
+			continue
+		}
+		others = append(others, t)
+	}
+	m.mu.Unlock()
+	for _, t := range others {
+		st := t.GetStatus()
+		if !st.Terminal() && st != StatusPaused {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) Pause(id string) error {
 	m.mu.Lock()
 	t, ok := m.tasks[id]
@@ -649,6 +735,9 @@ func (m *Manager) Pause(id string) error {
 	ctxB := context.Background()
 	t.setStatus(StatusPaused, "")
 	_ = m.db.UpdateTaskStatus(ctxB, id, string(StatusPaused), nil, nil, nil)
+	if t.RunID != "" && !m.runHasActiveUnpausedTask(t.RunID, t.ID) {
+		m.runs.PauseForRun(ctxB, t.RunID)
+	}
 	m.emit("task:status", statusPayload{t.ID, string(StatusPaused), ""})
 	return nil
 }
@@ -672,6 +761,9 @@ func (m *Manager) Resume(id string) error {
 	t.setStatus(StatusRunning, "")
 	// started_at tidak dioverwrite: ini kelanjutan, bukan mulai baru.
 	_ = m.db.UpdateTaskStatus(ctxB, id, string(StatusRunning), nil, nil, nil)
+	if t.RunID != "" {
+		m.runs.ResumeForRun(ctxB, t.RunID)
+	}
 	m.emit("task:status", statusPayload{t.ID, string(StatusRunning), ""})
 	return nil
 }
@@ -716,6 +808,9 @@ func (m *Manager) runTask(t *Task) {
 	ctxB := context.Background()
 	startTS := started.Unix()
 	_ = m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusRunning), nil, &startTS, nil)
+	if t.RunID != "" {
+		m.runs.TaskStarted(ctxB, t.RunID, t.ID, t.Tool)
+	}
 	m.emit("task:status", statusPayload{t.ID, string(StatusRunning), ""})
 
 	em := newTaskEmitter(m, t)
@@ -846,6 +941,9 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 		fail = &failReason
 	}
 	_ = m.db.UpdateTaskStatus(ctxB, t.ID, string(status), fail, nil, &fin)
+	if t.RunID != "" {
+		m.runs.TaskFinished(ctxB, t.RunID, t.ID, t.Tool, string(status), failReason)
+	}
 
 	m.emit("task:counters", countersPayload{t.ID, out.Summary.Counters})
 	m.emit("task:status", statusPayload{t.ID, string(status), failReason})

@@ -24,10 +24,11 @@ func (g *Gateway) checkOffensiveScope(ctx context.Context, convID string, tool *
 	if !tool.Offensive {
 		return true
 	}
-	if !programs.BugHuntingEnabledForConv(ctx, g.db, convID) {
+	wsID := g.projectIDFor(ctx, convID)
+	if !programs.BugHuntingEnabled(ctx, g.db, wsID) {
 		return true
 	}
-	return programs.ScopeLoaded(ctx, g.db, programs.WorkspaceIDFor(ctx, g.db, convID))
+	return programs.ScopeLoaded(ctx, g.db, wsID)
 }
 
 // offensiveBlockError pesan penolakan untuk model: sebut kelasnya, kenapa

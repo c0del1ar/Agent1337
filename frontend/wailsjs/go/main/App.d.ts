@@ -16,6 +16,8 @@ export function AgentCancel(arg1:string):Promise<void>;
 
 export function AgentList(arg1:string):Promise<Array<store.Agent>>;
 
+export function AgentListRecent(arg1:number):Promise<Array<store.Agent>>;
+
 export function AgentModeGet(arg1:string):Promise<string>;
 
 export function AgentModeSet(arg1:string,arg2:string):Promise<string>;
@@ -63,6 +65,8 @@ export function ChatContinue(arg1:string):Promise<void>;
 export function ChatQueueList():Promise<Array<agent.QueueInfo>>;
 
 export function ChatQueueRemove(arg1:string):Promise<boolean>;
+
+export function ChatRetry(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
 export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
@@ -168,7 +172,7 @@ export function PlaybookDelete(arg1:string):Promise<void>;
 
 export function PlaybookList():Promise<Array<main.Playbook>>;
 
-export function PlaybookRun(arg1:string,arg2:string):Promise<main.PlaybookRunView>;
+export function PlaybookRun(arg1:string,arg2:string,arg3:string):Promise<main.PlaybookRunView>;
 
 export function PlaybookSave(arg1:main.Playbook):Promise<main.Playbook>;
 
@@ -196,9 +200,13 @@ export function ProviderSetModel(arg1:string):Promise<main.ProviderInfo>;
 
 export function ProviderTest():Promise<main.ProviderTestResult>;
 
+export function RunDetail(arg1:string,arg2:string):Promise<main.RunDetailView>;
+
 export function RunGet(arg1:string):Promise<store.Run>;
 
 export function RunList(arg1:string,arg2:number):Promise<Array<store.Run>>;
+
+export function RunSearch(arg1:main.RunFilter):Promise<Array<main.RunSummary>>;
 
 export function ScopeEvaluate(arg1:string,arg2:Array<string>):Promise<main.ScopeEvaluateResult>;
 
@@ -241,6 +249,8 @@ export function TaskPause(arg1:string):Promise<void>;
 export function TaskResultsPage(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number):Promise<main.ResultPage>;
 
 export function TaskResume(arg1:string):Promise<void>;
+
+export function TaskRetry(arg1:string):Promise<gateway.Result>;
 
 export function TaskSetDetection(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 

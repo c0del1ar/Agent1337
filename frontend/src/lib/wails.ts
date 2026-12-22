@@ -71,6 +71,7 @@ export interface TaskDTO {
   status: TaskStatus;
   failReason?: string;
   conversationId?: string;
+  runId?: string;
   params: Record<string, unknown>;
   workdir: string;
   createdAt: number;
@@ -352,11 +353,88 @@ export interface AgentRun {
   playbookId?: string;
   resumedTaskId?: string;
   status: RunStatus;
+  pendingGateCount: number;
   errorKind?: string;
   outcomeJson?: string;
   createdAt: number;
   startedAt?: number;
   finishedAt?: number;
+}
+
+export interface RunFilter {
+  projectId?: string;
+  status?: RunStatus | "";
+  trigger?: string;
+  query?: string;
+  limit?: number;
+}
+
+export interface RunSummary extends AgentRun {
+  projectName?: string;
+  conversationTitle?: string;
+  taskCount: number;
+  activeTaskCount: number;
+  agentCount: number;
+  activeAgentCount: number;
+}
+
+export interface RunEvent {
+  id: number;
+  runId: string;
+  kind: string;
+  label: string;
+  taskId?: string;
+  agentId?: string;
+  createdAt: number;
+  detailJson?: string;
+}
+
+export interface RunEventPayload {
+  runId: string;
+  event: RunEvent;
+}
+
+export interface RunTaskSummary {
+  id: string;
+  tool: string;
+  toolVersion: string;
+  status: TaskStatus;
+  failReason?: string;
+  conversationId?: string;
+  runId?: string;
+  createdAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+  gateLevel?: RiskLevel;
+  gateReason?: string;
+  gateSubject?: string;
+  gateDecision?: "" | "approved" | "denied";
+}
+
+export interface RunGateSummary {
+  taskId: string;
+  tool: string;
+  level?: string;
+  reason?: string;
+  subject?: string;
+  decision?: string;
+  status: TaskStatus;
+}
+
+export interface RunDetailView {
+  run: AgentRun;
+  projectName?: string;
+  conversationTitle?: string;
+  events: RunEvent[];
+  tasks: RunTaskSummary[];
+  agents: AgentInfo[];
+  gates: RunGateSummary[];
+  parent?: AgentRun;
+  children: AgentRun[];
+  taskCount: number;
+  activeTaskCount: number;
+  agentCount: number;
+  activeAgentCount: number;
 }
 
 export interface GatewayResult {
@@ -589,6 +667,7 @@ export type AgentStatus = "idle" | "running" | "waiting" | "done" | "failed" | "
 export interface AgentInfo {
   id: string;
   conversationId: string;
+  runId?: string;
   parentId?: string;
   role: AgentRole;
   objective: string;
@@ -1213,7 +1292,7 @@ export async function toolAvailability(name: string): Promise<ToolAvailabilityIn
   return callBinding<ToolAvailabilityInfo>("ToolAvailability", name);
 }
 
-/** Read-only persisted Runs (Phase 0). Empty projectId lists across projects. */
+/** Persisted Runs. Empty projectId lists across projects. */
 export async function runList(projectId = "", limit = 50): Promise<AgentRun[]> {
   if (!hasBackend()) return [];
   return asArray(await callBinding<AgentRun[] | null>("RunList", projectId, limit));
@@ -1224,6 +1303,37 @@ export async function runGet(id: string): Promise<AgentRun | null> {
   return callBinding<AgentRun>("RunGet", id);
 }
 
+/** Project-scoped or global Run inventory with bounded filters. */
+export async function runSearch(filter: RunFilter = {}): Promise<RunSummary[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<RunSummary[] | null>("RunSearch", filter));
+}
+
+/** Run detail. Pass projectId for project-scoped access; empty = Operations global. */
+export async function runDetail(projectId: string, id: string): Promise<RunDetailView | null> {
+  if (!hasBackend()) return null;
+  try {
+    const detail = await callBinding<RunDetailView>("RunDetail", projectId, id);
+    if (!detail) return null;
+    return {
+      ...detail,
+      events: asArray(detail.events),
+      tasks: asArray(detail.tasks),
+      agents: asArray(detail.agents),
+      gates: asArray(detail.gates),
+      children: asArray(detail.children),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Recent persisted agents for Operations. */
+export async function agentListRecent(limit = 100): Promise<AgentInfo[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<AgentInfo[] | null>("AgentListRecent", limit));
+}
+
 export async function devRunTool(
   tool: string,
   args: Record<string, unknown>,
@@ -1232,6 +1342,14 @@ export async function devRunTool(
     return { status: "error", error: "backend not running (wails dev)" };
   }
   return callBinding<GatewayResult>("DevRunTool", tool, args);
+}
+
+/** Re-run a persisted task as a new retry Run linked to its source Run. */
+export async function taskRetry(taskId: string): Promise<GatewayResult> {
+  if (!hasBackend()) {
+    return { status: "error", error: "backend not running (wails dev)" };
+  }
+  return callBinding<GatewayResult>("TaskRetry", taskId);
 }
 
 export async function conversationExportReport(
@@ -1324,6 +1442,16 @@ export async function chatSend(
 export async function chatContinue(convId: string): Promise<void> {
   if (!hasBackend()) throw new Error("backend not running");
   return callBinding<void>("ChatContinue", convId);
+}
+
+/** Retry a failed/stopped user turn as a new Run linked to the prior Run. */
+export async function chatRetry(
+  convId: string,
+  text: string,
+  attachmentIds: string[] = [],
+): Promise<void> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<void>("ChatRetry", convId, text, attachmentIds);
 }
 
 // ---- antrean giliran (PLAN/13 §5 #2) ----
@@ -2006,12 +2134,16 @@ export interface Playbook {
 
 export interface PlaybookRunView {
   playbookId: string;
+  projectId: string;
   convId: string;
+  runId: string;
   steps: number;
 }
 
 export interface PlaybookStepEvent {
   playbookId: string;
+  projectId?: string;
+  runId?: string;
   name: string;
   convId: string;
   step: number;
@@ -2040,9 +2172,10 @@ export async function playbookDelete(id: string): Promise<void> {
 
 export async function playbookRun(
   id: string,
-  convId: string,
+  projectId: string,
+  convId = "",
 ): Promise<PlaybookRunView> {
-  return callBinding<PlaybookRunView>("PlaybookRun", id, convId);
+  return callBinding<PlaybookRunView>("PlaybookRun", id, projectId, convId);
 }
 
 /** artifactHex membaca jendela file artifact sebagai hexdump (read-only). */

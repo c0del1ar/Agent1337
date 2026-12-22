@@ -20,6 +20,7 @@ export interface TaskSidebarProps {
     tab: "assets" | "findings",
     findingId?: string,
   ) => void;
+  onOpenRun?: (runId: string) => void;
 }
 
 const QUICK_SCANS = [
@@ -69,6 +70,7 @@ export function TaskSidebar({
   onOpenTask,
   embedded = false,
   onOpenProjectDestination,
+  onOpenRun,
 }: TaskSidebarProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const conversations = useChatStore((s) => s.conversations);
@@ -272,7 +274,7 @@ export function TaskSidebar({
       ) : (
         <>
           <EngagementTile conversationId={activeConvId} />
-          <AgentTree />
+          <AgentTree onOpenRun={onOpenRun} />
 
           {chatTasks.length === 0 ? (
             <div className="task-sidebar-empty">

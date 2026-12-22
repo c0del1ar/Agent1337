@@ -872,7 +872,9 @@ export namespace main {
 	}
 	export class PlaybookRunView {
 	    playbookId: string;
+	    projectId: string;
 	    convId: string;
+	    runId: string;
 	    steps: number;
 	
 	    static createFrom(source: any = {}) {
@@ -882,7 +884,9 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.playbookId = source["playbookId"];
+	        this.projectId = source["projectId"];
 	        this.convId = source["convId"];
+	        this.runId = source["runId"];
 	        this.steps = source["steps"];
 	    }
 	}
@@ -1036,7 +1040,197 @@ export namespace main {
 		    return a;
 		}
 	}
-	
+	export class RunGateSummary {
+	    taskId: string;
+	    tool: string;
+	    level: string;
+	    reason?: string;
+	    subject?: string;
+	    decision?: string;
+	    status: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RunGateSummary(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.taskId = source["taskId"];
+	        this.tool = source["tool"];
+	        this.level = source["level"];
+	        this.reason = source["reason"];
+	        this.subject = source["subject"];
+	        this.decision = source["decision"];
+	        this.status = source["status"];
+	    }
+	}
+	export class RunTaskSummary {
+	    id: string;
+	    tool: string;
+	    toolVersion: string;
+	    status: string;
+	    failReason?: string;
+	    conversationId?: string;
+	    runId?: string;
+	    createdAt: number;
+	    startedAt?: number;
+	    finishedAt?: number;
+	    gateLevel?: string;
+	    gateReason?: string;
+	    gateSubject?: string;
+	    gateDecision?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RunTaskSummary(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.tool = source["tool"];
+	        this.toolVersion = source["toolVersion"];
+	        this.status = source["status"];
+	        this.failReason = source["failReason"];
+	        this.conversationId = source["conversationId"];
+	        this.runId = source["runId"];
+	        this.createdAt = source["createdAt"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.gateLevel = source["gateLevel"];
+	        this.gateReason = source["gateReason"];
+	        this.gateSubject = source["gateSubject"];
+	        this.gateDecision = source["gateDecision"];
+	    }
+	}
+	export class RunDetailView {
+	    run: store.Run;
+	    projectName?: string;
+	    conversationTitle?: string;
+	    events: store.RunEvent[];
+	    tasks: RunTaskSummary[];
+	    agents: store.Agent[];
+	    gates: RunGateSummary[];
+	    parent?: store.Run;
+	    children: store.Run[];
+	    taskCount: number;
+	    activeTaskCount: number;
+	    agentCount: number;
+	    activeAgentCount: number;
+
+	    static createFrom(source: any = {}) {
+	        return new RunDetailView(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.run = this.convertValues(source["run"], store.Run);
+	        this.projectName = source["projectName"];
+	        this.conversationTitle = source["conversationTitle"];
+	        this.events = this.convertValues(source["events"], store.RunEvent);
+	        this.tasks = this.convertValues(source["tasks"], RunTaskSummary);
+	        this.agents = this.convertValues(source["agents"], store.Agent);
+	        this.gates = this.convertValues(source["gates"], RunGateSummary);
+	        this.parent = this.convertValues(source["parent"], store.Run);
+	        this.children = this.convertValues(source["children"], store.Run);
+	        this.taskCount = source["taskCount"];
+	        this.activeTaskCount = source["activeTaskCount"];
+	        this.agentCount = source["agentCount"];
+	        this.activeAgentCount = source["activeAgentCount"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RunFilter {
+	    projectId?: string;
+	    status?: string;
+	    trigger?: string;
+	    query?: string;
+	    limit?: number;
+
+	    static createFrom(source: any = {}) {
+	        return new RunFilter(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.status = source["status"];
+	        this.trigger = source["trigger"];
+	        this.query = source["query"];
+	        this.limit = source["limit"];
+	    }
+	}
+
+	export class RunSummary {
+	    id: string;
+	    conversationId?: string;
+	    projectId?: string;
+	    trigger: string;
+	    parentRunId?: string;
+	    initiatingMessageId?: string;
+	    playbookId?: string;
+	    resumedTaskId?: string;
+	    status: string;
+	    pendingGateCount: number;
+	    errorKind?: string;
+	    outcomeJson?: string;
+	    createdAt: number;
+	    startedAt?: number;
+	    finishedAt?: number;
+	    projectName?: string;
+	    conversationTitle?: string;
+	    taskCount: number;
+	    activeTaskCount: number;
+	    agentCount: number;
+	    activeAgentCount: number;
+
+	    static createFrom(source: any = {}) {
+	        return new RunSummary(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.conversationId = source["conversationId"];
+	        this.projectId = source["projectId"];
+	        this.trigger = source["trigger"];
+	        this.parentRunId = source["parentRunId"];
+	        this.initiatingMessageId = source["initiatingMessageId"];
+	        this.playbookId = source["playbookId"];
+	        this.resumedTaskId = source["resumedTaskId"];
+	        this.status = source["status"];
+	        this.pendingGateCount = source["pendingGateCount"];
+	        this.errorKind = source["errorKind"];
+	        this.outcomeJson = source["outcomeJson"];
+	        this.createdAt = source["createdAt"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.projectName = source["projectName"];
+	        this.conversationTitle = source["conversationTitle"];
+	        this.taskCount = source["taskCount"];
+	        this.activeTaskCount = source["activeTaskCount"];
+	        this.agentCount = source["agentCount"];
+	        this.activeAgentCount = source["activeAgentCount"];
+	    }
+	}
+
+
 	
 	export class ScopeTargetStatus {
 	    target: string;
@@ -2489,6 +2683,7 @@ export namespace store {
 	    playbookId?: string;
 	    resumedTaskId?: string;
 	    status: string;
+	    pendingGateCount: number;
 	    errorKind?: string;
 	    outcomeJson?: string;
 	    createdAt: number;
@@ -2510,6 +2705,7 @@ export namespace store {
 	        this.playbookId = source["playbookId"];
 	        this.resumedTaskId = source["resumedTaskId"];
 	        this.status = source["status"];
+	        this.pendingGateCount = source["pendingGateCount"];
 	        this.errorKind = source["errorKind"];
 	        this.outcomeJson = source["outcomeJson"];
 	        this.createdAt = source["createdAt"];
@@ -2517,7 +2713,33 @@ export namespace store {
 	        this.finishedAt = source["finishedAt"];
 	    }
 	}
-	
+	export class RunEvent {
+	    id: number;
+	    runId: string;
+	    kind: string;
+	    label: string;
+	    taskId?: string;
+	    agentId?: string;
+	    createdAt: number;
+	    detailJson?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RunEvent(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.runId = source["runId"];
+	        this.kind = source["kind"];
+	        this.label = source["label"];
+	        this.taskId = source["taskId"];
+	        this.agentId = source["agentId"];
+	        this.createdAt = source["createdAt"];
+	        this.detailJson = source["detailJson"];
+	    }
+	}
+
 	
 	export class TrafficFilter {
 	    host?: string;
@@ -2593,6 +2815,7 @@ export namespace taskmgr {
 	    status: string;
 	    failReason?: string;
 	    conversationId?: string;
+	    runId?: string;
 	    params: Record<string, any>;
 	    workdir: string;
 	    createdAt: number;
@@ -2621,6 +2844,7 @@ export namespace taskmgr {
 	        this.status = source["status"];
 	        this.failReason = source["failReason"];
 	        this.conversationId = source["conversationId"];
+	        this.runId = source["runId"];
 	        this.params = source["params"];
 	        this.workdir = source["workdir"];
 	        this.createdAt = source["createdAt"];

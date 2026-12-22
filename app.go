@@ -38,6 +38,7 @@ import (
 	"agent1337/internal/proxy"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
+	"agent1337/internal/runstate"
 	"agent1337/internal/skills"
 	"agent1337/internal/stix"
 	"agent1337/internal/store"
@@ -59,6 +60,7 @@ type App struct {
 	tasks     *taskmgr.Manager
 	gateway   *gateway.Gateway
 	agent     *agent.Runtime
+	runs      *runstate.Service
 	recovered []string
 	mcp       *mcp.Manager
 	// browser mengelola sesi Chromium profil persisten (ADR 0002):
@@ -110,7 +112,7 @@ func NewApp(d Deps) *App {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &App{
+	app := &App{
 		logger:    logger,
 		db:        d.DB,
 		audit:     d.Audit,
@@ -123,6 +125,15 @@ func NewApp(d Deps) *App {
 		browser:   d.Browser,
 		proxy:     d.Proxy,
 	}
+	if d.DB != nil {
+		app.runs = runstate.New(d.DB, logger)
+		app.runs.SetEmitter(func(event string, payload any) {
+			if app.ctx != nil && app.ctx.Value("events") != nil {
+				wailsruntime.EventsEmit(app.ctx, event, payload)
+			}
+		})
+	}
+	return app
 }
 
 // wailsSink mengirim event hasil batching task manager ke frontend.
@@ -151,6 +162,7 @@ func (a *App) startup(ctx context.Context) {
 	// Multi-workspace (PLAN/08 post-MVP): task percakapan terikat proyek
 	// menulis Results di folder proyeknya.
 	a.tasks.SetWorkspaceResolver(a.workspaceForConversation)
+	a.tasks.SetProjectWorkspaceResolver(a.projectWorkspaceFor)
 	// OAuth MCP (server remote): buka URL otorisasi di browser sistem —
 	// package mcp tidak bisa import wails, jadi dibungkus di sini.
 	if a.mcp != nil {
@@ -407,7 +419,7 @@ func (a *App) taskDTO(row store.Task) taskmgr.DTO {
 	_ = json.Unmarshal([]byte(row.Params), &params)
 	dto := taskmgr.DTO{
 		ID: row.ID, Tool: row.Tool, ToolVersion: row.ToolVersion,
-		Status: row.Status, Params: params, Workdir: row.Workdir,
+		Status: row.Status, RunID: row.RunID, Params: params, Workdir: row.Workdir,
 		CreatedAt: row.CreatedAt, Counters: counters,
 		Detection: row.Detection, DetectionNote: row.DetectionNote,
 		DetectionRule: row.DetectionRule,
@@ -1172,6 +1184,27 @@ func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
 		defer cancel()
 		if err := a.agent.Send(ctx, convID, text, attachmentIDs); err != nil {
 			a.logger.Warn("app: chat send failed", "err", err)
+			if a.ctx != nil && a.ctx.Value("events") != nil {
+				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
+					"convId": convID, "reason": "error", "error": err.Error(),
+				})
+			}
+		}
+	}()
+	return nil
+}
+
+// ChatRetry re-executes a failed/stopped user turn as a retry Run linked
+// to the conversation's latest Run.
+func (a *App) ChatRetry(convID, text string, attachmentIDs []string) error {
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("pesan kosong")
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		if err := a.agent.Retry(ctx, convID, text, attachmentIDs); err != nil {
+			a.logger.Warn("app: chat retry failed", "err", err)
 			if a.ctx != nil && a.ctx.Value("events") != nil {
 				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
 					"convId": convID, "reason": "error", "error": err.Error(),

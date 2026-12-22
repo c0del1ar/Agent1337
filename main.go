@@ -27,6 +27,7 @@ import (
 	"agent1337/internal/mcp"
 	"agent1337/internal/memlimit"
 	"agent1337/internal/proxy"
+	"agent1337/internal/runstate"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 	"agent1337/internal/tools"
@@ -238,6 +239,11 @@ func main() {
 	// cap "worker aktif" terkunci dan tidak ada yang bisa spawn lagi.
 	if err := agentRT.Recovery(context.Background()); err != nil {
 		logger.Warn("agent: recovery of stale workers failed", "err", err)
+	}
+	// Run recovery runs after task/agent recovery: any bounded execution that
+	// was live in a previous process is terminal (failed/interrupted).
+	if _, err := runstate.New(db, logger).Recover(context.Background()); err != nil {
+		logger.Warn("runs: recovery failed", "err", err)
 	}
 
 	// Sesi browser multi-keluarga (ADR 0002/0003): SATU proses browser

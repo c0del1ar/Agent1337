@@ -120,11 +120,15 @@ func TestPlaybookRunsNewUtilitySteps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	conv, err := app.db.CreateConversation(ctx, "playbook wave", "")
+	project, err := app.WorkspaceCreate("Playbook Wave")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.PlaybookRun(pb.ID, conv.ID); err != nil {
+	conv, err := app.db.CreateConversation(ctx, "playbook wave", project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.PlaybookRun(pb.ID, project.ID, conv.ID); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	app.playbookRunsWait()

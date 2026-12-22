@@ -95,9 +95,11 @@ func (r *Runtime) Tools() []*registry.Tool { return AgentOpTools() }
 // SEBELUM model dipanggil supaya agent_spawn punya parent_id.
 func (r *Runtime) beginTurn(ctx context.Context, convID string) (string, error) {
 	id := "ag_" + ulid.Make().String()
+	runID := gateway.RunIDFromContext(ctx)
 	a := store.Agent{
 		ID:             id,
 		ConversationID: convID,
+		RunID:          runID,
 		Role:           store.AgentRoleOrchestrator,
 		Objective:      "orchestrator",
 		Status:         store.AgentStatusRunning,
@@ -107,6 +109,7 @@ func (r *Runtime) beginTurn(ctx context.Context, convID string) (string, error) 
 		return "", err
 	}
 	r.emitAgent(a)
+	r.addRunEvent(ctx, runID, "agent.started", "Orchestrator started", "", id, map[string]any{"role": store.AgentRoleOrchestrator})
 	return id, nil
 }
 
@@ -122,6 +125,11 @@ func (r *Runtime) endTurn(ctx context.Context, agentID string) {
 	}
 	if a, err := r.db.GetAgent(context.WithoutCancel(ctx), agentID); err == nil {
 		r.emitAgent(a)
+		runID := gateway.RunIDFromContext(ctx)
+		if runID == "" {
+			runID = a.RunID
+		}
+		r.addRunEvent(context.WithoutCancel(ctx), runID, "agent.finished", "Orchestrator finished", "", agentID, map[string]any{"status": store.AgentStatusDone})
 	}
 }
 
@@ -204,9 +212,11 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 	}
 
 	id := "ag_" + ulid.Make().String()
+	runID := gateway.RunIDFromContext(ctx)
 	a := store.Agent{
 		ID:             id,
 		ConversationID: convID,
+		RunID:          runID,
 		Role:           store.AgentRoleWorker,
 		Objective:      objective,
 		Status:         store.AgentStatusRunning,
@@ -266,6 +276,7 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 
 	go r.runWorker(workerCtx, cancel, id, workConv.ID, convID, parentID, msgs)
 	r.emitAgent(a)
+	r.addRunEvent(ctx, runID, "agent.spawned", "Worker started: "+role, "", id, map[string]any{"role": role})
 
 	return &registry.SummarySpec{
 		Tool:     "agent_spawn",
@@ -365,7 +376,8 @@ func (r *Runtime) runWorker(ctx context.Context, cancel context.CancelFunc, agen
 	// Simpan pesan assistant worker ke conversation-nya sendiri.
 	msgID := "m_" + ulid.Make().String()
 	msg := store.Message{
-		ID: msgID, ConversationID: workConvID, Role: "assistant", Content: out.content,
+		ID: msgID, ConversationID: workConvID, RunID: gateway.RunIDFromContext(ctx),
+		Role: "assistant", Content: out.content,
 		ToolCalls: out.toolCalls, ToolResults: out.toolResults,
 	}
 	if err := r.db.InsertMessage(context.WithoutCancel(ctx), msg); err != nil {
@@ -463,6 +475,11 @@ func (r *Runtime) finishWorker(ctx context.Context, agentID, parentID, status, r
 	}
 	if a, err := r.db.GetAgent(ctx, agentID); err == nil {
 		r.emitAgent(a)
+		runID := gateway.RunIDFromContext(ctx)
+		if runID == "" {
+			runID = a.RunID
+		}
+		r.addRunEvent(ctx, runID, "agent.finished", "Worker "+status, "", agentID, map[string]any{"status": status})
 	}
 }
 
@@ -828,6 +845,7 @@ func (r *Runtime) CancelAgent(ctx context.Context, agentID string) error {
 		if err := r.db.SetAgentStatus(ctx, agentID, store.AgentStatusCanceled, &now); err != nil {
 			return err
 		}
+		r.addRunEvent(ctx, a.RunID, "agent.finished", "Worker canceled", "", agentID, map[string]any{"status": store.AgentStatusCanceled})
 		r.gw.RecordAgentEvent(audit.EventAgentCancel, "agent",
 			audit.Detail{"agent": agentID, "how": "no-runtime"}, audit.OutcomeOk)
 		return nil

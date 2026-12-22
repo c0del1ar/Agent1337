@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/oklog/ulid/v2"
+
+	"agent1337/internal/store"
 )
 
 // Antrean giliran (PLAN/13 §5 #2).
@@ -129,7 +131,7 @@ func (r *Runtime) pump() {
 		// melewati deadline pemanggil yang menaruhnya di sana.
 		ctx, cancel := context.WithTimeout(context.Background(), queuedTurnTimeout)
 		r.emitQueue(QueueInfo{ID: item.id, ConvID: item.convID, Position: 0})
-		if err := r.sendLocked(ctx, item.convID, item.text, item.attachmentIDs, true); err != nil {
+		if err := r.sendLocked(ctx, item.convID, item.text, item.attachmentIDs, item.messageID, store.RunTriggerUserMessage, ""); err != nil {
 			r.log.Warn("agent: queued turn failed", "conv", item.convID, "err", err)
 		}
 		cancel()

@@ -59,6 +59,7 @@ type Task struct {
 	Tool        string
 	ToolVersion string
 	ConvID      string
+	RunID       string
 	Workdir     string
 	CreatedAt   int64
 
@@ -135,9 +136,9 @@ func (t *Task) decideGate(decision string) bool {
 // contextCancelFunc alias agar tidak import context dua tempat.
 type contextCancelFunc = func()
 
-func newTask(id, toolName, toolVersion, convID string, params map[string]any, workdir string, now int64, extra map[string]any) *Task {
+func newTask(id, toolName, toolVersion, convID, runID string, params map[string]any, workdir string, now int64, extra map[string]any) *Task {
 	return &Task{
-		ID: id, Tool: toolName, ToolVersion: toolVersion, ConvID: convID,
+		ID: id, Tool: toolName, ToolVersion: toolVersion, ConvID: convID, RunID: runID,
 		Workdir: workdir, CreatedAt: now, params: params, extra: extra,
 		status: StatusQueued, counters: map[string]*atomic.Int64{},
 		ring: NewRingBuffer(RingCapacity),
@@ -269,6 +270,7 @@ type DTO struct {
 	Status        string           `json:"status"`
 	FailReason    string           `json:"failReason,omitempty"`
 	ConvID        string           `json:"conversationId,omitempty"`
+	RunID         string           `json:"runId,omitempty"`
 	Params        map[string]any   `json:"params"`
 	Workdir       string           `json:"workdir"`
 	CreatedAt     int64            `json:"createdAt"`
@@ -300,7 +302,7 @@ func (t *Task) SnapshotDTO() DTO {
 	done, total := t.DoneTotal()
 	return DTO{
 		ID: t.ID, Tool: t.Tool, ToolVersion: t.ToolVersion,
-		Status: status, FailReason: failReason, ConvID: t.ConvID,
+		Status: status, FailReason: failReason, ConvID: t.ConvID, RunID: t.RunID,
 		Params: t.params, Workdir: t.Workdir,
 		CreatedAt: t.CreatedAt, StartedAt: startedAt,
 		Counters: t.CountersSnapshot(), Done: done, Total: total,
@@ -319,6 +321,6 @@ func (m *Manager) storeTask(t *Task) store.Task {
 	return store.Task{
 		ID: t.ID, Tool: t.Tool, ToolVersion: t.ToolVersion,
 		Status: status, Params: marshalParams(t.params), Workdir: t.Workdir,
-		CreatedAt: t.CreatedAt,
+		CreatedAt: t.CreatedAt, RunID: t.RunID,
 	}
 }

@@ -423,8 +423,9 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		// task kelas offensive (template_scan dsb.) disetujui user lalu
 		// jalan lewat sini — tanpa omissions/findings, temuan dan daftar
 		// target terbuang hilang diam-diam.
-		t, err := g.tasks.SubmitPendingExtra(tool, clean, convID, verdict,
-			g.taskExtras(convID, authHdr, hasAuth, sv.omitted))
+		t, err := g.tasks.SubmitPendingExtraWithRun(tool, clean, convID,
+			RunIDFromContext(ctx), verdict,
+			g.taskExtras(ctx, convID, authHdr, hasAuth, sv.omitted))
 		if err != nil {
 			g.log.Error("gateway: submit pending task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task tertunda: " + err.Error()}
@@ -450,8 +451,8 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		// Extra scanner: auth header + daftar target terbuang guard
 		// (ScopeOmit) + closure findings (template_scan #69 melaporkan
 		// temuan langsung dari task, bukan lewat finding_create manual).
-		t, err := g.tasks.SubmitExtra(tool, clean, convID,
-			g.taskExtras(convID, authHdr, hasAuth, sv.omitted))
+		t, err := g.tasks.SubmitExtraWithRun(tool, clean, convID,
+			RunIDFromContext(ctx), g.taskExtras(ctx, convID, authHdr, hasAuth, sv.omitted))
 		if err != nil {
 			g.log.Error("gateway: submit task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task: " + err.Error()}
@@ -467,16 +468,16 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 // helper ini membuat drift itu mustahil. Browser manager wajib di sini
 // (bukan hanya utilityExtra): browser_click/type ber-gate parkir dulu,
 // lalu jalan di worker taskmgr dengan Extra yang sama (ADR 0002).
-func (g *Gateway) taskExtras(convID string, authHdr registry.AuthHeader, hasAuth bool, omitted []string) map[string]any {
+func (g *Gateway) taskExtras(ctx context.Context, convID string, authHdr registry.AuthHeader, hasAuth bool, omitted []string) map[string]any {
 	return mergeExtra(
 		// Path workspace untuk tool yang membaca aset proyek (wordlist
 		// wl:<name>, ticket #66) — kosong untuk percakapan umum.
 		map[string]any{"workspace_path": g.context.WorkspacePath},
 		g.privateSessionExtra(convID),
-		taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(convID),
-		g.projectExtrasFor(context.Background(), convID),
+		taskExtra(authHdr, hasAuth), omissionsExtra(omitted), g.findingsExtraFor(ctx, convID),
+		g.projectExtrasFor(ctx, convID),
 		browserExtra(g.browser),
-		g.scopeSaveExtra(context.Background(), convID))
+		g.scopeSaveExtra(ctx, convID))
 }
 
 // privateSessionExtra menandai tool bahwa percakapan ini sesi Private
@@ -535,11 +536,8 @@ func mergeExtra(maps ...map[string]any) map[string]any {
 // percakapan proyek — dipakai utilityExtra (finding tools) dan task
 // scanner (template_scan melaporkan temuan langsung). Percakapan umum
 // tanpa proyek: nil — tool menolak dengan pesan yang menjelaskan itu.
-func (g *Gateway) findingsExtraFor(convID string) map[string]any {
-	if convID == "" {
-		return nil
-	}
-	wsID := programs.WorkspaceIDFor(context.Background(), g.db, convID)
+func (g *Gateway) findingsExtraFor(ctx context.Context, convID string) map[string]any {
+	wsID := g.projectIDFor(ctx, convID)
 	if wsID == "" {
 		return nil
 	}
@@ -739,7 +737,7 @@ func (g *Gateway) executeUtility(ctx context.Context, tool *registry.Tool, clean
 		TaskID:      "u_" + ulid.Make().String(),
 		Params:      clean,
 		Attachments: files,
-		Extra:       mergeExtra(g.utilityExtra(convID), g.findingsExtraFor(convID), g.projectExtrasFor(ctx, convID), omissionsExtra(omitted)),
+		Extra:       mergeExtra(g.utilityExtraFor(ctx, convID), g.findingsExtraFor(ctx, convID), g.projectExtrasFor(ctx, convID), omissionsExtra(omitted)),
 		// ConvID identitas percakapan — tool sesi browser (ADR 0002)
 		// memakainya sebagai kunci sesi.
 		ConvID: convID,
@@ -761,6 +759,10 @@ func (nopEmitter) Row(registry.Row)      {}
 
 // utilityExtra membangun konteks untuk utility tool.
 func (g *Gateway) utilityExtra(convID string) map[string]any {
+	return g.utilityExtraFor(context.Background(), convID)
+}
+
+func (g *Gateway) utilityExtraFor(ctx context.Context, convID string) map[string]any {
 	extra := map[string]any{
 		"workspace_path": g.context.WorkspacePath,
 		"db_size_bytes":  int64(0),
@@ -816,7 +818,7 @@ func (g *Gateway) utilityExtra(convID string) map[string]any {
 	}
 	// Closure scope_add (terikat proyek percakapan): kosong untuk
 	// percakapan umum — tool menolak jujur.
-	if sc := g.scopeSaveExtra(context.Background(), convID); sc != nil {
+	if sc := g.scopeSaveExtra(ctx, convID); sc != nil {
 		extra["scope_save"] = sc["scope_save"]
 	}
 	return extra
@@ -1018,10 +1020,19 @@ func (g *Gateway) TaskSummary(ctx context.Context, taskID string) (registry.Summ
 	// dan sampelnya belum lengkap.
 	if row.Status == string(taskmgr.StatusCompleted) ||
 		row.Status == string(taskmgr.StatusCompletedWithErrors) {
+		convID := ""
+		wsID := ""
 		if row.ConversationID != nil {
-			if wsID := programs.WorkspaceIDFor(ctx, g.db, *row.ConversationID); wsID != "" {
-				g.ingestReconAssets(ctx, wsID, row.ID, *row.ConversationID, row.Tool, spec.Samples)
+			convID = *row.ConversationID
+			wsID = programs.WorkspaceIDFor(ctx, g.db, convID)
+		}
+		if wsID == "" && row.RunID != "" {
+			if run, err := g.db.GetRun(ctx, row.RunID); err == nil {
+				wsID = run.ProjectID
 			}
+		}
+		if wsID != "" {
+			g.ingestReconAssets(ctx, wsID, row.ID, convID, row.Tool, spec.Samples)
 		}
 	}
 	return spec, arts, nil

@@ -10,6 +10,10 @@ export function AgentList(arg1) {
   return window['go']['main']['App']['AgentList'](arg1);
 }
 
+export function AgentListRecent(arg1) {
+  return window['go']['main']['App']['AgentListRecent'](arg1);
+}
+
 export function AgentModeGet(arg1) {
   return window['go']['main']['App']['AgentModeGet'](arg1);
 }
@@ -104,6 +108,10 @@ export function ChatQueueList() {
 
 export function ChatQueueRemove(arg1) {
   return window['go']['main']['App']['ChatQueueRemove'](arg1);
+}
+
+export function ChatRetry(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ChatRetry'](arg1, arg2, arg3);
 }
 
 export function ChatSend(arg1, arg2, arg3) {
@@ -314,8 +322,8 @@ export function PlaybookList() {
   return window['go']['main']['App']['PlaybookList']();
 }
 
-export function PlaybookRun(arg1, arg2) {
-  return window['go']['main']['App']['PlaybookRun'](arg1, arg2);
+export function PlaybookRun(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PlaybookRun'](arg1, arg2, arg3);
 }
 
 export function PlaybookSave(arg1) {
@@ -370,12 +378,20 @@ export function ProviderTest() {
   return window['go']['main']['App']['ProviderTest']();
 }
 
+export function RunDetail(arg1, arg2) {
+  return window['go']['main']['App']['RunDetail'](arg1, arg2);
+}
+
 export function RunGet(arg1) {
   return window['go']['main']['App']['RunGet'](arg1);
 }
 
 export function RunList(arg1, arg2) {
   return window['go']['main']['App']['RunList'](arg1, arg2);
+}
+
+export function RunSearch(arg1) {
+  return window['go']['main']['App']['RunSearch'](arg1);
 }
 
 export function ScopeEvaluate(arg1, arg2) {
@@ -460,6 +476,10 @@ export function TaskResultsPage(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
 
 export function TaskResume(arg1) {
   return window['go']['main']['App']['TaskResume'](arg1);
+}
+
+export function TaskRetry(arg1) {
+  return window['go']['main']['App']['TaskRetry'](arg1);
 }
 
 export function TaskSetDetection(arg1, arg2, arg3, arg4) {

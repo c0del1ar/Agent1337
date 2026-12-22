@@ -33,6 +33,10 @@ const emptyStep = (): PlaybookStep => ({ tool: "", params: {} });
 
 export function PlaybooksPanel() {
   const activeConvId = useChatStore((s) => s.activeConvId);
+  const activeProjectId = useChatStore((s) => {
+    if (!s.activeConvId) return "";
+    return s.conversations.find((c) => c.id === s.activeConvId)?.workspaceId ?? "";
+  });
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [editing, setEditing] = useState<Playbook | null>(null);
@@ -61,10 +65,17 @@ export function PlaybooksPanel() {
       });
       return;
     }
+    if (!activeProjectId) {
+      setNotice({
+        kind: "error",
+        msg: "Playbooks run inside a project. Open a project chat to launch this playbook.",
+      });
+      return;
+    }
     setRunningId(pb.id);
     setNotice(null);
     try {
-      await playbookRun(pb.id, activeConvId);
+      await playbookRun(pb.id, activeProjectId, activeConvId);
       setNotice({ kind: "ok", msg: `Launched playbook "${pb.name}" in active chat!` });
     } catch (err) {
       setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
@@ -175,8 +186,14 @@ export function PlaybooksPanel() {
                     type="button"
                     className="btn btn--primary zcode-btn-sm"
                     onClick={() => runInCurrentChat(pb)}
-                    disabled={runningId === pb.id || !activeConvId}
-                    title={activeConvId ? "Run playbook in current chat conversation" : "Select or start a chat first"}
+                    disabled={runningId === pb.id || !activeConvId || !activeProjectId}
+                    title={
+                      !activeConvId
+                        ? "Select or start a chat first"
+                        : !activeProjectId
+                          ? "Open a project chat — Playbook Runs require a project"
+                          : "Run playbook in current project chat"
+                    }
                   >
                     {runningId === pb.id ? "Launching…" : "Run in chat"}
                   </button>

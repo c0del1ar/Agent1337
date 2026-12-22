@@ -23,11 +23,13 @@ export function OverviewTab({
   onApprove,
   onDeny,
   onOpenTab,
+  onOpenRun,
 }: {
   task: TaskDTO;
   onApprove?: () => void;
   onDeny?: () => void;
   onOpenTab: (tab: Tab) => void;
+  onOpenRun?: (runId: string) => void;
 }) {
   const [copiedId, setCopiedId] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
@@ -351,6 +353,23 @@ export function OverviewTab({
             {task.tool} <span className="kv-chip mono">v{task.toolVersion}</span>
           </span>
         </div>
+        {task.runId && (
+          <div className="kv">
+            <span className="kv-key">Execution Run</span>
+            <span className="kv-val mono kv-path">{task.runId}</span>
+            {onOpenRun && (
+              <button
+                type="button"
+                className="kv-action"
+                onClick={() => onOpenRun(task.runId!)}
+                title="Open this task's Run in Operations"
+                aria-label="Open execution Run in Operations"
+              >
+                Open run
+              </button>
+            )}
+          </div>
+        )}
         <div className="kv">
           <span className="kv-key">Workspace</span>
           <span className="kv-val mono kv-path">{task.workdir || "—"}</span>

@@ -28,6 +28,7 @@ import {
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import { ProjectAssetsPanel, type AssetFocus } from "./ProjectAssetsPanel";
 import { ProjectFindingsPanel } from "./ProjectFindingsPanel";
+import { RunsPanel } from "./RunsPanel";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -47,7 +48,7 @@ const ReportCompareModal = lazy(() =>
   import("./ReportCompareModal").then((m) => ({ default: m.ReportCompareModal })),
 );
 
-export type ProjectWorkspaceTab = "overview" | "chats" | "assets" | "findings" | "reports";
+export type ProjectWorkspaceTab = "overview" | "chats" | "runs" | "assets" | "findings" | "reports";
 
 export interface ProjectWorkspaceProps {
   project: WorkspaceEntry;
@@ -73,9 +74,9 @@ function fmtDate(ts?: number): string {
 }
 
 /**
- * Functional Phase 1 project workspace: only Overview, Chats, and Reports
- * are exposed. Runs/Assets/Findings remain deferred and are not rendered
- * as placeholder destinations.
+ * Project workspace: Overview, Chats, Runs, Assets, Findings, and Reports
+ * all read real project-scoped backend data. Runs reuses the shared
+ * Operations inventory/detail component.
  */
 export function ProjectWorkspace({
   project,
@@ -367,6 +368,7 @@ export function ProjectWorkspace({
   const tabs: { id: ProjectWorkspaceTab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
     { id: "chats", label: "Chats", count: projectConvs.length },
+    { id: "runs", label: "Runs" },
     { id: "assets", label: "Assets" },
     { id: "findings", label: "Findings" },
     { id: "reports", label: "Reports", count: reports?.length },
@@ -726,6 +728,30 @@ export function ProjectWorkspace({
                 ))}
               </ul>
             )}
+          </section>
+        )}
+
+        {tab === "runs" && (
+          <section className="project-panel project-runs-panel" aria-label="Project runs">
+            <div className="project-panel-head">
+              <div>
+                <div className="section-label">Runs</div>
+                <p className="project-panel-sub">
+                  Execution attempts linked to {project.name}: chat turns, continuations, retries,
+                  gate resumes, and Playbook runs. Backend persistence is authoritative.
+                </p>
+              </div>
+            </div>
+            <RunsPanel
+              projectId={project.id}
+              onOpenTask={onOpenTask}
+              onOpenConversation={onOpenConversation}
+              onOpenProjectTab={(_projectId, destination) => {
+                if (destination === "findings") setFindingFocus(null);
+                if (destination === "assets") setAssetFocus(null);
+                setTab(destination);
+              }}
+            />
           </section>
         )}
 

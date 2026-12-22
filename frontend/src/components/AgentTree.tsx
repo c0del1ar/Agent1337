@@ -45,9 +45,10 @@ interface AgentNodeProps {
   depth: number;
   now: number;
   isLastChild?: boolean;
+  onOpenRun?: (runId: string) => void;
 }
 
-function AgentCard({ agent, depth, now, isLastChild = false }: AgentNodeProps) {
+function AgentCard({ agent, depth, now, isLastChild = false, onOpenRun }: AgentNodeProps) {
   const agents = useAgentStore((s) => s.agents);
   const [expanded, setExpanded] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -197,8 +198,22 @@ function AgentCard({ agent, depth, now, isLastChild = false }: AgentNodeProps) {
 
             <div className="agent-detail-footer mono">
               <span>ID: {agent.id}</span>
+              {agent.runId && <span>Run: {agent.runId.slice(0, 14)}</span>}
               {agent.parentId && <span>Parent: #{agent.parentId.slice(0, 6)}</span>}
               {children.length > 0 && <span>Sub-workers: {children.length}</span>}
+              {agent.runId && onOpenRun && (
+                <button
+                  type="button"
+                  className="agent-detail-copy-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenRun(agent.runId!);
+                  }}
+                  title="Open this agent's Run in Operations"
+                >
+                  Open run
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -216,6 +231,7 @@ function AgentCard({ agent, depth, now, isLastChild = false }: AgentNodeProps) {
               depth={depth + 1}
               now={now}
               isLastChild={idx === children.length - 1}
+              onOpenRun={onOpenRun}
             />
           ))}
         </div>
@@ -224,7 +240,7 @@ function AgentCard({ agent, depth, now, isLastChild = false }: AgentNodeProps) {
   );
 }
 
-export function AgentTree() {
+export function AgentTree({ onOpenRun }: { onOpenRun?: (runId: string) => void } = {}) {
   const agents = useAgentStore((s) => s.agents);
   const order = useAgentStore((s) => s.order);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -275,6 +291,7 @@ export function AgentTree() {
               depth={0}
               now={now}
               isLastChild={idx === roots.length - 1}
+              onOpenRun={onOpenRun}
             />
           ))}
         </div>

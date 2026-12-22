@@ -234,6 +234,12 @@ func (a *App) workspaceForConversation(convID string) (string, bool) {
 	return workspaceRootForConversation(a.ctx, a.db, convID)
 }
 
+// projectWorkspaceFor resolves a project ID to its folder root (Playbook
+// Runs without a conversation).
+func (a *App) projectWorkspaceFor(projectID string) (string, bool) {
+	return workspaceRootForProject(a.ctx, a.db, projectID)
+}
+
 // workspaceRootForConversation adalah inti resolver tanpa ketergantungan
 // pada App: dipakai juga saat startup (main.go) sebelum bridge punya ctx.
 func workspaceRootForConversation(ctx context.Context, db *store.DB, convID string) (string, bool) {
@@ -250,6 +256,27 @@ func workspaceRootForConversation(ctx context.Context, db *store.DB, convID stri
 	}
 	for _, w := range list {
 		if w.ID == conv.WorkspaceID {
+			if _, err := os.Stat(w.Path); err == nil {
+				return w.Path, true
+			}
+			return "", false
+		}
+	}
+	return "", false
+}
+
+// workspaceRootForProject is the project-id form used by Run-backed tasks
+// that have no conversation.
+func workspaceRootForProject(ctx context.Context, db *store.DB, projectID string) (string, bool) {
+	if projectID == "" {
+		return "", false
+	}
+	list, err := loadWorkspaceEntries(ctx, db)
+	if err != nil {
+		return "", false
+	}
+	for _, w := range list {
+		if w.ID == projectID {
 			if _, err := os.Stat(w.Path); err == nil {
 				return w.Path, true
 			}

@@ -140,10 +140,7 @@ func (g *Gateway) getEphemeralTraffic(convID, wsID, id string) (store.TrafficFlo
 // tool utility (proxy, aset/coverage, retest). Nil bila percakapan
 // bukan milik proyek — tool menolak jujur.
 func (g *Gateway) projectExtrasFor(ctx context.Context, convID string) map[string]any {
-	if convID == "" {
-		return nil
-	}
-	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
+	wsID := g.projectIDFor(ctx, convID)
 	if wsID == "" {
 		return nil
 	}

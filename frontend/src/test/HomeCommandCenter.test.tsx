@@ -120,9 +120,10 @@ describe("Home / Command Center", () => {
     expect(screen.getAllByText("Discover Hosts").length).toBeGreaterThan(0);
   });
 
-  it("exposes Home and Projects destinations on the rail without removing workspaces", () => {
+  it("exposes Home, Projects, and Operations destinations on the rail without removing workspaces", () => {
     const onOpenHome = vi.fn();
     const onOpenProjects = vi.fn();
+    const onOpenOperations = vi.fn();
     render(
       <NavigationRail
         onNewChat={vi.fn()}
@@ -142,12 +143,15 @@ describe("Home / Command Center", () => {
         activeView="home"
         onOpenHome={onOpenHome}
         onOpenProjects={onOpenProjects}
+        onOpenOperations={onOpenOperations}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
     expect(onOpenHome).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Projects workspace" }));
     expect(onOpenProjects).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Operations" }));
+    expect(onOpenOperations).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Workspace 2: Split View" })).toBeTruthy();
   });
 });

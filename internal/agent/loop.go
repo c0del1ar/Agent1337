@@ -473,6 +473,10 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 	if argErr != nil {
 		return r.rejectTool(call.ID, "argumen tool tidak valid JSON", spec.convID, spec.msgID, call.Function.Name, nil)
 	}
+	if trk := runTrackerFromContext(ctx); trk != nil {
+		trk.beginCall()
+		defer trk.endCall()
+	}
 	if spec.toolHook != nil {
 		spec.toolHook(call.Function.Name, args)
 	}
@@ -549,6 +553,19 @@ const gateDecisionPollInterval = 250 * time.Millisecond
 // dan task DIBIARKAN pending di inbox — user masih bisa menyetujuinya
 // nanti, dan ResumeAfterGate yang menyambut keputusan itu.
 func (r *Runtime) awaitGateDecision(ctx context.Context, spec loopSpec, call llm.ToolCall, args map[string]any, res gateway.Result, tr store.ToolResultRecord) store.ToolResultRecord {
+	trk := runTrackerFromContext(ctx)
+	blocked := false
+	if trk != nil {
+		trk.beginBlocked()
+		blocked = true
+	}
+	endBlocked := func() {
+		if blocked {
+			blocked = false
+			trk.endBlocked()
+		}
+	}
+	defer endBlocked()
 	// Baris timeline langsung tahu task-nya: tampil sebagai gate
 	// pending (Allow/Deny inline), lalu status berikutnya mengalir
 	// lewat taskStore join tanpa event tambahan.
@@ -562,12 +579,14 @@ func (r *Runtime) awaitGateDecision(ctx context.Context, spec loopSpec, call llm
 		if ctx.Err() != nil {
 			// Stop/timeout giliran: jangan memutuskan apa-apa atas
 			// nama user. Task tetap pending di inbox.
+			endBlocked()
 			return tr
 		}
 		st, ok := r.gw.TaskStatus(res.TaskID)
 		if !ok {
 			// Task menghilang dari memori (restart) — tidak ada yang
 			// bisa ditunggu; laporkan sebagai error yang jujur.
+			endBlocked()
 			tr.Error = "gate task hilang dari task manager (app restart?) — ulangi call jika masih diperlukan"
 			return tr
 		}
@@ -577,10 +596,16 @@ func (r *Runtime) awaitGateDecision(ctx context.Context, spec loopSpec, call llm
 		}
 		select {
 		case <-ctx.Done():
+			endBlocked()
 			return tr
 		case <-time.After(gateDecisionPollInterval):
 		}
 	}
+
+	// Decision arrived: this call is no longer blocked on the gate. Approved
+	// tasks now execute via TaskSummary below, which keeps the Run executing
+	// while independent task progress is possible.
+	endBlocked()
 
 	if status == string(taskmgr.StatusCanceled) {
 		// Deny / approval_timeout / cancel — semuanya "tidak jalan".

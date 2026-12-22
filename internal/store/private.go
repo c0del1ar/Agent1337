@@ -150,6 +150,11 @@ func (d *DB) PurgeEphemeralConversation(ctx context.Context, id string) (Ephemer
 	if _, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE conversation_id = ?`, id); err != nil {
 		return rep, fmt.Errorf("store: purge tasks: %w", err)
 	}
+	// Run rows and their timeline belong to the private session and must not
+	// survive after the ephemeral conversation is discarded.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM runs WHERE conversation_id = ?`, id); err != nil {
+		return rep, fmt.Errorf("store: purge runs: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ?`, id); err != nil {
 		return rep, fmt.Errorf("store: purge conversation: %w", err)
 	}

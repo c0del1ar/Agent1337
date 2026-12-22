@@ -275,7 +275,7 @@ export function Sidebar({
       const list = await conversationList();
       setConversationsOuter(list);
       await openConversation(conv.id);
-      await playbookRun(pbId, conv.id);
+      await playbookRun(pbId, ws.id, conv.id);
       // Progres mengalir lewat event playbook:step + task sidebar.
     } catch (err) {
       toast.error("Could not run playbook", errorText(err));

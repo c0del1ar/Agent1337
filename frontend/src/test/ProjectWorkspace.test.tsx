@@ -94,7 +94,7 @@ describe("ProjectWorkspace", () => {
     expect(screen.getByRole("tab", { name: /Assets/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Findings/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Reports/ })).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: /Runs/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: /Runs/ })).toBeTruthy();
 
     await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
     expect(screen.getByText(/2 included · 1 excluded/)).toBeTruthy();
@@ -193,6 +193,24 @@ describe("ProjectWorkspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Export report \(HTML\)/ }));
     await waitFor(() => expect(exportReport).toHaveBeenCalledWith(project.id));
+  });
+
+  it("renders the project-scoped Runs destination with shared RunsPanel", async () => {
+    const search = vi.spyOn(wails, "runSearch").mockResolvedValue([]);
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+        onOpenTask={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Runs/ }));
+    await waitFor(() =>
+      expect(search).toHaveBeenCalledWith(expect.objectContaining({ projectId: project.id })),
+    );
+    expect(await screen.findByText("No runs recorded yet")).toBeTruthy();
   });
 
   it("shows a useful empty reports state and exports the first report", async () => {

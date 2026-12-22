@@ -18,7 +18,9 @@ import { statusLabel, statusPillClass, toolDisplayName } from "./components/Task
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { CreateProjectModal } from "./components/CreateProjectModal";
 import { ProjectWorkspace, type ProjectWorkspaceTab } from "./components/ProjectWorkspace";
+import { OperationsWorkspace } from "./components/OperationsWorkspace";
 import { usePlaybookStore } from "./stores/playbookStore";
+import { useRunStore } from "./stores/runStore";
 import {
   FONT_SCALE_DEFAULT,
   stepFontScale,
@@ -61,6 +63,7 @@ import { modKeyLabel } from "./lib/platform";
 import {
   chatSend,
   chatContinue,
+  chatRetry,
   conversationCreate,
   conversationCreatePrivate,
   conversationList,
@@ -96,6 +99,8 @@ import {
   type TaskStatusEvent,
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
+  type AgentRun,
+  type RunEventPayload,
 } from "./lib/wails";
 import { useAgentStore } from "./stores/agentStore";
 import { useChatStore } from "./stores/chatStore";
@@ -129,6 +134,9 @@ export default function App() {
   const [whichKeyVisible, setWhichKeyVisible] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<string | null>(null);
+  const [operationsOpen, setOperationsOpen] = useState(false);
+  const [operationsFocusRunId, setOperationsFocusRunId] = useState<string | null>(null);
+  const [operationsSession, setOperationsSession] = useState(0);
   const [projectDestination, setProjectDestination] = useState<{
     tab: ProjectWorkspaceTab;
     findingId?: string;
@@ -436,7 +444,16 @@ export default function App() {
       onEvent<{ id: string }>("chat:ask_closed", applyAskClosed),
       onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
       onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
-      onEvent<AgentUpdateEvent>("agent:update", applyAgentUpdate),
+      onEvent<AgentUpdateEvent>("agent:update", (e) => {
+        applyAgentUpdate(e);
+        useRunStore.getState().bumpAgents();
+      }),
+      onEvent<AgentRun>("run:update", (e) => {
+        useRunStore.getState().applyUpdate(e);
+      }),
+      onEvent<RunEventPayload>("run:event", (e) => {
+        useRunStore.getState().applyEvent(e);
+      }),
       onEvent<PlaybookStepEvent>("playbook:step", (e) => {
         usePlaybookStore.getState().applyStepEvent(e);
       }),
@@ -582,6 +599,7 @@ export default function App() {
   const ensureChatSurface = useCallback(() => {
     setProjectWorkspaceId(null);
     setProjectDestination(null);
+    setOperationsOpen(false);
     if (activeWorkspace === 3 || soloTile === "tasks") {
       setActiveWorkspace(2);
       setSoloTile(null);
@@ -662,7 +680,7 @@ export default function App() {
   }, [ensureChatSurface, triggerCanvasSwitch]);
 
   const openProjectDestination = useCallback(
-    (projectId: string, tab: "assets" | "findings", findingId?: string) => {
+    (projectId: string, tab: ProjectWorkspaceTab, findingId?: string) => {
       const project = projects.find((p) => p.id === projectId);
       if (!project) return;
       triggerCanvasSwitch();
@@ -671,6 +689,25 @@ export default function App() {
       setProjectDestination({ tab, findingId });
     },
     [ensureChatSurface, projects, triggerCanvasSwitch],
+  );
+
+  const openOperations = useCallback(
+    (runId: string | null = null) => {
+      triggerCanvasSwitch();
+      ensureChatSurface();
+      setOperationsOpen(true);
+      setOperationsFocusRunId(runId);
+      setOperationsSession((n) => n + 1);
+    },
+    [ensureChatSurface, triggerCanvasSwitch],
+  );
+
+  const openRunFromContext = useCallback(
+    (runId: string) => {
+      setDrawerTaskId(null);
+      openOperations(runId);
+    },
+    [openOperations],
   );
 
   const handleOpenConversation = useCallback(
@@ -1033,6 +1070,7 @@ export default function App() {
 
     const actions: Command[] = [
       { id: "home", label: "Home / Command Center", section: "Actions", run: goHome },
+      { id: "operations", label: "Operations workspace", section: "Actions", run: () => openOperations(null) },
       { id: "create-project", label: "Create project", section: "Actions", run: () => setCreateProjectOpen(true) },
       { id: "new-chat", label: "New chat", hint: modKeyLabel("N"), section: "Actions", run: newChat },
       {
@@ -1139,6 +1177,7 @@ export default function App() {
     goHome,
     newChat,
     newChatInProject,
+    openOperations,
     newPrivateChat,
     openConversation,
     openProjectWorkspace,
@@ -1157,10 +1196,11 @@ export default function App() {
     const convId = await ensureConversationRef.current?.();
     if (!convId) return;
     // Sama seperti Continue: indikator giliran muncul seketika, bukan
-    // menunggu token pertama dari provider.
+    // menunggu token pertama dari provider. Retry creates a new Run linked
+    // to the previous Run via backend trigger + parent_run_id.
     useChatStore.getState().beginTurn(convId);
     try {
-      await chatSendRef.current?.(convId, text, []);
+      await chatRetry(convId, text, []);
     } catch (err) {
       useChatStore.getState().cancelPendingTurn();
       useChatStore.getState().setChatError(String(err));
@@ -1209,7 +1249,11 @@ export default function App() {
     () => (projectWorkspaceId ? projects.find((p) => p.id === projectWorkspaceId) ?? null : null),
     [projects, projectWorkspaceId],
   );
-  const tileTitle = projectWorkspace ? projectWorkspace.name : activeConvTitle;
+  const tileTitle = operationsOpen
+    ? "Operations"
+    : projectWorkspace
+      ? projectWorkspace.name
+      : activeConvTitle;
 
   const isChatSolo = soloTile === "chat" || activeWorkspace === 1 || (!tasksOpen && activeWorkspace !== 3);
   const isTasksSolo = soloTile === "tasks" || activeWorkspace === 3;
@@ -1245,9 +1289,22 @@ export default function App() {
     </>
   );
 
-  const chatTileActions = projectWorkspace ? undefined : conversationTileActions;
+  const chatTileActions = projectWorkspace || operationsOpen ? undefined : conversationTileActions;
 
-  const chatTileContent = projectWorkspace ? (
+  const chatTileContent = operationsOpen ? (
+    <OperationsWorkspace
+      key={operationsSession}
+      focusRunId={operationsFocusRunId}
+      onFocusRun={setOperationsFocusRunId}
+      onOpenTask={setDrawerTaskId}
+      onOpenConversation={(id) => void handleOpenConversation(id)}
+      onOpenProject={(projectId) => {
+        const project = projects.find((p) => p.id === projectId);
+        if (project) openProjectWorkspace(project);
+      }}
+      onOpenProjectTab={(projectId, tab) => openProjectDestination(projectId, tab)}
+    />
+  ) : projectWorkspace ? (
     <ProjectWorkspace
       key={`${projectWorkspace.id}:${projectDestination?.tab ?? "overview"}:${projectDestination?.findingId ?? ""}:${projectDestination?.assetId ?? projectDestination?.assetValue ?? ""}`}
       project={projectWorkspace}
@@ -1337,7 +1394,7 @@ export default function App() {
   );
 
   const chatTileBadge =
-    !projectWorkspace && (activeConv?.ephemeral || chatStreaming) ? (
+    !projectWorkspace && !operationsOpen && (activeConv?.ephemeral || chatStreaming) ? (
       <>
         {activeConv?.ephemeral && (
           <span className="pill pill--warn tile-private-badge" title="Private session — discarded on close">
@@ -1372,7 +1429,7 @@ export default function App() {
           onToggleSolo={() => toggleSolo("tasks")}
           actions={tasksTileActions}
         >
-          <TaskSidebar embedded onOpenTask={setDrawerTaskId} onOpenProjectDestination={openProjectDestination} />
+          <TaskSidebar embedded onOpenTask={setDrawerTaskId} onOpenProjectDestination={openProjectDestination} onOpenRun={openRunFromContext} />
         </Tile>
       );
     }
@@ -1444,7 +1501,7 @@ export default function App() {
             onToggleSolo={() => toggleSolo("tasks")}
             actions={tasksTileActions}
           >
-            <TaskSidebar embedded onOpenTask={setDrawerTaskId} onOpenProjectDestination={openProjectDestination} />
+            <TaskSidebar embedded onOpenTask={setDrawerTaskId} onOpenProjectDestination={openProjectDestination} onOpenRun={openRunFromContext} />
           </Tile>
         </Panel>
       </Group>
@@ -1471,9 +1528,18 @@ export default function App() {
           }
           onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
-          activeView={projectWorkspace ? "project" : !activeConvId ? "home" : "workbench"}
+          activeView={
+            operationsOpen
+              ? "operations"
+              : projectWorkspace
+                ? "project"
+                : !activeConvId
+                  ? "home"
+                  : "workbench"
+          }
           onOpenHome={goHome}
           onOpenProjects={openProjectsDestination}
+          onOpenOperations={() => openOperations(null)}
         />
 
         <Sidebar
@@ -1538,7 +1604,11 @@ export default function App() {
 
       {drawerTaskId && (
         <Suspense fallback={<div className="drawer-skeleton" aria-hidden="true" />}>
-          <TaskDetailDrawer taskId={drawerTaskId} onClose={() => setDrawerTaskId(null)} />
+          <TaskDetailDrawer
+            taskId={drawerTaskId}
+            onClose={() => setDrawerTaskId(null)}
+            onOpenRun={openRunFromContext}
+          />
         </Suspense>
       )}
 

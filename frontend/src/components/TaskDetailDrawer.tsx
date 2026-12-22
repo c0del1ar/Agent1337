@@ -15,7 +15,7 @@ import {
   taskCancel,
   taskDeny,
   taskGet,
-  devRunTool,
+  taskRetry,
   type TaskDTO,
 } from "../lib/wails";
 import { useAgentStore } from "../stores/agentStore";
@@ -36,9 +36,10 @@ const GEO_TOOLS = new Set(["ip_geo"]);
 export interface TaskDetailDrawerProps {
   taskId: string;
   onClose: () => void;
+  onOpenRun?: (runId: string) => void;
 }
 
-export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
+export function TaskDetailDrawer({ taskId, onClose, onOpenRun }: TaskDetailDrawerProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const [runNote, setRunNote] = useState<string | null>(null);
   const [dbTask, setDbTask] = useState<TaskDTO | null>(null);
@@ -193,12 +194,14 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                 className="btn btn--ghost"
                 title="Run this tool again with the same parameters"
                 onClick={() => {
-                  devRunTool(task.tool, task.params)
+                  taskRetry(task.id)
                     .then((r) =>
                       setRunNote(
                         r.status === "ok"
                           ? `Re-run submitted: ${r.taskId}`
-                          : `${r.status}: ${r.error ?? "rejected"}`,
+                          : r.status === "pending_confirmation"
+                            ? `Re-run waiting for approval: ${r.taskId}`
+                            : `${r.status}: ${r.error ?? "rejected"}`,
                       ),
                     )
                     .catch((err) => setRunNote(String(err)));
@@ -277,6 +280,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
             <OverviewTab
               task={task}
               onOpenTab={setTab}
+              onOpenRun={onOpenRun}
               onApprove={() => {
                 useTaskStore
                   .getState()

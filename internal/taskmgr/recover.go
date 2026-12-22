@@ -36,6 +36,9 @@ func (m *Manager) Recover() []string {
 			if err := m.db.SetGateDecision(ctx, row.ID, "denied", fin); err != nil {
 				m.logger.Error("taskmgr: recovery gate decision", "task", row.ID, "err", err)
 			}
+			if row.RunID != "" {
+				m.runs.PendingGateResolved(ctx, row.RunID, row.ID, row.Tool, "denied", reason)
+			}
 			if strings.HasSuffix(row.Workdir, ".tmp") {
 				final := filepath.Join(filepath.Dir(row.Workdir), row.ID)
 				if _, err := os.Stat(row.Workdir); err == nil {
@@ -52,6 +55,9 @@ func (m *Manager) Recover() []string {
 		if err := m.db.UpdateTaskStatus(ctx, row.ID, string(StatusFailed), &reason, nil, &fin); err != nil {
 			m.logger.Error("taskmgr: recovery update", "task", row.ID, "err", err)
 			continue
+		}
+		if row.RunID != "" {
+			m.runs.TaskFinished(ctx, row.RunID, row.ID, row.Tool, string(StatusFailed), reason)
 		}
 		// Selesaikan folder .tmp → final (biarkan isi file).
 		if strings.HasSuffix(row.Workdir, ".tmp") {

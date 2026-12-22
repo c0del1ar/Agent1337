@@ -12,6 +12,7 @@ package main
 // ada (task:<id> chaining) mengerakan sisanya.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -24,7 +25,9 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"agent1337/internal/audit"
+	"agent1337/internal/gateway"
 	"agent1337/internal/registry"
+	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
 )
 
@@ -52,13 +55,17 @@ type Playbook struct {
 // background; progres mengalir lewat event playbook:step.
 type PlaybookRunView struct {
 	PlaybookID string `json:"playbookId"`
+	ProjectID  string `json:"projectId"`
 	ConvID     string `json:"convId"`
+	RunID      string `json:"runId"`
 	Steps      int    `json:"steps"`
 }
 
 // PlaybookStepEvent payload event playbook:step.
 type PlaybookStepEvent struct {
 	PlaybookID string `json:"playbookId"`
+	ProjectID  string `json:"projectId,omitempty"`
+	RunID      string `json:"runId,omitempty"`
 	Name       string `json:"name"`
 	ConvID     string `json:"convId"`
 	Step       int    `json:"step"` // 1-based; 0 = ringkasan run
@@ -205,12 +212,20 @@ func (a *App) PlaybookDelete(id string) error {
 	return nil
 }
 
-// PlaybookRun menjalankan playbook dalam satu percakapan: langkah
-// dieksekusi berurutan lewat gateway, tiap task ditunggu terminal
-// sebelum langkah berikutnya (persetujuan gate memanggil UI yang sudah
-// ada — task pending terlihat di inbox approvals). Async: balik
-// segera, progres lewat event playbook:step.
-func (a *App) PlaybookRun(id, convID string) (PlaybookRunView, error) {
+// PlaybookRun menjalankan playbook dalam satu proyek (wajib) dengan
+// percakapan opsional. Run selalu dicatat sebagai Run trigger=playbook;
+// langkah dieksekusi berurutan lewat gateway yang sama — validasi, scope,
+// mode, gate, deny list, dan audit tidak berubah. Tanpa percakapan, tidak
+// ada conversation fiktif: task dan agent terkait lewat Run/project.
+// Async: balik segera, progres lewat event playbook:step + run:update.
+func (a *App) PlaybookRun(id, projectID, convID string) (PlaybookRunView, error) {
+	projectID = strings.TrimSpace(projectID)
+	if projectID == "" {
+		return PlaybookRunView{}, fmt.Errorf("proyek wajib untuk menjalankan playbook")
+	}
+	if _, err := a.workspaceEntry(projectID); err != nil {
+		return PlaybookRunView{}, err
+	}
 	list, err := a.loadPlaybooks()
 	if err != nil {
 		return PlaybookRunView{}, err
@@ -226,52 +241,134 @@ func (a *App) PlaybookRun(id, convID string) (PlaybookRunView, error) {
 		return PlaybookRunView{}, fmt.Errorf("playbook %q tidak ditemukan", id)
 	}
 	if convID != "" {
-		if _, err := a.db.GetConversation(a.ctx, convID); err != nil {
+		conv, err := a.db.GetConversation(a.ctx, convID)
+		if err != nil {
 			return PlaybookRunView{}, fmt.Errorf("percakapan tidak ditemukan: %w", err)
 		}
+		if conv.WorkspaceID != projectID {
+			return PlaybookRunView{}, fmt.Errorf("percakapan %s bukan milik proyek %s", convID, projectID)
+		}
 	}
-	view := PlaybookRunView{PlaybookID: pb.ID, ConvID: convID, Steps: len(pb.Steps)}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	run, err := a.runs.Create(ctx, store.Run{
+		ConversationID: convID, ProjectID: projectID,
+		Trigger: store.RunTriggerPlaybook, PlaybookID: pb.ID,
+	})
+	if err != nil {
+		return PlaybookRunView{}, err
+	}
+	if _, err := a.runs.Start(ctx, run.ID); err != nil {
+		_ = a.runs.Finish(ctx, run.ID, store.RunStatusFailed, "start", map[string]any{"reason": "start"})
+		return PlaybookRunView{}, err
+	}
+	view := PlaybookRunView{PlaybookID: pb.ID, ProjectID: projectID, ConvID: convID, RunID: run.ID, Steps: len(pb.Steps)}
 	a.audit.Record(audit.EventPlaybookRun, "", "", audit.Detail{
-		"playbook": pb.Name, "conv": convID, "steps": len(pb.Steps),
+		"playbook": pb.Name, "project": projectID, "conv": convID, "steps": len(pb.Steps), "run": run.ID,
 	}, audit.OutcomeOk)
 	a.playbookWG.Add(1)
 	go func() {
 		defer a.playbookWG.Done()
-		a.runPlaybook(*pb, convID)
+		a.runPlaybook(*pb, projectID, convID, run.ID)
 	}()
 	return view, nil
 }
 
+// waitPlaybookTask waits for a step task while projecting its real status
+// onto the Run: approval resolution transitions waiting_approval -> executing
+// as soon as the approved task actually starts running. It never schedules or
+// executes anything; taskmgr owns execution.
+func (a *App) waitPlaybookTask(ctx context.Context, runID, taskID string, onPause, onResume func()) error {
+	wasPaused := false
+	for {
+		row, err := a.db.GetTask(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		st := taskmgr.Status(row.Status)
+		if st.Terminal() {
+			if wasPaused && onResume != nil {
+				onResume()
+			}
+			return nil
+		}
+		if st == taskmgr.StatusPaused {
+			a.runs.PauseForRun(context.Background(), runID)
+			if !wasPaused {
+				wasPaused = true
+				if onPause != nil {
+					onPause()
+				}
+			}
+		} else if st == taskmgr.StatusQueued || st == taskmgr.StatusRunning {
+			if wasPaused {
+				wasPaused = false
+				if onResume != nil {
+					onResume()
+				}
+			}
+			if cur, gerr := a.db.GetRun(ctx, runID); gerr == nil &&
+				(cur.Status == store.RunStatusWaitingApproval || cur.Status == store.RunStatusPaused || cur.Status == store.RunStatusPausing) {
+				_, _ = a.runs.Transition(ctx, runID, store.RunStatusExecuting, "", nil)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
 // runPlaybook badan runner. Jalankan di goroutine PlaybookRun.
-func (a *App) runPlaybook(pb Playbook, convID string) {
+func (a *App) runPlaybook(pb Playbook, projectID, convID, runID string) {
 	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = gateway.WithRunID(ctx, runID)
+	ctx = gateway.WithProjectID(ctx, projectID)
+	statusCtx := context.Background()
 	taskByStep := map[int]string{} // 1-based
 	total := len(pb.Steps)
 
+	addEvent := func(kind, label, taskID string, detail map[string]any) {
+		_, _ = a.runs.AddEvent(statusCtx, runID, kind, label, taskID, "", detail)
+	}
+	finish := func(status, errorKind string, outcome map[string]any) {
+		_ = a.runs.Finish(statusCtx, runID, status, errorKind, outcome)
+	}
 	emit := func(step int, status, taskID, errMsg string) {
 		if a.ctx == nil || a.ctx.Value("events") == nil {
 			return // mode test/dev: tanpa GUI, tanpa event
 		}
 		wailsruntime.EventsEmit(a.ctx, "playbook:step", PlaybookStepEvent{
-			PlaybookID: pb.ID, Name: pb.Name, ConvID: convID,
+			PlaybookID: pb.ID, ProjectID: projectID, RunID: runID, Name: pb.Name, ConvID: convID,
 			Step: step, Total: total, Status: status, TaskID: taskID, Error: errMsg,
 		})
 	}
 
+	addEvent("playbook.started", "Playbook started: "+pb.Name, "", map[string]any{"steps": total, "playbookId": pb.ID})
 	for i, step := range pb.Steps {
 		n := i + 1
 		clean, err := substituteSlots(step.Params, taskByStep)
 		if err != nil {
 			emit(n, "failed", "", err.Error())
+			addEvent("step.failed", fmt.Sprintf("Playbook step %d failed: %s", n, step.Tool), "", map[string]any{"step": n, "tool": step.Tool})
+			finish(store.RunStatusFailed, "invalid_step", map[string]any{"step": n, "tool": step.Tool})
 			return
 		}
 		emit(n, "running", "", "")
+		addEvent("step.started", fmt.Sprintf("Playbook step %d: %s", n, step.Tool), "", map[string]any{"step": n, "tool": step.Tool})
 		res := a.gateway.Execute(ctx, step.Tool, clean, convID, nil)
 		switch res.Status {
 		case "ok":
 			if res.TaskID == "" {
 				// Utility inline: selesai seketika, tidak bisa dirujuk.
 				emit(n, "done", "", "")
+				addEvent("step.completed", fmt.Sprintf("Playbook step %d completed: %s", n, step.Tool), "", map[string]any{"step": n, "tool": step.Tool})
 				continue
 			}
 			taskByStep[n] = res.TaskID
@@ -281,31 +378,63 @@ func (a *App) runPlaybook(pb Playbook, convID string) {
 			// ada yang menanganinya. Runner menunggu keputusan.
 			taskByStep[n] = res.TaskID
 			emit(n, "waiting", res.TaskID, "")
+			if cur, gerr := a.db.GetRun(statusCtx, runID); gerr == nil && !store.RunTerminal(cur.Status) {
+				_, _ = a.runs.Transition(statusCtx, runID, store.RunStatusWaitingApproval, "", map[string]any{"step": n, "taskId": res.TaskID, "tool": step.Tool})
+			}
+			addEvent("step.waiting", fmt.Sprintf("Playbook step %d waiting for approval: %s", n, step.Tool), res.TaskID, map[string]any{"step": n, "tool": step.Tool})
 		default:
 			emit(n, "failed", res.TaskID, res.Error)
+			addEvent("step.failed", fmt.Sprintf("Playbook step %d rejected: %s", n, step.Tool), res.TaskID, map[string]any{"step": n, "tool": step.Tool, "status": res.Status})
+			finish(store.RunStatusFailed, "gateway_"+res.Status, map[string]any{"step": n, "tool": step.Tool})
 			return
 		}
 
 		if res.TaskID == "" {
 			continue
 		}
-		// Tunggu task terminal (atau paused) sebelum langkah berikutnya.
-		_, _, err = a.gateway.TaskSummary(ctx, res.TaskID)
+		// Tunggu task terminal, projecting approval/pause/resume state onto
+		// the Run while the task executes.
+		stepN := n
+		stepTool := step.Tool
+		stepTaskID := res.TaskID
+		err = a.waitPlaybookTask(ctx, runID, res.TaskID,
+			func() {
+				emit(stepN, "paused", stepTaskID, "task paused — resume it from the task drawer to continue")
+				addEvent("step.paused", fmt.Sprintf("Playbook step %d paused: %s", stepN, stepTool), stepTaskID, map[string]any{"step": stepN, "tool": stepTool})
+			},
+			func() {
+				emit(stepN, "running", stepTaskID, "")
+				addEvent("step.resumed", fmt.Sprintf("Playbook step %d resumed: %s", stepN, stepTool), stepTaskID, map[string]any{"step": stepN, "tool": stepTool})
+			})
 		if err != nil {
 			if ctx.Err() != nil {
+				addEvent("step.interrupted", fmt.Sprintf("Playbook step %d interrupted", n), res.TaskID, map[string]any{"step": n, "tool": step.Tool})
+				finish(store.RunStatusFailed, "interrupted", map[string]any{"step": n, "tool": step.Tool})
 				return // app shutdown — task tetap berjalan milik taskmgr
 			}
 			emit(n, "failed", res.TaskID, err.Error())
+			addEvent("step.failed", fmt.Sprintf("Playbook step %d failed: %s", n, step.Tool), res.TaskID, map[string]any{"step": n, "tool": step.Tool})
+			finish(store.RunStatusFailed, "task_wait", map[string]any{"step": n, "tool": step.Tool})
 			return
+		}
+		// Resumed from waiting_approval; paused tasks keep the Run paused.
+		if cur, gerr := a.db.GetRun(statusCtx, runID); gerr == nil && cur.Status == store.RunStatusWaitingApproval {
+			_, _ = a.runs.Transition(statusCtx, runID, store.RunStatusExecuting, "", nil)
 		}
 		row, err := a.db.GetTask(ctx, res.TaskID)
 		if err != nil {
 			emit(n, "failed", res.TaskID, err.Error())
+			addEvent("step.failed", fmt.Sprintf("Playbook step %d failed: %s", n, step.Tool), res.TaskID, map[string]any{"step": n, "tool": step.Tool})
+			finish(store.RunStatusFailed, "task_lookup", map[string]any{"step": n, "tool": step.Tool})
 			return
 		}
 		if state, final := playbookStatusFinal(taskmgr.Status(row.Status)); !final {
 			// Paused oleh user: jangan buang waktu menunggu — hentikan
 			// run di sini; task bisa di-resume lewat drawer.
+			if row.Status == string(taskmgr.StatusPaused) {
+				a.runs.PauseForRun(statusCtx, runID)
+			}
+			addEvent("step.paused", fmt.Sprintf("Playbook step %d paused: %s", n, step.Tool), res.TaskID, map[string]any{"step": n, "tool": step.Tool, "status": row.Status})
 			emit(n, "paused", res.TaskID, "task "+string(row.Status)+" — playbook berhenti di langkah "+strconv.Itoa(n))
 			return
 		} else if state == "failed" {
@@ -314,11 +443,22 @@ func (a *App) runPlaybook(pb Playbook, convID string) {
 				reason = ": " + *row.FailReason
 			}
 			emit(n, "failed", res.TaskID, "task "+string(row.Status)+reason)
+			addEvent("step.failed", fmt.Sprintf("Playbook step %d failed: %s", n, step.Tool), res.TaskID, map[string]any{"step": n, "tool": step.Tool, "status": row.Status})
+			status := store.RunStatusFailed
+			errKind := "step_failed"
+			if row.Status == string(taskmgr.StatusCanceled) {
+				status = store.RunStatusCanceled
+				errKind = "step_canceled"
+			}
+			finish(status, errKind, map[string]any{"step": n, "taskId": res.TaskID, "tool": step.Tool, "status": row.Status})
 			return
 		}
 		emit(n, "done", res.TaskID, "")
+		addEvent("step.completed", fmt.Sprintf("Playbook step %d completed: %s", n, step.Tool), res.TaskID, map[string]any{"step": n, "tool": step.Tool})
 	}
 	emit(0, "done", "", "") // ringkasan: run selesai semua langkah
+	addEvent("playbook.completed", "Playbook completed: "+pb.Name, "", map[string]any{"steps": total, "playbookId": pb.ID})
+	finish(store.RunStatusCompleted, "", map[string]any{"steps": total})
 }
 
 // slotRe pola slot {{N}}.

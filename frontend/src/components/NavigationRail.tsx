@@ -4,6 +4,7 @@ import {
   FolderIcon,
   HexagonIcon,
   HomeIcon,
+  LayersIcon,
   KeyboardIcon,
   MoonIcon,
   PanelLeftIcon,
@@ -28,10 +29,11 @@ export interface NavigationRailProps {
   onToggleTheme: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
-  /** Active primary destination (Home, Workbench chats, Project workspace). */
-  activeView?: "home" | "workbench" | "project";
+  /** Active primary destination (Home, Workbench chats, Project, Operations). */
+  activeView?: "home" | "workbench" | "project" | "operations";
   onOpenHome?: () => void;
   onOpenProjects?: () => void;
+  onOpenOperations?: () => void;
 }
 
 export function NavigationRail({
@@ -52,6 +54,7 @@ export function NavigationRail({
   activeView = "workbench",
   onOpenHome,
   onOpenProjects,
+  onOpenOperations,
 }: NavigationRailProps) {
   return (
     <nav className="compositor-rail" aria-label="Compositor navigation rail">
@@ -99,6 +102,16 @@ export function NavigationRail({
           aria-label="Projects workspace"
         >
           <FolderIcon size={17} />
+        </button>
+
+        <button
+          type="button"
+          className={`rail-btn ${activeView === "operations" ? "is-active" : ""}`}
+          onClick={onOpenOperations}
+          title="Operations: Runs, Tasks, Agents, Approvals"
+          aria-label="Operations"
+        >
+          <LayersIcon size={17} />
         </button>
 
         <button

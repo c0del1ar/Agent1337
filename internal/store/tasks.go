@@ -109,7 +109,7 @@ func (d *DB) ListTasks(ctx context.Context, limit int) ([]Task, error) {
 // ListNonTerminalTasks mengembalikan task queued/running/canceling/paused —
 // dipakai crash recovery: proses baru berarti semuanya pasti mati.
 func (d *DB) ListNonTerminalTasks(ctx context.Context) ([]Task, error) {
-	rows, err := d.QueryContext(ctx, taskSelect()+` WHERE status IN ('queued','running','canceling','paused') ORDER BY created_at ASC`)
+	rows, err := d.QueryContext(ctx, taskSelect()+` WHERE status IN ('queued','running','canceling','paused','pending_confirmation') ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list non-terminal tasks: %w", err)
 	}

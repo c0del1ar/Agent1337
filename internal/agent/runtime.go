@@ -18,6 +18,7 @@ import (
 	"agent1337/internal/perf"
 	"agent1337/internal/providerapi"
 	"agent1337/internal/registry"
+	"agent1337/internal/runstate"
 	"agent1337/internal/store"
 )
 
@@ -38,6 +39,7 @@ type Runtime struct {
 	log    *slog.Logger
 	client ClientFunc
 	emit   Emitter
+	runs   *runstate.Service
 	turnMu sync.Mutex // satu giliran aktif global di MVP
 
 	// summarize menjalankan SATU panggilan LLM murah untuk kompaksi
@@ -90,6 +92,12 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 		logger = slog.Default()
 	}
 	rt := &Runtime{gw: gw, db: db, client: client, emit: emit, log: logger}
+	rt.runs = runstate.New(db, logger)
+	rt.runs.SetEmitter(func(event string, payload any) {
+		if rt.emit != nil {
+			rt.emit.Emit(event, payload)
+		}
+	})
 	// Kompaksi memakai provider yang sama dengan giliran chat: client()
 	// membaca settings terkini, jadi pergantian model/API key ikut berlaku
 	// untuk panggilan penjumlah juga.
@@ -278,7 +286,7 @@ func (r *Runtime) unregisterTurnCancel(convID string) {
 func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs []string) error {
 	if r.turnMu.TryLock() {
 		defer r.pump()
-		return r.sendLocked(ctx, convID, text, attachmentIDs, false)
+		return r.sendLocked(ctx, convID, text, attachmentIDs, "", store.RunTriggerUserMessage, "")
 	}
 	// Giliran lain sedang berjalan: antrekan, jangan ditolak. Pesan
 	// yang hilang begitu saja adalah bug — user sudah mengetik dan
@@ -325,29 +333,43 @@ func (r *Runtime) widenConversationAttachments(ctx context.Context, convID strin
 }
 
 // sendLocked menyimpan pesan user lalu menjalankan satu giliran.
-// turnMu harus dipegang pemanggil. alreadyPersisted=true untuk giliran
-// dari antrean: pesannya sudah ditulis ke riwayat saat diantre.
-func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmentIDs []string, alreadyPersisted bool) error {
+// turnMu harus dipegang pemanggil. persistedMsgID terisi untuk giliran
+// dari antrean: pesan sudah ditulis saat diantre dan baru dihubungkan ke
+// Run ketika eksekusi benar-benar dimulai (tidak ada Run untuk antrean).
+func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmentIDs []string, persistedMsgID, trigger, parentRunID string) error {
 	// 1. Konteks. Daftarnya memuat operasi multi-agent supaya model tahu
 	// bahwa mendelegate itu mungkin dilakukan.
 	attachments, err := r.widenConversationAttachments(ctx, convID, attachmentIDs)
 	if err != nil {
 		return err
 	}
-	if !alreadyPersisted {
-		if _, err := r.persistUserMessage(ctx, convID, text, attachmentIDs); err != nil {
+	msgID := persistedMsgID
+	if msgID == "" {
+		msgID, err = r.persistUserMessage(ctx, convID, text, attachmentIDs)
+		if err != nil {
 			return err
 		}
+	}
+	runCtx, runID, err := r.startExecutionRun(ctx, store.Run{
+		ConversationID: convID, Trigger: trigger, ParentRunID: parentRunID,
+		InitiatingMessageID: msgID,
+	})
+	if err != nil {
+		return err
+	}
+	if err := r.db.SetMessageRunID(ctx, msgID, runID); err != nil {
+		r.log.Warn("agent: link user message run", "msg", msgID, "run", runID, "err", err)
 	}
 	// Kompaksi (PLAN/13 §5 #3) berjalan SEBELUM konteks dirakit supaya
 	// ringkasannya ikut di BuildContext yang sama. Kegagalannya tidak
 	// boleh menggagalkan giliran: pemotongan diam adalah fallback yang
 	// sudah terbukti, ringkasan adalah peningkatannya.
-	msgs, err := r.contextForTurn(ctx, convID, text, attachments)
+	msgs, err := r.contextForTurn(runCtx, convID, text, attachments)
 	if err != nil {
+		r.failExecutionBeforeTurn(runCtx, runID, "context")
 		return err
 	}
-	return r.runTurn(ctx, convID, msgs, attachments)
+	return r.runTurn(runCtx, convID, msgs, attachments, runID)
 }
 
 // contextForTurn memuat riwayat SEKALI, menjalankan kompaksi, lalu
@@ -422,20 +444,43 @@ const continueInstruction = "You hit the iteration cap in the previous turn and 
 // Continue melanjutkan giliran yang berhenti karena iteration cap
 // (PLAN/02 §8: tombol "Continue") TANPA menambah pesan user baru:
 // konteks dibangun ulang dari riwayat percakapan, lalu loop berjalan
-// dengan anggaran iterasi penuh.
+// dengan anggaran iterasi penuh. Creates a continuation Run linked to the
+// latest Run of this conversation.
 func (r *Runtime) Continue(ctx context.Context, convID string) error {
 	if !r.turnMu.TryLock() {
 		return ErrTurnInProgress
 	}
 	defer r.pump()
 
-	// Kompaksi juga relevan di Continue: giliran yang kena iteration cap
-	// adalah giliran yang paling banyak menulis riwayat.
-	msgs, err := r.contextForTurn(ctx, convID, continueInstruction, nil)
+	parent := r.latestRunID(ctx, convID)
+	runCtx, runID, err := r.startExecutionRun(ctx, store.Run{
+		ConversationID: convID, Trigger: store.RunTriggerContinuation, ParentRunID: parent,
+	})
 	if err != nil {
 		return err
 	}
-	return r.runTurn(ctx, convID, msgs, nil)
+	// Kompaksi juga relevan di Continue: giliran yang kena iteration cap
+	// adalah giliran yang paling banyak menulis riwayat.
+	msgs, err := r.contextForTurn(runCtx, convID, continueInstruction, nil)
+	if err != nil {
+		r.failExecutionBeforeTurn(runCtx, runID, "context")
+		return err
+	}
+	return r.runTurn(runCtx, convID, msgs, nil, runID)
+}
+
+// Retry re-executes a failed/stopped user turn as a new Run with retry
+// trigger linked to the latest Run of the conversation.
+func (r *Runtime) Retry(ctx context.Context, convID, text string, attachmentIDs []string) error {
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("pesan kosong")
+	}
+	if !r.turnMu.TryLock() {
+		return ErrTurnInProgress
+	}
+	defer r.pump()
+	parent := r.latestRunID(ctx, convID)
+	return r.sendLocked(ctx, convID, text, attachmentIDs, "", store.RunTriggerRetry, parent)
 }
 
 // gateResumeWait batas menunggu giliran lain selesai sebelum resume
@@ -449,28 +494,17 @@ const gateResumeWait = 10 * time.Minute
 const gateResumePoll = 2 * time.Second
 
 // ResumeAfterGate melanjutkan percakapan setelah user memutuskan satu
-// confirmation gate — setengah janji "akan berjalan otomatis setelah
-// disetujui" yang dulu tidak pernah diimplementasi: task selesai
-// dijalankan taskmgr, tapi tidak ada yang memberi hasilnya ke model,
-// jadi percakapan mati sebagai "completed" padahal kerjaannya baru
-// dimulai. Dipanggil dari callback taskmgr (goroutine worker/timer),
-// jadi giliran lanjutan dijalankan di goroutine sendiri dan kegagalan
-// LLM hanya dilog — tidak pernah menggagalkan eksekusi task.
-//
-// Approved: instruksi membawa hasil task (bentuk yang sama dengan tool
-// result) supaya model langsung bisa melanjutkan. Denied: instruksi
-// melarang retry dan mengarahkan lanjut dengan cara lain.
+// confirmation gate. Dipanggil dari callback taskmgr (goroutine worker/
+// timer), jadi giliran lanjutan dijalankan di goroutine sendiri. Late
+// decisions create a new gate_resume Run carrying parent_run_id and
+// resumed_task_id while the original task keeps its original run_id.
 func (r *Runtime) ResumeAfterGate(taskID, convID, tool string, approved bool, denyReason string) {
 	if convID == "" {
 		return
 	}
 	// Giliran yang sedang berjalan untuk percakapan ini sedang
 	// MENUNGGU keputusan gate di dalam loop (awaitGateDecision) —
-	// ia yang akan mengonsumsi hasilnya sendiri; giliran resume di
-	// sini hanya akan menduplikasi kelanjutannya. Cek juga menutup
-	// race approve-dini: notifikasi bisa tiba antara task diparkir
-	// dan loop mulai menunggu, dan selama itu turnMu memang dipegang
-	// giliran yang sama.
+	// ia yang akan mengonsumsi hasilnya sendiri.
 	if r.currentConv() == convID {
 		return
 	}
@@ -483,16 +517,60 @@ func (r *Runtime) ResumeAfterGate(taskID, convID, tool string, approved bool, de
 					defer r.pump()
 					ctx, cancel := context.WithTimeout(context.Background(), queuedTurnTimeout)
 					defer cancel()
-					if err := r.runResumeTurn(ctx, convID, instr); err != nil {
+					parentRunID := ""
+					if task, err := r.db.GetTask(ctx, taskID); err == nil {
+						parentRunID = task.RunID
+					}
+					// Repeated late-approval notifications for the same parked
+					// task must never create duplicate continuation Runs.
+					if existing, ok, err := r.db.FindGateResumeRun(ctx, taskID); err == nil && ok {
+						_ = existing
+						if parentRunID != "" {
+							if parent, perr := r.db.GetRun(ctx, parentRunID); perr == nil &&
+								parent.Status == store.RunStatusWaitingApproval {
+								r.finishRun(ctx, parentRunID, store.RunStatusCompleted, "",
+									map[string]any{"reason": "gate_resolved", "taskId": taskID, "approved": approved})
+								r.addRunEvent(ctx, parentRunID, "gate.resolved",
+									"Gate resolved; continuing in a resumed run", taskID, "",
+									map[string]any{"approved": approved})
+							}
+						}
+						return
+					}
+					// A prior attempt that ended waiting for this gate is
+					// terminal now: continuation lives in the new Run. A Run
+					// that was already terminal (e.g. canceled by Stop) keeps
+					// its terminal status but still gets a clear resolution event.
+					if parentRunID != "" {
+						if parent, err := r.db.GetRun(ctx, parentRunID); err == nil {
+							if parent.Status == store.RunStatusWaitingApproval {
+								r.finishRun(ctx, parentRunID, store.RunStatusCompleted, "",
+									map[string]any{"reason": "gate_resolved", "taskId": taskID, "approved": approved})
+							}
+							r.addRunEvent(ctx, parentRunID, "gate.resolved",
+								"Gate resolved; continuing in a resumed run", taskID, "",
+								map[string]any{"approved": approved})
+						}
+					}
+					runCtx, runID, err := r.startExecutionRun(ctx, store.Run{
+						ConversationID: convID, Trigger: store.RunTriggerGateResume,
+						ParentRunID: parentRunID, ResumedTaskID: taskID,
+					})
+					if err != nil {
+						r.log.Warn("agent: create gate resume run", "conv", convID, "task", taskID, "err", err)
+						return
+					}
+					r.addRunEvent(runCtx, runID, "gate.resume",
+						"Resuming conversation after gate decision", taskID, "",
+						map[string]any{"approved": approved})
+					if err := r.runResumeTurn(runCtx, convID, instr, runID); err != nil {
 						r.log.Warn("agent: gate resume turn failed", "conv", convID, "task", taskID, "err", err)
 					}
 				}()
 				return
 			}
 			// Giliran lain sedang berjalan (user mengetik sambil gate
-			// pending). Jangan teriak ErrTurnInProgress ke taskmgr —
-			// tunggu; giliran berjalan itu melihat task ini lewat TASK
-			// LEDGER, dan resume tetap wajib jalan setelahnya.
+			// pending). Tunggu; resume tetap wajib jalan setelahnya.
 			if time.Now().After(deadline) {
 				r.log.Warn("agent: gate resume ditinggalkan — turnMu tidak kunjung bebas", "task", taskID, "conv", convID)
 				return
@@ -550,24 +628,35 @@ func (r *Runtime) gateInstruction(taskID, tool string, approved bool, denyReason
 // runResumeTurn menjalankan giliran lanjutan dari instruksi synthetic
 // (tidak dipersist sebagai pesan user — user tidak mengetiknya, pola
 // yang sama dengan Continue pasca-iteration cap).
-func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction string) error {
+func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction, runID string) error {
 	msgs, err := r.contextForTurn(ctx, convID, instruction, nil)
 	if err != nil {
+		r.failExecutionBeforeTurn(ctx, runID, "context")
 		return err
 	}
-	return r.runTurn(ctx, convID, msgs, nil)
+	return r.runTurn(ctx, convID, msgs, nil, runID)
 }
 
 // runTurn mengeksekusi satu giliran dengan konteks yang sudah siap.
-// turnMu harus dipegang pemanggil (Send/Continue) supaya dua giliran
-// tidak bercampur di satu conversation.
-func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message, attachments []store.Attachment) error {
+// turnMu harus dipegang pemanggil (Send/Continue/Retry/Resume) supaya dua
+// giliran tidak bercampur di satu conversation.
+func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message, attachments []store.Attachment, runID string) error {
+	if runID != "" {
+		ctx = gateway.WithRunID(ctx, runID)
+	}
+	tracker := newRunTracker(r, runID)
+	ctx = withRunTracker(ctx, tracker)
+	defer tracker.close()
+
 	// Pre-flight provider: kegagalan di sini dilaporkan sebagai giliran
 	// gagal, bukan sebagai tool error di tengah loop.
 	client, err := r.client(ctx)
 	if err != nil {
+		tracker.close()
+		kind := errorKind(err)
+		r.finishRun(context.WithoutCancel(ctx), runID, store.RunStatusFailed, kind, map[string]any{"reason": "provider"})
 		r.emitProviderStatus(false, 0, err.Error())
-		r.failTurn(ctx, convID, "", errorKind(err), friendlyTurnError(err))
+		r.failTurn(context.WithoutCancel(ctx), convID, "", runID, kind, friendlyTurnError(err))
 		return nil
 	}
 
@@ -640,13 +729,26 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	//    sudah cancel membuang riwayat parsial persis saat user meminta
 	//    berhenti.
 	if out.err != nil {
-		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
-		r.failTurn(context.WithoutCancel(ctx), convID, msgID, errorKind(out.err), friendlyTurnError(out.err))
+		pctx := context.WithoutCancel(ctx)
+		tracker.close()
+		r.persistPartial(pctx, convID, msgID, runID, out.content, out.reasoning, out.toolCalls, out.toolResults)
+		kind := errorKind(out.err)
+		r.finishRun(pctx, runID, store.RunStatusFailed, kind, map[string]any{"reason": "error", "messageId": msgID})
+		r.failTurn(pctx, convID, msgID, runID, kind, friendlyTurnError(out.err))
 		return nil
 	}
 	if out.interrupted {
-		r.persistPartial(context.WithoutCancel(ctx), convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
-		r.failTurn(context.WithoutCancel(ctx), convID, msgID, "interrupted", "giliran dihentikan")
+		pctx := context.WithoutCancel(ctx)
+		tracker.close()
+		r.persistPartial(pctx, convID, msgID, runID, out.content, out.reasoning, out.toolCalls, out.toolResults)
+		status := store.RunStatusCanceled
+		errorKindName := "interrupted"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			status = store.RunStatusFailed
+			errorKindName = "timeout"
+		}
+		r.finishRun(pctx, runID, status, errorKindName, map[string]any{"reason": "interrupted", "messageId": msgID})
+		r.failTurn(pctx, convID, msgID, runID, "interrupted", "giliran dihentikan")
 		return nil
 	}
 
@@ -656,8 +758,10 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	// + hasil) tetap disimpan supaya giliran lanjutan punya riwayat.
 	if out.capped {
 		pctx := context.WithoutCancel(ctx)
-		r.persistPartial(pctx, convID, msgID, out.content, out.reasoning, out.toolCalls, out.toolResults)
+		tracker.close()
+		r.persistPartial(pctx, convID, msgID, runID, out.content, out.reasoning, out.toolCalls, out.toolResults)
 		_ = r.db.TouchConversation(pctx, convID, "")
+		r.finishRun(pctx, runID, store.RunStatusCapped, "", map[string]any{"reason": "iteration_cap", "messageId": msgID})
 		r.emit.Emit("chat:done", donePayload{ConvID: convID, MsgID: msgID, Reason: "iteration_cap"})
 		return nil
 	}
@@ -667,6 +771,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	final := store.Message{
 		ID:             msgID,
 		ConversationID: convID,
+		RunID:          runID,
 		Role:           "assistant",
 		Content:        out.content,
 		Reasoning:      out.reasoning,
@@ -687,18 +792,25 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 			break
 		}
 	}
+	tracker.close()
+	rctx := context.WithoutCancel(ctx)
+	if reason == "waiting_approval" {
+		r.transitionRun(rctx, runID, store.RunStatusWaitingApproval, "", map[string]any{"reason": reason, "messageId": msgID})
+	} else {
+		r.finishRun(rctx, runID, store.RunStatusCompleted, "", map[string]any{"reason": "complete", "messageId": msgID})
+	}
 	r.emit.Emit("chat:done", donePayload{ConvID: convID, MsgID: msgID, Reason: reason})
 	return nil
 }
 
 // persistPartial menyimpan konten yang sudah mengalir sebelum error,
 // agar riwayat tetap utuh untuk giliran berikutnya.
-func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, content, reasoning string, calls []store.ToolCallRecord, results []store.ToolResultRecord) {
+func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, runID, content, reasoning string, calls []store.ToolCallRecord, results []store.ToolResultRecord) {
 	if content == "" && len(calls) == 0 {
 		return
 	}
 	msg := store.Message{
-		ID: msgID, ConversationID: convID, Role: "assistant",
+		ID: msgID, ConversationID: convID, RunID: runID, Role: "assistant",
 		Content: content, Reasoning: reasoning, ToolCalls: calls, ToolResults: results,
 	}
 	if err := r.db.InsertMessage(ctx, msg); err != nil {
@@ -714,9 +826,10 @@ func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, content, re
 // sebagai judul kartu di UI, sehingga satu kegagalan tampil sebagai dua
 // kalimat berbeda tentang hal yang sama. Judul kartu kini datang dari
 // kind, dan isi kartu adalah pesannya apa adanya.
-func (r *Runtime) failTurn(ctx context.Context, convID, msgID, kind, errMsg string) {
+func (r *Runtime) failTurn(ctx context.Context, convID, msgID, runID, kind, errMsg string) {
 	msg := store.Message{
 		ConversationID: convID,
+		RunID:          runID,
 		Role:           "system_error",
 		Content:        errMsg,
 		ErrorKind:      kind,

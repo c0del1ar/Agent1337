@@ -585,11 +585,8 @@ func (g *Gateway) applyScopeGuard(ctx context.Context, convID string, tool *regi
 	// enforcement scope. Mode ON menegakkan scope secara otomatis
 	// selama scope proyek dimuat (field Guard lama tidak lagi menjadi
 	// saklar enforcement).
-	if !programs.BugHuntingEnabledForConv(ctx, g.db, convID) {
-		return scopeVerdict{ok: true}
-	}
-	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
-	if wsID == "" {
+	wsID := g.projectIDFor(ctx, convID)
+	if !programs.BugHuntingEnabled(ctx, g.db, wsID) || wsID == "" {
 		return scopeVerdict{ok: true}
 	}
 	cfg, ok := programs.Load(ctx, g.db, wsID)
@@ -714,7 +711,7 @@ func (g *Gateway) resolveAuthProfile(ctx context.Context, convID string, tool *r
 	if alias == "" {
 		return registry.AuthHeader{}, false, nil
 	}
-	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
+	wsID := g.projectIDFor(ctx, convID)
 	if wsID == "" {
 		return registry.AuthHeader{}, false, fmt.Errorf("auth profile hanya tersedia untuk percakapan proyek")
 	}
@@ -744,7 +741,7 @@ func taskExtra(h registry.AuthHeader, has bool) map[string]any {
 // scope.change (jejak perubahan scope tetap satu sumber).
 // Closure nil untuk percakapan tanpa proyek — tool menolak jujur.
 func (g *Gateway) scopeSaveFor(ctx context.Context, convID string) registry.ScopeSaveFunc {
-	wsID := programs.WorkspaceIDFor(ctx, g.db, convID)
+	wsID := g.projectIDFor(ctx, convID)
 	if wsID == "" {
 		return nil
 	}

@@ -48,7 +48,7 @@ describe("Phase 1 App integration", () => {
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Acme Q4" })).toBeTruthy());
     expect(screen.getByRole("tab", { name: /Overview/ })).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: /Runs/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: /Runs/ })).toBeTruthy();
 
     // Detach/remove synchronization: when the registry no longer contains
     // the selected project, App closes its workspace and returns to Home.
