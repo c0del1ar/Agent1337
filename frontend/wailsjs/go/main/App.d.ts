@@ -170,11 +170,15 @@ export function PathDenySet(arg1:Array<string>):Promise<Array<string>>;
 
 export function PlaybookDelete(arg1:string):Promise<void>;
 
+export function PlaybookInspect(arg1:string):Promise<main.PlaybookInspection>;
+
 export function PlaybookList():Promise<Array<main.Playbook>>;
 
 export function PlaybookRun(arg1:string,arg2:string,arg3:string):Promise<main.PlaybookRunView>;
 
 export function PlaybookSave(arg1:main.Playbook):Promise<main.Playbook>;
+
+export function PlaybookValidate(arg1:main.Playbook):Promise<main.PlaybookInspection>;
 
 export function ProjectCompareReports(arg1:string,arg2:string,arg3:string):Promise<report.Comparison>;
 
@@ -256,6 +260,8 @@ export function TaskSetDetection(arg1:string,arg2:string,arg3:string,arg4:string
 
 export function ToolAvailability(arg1:string):Promise<main.ToolAvailabilityInfo>;
 
+export function ToolAvailabilityAll():Promise<Array<main.ToolAvailabilityInfo>>;
+
 export function ToolDenyGet():Promise<Array<string>>;
 
 export function ToolDenySet(arg1:Array<string>):Promise<Array<string>>;
@@ -265,6 +271,24 @@ export function ToolList():Promise<Array<main.ToolInfo>>;
 export function TrafficGet(arg1:string,arg2:string):Promise<store.TrafficFlow>;
 
 export function TrafficList(arg1:string,arg2:store.TrafficFilter):Promise<Array<main.TrafficSummary>>;
+
+export function WorkbenchArtifactPreview(arg1:string,arg2:string):Promise<main.WorkbenchFilePreview>;
+
+export function WorkbenchArtifacts(arg1:string,arg2:number):Promise<Array<main.WorkbenchArtifact>>;
+
+export function WorkbenchFilePreview(arg1:string,arg2:string):Promise<main.WorkbenchFilePreview>;
+
+export function WorkbenchFiles(arg1:string,arg2:string):Promise<main.WorkbenchFileList>;
+
+export function WorkbenchTask(arg1:string,arg2:string):Promise<main.WorkbenchTaskContext>;
+
+export function WorkbenchTaskArtifacts(arg1:string,arg2:string):Promise<Array<main.WorkbenchArtifact>>;
+
+export function WorkbenchTaskLogs(arg1:string,arg2:string,arg3:number):Promise<Array<store.LogRow>>;
+
+export function WorkbenchTaskResults(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string,arg7:number,arg8:number):Promise<main.ResultPage>;
+
+export function WorkbenchTasks(arg1:string,arg2:number):Promise<Array<main.WorkbenchTaskSummary>>;
 
 export function WorkspaceAdd():Promise<main.WorkspaceEntry>;
 

@@ -76,6 +76,7 @@ func maskCustomProviders(list []providerapi.CustomProvider) []providerapi.Custom
 	out := make([]providerapi.CustomProvider, len(list))
 	for i, p := range list {
 		p.APIKey = maskKey(p.APIKey)
+		p.BaseURL = providerapi.SanitizedURL(p.BaseURL)
 		out[i] = p
 	}
 	return out
@@ -90,7 +91,9 @@ func preserveCustomKeys(incoming, stored []providerapi.CustomProvider) []provide
 	}
 	out := make([]providerapi.CustomProvider, len(incoming))
 	for i, p := range incoming {
-		if old, ok := byID[p.ID]; ok && old != "" && p.APIKey == maskKey(old) {
+		if old, ok := byID[p.ID]; ok && old != "" && (p.APIKey == "" || p.APIKey == maskKey(old)) {
+			// Omitted/empty credential field or the masked round-trip means
+			// "keep the stored key". Providing a different value replaces it.
 			p.APIKey = old
 		}
 		out[i] = p
@@ -175,6 +178,10 @@ func (a *App) CustomProviderActivate(id string) (providerapi.CustomProvider, err
 	}
 	models, err := providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
 	model := cp.Model
+	redactedErr := ""
+	if err != nil {
+		redactedErr = redactSecretText(err.Error(), cp.APIKey)
+	}
 	if err != nil {
 		// Fallback: endpoint tanpa /models yang berfungsi (mis. lapisan
 		// kompatibilitas Anthropic) TETAP boleh diaktifkan bila user
@@ -183,14 +190,14 @@ func (a *App) CustomProviderActivate(id string) (providerapi.CustomProvider, err
 		// runtime tidak punya apa-apa untuk dipanggil).
 		if model == "" {
 			a.audit.Record(audit.EventProviderTest, "custom_provider", "", audit.Detail{
-				"name": cp.Name, "err": err.Error(),
+				"name": cp.Name, "err": redactedErr,
 			}, audit.OutcomeError)
-			return providerapi.CustomProvider{}, err
+			return providerapi.CustomProvider{}, fmt.Errorf("%s", redactedErr)
 		}
 		models = nil
 	} else if model == "" {
 		if model, err = providerapi.PickModel(models); err != nil {
-			return providerapi.CustomProvider{}, err
+			return providerapi.CustomProvider{}, fmt.Errorf("%s", redactSecretText(err.Error(), cp.APIKey))
 		}
 		cp.Model = model
 		// Simpan pilihan awal ke entry supaya runtime pakai model ini.
@@ -217,6 +224,7 @@ func (a *App) CustomProviderActivate(id string) (providerapi.CustomProvider, err
 		"verified": err == nil,
 	}, audit.OutcomeOk)
 	cp.APIKey = maskKey(cp.APIKey)
+	cp.BaseURL = providerapi.SanitizedURL(cp.BaseURL)
 	return cp, nil
 }
 
@@ -260,7 +268,7 @@ func (a *App) CustomProviderModels(id string) ([]string, error) {
 		}
 		models, err := providerapi.ListModelsAt(a.ctx, p.BaseURL, p.APIKey)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s", redactSecretText(err.Error(), p.APIKey))
 		}
 		return providerapi.ModelIDs(models), nil
 	}

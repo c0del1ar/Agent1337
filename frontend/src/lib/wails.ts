@@ -319,6 +319,25 @@ export interface ToolInfo {
   binaries?: string[];
   /** Manifest metadata: tool needs elevated privileges on the target platform. */
   requiresPrivilege?: boolean;
+  /** Registry risk classification (info|low|medium|high). */
+  riskLevel?: string;
+  /** Registry primary input class (network|file|none). */
+  inputKind?: string;
+  /** Result states permitted for task:<id> chaining. */
+  chainStates?: string[];
+  /** Registry scope policy: out-of-scope targets are omitted per target. */
+  scopeOmit?: boolean;
+}
+
+export interface BinaryAlternative {
+  name: string;
+  found: boolean;
+}
+
+export interface BinaryRequirement {
+  requirement: string;
+  alternatives: BinaryAlternative[];
+  satisfied: boolean;
 }
 
 /** Backend-computed availability for one registered tool's binary requirements. */
@@ -327,6 +346,7 @@ export interface ToolAvailabilityInfo {
   available: boolean;
   binaries?: string[];
   missing?: string[];
+  requirements?: BinaryRequirement[];
   requiresPrivilege: boolean;
 }
 
@@ -1292,6 +1312,12 @@ export async function toolAvailability(name: string): Promise<ToolAvailabilityIn
   return callBinding<ToolAvailabilityInfo>("ToolAvailability", name);
 }
 
+/** Batch availability inventory for every registered tool (read-only metadata). */
+export async function toolAvailabilityAll(): Promise<ToolAvailabilityInfo[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<ToolAvailabilityInfo[] | null>("ToolAvailabilityAll"));
+}
+
 /** Persisted Runs. Empty projectId lists across projects. */
 export async function runList(projectId = "", limit = 50): Promise<AgentRun[]> {
   if (!hasBackend()) return [];
@@ -2113,6 +2139,132 @@ export async function projectExportStix(id: string): Promise<string> {
   return callBinding<string>("ProjectExportStix", id);
 }
 
+// ---- Contextual Workbench (project-scoped, read-only, bounded) ----
+
+export interface WorkbenchFileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  sizeBytes: number;
+  modTime: number;
+}
+
+export interface WorkbenchFileList {
+  projectId: string;
+  path: string;
+  entries: WorkbenchFileEntry[];
+  truncated?: boolean;
+}
+
+export interface WorkbenchFilePreview {
+  projectId: string;
+  path: string;
+  name: string;
+  sizeBytes: number;
+  modTime: number;
+  kind: "text" | "image" | "binary";
+  content?: string;
+  dataUrl?: string;
+  hex?: HexRow[];
+  truncated?: boolean;
+  message?: string;
+}
+
+export interface WorkbenchTaskSummary {
+  id: string;
+  tool: string;
+  status: string;
+  runId?: string;
+  conversationId?: string;
+  createdAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+  failReason?: string;
+}
+
+export interface WorkbenchTaskContext extends WorkbenchTaskSummary {
+  projectId: string;
+  params?: Record<string, unknown>;
+  counters?: Record<string, number>;
+}
+
+export interface WorkbenchArtifact {
+  id: string;
+  taskId: string;
+  name: string;
+  path?: string;
+  kind: string;
+  sizeBytes: number;
+  entries?: number;
+  createdAt: number;
+  projectId: string;
+  tool?: string;
+  taskStatus?: string;
+  runId?: string;
+  conversationId?: string;
+  readable: boolean;
+  unavailable?: string;
+}
+
+export async function workbenchFiles(projectId: string, path = ""): Promise<WorkbenchFileList> {
+  if (!hasBackend()) return { projectId, path, entries: [] };
+  const res = await callBinding<WorkbenchFileList>("WorkbenchFiles", projectId, path);
+  return res ? { ...res, entries: asArray(res.entries) } : { projectId, path, entries: [] };
+}
+
+export async function workbenchFilePreview(projectId: string, path: string): Promise<WorkbenchFilePreview> {
+  if (!hasBackend()) throw new Error("backend not running");
+  const res = await callBinding<WorkbenchFilePreview>("WorkbenchFilePreview", projectId, path);
+  return res ? { ...res, hex: asArray(res.hex) } : res;
+}
+
+export async function workbenchTasks(projectId: string, limit = 100): Promise<WorkbenchTaskSummary[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<WorkbenchTaskSummary[] | null>("WorkbenchTasks", projectId, limit));
+}
+
+export async function workbenchTask(projectId: string, taskId: string): Promise<WorkbenchTaskContext> {
+  return callBinding<WorkbenchTaskContext>("WorkbenchTask", projectId, taskId);
+}
+
+export async function workbenchTaskLogs(projectId: string, taskId: string, limit = 300): Promise<LogRow[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<LogRow[] | null>("WorkbenchTaskLogs", projectId, taskId, limit));
+}
+
+export async function workbenchTaskResults(
+  projectId: string,
+  taskId: string,
+  state = "",
+  search = "",
+  sortBy = "seq",
+  sortDir = "asc",
+  offset = 0,
+  limit = 100,
+): Promise<{ rows: ResultRow[]; total: number }> {
+  if (!hasBackend()) return { rows: [], total: 0 };
+  const page = await callBinding<{ rows: ResultRow[] | null; total: number }>(
+    "WorkbenchTaskResults", projectId, taskId, state, search, sortBy, sortDir, offset, limit,
+  );
+  return { rows: asArray(page?.rows), total: page?.total ?? 0 };
+}
+
+export async function workbenchTaskArtifacts(projectId: string, taskId: string): Promise<WorkbenchArtifact[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<WorkbenchArtifact[] | null>("WorkbenchTaskArtifacts", projectId, taskId));
+}
+
+export async function workbenchArtifacts(projectId: string, limit = 200): Promise<WorkbenchArtifact[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<WorkbenchArtifact[] | null>("WorkbenchArtifacts", projectId, limit));
+}
+
+export async function workbenchArtifactPreview(projectId: string, artifactId: string): Promise<WorkbenchFilePreview> {
+  if (!hasBackend()) throw new Error("backend not running");
+  const res = await callBinding<WorkbenchFilePreview>("WorkbenchArtifactPreview", projectId, artifactId);
+  return res ? { ...res, hex: asArray(res.hex) } : res;
+}
+
 /**
  * Playbook (PLAN/08 post-MVP): rantai tool tersimpan, dijalankan ulang
  * per proyek lewat gateway yang sama (validasi, gate, audit tetap
@@ -2151,6 +2303,75 @@ export interface PlaybookStepEvent {
   status: "running" | "done" | "failed" | "waiting" | "paused";
   taskId?: string;
   error?: string;
+}
+
+export interface PlaybookInputField {
+  step: number;
+  tool: string;
+  name: string;
+  type: ToolParam["type"];
+  required: boolean;
+  default?: unknown;
+  description?: string;
+  enum?: string[];
+  min?: number;
+  max?: number;
+  schema?: Record<string, unknown>;
+  value: unknown;
+  usesSlot?: boolean;
+  usesSlotRefs?: number[];
+  missing?: boolean;
+}
+
+export interface PlaybookStepInspection {
+  step: number;
+  tool: string;
+  description?: string;
+  category?: string;
+  kind?: string;
+  riskLevel?: string;
+  inputKind?: string;
+  offensive?: boolean;
+  requiresPrivilege?: boolean;
+  binaries?: string[];
+  availability?: ToolAvailabilityInfo;
+  params: Record<string, unknown>;
+  cleanParams?: Record<string, unknown>;
+  fields: PlaybookInputField[];
+  validationError?: string;
+}
+
+export interface PlaybookDependency {
+  name: string;
+  kind: string;
+  required: boolean;
+  satisfied: boolean;
+  alternatives?: BinaryAlternative[];
+  usedBySteps?: number[];
+}
+
+export interface PlaybookInspection {
+  id?: string;
+  name: string;
+  description?: string;
+  createdAt?: number;
+  steps: PlaybookStepInspection[];
+  inputs: PlaybookInputField[];
+  dependencies: PlaybookDependency[];
+  valid: boolean;
+  available: boolean;
+  ready: boolean;
+  requiresPrivilege?: boolean;
+  offensive?: boolean;
+  errors: string[];
+}
+
+export async function playbookInspect(id: string): Promise<PlaybookInspection> {
+  return callBinding<PlaybookInspection>("PlaybookInspect", id);
+}
+
+export async function playbookValidate(pb: Playbook): Promise<PlaybookInspection> {
+  return callBinding<PlaybookInspection>("PlaybookValidate", pb);
 }
 
 export async function playbookList(): Promise<Playbook[]> {

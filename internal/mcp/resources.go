@@ -182,7 +182,7 @@ func (m *Manager) ReadResource(ctx context.Context, serverName, uri string) ([]b
 			s.shutdownLocked(true)
 			return nil, "", &MCPError{Kind: ErrTimeout, Server: serverName, Detail: "read timeout setelah " + fmt.Sprint(s.cfg.Timeout()) + "s"}
 		}
-		return nil, "", &MCPError{Kind: ErrCallFailed, Server: serverName, Detail: err.Error()}
+		return nil, "", &MCPError{Kind: ErrCallFailed, Server: serverName, Detail: RedactConfigText(err.Error(), s.cfg)}
 	}
 	var out []byte
 	mime := ""
@@ -222,7 +222,7 @@ func (m *Manager) GetPrompt(ctx context.Context, serverName, name string, args m
 			s.shutdownLocked(true)
 			return "", &MCPError{Kind: ErrTimeout, Server: serverName, Tool: name, Detail: "get-prompt timeout setelah " + fmt.Sprint(s.cfg.Timeout()) + "s"}
 		}
-		return "", &MCPError{Kind: ErrCallFailed, Server: serverName, Tool: name, Detail: err.Error()}
+		return "", &MCPError{Kind: ErrCallFailed, Server: serverName, Tool: name, Detail: RedactConfigText(err.Error(), s.cfg)}
 	}
 	var b strings.Builder
 	for i, msg := range res.Messages {

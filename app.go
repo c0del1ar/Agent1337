@@ -338,6 +338,8 @@ func (a *App) ToolList() []ToolInfo {
 			MitreID: t.MitreID, MitreName: t.MitreName,
 			Tactic: string(registry.TacticFor(t.MitreID)), TacticRank: registry.TacticRankOf(t.MitreID),
 			Offensive: t.Offensive, Binaries: t.Binaries, RequiresPrivilege: t.RequiresPrivilege,
+			RiskLevel: string(t.RiskLevel), InputKind: string(t.InputKind),
+			ChainStates: append([]string(nil), t.ChainStates...), ScopeOmit: t.ScopeOmit,
 		})
 	}
 	return out
@@ -371,6 +373,14 @@ type ToolInfo struct {
 	// RequiresPrivilege menandai tool yang butuh hak akses lebih tinggi
 	// pada platform target (metadata manifest, bukan gate eksekusi).
 	RequiresPrivilege bool `json:"requiresPrivilege"`
+	// RiskLevel is the registry manifest risk classification (info|low|medium|high).
+	RiskLevel string `json:"riskLevel,omitempty"`
+	// InputKind is the registry primary input class (network|file|none).
+	InputKind string `json:"inputKind,omitempty"`
+	// ChainStates lists result states that may be referenced by task:<id> chaining.
+	ChainStates []string `json:"chainStates,omitempty"`
+	// ScopeOmit is registry metadata: out-of-scope targets are omitted per-target.
+	ScopeOmit bool `json:"scopeOmit,omitempty"`
 }
 
 // DevRunTool adalah "direct mode" dev (PLAN/08 Phase 1): menjalankan tool
@@ -865,7 +875,7 @@ func (a *App) ProviderGet() ProviderInfo {
 		Models: cached,
 	}
 	if cp, ok := providerapi.ActiveCustom(settings); ok {
-		info.BaseURL = cp.BaseURL
+		info.BaseURL = providerapi.SanitizedURL(cp.BaseURL)
 		info.Custom = true
 		info.CustomName = cp.Name
 		if cp.Model != "" {
@@ -891,7 +901,7 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 	}
 	models, err := providerapi.ListModels(a.ctx, key)
 	if err != nil {
-		return ProviderInfo{}, err // ErrAuth/ErrPayment/ErrRateLimited sudah ramah
+		return ProviderInfo{}, fmt.Errorf("%s", redactSecretText(err.Error(), key))
 	}
 	model, err := providerapi.PickModel(models)
 	if err != nil {
@@ -939,7 +949,7 @@ func (a *App) ProviderModels() ([]string, error) {
 	}
 	models, err := a.listActiveModels(key)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s", redactSecretText(err.Error(), key))
 	}
 	ids := providerapi.ModelIDs(models)
 	a.modelsMu.Lock()
@@ -994,7 +1004,7 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	}
 	models, err := a.listActiveModels(key)
 	if err != nil {
-		return ProviderInfo{}, err
+		return ProviderInfo{}, fmt.Errorf("%s", redactSecretText(err.Error(), key))
 	}
 	if !providerapi.ContainsModel(models, model) {
 		return ProviderInfo{}, fmt.Errorf("model %q tidak ditawarkan provider aktif", model)
@@ -1044,7 +1054,7 @@ func (a *App) ProviderBalance() (*ProviderAccount, error) {
 	}
 	acct, err := providerapi.GetAccount(a.ctx, key)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s", redactSecretText(err.Error(), key))
 	}
 	out := &ProviderAccount{ID: acct.ID, CreditBalance: acct.CreditBalance}
 	if acct.Usage != nil {
@@ -1071,7 +1081,7 @@ func (a *App) ProviderTest() ProviderTestResult {
 	latency := time.Since(started)
 	outcome, errMsg := audit.OutcomeOk, ""
 	if err != nil {
-		outcome, errMsg = audit.OutcomeError, err.Error()
+		outcome, errMsg = audit.OutcomeError, redactSecretText(err.Error(), key)
 	}
 	if err := a.audit.Record(audit.EventProviderTest, "", "", audit.Detail{
 		"base_url": info.BaseURL, "model": info.Model,

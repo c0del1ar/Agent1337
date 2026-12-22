@@ -45,6 +45,13 @@ function recordToRows(value: Record<string, string>): KVRow[] {
   }));
 }
 
+// Backend maskKey output (first4…last4 or ••••). Secret inputs display no
+// value for already-stored credentials; an untouched row keeps the masked
+// round-trip value in its record so saving preserves the stored secret.
+function isStoredSecretMask(value: string): boolean {
+  return value === "••••" || /^.{4}\u2026/.test(value);
+}
+
 export function DynamicKVField({
   value,
   onChange,
@@ -108,8 +115,8 @@ export function DynamicKVField({
           <input
             className={`${inputCls} dyn-field-value`}
             type={secret ? "password" : "text"}
-            value={r.value}
-            placeholder={valuePlaceholder}
+            value={secret && isStoredSecretMask(r.value) ? "" : r.value}
+            placeholder={secret && isStoredSecretMask(r.value) ? "Stored — leave blank to keep" : valuePlaceholder}
             aria-label={`${ariaLabel} value`}
             spellCheck={false}
             onChange={(e) => {

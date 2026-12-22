@@ -47,7 +47,13 @@ function HexPreview({ dump, onOpen }: { dump: HexDump | null; onOpen: () => void
   );
 }
 
-export function FilesTab({ taskId }: { taskId: string }) {
+export function FilesTab({
+  taskId,
+  onOpenWorkbench,
+}: {
+  taskId: string;
+  onOpenWorkbench?: (artifactId?: string) => void;
+}) {
   const [files, setFiles] = useState<ArtifactInfo[]>([]);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; dataUrl: string } | null>(null);
@@ -163,6 +169,16 @@ export function FilesTab({ taskId }: { taskId: string }) {
                       title={preview?.name === f.name ? "Close preview" : "Preview image"}
                     >
                       {preview?.name === f.name ? "Hide" : "Preview"}
+                    </button>
+                  )}
+                  {onOpenWorkbench && (
+                    <button
+                      className="btn btn--ghost"
+                      onClick={() => onOpenWorkbench(f.id)}
+                      title="Open this artifact with project provenance in Workbench"
+                      aria-label={`Open artifact ${f.name} in Workbench`}
+                    >
+                      Workbench
                     </button>
                   )}
                   <button

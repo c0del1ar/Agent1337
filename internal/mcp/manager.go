@@ -206,7 +206,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		tools, err := m.probe(ctx, sc)
 		m.mu.Lock()
 		if err != nil {
-			m.log.Warn("mcp: server tidak bisa dibaca", "server", sc.Name, "err", err)
+			m.log.Warn("mcp: server tidak bisa dibaca", "server", sc.Name, "err", RedactConfigText(err.Error(), sc))
 			m.errs[sc.Name] = err
 			delete(m.cache, sc.Name)
 		} else {
@@ -357,7 +357,7 @@ func (m *Manager) Status() []ServerStatus {
 	for _, sc := range m.cfg.Servers {
 		st := ServerStatus{Name: sc.Name, Enabled: sc.Enabled, ToolCount: len(m.cache[sc.Name])}
 		if err := m.errs[sc.Name]; err != nil {
-			st.Err = err.Error()
+			st.Err = RedactConfigText(err.Error(), sc)
 		}
 		out = append(out, st)
 	}

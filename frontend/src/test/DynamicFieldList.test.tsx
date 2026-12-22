@@ -68,17 +68,28 @@ describe("DynamicKVField", () => {
     expect(onChange).toHaveBeenLastCalledWith({ B: "2" });
   });
 
-  it("secret variant renders password value inputs", () => {
+  it("secret variant renders password value inputs and never prefills a stored mask", () => {
+    const onChange = vi.fn();
     const { container } = render(
       React.createElement(DynamicKVField, {
-        value: { Authorization: "Bearer x" },
-        onChange: () => undefined,
+        value: { Authorization: "Bear…cret" },
+        onChange,
         secret: true,
         ariaLabel: "headers",
       }),
     );
     const valInput = container.querySelector<HTMLInputElement>(".dyn-field-value")!;
     expect(valInput.type).toBe("password");
+    expect(valInput.value).toBe("");
+    expect(valInput.placeholder).toContain("Stored");
+    // Editing another row keeps the masked round-trip value for the
+    // untouched credential so the backend preserves the real secret.
+    const keyInput = container.querySelector<HTMLInputElement>(".dyn-field-key")!;
+    fireEvent.change(keyInput, { target: { value: "X-Auth" } });
+    expect(onChange).toHaveBeenLastCalledWith({ "X-Auth": "Bear…cret" });
+    // Typing a replacement is shown and emitted as the new value.
+    fireEvent.change(valInput, { target: { value: "Bearer new" } });
+    expect(onChange).toHaveBeenLastCalledWith({ "X-Auth": "Bearer new" });
   });
 
   it("resyncs rows when the outer value is replaced (config reload)", () => {

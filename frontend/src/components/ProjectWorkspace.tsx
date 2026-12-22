@@ -29,6 +29,7 @@ import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import { ProjectAssetsPanel, type AssetFocus } from "./ProjectAssetsPanel";
 import { ProjectFindingsPanel } from "./ProjectFindingsPanel";
 import { RunsPanel } from "./RunsPanel";
+import type { WorkbenchOrigin } from "./WorkbenchPanel";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -59,6 +60,10 @@ export interface ProjectWorkspaceProps {
   initialTab?: ProjectWorkspaceTab;
   initialFindingId?: string | null;
   initialAssetFocus?: AssetFocus | null;
+  onOpenWorkbench?: (req: {
+    section: "files" | "output" | "artifacts";
+    origin: WorkbenchOrigin;
+  }) => void;
 }
 
 function fmtDate(ts?: number): string {
@@ -87,6 +92,7 @@ export function ProjectWorkspace({
   initialTab,
   initialFindingId,
   initialAssetFocus,
+  onOpenWorkbench,
 }: ProjectWorkspaceProps) {
   const [tab, setTab] = useState<ProjectWorkspaceTab>(initialTab ?? "overview");
   const [findingFocus, setFindingFocus] = useState<string | null>(initialFindingId ?? null);
@@ -408,6 +414,21 @@ export function ProjectWorkspace({
           >
             <ShieldIcon size={12} />
             <span>Authorized Scope</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() =>
+              onOpenWorkbench?.({
+                section: "files",
+                origin: { kind: "project", label: `Project files · ${project.name}` },
+              })
+            }
+            disabled={!onOpenWorkbench}
+            title="Open contextual Workbench for project files, output, and artifacts"
+          >
+            <FolderIcon size={12} />
+            <span>Workbench</span>
           </button>
           <button
             type="button"
@@ -746,6 +767,12 @@ export function ProjectWorkspace({
               projectId={project.id}
               onOpenTask={onOpenTask}
               onOpenConversation={onOpenConversation}
+              onOpenWorkbench={(_projectId, runId) =>
+                onOpenWorkbench?.({
+                  section: "output",
+                  origin: { kind: "run", label: `Run ${runId}`, runId },
+                })
+              }
               onOpenProjectTab={(_projectId, destination) => {
                 if (destination === "findings") setFindingFocus(null);
                 if (destination === "assets") setAssetFocus(null);
@@ -778,6 +805,7 @@ export function ProjectWorkspace({
               setTab("assets");
             }}
             onOpenTask={onOpenTask}
+            onOpenWorkbench={onOpenWorkbench}
           />
         )}
 
@@ -909,6 +937,25 @@ export function ProjectWorkspace({
                         >
                           Open report
                         </button>
+                        {onOpenWorkbench && (
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            onClick={() =>
+                              onOpenWorkbench({
+                                section: "artifacts",
+                                origin: {
+                                  kind: "report",
+                                  label: `Report ${r.file}`,
+                                  reportId: r.id,
+                                },
+                              })
+                            }
+                            aria-label={`Open Workbench for report ${r.file}`}
+                          >
+                            Workbench
+                          </button>
+                        )}
                       </li>
                     );
                   })}

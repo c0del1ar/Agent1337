@@ -67,6 +67,7 @@ export interface SettingsPageProps {
   nativeBypass: boolean;
   showThinking: boolean;
   smartAgent: boolean;
+  initialTab?: SettingsTab;
   onClose: () => void;
   onToggleTheme: () => void;
   onToggleNativeBypass: () => void;
@@ -74,7 +75,7 @@ export interface SettingsPageProps {
   onToggleSmartAgent: () => void;
 }
 
-type SettingsTab =
+export type SettingsTab =
   | "basic"
   | "performance"
   | "api"
@@ -97,13 +98,17 @@ export function SettingsPage({
   nativeBypass,
   showThinking,
   smartAgent,
+  initialTab,
   onClose,
   onToggleTheme,
   onToggleNativeBypass,
   onToggleShowThinking,
   onToggleSmartAgent,
 }: SettingsPageProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("basic");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "basic");
+  useEffect(() => {
+    if (open && initialTab) setActiveTab(initialTab);
+  }, [open, initialTab]);
   const [info, setInfo] = useState<ProviderInfo | null>(null);
   const [account, setAccount] = useState<ProviderAccount | null>(null);
   const [balanceMsg, setBalanceMsg] = useState<string | null>(null);
@@ -343,7 +348,9 @@ export function SettingsPage({
     setProviderDraft({
       name: c?.name ?? "",
       baseUrl: c?.baseUrl ?? "",
-      apiKey: c?.apiKey ?? "",
+      // Never prefill a stored credential: leave blank to keep the existing
+      // key, or type a replacement. The backend preserves empty/masked values.
+      apiKey: "",
       model: c?.model ?? "",
     });
     setShowProviderKey(false);
@@ -1206,6 +1213,11 @@ export function SettingsPage({
                                 type={showProviderKey ? "text" : "password"}
                                 value={providerDraft.apiKey}
                                 aria-label="Provider API key"
+                                placeholder={
+                                  customs.find((c) => c.id === providerView.id)?.apiKey
+                                    ? "Stored key present — leave blank to keep, or type a new key"
+                                    : "Optional for local endpoints"
+                                }
                                 onChange={(e) => setProviderDraft({ ...providerDraft, apiKey: e.target.value })}
                               />
                               <button

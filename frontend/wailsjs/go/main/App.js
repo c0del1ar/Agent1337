@@ -318,6 +318,10 @@ export function PlaybookDelete(arg1) {
   return window['go']['main']['App']['PlaybookDelete'](arg1);
 }
 
+export function PlaybookInspect(arg1) {
+  return window['go']['main']['App']['PlaybookInspect'](arg1);
+}
+
 export function PlaybookList() {
   return window['go']['main']['App']['PlaybookList']();
 }
@@ -328,6 +332,10 @@ export function PlaybookRun(arg1, arg2, arg3) {
 
 export function PlaybookSave(arg1) {
   return window['go']['main']['App']['PlaybookSave'](arg1);
+}
+
+export function PlaybookValidate(arg1) {
+  return window['go']['main']['App']['PlaybookValidate'](arg1);
 }
 
 export function ProjectCompareReports(arg1, arg2, arg3) {
@@ -490,6 +498,10 @@ export function ToolAvailability(arg1) {
   return window['go']['main']['App']['ToolAvailability'](arg1);
 }
 
+export function ToolAvailabilityAll() {
+  return window['go']['main']['App']['ToolAvailabilityAll']();
+}
+
 export function ToolDenyGet() {
   return window['go']['main']['App']['ToolDenyGet']();
 }
@@ -508,6 +520,42 @@ export function TrafficGet(arg1, arg2) {
 
 export function TrafficList(arg1, arg2) {
   return window['go']['main']['App']['TrafficList'](arg1, arg2);
+}
+
+export function WorkbenchArtifactPreview(arg1, arg2) {
+  return window['go']['main']['App']['WorkbenchArtifactPreview'](arg1, arg2);
+}
+
+export function WorkbenchArtifacts(arg1, arg2) {
+  return window['go']['main']['App']['WorkbenchArtifacts'](arg1, arg2);
+}
+
+export function WorkbenchFilePreview(arg1, arg2) {
+  return window['go']['main']['App']['WorkbenchFilePreview'](arg1, arg2);
+}
+
+export function WorkbenchFiles(arg1, arg2) {
+  return window['go']['main']['App']['WorkbenchFiles'](arg1, arg2);
+}
+
+export function WorkbenchTask(arg1, arg2) {
+  return window['go']['main']['App']['WorkbenchTask'](arg1, arg2);
+}
+
+export function WorkbenchTaskArtifacts(arg1, arg2) {
+  return window['go']['main']['App']['WorkbenchTaskArtifacts'](arg1, arg2);
+}
+
+export function WorkbenchTaskLogs(arg1, arg2, arg3) {
+  return window['go']['main']['App']['WorkbenchTaskLogs'](arg1, arg2, arg3);
+}
+
+export function WorkbenchTaskResults(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) {
+  return window['go']['main']['App']['WorkbenchTaskResults'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
+}
+
+export function WorkbenchTasks(arg1, arg2) {
+  return window['go']['main']['App']['WorkbenchTasks'](arg1, arg2);
 }
 
 export function WorkspaceAdd() {

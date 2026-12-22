@@ -37,9 +37,10 @@ export interface TaskDetailDrawerProps {
   taskId: string;
   onClose: () => void;
   onOpenRun?: (runId: string) => void;
+  onOpenWorkbench?: (taskId: string, artifactId?: string) => void;
 }
 
-export function TaskDetailDrawer({ taskId, onClose, onOpenRun }: TaskDetailDrawerProps) {
+export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }: TaskDetailDrawerProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const [runNote, setRunNote] = useState<string | null>(null);
   const [dbTask, setDbTask] = useState<TaskDTO | null>(null);
@@ -211,6 +212,16 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun }: TaskDetailDrawe
               </button>
             )}
             {runNote && <span className="text-muted settings-note">{runNote}</span>}
+            {onOpenWorkbench && (
+              <button
+                type="button"
+                className="btn btn--ghost"
+                title="Open this task's output and artifacts in the contextual Workbench"
+                onClick={() => onOpenWorkbench(task.id)}
+              >
+                Workbench
+              </button>
+            )}
             {active && (
               <button
                 className="btn btn--danger"
@@ -302,7 +313,14 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun }: TaskDetailDrawe
           {tab === "results" && <ResultsTab taskId={taskId} active={active} />}
           {tab === "map" && <MapTab taskId={taskId} active={active} />}
           {tab === "logs" && <LogsTab taskId={taskId} active={active} />}
-          {tab === "files" && <FilesTab taskId={taskId} />}
+          {tab === "files" && (
+            <FilesTab
+              taskId={taskId}
+              onOpenWorkbench={
+                onOpenWorkbench ? (artifactId) => onOpenWorkbench(task.id, artifactId) : undefined
+              }
+            />
+          )}
           {tab === "detection" && <DetectionTab task={task} onSaved={reloadTask} />}
           {tab === "workers" && <WorkersTab conversationId={task.conversationId} />}
         </div>

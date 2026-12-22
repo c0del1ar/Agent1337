@@ -258,7 +258,7 @@ func (s *server) ensureWebLocked(ctx context.Context) error {
 	}
 	if err != nil {
 		s.dead = true
-		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: detail}
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: RedactConfigText(detail, s.cfg)}
 	}
 	s.sess = sess
 	s.dead = false
@@ -382,21 +382,21 @@ func (s *server) ensureStdioLocked(ctx context.Context) error {
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: err.Error()}
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: RedactConfigText(err.Error(), s.cfg)}
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: err.Error()}
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: RedactConfigText(err.Error(), s.cfg)}
 	}
 	if err := cmd.Start(); err != nil {
 		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
-			Detail: fmt.Sprintf("gagal menjalankan %q: %v", s.cfg.Command, err)}
+			Detail: RedactConfigText(fmt.Sprintf("gagal menjalankan %q: %v", s.cfg.Command, err), s.cfg)}
 	}
 	tree, err := newProcessTree(cmd)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: err.Error()}
+		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name, Detail: RedactConfigText(err.Error(), s.cfg)}
 	}
 	s.cmd, s.tree, s.stderr = cmd, tree, stderr
 
@@ -407,14 +407,14 @@ func (s *server) ensureStdioLocked(ctx context.Context) error {
 	if err != nil {
 		s.shutdownLocked(true)
 		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
-			Detail: "handshake gagal: " + err.Error() + stderr.tail()}
+			Detail: RedactConfigText("handshake gagal: "+err.Error()+stderr.tail(), s.cfg)}
 	}
 	res, err := sess.ListTools(ctx, nil)
 	if err != nil {
 		_ = sess.Close()
 		s.shutdownLocked(true)
 		return &MCPError{Kind: ErrServerDown, Server: s.cfg.Name,
-			Detail: "tools/list gagal: " + err.Error() + stderr.tail()}
+			Detail: RedactConfigText("tools/list gagal: "+err.Error()+stderr.tail(), s.cfg)}
 	}
 
 	s.sess = sess
@@ -497,7 +497,7 @@ func (s *server) call(ctx context.Context, tool string, args map[string]any, con
 		// actionable untuk model (argumen salah, tool tak dikenal),
 		// jadi Detail ikut ke ModelMessage via ErrCallFailed.
 		return nil, &MCPError{Kind: ErrCallFailed, Server: s.cfg.Name, Tool: tool,
-			Detail: err.Error()}
+			Detail: RedactConfigText(err.Error(), s.cfg)}
 	}
 
 	return summarise(res, time.Since(start), s.spill, s.cfg.Name, tool), nil

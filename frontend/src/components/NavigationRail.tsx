@@ -1,5 +1,6 @@
 import {
   Agent1337Logo,
+  BoxIcon,
   FileTextIcon,
   FolderIcon,
   HexagonIcon,
@@ -29,11 +30,12 @@ export interface NavigationRailProps {
   onToggleTheme: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
-  /** Active primary destination (Home, Workbench chats, Project, Operations). */
-  activeView?: "home" | "workbench" | "project" | "operations";
+  /** Active primary destination (Home, chats, Project, Operations, Library). */
+  activeView?: "home" | "workbench" | "project" | "operations" | "library";
   onOpenHome?: () => void;
   onOpenProjects?: () => void;
   onOpenOperations?: () => void;
+  onOpenLibrary?: () => void;
 }
 
 export function NavigationRail({
@@ -55,6 +57,7 @@ export function NavigationRail({
   onOpenHome,
   onOpenProjects,
   onOpenOperations,
+  onOpenLibrary,
 }: NavigationRailProps) {
   return (
     <nav className="compositor-rail" aria-label="Compositor navigation rail">
@@ -112,6 +115,16 @@ export function NavigationRail({
           aria-label="Operations"
         >
           <LayersIcon size={17} />
+        </button>
+
+        <button
+          type="button"
+          className={`rail-btn ${activeView === "library" ? "is-active" : ""}`}
+          onClick={onOpenLibrary}
+          title="Library: Tools, Playbooks, Integrations"
+          aria-label="Library"
+        >
+          <BoxIcon size={17} />
         </button>
 
         <button

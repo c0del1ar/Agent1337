@@ -85,18 +85,18 @@ func (m *Manager) ServerDiag(name string) (ServerDiag, error) {
 	}
 	d := ServerDiag{Name: name, Transport: sc.TransportKind()}
 	if d.Transport == TransportStdio {
-		d.Target = strings.TrimSpace(sc.Command + " " + strings.Join(sc.Args, " "))
+		d.Target = RedactConfigText(strings.TrimSpace(sc.Command+" "+strings.Join(sc.Args, " ")), sc)
 	} else {
-		d.Target = sc.URL
+		d.Target = SanitizedURL(sc.URL)
 	}
 	if err := m.errs[name]; err != nil {
-		d.LastError = err.Error()
+		d.LastError = RedactConfigText(err.Error(), sc)
 	}
 	if s, ok := m.servers[name]; ok {
 		s.mu.Lock()
 		d.Connected = s.sess != nil && !s.dead
 		if s.stderr != nil {
-			d.Stderr = s.stderr.tail()
+			d.Stderr = RedactConfigText(s.stderr.tail(), sc)
 		}
 		s.mu.Unlock()
 	}

@@ -163,7 +163,10 @@ func (c ServerConfig) Validate() error {
 		}
 		u, err := url.Parse(c.URL)
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
-			return fmt.Errorf("server MCP %q: url harus http(s) valid, dapat %q", c.Name, c.URL)
+			return fmt.Errorf("server MCP %q: url harus http(s) valid", c.Name)
+		}
+		if u.User != nil {
+			return fmt.Errorf("server MCP %q: url tidak boleh memuat kredensial userinfo — gunakan auth headers", c.Name)
 		}
 	case TransportStdio:
 		if strings.TrimSpace(c.URL) != "" {

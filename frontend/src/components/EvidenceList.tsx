@@ -12,6 +12,7 @@ export interface EvidenceListProps {
   projectId: string;
   refs: EvidenceRef[];
   onOpenTask?: (taskId: string) => void;
+  onOpenWorkbenchTask?: (taskId: string) => void;
   onOpenFinding?: (findingId: string) => void;
   contextFindingId?: string;
   compact?: boolean;
@@ -91,6 +92,7 @@ export function EvidenceList({
   projectId,
   refs,
   onOpenTask,
+  onOpenWorkbenchTask,
   onOpenFinding,
   contextFindingId,
   compact = false,
@@ -211,6 +213,15 @@ export function EvidenceList({
                     disabled={!onOpenTask}
                   >
                     <TerminalIcon size={12} /> Open originating task
+                  </button>
+                )}
+                {ref.kind === "task" && onOpenWorkbenchTask && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => onOpenWorkbenchTask(ref.taskId || ref.id)}
+                  >
+                    Open output in Workbench
                   </button>
                 )}
                 {ref.kind === "traffic" && (

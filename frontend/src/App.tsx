@@ -19,6 +19,13 @@ import { PlaybookStepper } from "./components/PlaybookStepper";
 import { CreateProjectModal } from "./components/CreateProjectModal";
 import { ProjectWorkspace, type ProjectWorkspaceTab } from "./components/ProjectWorkspace";
 import { OperationsWorkspace } from "./components/OperationsWorkspace";
+import { LibraryWorkspace, type LibraryTab } from "./components/LibraryWorkspace";
+import {
+  WorkbenchPanel,
+  type WorkbenchOrigin,
+  type WorkbenchRequest,
+} from "./components/WorkbenchPanel";
+import type { SettingsTab } from "./components/SettingsPage";
 import { usePlaybookStore } from "./stores/playbookStore";
 import { useRunStore } from "./stores/runStore";
 import {
@@ -66,14 +73,17 @@ import {
   chatRetry,
   conversationCreate,
   conversationCreatePrivate,
+  conversationGet,
   conversationList,
   conversationExportReport,
   desktopWindowState,
   getWorkspaceInfo,
   onEvent,
+  runGet,
   taskApprove,
   taskCancel,
   taskDeny,
+  taskGet,
   taskList,
   workspaceList,
   type WorkspaceEntry,
@@ -97,6 +107,7 @@ import {
   type TaskProgressEvent,
   type TaskResultsEvent,
   type TaskStatusEvent,
+  type TaskDTO,
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
   type AgentRun,
@@ -127,6 +138,7 @@ export default function App() {
   const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("basic");
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [attackOpen, setAttackOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -137,6 +149,12 @@ export default function App() {
   const [operationsOpen, setOperationsOpen] = useState(false);
   const [operationsFocusRunId, setOperationsFocusRunId] = useState<string | null>(null);
   const [operationsSession, setOperationsSession] = useState(0);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryInitialTab, setLibraryInitialTab] = useState<LibraryTab>("tools");
+  const [librarySession, setLibrarySession] = useState(0);
+  const [workbench, setWorkbench] = useState<WorkbenchRequest | null>(null);
+  const workbenchSeq = useRef(0);
+  const taskWorkbenchReq = useRef(0);
   const [projectDestination, setProjectDestination] = useState<{
     tab: ProjectWorkspaceTab;
     findingId?: string;
@@ -151,6 +169,7 @@ export default function App() {
         if (seq !== projectReloadSeq.current) return;
         setProjects(list);
         setProjectWorkspaceId((cur) => (cur && list.some((p) => p.id === cur) ? cur : null));
+        setWorkbench((cur) => (cur && list.some((p) => p.id === cur.projectId) ? cur : null));
       })
       .catch(() => undefined);
   }, []);
@@ -600,6 +619,8 @@ export default function App() {
     setProjectWorkspaceId(null);
     setProjectDestination(null);
     setOperationsOpen(false);
+    setLibraryOpen(false);
+    setWorkbench(null);
     if (activeWorkspace === 3 || soloTile === "tasks") {
       setActiveWorkspace(2);
       setSoloTile(null);
@@ -708,6 +729,121 @@ export default function App() {
       openOperations(runId);
     },
     [openOperations],
+  );
+
+  const openLibrary = useCallback(
+    (tab: LibraryTab = "tools") => {
+      triggerCanvasSwitch();
+      ensureChatSurface();
+      setLibraryInitialTab(tab);
+      setLibrarySession((n) => n + 1);
+      setLibraryOpen(true);
+    },
+    [ensureChatSurface, triggerCanvasSwitch],
+  );
+
+  const openSettings = useCallback((tab: SettingsTab = "basic") => {
+    setSettingsInitialTab(tab);
+    setSettingsOpen(true);
+  }, []);
+
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    setSettingsInitialTab("basic");
+  }, []);
+
+  const referenceInConversation = useCallback(
+    (text: string) => {
+      ensureChatSurface();
+      useChatStore.getState().setComposerText(text);
+      switchTileFocus("chat", true);
+      requestAnimationFrame(() => {
+        const input =
+          document.getElementById("chat-composer-input") ??
+          document.querySelector<HTMLTextAreaElement>(".composer-input");
+        input?.focus();
+      });
+    },
+    [ensureChatSurface, switchTileFocus],
+  );
+
+  const openWorkbenchProject = useCallback(
+    (
+      projectId: string,
+      projectName: string,
+      req: { section: "files" | "output" | "artifacts"; origin: WorkbenchOrigin },
+    ) => {
+      taskWorkbenchReq.current += 1;
+      workbenchSeq.current += 1;
+      setWorkbench({
+        projectId,
+        projectName,
+        section: req.section,
+        origin: req.origin,
+        nonce: workbenchSeq.current,
+      });
+      setFocusedTile("chat");
+    },
+    [],
+  );
+
+  const openWorkbenchForTask = useCallback(
+    async (taskId: string, artifactId?: string) => {
+      const req = ++taskWorkbenchReq.current;
+      let task: TaskDTO | null = useTaskStore.getState().tasks[taskId] ?? null;
+      if (!task) task = await taskGet(taskId).catch(() => null);
+      if (req !== taskWorkbenchReq.current) return;
+      if (!task) {
+        toast.error("Workbench unavailable", "Task not found.");
+        return;
+      }
+      let projectId = "";
+      if (task.conversationId) {
+        const conv = useChatStore
+          .getState()
+          .conversations.find((c) => c.id === task.conversationId);
+        if (conv?.workspaceId) projectId = conv.workspaceId;
+        if (!projectId) {
+          const fresh = await conversationGet(task.conversationId).catch(() => null);
+          if (req !== taskWorkbenchReq.current) return;
+          if (fresh?.workspaceId) projectId = fresh.workspaceId;
+        }
+      }
+      if (!projectId && task.runId) {
+        const run = await runGet(task.runId).catch(() => null);
+        if (req !== taskWorkbenchReq.current) return;
+        if (run?.projectId) projectId = run.projectId;
+      }
+      if (!projectId) {
+        toast.error("Workbench unavailable", "This task is not linked to a registered project.");
+        return;
+      }
+      let project = projects.find((p) => p.id === projectId) ?? null;
+      if (!project) {
+        const list = await workspaceList().catch(() => [] as WorkspaceEntry[]);
+        if (req !== taskWorkbenchReq.current) return;
+        setProjects(list);
+        project = list.find((p) => p.id === projectId) ?? null;
+      }
+      if (!project) {
+        toast.error("Workbench unavailable", "Project is no longer registered.");
+        return;
+      }
+      setDrawerTaskId(null);
+      openWorkbenchProject(project.id, project.name, {
+        section: artifactId ? "artifacts" : "output",
+        origin: {
+          kind: artifactId ? "artifact" : "task",
+          label: artifactId
+            ? `Artifact ${artifactId} · Task ${taskId}`
+            : `Task ${taskId} · ${task.tool}`,
+          taskId,
+          artifactId,
+          runId: task.runId,
+        },
+      });
+    },
+    [openWorkbenchProject, projects],
   );
 
   const handleOpenConversation = useCallback(
@@ -824,7 +960,12 @@ export default function App() {
         }
         if (settingsOpen) {
           e.preventDefault();
-          setSettingsOpen(false);
+          closeSettings();
+          return;
+        }
+        if (workbench) {
+          e.preventDefault();
+          setWorkbench(null);
           return;
         }
         if (sidebarOpen && !sidebarPinned) {
@@ -1014,6 +1155,8 @@ export default function App() {
     paletteOpen,
     selectWorkspace,
     settingsOpen,
+    closeSettings,
+    workbench,
     shortcutsOpen,
     sidebarOpen,
     sidebarPinned,
@@ -1089,7 +1232,7 @@ export default function App() {
       { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G", section: "Actions", run: () => setApprovalsOpen(true) },
       { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T", section: "Actions", run: toggleTasks },
       { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: toggleSidebar },
-      { id: "open-settings", label: "Open settings", section: "Actions", run: () => setSettingsOpen(true) },
+      { id: "open-settings", label: "Open settings", section: "Actions", run: () => openSettings() },
       { id: "shortcuts", label: "Keyboard shortcuts & cheatsheet", hint: "Ctrl+/", section: "Actions", run: () => setShortcutsOpen(true) },
       { id: "attack-matrix", label: "ATT&CK coverage matrix", hint: "Ctrl+Shift+A", section: "Actions", run: () => setAttackOpen(true) },
       {
@@ -1249,11 +1392,13 @@ export default function App() {
     () => (projectWorkspaceId ? projects.find((p) => p.id === projectWorkspaceId) ?? null : null),
     [projects, projectWorkspaceId],
   );
-  const tileTitle = operationsOpen
-    ? "Operations"
-    : projectWorkspace
-      ? projectWorkspace.name
-      : activeConvTitle;
+  const tileTitle = libraryOpen
+    ? "Library"
+    : operationsOpen
+      ? "Operations"
+      : projectWorkspace
+        ? projectWorkspace.name
+        : activeConvTitle;
 
   const isChatSolo = soloTile === "chat" || activeWorkspace === 1 || (!tasksOpen && activeWorkspace !== 3);
   const isTasksSolo = soloTile === "tasks" || activeWorkspace === 3;
@@ -1289,9 +1434,23 @@ export default function App() {
     </>
   );
 
-  const chatTileActions = projectWorkspace || operationsOpen ? undefined : conversationTileActions;
+  const chatTileActions =
+    projectWorkspace || operationsOpen || libraryOpen ? undefined : conversationTileActions;
 
-  const chatTileContent = operationsOpen ? (
+  const chatTileContent = libraryOpen ? (
+    <LibraryWorkspace
+      key={librarySession}
+      projects={projects}
+      initialTab={libraryInitialTab}
+      onOpenRun={(runId) => {
+        setLibraryOpen(false);
+        openOperations(runId);
+      }}
+      onOpenProjects={openProjectsDestination}
+      onOpenSettingsTab={(tab) => openSettings(tab)}
+      onUseInConversation={referenceInConversation}
+    />
+  ) : operationsOpen ? (
     <OperationsWorkspace
       key={operationsSession}
       focusRunId={operationsFocusRunId}
@@ -1303,6 +1462,13 @@ export default function App() {
         if (project) openProjectWorkspace(project);
       }}
       onOpenProjectTab={(projectId, tab) => openProjectDestination(projectId, tab)}
+      onOpenWorkbench={(projectId, runId) => {
+        const p = projects.find((x) => x.id === projectId);
+        openWorkbenchProject(projectId, p?.name ?? projectId, {
+          section: "output",
+          origin: { kind: "run", label: `Run ${runId}`, runId },
+        });
+      }}
     />
   ) : projectWorkspace ? (
     <ProjectWorkspace
@@ -1319,6 +1485,7 @@ export default function App() {
           ? { id: projectDestination.assetId, value: projectDestination.assetValue }
           : null
       }
+      onOpenWorkbench={(req) => openWorkbenchProject(projectWorkspace.id, projectWorkspace.name, req)}
     />
   ) : (
     <>
@@ -1366,14 +1533,14 @@ export default function App() {
         homeProjects={projects}
         onOpenProject={openProjectWorkspace}
         onCreateProject={() => setCreateProjectOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings()}
         onOpenConversation={(id) => void handleOpenConversation(id)}
         onOpenTask={setDrawerTaskId}
       />
       <Composer
         disabled={false}
         onEnsureConversation={ensureConversation}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings()}
       />
     </>
   );
@@ -1394,7 +1561,7 @@ export default function App() {
   );
 
   const chatTileBadge =
-    !projectWorkspace && !operationsOpen && (activeConv?.ephemeral || chatStreaming) ? (
+    !projectWorkspace && !operationsOpen && !libraryOpen && (activeConv?.ephemeral || chatStreaming) ? (
       <>
         {activeConv?.ephemeral && (
           <span className="pill pill--warn tile-private-badge" title="Private session — discarded on close">
@@ -1527,19 +1694,22 @@ export default function App() {
             settings.setTheme(settings.theme === "dark" ? "light" : "dark")
           }
           onOpenShortcuts={() => setShortcutsOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings()}
           activeView={
-            operationsOpen
-              ? "operations"
-              : projectWorkspace
-                ? "project"
-                : !activeConvId
-                  ? "home"
-                  : "workbench"
+            libraryOpen
+              ? "library"
+              : operationsOpen
+                ? "operations"
+                : projectWorkspace
+                  ? "project"
+                  : !activeConvId
+                    ? "home"
+                    : "workbench"
           }
           onOpenHome={goHome}
           onOpenProjects={openProjectsDestination}
           onOpenOperations={() => openOperations(null)}
+          onOpenLibrary={() => openLibrary("tools")}
         />
 
         <Sidebar
@@ -1563,8 +1733,33 @@ export default function App() {
           }
         />
 
-        <main className={`compositor-canvas ${canvasSwitching ? "compositor-canvas--switching" : ""}`}>
+        <main
+          className={`compositor-canvas ${canvasSwitching ? "compositor-canvas--switching" : ""} ${
+            workbench ? "compositor-canvas--workbench-open" : ""
+          }`}
+        >
           {renderTiles()}
+          {workbench && (
+            <WorkbenchPanel
+              request={workbench}
+              onClose={() => setWorkbench(null)}
+              onOpenTask={(taskId) => setDrawerTaskId(taskId)}
+              onOpenRun={(runId) => {
+                setWorkbench(null);
+                openOperations(runId);
+              }}
+              onOpenFinding={(findingId) => {
+                const pid = workbench.projectId;
+                setWorkbench(null);
+                openProjectDestination(pid, "findings", findingId);
+              }}
+              onOpenProjectTab={(tab) => {
+                const pid = workbench.projectId;
+                setWorkbench(null);
+                openProjectDestination(pid, tab);
+              }}
+            />
+          )}
         </main>
       </div>
 
@@ -1608,6 +1803,7 @@ export default function App() {
             taskId={drawerTaskId}
             onClose={() => setDrawerTaskId(null)}
             onOpenRun={openRunFromContext}
+            onOpenWorkbench={(taskId, artifactId) => void openWorkbenchForTask(taskId, artifactId)}
           />
         </Suspense>
       )}
@@ -1634,7 +1830,8 @@ export default function App() {
             nativeBypass={settings.nativeBypass}
             showThinking={settings.showThinking}
             smartAgent={settings.smartAgent}
-            onClose={() => setSettingsOpen(false)}
+            initialTab={settingsInitialTab}
+            onClose={closeSettings}
             onToggleTheme={() =>
               settings.setTheme(settings.theme === "dark" ? "light" : "dark")
             }

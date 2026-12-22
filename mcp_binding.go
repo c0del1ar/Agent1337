@@ -46,6 +46,7 @@ func maskMCPServers(list []mcp.ServerConfig) []mcp.ServerConfig {
 	for i, s := range list {
 		s.Env = maskKVMap(s.Env)
 		s.Headers = maskKVMap(s.Headers)
+		s.URL = mcp.SanitizedURL(s.URL)
 		out[i] = s
 	}
 	return out
@@ -59,8 +60,17 @@ func preserveMCPSecrets(incoming, stored []mcp.ServerConfig) []mcp.ServerConfig 
 		byName[s.Name] = s
 	}
 	restore := func(m, old map[string]string) map[string]string {
-		if len(m) == 0 || len(old) == 0 {
+		if len(old) == 0 {
 			return m
+		}
+		if m == nil {
+			// Field omitted entirely: preserve stored credentials. An explicit
+			// empty map/removed key clears those entries.
+			out := make(map[string]string, len(old))
+			for k, v := range old {
+				out[k] = v
+			}
+			return out
 		}
 		out := make(map[string]string, len(m))
 		for k, v := range m {
@@ -154,7 +164,7 @@ func (a *App) MCPOAuthConnect(server string) error {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Minute)
 	defer cancel()
-	return a.mcp.OAuthConnect(ctx, server)
+	return a.sanitizeMCPError(server, a.mcp.OAuthConnect(ctx, server))
 }
 
 // MCPOAuthDisconnect menghapus token OAuth tersimpan satu server.
@@ -162,7 +172,7 @@ func (a *App) MCPOAuthDisconnect(server string) error {
 	if a.mcp == nil {
 		return fmt.Errorf("MCP tidak diaktifkan pada build ini")
 	}
-	return a.mcp.OAuthDisconnect(server)
+	return a.sanitizeMCPError(server, a.mcp.OAuthDisconnect(server))
 }
 
 // MCPOAuthStatus melaporkan ada/tidaknya token OAuth + expiry-nya.
@@ -180,7 +190,8 @@ func (a *App) MCPServerTools(name string) ([]mcp.ServerToolInfo, error) {
 	if a.mcp == nil {
 		return nil, fmt.Errorf("MCP tidak diaktifkan pada build ini")
 	}
-	return a.mcp.ServerToolInfo(name)
+	list, err := a.mcp.ServerToolInfo(name)
+	return list, a.sanitizeMCPError(name, err)
 }
 
 // MCPServerDiag melaporkan kondisi operasional satu server: target,
@@ -200,7 +211,7 @@ func (a *App) MCPServerRestart(name string) error {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 	defer cancel()
-	return a.mcp.RestartServer(ctx, name)
+	return a.sanitizeMCPError(name, a.mcp.RestartServer(ctx, name))
 }
 
 // MCPElicitRespond menyampaikan jawaban user atas satu form elicitation
@@ -217,6 +228,31 @@ func (a *App) MCPElicitRespond(id, action string, content map[string]any) error 
 // lalu TUTUP sesinya. Hasilnya hanya untuk ditampilkan di Settings — sesi
 // yang dibuat di sini tidak disimpan, jadi user bisa mengetes tanpa
 // meninggalkan proses menggantung setelah app ditutup.
+func (a *App) mcpConfig(name string) (mcp.ServerConfig, bool) {
+	if a.mcp == nil {
+		return mcp.ServerConfig{}, false
+	}
+	for _, cfg := range a.mcp.Servers() {
+		if cfg.Name == name {
+			return cfg, true
+		}
+	}
+	return mcp.ServerConfig{}, false
+}
+
+func (a *App) sanitizeMCPError(server string, err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if cfg, ok := a.mcpConfig(server); ok {
+		msg = mcp.RedactConfigText(msg, cfg)
+	} else {
+		msg = redactSecretText(msg)
+	}
+	return fmt.Errorf("%s", msg)
+}
+
 func (a *App) MCPServerTest(name string) (MCPServerTestView, error) {
 	if a.mcp == nil {
 		return MCPServerTestView{}, fmt.Errorf("MCP tidak diaktifkan pada build ini")
@@ -227,6 +263,7 @@ func (a *App) MCPServerTest(name string) (MCPServerTestView, error) {
 		view.Tools = append(view.Tools, t.Name)
 	}
 	if err != nil {
+		err = a.sanitizeMCPError(name, err)
 		view.Error = err.Error()
 		a.auditMCPTest(name, err)
 		return view, nil
@@ -273,6 +310,7 @@ func (a *App) MCPResourceRead(server, uri string) (*AttachmentInfo, error) {
 	}
 	data, _, err := a.mcp.ReadResource(a.ctx, server, uri)
 	if err != nil {
+		err = a.sanitizeMCPError(server, err)
 		a.auditMCPResourceRead(server, uri, 0, err)
 		return nil, err
 	}
@@ -334,7 +372,11 @@ func (a *App) auditMCPResourceRead(server, uri string, size int, readErr error) 
 	outcome := audit.OutcomeOk
 	if readErr != nil {
 		outcome = audit.OutcomeError
-		detail["err"] = readErr.Error()
+		msg := readErr.Error()
+		if cfg, ok := a.mcpConfig(server); ok {
+			msg = mcp.RedactConfigText(msg, cfg)
+		}
+		detail["err"] = msg
 	}
 	if err := a.audit.Record(audit.EventMCPResourceRead, "", "", detail, outcome); err != nil {
 		a.logger.Error("app: audit mcp resource read", "err", err)
@@ -349,11 +391,18 @@ func (a *App) MCPPromptGet(server, name string, args map[string]string) (string,
 		return "", fmt.Errorf("MCP tidak diaktifkan pada build ini")
 	}
 	text, err := a.mcp.GetPrompt(a.ctx, server, name, args)
+	if err != nil {
+		err = a.sanitizeMCPError(server, err)
+	}
 	outcome := audit.OutcomeOk
 	detail := audit.Detail{"server": server, "prompt": name, "chars": len(text)}
 	if err != nil {
 		outcome = audit.OutcomeError
-		detail["err"] = err.Error()
+		msg := err.Error()
+		if cfg, ok := a.mcpConfig(server); ok {
+			msg = mcp.RedactConfigText(msg, cfg)
+		}
+		detail["err"] = msg
 	}
 	if err := a.audit.Record(audit.EventMCPPromptGet, "", "", detail, outcome); err != nil {
 		a.logger.Error("app: audit mcp prompt get", "err", err)
@@ -374,7 +423,7 @@ func (a *App) auditMCPSave(servers []mcp.ServerConfig, saveErr error) {
 		names = append(names, s.Name)
 		commands = append(commands, s.Command)
 		if s.TransportKind() == mcp.TransportHTTP {
-			urls = append(urls, s.URL)
+			urls = append(urls, mcp.SanitizedURL(s.URL))
 		}
 	}
 	detail["servers"] = names
@@ -388,7 +437,11 @@ func (a *App) auditMCPSave(servers []mcp.ServerConfig, saveErr error) {
 	outcome := audit.OutcomeOk
 	if saveErr != nil {
 		outcome = audit.OutcomeError
-		detail["err"] = saveErr.Error()
+		msg := saveErr.Error()
+		for _, s := range servers {
+			msg = mcp.RedactConfigText(msg, s)
+		}
+		detail["err"] = msg
 	}
 	if err := a.audit.Record(audit.EventMCPServerSaved, "", "", detail, outcome); err != nil {
 		a.logger.Error("app: audit mcp server save", "err", err)
@@ -402,7 +455,11 @@ func (a *App) auditMCPTest(name string, testErr error) {
 	detail := audit.Detail{"server": name}
 	if testErr != nil {
 		outcome = audit.OutcomeError
-		detail["err"] = testErr.Error()
+		msg := testErr.Error()
+		if cfg, ok := a.mcpConfig(name); ok {
+			msg = mcp.RedactConfigText(msg, cfg)
+		}
+		detail["err"] = msg
 	}
 	if err := a.audit.Record(audit.EventMCPServerSaved, "", "", detail, outcome); err != nil {
 		a.logger.Error("app: audit mcp server test", "err", err)

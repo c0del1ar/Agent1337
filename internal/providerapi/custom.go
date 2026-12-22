@@ -60,7 +60,10 @@ func ParseCustomProviders(raw string) ([]CustomProvider, error) {
 		}
 		u, err := url.Parse(p.BaseURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return nil, fmt.Errorf("custom provider %q: base URL %q harus http(s)://host[:port]/…", p.Name, p.BaseURL)
+			return nil, fmt.Errorf("custom provider %q: base URL harus http(s)://host[:port]/…", p.Name)
+		}
+		if u.User != nil {
+			return nil, fmt.Errorf("custom provider %q: base URL tidak boleh memuat kredensial userinfo — gunakan field API key", p.Name)
 		}
 		if p.ID == "" {
 			p.ID = "cp_" + ulid.Make().String()
@@ -94,6 +97,19 @@ func ActiveCustom(settings map[string]string) (CustomProvider, bool) {
 		}
 	}
 	return CustomProvider{}, false
+}
+
+// SanitizedURL removes URL userinfo for display/round-trip defense against
+// legacy configs; new configs with userinfo are rejected by ParseCustomProviders.
+func SanitizedURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	if u.User != nil {
+		u.User = nil
+	}
+	return u.String()
 }
 
 func unquoteRaw(raw string) string {

@@ -518,6 +518,54 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class BinaryAlternative {
+	    name: string;
+	    found: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new BinaryAlternative(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.found = source["found"];
+	    }
+	}
+	export class BinaryRequirement {
+	    requirement: string;
+	    alternatives: BinaryAlternative[];
+	    satisfied: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new BinaryRequirement(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requirement = source["requirement"];
+	        this.alternatives = this.convertValues(source["alternatives"], BinaryAlternative);
+	        this.satisfied = source["satisfied"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class BugHuntingStatus {
 	    enabled: boolean;
 	    scopeLoaded: boolean;
@@ -870,6 +918,238 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class PlaybookDependency {
+	    name: string;
+	    kind: string;
+	    required: boolean;
+	    satisfied: boolean;
+	    alternatives?: BinaryAlternative[];
+	    usedBySteps?: number[];
+
+	    static createFrom(source: any = {}) {
+	        return new PlaybookDependency(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.required = source["required"];
+	        this.satisfied = source["satisfied"];
+	        this.alternatives = this.convertValues(source["alternatives"], BinaryAlternative);
+	        this.usedBySteps = source["usedBySteps"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PlaybookInputField {
+	    step: number;
+	    tool: string;
+	    name: string;
+	    type: string;
+	    required: boolean;
+	    default?: any;
+	    description?: string;
+	    enum?: string[];
+	    min?: number;
+	    max?: number;
+	    schema?: Record<string, any>;
+	    value: any;
+	    usesSlot?: boolean;
+	    usesSlotRefs?: number[];
+	    missing?: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new PlaybookInputField(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.step = source["step"];
+	        this.tool = source["tool"];
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.required = source["required"];
+	        this.default = source["default"];
+	        this.description = source["description"];
+	        this.enum = source["enum"];
+	        this.min = source["min"];
+	        this.max = source["max"];
+	        this.schema = source["schema"];
+	        this.value = source["value"];
+	        this.usesSlot = source["usesSlot"];
+	        this.usesSlotRefs = source["usesSlotRefs"];
+	        this.missing = source["missing"];
+	    }
+	}
+	export class ToolAvailabilityInfo {
+	    name: string;
+	    available: boolean;
+	    binaries?: string[];
+	    missing?: string[];
+	    requirements?: BinaryRequirement[];
+	    requiresPrivilege: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolAvailabilityInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.available = source["available"];
+	        this.binaries = source["binaries"];
+	        this.missing = source["missing"];
+	        this.requirements = this.convertValues(source["requirements"], BinaryRequirement);
+	        this.requiresPrivilege = source["requiresPrivilege"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PlaybookStepInspection {
+	    step: number;
+	    tool: string;
+	    description?: string;
+	    category?: string;
+	    kind?: string;
+	    riskLevel?: string;
+	    inputKind?: string;
+	    offensive?: boolean;
+	    requiresPrivilege?: boolean;
+	    binaries?: string[];
+	    availability?: ToolAvailabilityInfo;
+	    params: Record<string, any>;
+	    cleanParams?: Record<string, any>;
+	    fields: PlaybookInputField[];
+	    validationError?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new PlaybookStepInspection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.step = source["step"];
+	        this.tool = source["tool"];
+	        this.description = source["description"];
+	        this.category = source["category"];
+	        this.kind = source["kind"];
+	        this.riskLevel = source["riskLevel"];
+	        this.inputKind = source["inputKind"];
+	        this.offensive = source["offensive"];
+	        this.requiresPrivilege = source["requiresPrivilege"];
+	        this.binaries = source["binaries"];
+	        this.availability = this.convertValues(source["availability"], ToolAvailabilityInfo);
+	        this.params = source["params"];
+	        this.cleanParams = source["cleanParams"];
+	        this.fields = this.convertValues(source["fields"], PlaybookInputField);
+	        this.validationError = source["validationError"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PlaybookInspection {
+	    id?: string;
+	    name: string;
+	    description?: string;
+	    createdAt?: number;
+	    steps: PlaybookStepInspection[];
+	    inputs: PlaybookInputField[];
+	    dependencies: PlaybookDependency[];
+	    valid: boolean;
+	    available: boolean;
+	    ready: boolean;
+	    requiresPrivilege: boolean;
+	    offensive: boolean;
+	    errors: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new PlaybookInspection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.createdAt = source["createdAt"];
+	        this.steps = this.convertValues(source["steps"], PlaybookStepInspection);
+	        this.inputs = this.convertValues(source["inputs"], PlaybookInputField);
+	        this.dependencies = this.convertValues(source["dependencies"], PlaybookDependency);
+	        this.valid = source["valid"];
+	        this.available = source["available"];
+	        this.ready = source["ready"];
+	        this.requiresPrivilege = source["requiresPrivilege"];
+	        this.offensive = source["offensive"];
+	        this.errors = source["errors"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class PlaybookRunView {
 	    playbookId: string;
 	    projectId: string;
@@ -890,6 +1170,7 @@ export namespace main {
 	        this.steps = source["steps"];
 	    }
 	}
+
 	
 	export class ProviderUsage {
 	    requests?: number;
@@ -1307,26 +1588,7 @@ export namespace main {
 	        this.loadCount = source["loadCount"];
 	    }
 	}
-	export class ToolAvailabilityInfo {
-	    name: string;
-	    available: boolean;
-	    binaries?: string[];
-	    missing?: string[];
-	    requiresPrivilege: boolean;
 	
-	    static createFrom(source: any = {}) {
-	        return new ToolAvailabilityInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.available = source["available"];
-	        this.binaries = source["binaries"];
-	        this.missing = source["missing"];
-	        this.requiresPrivilege = source["requiresPrivilege"];
-	    }
-	}
 	export class ToolInfo {
 	    name: string;
 	    version: string;
@@ -1342,6 +1604,10 @@ export namespace main {
 	    offensive: boolean;
 	    binaries?: string[];
 	    requiresPrivilege: boolean;
+	    riskLevel?: string;
+	    inputKind?: string;
+	    chainStates?: string[];
+	    scopeOmit?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ToolInfo(source);
@@ -1363,6 +1629,10 @@ export namespace main {
 	        this.offensive = source["offensive"];
 	        this.binaries = source["binaries"];
 	        this.requiresPrivilege = source["requiresPrivilege"];
+	        this.riskLevel = source["riskLevel"];
+	        this.inputKind = source["inputKind"];
+	        this.chainStates = source["chainStates"];
+	        this.scopeOmit = source["scopeOmit"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1419,6 +1689,214 @@ export namespace main {
 	        this.hasRespBody = source["hasRespBody"];
 	        this.reqBodySha256 = source["reqBodySha256"];
 	        this.respBodySha256 = source["respBodySha256"];
+	    }
+	}
+	export class WorkbenchArtifact {
+	    id: string;
+	    taskId: string;
+	    name: string;
+	    path?: string;
+	    kind: string;
+	    sizeBytes: number;
+	    entries?: number;
+	    createdAt: number;
+	    projectId: string;
+	    tool?: string;
+	    taskStatus?: string;
+	    runId?: string;
+	    conversationId?: string;
+	    readable: boolean;
+	    unavailable?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new WorkbenchArtifact(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.taskId = source["taskId"];
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.kind = source["kind"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.entries = source["entries"];
+	        this.createdAt = source["createdAt"];
+	        this.projectId = source["projectId"];
+	        this.tool = source["tool"];
+	        this.taskStatus = source["taskStatus"];
+	        this.runId = source["runId"];
+	        this.conversationId = source["conversationId"];
+	        this.readable = source["readable"];
+	        this.unavailable = source["unavailable"];
+	    }
+	}
+	export class WorkbenchFileEntry {
+	    name: string;
+	    path: string;
+	    isDir: boolean;
+	    sizeBytes: number;
+	    modTime: number;
+
+	    static createFrom(source: any = {}) {
+	        return new WorkbenchFileEntry(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.isDir = source["isDir"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.modTime = source["modTime"];
+	    }
+	}
+	export class WorkbenchFileList {
+	    projectId: string;
+	    path: string;
+	    entries: WorkbenchFileEntry[];
+	    truncated?: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new WorkbenchFileList(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.path = source["path"];
+	        this.entries = this.convertValues(source["entries"], WorkbenchFileEntry);
+	        this.truncated = source["truncated"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class WorkbenchFilePreview {
+	    projectId: string;
+	    path: string;
+	    name: string;
+	    sizeBytes: number;
+	    modTime: number;
+	    kind: string;
+	    content?: string;
+	    dataUrl?: string;
+	    hex?: HexRow[];
+	    truncated?: boolean;
+	    message?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new WorkbenchFilePreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.projectId = source["projectId"];
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.modTime = source["modTime"];
+	        this.kind = source["kind"];
+	        this.content = source["content"];
+	        this.dataUrl = source["dataUrl"];
+	        this.hex = this.convertValues(source["hex"], HexRow);
+	        this.truncated = source["truncated"];
+	        this.message = source["message"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class WorkbenchTaskContext {
+	    id: string;
+	    tool: string;
+	    status: string;
+	    runId?: string;
+	    conversationId?: string;
+	    createdAt: number;
+	    startedAt?: number;
+	    finishedAt?: number;
+	    failReason?: string;
+	    projectId: string;
+	    params?: Record<string, any>;
+	    counters?: Record<string, number>;
+
+	    static createFrom(source: any = {}) {
+	        return new WorkbenchTaskContext(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.tool = source["tool"];
+	        this.status = source["status"];
+	        this.runId = source["runId"];
+	        this.conversationId = source["conversationId"];
+	        this.createdAt = source["createdAt"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.failReason = source["failReason"];
+	        this.projectId = source["projectId"];
+	        this.params = source["params"];
+	        this.counters = source["counters"];
+	    }
+	}
+	export class WorkbenchTaskSummary {
+	    id: string;
+	    tool: string;
+	    status: string;
+	    runId?: string;
+	    conversationId?: string;
+	    createdAt: number;
+	    startedAt?: number;
+	    finishedAt?: number;
+	    failReason?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new WorkbenchTaskSummary(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.tool = source["tool"];
+	        this.status = source["status"];
+	        this.runId = source["runId"];
+	        this.conversationId = source["conversationId"];
+	        this.createdAt = source["createdAt"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.failReason = source["failReason"];
 	    }
 	}
 	export class WorkspaceEntry {

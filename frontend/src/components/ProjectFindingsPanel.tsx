@@ -16,6 +16,7 @@ import {
 } from "../lib/wails";
 import { errorText, toast } from "../stores/toastStore";
 import { EvidenceList } from "./EvidenceList";
+import type { WorkbenchOrigin } from "./WorkbenchPanel";
 import { MarkdownBody } from "./MarkdownBody";
 import {
   confidenceLabel,
@@ -37,6 +38,10 @@ export interface ProjectFindingsPanelProps {
   focusFindingId?: string | null;
   onOpenAsset: (focus: AssetFocus) => void;
   onOpenTask?: (taskId: string) => void;
+  onOpenWorkbench?: (req: {
+    section: "files" | "output" | "artifacts";
+    origin: WorkbenchOrigin;
+  }) => void;
 }
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
@@ -78,6 +83,7 @@ export function ProjectFindingsPanel({
   focusFindingId,
   onOpenAsset,
   onOpenTask,
+  onOpenWorkbench,
 }: ProjectFindingsPanelProps) {
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -684,6 +690,24 @@ export function ProjectFindingsPanel({
                       <button type="button" className="btn btn--ghost btn--sm" onClick={() => startEdit(detail.finding, detail)}>
                         Edit finding
                       </button>
+                      {onOpenWorkbench && (
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          onClick={() =>
+                            onOpenWorkbench({
+                              section: "files",
+                              origin: {
+                                kind: "finding",
+                                label: `Finding: ${detail.finding.title}`,
+                                findingId: detail.finding.id,
+                              },
+                            })
+                          }
+                        >
+                          Workbench
+                        </button>
+                      )}
                       <select
                         className="input"
                         value={template}
@@ -805,6 +829,20 @@ export function ProjectFindingsPanel({
                         projectId={project.id}
                         refs={detail.evidence}
                         onOpenTask={onOpenTask}
+                        onOpenWorkbenchTask={
+                          onOpenWorkbench
+                            ? (taskId) =>
+                                onOpenWorkbench({
+                                  section: "output",
+                                  origin: {
+                                    kind: "evidence",
+                                    label: `Evidence from ${detail.finding.title}`,
+                                    taskId,
+                                    findingId: detail.finding.id,
+                                  },
+                                })
+                            : undefined
+                        }
                         contextFindingId={detail.finding.id}
                       />
                     </div>

@@ -14,6 +14,7 @@ export interface OperationsWorkspaceProps {
   onOpenConversation: (convId: string) => void;
   onOpenProject?: (projectId: string) => void;
   onOpenProjectTab?: (projectId: string, tab: RunProjectDestination) => void;
+  onOpenWorkbench?: (projectId: string, runId: string) => void;
   initialTab?: OperationsTab;
 }
 
@@ -24,6 +25,7 @@ export function OperationsWorkspace({
   onOpenConversation,
   onOpenProject,
   onOpenProjectTab,
+  onOpenWorkbench,
   initialTab = "runs",
 }: OperationsWorkspaceProps) {
   const [tab, setTab] = useState<OperationsTab>(initialTab);
@@ -89,6 +91,7 @@ export function OperationsWorkspace({
             onOpenConversation={onOpenConversation}
             onOpenProject={onOpenProject}
             onOpenProjectTab={onOpenProjectTab}
+            onOpenWorkbench={onOpenWorkbench}
           />
         )}
         {tab === "tasks" && <OperationsTasks onOpenTask={onOpenTask} onOpenRun={openRun} />}

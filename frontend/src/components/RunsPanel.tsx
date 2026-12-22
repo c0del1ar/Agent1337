@@ -35,6 +35,7 @@ export interface RunsPanelProps {
   onOpenConversation?: (convId: string) => void;
   onOpenProject?: (projectId: string) => void;
   onOpenProjectTab?: (projectId: string, tab: RunProjectDestination) => void;
+  onOpenWorkbench?: (projectId: string, runId: string) => void;
 }
 
 const RUN_STATUSES: RunStatus[] = [
@@ -173,6 +174,7 @@ export function RunsPanel({
   onOpenConversation,
   onOpenProject,
   onOpenProjectTab,
+  onOpenWorkbench,
 }: RunsPanelProps) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -584,6 +586,16 @@ export function RunsPanel({
               {runProjectId && onOpenProject && (
                 <button type="button" className="btn btn--ghost btn--sm" onClick={() => onOpenProject(runProjectId)}>
                   <FolderIcon size={12} /> Open project
+                </button>
+              )}
+              {runProjectId && onOpenWorkbench && (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  title="Open contextual Workbench for this Run's project output"
+                  onClick={() => onOpenWorkbench(runProjectId, detailRun.id)}
+                >
+                  Workbench
                 </button>
               )}
               {runProjectId && onOpenProjectTab && (
