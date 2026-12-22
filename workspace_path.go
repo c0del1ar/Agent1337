@@ -88,3 +88,59 @@ func ensureNoReparseFrom(root, target string) error {
 	}
 	return nil
 }
+
+// resolveCanonicalInsideRoot resolves candidate (following symlinks) and
+// verifies the real path stays inside root's real path. It is used by
+// file-manager and legacy artifact viewer bindings so a symlink planted
+// inside a workspace/project cannot redirect reads or OS launches outside
+// the allowed root.
+func resolveCanonicalInsideRoot(root, candidate string) (rootReal, real string, err error) {
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", "", err
+	}
+	rootReal, err = filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		return "", "", fmt.Errorf("root folder unavailable: %w", err)
+	}
+	abs, err := filepath.Abs(candidate)
+	if err != nil {
+		return "", "", err
+	}
+	real, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", "", fmt.Errorf("path tidak ada: %w", err)
+	}
+	if !pathInside(real, rootReal) {
+		return "", "", fmt.Errorf("path di luar workspace")
+	}
+	return rootReal, real, nil
+}
+
+// openCanonicalWorkspaceFile opens a regular workspace file after symlink
+// resolution and containment validation, using the same openat2/os.Root
+// containment primitive as the project Workbench to close TOCTOU swaps.
+func openCanonicalWorkspaceFile(root, candidate string) (*os.File, string, os.FileInfo, error) {
+	rootReal, real, err := resolveCanonicalInsideRoot(root, candidate)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	rel, err := filepath.Rel(rootReal, real)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, "", nil, fmt.Errorf("path di luar workspace")
+	}
+	f, err := openWorkbenchContained(rootReal, filepath.ToSlash(rel), false)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, "", nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, "", nil, fmt.Errorf("path bukan file biasa")
+	}
+	return f, real, info, nil
+}

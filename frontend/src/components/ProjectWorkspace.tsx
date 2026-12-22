@@ -248,17 +248,21 @@ export function ProjectWorkspace({
   const projectTasks = useMemo(
     () =>
       Object.values(tasks)
-        .filter((t) => Boolean(t.conversationId && convIds.has(t.conversationId)))
+        .filter((t) =>
+          t.projectId
+            ? t.projectId === project.id
+            : Boolean(t.conversationId && convIds.has(t.conversationId)),
+        )
         .slice()
         .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)),
-    [tasks, convIds],
+    [tasks, convIds, project.id],
   );
   const activeTasks = projectTasks.filter((t) =>
     ["running", "queued", "pending_confirmation", "canceling", "paused"].includes(t.status),
   );
-  const recentDone = projectTasks
-    .filter((t) => t.status === "completed" || t.status === "completed_with_errors")
-    .slice(0, 4);
+  const completedCount = projectTasks.filter(
+    (t) => t.status === "completed" || t.status === "completed_with_errors",
+  ).length;
   const recentTasks = projectTasks.slice(0, 4);
 
   const statusView = scopeStatusView(scope);
@@ -600,8 +604,8 @@ export function ProjectWorkspace({
                 <div>
                   <div className="section-label">Project context</div>
                   <p className="project-panel-sub">
-                    Real data from this project only. Activity belongs to conversations linked to
-                    this project.
+                    Real data from this project only. Activity belongs to this project&apos;s
+                    conversations and project-linked Runs.
                   </p>
                 </div>
               </div>
@@ -615,7 +619,7 @@ export function ProjectWorkspace({
                       : "Reports loading…"}
                 </span>
                 <span>{activeTasks.length} active task{activeTasks.length === 1 ? "" : "s"}</span>
-                <span>{recentDone.length > 0 ? `${recentDone.length} completed` : "No completed tasks yet"}</span>
+                <span>{completedCount > 0 ? `${completedCount} completed` : "No completed tasks yet"}</span>
               </div>
 
               {activeTasks.length > 0 && (

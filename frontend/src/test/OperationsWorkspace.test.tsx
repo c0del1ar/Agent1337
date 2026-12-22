@@ -91,4 +91,39 @@ describe("OperationsWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
     await waitFor(() => expect(wails.taskDeny).toHaveBeenCalledWith("t_gate_2", "denied_by_user"));
   });
+
+  it("filters conversationless Run tasks by their derived project", async () => {
+    vi.spyOn(wails, "workspaceList").mockResolvedValue([
+      { id: "ws_1", name: "Acme", path: "/w/Projects/acme" },
+      { id: "ws_2", name: "Beta", path: "/w/Projects/beta" },
+    ]);
+    const acmeTask = task({
+      id: "t_run_acme", tool: "port_scan", status: "completed", runId: "run_1",
+      projectId: "ws_1", gateLevel: undefined, gateReason: "", gateSubject: "",
+    });
+    const betaTask = task({
+      id: "t_run_beta", tool: "discover_hosts", status: "completed", runId: "run_2",
+      projectId: "ws_2", gateLevel: undefined, gateReason: "", gateSubject: "",
+    });
+    useTaskStore.setState({
+      tasks: { [acmeTask.id]: acmeTask, [betaTask.id]: betaTask },
+      order: [acmeTask.id, betaTask.id],
+    });
+    render(
+      <OperationsWorkspace
+        onOpenTask={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onFocusRun={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Tasks/ }));
+    const filter = screen.getByLabelText("Filter tasks by project");
+    await waitFor(() => expect(screen.getByRole("option", { name: "Acme" })).toBeTruthy());
+    expect(screen.getByText("Port Scan")).toBeTruthy();
+    expect(screen.getByText("Discover Hosts")).toBeTruthy();
+    fireEvent.change(filter, { target: { value: "ws_1" } });
+    expect(screen.getByText("Port Scan")).toBeTruthy();
+    expect(screen.queryByText("Discover Hosts")).toBeNull();
+    expect(screen.getAllByText(/Acme/).length).toBeGreaterThan(0);
+  });
 });

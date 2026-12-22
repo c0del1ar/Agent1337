@@ -419,7 +419,18 @@ func (m *Manager) create(tool *registry.Tool, params map[string]any, convID, run
 		return nil, fmt.Errorf("taskmgr: create workdir: %w", err)
 	}
 
-	t := newTask(id, tool.Name, tool.Version, convID, runID, params, workdir, now, extra)
+	projectID := ""
+	if runID != "" {
+		if run, err := m.db.GetRun(ctxB, runID); err == nil && run.ProjectID != "" {
+			projectID = run.ProjectID
+		}
+	}
+	if projectID == "" && convID != "" {
+		if conv, err := m.db.GetConversation(ctxB, convID); err == nil {
+			projectID = conv.WorkspaceID
+		}
+	}
+	t := newTask(id, tool.Name, tool.Version, convID, runID, projectID, params, workdir, now, extra)
 	if gate != nil {
 		t.setGate(gate.Level, gate.Reason, gate.Subject)
 	}

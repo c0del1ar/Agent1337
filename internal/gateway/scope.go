@@ -135,6 +135,13 @@ func (g *Gateway) resolveSampleRef(ctx context.Context, raw string, attachments 
 	if reason := DeniedPath(ctx, g.db, att.Path); reason != "" {
 		return "", fmt.Errorf("%s", reason)
 	}
+	// A user-selected file symlink must not bypass paths.deny by pointing
+	// into a denied subtree.
+	if resolved, rerr := filepath.EvalSymlinks(att.Path); rerr == nil && resolved != att.Path {
+		if reason := DeniedPath(ctx, g.db, resolved); reason != "" {
+			return "", fmt.Errorf("%s", reason)
+		}
+	}
 	return att.Path, nil
 }
 
@@ -197,8 +204,22 @@ func findAttachmentRef(raw string, attachments []store.Attachment) (store.Attach
 				cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
 				return store.Attachment{}, fmt.Errorf("sample: %q keluar dari folder %q", rel, folderName)
 			}
+			candidate := filepath.Join(f.Path, cleanRel)
+			// A symlink inside an attached folder must not escape the folder
+			// boundary. Validate the resolved target when it exists; missing
+			// paths still fail at the subsequent stat with the normal error.
+			if resolved, rerr := filepath.EvalSymlinks(candidate); rerr == nil {
+				folderReal, ferr := filepath.EvalSymlinks(f.Path)
+				if ferr != nil {
+					return store.Attachment{}, fmt.Errorf("sample: folder %q tidak bisa dibaca", folderName)
+				}
+				if relTo, rerr := filepath.Rel(folderReal, resolved); rerr != nil || relTo == "." || relTo == ".." ||
+					strings.HasPrefix(relTo, ".."+string(filepath.Separator)) {
+					return store.Attachment{}, fmt.Errorf("sample: %q keluar dari folder %q", rel, folderName)
+				}
+			}
 			return store.Attachment{
-				ID: f.ID, Filename: cleanRel, Path: filepath.Join(f.Path, cleanRel),
+				ID: f.ID, Filename: cleanRel, Path: candidate,
 				Kind: "file", CreatedAt: f.CreatedAt,
 			}, nil
 		}

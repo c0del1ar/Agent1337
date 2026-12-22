@@ -151,3 +151,53 @@ func TestProjectExportStixUnknownProject(t *testing.T) {
 		t.Fatal("ProjectExportStix(proyek hantu) = nil, ingin error")
 	}
 }
+
+// Conversationless project Runs (Playbook runs) contribute IOC indicators to
+// the same project STIX export as conversation-bound tasks.
+func TestProjectExportStixIncludesConversationlessRunTasks(t *testing.T) {
+	app, db, _, _, _ := newE2EApp(t)
+	projRoot := t.TempDir()
+	entry, err := app.workspaceAddPath(projRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.InsertRun(context.Background(), store.Run{
+		ProjectID: entry.ID, Trigger: store.RunTriggerPlaybook,
+		Status: store.RunStatusCompleted,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	workdir := t.TempDir()
+	raw, _ := json.Marshal(map[string]any{
+		"iocs": map[string]any{"domains": []string{"run-only.evil.example"}},
+	})
+	if err := os.WriteFile(filepath.Join(workdir, "iocs.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateTask(context.Background(), store.Task{
+		ID: "t_stix_run", RunID: run.ID, Tool: "ioc_extract",
+		ToolVersion: "1.0.0", Status: "completed", Params: `{}`,
+		Workdir: workdir, CreatedAt: now, FinishedAt: &now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertArtifact(context.Background(), store.Artifact{
+		ID: "f_stix_run_1", TaskID: "t_stix_run", Name: "iocs.json",
+		Path: filepath.Join(workdir, "iocs.json"), Kind: "json", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := app.ProjectExportStix(entry.ID)
+	if err != nil {
+		t.Fatalf("ProjectExportStix: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "[domain-name:value = 'run-only.evil.example']") {
+		t.Fatalf("STIX bundle omitted conversationless run IOC: %s", data)
+	}
+}

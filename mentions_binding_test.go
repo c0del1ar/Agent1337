@@ -261,3 +261,42 @@ func TestConversationMentionsDenyFilter(t *testing.T) {
 		}
 	}
 }
+func TestConversationMentionsFolderRejectsSymlinkEscape(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	ctx := context.Background()
+	conv, err := app.ConversationCreate("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chalDir := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(chalDir, "escape")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(chalDir, "ok.txt"), []byte("ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.db.InsertAttachment(ctx, store.Attachment{
+		ID: "a_chal", Filename: "chal", Path: chalDir, Kind: "folder", CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.db.InsertMessage(ctx, store.Message{
+		ConversationID: conv.ID, Role: "user", Content: "chal", Attachments: []string{"a_chal"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := app.ConversationMentions(conv.ID, "chal", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Ref != "chal/ok.txt" {
+		t.Fatalf("mentions = %+v, symlink escape must not be offered", list)
+	}
+	if _, err := app.ConversationMentions(conv.ID, "chal/escape", nil); err == nil {
+		t.Fatal("mention folder expansion followed symlink outside attached folder")
+	}
+}

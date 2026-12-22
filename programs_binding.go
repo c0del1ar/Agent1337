@@ -124,21 +124,55 @@ func (a *App) hackerOneToken() string {
 	return s
 }
 
-// AuthProfilesGet mengembalikan profil sesi proyek (nilai ikut — UI
-// milik user yang sama; nilai TIDAK pernah model-visible atau diaudit).
+// maskAuthProfiles hides stored session credential values before they
+// leave the backend; the UI only needs alias/kind/name metadata.
+func maskAuthProfiles(profiles []programs.AuthProfile) []programs.AuthProfile {
+	out := make([]programs.AuthProfile, len(profiles))
+	for i, p := range profiles {
+		p.Value = maskKey(p.Value)
+		out[i] = p
+	}
+	return out
+}
+
+// preserveAuthProfileSecrets restores stored credential values when the
+// UI round-trips a masked value (or omits an existing alias' value).
+// Supplying a different value explicitly replaces the stored secret.
+func preserveAuthProfileSecrets(incoming, stored []programs.AuthProfile) []programs.AuthProfile {
+	byAlias := make(map[string]string, len(stored))
+	for _, p := range stored {
+		byAlias[p.Alias] = p.Value
+	}
+	out := make([]programs.AuthProfile, len(incoming))
+	for i, p := range incoming {
+		p.Alias = strings.TrimSpace(p.Alias)
+		if old, ok := byAlias[p.Alias]; ok && old != "" {
+			if p.Value == "" || p.Value == maskKey(old) {
+				p.Value = old
+			}
+		}
+		out[i] = p
+	}
+	return out
+}
+
+// AuthProfilesGet mengembalikan profil sesi proyek dengan value tersamar;
+// nilai kredensial tidak pernah keluar utuh ke UI.
 func (a *App) AuthProfilesGet(projectID string) ([]programs.AuthProfile, error) {
 	if _, err := a.workspaceEntry(projectID); err != nil {
 		return nil, err
 	}
-	return programs.LoadAuthProfiles(a.ctx, a.db, projectID), nil
+	return maskAuthProfiles(programs.LoadAuthProfiles(a.ctx, a.db, projectID)), nil
 }
 
-// AuthProfilesSave menyimpan profil sesi proyek. Audit hanya mencatat
-// alias + kind — nilai sesi tidak pernah masuk audit.
+// AuthProfilesSave menyimpan profil sesi proyek. Masked/omitted existing
+// values preserve stored credentials; explicit new values replace them.
+// Audit hanya mencatat alias + kind — nilai sesi tidak pernah masuk audit.
 func (a *App) AuthProfilesSave(projectID string, profiles []programs.AuthProfile) error {
 	if _, err := a.workspaceEntry(projectID); err != nil {
 		return err
 	}
+	profiles = preserveAuthProfileSecrets(profiles, programs.LoadAuthProfiles(a.ctx, a.db, projectID))
 	if err := programs.SaveAuthProfiles(a.ctx, a.db, projectID, profiles); err != nil {
 		return err
 	}

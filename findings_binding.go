@@ -120,6 +120,16 @@ func (a *App) FindingsSave(projectID string, f store.Finding) (store.Finding, er
 		return store.Finding{}, err
 	}
 	f.ProjectID = projectID // terikat pemanggil, bukan payload
+	f.ConversationID = strings.TrimSpace(f.ConversationID)
+	if f.ConversationID != "" {
+		conv, err := a.db.GetConversation(a.ctx, f.ConversationID)
+		if err != nil {
+			return store.Finding{}, fmt.Errorf("temuan: percakapan %q tidak ditemukan", f.ConversationID)
+		}
+		if conv.WorkspaceID != projectID {
+			return store.Finding{}, fmt.Errorf("temuan: percakapan %q bukan milik proyek ini", f.ConversationID)
+		}
+	}
 	f.Confidence = strings.ToLower(strings.TrimSpace(f.Confidence))
 	if f.Evidence == "" {
 		f.Evidence = "[]"

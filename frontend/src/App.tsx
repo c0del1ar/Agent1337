@@ -797,8 +797,8 @@ export default function App() {
         toast.error("Workbench unavailable", "Task not found.");
         return;
       }
-      let projectId = "";
-      if (task.conversationId) {
+      let projectId = task.projectId ?? "";
+      if (!projectId && task.conversationId) {
         const conv = useChatStore
           .getState()
           .conversations.find((c) => c.id === task.conversationId);

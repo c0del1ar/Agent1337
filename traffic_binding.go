@@ -129,16 +129,15 @@ func (a *App) resolveEvidenceRefs(projectID string, refs []string) []EvidenceRef
 		switch kind {
 		case "task":
 			task, err := a.db.GetTask(a.ctx, id)
-			if err == nil && task.ConversationID != nil && *task.ConversationID != "" {
-				conv, cerr := a.db.GetConversation(a.ctx, *task.ConversationID)
-				if cerr == nil && conv.WorkspaceID == projectID {
-					item.Found = true
-					item.Origin = "Task execution"
-					item.Timestamp = task.CreatedAt
-					item.TaskID = task.ID
+			if err == nil && a.taskBelongsToProject(task, projectID) == nil {
+				item.Found = true
+				item.Origin = "Task execution"
+				item.Timestamp = task.CreatedAt
+				item.TaskID = task.ID
+				if task.ConversationID != nil {
 					item.ConversationID = *task.ConversationID
-					item.Summary = fmt.Sprintf("%s · %s", task.Tool, task.Status)
 				}
+				item.Summary = fmt.Sprintf("%s · %s", task.Tool, task.Status)
 			}
 		case "attachment":
 			convID, err := a.db.FindAttachmentConversation(a.ctx, projectID, id)

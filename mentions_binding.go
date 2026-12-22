@@ -140,6 +140,11 @@ func (a *App) listMentionDir(dir, root string) ([]MentionInfo, error) {
 		if len(out) >= maxMentionEntries {
 			break
 		}
+		// Symlinks are not offered by the picker: they can point outside the
+		// attached folder and the gateway rejects those escapes on resolve.
+		if e.Type()&os.ModeSymlink != 0 {
+			continue
+		}
 		ref := root + "/" + e.Name()
 		kind := "file"
 		var size int64
@@ -194,7 +199,18 @@ func resolveMentionPath(atts []store.Attachment, ref string) (string, error) {
 				strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 				return "", fmt.Errorf("mention: %q keluar dari folder %q", rel, folderName)
 			}
-			return filepath.Join(f.Path, clean), nil
+			candidate := filepath.Join(f.Path, clean)
+			if resolved, rerr := filepath.EvalSymlinks(candidate); rerr == nil {
+				folderReal, ferr := filepath.EvalSymlinks(f.Path)
+				if ferr != nil {
+					return "", fmt.Errorf("mention: folder %q tidak bisa dibaca", folderName)
+				}
+				if relTo, rerr := filepath.Rel(folderReal, resolved); rerr != nil || relTo == "." || relTo == ".." ||
+					strings.HasPrefix(relTo, ".."+string(filepath.Separator)) {
+					return "", fmt.Errorf("mention: %q keluar dari folder %q", rel, folderName)
+				}
+			}
+			return candidate, nil
 		}
 	}
 	return "", fmt.Errorf("mention: tidak ada file bernama %q di percakapan ini", ref)

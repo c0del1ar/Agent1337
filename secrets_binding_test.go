@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"agent1337/internal/mcp"
+	"agent1337/internal/programs"
 	"agent1337/internal/providerapi"
 )
 
@@ -86,5 +87,60 @@ func TestMCPSettingsHidesEnvHeadersAndPreservesOnSave(t *testing.T) {
 	}
 	if !strings.Contains(raw, "Bearer topsecret") || !strings.Contains(raw, "env-secret-123") {
 		t.Fatalf("nilai tersimpan hilang: %s", raw)
+	}
+}
+
+func TestAuthProfilesHideValuesAndPreserveCredentialsOnSave(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	project, err := app.WorkspaceCreate("Auth Secret Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "session=super-secret-cookie-value"
+	if err := app.AuthProfilesSave(project.ID, []programs.AuthProfile{
+		{Alias: "admin", Kind: programs.AuthKindCookie, Value: secret},
+	}); err != nil {
+		t.Fatalf("AuthProfilesSave: %v", err)
+	}
+	got, err := app.AuthProfilesGet(project.ID)
+	if err != nil {
+		t.Fatalf("AuthProfilesGet: %v", err)
+	}
+	if len(got) != 1 || got[0].Value != maskKey(secret) || strings.Contains(got[0].Value, "super-secret") {
+		t.Fatalf("AuthProfilesGet did not mask value: %+v", got)
+	}
+	payload, _ := json.Marshal(got)
+	if strings.Contains(string(payload), secret) || strings.Contains(string(payload), "super-secret-cookie-value") {
+		t.Fatalf("AuthProfilesGet JSON leaked secret: %s", payload)
+	}
+
+	// Masked round-trip preserves the stored credential.
+	if err := app.AuthProfilesSave(project.ID, got); err != nil {
+		t.Fatalf("round-trip save: %v", err)
+	}
+	stored := programs.LoadAuthProfiles(app.ctx, app.db, project.ID)
+	if len(stored) != 1 || stored[0].Value != secret {
+		t.Fatalf("masked round-trip lost credential: %+v", stored)
+	}
+
+	// Omitted/empty value for an existing alias preserves it as well.
+	if err := app.AuthProfilesSave(project.ID, []programs.AuthProfile{
+		{Alias: "admin", Kind: programs.AuthKindCookie, Value: ""},
+	}); err != nil {
+		t.Fatalf("empty-value save: %v", err)
+	}
+	if n, v, ok := programs.ResolveAuthProfile(app.ctx, app.db, project.ID, "admin"); !ok || n != "Cookie" || v != secret {
+		t.Fatalf("empty-value save lost credential: %q %q %v", n, v, ok)
+	}
+
+	// Explicit replacement is accepted.
+	const replacement = "session=replacement-cookie"
+	if err := app.AuthProfilesSave(project.ID, []programs.AuthProfile{
+		{Alias: "admin", Kind: programs.AuthKindCookie, Value: replacement},
+	}); err != nil {
+		t.Fatalf("replacement save: %v", err)
+	}
+	if _, v, ok := programs.ResolveAuthProfile(app.ctx, app.db, project.ID, "admin"); !ok || v != replacement {
+		t.Fatalf("explicit replacement did not persist: %q ok=%v", v, ok)
 	}
 }

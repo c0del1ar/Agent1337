@@ -3,6 +3,8 @@ import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ScopePanel } from "../components/ScopePanel";
 import {
+  authProfilesGet,
+  authProfilesSave,
   getSettings,
   saveSettings,
   scopeGet,
@@ -49,6 +51,9 @@ beforeEach(() => {
   vi.mocked(scopeGet).mockResolvedValue(fixture());
   vi.mocked(saveSettings).mockClear();
   vi.mocked(scopeSave).mockClear();
+  vi.mocked(authProfilesGet).mockReset();
+  vi.mocked(authProfilesGet).mockResolvedValue([]);
+  vi.mocked(authProfilesSave).mockClear();
 });
 
 describe("ScopePanel", () => {
@@ -90,6 +95,30 @@ describe("ScopePanel", () => {
     );
     // entri synced tetap
     expect(savedEntries.some((e) => e.value === "*.example.com")).toBe(true);
+  });
+
+  it("never prefills or renders stored auth credential values and clears the add form", async () => {
+    vi.mocked(authProfilesGet).mockResolvedValue([
+      { alias: "admin", kind: "cookie", value: "sess…9999" },
+    ]);
+    render(<ScopePanel open project={project} onClose={() => undefined} />);
+    await waitFor(() => expect(screen.getByText("admin")).toBeTruthy());
+    const valueInput = screen.getByLabelText("Auth profile value") as HTMLInputElement;
+    expect(valueInput.value).toBe("");
+    expect(valueInput.type).toBe("password");
+    expect(document.body.textContent).not.toContain("sess…9999");
+
+    fireEvent.change(screen.getByLabelText("Auth profile alias"), { target: { value: "api" } });
+    fireEvent.change(screen.getByLabelText("Auth profile kind"), { target: { value: "bearer" } });
+    fireEvent.change(valueInput, { target: { value: "new-secret-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add auth profile" }));
+    await waitFor(() =>
+      expect(authProfilesSave).toHaveBeenCalledWith(project.id, [
+        { alias: "admin", kind: "cookie", value: "sess…9999" },
+        { alias: "api", kind: "bearer", name: "", value: "new-secret-token" },
+      ]),
+    );
+    expect(valueInput.value).toBe("");
   });
 
   it("renders nothing when closed", () => {

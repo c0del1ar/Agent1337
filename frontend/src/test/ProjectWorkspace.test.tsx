@@ -113,6 +113,43 @@ describe("ProjectWorkspace", () => {
     expect(onNewChatInProject).toHaveBeenCalledWith(project.id);
   });
 
+  it("includes conversationless project-linked Run tasks and excludes other projects", async () => {
+    useChatStore.setState({ conversations: [] });
+    const runTask = task({
+      id: "t_playbook_run",
+      tool: "port_scan",
+      status: "completed",
+      runId: "run_playbook",
+      projectId: project.id,
+    });
+    const foreign = task({
+      id: "t_foreign",
+      tool: "discover_hosts",
+      status: "completed",
+      runId: "run_other",
+      projectId: "ws_2",
+    });
+    useTaskStore.setState({
+      tasks: { [runTask.id]: runTask, [foreign.id]: foreign },
+      order: [runTask.id, foreign.id],
+    });
+    const onOpenTask = vi.fn();
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+        onOpenTask={onOpenTask}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    expect(screen.getByText("1 completed")).toBeTruthy();
+    expect(screen.queryByText("Discover Hosts")).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: /Port Scan/ })[0]);
+    expect(onOpenTask).toHaveBeenCalledWith("t_playbook_run");
+  });
+
   it("evaluates assessment targets only through the backend ScopeEvaluate binding", async () => {
     const evalScope = vi.spyOn(wails, "scopeEvaluate").mockResolvedValue({
       projectId: project.id,

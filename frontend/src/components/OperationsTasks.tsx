@@ -99,7 +99,7 @@ export function OperationsTasks({ onOpenTask, onOpenRun }: OperationsTasksProps)
     const q = query.trim().toLowerCase();
     return allTasks.filter((t) => {
       const conv = t.conversationId ? convById.get(t.conversationId) : undefined;
-      const projectId = conv?.workspaceId ?? "";
+      const projectId = t.projectId ?? conv?.workspaceId ?? "";
       if (statusFilter === "active") {
         if (!ACTIVE_STATUSES.has(t.status)) return false;
       } else if (statusFilter && t.status !== statusFilter) {
@@ -190,7 +190,7 @@ export function OperationsTasks({ onOpenTask, onOpenRun }: OperationsTasksProps)
         <ul className="ops-list">
           {filtered.map((t) => {
             const conv = t.conversationId ? convById.get(t.conversationId) : undefined;
-            const projectId = conv?.workspaceId ?? "";
+            const projectId = t.projectId ?? conv?.workspaceId ?? "";
             const paramCount = t.params ? Object.keys(t.params).length : 0;
             return (
               <li key={t.id} className="ops-row">

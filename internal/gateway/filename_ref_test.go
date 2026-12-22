@@ -111,6 +111,19 @@ func TestResolveSampleRefFolderRelative(t *testing.T) {
 		!strings.Contains(err.Error(), "tidak ada lampiran") {
 		t.Errorf("folder asing: err = %v, ingin penolakan", err)
 	}
+
+	// A symlink inside the attached folder must not escape the folder.
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideFile, filepath.Join(dir, "chal", "escape.txt")); err == nil {
+		if _, err := g.resolveSampleRef(context.Background(), "chal/escape.txt", []store.Attachment{folder}); err == nil ||
+			!strings.Contains(err.Error(), "keluar dari folder") {
+			t.Errorf("folder symlink escape: err = %v, want keluar dari folder", err)
+		}
+	}
 }
 
 func TestExpandAttRefsByFilename(t *testing.T) {

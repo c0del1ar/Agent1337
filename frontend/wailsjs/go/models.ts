@@ -3294,6 +3294,7 @@ export namespace taskmgr {
 	    failReason?: string;
 	    conversationId?: string;
 	    runId?: string;
+	    projectId?: string;
 	    params: Record<string, any>;
 	    workdir: string;
 	    createdAt: number;
@@ -3323,6 +3324,7 @@ export namespace taskmgr {
 	        this.failReason = source["failReason"];
 	        this.conversationId = source["conversationId"];
 	        this.runId = source["runId"];
+	        this.projectId = source["projectId"];
 	        this.params = source["params"];
 	        this.workdir = source["workdir"];
 	        this.createdAt = source["createdAt"];

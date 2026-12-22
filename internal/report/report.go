@@ -59,6 +59,13 @@ type TaskProvider interface {
 	Detail(TaskReport) (TaskReport, error)
 }
 
+// RunTaskProvider is the optional companion for project reports that contain
+// conversationless Runs (Playbook runs). Groups with RunID set use
+// RunSummary instead of fabricating a conversation.
+type RunTaskProvider interface {
+	RunSummary(runID string) ([]TaskReport, error)
+}
+
 // detailFunc adalah Detail tanpa provider, supaya jalur in-memory dan jalur
 // streaming memakai satu implementasi penulisan.
 type detailFunc func(TaskReport) (TaskReport, error)
@@ -260,9 +267,11 @@ func renderConversation(dst string, conv store.Conversation, tasks []TaskReport,
 	return w.commit()
 }
 
-// ConvGroup adalah satu percakapan di dalam laporan proyek.
+// ConvGroup adalah satu percakapan (atau conversationless Run) di dalam
+// laporan proyek. RunID non-kosong menandai kelompok Run tanpa percakapan.
 type ConvGroup struct {
 	Conv  store.Conversation
+	RunID string
 	Tasks []TaskReport
 }
 
@@ -290,11 +299,23 @@ func RenderProjectFrom(dst, projectName string, groups []ConvGroup, p TaskProvid
 func RenderProjectFromTraffic(dst, projectName string, groups []ConvGroup, p TaskProvider, findings []store.Finding, traffic map[string][]store.TrafficFlow) ([]ConvGroup, error) {
 	filled := make([]ConvGroup, 0, len(groups))
 	for _, g := range groups {
-		tasks, err := p.Summary(g.Conv.ID)
+		var (
+			tasks []TaskReport
+			err   error
+		)
+		if g.RunID != "" {
+			rp, ok := p.(RunTaskProvider)
+			if !ok {
+				return nil, fmt.Errorf("report: provider does not support Run group %s", g.RunID)
+			}
+			tasks, err = rp.RunSummary(g.RunID)
+		} else {
+			tasks, err = p.Summary(g.Conv.ID)
+		}
 		if err != nil {
 			return nil, err
 		}
-		filled = append(filled, ConvGroup{Conv: g.Conv, Tasks: tasks})
+		filled = append(filled, ConvGroup{Conv: g.Conv, RunID: g.RunID, Tasks: tasks})
 	}
 	if err := renderProject(dst, projectName, filled, p.Detail, findings, traffic); err != nil {
 		return nil, err
@@ -316,9 +337,21 @@ func renderProject(dst, projectName string, groups []ConvGroup, detail detailFun
 	}
 	defer w.abort()
 
+	chatCount, runCount := 0, 0
+	for _, g := range groups {
+		if g.RunID != "" {
+			runCount++
+		} else {
+			chatCount++
+		}
+	}
+	meta := fmt.Sprint(chatCount) + ` chats`
+	if runCount > 0 {
+		meta += ` · ` + fmt.Sprint(runCount) + ` runs`
+	}
 	writeHTMLHead(w, "Agent1337 — Project: "+projectName)
 	w.WriteString(`<header><h1>Project: ` + html.EscapeString(projectName) + `</h1>`)
-	w.WriteString(`<div class="meta">` + fmt.Sprint(len(groups)) + ` chats · ` +
+	w.WriteString(`<div class="meta">` + meta + ` · ` +
 		fmt.Sprint(totalTasks) + ` tasks · generated ` +
 		html.EscapeString(time.Now().Format("2006-01-02 15:04")) + `</div></header>`)
 

@@ -72,6 +72,8 @@ export interface TaskDTO {
   failReason?: string;
   conversationId?: string;
   runId?: string;
+  /** Effective project association derived by the backend (conversation workspace or Run project). */
+  projectId?: string;
   params: Record<string, unknown>;
   workdir: string;
   createdAt: number;

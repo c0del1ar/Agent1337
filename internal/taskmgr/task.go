@@ -60,8 +60,12 @@ type Task struct {
 	ToolVersion string
 	ConvID      string
 	RunID       string
-	Workdir     string
-	CreatedAt   int64
+	// ProjectID is the effective project association (derived from the
+	// conversation workspace or Run project at creation; additive metadata
+	// only — no schema change).
+	ProjectID string
+	Workdir   string
+	CreatedAt int64
 
 	params map[string]any
 	// extra data-only dari gateway (issue #28: header sesi) — TIDAK
@@ -136,10 +140,11 @@ func (t *Task) decideGate(decision string) bool {
 // contextCancelFunc alias agar tidak import context dua tempat.
 type contextCancelFunc = func()
 
-func newTask(id, toolName, toolVersion, convID, runID string, params map[string]any, workdir string, now int64, extra map[string]any) *Task {
+func newTask(id, toolName, toolVersion, convID, runID, projectID string, params map[string]any, workdir string, now int64, extra map[string]any) *Task {
 	return &Task{
 		ID: id, Tool: toolName, ToolVersion: toolVersion, ConvID: convID, RunID: runID,
-		Workdir: workdir, CreatedAt: now, params: params, extra: extra,
+		ProjectID: projectID,
+		Workdir:   workdir, CreatedAt: now, params: params, extra: extra,
 		status: StatusQueued, counters: map[string]*atomic.Int64{},
 		ring: NewRingBuffer(RingCapacity),
 	}
@@ -271,6 +276,7 @@ type DTO struct {
 	FailReason    string           `json:"failReason,omitempty"`
 	ConvID        string           `json:"conversationId,omitempty"`
 	RunID         string           `json:"runId,omitempty"`
+	ProjectID     string           `json:"projectId,omitempty"`
 	Params        map[string]any   `json:"params"`
 	Workdir       string           `json:"workdir"`
 	CreatedAt     int64            `json:"createdAt"`
@@ -303,7 +309,8 @@ func (t *Task) SnapshotDTO() DTO {
 	return DTO{
 		ID: t.ID, Tool: t.Tool, ToolVersion: t.ToolVersion,
 		Status: status, FailReason: failReason, ConvID: t.ConvID, RunID: t.RunID,
-		Params: t.params, Workdir: t.Workdir,
+		ProjectID: t.ProjectID,
+		Params:    t.params, Workdir: t.Workdir,
 		CreatedAt: t.CreatedAt, StartedAt: startedAt,
 		Counters: t.CountersSnapshot(), Done: done, Total: total,
 		GateLevel: level, GateReason: reason, GateSubject: subject, GateDecision: decision,

@@ -427,9 +427,21 @@ func (a *App) taskDTO(row store.Task) taskmgr.DTO {
 	counters, _ := a.db.GetCounters(a.ctx, row.ID)
 	var params map[string]any
 	_ = json.Unmarshal([]byte(row.Params), &params)
+	projectID := ""
+	if row.RunID != "" {
+		if run, rerr := a.db.GetRun(a.ctx, row.RunID); rerr == nil {
+			projectID = run.ProjectID
+		}
+	}
+	if projectID == "" && row.ConversationID != nil && *row.ConversationID != "" {
+		if conv, cerr := a.db.GetConversation(a.ctx, *row.ConversationID); cerr == nil {
+			projectID = conv.WorkspaceID
+		}
+	}
 	dto := taskmgr.DTO{
 		ID: row.ID, Tool: row.Tool, ToolVersion: row.ToolVersion,
-		Status: row.Status, RunID: row.RunID, Params: params, Workdir: row.Workdir,
+		Status: row.Status, RunID: row.RunID, ProjectID: projectID,
+		Params: params, Workdir: row.Workdir,
 		CreatedAt: row.CreatedAt, Counters: counters,
 		Detection: row.Detection, DetectionNote: row.DetectionNote,
 		DetectionRule: row.DetectionRule,
@@ -744,18 +756,20 @@ type WorkspaceInfo struct {
 // (di luar workspace utama) pakai WorkspaceOpenRoot, yang memvalidasi
 // lewat registri proyek, bukan lewat path bebas.
 func (a *App) WorkspaceOpen(path string) error {
-	abs, err := filepath.Abs(path)
+	rootReal, real, err := resolveCanonicalInsideRoot(a.workspace, path)
 	if err != nil {
 		return err
 	}
-	wsAbs, _ := filepath.Abs(a.workspace)
-	if !strings.HasPrefix(abs, wsAbs+string(os.PathSeparator)) && abs != wsAbs {
-		return fmt.Errorf("path di luar workspace: %s", abs)
+	if samePath(real, rootReal) {
+		return openInFileManager(real)
 	}
-	if _, err := os.Stat(abs); err != nil {
-		return fmt.Errorf("path tidak ada: %s", abs)
+	if real == "" {
+		return fmt.Errorf("path tidak ada")
 	}
-	return openInFileManager(abs)
+	if _, err := os.Stat(real); err != nil {
+		return fmt.Errorf("path tidak ada: %s", real)
+	}
+	return openInFileManager(real)
 }
 
 // WorkspaceOpenRoot membuka folder root proyek di file manager. ID-nya
@@ -1643,6 +1657,20 @@ func (e *reportExporter) Summary(convID string) ([]report.TaskReport, error) {
 	if err != nil {
 		return nil, err
 	}
+	return e.summariesForTasks(tasks)
+}
+
+// RunSummary is the conversationless Run counterpart to Summary, used for
+// project report groups backed by project-linked Runs.
+func (e *reportExporter) RunSummary(runID string) ([]report.TaskReport, error) {
+	tasks, err := e.app.db.ListTasksByRun(e.app.ctx, runID, 200)
+	if err != nil {
+		return nil, err
+	}
+	return e.summariesForTasks(tasks)
+}
+
+func (e *reportExporter) summariesForTasks(tasks []store.Task) ([]report.TaskReport, error) {
 	out := make([]report.TaskReport, 0, len(tasks))
 	for _, t := range tasks {
 		counters, _ := e.app.db.GetCounters(e.app.ctx, t.ID)
@@ -1736,6 +1764,30 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 	groups := make([]report.ConvGroup, 0, len(convs))
 	for _, c := range convs {
 		groups = append(groups, report.ConvGroup{Conv: c})
+	}
+	// Conversationless project Runs (Playbook runs without a chat) are part
+	// of the project deliverable too. Group them as Runs rather than
+	// fabricating conversations.
+	runs, err := a.db.ListRuns(a.ctx, projectID, 500)
+	if err != nil {
+		return "", err
+	}
+	for _, run := range runs {
+		if run.ConversationID != "" {
+			continue
+		}
+		taskCount, _, _, _, _ := a.db.CountRunRelations(a.ctx, run.ID)
+		if taskCount == 0 {
+			continue
+		}
+		title := fmt.Sprintf("%s run %s", run.Trigger, run.ID)
+		groups = append(groups, report.ConvGroup{
+			Conv: store.Conversation{
+				ID: "run:" + run.ID, Title: title, CreatedAt: run.CreatedAt,
+				WorkspaceID: projectID,
+			},
+			RunID: run.ID,
+		})
 	}
 
 	name := sanitizeReportName(entry.Name)
@@ -1896,7 +1948,7 @@ func (a *App) ProjectExportStix(projectID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	indicators, stats, err := a.collectStixIndicators(convs)
+	indicators, stats, err := a.collectStixIndicators(projectID, convs)
 	if err != nil {
 		return "", err
 	}
@@ -1925,9 +1977,10 @@ func (a *App) ProjectExportStix(projectID string) (string, error) {
 	return dst, nil
 }
 
-// collectStixIndicators mengumpulkan IOC dari task-task percakapan
-// proyek. Return: indicator list + hitungan per kind (untuk log/UI).
-func (a *App) collectStixIndicators(convs []store.Conversation) ([]stix.Indicator, map[string]int, error) {
+// collectStixIndicators mengumpulkan IOC dari task-task proyek, termasuk
+// task conversationless yang tertaut lewat Run. Return: indicator list +
+// hitungan per kind (untuk log/UI).
+func (a *App) collectStixIndicators(projectID string, convs []store.Conversation) ([]stix.Indicator, map[string]int, error) {
 	var out []stix.Indicator
 	stats := map[string]int{}
 	seen := map[string]bool{}
@@ -1945,6 +1998,43 @@ func (a *App) collectStixIndicators(convs []store.Conversation) ([]stix.Indicato
 		out = append(out, stix.Indicator{Kind: kind, Value: value, Source: source})
 		stats[kind]++
 	}
+	collectTask := func(t store.Task) error {
+		source := t.Tool + "/" + t.ID
+		// ioc_extract: baca artifact penuh (rows cuma sample).
+		if t.Tool == "ioc_extract" {
+			arts, err := a.db.ListArtifacts(a.ctx, t.ID)
+			if err != nil {
+				return err
+			}
+			for _, art := range arts {
+				if art.Name != "iocs.json" {
+					continue
+				}
+				if err := a.stixFromIOCArtifact(art.Path, source, add); err != nil {
+					a.logger.Warn("app: stix read iocs.json", "task", t.ID, "err", err)
+				}
+			}
+			return nil
+		}
+		// Task findings yang berbentuk IOC: hanya state yang memang
+		// temuan (listed / candidate / dangling), bukan seluruh baris.
+		if t.Tool != "blocklist_check" && t.Tool != "subdomain_takeover" {
+			return nil
+		}
+		rows, _, err := a.db.QueryResultsFiltered(a.ctx, t.ID, store.ResultQuery{Limit: 100000})
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			switch {
+			case t.Tool == "blocklist_check" && r.State == "listed":
+				add(ipKind(r.Target), r.Target, source)
+			case t.Tool == "subdomain_takeover" && (r.State == "candidate" || r.State == "dangling"):
+				add("domain-name", r.Target, source)
+			}
+		}
+		return nil
+	}
 
 	for _, conv := range convs {
 		tasks, err := a.db.ListTasksByConversation(a.ctx, conv.ID, 200)
@@ -1952,39 +2042,26 @@ func (a *App) collectStixIndicators(convs []store.Conversation) ([]stix.Indicato
 			return nil, nil, err
 		}
 		for _, t := range tasks {
-			source := t.Tool + "/" + t.ID
-			// ioc_extract: baca artifact penuh (rows cuma sample).
-			if t.Tool == "ioc_extract" {
-				arts, err := a.db.ListArtifacts(a.ctx, t.ID)
-				if err != nil {
-					return nil, nil, err
-				}
-				for _, art := range arts {
-					if art.Name != "iocs.json" {
-						continue
-					}
-					if err := a.stixFromIOCArtifact(art.Path, source, add); err != nil {
-						a.logger.Warn("app: stix read iocs.json", "task", t.ID, "err", err)
-					}
-				}
-				continue
-			}
-			// Task findings yang berbentuk IOC: hanya state yang memang
-			// temuan (listed / candidate / dangling), bukan seluruh baris.
-			if t.Tool != "blocklist_check" && t.Tool != "subdomain_takeover" {
-				continue
-			}
-			rows, _, err := a.db.QueryResultsFiltered(a.ctx, t.ID, store.ResultQuery{Limit: 100000})
-			if err != nil {
+			if err := collectTask(t); err != nil {
 				return nil, nil, err
 			}
-			for _, r := range rows {
-				switch {
-				case t.Tool == "blocklist_check" && r.State == "listed":
-					add(ipKind(r.Target), r.Target, source)
-				case t.Tool == "subdomain_takeover" && (r.State == "candidate" || r.State == "dangling"):
-					add("domain-name", r.Target, source)
-				}
+		}
+	}
+	runs, err := a.db.ListRuns(a.ctx, projectID, 500)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, run := range runs {
+		if run.ConversationID != "" {
+			continue
+		}
+		tasks, err := a.db.ListTasksByRun(a.ctx, run.ID, 500)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, t := range tasks {
+			if err := collectTask(t); err != nil {
+				return nil, nil, err
 			}
 		}
 	}
@@ -2075,33 +2152,17 @@ const hexChunkMax = 4096
 // ringan untuk artifact biner (M-A). Path wajib di dalam workspace.
 // Konten TIDAK dieksekusi/di-parse: read-only metadata + bytes.
 func (a *App) ArtifactHex(path string, offset, length int) (*HexDump, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
-	}
-	wsAbs, _ := filepath.Abs(a.workspace)
-	if !strings.HasPrefix(abs, wsAbs+string(os.PathSeparator)) {
-		return nil, fmt.Errorf("path di luar workspace")
-	}
 	if offset < 0 {
 		offset = 0
 	}
 	if length <= 0 || length > hexChunkMax {
 		length = hexChunkMax
 	}
-	f, err := os.Open(abs)
+	f, abs, st, err := openCanonicalWorkspaceFile(a.workspace, path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if st.IsDir() {
-		return nil, fmt.Errorf("path adalah folder")
-	}
 	// SHA-256 streaming atas file utuh: viewer yang menampilkan hash yang
 	// salah lebih buruk daripada yang tidak menampilkan sama sekali.
 	h := sha256.New()
@@ -2159,23 +2220,23 @@ func (a *App) ArtifactHex(path string, offset, length int) (*HexDump, error) {
 // ArtifactPreview membaca file PNG artifact (path wajib di workspace)
 // dan mengembalikannya sebagai data URL untuk <img> di UI.
 func (a *App) ArtifactPreview(path string) (string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	wsAbs, _ := filepath.Abs(a.workspace)
-	if !strings.HasPrefix(abs, wsAbs+string(os.PathSeparator)) {
-		return "", fmt.Errorf("path di luar workspace")
-	}
-	if !strings.HasSuffix(strings.ToLower(abs), ".png") {
+	if !strings.HasSuffix(strings.ToLower(filepath.Clean(path)), ".png") {
 		return "", fmt.Errorf("bukan file PNG")
 	}
-	if fi, err := os.Stat(abs); err != nil || fi.Size() > 5<<20 {
-		return "", fmt.Errorf("file terlalu besar untuk preview (maks 5 MB)")
-	}
-	data, err := os.ReadFile(abs)
+	f, _, st, err := openCanonicalWorkspaceFile(a.workspace, path)
 	if err != nil {
 		return "", err
+	}
+	defer f.Close()
+	if st.Size() > 5<<20 {
+		return "", fmt.Errorf("file terlalu besar untuk preview (maks 5 MB)")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, (5<<20)+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > 5<<20 {
+		return "", fmt.Errorf("file terlalu besar untuk preview (maks 5 MB)")
 	}
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
 }

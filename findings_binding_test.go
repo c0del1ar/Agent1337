@@ -258,3 +258,49 @@ func TestFindingsSaveMultiAssetLinksAndCrossProjectRejection(t *testing.T) {
 		t.Fatalf("rejected update mutated asset links: %+v", after.Assets)
 	}
 }
+
+func TestFindingsSaveRejectsCrossProjectConversationOwnership(t *testing.T) {
+	app, ws := newFindingsApp(t)
+	ctx := context.Background()
+	ownConv, err := app.db.CreateConversation(ctx, "own", ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := app.WorkspaceCreate("Other Conversation Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignConv, err := app.db.CreateConversation(ctx, "foreign", other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := store.Finding{
+		Title: "Conversation ownership", Severity: "medium",
+		Asset: "https://api.example.com", BodyMD: "body",
+		ConversationID: foreignConv.ID,
+	}
+	if _, err := app.FindingsSave(ws, base); err == nil {
+		t.Fatal("FindingsSave accepted another project's conversation")
+	}
+	base.ConversationID = "c_missing"
+	if _, err := app.FindingsSave(ws, base); err == nil {
+		t.Fatal("FindingsSave accepted missing conversation")
+	}
+	base.ConversationID = ownConv.ID
+	saved, err := app.FindingsSave(ws, base)
+	if err != nil {
+		t.Fatalf("FindingsSave with own conversation: %v", err)
+	}
+	if saved.ConversationID != ownConv.ID {
+		t.Fatalf("saved conversationId = %q, want %q", saved.ConversationID, ownConv.ID)
+	}
+	// Update path must enforce the same ownership check.
+	saved.ConversationID = foreignConv.ID
+	if _, err := app.FindingsSave(ws, saved); err == nil {
+		t.Fatal("FindingsSave update accepted another project's conversation")
+	}
+	got, err := app.db.GetFinding(ctx, ws, saved.ID)
+	if err != nil || got.ConversationID != ownConv.ID {
+		t.Fatalf("rejected update mutated stored conversation: %+v/%v", got, err)
+	}
+}
