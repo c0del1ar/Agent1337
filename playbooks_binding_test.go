@@ -367,19 +367,21 @@ func TestPlaybookRunTransitionsExecutingAfterGateApproval(t *testing.T) {
 		t.Fatalf("PlaybookRun: %v", err)
 	}
 	var taskRow store.Task
+	var run store.Run
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		rows, _ := app.db.ListTasksByRun(ctx, view.RunID, 10)
-		if len(rows) == 1 && rows[0].Status == "pending_confirmation" {
+		run, _ = app.db.GetRun(ctx, view.RunID)
+		if len(rows) == 1 && rows[0].Status == "pending_confirmation" &&
+			run.Status == store.RunStatusWaitingApproval && run.PendingGateCount == 1 {
 			taskRow = rows[0]
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	if taskRow.ID == "" {
-		t.Fatal("gated playbook task did not park")
+		t.Fatal("gated playbook task did not park with run in waiting_approval")
 	}
-	run, _ := app.db.GetRun(ctx, view.RunID)
 	if run.Status != store.RunStatusWaitingApproval || run.PendingGateCount != 1 {
 		t.Fatalf("playbook run waiting state = %+v", run)
 	}

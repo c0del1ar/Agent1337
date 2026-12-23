@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -161,6 +162,9 @@ func TestSecretsCorruptCiphertextFails(t *testing.T) {
 }
 
 func TestSecretsKeyFilePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ACLs are not represented by os.FileMode permission bits")
+	}
 	d := openTestDB(t)
 	if _, err := d.secretKey(); err != nil {
 		t.Fatalf("secretKey: %v", err)

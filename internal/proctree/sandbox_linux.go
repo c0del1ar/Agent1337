@@ -157,8 +157,26 @@ const (
 		unix.LANDLOCK_ACCESS_FS_MAKE_SYM
 	llFSv2 = llFSv1 | unix.LANDLOCK_ACCESS_FS_REFER
 	llFSv3 = llFSv2 | unix.LANDLOCK_ACCESS_FS_TRUNCATE
-	llFSv4 = llFSv3 | unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
+	// IOCTL_DEV was added in Landlock ABI v5; including it on ABI v4
+	// makes landlock_create_ruleset fail with EINVAL.
+	llFSv5 = llFSv3 | unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
 )
+
+// landlockFSAccess memilih bit handled_access_fs yang didukung ABI kernel.
+func landlockFSAccess(abi int) uint64 {
+	switch {
+	case abi >= 5:
+		return llFSv5
+	case abi >= 3:
+		return llFSv3
+	case abi == 2:
+		return llFSv2
+	case abi == 1:
+		return llFSv1
+	default:
+		return 0
+	}
+}
 
 // landlockABI mengembalikan versi ABI Landlock kernel (0 = tidak ada).
 func landlockABI() int {
@@ -175,17 +193,9 @@ func applyLandlockFS(p Policy) error {
 		return nil
 	}
 	abi := landlockABI()
-	if abi < 1 {
+	handled := landlockFSAccess(abi)
+	if handled == 0 {
 		return errors.New("landlock tidak tersedia di kernel ini")
-	}
-	var handled uint64 = llFSv1
-	switch {
-	case abi >= 4:
-		handled = llFSv4
-	case abi == 3:
-		handled = llFSv3
-	case abi == 2:
-		handled = llFSv2
 	}
 	// Atribut minimal sesuai ABI yang dikenal kernel: ukuran struct
 	// yang lebih besar dari milik kernel ditolak E2BIG.

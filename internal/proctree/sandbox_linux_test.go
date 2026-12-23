@@ -12,7 +12,28 @@ import (
 	"time"
 )
 
+func TestLandlockFSAccessRespectsABI(t *testing.T) {
+	if got := landlockFSAccess(1); got != llFSv1 {
+		t.Fatalf("ABI v1 access = %#x, want %#x", got, llFSv1)
+	}
+	if got := landlockFSAccess(2); got != llFSv2 {
+		t.Fatalf("ABI v2 access = %#x, want %#x", got, llFSv2)
+	}
+	if got := landlockFSAccess(4); got != llFSv3 {
+		t.Fatalf("ABI v4 access = %#x, want %#x (IOCTL_DEV must be excluded)", got, llFSv3)
+	}
+	if got := landlockFSAccess(5); got != llFSv5 {
+		t.Fatalf("ABI v5 access = %#x, want %#x", got, llFSv5)
+	}
+	if got := landlockFSAccess(0); got != 0 {
+		t.Fatalf("ABI v0 access = %#x, want 0", got)
+	}
+}
+
 func TestSandboxWrapperDeniesFilePath(t *testing.T) {
+	if landlockABI() < 1 {
+		t.Skip("Landlock tidak tersedia di kernel ini")
+	}
 	dir := t.TempDir()
 	secret := filepath.Join(dir, "secret.txt")
 	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
