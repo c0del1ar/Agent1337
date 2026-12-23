@@ -10,7 +10,12 @@ needed for the NEXT milestone.
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module map, dependency rules, event contract, data flow end to end |
 | [TOOLS.md](TOOLS.md) | **Start here to add a tool**: manifest anatomy, chaining, output design, and why each rule exists |
-| [UI.md](UI.md) | The compositor-style UI: tile canvas, visual language, keyboard map, implementation phases |
+| [UI.md](UI.md) | The compositor-style UI: tile canvas, visual language, keyboard map, implementation phases (v2 Obsidian Solid) |
+| [PHANTOM_PURPLE_V2.md](PHANTOM_PURPLE_V2.md) | **Current visual direction (Stage A/B):** Phantom Purple — Ethereal Precision, audit, tokens, typography, benchmark specs |
+| [ANTI_NESTED_SURFACES.md](ANTI_NESTED_SURFACES.md) | Surface taxonomy and "Less Boxes. More Flow." rules for all screens |
+| [CSS_CONSOLIDATION.md](CSS_CONSOLIDATION.md) | Cascade layers, token ownership, and phased stylesheet migration plan |
+| [COMPONENT_MIGRATION_MAP.md](COMPONENT_MIGRATION_MAP.md) | Which components migrated in Stage A/B, what changed, and what stays untouched for now |
+| [STAGE_AB_ACCEPTANCE.md](STAGE_AB_ACCEPTANCE.md) | Verification evidence for Stage A/B: tests, DOM audit metrics, screenshot index, limitations |
 | [SECURITY.md](SECURITY.md) | The security invariants every change must preserve |
 | [NEXT-MILESTONE.md](NEXT-MILESTONE.md) | The remaining backlog, sized and ranked, with design sketches |
 

@@ -1,0 +1,135 @@
+# CSS Consolidation Strategy
+
+Goal: one authoritative token layer, predictable cascade order,
+area/component-scoped styling, minimal specificity escalation, and no raw
+color literals in component styles — without breaking a mature UI that has
+three generations of stylesheets.
+
+---
+
+## 1. Current state (audited at `main` 1896036)
+
+Load order in `frontend/src/main.tsx`:
+
+1. `design/tokens.css` (269 lines, 76 color/raw occurrences — all legitimate
+   palette primitives)
+2. `design/base.css` (179 lines, 0 raw colors)
+3. `app/shell.css` (9,719 lines, 112 raw color/alpha literals)
+4. `app/compositor.css` (4,059 lines, 107 raw literals)
+5. `app/premium.css` (9,672 lines, 362 raw literals)
+
+Findings:
+
+- `premium.css` contains at least four override passes; later sections
+  re-skin earlier ones. There is no single place to change a component's
+  look.
+- Raw colors exist outside tokens (mostly `rgba()` tints/shadows and a few
+  hard-coded status tints) — ~581 occurrences across legacy files.
+- `StyleLayers.test.ts` enforces load order and absence of identical rule
+  bodies across app sheets, but does not enforce token-only usage,
+  scoping, or specificity.
+- Nine legacy tokens are referenced but undefined (`--text-tertiary`,
+  `--run-tone`, `--glass-highlight`, drawer text aliases, `--dur-focus`).
+
+---
+
+## 2. Target architecture
+
+```
+design/
+  tokens.css        ← ONLY file with color literals; theme + semantic tokens
+  base.css          ← reset, element defaults, focus, reduced motion, utilities
+app/
+  shell.css         ← legacy gen-1 (freeze: bug-fix only)
+  compositor.css    ← legacy gen-2 (freeze: bug-fix only)
+  premium.css       ← legacy gen-3 (freeze: bug-fix only)
+  phantom.css       ← Phantom Purple component/area-scoped layer (active)
+```
+
+Load order (enforced by `StyleLayers.test.ts`):
+`tokens → base → shell → compositor → premium → phantom`.
+
+- `phantom.css` is **not** a global override skin. It may only contain rules
+  scoped to explicit Phantom component/surface roots (`.pp-*`, or a named
+  component root being migrated in that block) and must use tokens only. No
+  bare element selectors, no `!important`, no raw hex/rgb/hsl literals.
+- Each migrated component receives a `.pp-*` root or area marker in its
+  markup, so its Phantom rules are visibly separate from legacy and can be
+  deleted safely with the component.
+- All selectors stay at single-class or descendant-of-root specificity.
+  Avoid stacking three classes or IDs; no inline styles for theme visuals.
+
+### Why not delete `compositor.css`/`premium.css` now?
+
+`DESIGN/UI.md` §7 proposed deleting them immediately. We have not proven
+which of the ~7,000 unique selectors in those files are still referenced by
+unmigrated screens (Project Workspace, Library, Workbench, Settings, Task
+detail drawer, modals, reports, scope/findings panels). Deleting them would
+silently strip those surfaces. The staged strategy below flips each area to
+`phantom.css` with proof (screenshots + tests), then removes dead legacy
+blocks.
+
+---
+
+## 3. Rules for the new layer (`app/phantom.css`)
+
+1. Tokens only: every color is `var(--token)` or `color-mix(...)` of tokens.
+   No literals. Ring/shadow tokens live in `tokens.css`.
+2. Area-scoped blocks, in file order:
+   - Shell/atmosphere (`.compositor-root`, `.compositor-canvas`,
+     `.compositor-rail`, `.sidebar`, `.compositor-tile`, `.compositor-statusbar`)
+   - Home (`.pp-home`)
+   - Chat trace (`.pp-chat`, `.pp-trace` / `.zcode-tool` within `.pp-chat`)
+   - Agent graph (`.pp-agent-graph`)
+   - Operations (`.pp-ops`, `.pp-runs`)
+3. Responsive rules stay adjacent to their area block (mobile/stacking,
+   reduced motion, forced colors).
+4. No `!important` except where overriding a legacy `!important` that cannot
+   yet be removed (each instance documented with a `/* legacy: ... */`
+   comment).
+5. New component classes use `pp-` prefix; legacy behavioral class names are
+   kept for tests/behavior until the component migrates fully.
+
+Automated guard (in tests):
+- `StyleLayers.test.ts` checks layer order including `phantom.css`, no
+  duplicate identical rule bodies, and that `phantom.css` contains no raw
+  color literals.
+- `DesignTokens.test.ts` continues to enforce contrast and font-scale.
+
+---
+
+## 4. Migration phases
+
+| Phase | Scope | Exit criteria |
+|---|---|---|
+| **0. Foundation (this stage)** | Rewrite tokens; add Moonlit Lilac; define aliases for previously undefined tokens; introduce `phantom.css`; migrate Home, Chat trace + Agent graph, Operations Runs; update style tests. | Tests/build pass; native screenshots captured; no behavior diffs. |
+| **1. Shell & global chrome** | Move rail, sidebar, tiles, status bar, composer shell, modals/palette/toast into `phantom.css` with `pp-` markers; port legacy rules that still apply; remove their premium/compositor counterparts one selector group at a time. | Screenshot parity on all destinations; legacy blocks removed with grep proof. |
+| **2. Remaining chat surfaces** | Live turn, markdown, thinking, error cards, queue/slash/mention, task drawer chat touches. | Chat tests pass + visual check. |
+| **3. Project Workspace / Library / Workbench** | Area-by-area migration, each scoped under `.pp-project`, `.pp-library`, `.pp-workbench`. | Per-area visual acceptance; remove matched legacy rules. |
+| **4. Task detail drawer / Settings / modals** | Highest density screens; retire `premium.css` last. | `premium.css` reduced to nothing (delete); `compositor.css`/`shell.css` either migrated or reduced to base structural rules. |
+| **5. Token burn-down** | Replace remaining raw literals in legacy CSS with tokens/aliases; remove obsolete tokens. | Raw literal count outside `tokens.css` = 0. |
+
+Each phase must include: dependency grep of the selectors being moved,
+component/test impact list, before/after screenshots, and only then deletion
+of legacy rules. Large files are never rewritten in one pass.
+
+---
+
+## 5. Token layer ownership
+
+`design/tokens.css` remains the only palette source. Structure:
+
+- Primitive brand/status values per theme.
+- Compatibility aliases mapping old names (`--bg-canvas`, `--bg-base`,
+  `--surface-2`, `--surface-hover`, `--zcode-violet-*`, `--drawer-text-*`,
+  `--run-tone*`, etc.) to the new semantic surface tokens.
+- New semantic surface tokens: `--surface-canvas`, `--surface-workspace`,
+  `--surface-context`, `--surface-elevated`, `--surface-inset`,
+  `--surface-hover`, `--surface-selected`.
+- Atmosphere tokens: `--atmosphere-primary`, `--atmosphere-secondary`,
+  `--atmosphere-grid`, `--filament-edge`, `--shadow-float`,
+  `--shadow-overlay`.
+- Motion/layout tokens unchanged in meaning; reduced motion zeroes durations.
+
+Legacy raw colors inside old files are tolerated during migration only; the
+new layer never introduces them.

@@ -4,16 +4,17 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
 import '@fontsource-variable/space-grotesk/wght.css'
-// Urutan muat adalah lapisan, bukan daftar: base → shell → compositor →
-// premium. Selector yang muncul di lebih dari satu file biasanya memang
-// override yang disengaja (premium adalah skin di atas shell), jadi file
-// berikutnya harus menang. Jangan mengubah urutan ini tanpa memeriksa
-// tampilan; menukarnya membuat override premium kalah oleh shell.
+// Load order is the cascade contract (DESIGN/CSS_CONSOLIDATION.md):
+// tokens -> base -> legacy shell -> legacy compositor -> legacy premium ->
+// Phantom Purple component-scoped layer. `phantom.css` contains only
+// area-scoped rules (pp-* / migrated component roots) and token references;
+// never add bare global overrides there. test/StyleLayers.test.ts guards it.
 import './design/tokens.css'
 import './design/base.css'
 import './app/shell.css'
 import './app/compositor.css'
 import './app/premium.css'
+import './app/phantom.css'
 import App from './App'
 
 /** ErrorBoundary: render error harus terlihat, bukan layar kosong. */

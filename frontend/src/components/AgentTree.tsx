@@ -263,7 +263,7 @@ export function AgentTree({ onOpenRun }: { onOpenRun?: (runId: string) => void }
   const roots = list.filter((a) => !a.parentId);
 
   return (
-    <section className="agent-tree" aria-label="Agent delegation hierarchy">
+    <section className="agent-tree pp-agent-graph" aria-label="Agent delegation hierarchy">
       <div className="agent-tree-header" onClick={() => setCollapsed((c) => !c)} role="button" tabIndex={0}>
         <div className="agent-tree-title-group">
           <span className="agent-tree-title">Multi-Agent DAG</span>

@@ -52,7 +52,7 @@ export function OperationsWorkspace({
   ];
 
   return (
-    <div className="operations-workspace">
+    <div className="operations-workspace pp-ops">
       <header className="ops-head">
         <div className="ops-head-copy">
           <span className="ops-eyebrow mono">Operations</span>

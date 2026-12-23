@@ -351,7 +351,7 @@ export function RunsPanel({
     ((detail?.activeTaskCount ?? 0) > 0 || (detail?.activeAgentCount ?? 0) > 0);
 
   return (
-    <div className="runs-workspace">
+    <div className="runs-workspace pp-runs">
       <div className="runs-inventory" aria-label="Runs inventory">
         <div className="runs-toolbar">
           <div className="runs-search">

@@ -238,7 +238,7 @@ export function ZCodeToolRow({
 
   return (
     <div
-      className={`zcode-tool ${
+      className={`pp-trace zcode-tool ${
         isError
           ? "zcode-tool--error"
           : isGate

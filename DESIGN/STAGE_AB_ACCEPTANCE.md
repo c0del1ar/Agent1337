@@ -1,0 +1,97 @@
+# Stage A/B Acceptance — Phantom Purple Foundation
+
+Branch: `feat/design/phantom-purple-foundation` (from verified `main` @ `1896036`).
+
+---
+
+## 1. Deliverables map
+
+| Requested deliverable | Where |
+|---|---|
+| Design audit of existing application | `DESIGN/PHANTOM_PURPLE_V2.md` §1 (findings, preserved constraints, `UI.md` rule dispositions) |
+| Phantom Purple v2 visual specification | `DESIGN/PHANTOM_PURPLE_V2.md` §2–§3 |
+| Anti-nested-surface specification | `DESIGN/ANTI_NESTED_SURFACES.md` |
+| CSS consolidation strategy | `DESIGN/CSS_CONSOLIDATION.md` |
+| Component migration map | `DESIGN/COMPONENT_MIGRATION_MAP.md` |
+| Home / Command Center spec + implementation | `DESIGN/PHANTOM_PURPLE_V2.md` §3A; `EmptyState.tsx`; `app/phantom.css` §2 |
+| Chat / Inline Execution Trace spec + implementation | §3B; `ChatArea.tsx`, `ZCodeToolRow.tsx`, `MessageView`/`LiveTurn` via scoped CSS; `app/phantom.css` §3 |
+| Multi-agent graph | §3B / migration map D; `AgentTree.tsx`; `app/phantom.css` §4 |
+| Operations / Runs spec + implementation | §3C; `OperationsWorkspace.tsx`, `RunsPanel.tsx`; `app/phantom.css` §5 |
+| Tokens + Moonlit Lilac light theme | `frontend/src/design/tokens.css`, contrast verified in `test/DesignTokens.test.ts` |
+| CSS layer consolidation | `frontend/src/main.tsx`, `frontend/src/app/phantom.css`, `test/StyleLayers.test.ts` |
+| Native visual acceptance captures | `docs/screenshots/phantom-purple/` (index + capture notes in its README) |
+
+---
+
+## 2. Token / contrast verification
+
+`DesignTokens.test.ts` passes for both themes:
+Phantom Void surfaces (`#0B0814`, `#100C1A`, `#151020`, `#211831`, `#0D0917`)
+and Moonlit Lilac surfaces (`#EFEAF8`, `#EAE3F6`, `#F5F1FC`, `#FBF9FF`,
+`#F1EBFB`, `#E6DDF4`) with every text/status token ≥ 4.5:1. Minimum measured
+ratios: dark 5.81:1 (`--text-muted` on elevated `#302341`), light 4.90:1
+(`--ok` on inset). No font-size below 12px; all new sizes use `--font-scale`.
+
+---
+
+## 3. DOM / computed-style audit (Playwright, production bundle)
+
+Run with realistic fixtures against `frontend/dist` (the same bundle embedded
+in the native app), 1440×900, dark + light:
+
+| Check | Result |
+|---|---|
+| Home hero title | Space Grotesk 38px; light-theme computed color `rgb(27, 18, 48)` (legacy transparent text-fill overridden) |
+| Home section labels | Inter 12px, `text-transform: none` (no mono uppercase) |
+| Home setup rows / workflow rows / recent rows | background `rgba(0,0,0,0)`, border-top `0px` (hairline row borders only) |
+| Home horizontal overflow | `0` after hero orbit clipping |
+| Chat collapsed trace row | background transparent, border `0px`, header 42px, tool name Inter 600 13.5px, status text transparent bg |
+| Chat gate row | single warning band: 2px amber left border (`rgb(242,194,127)`), Allow + Deny buttons present |
+| Chat expanded well | one inset surface `rgb(13,9,23)`, 1px border, 8px radius; child sections/metrics/terminal all transparent with 0 border; 15 bounded log lines; light theme resolves inset to `rgb(230,221,244)` |
+| Chat light theme | user bubble transparent, trace row transparent, gate band light-corrected, page `rgb(239,234,248)` |
+| Agent graph | 4 nodes, card bg transparent / border 0px, 1px child connector border, role badge transparent, title Inter sentence case |
+| Operations Runs | 2 flat rows; selected row transparent+13% accent tint with 2px inset accent rail; inventory border-right 1px, no outer card border; metadata grid transparent/0 border; entity rows transparent/0 border; gate row 2px warning rail; timeline thread 1px; title Space Grotesk 28px; active tab underline 2px |
+| Horizontal overflow (Chat/Operations/Home) | `0` |
+| Narrow 900px Operations | single-column grid (`grid-template-columns: 475px`), list border-bottom 1px, no horizontal overflow |
+| Console/page errors during audit | none |
+
+### Container reduction vs baseline (qualitative, grounded in CSS + captures)
+
+| Surface | Baseline | Phantom Purple |
+|---|---|---|
+| Home | setup card grid, 4 workflow cards, nested variant panels, boxed status strip, row cards | one bordered input control; flat hairline-separated setup/recent/workflow rows; transparent/0-border verified |
+| Chat | `.zcode-tool` card per invocation + nested foldout sections/metrics/terminal cards + boxed status pills | flat trace rows connected by thread/dot; only expanded output well is a surface; metrics/terminal transparent inside it |
+| Operations Runs | two bordered panels, bordered list rows, boxed metadata grid, per-entity cards, gate cards | two flow columns separated by hairline; flat rows/sections; one warning band per gate; inline metadata; vertical timeline thread |
+| Agent tree | bordered card per agent + nested detail box | connected node rows on surface, hairline child connector, single inset for result |
+
+---
+
+## 4. Test & build verification
+
+- `cd frontend && npm test -- --run` → **70 files, 470 tests passed**
+- `cd frontend && npm run build` → success (CSS 454 kB / gzip 67 kB)
+- `cd frontend && npm audit --audit-level=high` → **0 vulnerabilities**
+- `~/go/bin/wails build` → success (`build/bin/agent1337`, WebKitGTK `webkit2_41`)
+- `gofmt -l .` clean; `go vet -tags webkit2_41 ./...` clean; `staticcheck ./...` clean; `GOOS=darwin CGO_ENABLED=0 go build ./internal/...` clean
+- `go test -race -tags webkit2_41 ./...` → all packages pass
+- Native app launched from isolated copy of real profile; captures listed in
+  `docs/screenshots/phantom-purple/README.md`
+- No Go backend, database migration, gateway, scope, approval semantics, or
+  existing CSS files were modified.
+
+---
+
+## 5. Known limitations / next steps
+
+- Legacy `shell.css` / `compositor.css` / `premium.css` remain in the cascade
+  frozen at bug-fix; all ~581 legacy raw color literals remain on the burn-down
+  plan in `DESIGN/CSS_CONSOLIDATION.md`. `phantom.css` is token-only and scoped.
+- Light theme requires a small correction block (§7 in `phantom.css`) because
+  legacy `premium.css` light rules outrank single-class selectors; these
+  corrections disappear when legacy rules are deleted in Phase 4.
+- Settings, Project Workspace, Library, Workbench, and Task Detail Drawer keep
+  their structure; they inherit the new palette/typography but are not
+  redesigned in Stage A/B.
+- `09-chat-runtime-preview.png` is fixture-based (isolated testing context) to
+  demonstrate live/gate states; the seven required acceptance captures are
+  native.

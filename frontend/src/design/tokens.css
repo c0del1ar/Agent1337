@@ -1,33 +1,35 @@
 /*
- * Design tokens Agent1337 — "Obsidian Violet" (DESIGN/UI.md v2.1).
+ * Design tokens — Agent1337 "Phantom Purple" (DESIGN/PHANTOM_PURPLE_V2.md).
  *
- * Identitas: permukaan solid netral, aksen VIOLET (purple teaming —
- * merek itu), Space Grotesk untuk judul chrome, JetBrains Mono sebagai
- * label instrumen, canvas dot-grid, target brackets — kompositor
- * premium yang jelas beda dari harness lain tanpa glass/glow/bloom.
- * Kontras teks >= 4.5:1 untuk SEMUA token teks —
- * dijaga test/DesignTokens.test.ts.
+ * One authoritative token layer. Every color in the application resolves
+ * here (or through a compatibility alias in this file). Component styles
+ * must not hardcode colors; the new `app/phantom.css` layer is guarded by
+ * tests/style checks.
  *
- * Semua nilai visual baru masuk di sini — komponen tidak boleh
- * hardcode warna/ukuran. Urutan muat: tokens → base → shell →
- * compositor → premium (dijaga test/StyleLayers.test.ts).
+ * Themes:
+ *   Dark  — Phantom Void   (violet-ink depth, spectral accents)
+ *   Light — Moonlit Lilac  (paper-lilac surfaces, deep iris accents)
+ *
+ * Contrast: text tokens >= 4.5:1 over every surface in their theme.
+ * Tested by test/DesignTokens.test.ts. The first `:root` block declares the
+ * shared primitives; theme blocks override surfaces and text/status roles.
+ *
+ * Layer order: tokens -> base -> shell -> compositor -> premium -> phantom
+ * (enforced by test/StyleLayers.test.ts).
  */
 
 :root {
-  /* skala penskalaan UI (bisa disetel via settings/appearance) */
+  /* UI scaling (settings/appearance) */
   --font-scale: 1;
 
-  /* tipografi — font variable di-bundle lokal (font-src 'self', tanpa
-     CDN). Display face hanya untuk judul chrome, bukan body/chat prose
-     (§2.3 peta font). */
+  /* Typography — locally bundled variable fonts (font-src 'self'). */
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Space Grotesk Variable", "Space Grotesk", var(--font-sans);
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono",
     "Cascadia Mono", Menlo, Consolas, monospace;
 
-  /* skala ukuran — floor 12px (DESIGN/UI.md §2.3). SEMUA px di sini
-     dibungkus calc(--font-scale) sesuai guard test. */
+  /* Type scale — floor 12px. All px wrapped in --font-scale. */
   --text-2xs: calc(12px * var(--font-scale, 1));
   --text-xs: calc(12.5px * var(--font-scale, 1));
   --text-sm: calc(13.5px * var(--font-scale, 1));
@@ -37,20 +39,23 @@
   --text-xl: calc(20px * var(--font-scale, 1));
   --text-2xl: calc(24px * var(--font-scale, 1));
 
-  /* peran tipografi baru + leading terenforced (§2.3) */
+  /* Semantic typography roles */
   --text-body: var(--text-base);
   --text-meta: var(--text-2xs);
   --text-h3: var(--text-lg);
   --text-h2: var(--text-xl);
   --text-code: calc(13px * var(--font-scale, 1));
   --text-chat: calc(15px * var(--font-scale, 1));
+  --text-title: calc(21px * var(--font-scale, 1));
+  --text-display-sm: calc(28px * var(--font-scale, 1));
+  --text-display: calc(38px * var(--font-scale, 1));
   --leading-body: 1.65;
   --leading-chat: 1.7;
   --leading-ui: 1.45;
   --leading-meta: 1.4;
   --leading-code: 1.6;
 
-  /* spacing basis 4px — longgar (§2.4): space adalah fitur */
+  /* Spacing (4px basis, generous rhythm) */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -61,26 +66,26 @@
   --space-10: 48px;
   --space-12: 64px;
 
-  /* radius — 10px membaca "tool", bukan consumer card */
+  /* Radius — tools, not consumer cards */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
   --radius-xl: 12px;
 
-  /* shadow hanya untuk layer mengambang; tile TANPA shadow (borders
-     only — shadow membaca "website", hairline membaca "compositor") */
-  --shadow-overlay: 0 16px 48px -12px rgba(0, 0, 0, 0.5),
+  /* Elevation — floating layers only; in-flow surfaces use hairlines */
+  --shadow-overlay: 0 24px 64px -20px rgba(5, 2, 12, 0.65),
     0 0 0 1px rgba(255, 255, 255, 0.04);
   --shadow-tile: none;
-  --shadow-float: 0 16px 40px -16px rgba(0, 0, 0, 0.5);
+  --shadow-float: 0 18px 46px -18px rgba(5, 2, 12, 0.6);
 
-  /* motion — cepat, transform/opacity saja */
-  --dur-fast: 130ms;   /* hover/press */
-  --dur-panel: 160ms;  /* panel/tab */
+  /* Motion — fast, transform/opacity/color only */
+  --dur-fast: 130ms;
+  --dur-panel: 160ms;
   --dur-normal: 160ms;
+  --dur-focus: 130ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
-  /* dimensi shell */
+  /* Shell dimensions — compositor identity preserved */
   --sidebar-w: 280px;
   --sidebar-rail-w: 48px;
   --rail-w: 52px;
@@ -89,7 +94,7 @@
   --chat-max-w: 90%;
   --composer-max-w: 90%;
 
-  /* Compositor & Tiles — solid, gap 8px, radius 10px */
+  /* Compositor & tiles */
   --tile-gap: 8px;
   --tile-radius: 10px;
   --tile-border: 1px solid var(--border-subtle);
@@ -100,170 +105,214 @@
   --dur-workspace: 160ms;
   --ease-compositor: cubic-bezier(0.2, 0, 0, 1);
 
-  /* accent primitives — violet identitas (purple teaming); tetap dipakai sebagai warna
-     teks di badge/pill/step, jadi kontras dijaga di kedua tema */
-  --violet-300: #c9b8ff;
-  --violet-400: #a78bfa;
-  --violet-500: #8b5cf6;
-  --violet-600: #7c3aed;
-  --violet-700: #6d28d9;
+  /* Control heights */
+  --btn-h: 36px;
+  --btn-h-sm: 30px;
 
-  /* alias token lama yang sebelumnya tidak terdefinisi */
+  /* Brand primitives — Phantom Purple (dark defaults, light overrides) */
+  --violet-300: #c9b8ff;
+  --violet-400: #b69aff;
+  --violet-500: #9270f5;
+  --violet-600: #7047c6;
+  --violet-700: #5c36a8;
+
+  /* Compatibility aliases (legacy token names used by unmigrated sheets) */
   --zcode-violet-300: var(--violet-300);
   --zcode-violet-400: var(--violet-400);
   --zcode-violet-500: var(--violet-500);
-  --bg-canvas: var(--bg-inset);
+  --bg-canvas: var(--bg-app);
   --bg-base: var(--bg-app);
   --bg-hover: var(--bg-raised);
   --surface-2: var(--bg-raised);
-  --surface-hover: rgba(255, 255, 255, 0.05);
   --border-muted: var(--border-subtle);
-  --error-border: rgba(229, 72, 77, 0.4);
+  --error-border: color-mix(in srgb, var(--error) 40%, transparent);
+  --glass-highlight: transparent;
+  --text-tertiary: var(--text-muted);
+  --text-hi: var(--text-primary);
+  --text-mute: var(--text-muted);
+  --border: var(--border-subtle);
+  --drawer-text-2xs: var(--text-2xs);
+  --drawer-text-xs: var(--text-xs);
+  --drawer-text-sm: var(--text-sm);
+  --drawer-text-md: var(--text-md);
+  --run-tone: var(--accent);
+  --run-tone-bg: var(--accent-subtle);
 }
 
-/* ============ Dark theme (default — Obsidian Solid) ============ */
+/* ============ Dark theme — Phantom Void ============ */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  /* permukaan solid netral — tanpa tint biru (§2.1) */
-  --bg-app: #0b0c0f;
-  --bg-compositor: #0b0c0f;
-  --bg-sidebar: #101114;
-  --bg-surface: #141519;
-  --bg-raised: #1b1d22;
-  --bg-inset: #0e0f13;
+  /* Surfaces: canvas -> obsura -> phantom -> elevated -> inset */
+  --bg-app: #0b0814;
+  --bg-compositor: #0b0814;
+  --bg-sidebar: #100c1a;
+  --bg-surface: #151020;
+  --bg-raised: #211831;
+  --bg-surface-3: #302341;
+  --bg-inset: #0d0917;
 
-  --border-subtle: #23252b;
-  --border-strong: #33363e;
+  /* Semantic surface roles (new layer) */
+  --surface-canvas: var(--bg-app);
+  --surface-workspace: var(--bg-surface);
+  --surface-context: var(--bg-sidebar);
+  --surface-elevated: var(--bg-surface-3);
+  --surface-inset: var(--bg-inset);
+  --surface-hover: rgba(225, 213, 255, 0.055);
+  --surface-selected: color-mix(in srgb, var(--accent) 13%, transparent);
+  --surface-glass: rgba(21, 16, 32, 0.96);
 
-  /* fokus = border solid; tanpa glow/bloom (§1) */
+  --border-subtle: #2a2039;
+  --border-strong: #3d3055;
+  --hairline: rgba(225, 213, 255, 0.07);
+
+  /* Focus: solid accent ring, no bloom */
   --tile-glow-focus: 0 0 0 1px var(--accent);
-  /* nama lama dipertahankan; isinya SOLID — blur ditangani lapisan css */
-  --overlay-glass-bg: rgba(20, 21, 25, 0.98);
+  --overlay-glass-bg: rgba(21, 16, 32, 0.96);
   --overlay-glass-border: var(--border-subtle);
 
-  --text-primary: #e8eaee;
-  --text-secondary: #c0c4cc;
-  --text-muted: #9ba1ac;
+  --text-primary: #f4efff;
+  --text-secondary: #d2c6ea;
+  --text-muted: #a99ec4;
 
-  --accent: #8b5cf6;
-  --accent-hover: #7c4ee8;
-  --accent-fg: #ffffff;
-  --accent-gradient: var(--accent);
-  --accent-subtle: rgba(139, 92, 246, 0.12);
-  --accent-ring: rgba(139, 92, 246, 0.3);
+  --accent: #9270f5;
+  --accent-hover: #b69aff;
+  --accent-fg: #120b20;
+  --accent-gradient: linear-gradient(135deg, #9270f5, #7047c6);
+  --accent-subtle: rgba(146, 112, 245, 0.14);
+  --accent-ring: rgba(146, 112, 245, 0.34);
 
-  --ok: #2fbf83;
-  --warn: #e0a93e;
-  --error: #f25555;
-  --info: #5ca9ff;
+  --ok: #75dab5;
+  --warn: #f2c27f;
+  --error: #f1849f;
+  --info: #84d9ec;
 
-  --ok-bg: rgba(47, 191, 131, 0.12);
-  --warn-bg: rgba(224, 169, 62, 0.12);
-  --error-bg: rgba(242, 85, 85, 0.12);
-  --info-bg: rgba(92, 169, 255, 0.12);
+  --ok-bg: rgba(117, 218, 181, 0.12);
+  --warn-bg: rgba(242, 194, 127, 0.12);
+  --error-bg: rgba(241, 132, 159, 0.12);
+  --info-bg: rgba(132, 217, 236, 0.12);
 
-  /* permukaan polos — gradient dihapus (§1: solid only) */
+  /* Atmosphere — static, low-noise, token-driven */
   --surface-gradient: none;
   --hero-glow-a: transparent;
   --hero-glow-b: transparent;
-  --hero-grid-line: rgba(255, 255, 255, 0.03);
-  --hairline: rgba(255, 255, 255, 0.06);
-  /* Peta geo: laut dan darat butuh pasangan yang sengaja dibuat. */
-  --geo-sea: #0d0f14;
-  --geo-land: #262b36;
-  --geo-land-line: #3d4452;
+  --hero-grid-line: rgba(225, 213, 255, 0.035);
+  --atmosphere-primary: radial-gradient(
+    900px 540px at 16% -12%,
+    rgba(146, 112, 245, 0.18),
+    transparent 62%
+  );
+  --atmosphere-secondary: radial-gradient(
+    720px 460px at 92% 4%,
+    rgba(112, 71, 198, 0.13),
+    transparent 64%
+  );
+  --atmosphere-grid: rgba(225, 213, 255, 0.035);
+  --filament-edge: linear-gradient(180deg, var(--violet-400), transparent);
+  --filament-horizontal: linear-gradient(90deg, var(--violet-400), transparent 72%);
+  --scrim: rgba(5, 2, 12, 0.6);
 
-  /* Canvas dot-grid — tekstur "graph paper" instrumen di celah tile
-     (§2.6). Pattern, bukan gradient warna. */
-  --canvas-dot: rgba(255, 255, 255, 0.045);
-  --canvas-dot-size: 22px;
+  --canvas-dot: rgba(225, 213, 255, 0.04);
+  --canvas-dot-size: 24px;
+
+  /* Geo map — sea darker than land, coast visible */
+  --geo-sea: #0c0914;
+  --geo-land: #2a2039;
+  --geo-land-line: #483969;
 }
 
-/* ============ Light theme (Porcelain, crisp contrast) ============ */
+/* ============ Light theme — Moonlit Lilac ============ */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg-app: #edf0f3;
-  --bg-compositor: #e4e7eb;
-  --bg-sidebar: #f3f5f7;
-  --bg-surface: #ffffff;
-  --bg-raised: #f8fafc;
-  --bg-inset: #e8ecf0;
+  --bg-app: #efeaf8;
+  --bg-compositor: #eae3f6;
+  --bg-sidebar: #f5f1fc;
+  --bg-surface: #fbf9ff;
+  --bg-raised: #f1ebfb;
+  --bg-surface-3: #e8dff6;
+  --bg-inset: #e6ddf4;
 
-  --border-subtle: #d0d5dd;
-  --border-strong: #98a2b3;
+  --surface-canvas: var(--bg-app);
+  --surface-workspace: var(--bg-surface);
+  --surface-context: var(--bg-sidebar);
+  --surface-elevated: var(--bg-surface-3);
+  --surface-inset: var(--bg-inset);
+  --surface-hover: rgba(27, 18, 48, 0.05);
+  --surface-selected: color-mix(in srgb, var(--accent) 10%, transparent);
+  --surface-glass: rgba(251, 249, 255, 0.97);
+
+  --border-subtle: #d8ceea;
+  --border-strong: #b7a9d2;
+  --hairline: rgba(27, 18, 48, 0.09);
 
   --tile-glow-focus: 0 0 0 1px var(--accent);
-  --overlay-glass-bg: rgba(255, 255, 255, 0.98);
+  --overlay-glass-bg: rgba(251, 249, 255, 0.97);
   --overlay-glass-border: var(--border-subtle);
 
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #525866;
+  --text-primary: #1b1230;
+  --text-secondary: #3c3059;
+  --text-muted: #584c74;
 
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
+  --accent: #7047c6;
+  --accent-hover: #5c36a8;
   --accent-fg: #ffffff;
-  --accent-gradient: var(--accent);
-  --accent-subtle: rgba(124, 58, 237, 0.1);
-  --accent-ring: rgba(124, 58, 237, 0.28);
+  --accent-gradient: linear-gradient(135deg, #7047c6, #5c36a8);
+  --accent-subtle: rgba(112, 71, 198, 0.11);
+  --accent-ring: rgba(112, 71, 198, 0.28);
 
-  /* Primitif violet dipakai sebagai warna teks (badge/pill/step): di
-     atas porcelain harus gelap agar lulus 4.5:1. */
-  --violet-300: #6d28d9;
-  --violet-400: #5b21b6;
+  /* Brand text primitives must be dark enough on light surfaces */
+  --violet-300: #5c36a8;
+  --violet-400: #4c2b8f;
 
-  /* Status sebagai warna teks di tema terang — gelap, lulus AA
-     di atas permukaan TERANG sekalipun. */
-  --ok: #096e4c;
-  --warn: #854d0e;
-  --error: #b91c1c;
-  --info: #3b49df;
+  --ok: #176b55;
+  --warn: #7c4f12;
+  --error: #a12645;
+  --info: #1e6377;
 
-  --ok-bg: rgba(9, 110, 76, 0.1);
-  --warn-bg: rgba(133, 77, 14, 0.1);
-  --error-bg: rgba(185, 28, 28, 0.1);
-  --info-bg: rgba(59, 73, 223, 0.1);
+  --ok-bg: rgba(23, 107, 85, 0.1);
+  --warn-bg: rgba(124, 79, 18, 0.1);
+  --error-bg: rgba(161, 38, 69, 0.1);
+  --info-bg: rgba(30, 99, 119, 0.1);
 
   --surface-gradient: none;
   --hero-glow-a: transparent;
   --hero-glow-b: transparent;
-  --hero-grid-line: rgba(15, 23, 42, 0.06);
-  --hairline: rgba(15, 23, 42, 0.08);
-  /* Peta geo terang: laut lebih gelap dari darat supaya garis pantai
-     terbaca; titik aksen tetap kontras di atas keduanya. */
+  --hero-grid-line: rgba(27, 18, 48, 0.05);
+  --atmosphere-primary: radial-gradient(
+    900px 540px at 14% -14%,
+    rgba(146, 112, 245, 0.14),
+    transparent 62%
+  );
+  --atmosphere-secondary: radial-gradient(
+    720px 460px at 94% 4%,
+    rgba(112, 71, 198, 0.09),
+    transparent 64%
+  );
+  --atmosphere-grid: rgba(27, 18, 48, 0.07);
+  --filament-edge: linear-gradient(180deg, var(--accent), transparent);
+  --filament-horizontal: linear-gradient(90deg, var(--accent), transparent 72%);
+  --scrim: rgba(27, 18, 48, 0.32);
+
+  --canvas-dot: rgba(27, 18, 48, 0.07);
+  --canvas-dot-size: 24px;
+
+  /* Geo map light: sea darker than land so coastline reads */
   --geo-sea: #d5dbe2;
   --geo-land: #f4f6f8;
   --geo-land-line: #b8c2cc;
-
-  --canvas-dot: rgba(15, 23, 42, 0.09);
-  --canvas-dot-size: 22px;
 }
 
-/* prefers-reduced-motion: transisi ke 0 kecuali opacity (PLAN 05 §2.5 / DESIGN/UI.md §6) */
+/* Reduced motion: zero durations, opacity-only fallback handled in base.css */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur-fast: 0ms;
     --dur-panel: 0ms;
     --dur-normal: 0ms;
+    --dur-focus: 0ms;
     --dur-tile: 0ms;
     --dur-overlay: 0ms;
     --dur-workspace: 0ms;
   }
-}
-
-/* hover tier — antara raised dan surface untuk state hover modern */
-:root {
-  --bg-surface-3: #22262e;
-}
-:root[data-theme="light"] {
-  --bg-surface-3: #eaedf2;
-}
-
-:root {
-  /* tinggi kontrol seragam (buttons, inputs) — §5 anatomi */
-  --btn-h: 36px;
-  --btn-h-sm: 30px;
 }

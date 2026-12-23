@@ -248,7 +248,7 @@ export function ChatArea({
 
   if (loadingConv) {
     return (
-      <div className="chat-area-wrapper">
+      <div className="chat-area-wrapper pp-chat">
         <div className="chat-scroll" ref={scrollRef} key="loading">
           <div className="chat-inner">
             <div className="zcode-loading-convo">
@@ -272,7 +272,7 @@ export function ChatArea({
       : undefined;
     if (activeConvId) {
       return (
-        <div className="chat-area-wrapper">
+        <div className="chat-area-wrapper pp-chat">
           <div className="chat-scroll" ref={scrollRef} key={activeConvId || "empty"}>
             <div className="chat-inner">
               <div className="chat-empty-existing" role="region" aria-label="Empty conversation">
@@ -290,7 +290,7 @@ export function ChatArea({
       );
     }
     return (
-      <div className="chat-area-wrapper">
+      <div className="chat-area-wrapper pp-chat">
         <div className="chat-scroll" ref={scrollRef} key={activeConvId || "empty"}>
           <div className="chat-inner">
             <StepIndicator />
@@ -310,7 +310,7 @@ export function ChatArea({
   }
 
   return (
-    <div className="chat-area-wrapper">
+    <div className="chat-area-wrapper pp-chat">
       <div className="chat-scroll-region">
         <div
           id="chat-messages-scroll"

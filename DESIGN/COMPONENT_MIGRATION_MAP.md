@@ -1,0 +1,126 @@
+# Component Migration Map — Phantom Purple Stage A/B
+
+Scope: benchmark surfaces implemented in this stage + shell touch-ups needed
+for visual coherence. Everything else stays on legacy styles until its phase
+in `CSS_CONSOLIDATION.md`.
+
+---
+
+## 1. Files changed in this stage
+
+| Layer | File | Change |
+|---|---|---|
+| Tokens | `frontend/src/design/tokens.css` | Phantom Void + Moonlit Lilac palettes, new semantic/atmosphere/display tokens, compatibility aliases, contrast-verified status/brand text tokens. |
+| Base | `frontend/src/design/base.css` | Sentence-case `.section-label`, focus ring, scrollbar, subtle typography defaults. |
+| New area sheet | `frontend/src/app/phantom.css` | Component/area-scoped Phantom layer: shell atmosphere, Home, Chat trace, Agent graph, Operations. Tokens only, no `!important` unless documented. |
+| Entry | `frontend/src/main.tsx` | Import `phantom.css` after legacy layers; document layer order. |
+| Tests | `frontend/src/test/StyleLayers.test.ts` | Enforce 6-layer order, include `phantom.css` in duplicate check, forbid raw colors in `phantom.css`. |
+| Tests | `frontend/src/test/DesignTokens.test.ts` | Existing contrast/scale checks continue; extend to new display tokens/surfaces if needed. |
+
+## 2. Benchmark component map
+
+### A. Home / Command Center — `frontend/src/components/chat/EmptyState.tsx`
+
+| Current element | Baseline problem | Phantom treatment |
+|---|---|---|
+| `.empty-state` root | Centered stack, tiny badge, card-like sections | `.pp-home` editorial flow (max 1040px, left-aligned), orbital arc hero backdrop (aria-hidden pseudo-elements via CSS). |
+| `.empty-logo-box`, `.empty-badge`, `.empty-title` | Badge/box clutter | Brand mark + quiet wordmark; mono-free badge line; Space Grotesk display title `New Mission`; no logo box. |
+| `.hero-status` | Boxed strip/pills | Inline posture row: dot + labels separated by hairline/dividers; status text readable at 12–13px. |
+| `.home-setup` / `.home-setup-step` | 4 bordered cards + concept cards | Flat two-column editorial rows with status dot, title, description, action; hairline separators; concept terms as a definition row. |
+| `.home-recent` / `.home-row-btn` / `.home-task-chip` | Boxed rows/chips | Two hairline lists (projects/chats) with hover tint; active/completed tasks inline rows; counts as mono metadata, not cards. |
+| `.mission-target-bar` | Boxed toolbar | Large focused target field integrated into canvas flow; single primary `Use prompt`; focus shows filament under-edge. |
+| `.quick-grid` / `.quick-tile` | 4 raised cards with nested variant box | 2×2 flat workflow rows separated by hairlines; icon + sentence-case tag + title + description; `Variants` disclosure inline; no card fill/border. |
+| `.empty-hints`, `.empty-note` | Pill hints + text | Quiet keyboard hint row (kbd chips minimal) and muted note. |
+
+Behavior preserved: setup/scope/provider status, target input and prompt
+priming, workflow presets, recent project/chat/task navigation, scope
+banner, all test-visible text/roles (`New Mission`, badge line, `Assessment
+Target`, `Use prompt`, `Set up your workstation`, `Continue work`, etc.).
+
+### B. Chat / Inline Execution Trace
+
+| Component / element | Baseline problem | Phantom treatment |
+|---|---|---|
+| `ChatArea` wrapper | No area marker | Add `pp-chat` class to `.chat-area-wrapper` (and empty wrapper) for scoped styling. |
+| `MessageView` messages | Bubbles/boxed rows, loud headers | Scoped CSS in `.pp-chat`: assistant flat flow with subtle author line; user message marked by slim lavender rail + soft tint (no bubble), copy hidden until hover/focus. |
+| `LiveTurn` `.zcode-turn-strip` | Mono pill | Inline hairline activity line: live dot, sentence-case status, tool count, mono timer. |
+| `ZCodeToolRow` root `.zcode-tool` | Card-like row with nested badges | Add `pp-trace` marker; remove background/border; shared vertical trace thread via CSS; state node; flat row: tool name (sans 600), invocation preview (mono muted), state text, ElapsedTimer, task link, chevron. Keep pipeline step marker, gate classes. |
+| Gate state `.zcode-tool--gate` | Multiple nested boxes | Single warning-tinted band with 2px amber left rail; reason/subject/consequence + Allow/Deny inline. Strongest visual weight. |
+| Progress `.zcode-tool-progress` | Boxed bar | 2px inline progress filament under row. |
+| Expanded `.zcode-tool-foldout` | Nested window/cards | One level-3 inset well (`--bg-inset`), hairline edge, radius 8px; sections separated by hairlines, not boxes. |
+| `.zcode-foldout-metrics` | Grid of metric cards | Inline `label value` pairs in a flex-wrap hairline row; counters as inline mono text; no chips/boxes. |
+| `.zcode-foldout-terminal` | Boxed terminal with chrome | Single bounded log area inside the well (no second border), internal scroll, mono 12.5px, levels semantic colors. |
+| `.zcode-foldout-section-title` | Mono uppercase | Sans label, sentence case, quiet meta count. |
+| `ToolInvocation` blocks | Nested card | Invocation block header/actions + single command/JSON line(s) inside the well; JSON toggle/copy preserved. |
+| `ChatErrorCard` inside foldout | Double card | Integrated error band at top of well (coral rail/tint), retry action preserved. |
+| `Composer` | Heavy console chrome | Scoped refinement: single elevated surface, filament top edge on focus-within, uniform 32px controls, quiet hint row. Behavior untouched. |
+
+Behavior preserved: expand/collapse, approval/deny, retry, copy invocation /
+copy info, task details link, live progress, bounded logs (live tail fetch),
+error handling, keyboard/focus, test hooks (`.zcode-tool`, `--gate`,
+`--pipeline`, `.zcode-tool-toggle`, `.zcode-tool-foldout`,
+`.zcode-terminal-line`, `.zcode-term-msg`).
+
+### C. Multi-agent visualization — `frontend/src/components/AgentTree.tsx`
+
+| Element | Baseline problem | Phantom treatment |
+|---|---|---|
+| `.agent-tree` root | Card stack | Add `pp-agent-graph`; header flat with title (existing text "Multi-Agent DAG"), active count dot, caret. |
+| `.agent-card` | Bordered/backgrounded repeated cards | Node row on surface: state dot, role label (retaining orchestrator/worker text), short ID (mono), objective summary, elapsed, status, cancel, caret. No card border/background; hover tint. |
+| `.agent-children-list` | Indented cards | Connected graph: thin vertical/horizontal hairline connectors, indentation per real `parentId` depth only; retained existing connector markup styling. |
+| `.agent-card-detail` | Nested drawer box | Flat detail under node, hairline top; result in single inset well (`pre`); footer metadata inline; copy/cancel/run actions preserved. |
+
+Behavior preserved: expand/collapse, cancel subtree, copy objective, result
+and failure display, parent/run links, elapsed ticker, persisted data only.
+
+### D. Operations / Runs — `OperationsWorkspace.tsx`, `RunsPanel.tsx`
+
+| Element | Baseline problem | Phantom treatment |
+|---|---|---|
+| `.operations-workspace` | Header + boxed tabs | Add `pp-ops`; compact editorial header; underline tabs with filament active marker. |
+| `.runs-workspace` | Two panels with nested cards | Add `pp-runs`; split layout as flow: list column + detail, hairline divider rather than card boundaries. |
+| `.runs-toolbar` | Heavy filter boxes | Unified control row: recessed search + compact selects + refresh ghost icon; no card wrapper. |
+| `.runs-list` / `.runs-row` | Bordered card rows with multiple pills | Flat editorial rows with hairline dividers; selected row gets 2px filament rail + raised tint; status dot+label; trigger/context/meta inline; no per-row background/border. |
+| `.runs-detail` / `.run-detail-head` | Boxed header + metadata grid cards | Flat header: status line, run ID display/mono, context, action links; metadata as inline definition row separated by hairlines; no boxes. |
+| `.run-section` / `.run-entity-list` | Card sections + rows | Sections separated by hairline + heading; tasks/agents as flat rows with hover; agents show parent/role relation if present in data (existing fields only). |
+| `.run-gate-list` / `.run-gate-row` | Nested gate cards | One warning band per gate (amber rail/tint) only while gate is relevant; actions inline. |
+| `.run-timeline` | Boxed event list | Vertical trace thread with state dots, mono timestamps, labels, kind meta inline. |
+| `.run-chip-row` | Boxed chips | Text-link rows with hairline separation for continuations. |
+
+Behavior preserved: search debounce, filters, refresh, selection sync,
+live run updates (`run:update`/`run:event`), loading/empty/error states,
+all detail links (project, workbench, assets, findings, reports,
+conversation, parent/child, task, agent/time-line links), all buttons/roles
+used by tests.
+
+### E. Shell / compositor touch-ups (visual only)
+
+| Selector | Phantom treatment |
+|---|---|
+| `.compositor-root` / `.compositor-canvas` | Phantom Void canvas + static ambient spectral wash + faint measurement grid; compositor identity unchanged. |
+| `.compositor-tile` | Hairline edge, solid Obscura surface, no drop shadow; focused tile uses filament edge/ring, subtle; header flat with sentence-case title (no uppercase mono). |
+| `.compositor-rail` | Deep sidebar surface, hairline right edge; active destination marker = 2px filament rail; hover tint; logo mark subtle ambient ring. |
+| `.sidebar` | Obscura surface, hairline edge; rows flat with hover tint; search recessed; New Chat primary style aligned. |
+| `.compositor-statusbar` | Slim flat bar, hairline top, sentence-case metadata; semantic chips only for approvals/running/guard state. |
+| `.composer` (scoped) | Elevated surface with focus filament; send primary accent; consistent controls. |
+| Overlays (drawer/palette/modal) | Single elevated surface, solid, float shadow; restrained scrim (no blanket glass). |
+| `.section-label` (base utility) | Inter sentence-case 12px/600, no uppercase mono look. |
+
+## 3. Explicitly untouched in this stage
+
+Project Workspace tabs, Library, Workbench, Settings, Task Detail Drawer
+internals, Scope/Findings panels, Reports, Attack Matrix, Shortcuts modal,
+Playbook editor/stepper, Find Engine/Approval Inbox internals. They inherit
+only the global token palette/typography (so colors stay coherent) and keep
+their existing structure pending later phases.
+
+## 4. Behavior regression checklist
+
+- [ ] Gate approve/deny (inline + inbox) works; optimistic rollback intact.
+- [ ] Tool row expand/collapse, log tail fetch, copy info/invocation.
+- [ ] Task details link opens drawer; run links navigate Operations.
+- [ ] Agent tree expand/cancel/copy/open run.
+- [ ] Runs search/filter/selection/live updates/parent-child navigation.
+- [ ] Home setup, target prompt, workflow presets, recent navigation.
+- [ ] Compositor shortcuts, workspace modes, sidebar resize/pin, theme toggle.
+- [ ] Reduced motion honored; no console errors.

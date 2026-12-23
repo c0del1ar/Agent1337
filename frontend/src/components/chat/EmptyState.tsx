@@ -366,17 +366,29 @@ export function EmptyState({
   };
 
   return (
-    <div className="empty-state">
-      <div className="empty-logo-box">
-        <Agent1337Logo size={34} />
-      </div>
-      <span className="empty-badge">AGENT1337 · Tactical Investigation Compositor</span>
-      <h1 className="empty-title">New Mission</h1>
-      <p className="empty-subtitle">
-        Start from Home: continue a recent project or chat, choose an Assessment Target and
-        investigation workflow, or enter an objective in the operator console.
-      </p>
-      <HeroStatus status={status} />
+    <div className="empty-state pp-home">
+      <header className="pp-home-hero">
+        <div className="pp-home-orbits" aria-hidden="true">
+          <span />
+          <span />
+        </div>
+        <div className="pp-home-hero-copy">
+          <div className="pp-home-brand">
+            <div className="empty-logo-box">
+              <Agent1337Logo size={34} />
+            </div>
+            <div className="pp-home-brand-text">
+              <span className="empty-badge">AGENT1337 · Tactical Investigation Compositor</span>
+              <h1 className="empty-title">New Mission</h1>
+            </div>
+          </div>
+          <p className="empty-subtitle">
+            Start from Home: continue a recent project or chat, choose an Assessment Target and
+            investigation workflow, or enter an objective in the operator console.
+          </p>
+          <HeroStatus status={status} />
+        </div>
+      </header>
 
       {showSetup && (
         <section className="home-setup" aria-label="Getting started">

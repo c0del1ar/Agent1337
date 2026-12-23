@@ -26,7 +26,12 @@ const CSS = import.meta.glob(["../design/*.css", "../app/*.css"], {
   eager: true,
 }) as Record<string, string>;
 
-const APP_SHEETS = ["app/shell.css", "app/compositor.css", "app/premium.css"];
+const APP_SHEETS = [
+  "app/shell.css",
+  "app/compositor.css",
+  "app/premium.css",
+  "app/phantom.css",
+];
 
 interface Rule {
   body: string;
@@ -109,17 +114,42 @@ function identicalAcross(sheets: { path: string; css: string }[]): string[] {
 }
 
 describe("urutan lapisan stylesheet", () => {
-  it("memuat base → shell → compositor → premium", () => {
+  it("memuat base → shell → compositor → premium → phantom", () => {
     const order = [
       "./design/tokens.css",
       "./design/base.css",
       "./app/shell.css",
       "./app/compositor.css",
       "./app/premium.css",
+      "./app/phantom.css",
     ].map((path) => mainSource.indexOf(`'${path}'`));
 
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+});
+
+describe("lapisan Phantom Purple", () => {
+  it("phantom.css tidak memuat literal warna mentah", () => {
+    const css = CSS["../app/phantom.css"];
+    if (css === undefined) throw new Error("stylesheet tidak ditemukan: app/phantom.css");
+    // Komentar tidak dihitung. Hanya var(--token) / color-mix(... var(...)).
+    const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const raw = withoutComments.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(/g);
+    expect(raw ?? []).toEqual([]);
+  });
+
+  it("phantom.css hanya berisi aturan ber-scope (tanpa !important liar)", () => {
+    const css = CSS["../app/phantom.css"];
+    if (css === undefined) throw new Error("stylesheet tidak ditemukan: app/phantom.css");
+    const lines = css.split("\n");
+    lines.forEach((line, i) => {
+      if (!line.includes("!important") || line.trim().startsWith("*") || line.trim().startsWith("/*")) {
+        return;
+      }
+      const window = lines.slice(Math.max(0, i - 6), i).join("\n");
+      expect(window, `!important tanpa komentar legacy: baris ${i + 1}`).toMatch(/legacy:/);
+    });
   });
 });
 
