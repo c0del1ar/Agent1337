@@ -1,11 +1,13 @@
 # Phantom Purple V2 — Ethereal Precision
 
-> Design direction for Agent1337, approved for the Stage A/B foundation.
+> Authoritative visual identity reference for Agent1337. The Phantom Purple
+> visual system was established in the Stage A/B foundation and completed
+> through Stage E; it applies across the product.
 > Governing scope: `agent1337-ux-architect` (product + compositor constraints),
 > `Product Design & UX` (IA, hierarchy, workflows), `Frontend Design` (visual
 > art direction), `Web Design Guidelines` (accessibility and responsive
-> review). Where this document conflicts with `DESIGN/UI.md`, this document
-> wins for the surfaces migrated in this stage.
+> review). It supersedes the retired Obsidian Solid direction preserved at
+> `DESIGN/history/visual/UI_OBSIDIAN_SOLID.md`.
 
 **Core principle: Less Boxes. More Flow.**
 
@@ -18,9 +20,11 @@ information flow — not through neon, glass, or more cards.
 
 ## 1. Audit — what exists today
 
-Inspected baseline: `main` at `1896036`, frontend source, `DESIGN/UI.md`,
-`DESIGN/ARCHITECTURE.md`, `docs/UI_UX_BEHAVIOR_MAP.md`, and the native
-screenshots in `docs/screenshots/` (`01`, `02`, `14`, `15`, `28`, `53`–`63`).
+Inspected baseline: `main` at `1896036`, frontend source, the then-current
+Obsidian Solid spec (`DESIGN/history/visual/UI_OBSIDIAN_SOLID.md`),
+`DESIGN/ARCHITECTURE.md`, `docs/UI_UX_BEHAVIOR_MAP.md`, and the original
+native profile screenshots. Those exhaustive capture sets were retired during
+F.5; the curated synthetic showcase lives in `docs/screenshots/showcase/`.
 
 ### 1.1 Visual inconsistencies found
 
@@ -39,7 +43,7 @@ screenshots in `docs/screenshots/` (`01`, `02`, `14`, `15`, `28`, `53`–`63`).
 3. **Boxed metrics and pill proliferation.** Counters, task metadata, status,
    and secondary actions are all badge-shaped. When everything is a pill,
    status loses hierarchy and approvals stop dominating.
-4. **Monospace uppercase label saturation.** `DESIGN/UI.md` §2.6 made mono
+4. **Monospace uppercase label saturation.** the superseded Obsidian Solid spec (`DESIGN/history/visual/UI_OBSIDIAN_SOLID.md`) §2.6 made mono
    uppercase labels an identity device; in practice almost every heading,
    tile title, section label, and status readout is registered on the same
    machine-label volume, flattening hierarchy and adding visual noise.
@@ -78,9 +82,9 @@ From `agent1337-ux-architect` and `docs/UI_UX_BEHAVIOR_MAP.md`:
 - Existing test contracts: `.zcode-tool*`, `.compositor-*`, `.sidebar`,
   role/button names consumed by tests.
 
-### 1.3 Disposition of `DESIGN/UI.md` rules
+### 1.3 Disposition of the superseded Obsidian Solid rules
 
-| Rule in `DESIGN/UI.md` | Disposition | Rationale |
+| Rule in the superseded Obsidian Solid spec (`UI_OBSIDIAN_SOLID.md`) | Disposition | Rationale |
 |---|---|---|
 | §1 calm surfaces, focus border, no glow abuse | **Retained (evolved)** | Focus still primary; subtle atmospheric light and controlled gradients are now permitted, never animated/constant glow. |
 | §1 one accent, status colors independent | **Retained** | Brand still one accent; semantic colors remain independent. But brand accent is not used for every interaction. |
@@ -97,7 +101,7 @@ From `agent1337-ux-architect` and `docs/UI_UX_BEHAVIOR_MAP.md`:
 | §4.2 live markdown | **Retained** | Behavior untouched. |
 | §4.4 role-marker message anatomy, no bubbles | **Evolved** | Still no bubbles; role becomes an editorial gutter marker and author line. |
 | §4.5 quiet tool row until expanded | **Evolved** | Becomes Inline Execution Trace: even quieter collapsed state, single inset output well expanded. |
-| §5 settings anatomy | **Retained** | Not redesigned in this stage. |
+| §5 settings anatomy | **Retained** | Layout retained; palette/typography inherited through the Phantom layer. |
 | §7 delete `compositor.css`/`premium.css` | **Superseded by phased plan** | Cannot prove migration for all 24k lines yet; see `CSS_CONSOLIDATION.md`. |
 | "no raw hex outside tokens.css" | **Retained as target** | Enforced for the new `phantom.css` layer; legacy files are on a burn-down schedule. |
 
@@ -452,7 +456,7 @@ change the visual identity; it consolidated ownership and verified consistency:
   Findings/Evidence/Reports, Library (Tools/Playbooks/Integrations), and
   Workbench (Files/Output/Artifacts/Terminal deferral).
 - Accessibility, responsive (1908/1440/900/760/520), and anti-nested-surface
-  acceptance results are recorded in `STAGE_E_FINAL_ACCEPTANCE.md`.
+  acceptance results are recorded in `DESIGN/history/visual/STAGE_E_FINAL_ACCEPTANCE.md`.
 - Legacy `shell.css`/`compositor.css`/`premium.css` remain as documented
   compatibility/structural layers where unmigrated consumers or legacy
   `!important` conflicts still require them; dead rules and duplicated

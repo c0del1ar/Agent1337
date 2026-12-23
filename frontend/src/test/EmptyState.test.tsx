@@ -6,7 +6,7 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import * as wails from "../lib/wails";
 
-describe("EmptyState: Tactical Mission Launcher (DESIGN/UI.md §4)", () => {
+describe("EmptyState: Tactical Mission Launcher (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4)", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
     useTaskStore.setState({ tasks: {}, order: [] });

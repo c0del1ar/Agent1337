@@ -70,7 +70,7 @@ export function MarkdownBody({ text }: { text: string }) {
           return <>{children}</>;
         },
         // Tabel scroll HORIZONTAL di dalam wrapper-nya sendiri — chat
-        // container tidak pernah ikut scroll (DESIGN/UI.md §4.3).
+        // container tidak pernah ikut scroll (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4.3).
         table({ children }) {
           return (
             <div className="md-table-scroll">

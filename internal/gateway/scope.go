@@ -752,7 +752,7 @@ func taskExtra(h registry.AuthHeader, has bool) map[string]any {
 }
 
 // scopeSaveFor membangun closure ScopeSaveFunc terikat percakapan
-// (tool scope_add, ADR 0003/bug-bounty flow): agent membaca halaman
+// (tool scope_add, ADR 0004/0005 bug-bounty flow): agent membaca halaman
 // program lewat browser, mengajukan daftar target, dan setelah approval
 // user daftar itu ditulis ke Program Scope proyek.
 //

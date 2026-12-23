@@ -29,7 +29,7 @@ describe("Command palette filter", () => {
     expect(filterCommands(cmds, "zzzz")).toHaveLength(0);
   });
 
-  it("supports fuzzy acronym matching (DESIGN/UI.md §3)", () => {
+  it("supports fuzzy acronym matching (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)", () => {
     const launcherCmds: Command[] = [
       { id: "1", label: "Workspace 2: Split View", section: "Actions", run: () => undefined },
       { id: "2", label: "Security gate approvals inbox", section: "Actions", run: () => undefined },

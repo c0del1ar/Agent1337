@@ -175,7 +175,7 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
-  // Compositor & Tile state (DESIGN/UI.md §1 & §3)
+  // Compositor & Tile state (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §1 & §3)
   const [activeWorkspace, setActiveWorkspace] = useState<1 | 2 | 3>(2);
   const [focusedTile, setFocusedTile] = useState<"chat" | "tasks">("chat");
   const [soloTile, setSoloTile] = useState<"chat" | "tasks" | null>(null);
@@ -589,7 +589,7 @@ export default function App() {
     input?.focus();
   }, []);
 
-  // Switch tile focus helper with DOM focus shifting (DESIGN/UI.md §3)
+  // Switch tile focus helper with DOM focus shifting (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
   const switchTileFocus = useCallback((target?: "chat" | "tasks", focusElement = false) => {
     setFocusedTile((prev) => {
       const next = target ?? (prev === "chat" ? "tasks" : "chat");
@@ -661,7 +661,7 @@ export default function App() {
     }
   }, [ensureChatSurface, setConversations, switchTileFocus]);
 
-  // Canvas crossfade on workspace switch or tile solo (DESIGN/UI.md §2)
+  // Canvas crossfade on workspace switch or tile solo (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §2)
   const [canvasSwitching, setCanvasSwitching] = useState(false);
 
   const triggerCanvasSwitch = useCallback(() => {
@@ -669,7 +669,7 @@ export default function App() {
     setTimeout(() => setCanvasSwitching(false), 160);
   }, []);
 
-  // Workspaces selection (DESIGN/UI.md §3)
+  // Workspaces selection (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
   const selectWorkspace = useCallback((ws: 1 | 2 | 3) => {
     triggerCanvasSwitch();
     setActiveWorkspace(ws);
@@ -933,7 +933,7 @@ export default function App() {
     });
   }, [soloTile]);
 
-  // Global Keyboard Shortcuts (DESIGN/UI.md §3)
+  // Global Keyboard Shortcuts (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
@@ -1033,14 +1033,14 @@ export default function App() {
         return;
       }
 
-      // Ctrl/Cmd + P or K: Command palette (DESIGN/UI.md §3)
+      // Ctrl/Cmd + P or K: Command palette (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
       if (ctrlOrMeta && (e.key.toLowerCase() === "p" || e.key.toLowerCase() === "k")) {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
         return;
       }
 
-      // Ctrl/Cmd + 1..3: Workspaces (DESIGN/UI.md §3)
+      // Ctrl/Cmd + 1..3: Workspaces (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
       if (ctrlOrMeta && !e.shiftKey && (e.key === "1" || e.key === "2" || e.key === "3")) {
         e.preventDefault();
         const ws = Number(e.key) as 1 | 2 | 3;
@@ -1048,28 +1048,28 @@ export default function App() {
         return;
       }
 
-      // Ctrl/Cmd + ; or ': Move focus between tiles (DESIGN/UI.md §3)
+      // Ctrl/Cmd + ; or ': Move focus between tiles (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
       if (ctrlOrMeta && (e.key === ";" || e.key === "'")) {
         e.preventDefault();
         switchTileFocus(undefined, true);
         return;
       }
 
-      // Ctrl/Cmd + \: Solo / un-solo focused tile (DESIGN/UI.md §3)
+      // Ctrl/Cmd + \: Solo / un-solo focused tile (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
       if (ctrlOrMeta && !e.shiftKey && (e.key === "\\" || e.code === "Backslash")) {
         e.preventDefault();
         setSoloTile((prev) => (prev ? null : focusedTile));
         return;
       }
 
-      // Ctrl/Cmd + G: Approvals inbox (DESIGN/UI.md §3)
+      // Ctrl/Cmd + G: Approvals inbox (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
       if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "g") {
         e.preventDefault();
         setApprovalsOpen((prev) => !prev);
         return;
       }
 
-      // Ctrl/Cmd + I: Jump to composer from any tile (DESIGN/UI.md §3)
+      // Ctrl/Cmd + I: Jump to composer from any tile (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
       if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "i") {
         e.preventDefault();
         focusComposer();

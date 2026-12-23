@@ -1,6 +1,6 @@
 package main
 
-// Report history + compare (NEXT-MILESTONE §2): daftar report yang
+// Report history + compare: daftar report yang
 // pernah diexport per proyek, perbandingan dua snapshot, dan buka file
 // report dari riwayat.
 //

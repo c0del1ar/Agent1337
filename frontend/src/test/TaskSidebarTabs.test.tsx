@@ -21,7 +21,7 @@ function mockTask(over: Partial<TaskDTO> = {}): TaskDTO {
   };
 }
 
-describe("TaskSidebar: Adaptive Tabs (DESIGN/UI.md §4 Phase 3)", () => {
+describe("TaskSidebar: Adaptive Tabs (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4 Phase 3)", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
     useTaskStore.setState({ tasks: {}, order: [] });

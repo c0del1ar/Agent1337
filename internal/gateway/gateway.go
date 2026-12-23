@@ -139,7 +139,7 @@ type Gateway struct {
 	agents  AgentOp
 	mcp     MCPProvider
 	// browser menyediakan sesi Chromium profil persisten untuk tool
-	// kategori browser (ADR 0002). Nil berarti tool browser_* menolak
+	// kategori browser (ADR 0004). Nil berarti tool browser_* menolak
 	// dengan pesan jelas — build tanpa wiring (dev/test) tidak boleh
 	// membuat model mengira sesi terbuka.
 	browser registry.BrowserManager
@@ -176,7 +176,7 @@ func (g *Gateway) SetAgentOps(ops AgentOp) { g.agents = ops }
 // dibuat; gateway tidak pernah mengimpor package internal/mcp.
 func (g *Gateway) SetMCPProvider(m MCPProvider) { g.mcp = m }
 
-// SetBrowserProvider memasang manager sesi browser (ADR 0002). Sama
+// SetBrowserProvider memasang manager sesi browser (ADR 0004). Sama
 // seperti MCP: gateway hanya tahu interface registry.BrowserManager.
 func (g *Gateway) SetBrowserProvider(b registry.BrowserManager) { g.browser = b }
 
@@ -467,7 +467,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 // temuan dan daftar omitted hilang diam-diam untuk task yang disetujui;
 // helper ini membuat drift itu mustahil. Browser manager wajib di sini
 // (bukan hanya utilityExtra): browser_click/type ber-gate parkir dulu,
-// lalu jalan di worker taskmgr dengan Extra yang sama (ADR 0002).
+// lalu jalan di worker taskmgr dengan Extra yang sama (ADR 0004).
 func (g *Gateway) taskExtras(ctx context.Context, convID string, authHdr registry.AuthHeader, hasAuth bool, omitted []string) map[string]any {
 	return mergeExtra(
 		// Path workspace untuk tool yang membaca aset proyek (wordlist
@@ -738,7 +738,7 @@ func (g *Gateway) executeUtility(ctx context.Context, tool *registry.Tool, clean
 		Params:      clean,
 		Attachments: files,
 		Extra:       mergeExtra(g.utilityExtraFor(ctx, convID), g.findingsExtraFor(ctx, convID), g.projectExtrasFor(ctx, convID), omissionsExtra(omitted)),
-		// ConvID identitas percakapan — tool sesi browser (ADR 0002)
+		// ConvID identitas percakapan — tool sesi browser (ADR 0004)
 		// memakainya sebagai kunci sesi.
 		ConvID: convID,
 	}
@@ -811,7 +811,7 @@ func (g *Gateway) utilityExtraFor(ctx context.Context, convID string) map[string
 	if tok := g.hackerOneToken(); tok != "" {
 		extra["h1_token"] = tok
 	}
-	// Sesi browser profil persisten (ADR 0002) untuk tool kategori
+	// Sesi browser profil persisten (ADR 0004) untuk tool kategori
 	// browser. Tanpa wiring (dev/test), tool browser_ menolak jujur.
 	if b := browserExtra(g.browser); b != nil {
 		extra["browser"] = b["browser"]

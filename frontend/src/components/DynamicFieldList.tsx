@@ -3,7 +3,7 @@ import { PlusIcon, XIcon } from "./icons";
 
 /**
  * DynamicFieldList — input field dinamis untuk konfigurasi berulang
- * (DESIGN/UI.md §5): baris input yang tumbuh/berkurang per entri,
+ * (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §5): baris input yang tumbuh/berkurang per entri,
  * menggantikan textarea "satu per baris" (env MCP, headers auth, args,
  * deny list).
  *

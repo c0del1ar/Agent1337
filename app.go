@@ -63,7 +63,7 @@ type App struct {
 	runs      *runstate.Service
 	recovered []string
 	mcp       *mcp.Manager
-	// browser mengelola sesi Chromium profil persisten (ADR 0002):
+	// browser mengelola sesi Chromium profil persisten (ADR 0004):
 	// jendela login platform + sesi tool browser_*. Nil pada build/test
 	// tanpa wiring — binding menolak dengan pesan jelas.
 	browser *browser.Manager
@@ -1299,11 +1299,12 @@ var imageMIMEByExt = map[string]bool{
 	".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true,
 }
 
-// AttachmentPick membuka file dialog, menyalin file ke workspace
-// (immutable, reproducible — D3), dan merekamnya. kind: "auto" (deteksi
-// dari isi file — tombol attach global) atau targets|sample|image secara
-// eksplisit. convID mengarahkan penyimpanan ke folder proyek percakapan
-// tersebut (multi-workspace); kosong = workspace utama.
+// AttachmentPick membuka file dialog, mendaftarkan file sebagai
+// live-reference ke path aslinya (tidak menyalin — D3), dan merekamnya.
+// kind: "auto" (deteksi dari isi file — tombol attach global) atau
+// targets|sample|image secara eksplisit. convID mengarahkan penyimpanan
+// ke folder proyek percakapan tersebut (multi-workspace); kosong =
+// workspace utama.
 func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 	auto := kind == "auto"
 	if kind != "targets" && kind != "sample" && kind != "image" && !auto {
@@ -1816,7 +1817,7 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 	for _, g := range filled {
 		taskCount += len(g.Tasks)
 	}
-	// Riwayat report (NEXT-MILESTONE §2): snapshot terstruktur dihitung
+	// Riwayat report: snapshot terstruktur dihitung
 	// dari data yang barusan dirender, bukan hasil parse ulang HTML.
 	// Snapshot memakai RowStates (GROUP BY) yang dibawa summary, jadi
 	// tetap utuh walau tabel di laporan dipotong. Kegagalan mencatat
@@ -1917,7 +1918,7 @@ func uniqueReportPath(dir, base, ext string) string {
 }
 
 // ProjectExportStix men-serialisasi IOC sebuah proyek menjadi bundle
-// STIX 2.1 (PLAN/14 / NEXT-MILESTONE §1), supaya temuan bisa di-push ke
+// STIX 2.1 (PLAN/14), supaya temuan bisa di-push ke
 // MISP/OpenCTI atau dikirim ke CERT. Export-only: import feed adalah
 // keputusan terpisah yang lebih besar.
 //

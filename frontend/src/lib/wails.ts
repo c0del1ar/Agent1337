@@ -485,7 +485,7 @@ export interface WorkspaceEntry {
   path: string;
 }
 
-// ---- report history + compare (NEXT-MILESTONE §2) ----
+// ---- report history + compare ----
 
 /** Satu report proyek yang pernah diexport. */
 export interface ReportListItem {
@@ -2568,7 +2568,7 @@ export async function auditExport(): Promise<string> {
   return callBinding<string>("AuditExport");
 }
 
-// ============ browser sessions (ADR 0002/0003) ============
+// ============ browser sessions (ADR 0004/0005) ============
 // Sesi Chromium/Firefox profil persisten + login platform bug bounty.
 // Aksi USER di panel Settings; tool browser_* di sisi agent hanya
 // mengoperasikan sesi hasil login itu. Keluarga browser: chromium

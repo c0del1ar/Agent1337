@@ -54,7 +54,7 @@ var registerFns = []func() *registry.Tool{
 	func() *registry.Tool { return MastodonProfile() },
 	func() *registry.Tool { return WebCrawl() },
 	func() *registry.Tool { return WebFuzz() },
-	// Keluarga browser_* (ADR 0002): sesi Chromium profil persisten milik
+	// Keluarga browser_* (ADR 0004): sesi Chromium profil persisten milik
 	// user untuk membaca platform bug bounty dan mengirim laporan.
 	func() *registry.Tool { return BrowserOpen() },
 	func() *registry.Tool { return BrowserNavigate() },
@@ -109,7 +109,7 @@ var registerFns = []func() *registry.Tool{
 	func() *registry.Tool { return PasswordSpray() },
 	func() *registry.Tool { return CredDumpInventory() },
 	// ssh_access_verify (spec #87): verifikasi akses SSH — proof `id`
-	// tetap (ADR 0004), kredensial operator-curated.
+	// tetap (ADR 0006), kredensial operator-curated.
 	func() *registry.Tool { return SSHAccessVerify() },
 	// smb_share_enum (spec #87): enum share SMB — native go-smb2,
 	// kredensial operator-curated, T1135.

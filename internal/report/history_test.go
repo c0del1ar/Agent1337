@@ -204,7 +204,7 @@ func TestBuildSnapshotFallsBackToRows(t *testing.T) {
 }
 
 // TestDetectionPrecedenceMatchesApp: urutan agregasi verdict harus sama
-// dengan matriks ATT&CK di aplikasi (DESIGN/UI.md). Dua tempat dengan
+// dengan matriks ATT&CK di aplikasi (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md). Dua tempat dengan
 // urutan berbeda memberi verdict berbeda untuk data yang sama.
 func TestDetectionPrecedenceMatchesApp(t *testing.T) {
 	cases := []struct{ a, b, want string }{

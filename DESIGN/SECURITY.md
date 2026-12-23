@@ -91,7 +91,7 @@ sanitized (`sanitizeDetail`).
   `PATH`/`HOME`/`TERM` only — the app environment (provider keys,
   settings) never reaches a wrapped binary. Its stderr reaches the
   model only as a bounded, sanitized tail on non-zero exit.
-- **Browser profile** (ADR 0002/0003, TOOLS.md §9): the persistent
+- **Browser profile** (ADR 0004/0005, TOOLS.md §9): the persistent
   profile lives at `<workspace>/browser-profile/<family>/` (mode 0700)
   and holds the user's platform login cookies — the machine-local
   secret of this feature. Cookie values are never read, logged, or

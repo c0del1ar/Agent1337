@@ -1,6 +1,6 @@
 /**
- * PlatformSessionsPanel — sesi login platform bug bounty (ADR 0002) +
- * pemilihan browser multi-keluarga (ADR 0003).
+ * PlatformSessionsPanel — sesi login platform bug bounty (ADR 0004) +
+ * pemilihan browser multi-keluarga (ADR 0005).
  *
  * Login adalah aksi USER: tombol Login membuka jendela browser headed
  * dengan profil persisten app (per keluarga browser); user mengetik
@@ -150,7 +150,7 @@ export function PlatformSessionsPanel() {
         </p>
       )}
 
-      {/* Picker browser agent (ADR 0003) */}
+      {/* Picker browser agent (ADR 0005) */}
       {status && status.detected.length > 0 && (
         <div className="settings-row">
           <div className="settings-row-text">

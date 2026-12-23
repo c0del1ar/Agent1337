@@ -536,7 +536,7 @@ registries' contracts instead — don't spawn a third one.
 
 ## 9. The browser session registry — the second statefulness exception
 
-The `browser_*` family (ADR 0002) drives ONE app-owned browser with a
+The `browser_*` family (ADR 0004) drives ONE app-owned browser with a
 **persistent profile** the user logs into via the Settings login window.
 Unlike everything else in `internal/tools`, a browser session is live
 process state — so it follows the same contract style as §8, implemented
@@ -564,12 +564,12 @@ park first and run later in the taskmgr worker with the same Extra):
   `standard`); click/type = high (park for approval — on a logged-in
   platform account a click can submit a report). Platform URLs are plain
   string params ON PURPOSE: the scope guard protects program targets,
-  and the platform itself is not program scope (ADR 0002).
+  and the platform itself is not program scope (ADR 0004).
 - **Secret hygiene**: the manager never reads or logs cookie values;
   screenshots (user evidence, 0600) and bounded snapshots are the only
   page-content exits; login is the user typing in the app's own login
   window — credentials never enter chat, params, or audit.
-- **Two drivers behind one seam** (ADR 0003): chromium-family via
+- **Two drivers behind one seam** (ADR 0005): chromium-family via
   go-rod/CDP (`driver_cdp.go`), firefox-family via a native WebDriver
   BiDi client (`driver_bidi.go`, gorilla/websocket). The snapshot JS is
   pure DOM walking — identical on both engines. Browsers are detected

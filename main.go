@@ -249,7 +249,7 @@ func main() {
 		logger.Warn("runs: recovery failed", "err", err)
 	}
 
-	// Sesi browser multi-keluarga (ADR 0002/0003): SATU proses browser
+	// Sesi browser multi-keluarga (ADR 0004/0005): SATU proses browser
 	// untuk jendela login platform + sesi tool browser_*. Keluarga
 	// chromium (CDP/go-rod) maupun firefox (WebDriver BiDi) dipilih dari
 	// browser terpasang di mesin user — default OS dulu, lalu urutan

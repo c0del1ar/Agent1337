@@ -28,6 +28,7 @@ Run the full CI gate before pushing (create a placeholder `frontend/dist/index.h
 - Formatting & static analysis: `test -z "$(gofmt -l .)"`, `go vet -tags webkit2_41 ./...`, `staticcheck ./...`, and `govulncheck ./...`.
 - Go suite with race detector: `go test -race -tags webkit2_41 ./...`.
 - Frontend (`frontend/`): `npm test`, `npm audit --audit-level=high`, and `npm run build`.
+- Documentation links: `go run ./cmd/doccheck .`.
 
 ### Cross-OS & runner parity rules
 

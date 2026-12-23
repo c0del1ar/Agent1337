@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
 import '@fontsource-variable/space-grotesk/wght.css'
-// Load order is the cascade contract (DESIGN/CSS_CONSOLIDATION.md):
+// Load order is the cascade contract (DESIGN/history/visual/CSS_CONSOLIDATION.md):
 // tokens -> base -> legacy shell -> legacy compositor -> legacy premium ->
 // Phantom Purple component-scoped layer. `phantom.css` contains only
 // area-scoped rules (pp-* / migrated component roots) and token references;

@@ -5,7 +5,7 @@ package report
 // (description/expected-observed/severity justification VRT/
 // remediation), dan generic. Jalur DEFAULT pengiriman tetap copy-paste
 // manual oleh hunter; pengiriman otomatis hanya lewat sesi browser yang
-// di-approve user satu per satu (tool browser_*, ADR 0002) — renderer
+// di-approve user satu per satu (tool browser_*, ADR 0004) — renderer
 // ini sendiri tidak pernah mengirim ke mana pun.
 
 import (

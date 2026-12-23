@@ -4,7 +4,7 @@ package browser
 // Floorp) via WebDriver BiDi. Stock Firefox TIDAK bicara CDP, jadi
 // go-rod tidak bisa mengendalikannya; BiDi adalah protokol resminya —
 // WebSocket JSON-RPC-style di ws://127.0.0.1:<port>/session yang
-// dinyalakan dengan --remote-debugging-port (ADR 0003).
+// dinyalakan dengan --remote-debugging-port (ADR 0005).
 //
 // Operasi yang diimplementasi persis kontrak tabHandle: navigate
 // (wait "complete" dengan fallback "interactive"), eval arrow-function

@@ -4,7 +4,7 @@ package tools
 // SATU pasangan kredensial divalidasi lintas daftar endpoint auth
 // in-scope ("same credential, many doors"). Door yang terbuka =
 // `exploitable` (crossing terbukti, password direaksi); door tertutup =
-// `discovered`. ADR 0004: ini POST login read-only — bukan eksekusi di
+// `discovered`. ADR 0006: ini POST login read-only — bukan eksekusi di
 // host lain. Kredensial via ParamFile operator-curated; tanpa
 // ChainStates (disiplin kredensial). Kelas offensive (ADR 0001).
 
@@ -44,7 +44,7 @@ func CredReuseCheck() *registry.Tool {
 		MitreID:    "T1078",
 		MitreName:  "Valid Accounts",
 		// SENGAJA tanpa ChainStates: kredensial tidak mengalir otomatis.
-		Description: "The lateral essence: validate up to 20 credential pairs (operator-curated attachment) across a list of in-scope HTTP auth endpoints — same credential, many doors. A door that opens = 'exploitable' row with the password REDACTED; a closed door = 'discovered'. Success detection mirrors password_spray (status match + optional body marker). Read-only POSTs to login endpoints; no execution, no state change beyond the login attempt itself (ADR 0004). Offensive-class: scope-required and approval-gated.",
+		Description: "The lateral essence: validate up to 20 credential pairs (operator-curated attachment) across a list of in-scope HTTP auth endpoints — same credential, many doors. A door that opens = 'exploitable' row with the password REDACTED; a closed door = 'discovered'. Success detection mirrors password_spray (status match + optional body marker). Read-only POSTs to login endpoints; no execution, no state change beyond the login attempt itself (ADR 0006). Offensive-class: scope-required and approval-gated.",
 		Params: []registry.Param{
 			{Name: "targets", Type: registry.ParamURL, Required: true,
 				Description: "In-scope login endpoints (JSON/API), comma separated or task:<id> chained"},

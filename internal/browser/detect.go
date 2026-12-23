@@ -11,7 +11,7 @@ package browser
 // Pola deteksi sama dengan chromium.go (offline-first: hanya binary yang
 // SUDAH ada; aplikasi tidak pernah mengunduh browser). Urutan auto:
 // browser default OS user → keluarga chromium → keluarga firefox
-// (ADR 0003). FindChromium tetap chromium-saja karena web_crawl
+// (ADR 0005). FindChromium tetap chromium-saja karena web_crawl
 // terikat go-rod/CDP.
 
 import (
@@ -159,7 +159,7 @@ var runCmd = func(name string, args ...string) (string, error) {
 // OSDefaultBrowser nama binary browser default OS user — dipakai auto
 // selectBrowser agar agent memakai browser yang benar-benar dipakai
 // user sehari-hari. macOS sengaja tidak didukung (parsing LaunchServices
-// rapuh): return false, auto jatuh ke urutan keluarga (ADR 0003).
+// rapuh): return false, auto jatuh ke urutan keluarga (ADR 0005).
 func OSDefaultBrowser() (string, bool) {
 	switch runtime.GOOS {
 	case "linux":

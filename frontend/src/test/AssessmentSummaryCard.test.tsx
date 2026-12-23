@@ -26,7 +26,7 @@ function mockSummary(over: Partial<EngagementSummary> = {}): EngagementSummary {
   };
 }
 
-describe("AssessmentSummaryCard: State 03 Completed (DESIGN/UI.md §4)", () => {
+describe("AssessmentSummaryCard: State 03 Completed (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4)", () => {
   beforeEach(() => {
     act(() => {
       useTaskStore.setState({ tasks: {}, order: [] });

@@ -59,7 +59,7 @@ describe("ChatArea — live stream isolation", () => {
     useChatStore.getState().reset();
   });
 
-  // Live markdown di-throttle 150ms (DESIGN/UI.md §4.2): re-parse tumbuh
+  // Live markdown di-throttle 150ms (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4.2): re-parse tumbuh
   // dibatasi, node TETAP yang sama. Helper ini memajukan waktu agar
   // nilai throttled ter-flush sebelum asersi konten.
   async function flushLiveMarkdown() {

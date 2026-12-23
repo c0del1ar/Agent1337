@@ -36,7 +36,7 @@ function mockTask(partial: Partial<TaskDTO>): TaskDTO {
   };
 }
 
-describe("Compositor: NavigationRail (DESIGN/UI.md §1)", () => {
+describe("Compositor: NavigationRail (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §1)", () => {
   it("renders 48px rail and triggers new chat, drawer toggle, and workspace switching", () => {
     const onNewChat = vi.fn();
     const onToggleDrawer = vi.fn();
@@ -94,7 +94,7 @@ describe("Compositor: NavigationRail (DESIGN/UI.md §1)", () => {
   });
 });
 
-describe("Compositor: StatusBar (DESIGN/UI.md §1 & Waybar feel)", () => {
+describe("Compositor: StatusBar (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §1 & Waybar feel)", () => {
   it("displays mode pill, active project, tile focus, solo state, and provider heartbeat", () => {
     const onCycleWorkspace = vi.fn();
     const onOpenApprovals = vi.fn();
@@ -165,7 +165,7 @@ describe("Compositor: StatusBar (DESIGN/UI.md §1 & Waybar feel)", () => {
   });
 });
 
-describe("Compositor: Tile Component (DESIGN/UI.md §2)", () => {
+describe("Compositor: Tile Component (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §2)", () => {
   it("renders tile with focus glow, inactive dimming, and solo controls", () => {
     const onFocus = vi.fn();
     const onToggleSolo = vi.fn();
@@ -210,7 +210,7 @@ describe("Compositor: Tile Component (DESIGN/UI.md §2)", () => {
   });
 });
 
-describe("Compositor: WhichKeyBar (DESIGN/UI.md §3)", () => {
+describe("Compositor: WhichKeyBar (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)", () => {
   it("renders shortcuts continuations only when visible", () => {
     const { container, rerender } = render(
       React.createElement(WhichKeyBar, { visible: false })
@@ -226,7 +226,7 @@ describe("Compositor: WhichKeyBar (DESIGN/UI.md §3)", () => {
   });
 });
 
-describe("Compositor: ApprovalInboxModal (DESIGN/UI.md §3 & §4)", () => {
+describe("Compositor: ApprovalInboxModal (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3 & §4)", () => {
   it("handles keyboard navigation and quick approve/deny actions", () => {
     const onClose = vi.fn();
     const onApprove = vi.fn();
@@ -507,7 +507,7 @@ describe("Compositor: Sidebar (Expandable, Resizable, Dockable)", () => {
   });
 });
 
-describe("Compositor: CommandPalette Launcher (DESIGN/UI.md §3)", () => {
+describe("Compositor: CommandPalette Launcher (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)", () => {
   it("renders launcher with category tabs and executes commands", async () => {
     const onClose = vi.fn();
     const runNewChat = vi.fn();
@@ -559,7 +559,7 @@ describe("Compositor: CommandPalette Launcher (DESIGN/UI.md §3)", () => {
   });
 });
 
-describe("Compositor: TaskSidebar Keyboard Traversal & Quick Actions (DESIGN/UI.md §3)", () => {
+describe("Compositor: TaskSidebar Keyboard Traversal & Quick Actions (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
     useTaskStore.setState({ tasks: {}, order: [] });
@@ -629,7 +629,7 @@ describe("Compositor: TaskSidebar Keyboard Traversal & Quick Actions (DESIGN/UI.
   });
 });
 
-describe("Compositor: Sidebar Keyboard Traversal (DESIGN/UI.md §3)", () => {
+describe("Compositor: Sidebar Keyboard Traversal (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
     vi.restoreAllMocks();
@@ -684,7 +684,7 @@ describe("Compositor: Sidebar Keyboard Traversal (DESIGN/UI.md §3)", () => {
   });
 });
 
-describe("Compositor: Global Keyboard Focus Traversal (DESIGN/UI.md §3)", () => {
+describe("Compositor: Global Keyboard Focus Traversal (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
     useTaskStore.setState({ tasks: {}, order: [] });
@@ -722,7 +722,7 @@ describe("Compositor: Global Keyboard Focus Traversal (DESIGN/UI.md §3)", () =>
   });
 });
 
-describe("Compositor: TaskDetailDrawer Live Output Streaming (DESIGN/UI.md §4 & §5)", () => {
+describe("Compositor: TaskDetailDrawer Live Output Streaming (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4 & §5)", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
     useTaskStore.setState({ tasks: {}, order: [], liveLogs: {} });
@@ -811,7 +811,7 @@ describe("Compositor: TaskDetailDrawer Live Output Streaming (DESIGN/UI.md §4 &
   });
 });
 
-describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/UI.md §1 & §4)", () => {
+describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §1 & §4)", () => {
   it("renders 3-dot window traffic lights with correct glowing and active states", () => {
     // 1. Running state: green dot pulses
     const { container: cRun } = render(React.createElement(TaskTrafficLights, { status: "running" }));

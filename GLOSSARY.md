@@ -41,7 +41,7 @@ A tool whose operation is restricted to targets inside a loaded program scope, a
 _Avoid_: dangerous tool, red tool
 
 **Browser session**:
-The agent's tab in the app-managed browser (chromium-family via CDP or firefox-family via BiDi, detected from the installed browsers) whose persistent per-family profile holds the operator's platform logins — opened per conversation, closed on idle or restart, while the logins themselves persist on disk (ADR 0002/0003).
+The agent's tab in the app-managed browser (chromium-family via CDP or firefox-family via BiDi, detected from the installed browsers) whose persistent per-family profile holds the operator's platform logins — opened per conversation, closed on idle or restart, while the logins themselves persist on disk (ADR 0004/0005).
 _Avoid_: stealth browser, session hijack
 
 **Snapshot ref**:

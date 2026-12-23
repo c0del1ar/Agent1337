@@ -1,7 +1,7 @@
 // Package proctree mengelola proses subprocess milik aplikasi supaya
 // SELURUH anak-cucunya ikut mati saat app menutup/cancel — satu
 // implementasi untuk tiga konsumen: shell_run (tools), MCP stdio server,
-// dan launcher driver browser (ADR 0003).
+// dan launcher driver browser (ADR 0005).
 //
 // Kontrak:
 //
