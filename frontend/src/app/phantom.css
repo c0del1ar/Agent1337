@@ -7045,3 +7045,216 @@
   /* legacy: premium.css forces purple-tinted scrim with !important */
   background: var(--scrim) !important;
 }
+
+/* ============================================================
+ * 11. Stage B.1.2 — Results table readability & responsive rows
+ * ============================================================ */
+
+.pp-drawer.task-drawer {
+  container-type: inline-size;
+}
+
+.pp-drawer .result-table-wrap {
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior-x: contain;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.pp-drawer .result-table-wrap .result-table {
+  width: 100%;
+  min-width: 560px;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.pp-drawer .result-table-wrap .result-table thead th.result-expand-col { width: 28px; }
+.pp-drawer .result-table-wrap .result-table thead th.col-target { width: 26%; }
+.pp-drawer .result-table-wrap .result-table thead th.col-port { width: 8%; }
+.pp-drawer .result-table-wrap .result-table thead th.col-state { width: 14%; }
+.pp-drawer .result-table-wrap .result-table thead th.col-detail { width: 23%; }
+.pp-drawer .result-table-wrap .result-table thead th.col-dur { width: 8%; }
+.pp-drawer .result-table-wrap .result-table thead th.col-actions { width: 15%; }
+
+.pp-drawer .result-table-wrap .result-table thead th {
+  padding: 8px 8px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.pp-drawer .result-table-wrap .result-table td {
+  padding: 8px 8px;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+  vertical-align: top;
+}
+
+.pp-drawer .result-table-wrap .result-table td.col-target {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pp-drawer .result-table-wrap .result-table td.result-detail {
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-overflow: unset;
+  max-width: none;
+}
+
+.pp-drawer .result-table-wrap .result-table td.col-port,
+.pp-drawer .result-table-wrap .result-table td.col-state,
+.pp-drawer .result-table-wrap .result-table td.col-dur,
+.pp-drawer .result-table-wrap .result-table td.col-actions {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.pp-drawer .result-table-wrap .result-table td.col-actions .btn {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.pp-drawer .result-table-wrap .result-table td.col-actions .btn:hover {
+  background: transparent;
+  color: var(--accent);
+}
+
+@container (max-width: 540px) {
+  .pp-drawer .result-table-wrap .result-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+
+  .pp-drawer .result-table-wrap .result-table thead {
+    display: none;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tbody {
+    display: block;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr {
+    position: relative;
+    display: block;
+    padding: 10px 2px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .pp-drawer .result-table-wrap .result-table tbody tr:hover {
+    background: var(--surface-hover);
+  }
+
+  .pp-drawer .result-table-wrap .result-table td {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    padding: 3px 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  .pp-drawer .result-table-wrap .result-table td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 58px;
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: var(--text-meta);
+    font-weight: 500;
+  }
+
+  .pp-drawer .result-table-wrap .result-table td.col-target,
+  .pp-drawer .result-table-wrap .result-table td.result-detail {
+    overflow-wrap: anywhere;
+  }
+
+  .pp-drawer .result-table-wrap .result-table td.col-port,
+  .pp-drawer .result-table-wrap .result-table td.col-state,
+  .pp-drawer .result-table-wrap .result-table td.col-dur,
+  .pp-drawer .result-table-wrap .result-table td.col-actions {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+
+  .pp-drawer .result-table-wrap .result-table td.result-expand-col {
+    position: absolute;
+    top: 8px;
+    right: 2px;
+    display: block;
+    width: auto;
+    padding: 0;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr.result-group-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 2px;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr.result-group-head td {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr.result-group-head td.result-expand-col {
+    position: static;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr.result-group-head td[colspan] {
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr.result-detail-row {
+    padding: 0 0 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr.result-detail-row:hover {
+    background: transparent;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr.result-detail-row > td {
+    display: block;
+    padding: 10px 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--surface-inset);
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr.result-detail-row > td::before {
+    display: none;
+  }
+
+  .pp-drawer .result-table-wrap .result-table tr:last-child {
+    border-bottom: 0;
+  }
+}

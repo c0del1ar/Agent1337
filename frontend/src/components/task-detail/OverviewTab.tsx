@@ -195,7 +195,7 @@ export function OverviewTab({
         </div>
       )}
 
-      <section className={`run-summary run-summary--${statusCopy.tone}`} aria-label="Run summary">
+      <section className={`run-summary run-summary--${statusCopy.tone}`} aria-label="Task summary">
         <div className="run-summary-head">
           <span className="run-summary-icon" aria-hidden="true">
             <SummaryTabIcon tone={statusCopy.tone} />
@@ -203,7 +203,7 @@ export function OverviewTab({
           <div className="run-summary-copy">
             <span className="run-summary-kicker mono">
               <span className={`signal-led ${active ? "is-live" : "is-idle"}`} />
-              Run summary
+              Task summary
             </span>
             <h2 className="run-summary-title">{statusCopy.title}</h2>
             <p className="run-summary-body">{statusCopy.body}</p>
@@ -212,7 +212,7 @@ export function OverviewTab({
             type="button"
             className="btn btn--ghost run-summary-copy-btn"
             onClick={copySummary}
-            title="Copy a plain-text summary of this run"
+            title="Copy a plain-text summary of this task"
           >
             {copiedSummary ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
             {copiedSummary ? "Copied" : "Copy summary"}

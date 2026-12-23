@@ -151,3 +151,29 @@ in the native app), 1440×900, dark + light:
 - **Verification**: `npm test` 71 files / 474 tests passed; `npm run build`
   passed; `npx tsc --noEmit` passed; `git diff --check` clean; native Wails build
   succeeded. Captures: `docs/screenshots/phantom-purple-b1-1/01`–`09`.
+
+---
+
+## 8. Stage B.1.2 results readability & task terminology
+
+- **Task summary terminology**: `OverviewTab.tsx` now labels the single-task
+  drawer summary `Task summary` (aria-label, visible kicker, copy tooltip). The
+  data source is the individual `TaskDTO` (task status, task counters, task
+  timeline), not a Run aggregate. New regression test
+  `TaskSummaryTerminology.test.tsx` asserts `Task summary` is present and
+  `Run summary` is absent.
+- **Results table**: `.pp-drawer` results table uses a stable fixed layout at
+  normal drawer width (min-width 560px, fits the 562px content width at the 600px
+  drawer — no horizontal scroll, no arbitrary word-breaking). `Finding` action
+  stays on one line (`white-space: nowrap`, auto height). The results wrapper
+  keeps `overflow-x: auto` when narrower widths require it.
+- **Compact narrow results**: `ResultsTab.tsx` adds `data-label` to all flat and
+  child row cells; at drawer container width ≤ 540px, the table becomes a
+  labelled compact row presentation (thead hidden, rows stacked, clear field
+  labels) with expanded detail rows preserved as a single inset surface.
+  Search, filters, sorting, pagination, host grouping, live results, raw JSON
+  disclosure, and Finding promotion are unchanged.
+- **Verification**: `npm test` 72 files / 475 tests passed; `npm run build`
+  passed; `npx tsc --noEmit` passed; `git diff --check` clean; native Wails build
+  succeeded. Captures: `docs/screenshots/phantom-purple-b1-2/01`–`08`
+  (normal/narrow/expanded Results + Overview in dark and light).

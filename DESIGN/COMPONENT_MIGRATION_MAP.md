@@ -153,3 +153,14 @@ Applied on top of Stage A/B without adding stylesheets or backend changes.
 | Narrow composer / header | `Composer.tsx`, `Tile.tsx`, `phantom.css` | Left/right control groups wrap at narrow container widths; all controls stay reachable; model/effort triggers shrink and menus right-anchor; tile title ellipsizes with `title` tooltip and action buttons keep space. |
 | Task Detail Drawer | `TaskDetailDrawer.tsx`, `task-detail/WorkersTab.tsx`, `phantom.css` | `.pp-drawer` scope: one elevated surface, editorial header, underline tabs, compact run summary with inline metrics, flat hairline sections and flat rows, one technical inset per tab; preserved all actions/data and added light-theme corrections. |
 | Captures | `docs/screenshots/phantom-purple-b1-1/` | Nine native captures: Home dark/light, right-panel metrics, 900px and 760px narrow, drawer overview/results/logs, approval state. |
+
+---
+
+## Stage B.1.2 — Results readability & summary terminology
+
+| Area | Files | Change |
+|---|---|---|
+| Results table (normal width) | `phantom.css`, `ResultsTab.tsx` | Fixed table layout stabilized; column widths rebalanced; action column never breaks words; `Finding` button stays inline; horizontal scroll retained inside wrapper when needed. |
+| Results (narrow drawer) | `ResultsTab.tsx`, `phantom.css` | `data-label` on all result cells + container-query compact stacked rows with clear field labels at drawer width ≤ 540px; expanded detail remains one inset surface. |
+| Summary terminology | `OverviewTab.tsx`, `TaskSummaryTerminology.test.tsx` | `Run summary` renamed to `Task summary` (single-task data); regression test enforces terminology. |
+| Captures | `docs/screenshots/phantom-purple-b1-2/` | Results normal/narrow/expanded + Overview in dark and light. |
