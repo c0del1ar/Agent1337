@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 )
 
 // TestTaskExportReport: discover → export HTML → pastikan laporan
@@ -38,7 +39,7 @@ func TestTaskExportReport(t *testing.T) {
 	if res.Status != "ok" {
 		t.Fatalf("discover = %+v", res)
 	}
-	waitTerminal(t, db, res.TaskID)
+	testutil.WaitTerminal(t, db, res.TaskID)
 
 	path, err := app.TaskExportReport(res.TaskID)
 	if err != nil {

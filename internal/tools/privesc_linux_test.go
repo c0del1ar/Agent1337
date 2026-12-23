@@ -1,3 +1,5 @@
+//go:build linux
+
 package tools
 
 // privesc_linux (ticket #76): dua tingkat discovered/exploitable, fungsi

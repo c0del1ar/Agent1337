@@ -76,7 +76,10 @@ func runWebCrawl(ctx context.Context, in registry.Input, ev registry.Emitter) (r
 	if err := requireAuthResolved(in); err != nil {
 		return registry.Output{}, err
 	}
-	startURLs, _ := in.Params["targets"].([]string)
+	startURLs, err := urlParams(in.Params, "targets")
+	if err != nil {
+		return registry.Output{}, err
+	}
 	if len(startURLs) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
 	}

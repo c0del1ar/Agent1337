@@ -1,5 +1,6 @@
 # CI Agent1337 — Lean CI untuk push ke main & PR.
-# - Lint & Security (ubuntu-22.04): gofmt + go vet + staticcheck + govulncheck.
+# - Lint & Security (ubuntu-22.04): filename GOOS lint + full-module Windows/Darwin
+#   cross-compile + gofmt + go vet + staticcheck + govulncheck.
 #   Jalan lebih dulu sebagai gerbang cepat sebelum Windows runner dinyalakan.
 # - Backend (ubuntu-22.04, windows-latest): go test -race + frontend dist + go build.
 #   macOS runner (10x menit di repo private) hanya dijalankan di release.yml.
@@ -41,6 +42,17 @@ jobs:
             printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
           fi
 
+      # Gerbang cepat sebelum dependency install/test: filename GOOS policy harus lolos
+      # dan seluruh module (termasuk main package Wails) harus compile untuk Windows/Darwin.
+      - name: Go filename constraint lint
+        run: go run ./cmd/gooslint .
+
+      - name: Windows cross-compile check (full module)
+        run: GOOS=windows CGO_ENABLED=0 go build ./...
+
+      - name: Darwin cross-compile check (full module)
+        run: GOOS=darwin CGO_ENABLED=0 go build ./...
+
       - name: Install Linux WebView dependencies
         run: |
           sudo apt-get update
@@ -66,10 +78,6 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           "$(go env GOPATH)/bin/govulncheck" ./...
-
-      # Verifikasi compile lintas-OS untuk macOS tanpa menyalakan runner macos (10x menit).
-      - name: Darwin cross-compile check
-        run: GOOS=darwin CGO_ENABLED=0 go build ./internal/...
 
   backend:
     name: Backend (${{ matrix.os }})

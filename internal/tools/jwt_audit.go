@@ -233,12 +233,9 @@ func JWTAudit() *registry.Tool {
 }
 
 func runJWTAudit(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	target := jwtSingleTarget(in.Params, "target")
-	if target == "" {
-		return registry.Output{}, fmt.Errorf("target kosong")
-	}
-	if !strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://") {
-		return registry.Output{}, fmt.Errorf("target harus http(s)://…")
+	target, err := singleURLParam(in.Params, "target")
+	if err != nil {
+		return registry.Output{}, err
 	}
 	rawToken := strings.TrimSpace(strParam(in.Params, "token", ""))
 	tok, err := jwtParse(rawToken)
@@ -389,22 +386,6 @@ func jwtAuditOne(ctx context.Context, c *vulnClient, target string, tok *jwtToke
 		})
 	}
 	return finish()
-}
-
-// jwtSingleTarget membaca param URL tunggal: []string dari gateway
-// (finalizeURLs mengubah ParamURL menjadi slice), ATAU string dari
-// pemanggilan langsung (dev/test). Lebih dari satu entri → ambil yang
-// pertama (manifest MaxTargets=1 sudah menolak >1 di gateway).
-func jwtSingleTarget(params map[string]any, key string) string {
-	switch v := params[key].(type) {
-	case []string:
-		if len(v) > 0 {
-			return strings.TrimSpace(v[0])
-		}
-	case string:
-		return strings.TrimSpace(v)
-	}
-	return ""
 }
 
 // jwtTryNone: header alg none/None/NONE + signature kosong, payload

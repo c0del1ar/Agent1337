@@ -19,6 +19,7 @@ import (
 	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 	"agent1337/internal/tools"
 )
 
@@ -54,7 +55,7 @@ func TestPayloadCraftBlockedWithoutScopeAtGateway(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas offensive tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit (class.block)")
 	}
 }
@@ -115,7 +116,7 @@ func TestHashCrackClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 
@@ -169,7 +170,7 @@ func TestListenerClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 
@@ -287,7 +288,7 @@ func TestPayloadGenerateClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 }
@@ -404,7 +405,7 @@ func TestPrivescLinuxClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 
@@ -429,7 +430,7 @@ func TestPrivescVerifyClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 
@@ -456,7 +457,7 @@ func TestPasswordSprayClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 
@@ -514,7 +515,7 @@ func TestCredDumpClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 
@@ -543,7 +544,7 @@ func TestPrivescWindowsClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 
@@ -568,7 +569,7 @@ func TestSSHAccessVerifyClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 
@@ -610,7 +611,7 @@ func TestSMBShareEnumClassGating(t *testing.T) {
 	if res.Status != "rejected" {
 		t.Fatalf("status = %s, ingin rejected (kelas tanpa scope)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("blok kelas harus teraudit")
 	}
 

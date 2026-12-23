@@ -17,6 +17,7 @@ import (
 
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 	"agent1337/internal/tools"
 )
 
@@ -354,7 +355,7 @@ func TestProxyExtrasAuditAndScope(t *testing.T) {
 	if fake.startCalls != 1 {
 		t.Fatalf("startCalls = %d", fake.startCalls)
 	}
-	if !auditHasEvent(t, dir, "proxy.start") {
+	if !testutil.AuditHasEvent(t, dir, "proxy.start") {
 		t.Fatalf("audit proxy.start tidak tertulis")
 	}
 
@@ -415,7 +416,7 @@ func TestProxyExtrasAuditAndScope(t *testing.T) {
 	if replayed.Source != "replay" || replayed.RespBody != "replayed" {
 		t.Fatalf("replayed flow = %+v", replayed)
 	}
-	if !auditHasEvent(t, dir, "proxy.replay") {
+	if !testutil.AuditHasEvent(t, dir, "proxy.replay") {
 		t.Fatalf("audit proxy.replay tidak tertulis")
 	}
 
@@ -433,8 +434,8 @@ func TestProxyExtrasAuditAndScope(t *testing.T) {
 	if res.Status != "ok" || res.Summary == nil {
 		t.Fatalf("proxy_stop: status=%s err=%s", res.Status, res.Error)
 	}
-	if fake.stopCalls != 1 || !auditHasEvent(t, dir, "proxy.stop") {
-		t.Fatalf("stopCalls=%d audit proxy.stop=%v", fake.stopCalls, auditHasEvent(t, dir, "proxy.stop"))
+	if fake.stopCalls != 1 || !testutil.AuditHasEvent(t, dir, "proxy.stop") {
+		t.Fatalf("stopCalls=%d audit proxy.stop=%v", fake.stopCalls, testutil.AuditHasEvent(t, dir, "proxy.stop"))
 	}
 
 	// proxy_listen tanpa provider → errProxyUnavailable (error jujur).
@@ -464,7 +465,7 @@ func TestAssetAndCoverageTools(t *testing.T) {
 	if v, _ := res.Summary.Fields["value"].(string); v != "api.example.com" {
 		t.Fatalf("value dinormalisasi = %q", v)
 	}
-	if !auditHasEvent(t, dir, "asset.upsert") {
+	if !testutil.AuditHasEvent(t, dir, "asset.upsert") {
 		t.Fatalf("audit asset.upsert tidak tertulis")
 	}
 
@@ -482,7 +483,7 @@ func TestAssetAndCoverageTools(t *testing.T) {
 	if res.Status != "ok" || res.Summary == nil {
 		t.Fatalf("coverage_mark: status=%s err=%s", res.Status, res.Error)
 	}
-	if !auditHasEvent(t, dir, "coverage.mark") {
+	if !testutil.AuditHasEvent(t, dir, "coverage.mark") {
 		t.Fatalf("audit coverage.mark tidak tertulis")
 	}
 	counts, err := g.db.CoverageCounts(ctx, "ws_graph")
@@ -607,7 +608,7 @@ func TestFindingRetestOutcome(t *testing.T) {
 	if err != nil || len(events) != 1 || events[0].ToState != store.FindingSubmitted {
 		t.Fatalf("finding events = %+v err=%v", events, err)
 	}
-	if !auditHasEvent(t, dir, "finding.retest") {
+	if !testutil.AuditHasEvent(t, dir, "finding.retest") {
 		t.Fatalf("audit finding.retest tidak tertulis")
 	}
 

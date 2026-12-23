@@ -18,6 +18,7 @@ import (
 
 	"agent1337/internal/programs"
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 )
 
 // authFixture JSON login endpoint: satu pasangan valid di antara 2 user
@@ -71,7 +72,7 @@ func TestCredentialAccessSliceTwoTierEvidence(t *testing.T) {
 		if err := app.tasks.Approve(res.TaskID); err != nil {
 			t.Fatalf("Approve %s: %v", tool, err)
 		}
-		waitTerminal(t, db, res.TaskID)
+		testutil.WaitTerminal(t, db, res.TaskID)
 		task, err := db.GetTask(ctx, res.TaskID)
 		if err != nil {
 			t.Fatalf("GetTask %s: %v", tool, err)

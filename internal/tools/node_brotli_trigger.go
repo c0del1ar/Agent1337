@@ -725,7 +725,10 @@ type nodeBrotliResult struct {
 }
 
 func runNodeBrotliTrigger(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	targets := targetsParam(in.Params)
+	targets, err := urlParams(in.Params, "targets")
+	if err != nil {
+		return registry.Output{}, err
+	}
 	if len(targets) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
 	}

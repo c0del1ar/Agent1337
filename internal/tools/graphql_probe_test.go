@@ -71,7 +71,7 @@ func runGraphQL(t *testing.T, url string) (registry.Output, []registry.Row) {
 	t.Helper()
 	var rows []registry.Row
 	out, err := GraphQLProbe().Run(context.Background(), registry.Input{
-		Params: map[string]any{"target": url, "timeout_ms": int64(3000)},
+		Params: map[string]any{"target": []string{url}, "timeout_ms": int64(3000)},
 	}, rowCollector{&rows})
 	if err != nil {
 		t.Fatalf("run: %v", err)

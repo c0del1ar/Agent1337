@@ -421,7 +421,7 @@ func TestJWTAuditInvalidTokenRejected(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, err := JWTAudit().Run(testCtx(), registry.Input{
-			Params:  map[string]any{"target": "http://127.0.0.1/api", "token": c.token},
+			Params:  map[string]any{"target": []string{"http://127.0.0.1/api"}, "token": c.token},
 			Workdir: t.TempDir(),
 		}, nopEmitter{})
 		if err == nil || !strings.Contains(err.Error(), "token tidak valid") {
@@ -433,7 +433,7 @@ func TestJWTAuditInvalidTokenRejected(t *testing.T) {
 func TestJWTAuditUnknownTestRejected(t *testing.T) {
 	tok := jwtTestToken(t, "s", map[string]any{"sub": "x"})
 	_, err := JWTAudit().Run(testCtx(), registry.Input{
-		Params:  map[string]any{"target": "http://127.0.0.1/api", "token": tok, "tests": "rce"},
+		Params:  map[string]any{"target": []string{"http://127.0.0.1/api"}, "token": tok, "tests": "rce"},
 		Workdir: t.TempDir(),
 	}, nopEmitter{})
 	if err == nil || !strings.Contains(err.Error(), "tidak dikenal") {
@@ -457,7 +457,7 @@ func TestJWTAuditIPv6Target(t *testing.T) {
 	addr := l.Addr().String() // "[::1]:port"
 	tok := jwtTestToken(t, "strong-original", map[string]any{"sub": "judy"})
 	out, _, _ := exploitRun(t, JWTAudit(), map[string]any{
-		"target": "http://" + addr + "/api/profile",
+		"target": []string{"http://" + addr + "/api/profile"},
 		"token":  tok,
 		"tests":  "none",
 	})
@@ -554,13 +554,13 @@ func TestJWTAccepted(t *testing.T) {
 }
 
 func TestJWTSingleTargetForms(t *testing.T) {
-	if got := jwtSingleTarget(map[string]any{"target": "http://h/x"}, "target"); got != "http://h/x" {
-		t.Errorf("string form = %q", got)
+	if got, err := singleURLParam(map[string]any{"target": "http://h/x"}, "target"); err != nil || got != "http://h/x" {
+		t.Errorf("string form = %q, %v", got, err)
 	}
-	if got := jwtSingleTarget(map[string]any{"target": []string{"http://h/x"}}, "target"); got != "http://h/x" {
-		t.Errorf("slice form = %q", got)
+	if got, err := singleURLParam(map[string]any{"target": []string{"http://h/x"}}, "target"); err != nil || got != "http://h/x" {
+		t.Errorf("slice form = %q, %v", got, err)
 	}
-	if got := jwtSingleTarget(map[string]any{}, "target"); got != "" {
-		t.Errorf("absen = %q, ingin kosong", got)
+	if _, err := singleURLParam(map[string]any{}, "target"); err == nil {
+		t.Error("absen harus ditolak (target kosong)")
 	}
 }

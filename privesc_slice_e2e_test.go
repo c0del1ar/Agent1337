@@ -16,6 +16,7 @@ import (
 
 	"agent1337/internal/programs"
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 )
 
 // labFixture server meniru lab operator (~/Labs/vulnweb): /.env bocor
@@ -63,7 +64,7 @@ func TestPrivEscSliceTwoTierEvidence(t *testing.T) {
 	if err := app.tasks.Approve(res.TaskID); err != nil {
 		t.Fatalf("Approve privesc_linux: %v", err)
 	}
-	waitTerminal(t, db, res.TaskID)
+	testutil.WaitTerminal(t, db, res.TaskID)
 
 	// Semua baris lokal valid dalam kosakata dua tingkat + technique
 	// ter-tag (jumlahnya host-dependent: mesin test bersih bisa 0 rows —
@@ -133,7 +134,7 @@ func TestPrivEscSliceTwoTierEvidence(t *testing.T) {
 	if err := app.tasks.Approve(res.TaskID); err != nil {
 		t.Fatalf("Approve privesc_verify: %v", err)
 	}
-	waitTerminal(t, db, res.TaskID)
+	testutil.WaitTerminal(t, db, res.TaskID)
 
 	// Baris EXPLOITABLE dengan proof bocoran (pola + nilai direaksi).
 	verifyRows, err := db.QueryContext(ctx,

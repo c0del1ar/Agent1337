@@ -92,9 +92,9 @@ func runGraphQLProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 	if err := requireAuthResolved(in); err != nil {
 		return registry.Output{}, err
 	}
-	target := jwtSingleTarget(in.Params, "target")
-	if target == "" || (!strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://")) {
-		return registry.Output{}, fmt.Errorf("target harus satu URL http(s)://…")
+	target, err := singleURLParam(in.Params, "target")
+	if err != nil {
+		return registry.Output{}, err
 	}
 	timeoutMs := int(intParam(in.Params, "timeout_ms", 8000))
 	if timeoutMs < 500 {

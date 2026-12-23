@@ -127,7 +127,10 @@ func PrivescVerify() *registry.Tool {
 }
 
 func runPrivescVerify(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	targets, _ := in.Params["targets"].([]string)
+	targets, err := urlParams(in.Params, "targets")
+	if err != nil {
+		return registry.Output{}, err
+	}
 	if len(targets) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong — chain kandidat via task:<id> atau isi URL")
 	}

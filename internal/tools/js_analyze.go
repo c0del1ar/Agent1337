@@ -115,7 +115,11 @@ func runJSAnalyze(ctx context.Context, in registry.Input, ev registry.Emitter) (
 		}
 		sources = append(sources, source{name: filepathBaseOf(raw), text: string(data)})
 	}
-	if urls, ok := in.Params["urls"].([]string); ok && len(urls) > 0 {
+	urls, err := urlParams(in.Params, "urls")
+	if err != nil {
+		return registry.Output{}, err
+	}
+	if len(urls) > 0 {
 		client := &http.Client{
 			Timeout: time.Duration(timeoutMs) * time.Millisecond,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {

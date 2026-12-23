@@ -8,9 +8,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +16,7 @@ import (
 	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/taskmgr"
+	"agent1337/internal/testutil"
 )
 
 // offensiveProbeOnce: fixture tool offensive-class — utility ringan tanpa
@@ -45,36 +43,6 @@ func registerOffensiveProbe() {
 			},
 		})
 	})
-}
-
-// auditHasEvent melapor apakah event muncul sebagai FIELD event di jejak
-// JSONL audit workspace test (audit/audit-YYYY-MM.jsonl) — dicocokkan
-// per-baris, bukan substring, supaya teks detail yang kebetulan memuat
-// nama event tidak dihitung.
-func auditHasEvent(t *testing.T, dir, event string) bool {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(dir, "audit", "audit-*.jsonl"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("file audit tidak ditemukan di %s: %v", dir, err)
-	}
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatalf("baca %s: %v", f, err)
-		}
-		for _, line := range strings.Split(string(raw), "\n") {
-			if line == "" {
-				continue
-			}
-			var rec struct {
-				Event string `json:"event"`
-			}
-			if json.Unmarshal([]byte(line), &rec) == nil && rec.Event == event {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // enableBugHunting menyalakan mode Bug Hunting Platform global untuk
@@ -117,7 +85,7 @@ func TestOffensiveClassBlockedWithoutLoadedScope(t *testing.T) {
 		}
 	}
 
-	if !auditHasEvent(t, dir, "class.block") {
+	if !testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("event audit class.block tidak terekam untuk blok kelas")
 	}
 }
@@ -144,7 +112,7 @@ func TestOffensiveClassParksThenRunsAfterApprove(t *testing.T) {
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("status = %s, ingin pending_confirmation (kelas selalu ber-gate)", res.Status)
 	}
-	if !auditHasEvent(t, dir, "tool.approval_required") {
+	if !testutil.AuditHasEvent(t, dir, "tool.approval_required") {
 		t.Error("event tool.approval_required tidak terekam saat parkir")
 	}
 
@@ -260,7 +228,7 @@ func TestOffensiveClassModeOffNoScope(t *testing.T) {
 	if res.Status != "pending_confirmation" {
 		t.Fatalf("mode OFF standard: status = %s (%s), ingin pending_confirmation (gate normal)", res.Status, res.Error)
 	}
-	if auditHasEvent(t, dir, "class.block") {
+	if testutil.AuditHasEvent(t, dir, "class.block") {
 		t.Error("mode OFF tidak boleh merekam class.block")
 	}
 

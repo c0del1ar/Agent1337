@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"agent1337/internal/registry"
+	"agent1337/internal/testutil"
 	"agent1337/internal/tools"
 )
 
@@ -204,7 +205,7 @@ func TestWrapperMissingBinaryRejectedByGateway(t *testing.T) {
 	if res.TaskID != "" {
 		t.Errorf("tidak boleh ada task untuk panggilan ditolak: %s", res.TaskID)
 	}
-	if !auditHasEvent(t, dir, "tool.reject") {
+	if !testutil.AuditHasEvent(t, dir, "tool.reject") {
 		t.Error("penolakan missing-binary harus teraudit (tool.reject)")
 	}
 }
