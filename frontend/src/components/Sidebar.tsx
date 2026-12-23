@@ -233,6 +233,11 @@ export function Sidebar({
   const storeOpenConversation = useChatStore((s) => s.openConversation);
   const openConversation = onOpenConversation ?? storeOpenConversation;
 
+  const activeProjectId = useMemo(
+    () => conversations.find((c) => c.id === activeConvId)?.workspaceId ?? "",
+    [conversations, activeConvId],
+  );
+
   const deleteConv = async (id: string, ev: React.MouseEvent) => {
     ev.stopPropagation();
     const target = conversations.find((c) => c.id === id);
@@ -459,6 +464,7 @@ export function Sidebar({
                 onClick={() => void openConversation(c.id)}
                 onKeyDown={handleConvKeyDown}
                 title={c.title || "New chat"}
+                aria-current={c.id === activeConvId ? "page" : undefined}
               >
                 <span className="task-list-name">{c.title || "New chat"}</span>
                 {hasDraft && (
@@ -517,7 +523,7 @@ export function Sidebar({
         width: width ? `${width}px` : undefined,
       }}
     >
-      <div className="sidebar-head" style={{ justifyContent: "space-between", alignItems: "center" }}>
+      <div className="sidebar-head">
         <div className="sidebar-brand">
           <span className="sidebar-brand-mark">
             <Agent1337Logo size={18} />
@@ -530,12 +536,11 @@ export function Sidebar({
           )}
         </div>
         {!isCollapsed && isDrawerMode && (
-          <div className="drawer-header-actions" style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <div className="sidebar-head-actions">
             {onTogglePin && (
               <button
                 type="button"
-                className={`tile-action-btn ${pinned ? "is-active" : ""}`}
-                style={{ width: 24, height: 24, padding: 0 }}
+                className={`tile-action-btn sidebar-head-btn ${pinned ? "is-active" : ""}`}
                 onClick={onTogglePin}
                 title={
                   pinned
@@ -550,8 +555,7 @@ export function Sidebar({
             {onClose && (
               <button
                 type="button"
-                className="tile-action-btn"
-                style={{ width: 24, height: 24, padding: 0 }}
+                className="tile-action-btn sidebar-head-btn"
                 onClick={handleClose}
                 title="Collapse sidebar (Ctrl+B)"
                 aria-label="Collapse sidebar"
@@ -564,43 +568,46 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-body">
-        <button
-          className="btn-new-chat"
-          onClick={onNewChat}
-          title={`New chat (${modKeyLabel("N")})`}
-          aria-label="New chat"
-        >
-          <PlusIcon />
-          {!isCollapsed && <span>New chat</span>}
-        </button>
-        {!isCollapsed && (
-          <>
-            <button
-              type="button"
-              className="btn-new-chat btn-new-chat--secondary"
-              onClick={() => void newPrivateChatIn(null)}
-              title="New private session — ephemeral state, temporary browser profile"
-              aria-label="New private session"
-            >
-              <EyeOffIcon />
-              <span>Private session</span>
-            </button>
-            <p className="sidebar-private-hint">
-              Ephemeral — history and artifacts are discarded on close.
-            </p>
-          </>
-        )}
-        {isCollapsed && (
+        <div className={`sidebar-actions ${isCollapsed ? "sidebar-actions--collapsed" : ""}`}>
           <button
             type="button"
             className="btn-new-chat"
-            onClick={() => void newPrivateChatIn(null)}
-            title="New private session — ephemeral state"
-            aria-label="New private session"
+            onClick={onNewChat}
+            title={`New chat (${modKeyLabel("N")})`}
+            aria-label="New chat"
           >
-            <EyeOffIcon />
+            <PlusIcon />
+            {!isCollapsed && <span>New chat</span>}
           </button>
-        )}
+          {!isCollapsed && (
+            <>
+              <button
+                type="button"
+                className="btn-new-chat btn-new-chat--secondary"
+                onClick={() => void newPrivateChatIn(null)}
+                title="New private session — ephemeral state, temporary browser profile"
+                aria-label="New private session"
+              >
+                <EyeOffIcon />
+                <span>Private session</span>
+              </button>
+              <p className="sidebar-private-hint">
+                Ephemeral — history and artifacts are discarded on close.
+              </p>
+            </>
+          )}
+          {isCollapsed && (
+            <button
+              type="button"
+              className="btn-new-chat"
+              onClick={() => void newPrivateChatIn(null)}
+              title="New private session — ephemeral state"
+              aria-label="New private session"
+            >
+              <EyeOffIcon />
+            </button>
+          )}
+        </div>
 
         {isCollapsed && pendingGates.length > 0 && (
           <button
@@ -680,11 +687,14 @@ export function Sidebar({
                 if (searching && convs.length === 0 && !projectNameMatches(ws)) return null;
                 const open = searching || !!expanded[ws.id];
                 return (
-                  <div key={ws.id} className="sidebar-project">
-                    <div className="conv-row">
+                  <div
+                    key={ws.id}
+                    className={`sidebar-project ${activeProjectId === ws.id ? "is-current-project" : ""} ${open ? "is-open" : ""}`}
+                  >
+                    <div className="conv-row project-row">
                       <button
                         type="button"
-                        className="task-list-item conv-btn project-btn"
+                        className={`task-list-item conv-btn project-btn ${open ? "is-open" : ""} ${activeProjectId === ws.id ? "is-current" : ""}`}
                         onClick={() => toggleProject(ws, open)}
                         title={`${ws.name}\n${ws.path}`}
                         aria-expanded={open}
@@ -699,10 +709,11 @@ export function Sidebar({
                       </button>
                       <details className="project-actions-menu" onClick={(e) => e.stopPropagation()}>
                         <summary
-                          className="project-action-btn"
+                          className="project-action-btn project-actions-summary"
                           aria-label={`Project actions for ${ws.name}`}
                           title="Project actions"
                         >
+                          <span className="project-action-label">More</span>
                           <ChevronDownIcon size={12} />
                         </summary>
                         <div className="project-actions-menu-body" role="menu" aria-label={`Actions for ${ws.name}`}>
@@ -773,7 +784,7 @@ export function Sidebar({
                             onClick={() => newChatIn(ws.id)}
                             title="New chat in this project"
                           >
-                            <PlusIcon size={11} />
+                            <PlusIcon size={12} />
                             <span>New chat</span>
                           </button>
                           <details className="project-action-menu">
@@ -787,7 +798,7 @@ export function Sidebar({
                                 onClick={() => void newPrivateChatIn(ws.id)}
                                 title="New private session in this project — ephemeral state"
                               >
-                                <EyeOffIcon size={11} />
+                                <EyeOffIcon size={12} />
                                 <span>Private session</span>
                               </button>
                               <button
@@ -799,7 +810,7 @@ export function Sidebar({
                                 }}
                                 title="Authorized Scope: sync HackerOne scope, manage entries, and set Bug Hunting Platform mode"
                               >
-                                <ShieldIcon size={11} />
+                                <ShieldIcon size={12} />
                                 <span>Authorized Scope</span>
                               </button>
                               <button
@@ -811,7 +822,7 @@ export function Sidebar({
                                 }}
                                 title="Findings: investigate findings, evidence, and asset relationships"
                               >
-                                <ShieldIcon size={11} />
+                                <ShieldIcon size={12} />
                                 <span>Findings</span>
                               </button>
                               {playbooks.length > 0 && (

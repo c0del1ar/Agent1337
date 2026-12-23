@@ -62,134 +62,152 @@ export function NavigationRail({
   return (
     <nav className="compositor-rail" aria-label="Compositor navigation rail">
       <div className="rail-top">
-        <div className="rail-logo" title="Agent1337 Compositor">
-          <Agent1337Logo size={26} />
+        <div className="rail-logo" title="Agent1337 Compositor" aria-label="Agent1337 Compositor">
+          <Agent1337Logo size={24} />
         </div>
 
-        <button
-          type="button"
-          className={`rail-btn ${activeView === "home" ? "is-active" : ""}`}
-          onClick={onOpenHome}
-          title="Home / Command Center"
-          aria-label="Home"
-        >
-          <HomeIcon size={18} />
-        </button>
-
-        <button
-          type="button"
-          className={`rail-btn ${drawerOpen ? "is-active" : ""}`}
-          onClick={onToggleDrawer}
-          title={drawerOpen ? "Collapse sidebar (Ctrl+B)" : "Expand sidebar (Ctrl+B)"}
-          aria-label="Toggle projects drawer"
-          aria-expanded={drawerOpen}
-        >
-          <PanelLeftIcon size={18} />
-        </button>
-
-        <button
-          type="button"
-          className="rail-btn"
-          onClick={onNewChat}
-          title="New chat (Ctrl+N)"
-          aria-label="New chat"
-        >
-          <PlusIcon size={18} />
-        </button>
-
-        <button
-          type="button"
-          className={`rail-btn ${activeView === "project" ? "is-active" : ""}`}
-          onClick={onOpenProjects ?? onToggleDrawer}
-          title="Projects workspace"
-          aria-label="Projects workspace"
-        >
-          <FolderIcon size={17} />
-        </button>
-
-        <button
-          type="button"
-          className={`rail-btn ${activeView === "operations" ? "is-active" : ""}`}
-          onClick={onOpenOperations}
-          title="Operations: Runs, Tasks, Agents, Approvals"
-          aria-label="Operations"
-        >
-          <LayersIcon size={17} />
-        </button>
-
-        <button
-          type="button"
-          className={`rail-btn ${activeView === "library" ? "is-active" : ""}`}
-          onClick={onOpenLibrary}
-          title="Library: Tools, Playbooks, Integrations"
-          aria-label="Library"
-        >
-          <BoxIcon size={17} />
-        </button>
-
-        <button
-          type="button"
-          className={`rail-btn ${tasksOpen ? "is-active" : ""}`}
-          onClick={onToggleTasks}
-          title="Tasks & Agents (Ctrl+Shift+T)"
-          aria-label="Toggle tasks tile"
-          aria-expanded={tasksOpen}
-        >
-          <PanelRightIcon size={17} />
-          {runningTasksCount > 0 && <span className="rail-badge-dot" />}
-        </button>
-
-        {pendingApprovalsCount > 0 && (
+        <span className="rail-section-caption" aria-hidden="true">Nav</span>
+        <div className="rail-group rail-destinations" role="group" aria-label="Destinations">
           <button
             type="button"
-            className="rail-btn"
-            onClick={onOpenApprovals}
-            title={`${pendingApprovalsCount} pending approval(s) (Ctrl+G)`}
-            aria-label={`${pendingApprovalsCount} pending approvals`}
+            className={`rail-btn ${activeView === "home" ? "is-active" : ""}`}
+            onClick={onOpenHome}
+            title="Home / Command Center"
+            aria-label="Home"
+            aria-current={activeView === "home" ? "page" : undefined}
           >
-            <span style={{ color: "var(--warn)", fontSize: 16 }}>⚠</span>
-            <span className="rail-badge-warn">{pendingApprovalsCount}</span>
+            <HomeIcon size={18} />
           </button>
-        )}
 
-        <div className="rail-divider" />
+          <button
+            type="button"
+            className={`rail-btn ${activeView === "project" ? "is-active" : ""}`}
+            onClick={onOpenProjects ?? onToggleDrawer}
+            title="Projects workspace"
+            aria-label="Projects workspace"
+            aria-current={activeView === "project" ? "page" : undefined}
+          >
+            <FolderIcon size={17} />
+          </button>
 
-        {/* Workspaces 1..3 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
           <button
             type="button"
-            className={`rail-btn ${activeWorkspace === 1 ? "is-active" : ""}`}
-            onClick={() => onSelectWorkspace(1)}
-            title="Workspace 1: Chat Solo (Ctrl+1)"
-            aria-label="Workspace 1: Chat Solo"
-            style={{ fontSize: 11, fontWeight: 700 }}
+            className={`rail-btn ${activeView === "operations" ? "is-active" : ""}`}
+            onClick={onOpenOperations}
+            title="Operations: Runs, Tasks, Agents, Approvals"
+            aria-label="Operations"
+            aria-current={activeView === "operations" ? "page" : undefined}
           >
-            1
+            <LayersIcon size={17} />
           </button>
+
           <button
             type="button"
-            className={`rail-btn ${activeWorkspace === 2 ? "is-active" : ""}`}
-            onClick={() => onSelectWorkspace(2)}
-            title="Workspace 2: Split View (Ctrl+2)"
-            aria-label="Workspace 2: Split View"
-            style={{ fontSize: 11, fontWeight: 700 }}
+            className={`rail-btn ${activeView === "library" ? "is-active" : ""}`}
+            onClick={onOpenLibrary}
+            title="Library: Tools, Playbooks, Integrations"
+            aria-label="Library"
+            aria-current={activeView === "library" ? "page" : undefined}
           >
-            2
+            <BoxIcon size={17} />
           </button>
+        </div>
+
+        <div className="rail-divider" aria-hidden="true" />
+
+        <div className="rail-group rail-tools" role="group" aria-label="Workspace tools">
           <button
             type="button"
-            className={`rail-btn ${activeWorkspace === 3 ? "is-active" : ""}`}
-            onClick={() => onSelectWorkspace(3)}
-            title="Workspace 3: Tasks Solo (Ctrl+3)"
-            aria-label="Workspace 3: Tasks Solo"
-            style={{ fontSize: 11, fontWeight: 700 }}
+            className={`rail-btn ${drawerOpen ? "is-open" : ""}`}
+            onClick={onToggleDrawer}
+            title={drawerOpen ? "Collapse sidebar (Ctrl+B)" : "Expand sidebar (Ctrl+B)"}
+            aria-label="Toggle projects drawer"
+            aria-expanded={drawerOpen}
           >
-            3
+            <PanelLeftIcon size={18} />
           </button>
+
+          <button
+            type="button"
+            className="rail-btn rail-btn--new"
+            onClick={onNewChat}
+            title="New chat (Ctrl+N)"
+            aria-label="New chat"
+          >
+            <PlusIcon size={18} />
+          </button>
+
+          <button
+            type="button"
+            className={`rail-btn ${tasksOpen ? "is-open" : ""}`}
+            onClick={onToggleTasks}
+            title={
+              runningTasksCount > 0
+                ? `Tasks & Agents (Ctrl+Shift+T) — ${runningTasksCount} running`
+                : "Tasks & Agents (Ctrl+Shift+T)"
+            }
+            aria-label={
+              runningTasksCount > 0
+                ? `Toggle tasks tile, ${runningTasksCount} running`
+                : "Toggle tasks tile"
+            }
+            aria-expanded={tasksOpen}
+          >
+            <PanelRightIcon size={17} />
+            {runningTasksCount > 0 && (
+              <span className="rail-badge-count" aria-hidden="true">
+                {runningTasksCount > 9 ? "9+" : runningTasksCount}
+              </span>
+            )}
+          </button>
+
+          {pendingApprovalsCount > 0 && (
+            <button
+              type="button"
+              className="rail-btn rail-btn--alert"
+              onClick={onOpenApprovals}
+              title={`${pendingApprovalsCount} pending approval(s) (Ctrl+G)`}
+              aria-label={`${pendingApprovalsCount} pending approvals`}
+            >
+              <span className="rail-alert-glyph" aria-hidden="true">⚠</span>
+              <span className="rail-badge-warn" aria-hidden="true">{pendingApprovalsCount}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="rail-divider" aria-hidden="true" />
+
+        <span className="rail-section-caption" aria-hidden="true">WS</span>
+        <div className="rail-workspaces" role="group" aria-label="Workspaces">
+          {([1, 2, 3] as const).map((ws) => (
+            <button
+              key={ws}
+              type="button"
+              className={`rail-btn rail-ws-btn ${activeWorkspace === ws ? "is-active" : ""}`}
+              onClick={() => onSelectWorkspace(ws)}
+              title={
+                ws === 1
+                  ? "Workspace 1: Chat Solo (Ctrl+1)"
+                  : ws === 2
+                    ? "Workspace 2: Split View (Ctrl+2)"
+                    : "Workspace 3: Tasks Solo (Ctrl+3)"
+              }
+              aria-label={
+                ws === 1
+                  ? "Workspace 1: Chat Solo"
+                  : ws === 2
+                    ? "Workspace 2: Split View"
+                    : "Workspace 3: Tasks Solo"
+              }
+              aria-pressed={activeWorkspace === ws}
+            >
+              {ws}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="rail-bottom">
+      <div className="rail-bottom rail-group" role="group" aria-label="Application controls">
         <button
           type="button"
           className="rail-btn"

@@ -133,3 +133,50 @@ of legacy rules. Large files are never rewritten in one pass.
 
 Legacy raw colors inside old files are tolerated during migration only; the
 new layer never introduces them.
+
+
+---
+
+## Stage C — Global shell consolidation notes
+
+Stage C touched only `app/phantom.css` (no new stylesheet, no legacy file
+edits). Safe consolidation performed:
+
+- **Tile header single owner:** the duplicate `.compositor-tile-header` /
+  `.compositor-tile-title-group` / `.compositor-tile-title` rule block from
+  Stage B.1.1 (§9) was removed after merging its narrow behavior into the §1
+  shell frame rules. §9 now owns only compact composer rules.
+- **Split frame ownership:** §1 now owns `.compositor-split-group`,
+  inner-tile border reset, contextual `[data-tile-id="tasks"]` surface, gutter
+  hairline/handle, and the single `.compositor-tile--focused` inset rule.
+- **Drawer scrim:** the duplicate `.pp-drawer-overlay` base/light scrim rules
+  in §10 were removed; §12 owns one scrim for `.drawer-overlay`,
+  `.approval-modal-overlay`, and `.palette-overlay` in both themes.
+- **Light corrections:** split-group, contextual tile, primary sidebar action,
+  and statusbar mode corrections stay in §7/§12 because legacy
+  `:root[data-theme="light"]` selectors still outrank single-class rules.
+
+### Remaining legacy dependencies (intentional for this stage)
+
+| Legacy sheet | Still owns | Phantom boundary |
+|---|---|---|
+| `shell.css` | Base structure/overflow for unmigrated Home/Project/Library/Workbench/Settings internals; drawer base layout | Do not delete until Phase 3/4 area migrations complete |
+| `compositor.css` | `react-resizable-panels` base geometry, drawer/sidebar structural layout, task/sidebar legacy states | Shell layout stays; visual overrides live in `phantom.css` |
+| `premium.css` | Glass `!important` blocks for modals/palette/drawer/tile focus/light palette; unmigrated screens | Every surviving override in §1/§7/§10/§12 carries a `legacy:` comment; remove paired rules together when legacy block is deleted |
+
+### Documented `!important` override inventory
+
+`phantom.css` currently has 78 `!important` declarations, all but a few in
+legacy-override blocks guarded by `StyleLayers.test.ts` (comment
+`legacy:` within the preceding 6 lines). They fall into four groups:
+
+1. Focused tile border/shadow/dot (premium !important).
+2. Drawer/overlay/modal/palette surface, radius, blur and scrim (premium
+   !important).
+3. Task row selected/gate state (compositor/premium !important).
+4. Light-theme corrections for the same legacy `!important` rules.
+
+No new selector uses `!important` for visual preference; when the matching
+premium/compositor block is removed in a later phase, delete its Phantom
+override in the same commit. No raw color literals are present in
+`phantom.css` (guard test enforces).

@@ -164,3 +164,21 @@ Applied on top of Stage A/B without adding stylesheets or backend changes.
 | Results (narrow drawer) | `ResultsTab.tsx`, `phantom.css` | `data-label` on all result cells + container-query compact stacked rows with clear field labels at drawer width ≤ 540px; expanded detail remains one inset surface. |
 | Summary terminology | `OverviewTab.tsx`, `TaskSummaryTerminology.test.tsx` | `Run summary` renamed to `Task summary` (single-task data); regression test enforces terminology. |
 | Captures | `docs/screenshots/phantom-purple-b1-2/` | Results normal/narrow/expanded + Overview in dark and light. |
+
+
+---
+
+## Stage C — Global Compositor & Contextual Surfaces
+
+Pre-edit audit and selector inventory: `DESIGN/STAGE_C_SHELL_AUDIT.md`.
+
+| Area | Files | Change |
+|---|---|---|
+| Navigation rail | `NavigationRail.tsx`, `phantom.css` | Destinations grouped as Home / Projects / Operations / Library; utility tools and workspaces 1–3 separated with instrument captions. Active destinations expose `aria-current="page"`, 2px filament + right diamond + heavier icon stroke; open toggles get an end dot; running count and approval count are numeric badges; workspace buttons carry `aria-pressed` and use the 12px mono token (inline 11px removed). No rounded-square active chip. |
+| Sidebar | `Sidebar.tsx`, `phantom.css` | Calm editorial header and flat tonal New chat row, quiet Private session row, recessed search, tree connectors + indentation for project chats, current project and conversation marked by filament rail + weight, hover/focus-revealed delete, explicit `More` project action label (not an unexplained icon), plain mono counts, flat approvals inbox, wider hit-area resize handle. All callbacks/state/search/keyboard traversal preserved. |
+| Compositor frame | `phantom.css` (§1 + §9 consolidation) | Split group is one framed surface; inner tiles are borderless regions separated by a hairline gutter with a visible drag handle; right panel uses the contextual surface token. Solo tile stays one framed surface. Focused split region uses an inset filament ring; inactive dot is hollow; header 40px with sentence-case 13.5px title. |
+| Right panel | `phantom.css` (§1/§8) | Frame/header relationship via `data-tile-id="tasks"` contextual surface; flat inspector (§8) unchanged: inline metrics, task rows, gate warning band, context, quick scans, graph, tabs. Close/reopen retains selected rows. |
+| StatusBar | `StatusBar.tsx`, `phantom.css` (§1 + §12) | Critical group always inline: workspace mode, full access, guard/scope, pending approvals, running count. Secondary group (tile/solo, project context/size, provider, palette) flows inline wide and becomes an accessible `Details` disclosure popover ≤1120px (`aria-expanded`, `aria-controls`, Escape/outside click/action close). Flat typography with hairline separators; only the approval band keeps an alert treatment. ≤640px wraps instead of clipping. |
+| Shared overlays | `phantom.css` (§12), no new stylesheet | One `--scrim`, solid `--surface-elevated` modal surface, 10px radius, overlay shadow, no glass blur, consistent header rhythm/close buttons, edge drawer slide vs centered fade+scale, `overscroll-behavior: contain`, scoped reduced-motion coverage. Task Detail Drawer remains the reference and loses legacy backdrop blur. |
+| Tests | `StageCShell.test.tsx` | Rail grouping/aria/counts; StatusBar disclosure/Escape/action close; Sidebar current project/conversation/tree semantics. |
+| Captures | `docs/screenshots/phantom-purple-c/` | Native Wails 14 required views + 520px floating compositor evidence. |

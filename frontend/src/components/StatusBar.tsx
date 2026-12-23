@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type { AgentMode, BugHuntingStatus, ProviderStatusEvent } from "../lib/wails";
 import { providerStatusView } from "../lib/providerStatus";
 import {
@@ -51,6 +52,8 @@ export function StatusBar({
   autonomyMode,
   bugHuntingStatus,
 }: StatusBarProps) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const barRef = useRef<HTMLElement>(null);
   const bh = bugHuntingStatus ?? { enabled: false, scopeLoaded: false, guardActive: false };
   const guardLabel = bh.guardActive ? "GUARD: ACTIVE" : bh.enabled ? "GUARD: NO SCOPE" : "GUARD: OFF";
   const guardClass = bh.guardActive
@@ -79,11 +82,33 @@ export function StatusBar({
         : "";
   const providerTooltip = providerView.detail;
 
+  useEffect(() => {
+    if (!detailsOpen) return;
+    const closeOnOutside = (e: MouseEvent) => {
+      if (barRef.current && !barRef.current.contains(e.target as Node)) {
+        setDetailsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", closeOnOutside);
+    return () => document.removeEventListener("mousedown", closeOnOutside);
+  }, [detailsOpen]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Escape" && detailsOpen) {
+      e.stopPropagation();
+      setDetailsOpen(false);
+    }
+  };
+
   return (
     <footer
-      className={`compositor-statusbar ${autonomyMode === "full" ? "compositor-statusbar--full-access" : ""}`}
+      ref={barRef}
+      className={`compositor-statusbar ${autonomyMode === "full" ? "compositor-statusbar--full-access" : ""} ${
+        detailsOpen ? "is-details-open" : ""
+      }`}
       role="status"
       aria-label="System status bar"
+      onKeyDown={handleKeyDown}
     >
       <div className="statusbar-left">
         <button
@@ -106,39 +131,17 @@ export function StatusBar({
           </span>
         )}
 
-        <span className={guardClass + " mono"} title={guardTitle}>
+        <span className={guardClass + " mono statusbar-guard"} title={guardTitle}>
           <ShieldIcon size={12} className="statusbar-icon" />
           <span>{guardLabel}</span>
         </span>
-
-        {workspacePath && (
-          <span className="statusbar-project-chip mono" title={workspacePath}>
-            <FolderIcon size={12} className="statusbar-icon" />
-            <span className="statusbar-project-name">{workspacePath}</span>
-            {workspaceDbSize > 0 && (
-              <span className="statusbar-project-size" style={{ opacity: 0.6 }}>· {formatBytes(workspaceDbSize)}</span>
-            )}
-          </span>
-        )}
       </div>
 
-      <div className="statusbar-center">
-        <span className="statusbar-tile-indicator mono">
-          <span>TILE:</span>
-          <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-            {focusedTile.toUpperCase()}
-          </span>
-          {soloTile && (
-            <span className="statusbar-solo-tag">SOLO [Ctrl+\]</span>
-          )}
-        </span>
-      </div>
-
-      <div className="statusbar-right">
+      <div className={`statusbar-right ${detailsOpen ? "is-details-open" : ""}`}>
         {pendingApprovalsCount > 0 && (
           <button
             type="button"
-            className="statusbar-widget statusbar-widget--warn mono"
+            className="statusbar-widget statusbar-widget--warn mono statusbar-critical"
             onClick={onOpenApprovals}
             title={`${pendingApprovalsCount} pending gate approval(s) (Ctrl+G)`}
             aria-label={`${pendingApprovalsCount} pending approvals`}
@@ -150,12 +153,12 @@ export function StatusBar({
 
         <button
           type="button"
-          className="statusbar-widget statusbar-widget--tasks mono"
+          className="statusbar-widget statusbar-widget--tasks mono statusbar-critical"
           onClick={onToggleTasks}
           title={`${runningTasksCount} active task(s)`}
           aria-label={`${runningTasksCount} active tasks`}
         >
-          <span style={{ color: runningTasksCount > 0 ? "var(--accent)" : "var(--text-muted)" }}>
+          <span className={`statusbar-running-glyph ${runningTasksCount > 0 ? "is-live" : ""}`}>
             {runningTasksCount > 0 ? (
               <RotateCcwIcon size={12} className="statusbar-icon is-spinning" />
             ) : (
@@ -165,24 +168,63 @@ export function StatusBar({
           <span>{runningTasksCount} RUNNING</span>
         </button>
 
-        <div
-          className={`statusbar-widget statusbar-widget--provider mono ${providerView.tone === "error" ? "is-error" : ""}`}
-          title={providerTooltip}
-          aria-label={providerTooltip}
-        >
-          <span className={`provider-dot ${dotClass}`} style={{ display: "inline-block" }} />
-          <span>{providerView.label}</span>
-        </div>
-
         <button
           type="button"
-          className="statusbar-widget statusbar-widget--palette mono"
-          onClick={onOpenPalette}
-          title="Command Palette (Ctrl+P / Ctrl+K)"
-          aria-label="Command Palette"
+          className="statusbar-overflow-toggle"
+          onClick={() => setDetailsOpen((v) => !v)}
+          aria-expanded={detailsOpen}
+          aria-controls="statusbar-secondary"
+          aria-label={detailsOpen ? "Hide workspace details" : "Show workspace details"}
+          title="Workspace, tile, provider, and palette details"
         >
-          <kbd style={{ opacity: 0.7 }}>Ctrl+P</kbd>
+          <span className="statusbar-overflow-dots" aria-hidden="true">⋯</span>
+          <span className="statusbar-overflow-label">Details</span>
         </button>
+
+        <div
+          id="statusbar-secondary"
+          className="statusbar-secondary"
+          role="group"
+          aria-label="Workspace details"
+        >
+          <span className="statusbar-tile-indicator mono">
+            <span>TILE:</span>
+            <span className="statusbar-tile-value">{focusedTile.toUpperCase()}</span>
+            {soloTile && <span className="statusbar-solo-tag">SOLO [Ctrl+\]</span>}
+          </span>
+
+          {workspacePath && (
+            <span className="statusbar-project-chip mono" title={workspacePath}>
+              <FolderIcon size={12} className="statusbar-icon" />
+              <span className="statusbar-project-name">{workspacePath}</span>
+              {workspaceDbSize > 0 && (
+                <span className="statusbar-project-size">· {formatBytes(workspaceDbSize)}</span>
+              )}
+            </span>
+          )}
+
+          <span
+            className={`statusbar-widget statusbar-widget--provider mono ${providerView.tone === "error" ? "is-error" : ""}`}
+            title={providerTooltip}
+            aria-label={providerTooltip}
+          >
+            <span className={`provider-dot ${dotClass}`} />
+            <span>{providerView.label}</span>
+          </span>
+
+          <button
+            type="button"
+            className="statusbar-widget statusbar-widget--palette mono"
+            onClick={() => {
+              setDetailsOpen(false);
+              onOpenPalette();
+            }}
+            title="Command Palette (Ctrl+P / Ctrl+K)"
+            aria-label="Command Palette"
+          >
+            <kbd>Ctrl+P</kbd>
+          </button>
+        </div>
       </div>
     </footer>
   );

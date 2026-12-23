@@ -15,6 +15,7 @@ needed for the NEXT milestone.
 | [ANTI_NESTED_SURFACES.md](ANTI_NESTED_SURFACES.md) | Surface taxonomy and "Less Boxes. More Flow." rules for all screens |
 | [CSS_CONSOLIDATION.md](CSS_CONSOLIDATION.md) | Cascade layers, token ownership, and phased stylesheet migration plan |
 | [COMPONENT_MIGRATION_MAP.md](COMPONENT_MIGRATION_MAP.md) | Which components migrated in Stage A/B, what changed, and what stays untouched for now |
+| [STAGE_C_SHELL_AUDIT.md](STAGE_C_SHELL_AUDIT.md) | **Stage C audit & migration map:** compositor shell dimensions, rail/sidebar/tile/right-panel/statusbar/overlay audit and pre-edit component migration map |
 | [STAGE_AB_ACCEPTANCE.md](STAGE_AB_ACCEPTANCE.md) | Verification evidence for Stage A/B: tests, DOM audit metrics, screenshot index, limitations |
 | [SECURITY.md](SECURITY.md) | The security invariants every change must preserve |
 | [NEXT-MILESTONE.md](NEXT-MILESTONE.md) | The remaining backlog, sized and ranked, with design sketches |
