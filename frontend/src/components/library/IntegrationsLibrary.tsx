@@ -321,7 +321,7 @@ export function IntegrationsLibrary({
     : "Agent1337 Developer API";
 
   return (
-    <div className="integrations-library">
+    <div className="integrations-library pp-library-integrations">
       <div className="library-toolbar integrations-toolbar">
         <div className="runs-search library-search">
           <SearchIcon size={13} />

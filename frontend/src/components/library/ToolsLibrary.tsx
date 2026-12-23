@@ -60,6 +60,7 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [availabilityFilter, setAvailabilityFilter] = useState("");
+  const [privilegeFilter, setPrivilegeFilter] = useState("");
   const [kindFilter, setKindFilter] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -150,12 +151,18 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
         if (availabilityFilter === "available" && !available) return false;
         if (availabilityFilter === "unavailable" && available) return false;
       }
+      if (privilegeFilter === "elevated" && !t.requiresPrivilege) return false;
+      if (privilegeFilter === "standard" && t.requiresPrivilege) return false;
       if (!q) return true;
       return (
         t.name.toLowerCase().includes(q) ||
         toolDisplayName(t.name).toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q) ||
-        t.category.toLowerCase().includes(q)
+        t.category.toLowerCase().includes(q) ||
+        t.kind.toLowerCase().includes(q) ||
+        (t.riskLevel ?? "").toLowerCase().includes(q) ||
+        (t.inputKind ?? "").toLowerCase().includes(q) ||
+        (t.binaries ?? []).some((b) => b.toLowerCase().includes(q))
       );
     });
     const dir = sortDir === "asc" ? 1 : -1;
@@ -179,7 +186,7 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
       return cmp * dir;
     });
     return out;
-  }, [availability, availabilityFilter, category, kindFilter, query, sortBy, sortDir, tools]);
+  }, [availability, availabilityFilter, category, kindFilter, privilegeFilter, query, sortBy, sortDir, tools]);
 
   const selected = useMemo(() => {
     if (!filtered.length) return null;
@@ -199,7 +206,7 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
   };
 
   return (
-    <div className="library-split" aria-label="Tool library">
+    <div className="library-split pp-library-tools" aria-label="Tool library">
       <section className="library-catalog" aria-label="Registered tools">
         <div className="library-toolbar">
           <div className="runs-search library-search">
@@ -244,7 +251,24 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
             <option value="scanner">Scanner</option>
             <option value="utility">Utility</option>
           </select>
+          <select
+            className="input mono"
+            value={privilegeFilter}
+            onChange={(e) => setPrivilegeFilter(e.target.value)}
+            aria-label="Filter tools by privilege"
+          >
+            <option value="">Any privilege</option>
+            <option value="standard">Standard privileges</option>
+            <option value="elevated">Elevated privileges</option>
+          </select>
           <div className="library-sort-row">
+            {tools && (
+              <span className="library-inventory-count mono">
+                {filtered.length === tools.length
+                  ? `${tools.length} tool${tools.length === 1 ? "" : "s"}`
+                  : `${filtered.length} of ${tools.length}`}
+              </span>
+            )}
             <label className="library-inline-label">
               <span>Sort</span>
               <select
@@ -459,7 +483,7 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
               aria-label="Tool requirements"
               id="library-tool-requirements"
             >
-              <h4 className="library-section-title">Requirements &amp; constraints</h4>
+              <h4 className="library-section-title">Availability &amp; requirements</h4>
               {selectedAvail && (selectedAvail.requirements?.length ?? 0) > 0 ? (
                 <ul className="library-req-list">
                   {selectedAvail.requirements!.map((req) => (
@@ -532,7 +556,7 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
                     </ul>
                   )}
                   {optionalParams.length > 0 && (
-                    <details className="library-disclosure" open>
+                    <details className="library-disclosure">
                       <summary>Optional parameters ({optionalParams.length})</summary>
                       <ul className="library-param-list">
                         {optionalParams.map((p) => (

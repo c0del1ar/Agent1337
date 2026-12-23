@@ -189,14 +189,18 @@ describe("Phase 4 Tool Library", () => {
     const onUse = vi.fn();
     const onWorkflow = vi.fn();
 
-    render(<ToolsLibrary onUseInConversation={onUse} onAddToWorkflow={onWorkflow} />);
+    const { container } = render(<ToolsLibrary onUseInConversation={onUse} onAddToWorkflow={onWorkflow} />);
     expect(await screen.findByText("Scan TCP ports on hosts.")).toBeTruthy();
+    expect(container.querySelector(".library-split.pp-library-tools")).toBeTruthy();
     // Select port_scan explicitly (hash_crack sorts first and has no params).
     fireEvent.click(screen.getByText("Scan TCP ports on hosts.").closest("button")!);
     expect(screen.getAllByText("Available").length).toBeGreaterThan(0);
     expect(screen.getByText(/Availability reports external binary readiness only/i)).toBeTruthy();
     expect(screen.getAllByText("targets").length).toBeGreaterThan(0);
     expect(screen.getByText(/default: "top1000"/)).toBeTruthy();
+    expect(screen.getByText("2 tools")).toBeTruthy();
+    const optionalDisclosure = screen.getByText("Optional parameters (1)").closest("details");
+    expect(optionalDisclosure?.hasAttribute("open")).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Use in current conversation" }));
     expect(onUse).toHaveBeenCalledWith("port_scan");
@@ -212,6 +216,21 @@ describe("Phase 4 Tool Library", () => {
     expect(screen.getByText(/○ hashcat/)).toBeTruthy();
     expect(screen.getByText(/○ john/)).toBeTruthy();
     expect(screen.getByText("one alternative required")).toBeTruthy();
+
+    // Privilege filtering and binary/capability search use real metadata only.
+    fireEvent.change(screen.getByLabelText("Filter tools by availability"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Filter tools by privilege"), { target: { value: "elevated" } });
+    expect(screen.getAllByText("Crack hashes with an external engine.").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Scan TCP ports on hosts.")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Filter tools by privilege"), { target: { value: "standard" } });
+    expect(screen.getAllByText("Scan TCP ports on hosts.").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Crack hashes with an external engine.")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Filter tools by privilege"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Search tools"), { target: { value: "hashcat" } });
+    expect(screen.getAllByText("Crack hashes with an external engine.").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Scan TCP ports on hosts.")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search tools"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Filter tools by availability"), { target: { value: "unavailable" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Inspect requirements" }));
     expect(document.getElementById("library-tool-requirements")).toBeTruthy();
@@ -265,7 +284,7 @@ describe("Phase 4 Playbook Library", () => {
     const validate = vi.mocked(wails.playbookValidate);
     const run = vi.mocked(wails.playbookRun);
     const onOpenRun = vi.fn();
-    render(
+    const { container } = render(
       <PlaybookLibrary
         projects={[project, { id: "ws_2", name: "Other", path: "/w/other" }]}
         onOpenRun={onOpenRun}
@@ -273,7 +292,14 @@ describe("Phase 4 Playbook Library", () => {
     );
 
     expect(await screen.findByText("Host Recon")).toBeTruthy();
+    expect(container.querySelector(".library-split.pp-library-playbooks")).toBeTruthy();
+    expect(screen.getByText("Project required")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Valid")).toBeTruthy());
     await waitFor(() => expect(screen.getByLabelText("Playbook name")).toHaveValue("Host Recon"));
+    expect(container.querySelectorAll(".pb-workflow-step").length).toBe(2);
+    const summary = container.querySelector(".pb-run-summary");
+    expect(summary?.textContent).toContain("Acme");
+    expect(summary?.textContent).toContain("None — project-scoped Run");
     expect(screen.getByText("Workflow (2 steps)")).toBeTruthy();
     expect(screen.getByText("Ready")).toBeTruthy();
     expect(screen.getByText(/resolved to task:<id> at run time/)).toBeTruthy();
@@ -436,11 +462,12 @@ describe("Phase 4 Integrations Library", () => {
   it("shows real provider/MCP statuses, errors, and never renders stored secrets", async () => {
     const onOpenSettings = vi.fn();
     const onReference = vi.fn();
-    render(
+    const { container } = render(
       <IntegrationsLibrary onOpenSettingsTab={onOpenSettings} onReferenceInConversation={onReference} />,
     );
 
     expect(await screen.findByText("Agent1337 Developer API")).toBeTruthy();
+    expect(container.querySelector(".integrations-library.pp-library-integrations")).toBeTruthy();
     expect(screen.getByText("https://api.agent1337.example")).toBeTruthy();
     expect(screen.getAllByText("agent-1").length).toBeGreaterThan(0);
     expect(screen.getByText(/Stored · sk-…1234/)).toBeTruthy();
@@ -854,7 +881,7 @@ describe("Phase 4 navigation integration", () => {
     vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "" });
     vi.spyOn(wails, "mcpSettings").mockResolvedValue({ servers: [], status: [] });
     const onUse = vi.fn();
-    render(
+    const { container } = render(
       <LibraryWorkspace
         projects={[project]}
         onOpenRun={vi.fn()}
@@ -862,8 +889,10 @@ describe("Phase 4 navigation integration", () => {
       />,
     );
     expect((await screen.findAllByText("Scan TCP ports on hosts.")).length).toBeGreaterThan(0);
+    expect(container.querySelector(".library-workspace.pp-library")?.getAttribute("data-library-tab")).toBe("tools");
     fireEvent.click(screen.getByRole("button", { name: "Add to workflow" }));
     expect(await screen.findByRole("tab", { name: "Playbooks", selected: true })).toBeTruthy();
+    expect(container.querySelector(".library-workspace")?.getAttribute("data-library-tab")).toBe("playbooks");
     expect(await screen.findByLabelText("Playbook name")).toHaveValue("Port Scan workflow");
 
     fireEvent.click(screen.getByRole("tab", { name: "Integrations" }));

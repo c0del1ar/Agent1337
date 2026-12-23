@@ -17,6 +17,7 @@ needed for the NEXT milestone.
 | [COMPONENT_MIGRATION_MAP.md](COMPONENT_MIGRATION_MAP.md) | Which components migrated in Stage A/B, what changed, and what stays untouched for now |
 | [STAGE_C_SHELL_AUDIT.md](STAGE_C_SHELL_AUDIT.md) | **Stage C audit & migration map:** compositor shell dimensions, rail/sidebar/tile/right-panel/statusbar/overlay audit and pre-edit component migration map |
 | [STAGE_D1_PROJECT_AUDIT.md](STAGE_D1_PROJECT_AUDIT.md) | **Stage D.1 audit & migration map:** Project/Assets/Findings/Evidence/Reports component tree, nested-surface findings, and migration plan |
+| [STAGE_D2_LIBRARY_AUDIT.md](STAGE_D2_LIBRARY_AUDIT.md) | **Stage D.2 audit & migration map:** Library (Tools/Playbooks/Integrations) component tree, nested-surface findings, fixture notes, and migration plan |
 | [STAGE_AB_ACCEPTANCE.md](STAGE_AB_ACCEPTANCE.md) | Verification evidence for Stage A/B: tests, DOM audit metrics, screenshot index, limitations |
 | [SECURITY.md](SECURITY.md) | The security invariants every change must preserve |
 | [NEXT-MILESTONE.md](NEXT-MILESTONE.md) | The remaining backlog, sized and ranked, with design sketches |

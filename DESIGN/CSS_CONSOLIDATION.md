@@ -241,3 +241,41 @@ rule bodies across sheets, all `!important` declarations documented).
   remaining project consumers are migrated and `phantom.css` selectors are
   audited against `project-ws-*`, `project-asset-*`, `project-finding-*`,
   `project-report-*`, and `evidence-*` inventories.
+
+---
+
+## Stage D.2 — Library Workspace consolidation notes
+
+Stage D.2 added §14 in `app/phantom.css` (no new stylesheet, no legacy file
+edits) and scoped every rule under `.pp-library`, `.pp-library-tools`,
+`.pp-library-playbooks`, or `.pp-library-integrations`. No new `!important`
+declarations were added; the file's `!important` count remains 78.
+
+### Consolidated / shared rules
+
+- Library tabs reuse the existing `.project-ws-tabs` / `.project-ws-tab`
+  active-filament selector group by extending the `.pp-ops` group with
+  `.pp-library`; no duplicate tab block was added.
+- Library inline errors/actions extend the shared `.project-inline-error`
+  selectors in §13 with `.pp-library` instead of adding another alert style.
+- Tool rows, meta/requirement/parameter rows, Playbook workflow steps/fields,
+  and Integration rows use flat hairline-separated structure with one
+  technical inset for JSON (`library-json`) or MCP tools/diagnostics
+  (`mcp-tool-list` / `mcp-diag-box`).
+- Playbook connected sequence is owned by `.pb-workflow-list::before` plus
+  `.pb-step-num`; steps themselves carry no border/background.
+- Narrow Library containment is one `@container (max-width: 760px)` block
+  inside §14, refining shared padding, stacked integration rows, field grid,
+  and summary wrapping without a duplicate media query.
+
+### Remaining legacy dependencies (intentional)
+
+| Legacy sheet | Library-owned selectors still present | Disposition |
+|---|---|---|
+| `shell.css` (~8056–8981) | Library layout/split/catalog/detail base, toolbar/form/input layout, legacy `.integration-*`/`.pb-*` structure and responsive base | Kept frozen; Phantom §14 overrides surfaces, typography, spacing, and flat rows under `.pp-library` |
+| `compositor.css` | Unrelated Settings `PlaybookGraph` `.pb-node`/`.pb-graph-*` selectors and custom-provider Settings rows | Kept frozen; not Library-owned |
+| `premium.css` | Settings provider master-detail selectors and global `.pill` base | Kept frozen; Settings/Integrations scoped providers retain their structural styles; `.pp-library .pill` overrides in scope |
+
+Do not delete legacy Library blocks until the remaining Library consumers are
+audited against `library-*`, `pb-*`, `integration*`, and `mcp-*` inventories
+and the Phantom selectors cover their layout states.

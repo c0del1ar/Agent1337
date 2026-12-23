@@ -42,7 +42,7 @@ export function LibraryWorkspace({
   ];
 
   return (
-    <div className="library-workspace">
+    <div className="library-workspace pp-library" data-library-tab={tab}>
       <header className="ops-head library-head">
         <div className="ops-head-copy">
           <span className="ops-eyebrow mono">Library</span>

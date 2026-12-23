@@ -183,10 +183,14 @@ export function PlaybookLibrary({
   const [inspectionStale, setInspectionStale] = useState(false);
   const [busy, setBusy] = useState<"save" | "validate" | "run" | "delete" | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "warn"; msg: string } | null>(null);
+  const [inventoryState, setInventoryState] = useState<
+    Record<string, "loading" | "valid" | "attention" | "unavailable" | "error">
+  >({});
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [convId, setConvId] = useState("");
   const [seedNonce, setSeedNonce] = useState(-1);
   const inspectReq = useRef(0);
+  const listReq = useRef(0);
 
   const dirty = draft ? JSON.stringify(draft) !== baseline : false;
 
@@ -227,6 +231,22 @@ export function PlaybookLibrary({
         if (cur && list.some((p) => p.id === cur)) return cur;
         return list[0]?.id ?? null;
       });
+      const req = ++listReq.current;
+      setInventoryState(Object.fromEntries(list.map((p) => [p.id, "loading" as const])));
+      for (const pb of list) {
+        void playbookInspect(pb.id)
+          .then((insp) => {
+            if (req !== listReq.current) return;
+            setInventoryState((prev) => ({
+              ...prev,
+              [pb.id]: insp.ready ? "valid" : insp.valid ? "unavailable" : "attention",
+            }));
+          })
+          .catch(() => {
+            if (req !== listReq.current) return;
+            setInventoryState((prev) => ({ ...prev, [pb.id]: "error" }));
+          });
+      }
     } catch (err) {
       setPlaybooks(null);
       setError(errorText(err));
@@ -239,6 +259,7 @@ export function PlaybookLibrary({
     void load();
     return () => {
       inspectReq.current++;
+      listReq.current++;
     };
   }, [load]);
 
@@ -491,7 +512,7 @@ export function PlaybookLibrary({
   const inspectionSteps = inspection?.steps ?? [];
 
   return (
-    <div className="library-split" aria-label="Playbook library">
+    <div className="library-split pp-library-playbooks" aria-label="Playbook library">
       <section className="library-catalog" aria-label="Saved playbooks">
         <div className="library-toolbar library-toolbar--playbooks">
           <div className="runs-search library-search">
@@ -578,8 +599,20 @@ export function PlaybookLibrary({
                         </span>
                       ))}
                     </span>
+                    <span className="library-row-requirement">Project required</span>
                   </span>
                   <span className="library-row-side">
+                    {inventoryState[pb.id] && inventoryState[pb.id] !== "loading" && (
+                      <span className={`pp-playbook-state pp-playbook-state--${inventoryState[pb.id]}`}>
+                        {inventoryState[pb.id] === "valid"
+                          ? "Valid"
+                          : inventoryState[pb.id] === "unavailable"
+                            ? "Dependency unavailable"
+                            : inventoryState[pb.id] === "attention"
+                              ? "Needs attention"
+                              : "Unavailable"}
+                      </span>
+                    )}
                     <ChevronRightIcon size={13} />
                   </span>
                 </button>
@@ -733,6 +766,36 @@ export function PlaybookLibrary({
                 ? "The Run is linked to the selected project conversation. Steps still execute deterministically through gateway.Execute without invoking the LLM."
                 : "No conversation is created or required. Tasks and the Run are linked to the project; steps execute sequentially through gateway.Execute."}
             </p>
+
+            <div className="pb-run-summary" aria-label="Pre-execution summary">
+              <div>
+                <span className="pb-run-summary-label">Project</span>
+                <span>{projects.find((p) => p.id === projectId)?.name ?? "Not selected"}</span>
+              </div>
+              <div>
+                <span className="pb-run-summary-label">Conversation</span>
+                <span>
+                  {projectConversations.find((c) => c.id === convId)?.title ||
+                    "None — project-scoped Run"}
+                </span>
+              </div>
+              <div>
+                <span className="pb-run-summary-label">Steps</span>
+                <span className="mono">{draft.steps.length}</span>
+              </div>
+              <div>
+                <span className="pb-run-summary-label">Validation</span>
+                <span>
+                  {inspection
+                    ? inspection.ready
+                      ? "Valid and ready"
+                      : inspection.valid
+                        ? "Dependency unavailable"
+                        : "Needs attention"
+                    : "Not validated"}
+                </span>
+              </div>
+            </div>
 
             <label className="field pb-description-field">
               <span>Description</span>

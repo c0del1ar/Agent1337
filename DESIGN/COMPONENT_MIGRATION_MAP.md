@@ -200,3 +200,18 @@ Pre-edit audit and selector inventory: `DESIGN/STAGE_D1_PROJECT_AUDIT.md`.
 | Reports | `ProjectWorkspace.tsx`, `ReportCompareModal.tsx`, `phantom.css` | Reports history is a flat row list with explicit header row, comparison checkbox, date/file/tasks/path, secondary Open/Workbench actions; export actions remain in panel header. Comparison modal internals flattened: inline coverage summary, hairline technique/table rows, plain semantic deltas; fixed inline 11px footer button to token size. |
 | Tests | `ProjectWorkspace.test.tsx`, `ProjectAssetsPanel.test.tsx`, `ProjectFindingsPanel.test.tsx`, `EvidenceList.test.tsx` | Added structural regression assertions for project root/tab attribute, report rows, asset detail section order/seen markers, findings severity/confidence markers + detail order, and evidence scope/kind markers. |
 | Captures | `docs/screenshots/phantom-purple-d1/` | 17 native captures covering Overview dark/light + details, Assets dark/light + provenance, Findings + evidence reveal, Reports history, narrow 760/520, tab navigation, empty assets/reports, and error reports/findings. |
+
+---
+
+## Stage D.2 — Library Workspace
+
+Pre-edit audit and selector inventory: `DESIGN/STAGE_D2_LIBRARY_AUDIT.md`.
+
+| Area | Files | Change |
+|---|---|---|
+| Library shell | `LibraryWorkspace.tsx`, `phantom.css` | Root `.pp-library` + `data-library-tab`; compact editorial header and shared underline tabs extended from the `.pp-ops` tab rule group. One permanent rail destination with Tools / Playbooks / Integrations; no Workbench rail item. |
+| Tools | `ToolsLibrary.tsx`, `phantom.css` | Root `.library-split.pp-library-tools`; flat editorial inventory with dynamic count, richer capability/binaries search, and category/availability/privilege filters; selected filament; contextual detail identity → Availability & requirements → parameters → restrictions; optional parameter schema collapsed behind progressive disclosure; one technical JSON inset. Availability remains binary readiness only; actions seed conversation/workflow text and never execute tools directly. |
+| Playbooks | `PlaybookLibrary.tsx`, `phantom.css` | Root `.library-split.pp-library-playbooks`; per-playbook backend `playbookInspect` row state (`Valid` / `Dependency unavailable` / `Needs attention` / `Unavailable`), `Project required` metadata, connected vertical workflow sequence with numbered nodes and hairline field rows, required/optional inputs/dependencies/constraints preserved, and inline pre-execution summary (project, conversation, steps, validation). Existing `PlaybookRun → Run → Tasks → Operations`, validation/revalidation, save/delete, and config semantics unchanged. |
+| Integrations | `IntegrationsLibrary.tsx`, `phantom.css` | Root `.integrations-library.pp-library-integrations`; provider/custom provider/MCP sections as flat flow with hairline-separated rows, inline facts, real status dot+label, compact actions; MCP tools/diagnostics are one inset technical well. Masked credentials, omission/replacement, provider activation/test, MCP enable/disable/restart/test/diagnostics behavior untouched. |
+| Tests | `Phase4LibraryWorkbench.test.tsx` | Added scope/root markers, dynamic count, optional-parameter disclosure, privilege filter, binary/capability search, Playbook row requirement/state, pre-execution summary, and connected workflow structural assertions. |
+| Captures | `docs/screenshots/phantom-purple-d2/` | 24 native captures: Tools 01–07, Playbooks 08–13, Integrations 14–19, responsive 20–24, plus dark/light representatives. |
