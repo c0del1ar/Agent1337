@@ -1,0 +1,53 @@
+# Cleanup Artifact — hapus artifact GitHub Actions lama secara manual.
+# Menyimpan N artifact terbaru per nama, hanya menghapus yang lebih tua dari
+# ambang min_age_days, dan tidak pernah menyentuh Release/Release Assets.
+# Default dry_run=true: eksekusi nyata hanya lewat workflow_dispatch eksplisit.
+
+name: cleanup-artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview cleanup without deleting anything"
+        required: false
+        default: true
+        type: boolean
+      keep_latest_per_name:
+        description: "Number of newest artifacts to preserve per artifact name"
+        required: false
+        default: 1
+        type: number
+      min_age_days:
+        description: "Only consider artifacts older than this threshold (days)"
+        required: false
+        default: 7
+        type: number
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: cleanup-artifacts
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Cleanup outdated Actions artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run artifact cleanup
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          KEEP_LATEST_PER_NAME: ${{ inputs.keep_latest_per_name }}
+          MIN_AGE_DAYS: ${{ inputs.min_age_days }}
+        run: node .github/scripts/cleanup-artifacts.mjs
