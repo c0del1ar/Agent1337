@@ -20,17 +20,31 @@ import mainSource from "../main.tsx?raw";
  * menunggu salah satunya diubah.
  */
 
-const CSS = import.meta.glob(["../design/*.css", "../app/*.css"], {
+const CSS = import.meta.glob(["../design/*.css", "../app/*.css", "../app/phantom/*.css"], {
   query: "?raw",
   import: "default",
   eager: true,
 }) as Record<string, string>;
 
+const PHANTOM_MODULES = [
+  "app/phantom/01-shell.css",
+  "app/phantom/02-home.css",
+  "app/phantom/03-chat.css",
+  "app/phantom/04-operations.css",
+  "app/phantom/05-light-corrections.css",
+  "app/phantom/06-right-panel.css",
+  "app/phantom/07-task-drawer.css",
+  "app/phantom/08-overlays.css",
+  "app/phantom/09-project.css",
+  "app/phantom/10-library.css",
+  "app/phantom/11-workbench.css",
+];
+
 const APP_SHEETS = [
   "app/shell.css",
   "app/compositor.css",
   "app/premium.css",
-  "app/phantom.css",
+  ...PHANTOM_MODULES,
 ];
 
 interface Rule {
@@ -130,26 +144,61 @@ describe("urutan lapisan stylesheet", () => {
 });
 
 describe("lapisan Phantom Purple", () => {
-  it("phantom.css tidak memuat literal warna mentah", () => {
-    const css = CSS["../app/phantom.css"];
-    if (css === undefined) throw new Error("stylesheet tidak ditemukan: app/phantom.css");
-    // Komentar tidak dihitung. Hanya var(--token) / color-mix(... var(...)).
-    const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    const raw = withoutComments.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(/g);
-    expect(raw ?? []).toEqual([]);
+  it("entry phantom.css mengimpor modul dalam urutan deterministik", () => {
+    const entry = CSS["../app/phantom.css"];
+    if (entry === undefined) throw new Error("stylesheet tidak ditemukan: app/phantom.css");
+    let last = -1;
+    for (const mod of PHANTOM_MODULES) {
+      const name = mod.replace("app/", "");
+      const at = entry.indexOf(`@import './${name}';`);
+      expect(at, `import ${name} hilang`).toBeGreaterThan(-1);
+      expect(at, `urutan import ${name} salah`).toBeGreaterThan(last);
+      last = at;
+    }
   });
 
-  it("phantom.css hanya berisi aturan ber-scope (tanpa !important liar)", () => {
-    const css = CSS["../app/phantom.css"];
-    if (css === undefined) throw new Error("stylesheet tidak ditemukan: app/phantom.css");
-    const lines = css.split("\n");
-    lines.forEach((line, i) => {
-      if (!line.includes("!important") || line.trim().startsWith("*") || line.trim().startsWith("/*")) {
-        return;
-      }
-      const window = lines.slice(Math.max(0, i - 6), i).join("\n");
-      expect(window, `!important tanpa komentar legacy: baris ${i + 1}`).toMatch(/legacy:/);
-    });
+  it("modul Phantom tidak memuat literal warna mentah", () => {
+    const modules = PHANTOM_MODULES.map((path) => CSS[`../${path}`]);
+    for (const css of modules) expect(css).toBeTruthy();
+    for (const [path, css] of Object.entries(CSS)) {
+      if (!path.includes("/app/phantom/")) continue;
+      // Komentar tidak dihitung. Hanya var(--token) / color-mix(... var(...)).
+      const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+      const raw = withoutComments.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(/g);
+      expect(raw ?? [], path).toEqual([]);
+    }
+  });
+
+  it("modul Phantom hanya berisi aturan ber-scope (tanpa !important liar)", () => {
+    for (const [path, css] of Object.entries(CSS)) {
+      if (!path.includes("/app/phantom/")) continue;
+      if (css === undefined) throw new Error(`stylesheet tidak ditemukan: ${path}`);
+      const lines = css.split("\n");
+      lines.forEach((line, i) => {
+        if (!line.includes("!important") || line.trim().startsWith("*") || line.trim().startsWith("/*")) {
+          return;
+        }
+        const window = lines.slice(Math.max(0, i - 6), i).join("\n");
+        expect(window, `${path}:${i + 1}: !important tanpa komentar legacy`).toMatch(/legacy:/);
+      });
+    }
+  });
+
+  it("anggaran !important per stylesheet tidak meningkat", () => {
+    const count = (css: string) => (css.replace(/\/\*[\s\S]*?\*\//g, "").match(/!important/g) ?? []).length;
+    const base = CSS["../design/base.css"];
+    const shell = CSS["../app/shell.css"];
+    const compositor = CSS["../app/compositor.css"];
+    const premium = CSS["../app/premium.css"];
+    const phantom = Object.entries(CSS)
+      .filter(([path]) => path.includes("/app/phantom/"))
+      .map(([, css]) => css)
+      .join("\n");
+    expect(count(base)).toBeLessThanOrEqual(4);
+    expect(count(shell)).toBeLessThanOrEqual(46);
+    expect(count(compositor)).toBeLessThanOrEqual(117);
+    expect(count(premium)).toBeLessThanOrEqual(75);
+    expect(count(phantom)).toBeLessThanOrEqual(57);
   });
 });
 
@@ -187,7 +236,9 @@ describe("duplikasi antar-stylesheet", () => {
     // Jaga-jaga kalau glob berhenti memuat: parser yang tidak melihat
     // apa-apa akan lolos tanpa memeriksa apapun.
     for (const { path, css } of sheets) {
-      expect(parseRules(css).size, path).toBeGreaterThan(50);
+      const count = parseRules(css).size;
+      if (path.includes("app/phantom/")) expect(count, path).toBeGreaterThan(0);
+      else expect(count, path).toBeGreaterThan(50);
     }
 
     expect(identicalAcross(sheets)).toEqual([]);

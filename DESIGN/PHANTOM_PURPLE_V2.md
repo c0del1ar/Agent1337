@@ -434,3 +434,26 @@ Runs & runtime activity
    Home light, Chat with several tool calls, expanded tool invocation/output,
    multi-agent execution, Operations Runs, narrow compositor.
 6. Keyboard navigation, approvals, drawer/modal behavior unchanged.
+
+---
+
+## Stage E final state
+
+Phantom Purple is now the authoritative migrated design layer. Stage E did not
+change the visual identity; it consolidated ownership and verified consistency:
+
+- `app/phantom.css` is an ordered CSS entry point importing 11 component-owned
+  modules (`phantom/01-shell` … `phantom/11-workbench`) in deterministic order.
+- `tokens.css` remains the only palette/type/spacing/elevation/motion authority.
+  Phantom modules contain zero raw color literals; contrast and font-scale
+  guards remain green.
+- Migrated surfaces: shell/compositor, Home, Chat + trace + agent graph,
+  Operations, Right Panel, Task Detail Drawer, overlays, Project/Assets/
+  Findings/Evidence/Reports, Library (Tools/Playbooks/Integrations), and
+  Workbench (Files/Output/Artifacts/Terminal deferral).
+- Accessibility, responsive (1908/1440/900/760/520), and anti-nested-surface
+  acceptance results are recorded in `STAGE_E_FINAL_ACCEPTANCE.md`.
+- Legacy `shell.css`/`compositor.css`/`premium.css` remain as documented
+  compatibility/structural layers where unmigrated consumers or legacy
+  `!important` conflicts still require them; dead rules and duplicated
+  selection styling were retired with evidence.

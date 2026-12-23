@@ -1,0 +1,365 @@
+/* ============================================================
+ * 12. Stage C — Shared overlay language & responsive shell guards
+ * One scrim token; one elevated surface; consistent header rhythm;
+ * edge drawers slide, centered dialogs fade+scale. Task Detail
+ * Drawer (§10) remains the reference implementation.
+ * ============================================================ */
+
+/* --- Scrim: restrained tint, no blanket blur --- */
+
+.drawer-overlay,
+.approval-modal-overlay {
+  /* legacy: premium.css forces scrim color and backdrop blur with !important */
+  background: var(--scrim) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.palette-overlay {
+  background: var(--scrim);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: fade-in var(--dur-overlay) var(--ease);
+}
+
+:root[data-theme="light"] .drawer-overlay,
+:root[data-theme="light"] .approval-modal-overlay,
+:root[data-theme="light"] .palette-overlay {
+  /* legacy: premium.css light block forces the scrim tint with !important */
+  background: var(--scrim) !important;
+}
+
+/* --- Modal surfaces: one elevated level-2 surface --- */
+
+.approval-inbox-modal,
+.settings-modal,
+.shortcuts-modal,
+.report-compare-modal,
+.scope-panel-modal,
+.findings-panel-modal {
+  /* legacy: premium.css forces glass radius/surface/border/shadow/blur with !important */
+  border-radius: var(--radius-lg) !important;
+  background: var(--surface-elevated) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: var(--shadow-overlay) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.attack-modal,
+.create-project-modal {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: modal-enter var(--dur-overlay) var(--ease);
+}
+
+.palette {
+  /* legacy: premium.css forces glass palette radius/surface/border/shadow/blur with !important */
+  border-radius: var(--radius-lg) !important;
+  background: var(--surface-elevated) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: var(--shadow-overlay) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation: modal-enter var(--dur-overlay) var(--ease);
+}
+
+:root[data-theme="light"] .palette {
+  /* legacy: premium.css light block forces palette surface and shadow with !important */
+  background: var(--surface-elevated) !important;
+  box-shadow: var(--shadow-overlay) !important;
+}
+
+/* --- Modal headers: edge-drawer rhythm, no nested header cards --- */
+
+.shortcuts-modal .drawer-head,
+.attack-modal .drawer-head {
+  min-height: 58px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+}
+
+.shortcuts-modal .drawer-name,
+.attack-modal .drawer-name {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.approval-inbox-modal .approval-inbox-head,
+.report-compare-modal .report-compare-head,
+.scope-panel-modal .report-compare-head,
+.create-project-modal .create-project-head {
+  min-height: 58px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+}
+
+.approval-inbox-modal .approval-inbox-head::after,
+.report-compare-modal .report-compare-head::after,
+.scope-panel-modal .report-compare-head::after {
+  display: none;
+}
+
+.approval-inbox-title,
+.report-compare-title-main,
+.create-project-title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.approval-inbox-title {
+  color: var(--warn);
+}
+
+.report-compare-title-sub,
+.create-project-sub {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+
+.approval-inbox-modal .approval-inbox-head .icon-btn,
+.report-compare-modal .report-compare-head .icon-btn,
+.scope-panel-modal .report-compare-head .icon-btn,
+.findings-panel-modal .report-compare-head .icon-btn,
+.create-project-modal .create-project-head .icon-btn,
+.shortcuts-modal .drawer-head .icon-btn,
+.attack-modal .drawer-head .icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+
+.approval-inbox-modal .approval-inbox-head .icon-btn:hover,
+.report-compare-modal .report-compare-head .icon-btn:hover,
+.scope-panel-modal .report-compare-head .icon-btn:hover,
+.findings-panel-modal .report-compare-head .icon-btn:hover,
+.create-project-modal .create-project-head .icon-btn:hover,
+.shortcuts-modal .drawer-head .icon-btn:hover,
+.attack-modal .drawer-head .icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.approval-inbox-body,
+.report-compare-body,
+.scope-panel-body,
+.shortcuts-body,
+.attack-body,
+.create-project-body {
+  overscroll-behavior: contain;
+}
+
+/* --- Settings: full-window surface, flat chrome --- */
+
+.settings-page {
+  background: var(--bg-app);
+}
+
+.settings-page-header {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.settings-nav-sidebar {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+}
+
+/* --- Popovers and menus: floating only across an interaction boundary --- */
+
+.mode-menu,
+.model-menu,
+.mention-menu,
+.compositor-context-menu,
+.project-actions-menu-body {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.workbench-overlay {
+  background: var(--surface-workspace);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--tile-radius);
+  box-shadow: none;
+}
+
+.workbench-head {
+  background: transparent;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-overlay,
+  .approval-modal-overlay,
+  .palette-overlay,
+  .palette,
+  .approval-inbox-modal,
+  .settings-modal,
+  .shortcuts-modal,
+  .attack-modal,
+  .report-compare-modal,
+  .scope-panel-modal,
+  .findings-panel-modal,
+  .create-project-modal,
+  .mode-menu,
+  .model-menu,
+  .mention-menu,
+  .compositor-context-menu {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* --- Narrow StatusBar: critical state inline, secondary in Details --- */
+
+.statusbar-right > .statusbar-critical + .statusbar-critical {
+  box-shadow: inset 1px 0 0 var(--border-subtle);
+  padding-left: 10px;
+}
+
+@media (max-width: 1120px) {
+  .compositor-statusbar .statusbar-overflow-toggle {
+    display: inline-flex;
+  }
+
+  .compositor-statusbar .statusbar-secondary {
+    display: none;
+    position: absolute;
+    right: 8px;
+    bottom: calc(100% + 8px);
+    z-index: 70;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    min-width: 236px;
+    max-width: min(330px, calc(100vw - 16px));
+    margin: 0;
+    padding: 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    box-shadow: var(--shadow-overlay);
+    animation: modal-enter var(--dur-fast) var(--ease);
+  }
+
+  .compositor-statusbar.is-details-open .statusbar-secondary {
+    display: flex;
+  }
+
+  .compositor-statusbar .statusbar-secondary > * {
+    display: flex;
+    width: 100%;
+    max-width: none;
+    min-height: 34px;
+    justify-content: flex-start;
+    padding: 7px 8px;
+    border-radius: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+    box-shadow: none;
+  }
+
+  .compositor-statusbar .statusbar-secondary > *:last-child {
+    border-bottom: 0;
+  }
+
+  .compositor-statusbar .statusbar-secondary > * + * {
+    padding-left: 8px;
+    box-shadow: none;
+  }
+
+  .compositor-statusbar .statusbar-secondary .statusbar-project-chip {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .compositor-statusbar .statusbar-secondary .statusbar-project-size {
+    display: inline;
+    margin-left: 4px;
+  }
+
+  .compositor-statusbar .statusbar-secondary .statusbar-tile-indicator,
+  .compositor-statusbar .statusbar-secondary .statusbar-widget--palette {
+    display: inline-flex;
+  }
+
+  .compositor-statusbar .statusbar-secondary .statusbar-widget--provider {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .compositor-rail .rail-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .compositor-rail .rail-ws-btn {
+    height: 26px;
+  }
+
+  .compositor-rail .rail-section-caption {
+    margin: 2px 0 1px;
+  }
+
+  .compositor-rail .rail-bottom {
+    width: 28px;
+  }
+
+  .compositor-statusbar {
+    height: auto;
+    min-height: var(--status-bar-h);
+    padding: 3px 6px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .compositor-statusbar .statusbar-left,
+  .compositor-statusbar .statusbar-right {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+
+  .compositor-statusbar .statusbar-right {
+    margin-left: auto;
+  }
+
+  .compositor-statusbar .statusbar-mode-pill,
+  .compositor-statusbar .statusbar-mode-full-tag,
+  .compositor-statusbar .statusbar-scope-chip,
+  .compositor-statusbar .statusbar-widget,
+  .compositor-statusbar .statusbar-overflow-toggle {
+    padding: 2px 5px;
+  }
+
+  .statusbar-left > * + *,
+  .compositor-statusbar .statusbar-overflow-toggle {
+    padding-left: 7px;
+  }
+
+  .compositor-statusbar .statusbar-secondary {
+    right: 6px;
+    bottom: calc(100% + 6px);
+    max-width: calc(100vw - 12px);
+  }
+}

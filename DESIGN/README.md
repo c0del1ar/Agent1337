@@ -19,6 +19,8 @@ needed for the NEXT milestone.
 | [STAGE_D1_PROJECT_AUDIT.md](STAGE_D1_PROJECT_AUDIT.md) | **Stage D.1 audit & migration map:** Project/Assets/Findings/Evidence/Reports component tree, nested-surface findings, and migration plan |
 | [STAGE_D2_LIBRARY_AUDIT.md](STAGE_D2_LIBRARY_AUDIT.md) | **Stage D.2 audit & migration map:** Library (Tools/Playbooks/Integrations) component tree, nested-surface findings, fixture notes, and migration plan |
 | [STAGE_D3_WORKBENCH_AUDIT.md](STAGE_D3_WORKBENCH_AUDIT.md) | **Stage D.3 audit & migration map:** Contextual Workbench component tree, preview/security contracts, nested-surface findings, and migration plan |
+| [STAGE_E_CSS_AUDIT.md](STAGE_E_CSS_AUDIT.md) | **Stage E CSS architecture audit:** stylesheet inventory, component ownership, conflicts, dead-CSS evidence, and consolidation plan |
+| [STAGE_E_FINAL_ACCEPTANCE.md](STAGE_E_FINAL_ACCEPTANCE.md) | **Stage E final acceptance:** final module/token architecture, retired/retained legacy CSS, accessibility, responsive, native evidence, and verification |
 | Stage D.2.1 | MCP startup reload recovery, Integrations action/error hierarchy, Tools filter refinement, task-producing Playbook Run verification, and updated native captures (`docs/screenshots/phantom-purple-d2-1/`) |
 | [STAGE_AB_ACCEPTANCE.md](STAGE_AB_ACCEPTANCE.md) | Verification evidence for Stage A/B: tests, DOM audit metrics, screenshot index, limitations |
 | [SECURITY.md](SECURITY.md) | The security invariants every change must preserve |

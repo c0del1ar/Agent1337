@@ -348,3 +348,29 @@ tab group extended for `.pp-workbench .project-ws-tabs`,
   `flex: 0 0 auto; width: 100%; height: 30px`, preventing column-mode vertical
   expansion while keeping desktop horizontal search flex behavior intact.
 - All other Workbench filter rules remain in the existing scoped §15 block.
+
+---
+
+## Stage E final consolidation notes
+
+- `app/phantom.css` is now a 27-line ordered entry point; the former 13,307-line
+  monolith was split without reordering into 11 modules under `app/phantom/`:
+  `01-shell`, `02-home`, `03-chat`, `04-operations`, `05-light-corrections`,
+  `06-right-panel`, `07-task-drawer`, `08-overlays`, `09-project`, `10-library`,
+  `11-workbench`. `StyleLayers.test.ts` guards the import order and cross-module
+  duplicate-body rule.
+- Selection styling consolidated into one token-based `::selection` rule in
+  `base.css`; raw-color premium selection rule and dead late base rule removed.
+- Evidence-backed dead legacy rules removed from `shell.css` (old `.agent-row*`,
+  `.msg-*` chat classes, `.tool-chip`, `.tool-result-chip`, `.onboard-list`);
+  see `STAGE_E_CSS_AUDIT.md` §D for evidence and retained dynamic selectors.
+- `!important` actual declarations reduced: base 10→4, premium 77→75, phantom
+  59→57; shell (46) and compositor (117) retained. Budget + legacy-comment guards
+  added in `StyleLayers.test.ts`.
+- Visible sub-12px legacy labels tokenized to `--text-meta`; inline 10px styles
+  removed; generic pills/settings/chat badges normalized from uppercase to
+  sentence case while intentional instrument captions remain.
+- Final compiled CSS rule diff added no selectors and changed only the intended
+  18 removed/3 changed blocks; legacy stylesheet structural/visual blocks remain
+  frozen and documented with their remaining ownership reasons in
+  `STAGE_E_FINAL_ACCEPTANCE.md`.

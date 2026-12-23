@@ -496,3 +496,15 @@ Primary files in `docs/screenshots/`:
 - `61`–`63` — Real task drawer states.
 
 Archived earlier sets remain under `docs/screenshots/archive/phase4/` and `docs/screenshots/archive/final/`.
+
+---
+
+## Stage E final verification
+
+Final consolidated implementation and acceptance evidence are documented in
+`DESIGN/STAGE_E_FINAL_ACCEPTANCE.md`; final native captures are indexed in
+`docs/screenshots/phantom-purple-final/README.md`. Phantom CSS is organized as
+ordered component modules under `frontend/src/app/phantom/` loaded through
+`frontend/src/app/phantom.css`. Behavior contracts in this map are unchanged:
+no backend, scope, gateway, approval, Run/Task lifecycle, filesystem security,
+or terminal semantics were modified in Stage E.

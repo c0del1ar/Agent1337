@@ -753,7 +753,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                     <div key={ti.fullName} className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
                       <span
                         className={`tag tag--${ti.risk === "high" ? "error" : ti.risk === "low" ? "ok" : "info"}`}
-                        style={{ fontSize: 10, minWidth: 52, textAlign: "center" }}
+                        style={{ fontSize: "var(--text-meta)", minWidth: 52, textAlign: "center" }}
                       >
                         {ti.risk}
                       </span>
@@ -818,7 +818,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                         </span>
                       )}
                       {d.stderr && (
-                        <pre className="mono" style={{ fontSize: 10, background: "var(--bg-inset)", padding: 6, borderRadius: 4, maxHeight: 120, overflowY: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>
+                        <pre className="mono" style={{ fontSize: "var(--text-meta)", background: "var(--bg-inset)", padding: 6, borderRadius: 4, maxHeight: 120, overflowY: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>
                           {d.stderr}
                         </pre>
                       )}

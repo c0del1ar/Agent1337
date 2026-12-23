@@ -161,3 +161,18 @@ For each redesigned view:
    introducing horizontal scrolling or nested boxes.
 5. Check both Phantom Void and Moonlit Lilac themes; no raw colors, contrast
    preserved.
+
+---
+
+## Stage E final acceptance
+
+- All migrated surfaces (Home, Chat/trace/agents, Operations, Project tabs,
+  Library, Workbench, overlays, Right Panel, Task Drawer) follow the
+  canvas → workspace → contextual/elevated → single technical-inset taxonomy.
+- Remaining insets are purposeful technical wells only: output/log/results,
+  JSON manifest/schema, hex/image preview, diagnostics/tool lists.
+- File/artifact/task/integration rows are flat editorial rows with hairlines
+  and selection filaments; no nested cards or card grids were reintroduced.
+- Stage E audit evidence and responsive/accessibility results live in
+  `STAGE_E_FINAL_ACCEPTANCE.md`; legacy structural CSS retained for unmigrated
+  Settings/legacy surfaces is documented in `CSS_CONSOLIDATION.md`.

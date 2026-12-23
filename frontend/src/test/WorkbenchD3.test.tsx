@@ -7,7 +7,7 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { useRunStore } from "../stores/runStore";
 import * as wails from "../lib/wails";
-import phantomCss from "../app/phantom.css?raw";
+import phantomCss from "../app/phantom/11-workbench.css?raw";
 import type {
   AgentRun,
   RunDetailView,

@@ -277,3 +277,22 @@ Pre-edit audit and contract inventory: `DESIGN/STAGE_D3_WORKBENCH_AUDIT.md`.
   tree bottom scroll cushion; all Workbench filter CSS remains owned by §15.
 - Captures: `docs/screenshots/phantom-purple-d3-1-1/` (9 native captures,
   including dark/light representatives).
+
+---
+
+## Stage E — Final design-system consolidation
+
+- Phantom layer is now 11 ordered modules under `frontend/src/app/phantom/`
+  behind the `app/phantom.css` entry point, preserving exact cascade order:
+  shell → home → chat/agents → operations/guards → light corrections →
+  right panel/composer → task drawer/results → overlays → project → library →
+  workbench.
+- Ownership map: shell/compositor/Home/Chat/Operations/Right Panel/Task Drawer/
+  overlays/Project/Library/Workbench ownership is documented in
+  `STAGE_E_CSS_AUDIT.md` §B and `STAGE_E_FINAL_ACCEPTANCE.md`.
+- Legacy cleanup: dead `.agent-row*`, `.msg-*`, `.tool-chip*`, `.onboard-list`
+  rules removed from `shell.css`; selection rules deduplicated; visible small
+  legacy labels tokenized; `!important` reduced and budget-guarded.
+- Verification: 20 final native captures in
+  `docs/screenshots/phantom-purple-final/`; `STAGE_E_FINAL_ACCEPTANCE.md`
+  records accessibility/responsive/verification outcomes.

@@ -1,0 +1,112 @@
+/* ============================================================
+ * 7. Moonlit Lilac corrections
+ * Legacy premium.css has `:root[data-theme="light"] .x` overrides
+ * (specificity 0,3+) that beat single-class Phantom rules loaded
+ * later. These scoped corrections restore Phantom Purple visuals in
+ * the light theme without touching legacy files.
+ * ============================================================ */
+
+:root[data-theme="light"] .compositor-canvas {
+  background-color: var(--bg-compositor);
+  background-image:
+    var(--atmosphere-primary),
+    var(--atmosphere-secondary),
+    radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: auto, auto, var(--canvas-dot-size) var(--canvas-dot-size);
+  background-position: 0 0, 0 0, 0 0;
+}
+
+:root[data-theme="light"] .compositor-tile {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .compositor-tile--focused {
+  /* legacy: premium.css light block sets an !important purple drop shadow */
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px var(--accent-ring) !important;
+}
+
+:root[data-theme="light"] .compositor-split-group {
+  background: var(--surface-workspace);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="light"] .compositor-split-group .compositor-tile {
+  border: 0;
+  background: var(--surface-workspace);
+}
+
+:root[data-theme="light"] .compositor-split-group .compositor-tile[data-tile-id="tasks"],
+:root[data-theme="light"] .compositor-canvas > .compositor-tile[data-tile-id="tasks"] {
+  background: var(--surface-context);
+}
+
+:root[data-theme="light"] .compositor-split-group .compositor-tile--focused {
+  /* legacy: premium.css light block forces focused border/shadow with !important */
+  border: 0 !important;
+  box-shadow: inset 0 0 0 1px var(--accent-ring) !important;
+}
+
+:root[data-theme="light"] .pp-home .empty-badge {
+  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-theme="light"] .pp-home .empty-title {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: var(--text-primary);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .pp-home .quick-icon-box {
+  background: var(--accent-subtle);
+  border: 0;
+  color: var(--accent);
+}
+
+:root[data-theme="light"] .pp-home .quick-preset-chip:hover {
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .pp-chat .zcode-user-bubble {
+  background: transparent;
+  border: 0;
+}
+
+:root[data-theme="light"] .sidebar .btn-new-chat {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    color-mix(in srgb, var(--accent) 4%, transparent) 70%,
+    transparent
+  );
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .sidebar .btn-new-chat--secondary {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="light"] .composer-bar .composer {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .compositor-statusbar .statusbar-mode-pill {
+  color: var(--accent);
+}
+
+:root[data-theme="light"] .pp-chat .pp-trace.zcode-tool--gate {
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  border-left: 2px solid var(--warn);
+  background: color-mix(in srgb, var(--warn-bg) 70%, var(--bg-surface));
+}

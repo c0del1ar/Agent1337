@@ -1985,7 +1985,7 @@
 }
 
 .settings-back-kbd {
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: var(--text-meta);
   padding: 1px 5px;
   border-radius: 3px;
   background: var(--bg-app);
@@ -2030,10 +2030,10 @@
 }
 
 .settings-nav-section-title {
-  font-size: calc(10px * var(--font-scale, 1));
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.01em;
   color: var(--text-muted);
   padding: var(--space-2) var(--space-2) var(--space-1);
 }
@@ -3134,7 +3134,7 @@ select.settings-input {
 
 /* Provider label di trigger model picker + divider seksi switch. */
 .model-trigger-provider {
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: var(--text-meta);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-muted);

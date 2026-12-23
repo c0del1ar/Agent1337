@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 
 // Dibaca lewat Vite (bukan fs) supaya tidak butuh @types/node.
-const CSS = import.meta.glob(["../design/tokens.css", "../app/*.css"], {
+const CSS = import.meta.glob(["../design/tokens.css", "../app/*.css", "../app/phantom/*.css"], {
   query: "?raw",
   import: "default",
   eager: true,

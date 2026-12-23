@@ -1983,17 +1983,6 @@
   width: 100%;
 }
 
-.msg-body {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  font-size: var(--text-base);
-  line-height: 1.6;
-}
-
 @keyframes pulse {
   0%,
   60%,
@@ -2426,16 +2415,6 @@
   margin-top: 2px;
 }
 
-.agent-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: 4px var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-}
-
 /* ============ agent compact banner (chat header) ============ */
 
 .agent-compact-banner {
@@ -2495,10 +2474,6 @@
   text-decoration: underline;
 }
 
-.agent-row:hover {
-  background: var(--surface-hover, rgba(128, 128, 128, 0.08));
-}
-
 .agent-dot {
   width: 8px;
   height: 8px;
@@ -2537,42 +2512,6 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
   flex-shrink: 0;
-}
-
-.agent-objective {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-primary);
-  min-width: 0;
-}
-
-.agent-row--terminal .agent-objective {
-  color: var(--text-secondary);
-}
-
-.agent-meta {
-  margin-left: auto;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.agent-cancel {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-size: calc(11px * var(--font-scale, 1));
-  flex-shrink: 0;
-}
-
-.agent-cancel:hover {
-  background: var(--error-bg);
-  color: var(--error);
 }
 
 .agent-row-error {
@@ -3368,53 +3307,6 @@ textarea.input {
 }
 
 /* ============ chat (Phase 2) ============ */
-
-.msg-tools {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.tool-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-
-.msg-tool-results {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.tool-result-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-
-button.tool-result-chip:hover {
-  border-color: var(--accent);
-  color: var(--text-primary);
-}
-
-.msg--error .msg-body {
-  border-color: var(--error);
-  background: var(--error-bg);
-  color: var(--error);
-}
 
 /* ============ Actionable Chat Error Card ============ */
 
@@ -4294,8 +4186,8 @@ button.tool-result-chip:hover {
 .settings-sublabel {
   font-size: var(--text-xs);
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  text-transform: none;
+  letter-spacing: 0.01em;
   font-weight: 600;
   margin: var(--space-5) 0 var(--space-2);
 }
@@ -4322,16 +4214,6 @@ input.input {
 
 .th-sort:hover {
   color: var(--text-primary);
-}
-
-.onboard-list {
-  margin: var(--space-2) 0;
-  padding-left: var(--space-5);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
 }
 
 /* preview: PNG artifact + attachment flyout */
@@ -4824,7 +4706,7 @@ input.input {
 
 .task-timer--compact {
   padding: 1px 5px;
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: var(--text-meta);
 }
 
 /* ============ Keyboard Shortcuts Modal (Option 3) ============ */
@@ -5201,10 +5083,10 @@ input.input {
 }
 
 .storage-metric-label {
-  font-size: calc(10px * var(--font-scale, 1));
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.01em;
   color: var(--text-muted);
 }
 
@@ -5216,13 +5098,13 @@ input.input {
 }
 
 .storage-metric-sub {
-  font-size: calc(11px * var(--font-scale, 1));
+  font-size: var(--text-meta);
   color: var(--text-muted);
   margin-top: 2px;
 }
 
 .storage-metric-path {
-  font-size: calc(11px * var(--font-scale, 1));
+  font-size: var(--text-meta);
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
