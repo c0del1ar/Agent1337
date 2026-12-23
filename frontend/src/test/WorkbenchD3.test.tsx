@@ -197,11 +197,46 @@ describe("Stage D.3 Workbench Files and previews", () => {
     expect(phantomCss).toContain(".pp-workbench .wb-terminal-deferred");
     expect(phantomCss).toContain(".pp-workbench .library-select-wrap select");
     expect(phantomCss).toMatch(/\.pp-workbench \.library-select-wrap select[\s\S]*appearance: none/);
+    expect(phantomCss.indexOf(".pp-workbench .wb-filter-row--stack .runs-search")).toBeGreaterThan(
+      phantomCss.indexOf(".pp-workbench .wb-filter-row .runs-search {"),
+    );
+    expect(phantomCss).toMatch(
+      /\.pp-workbench \.wb-filter-row--stack \.runs-search \{[\s\S]*flex: 0 0 auto;[\s\S]*height: 30px;/,
+    );
     expect(phantomCss).toMatch(/@media \(max-width: 900px\)[\s\S]*\.pp-workbench \.wb-pane-grid/);
     expect(phantomCss).toMatch(/\.pp-workbench \.wb-file-row\.is-selected[\s\S]*var\(--accent\)/);
   });
 
-  it("restores a deeply nested initial file and scrolls only the internal tree", async () => {
+  const mockTreeGeometry = (treeHeight: number, sideClipBottom?: number) => {
+    const rect = (top: number, bottom: number): DOMRect =>
+      ({ top, bottom, left: 0, right: 400, width: 400, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    const originalComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element) => {
+      const style = originalComputedStyle(el);
+      return new Proxy(style, {
+        get(target, prop) {
+          if (prop === "overflowY") {
+            if ((el as HTMLElement).classList.contains("wb-side-pane")) return "hidden";
+            if ((el as HTMLElement).classList.contains("wb-tree")) return "auto";
+          }
+          const value = Reflect.get(target, prop);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("wb-tree")) return rect(100, 100 + treeHeight);
+      if (this.classList.contains("wb-side-pane")) return rect(80, sideClipBottom ?? 100 + treeHeight + 12);
+      if (this.dataset.filePath) {
+        const tree = document.querySelector(".wb-tree") as HTMLElement | null;
+        const st = tree?.scrollTop ?? 0;
+        return rect(230 - st, 264 - st);
+      }
+      return rect(0, 1000);
+    });
+  };
+
+  it("restores a deeply nested initial file inside the effective clipped tree viewport", async () => {
     vi.spyOn(wails, "workbenchFiles").mockImplementation(async (pid, path = "") => {
       if (path === "a") {
         return { projectId: pid, path, entries: [{ name: "b", path: "a/b", isDir: true, sizeBytes: 0, modTime: 100 }] };
@@ -218,13 +253,8 @@ describe("Stage D.3 Workbench Files and previews", () => {
       projectId: "ws_1", path: "a/b/deep.txt", name: "deep.txt", sizeBytes: 20,
       modTime: 100, kind: "text", content: "deep preview",
     });
-    const rect = (top: number, bottom: number): DOMRect =>
-      ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      if (this.classList.contains("wb-tree")) return rect(100, 220);
-      if (this.dataset.filePath === "a/b/deep.txt") return rect(260, 295);
-      return rect(0, 0);
-    });
+    // The side pane clips 10px above the tree's own bottom edge.
+    mockTreeGeometry(120, 190);
 
     const { container } = render(
       <WorkbenchPanel
@@ -242,8 +272,52 @@ describe("Stage D.3 Workbench Files and previews", () => {
     expect(await screen.findByText("deep preview")).toBeTruthy();
     await waitFor(() => expect(wails.workbenchFiles).toHaveBeenCalledWith("ws_1", "a/b"));
     const tree = container.querySelector(".wb-tree") as HTMLElement;
+    const row = screen.getByRole("button", { name: /deep\.txt/ });
     await waitFor(() => expect(tree.scrollTop).toBeGreaterThan(0));
-    expect(screen.getByRole("button", { name: /deep\.txt/ }).className).toContain("is-selected");
+    const rowRect = row.getBoundingClientRect();
+    expect(rowRect.top).toBeGreaterThanOrEqual(100 + 4);
+    expect(rowRect.bottom).toBeLessThanOrEqual(190 - 4 + 0.01);
+    expect(tree.scrollTop).toBe(78);
+    expect(row.className).toContain("is-selected");
+    expect(window.scrollY).toBe(0);
+  });
+
+  it.each([
+    { label: "900px", height: 155 },
+    { label: "760px", height: 137 },
+    { label: "520px", height: 122 },
+  ])("keeps the selected row fully inside the effective tree viewport at $label", async ({ height }) => {
+    vi.spyOn(wails, "workbenchFiles").mockResolvedValue({
+      projectId: "ws_1",
+      path: "",
+      entries: [{ name: "last.txt", path: "last.txt", isDir: false, sizeBytes: 20, modTime: 100 }],
+    });
+    vi.spyOn(wails, "workbenchFilePreview").mockResolvedValue({
+      projectId: "ws_1", path: "last.txt", name: "last.txt", sizeBytes: 20,
+      modTime: 100, kind: "text", content: "last preview",
+    });
+    mockTreeGeometry(height);
+
+    const { container } = render(
+      <WorkbenchPanel
+        request={{
+          projectId: "ws_1", projectName: "Acme", section: "files",
+          origin: { kind: "project", label: "Project files · Acme" },
+        }}
+        onClose={vi.fn()}
+        onOpenTask={vi.fn()}
+        onOpenRun={vi.fn()}
+      />,
+    );
+    const row = await screen.findByRole("button", { name: /last\.txt/ });
+    fireEvent.click(row);
+    const tree = container.querySelector(".wb-tree") as HTMLElement;
+    await waitFor(() => expect(tree.scrollTop).toBeGreaterThan(0));
+    const r = row.getBoundingClientRect();
+    const effectiveTop = 100;
+    const effectiveBottom = 100 + height;
+    expect(r.top).toBeGreaterThanOrEqual(effectiveTop + 4);
+    expect(r.bottom).toBeLessThanOrEqual(effectiveBottom - 4 + 0.01);
     expect(window.scrollY).toBe(0);
   });
 
@@ -273,13 +347,7 @@ describe("Stage D.3 Workbench Files and previews", () => {
       projectId: "ws_1", path, name: path.split("/").pop() || path, sizeBytes: 8, modTime: 100,
       kind: "text", content: `preview ${path}`,
     }));
-    const rect = (top: number, bottom: number): DOMRect =>
-      ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      if (this.classList.contains("wb-tree")) return rect(100, 220);
-      if (this.dataset.filePath === "alpha/final.txt") return rect(300, 335);
-      return rect(0, 0);
-    });
+    mockTreeGeometry(120, 190);
 
     const { container } = render(
       <WorkbenchPanel
@@ -299,6 +367,9 @@ describe("Stage D.3 Workbench Files and previews", () => {
     const tree = container.querySelector(".wb-tree") as HTMLElement;
     await waitFor(() => expect(tree.scrollTop).toBeGreaterThan(0));
     const scrolled = tree.scrollTop;
+    const afterSelect = finalRow.getBoundingClientRect();
+    expect(afterSelect.top).toBeGreaterThanOrEqual(104);
+    expect(afterSelect.bottom).toBeLessThanOrEqual(190 - 4 + 0.01);
 
     // Simulate user scrolling upward, then expanding an unrelated folder:
     // selection has not changed, so the view must not jump back.

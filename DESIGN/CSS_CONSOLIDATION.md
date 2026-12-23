@@ -334,3 +334,17 @@ tab group extended for `.pp-workbench .project-ws-tabs`,
 - One scoped `@media (max-width: 900px)` block continues to own narrow
   Workbench containment; search/filters wrap intentionally without hiding
   controls or adding a new toolbar card.
+
+---
+
+## Stage D.3.1.1 — Final Workbench selection & filter layout
+
+- Workbench CSS remains inside the `.pp-workbench` section; no new stylesheet,
+  no global rules, no new `!important`, no raw colors.
+- `.pp-workbench .wb-tree` gained a small `padding-bottom` cushion so a
+  selected last row can sit fully above the effective clipping boundary.
+- Stacked filter ordering was corrected: `.wb-filter-row--stack .runs-search`
+  now follows the base `.wb-filter-row .runs-search` rule and explicitly sets
+  `flex: 0 0 auto; width: 100%; height: 30px`, preventing column-mode vertical
+  expansion while keeping desktop horizontal search flex behavior intact.
+- All other Workbench filter rules remain in the existing scoped §15 block.

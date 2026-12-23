@@ -196,6 +196,8 @@ function FilesPane({
   const previewReq = useRef(0);
   const treeRef = useRef<HTMLUListElement | null>(null);
   const pendingScrollRef = useRef<string | null>(null);
+  const selectedFileRef = useRef<string | null>(initialPath ?? null);
+  const scrollFrameRef = useRef<number | null>(null);
   const dirTokens = useRef<Record<string, number>>({});
   const dirLoading = useRef<Set<string>>(new Set());
   const dirLoaded = useRef<Set<string>>(new Set());
@@ -255,7 +257,9 @@ function FilesPane({
   const openFile = useCallback(
     (filePath: string) => {
       if (!aliveRef.current) return;
-      pendingScrollRef.current = filePath;
+      const changed = selectedFileRef.current !== filePath;
+      selectedFileRef.current = filePath;
+      if (changed) pendingScrollRef.current = filePath;
       setSelectedFile(filePath);
       setActiveDir(parentRelPath(filePath));
       setPreview(null);
@@ -276,30 +280,82 @@ function FilesPane({
     [projectId],
   );
 
-  const scrollSelectedIntoView = useCallback((filePath: string) => {
-    const container = treeRef.current;
-    if (!container) return false;
-    const row = Array.from(container.querySelectorAll<HTMLElement>("[data-file-path]")).find(
-      (el) => el.dataset.filePath === filePath,
-    );
-    if (!row) return false;
-    const c = container.getBoundingClientRect();
-    const r = row.getBoundingClientRect();
-    if (c.height <= 0) return false;
-    const edge = 4;
-    if (r.top < c.top + edge) {
-      container.scrollTop = Math.max(0, container.scrollTop - (c.top + edge - r.top));
-    } else if (r.bottom > c.bottom - edge) {
-      container.scrollTop += r.bottom - (c.bottom - edge);
+  const effectiveTreeViewport = useCallback((container: HTMLElement) => {
+    const base = container.getBoundingClientRect();
+    let top = base.top;
+    let bottom = base.bottom;
+    let node = container.parentElement;
+    while (node && node !== document.body && node !== document.documentElement) {
+      const style = window.getComputedStyle(node);
+      const overflowY = style.overflowY || style.overflow;
+      if (overflowY === "hidden" || overflowY === "clip" || overflowY === "auto" || overflowY === "scroll") {
+        const rect = node.getBoundingClientRect();
+        const borderTop = Number.parseFloat(style.borderTopWidth) || 0;
+        const borderBottom = Number.parseFloat(style.borderBottomWidth) || 0;
+        top = Math.max(top, rect.top + borderTop);
+        bottom = Math.min(bottom, rect.bottom - borderBottom);
+      }
+      node = node.parentElement;
     }
-    return true;
+    return { top, bottom, height: Math.max(0, bottom - top) };
   }, []);
+
+  const scrollSelectedIntoView = useCallback(
+    (filePath: string) => {
+      const container = treeRef.current;
+      if (!container) return false;
+      const row = Array.from(container.querySelectorAll<HTMLElement>("[data-file-path]")).find(
+        (el) => el.dataset.filePath === filePath,
+      );
+      if (!row) return false;
+      const view = effectiveTreeViewport(container);
+      if (view.height <= 0) return false;
+      const r = row.getBoundingClientRect();
+      const edge = 4;
+      const rowHeight = r.bottom - r.top;
+      let delta = 0;
+      if (rowHeight >= view.height - edge * 2) {
+        delta = r.top - (view.top + edge);
+      } else if (r.top < view.top + edge) {
+        delta = r.top - (view.top + edge);
+      } else if (r.bottom > view.bottom - edge) {
+        delta = r.bottom - (view.bottom - edge);
+      }
+      if (delta !== 0) {
+        container.scrollTop = Math.max(0, container.scrollTop + delta);
+      }
+      return true;
+    },
+    [effectiveTreeViewport],
+  );
+
+  const scheduleSelectionScroll = useCallback(
+    (filePath: string) => {
+      if (scrollFrameRef.current !== null) {
+        if (typeof window.cancelAnimationFrame === "function") {
+          window.cancelAnimationFrame(scrollFrameRef.current);
+        } else {
+          window.clearTimeout(scrollFrameRef.current);
+        }
+      }
+      const run = () => {
+        scrollFrameRef.current = null;
+        if (!aliveRef.current || pendingScrollRef.current !== filePath) return;
+        if (scrollSelectedIntoView(filePath)) pendingScrollRef.current = null;
+      };
+      scrollFrameRef.current =
+        typeof window.requestAnimationFrame === "function"
+          ? window.requestAnimationFrame(run)
+          : (window.setTimeout(run, 0) as unknown as number);
+    },
+    [scrollSelectedIntoView],
+  );
 
   useEffect(() => {
     const target = pendingScrollRef.current;
     if (!target) return;
-    if (scrollSelectedIntoView(target)) pendingScrollRef.current = null;
-  }, [selectedFile, tree, scrollSelectedIntoView]);
+    scheduleSelectionScroll(target);
+  }, [selectedFile, tree, scheduleSelectionScroll]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -318,11 +374,20 @@ function FilesPane({
       }
       setActiveDir(parentRelPath(initialPath));
       setSelectedFile(initialPath);
+      selectedFileRef.current = initialPath;
+      pendingScrollRef.current = initialPath;
       openFile(initialPath);
     }
     return () => {
       aliveRef.current = false;
       previewReq.current++;
+      if (scrollFrameRef.current !== null) {
+        if (typeof window.cancelAnimationFrame === "function") {
+          window.cancelAnimationFrame(scrollFrameRef.current);
+        } else {
+          window.clearTimeout(scrollFrameRef.current);
+        }
+      }
     };
     // Only on mount/request identity; later navigation is user action.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -342,6 +407,7 @@ function FilesPane({
 
   const navigateTo = (next: string) => {
     pendingScrollRef.current = null;
+    selectedFileRef.current = null;
     setActiveDir(next);
     setSelectedFile(null);
     setPreview(null);

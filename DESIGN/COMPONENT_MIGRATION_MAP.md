@@ -262,3 +262,18 @@ Pre-edit audit and contract inventory: `DESIGN/STAGE_D3_WORKBENCH_AUDIT.md`.
   final-file selection scroll, unrelated expansion non-jump, and Output filter
   wrapper/label coverage.
 - Captures: `docs/screenshots/phantom-purple-d3-1/` (6 native captures).
+
+---
+
+## Stage D.3.1.1 — Final Workbench selection visibility & Output filter fix
+
+- `WorkbenchPanel.tsx`: effective tree viewport is the intersection of the
+  `.wb-tree` scroll container and every clipping ancestor rect (excluding
+  border widths); selection scroll is minimal, scheduled post-commit, and only
+  runs for a new selection or initial-path restoration. Clipping ancestors and
+  last-row bottom cushion are covered by regression tests at simulated
+  900/760/520 tree heights.
+- `phantom.css`: fixed stacked filter search flex cascade ordering and added
+  tree bottom scroll cushion; all Workbench filter CSS remains owned by §15.
+- Captures: `docs/screenshots/phantom-purple-d3-1-1/` (9 native captures,
+  including dark/light representatives).
