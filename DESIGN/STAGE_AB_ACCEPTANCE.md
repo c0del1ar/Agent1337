@@ -95,3 +95,29 @@ in the native app), 1440×900, dark + light:
 - `09-chat-runtime-preview.png` is fixture-based (isolated testing context) to
   demonstrate live/gate states; the seven required acceptance captures are
   native.
+
+---
+
+## 6. Stage B.1 refinement verification
+
+- `cd frontend && npm test -- --run` → **71 files, 473 tests passed**
+  (added `RightPanelInspector.test.tsx`: 3 tests).
+- `npm run build` → success; `npm audit --audit-level=high` → 0 vulnerabilities.
+- `git diff --check` → clean.
+- Native Wails rebuild (`~/go/bin/wails build`) succeeded; captures stored in
+  `docs/screenshots/phantom-purple-b1/`.
+- Playwright computed-style audit (production bundle, dark + light):
+  - Home: 3 orbital rings present; target input 54px (16.5px mono), dark inset
+    `rgb(13,9,23)` / light `rgb(230,221,244)`; workflows head present; zero
+    horizontal overflow; quick/setup rows transparent with hairline-only borders.
+  - Right panel session summary: transparent/0-border root with 1px bottom
+    hairline; metrics `display:flex`, transparent/0-border each (inline, not cards).
+  - Task inventory: normal rows transparent, 0 border, 0 radius; gate row is a
+    single warning band with 2px warn rail and Allow/Deny; light theme resolves
+    the warn tint and rail from semantic tokens; panel overflow 0.
+  - Workspace Context/Quick Scans: transparent/0-border container, 1px hairline
+    rows, single-column launch list, sentence-case Inter headings.
+  - Operations Agents: flat rows (0 border top, 1px bottom hairline), transparent
+    status pills, 3 status nodes, 13.5px objective copy, zero row gaps.
+  - Console/page errors: none.
+- Updated captures: `docs/screenshots/phantom-purple-b1/01`–`07`.

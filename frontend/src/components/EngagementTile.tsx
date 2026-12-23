@@ -78,7 +78,7 @@ export function EngagementTile({ conversationId }: EngagementTileProps) {
 
   return (
     <section
-      className={`engagement-tile ${worst ? `engagement-tile--${worst}` : ""}`}
+      className={`engagement-tile pp-session-summary ${worst ? `engagement-tile--${worst}` : ""}`}
       aria-label="Engagement overview"
     >
       <button
@@ -91,13 +91,13 @@ export function EngagementTile({ conversationId }: EngagementTileProps) {
           <ShieldIcon size={13} />
         </span>
         <span className="engagement-headline">
-          <span className="engagement-title mono">This session</span>
+          <span className="engagement-title">This session</span>
           <span className="engagement-sub">{engagementHeadline(summary)}</span>
         </span>
         {running > 0 && (
-          <span className="engagement-running mono">
+          <span className="engagement-running">
             <span className="signal-led is-live" />
-            {running}
+            {running} active
           </span>
         )}
         <span className="engagement-caret" aria-hidden="true">
@@ -107,21 +107,21 @@ export function EngagementTile({ conversationId }: EngagementTileProps) {
 
       {open && (
         <div className="engagement-body">
-          <div className="engagement-metrics">
+          <div className="engagement-metrics" aria-label="Session metrics">
             <span className="engagement-metric">
-              <span className="engagement-metric-value mono">{summary.targets}</span>
+              <span className="engagement-metric-value">{summary.targets}</span>
               <span className="engagement-metric-label">hosts</span>
             </span>
             <span className="engagement-metric">
-              <span className="engagement-metric-value mono">{summary.openPorts}</span>
+              <span className="engagement-metric-value">{summary.openPorts}</span>
               <span className="engagement-metric-label">open ports</span>
             </span>
             <span className={`engagement-metric ${summary.findings > 0 ? "is-finding" : ""}`}>
-              <span className="engagement-metric-value mono">{summary.findings}</span>
+              <span className="engagement-metric-value">{summary.findings}</span>
               <span className="engagement-metric-label">findings</span>
             </span>
             <span className="engagement-metric">
-              <span className="engagement-metric-value mono">{summary.tasks}</span>
+              <span className="engagement-metric-value">{summary.tasks}</span>
               <span className="engagement-metric-label">runs</span>
             </span>
           </div>

@@ -124,3 +124,21 @@ their existing structure pending later phases.
 - [ ] Home setup, target prompt, workflow presets, recent navigation.
 - [ ] Compositor shortcuts, workspace modes, sidebar resize/pin, theme toggle.
 - [ ] Reduced motion honored; no console errors.
+
+---
+
+## Stage B.1 — Right Panel, Task Inventory & Home Refinement
+
+Applied on top of Stage A/B without adding stylesheets or backend changes.
+
+| Area | Files | Change |
+|---|---|---|
+| Session summary | `EngagementTile.tsx`, `phantom.css` | Removed card border/background; metrics are an inline group (`24 hosts · 0 open ports · 5 findings · 4 runs`) separated visually by a middle dot; flat severity bar/legend/targets; no metric boxes. |
+| Execution task inventory | `TaskSidebar.tsx`, `phantom.css` | Each task is one flat editorial row: status node, tool name, concise target/input summary, status, progress/duration, ID, `Details ↗`, cancel when running. Selected row gets a subtle surface tint + single 2px Phantom filament; no per-task border/background/radius/shadow; legacy selected-row `!important` rules overridden with documented `legacy:` comments. |
+| Pending approval | `TaskSidebar.tsx`, `phantom.css` | A pending_confirmation task renders as one warning band (warning rail, action description, reason, subject mono, consequence copy, Allow/Deny, Details). Uses existing `taskApprove`/`taskDeny` with optimistic decision + rollback/retry; no semantic change to gateway gates. |
+| Workspace Context + Quick Scans | `TaskSidebar.tsx`, `phantom.css` | Context is a flat definition list (hairline rows, status dot + label for Scope Policy); Quick Scans are compact hairline launch rows with icon and chevron, not a 2×2 card grid. |
+| Surface/Findings tabs | `phantom.css` | Flat sections/rows; only technical previews keep an inset well. |
+| Agent graph integration | `AgentTree` + `OperationsAgents.tsx` + `phantom.css` | Right-panel graph tightened (hidden short ID in compact row, deeper connector indentation, flat detail with hairline left connector, single inset result); Operations Agents rows use the same flat rows/status nodes/no pill boxes. |
+| Home signature | `EmptyState.tsx`, `phantom.css` | Hero copy capped beside a three-ring orbital/measurement reticle with crosshair lines and bottom filament; Assessment Target promoted to 54px target console with accent marker; workflow launch section has a header/hint and clearer title hierarchy; setup/recent stay flat. Active-work strip sits before launch. |
+| Verification | `RightPanelInspector.test.tsx` | Tests right-panel status node/summary/progress/details, pending gate warning band + Allow API call, and Deny rollback/retry. |
+| Captures | `docs/screenshots/phantom-purple-b1/` | Seven native captures covering Home dark/light with right panel, split task rows, Tasks Solo graph + list, pending approval, expanded task detail, and narrow compositor. |

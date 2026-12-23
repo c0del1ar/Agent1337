@@ -371,6 +371,7 @@ export function EmptyState({
         <div className="pp-home-orbits" aria-hidden="true">
           <span />
           <span />
+          <span />
         </div>
         <div className="pp-home-hero-copy">
           <div className="pp-home-brand">
@@ -516,6 +517,112 @@ export function EmptyState({
         </section>
       )}
 
+      {!isFirstRun && activeTasks.length > 0 && (
+        <div className="home-active-band" aria-label="Active work">
+          <span className="home-active-label">
+            <ClockIcon size={12} /> Active work
+          </span>
+          <div className="home-active-list">
+            {activeTasks.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="home-task-chip"
+                onClick={() => openTask(t.id)}
+                title={`Open ${toolDisplayName(t.tool)}`}
+              >
+                <span>{toolDisplayName(t.tool)}</span>
+                <span className={`pill ${statusPillClass(t.status)}`}>{statusLabel(t.status)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <section className="pp-home-launch" aria-label="Assessment launch">
+        {offensiveHint && showScopeBanner && (
+          <div className="mission-scope-hint">
+            <OffensiveScopeHintChip onDismiss={dismissOffensiveScopeBanner} />
+          </div>
+        )}
+        {/* Assessment target specifier */}
+        <div className="mission-target-bar">
+          <div className="mission-target-row">
+            <label htmlFor="mission-target-input" className="mission-target-label">
+              Assessment Target
+            </label>
+            <input
+              id="mission-target-input"
+              type="text"
+              className="mission-target-input"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              placeholder="e.g. 127.0.0.1/32, 192.168.1.0/24, api.target.internal"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleLaunchTarget();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn--primary zcode-btn-sm"
+              onClick={handleLaunchTarget}
+              title="Prepare the surface scan prompt in the composer"
+            >
+              <PlayIcon size={12} />
+              <span>Use prompt</span>
+            </button>
+          </div>
+        </div>
+        <div className="pp-home-workflows-head">
+          <span className="section-label">Workflow launch</span>
+          <span className="pp-home-workflows-hint">Prompts include the target above</span>
+        </div>
+        <div className="quick-grid" role="group" aria-label="Quick reconnaissance workflows">
+          {QUICK_ACTIONS.map((a) => (
+            <div key={a.title} className="quick-tile">
+              <button
+                type="button"
+                className="quick-tile-main"
+                onClick={() => applyPrompt(a.defaultPrompt(target))}
+              >
+                <span className="quick-tile-header">
+                  <span className="quick-icon-box">
+                    <a.icon size={18} />
+                  </span>
+                  <span className="quick-tag">{a.tag}</span>
+                </span>
+                <span className="quick-tile-body">
+                  <span className="quick-title">{a.title}</span>
+                  <span className="quick-sub">{a.sub}</span>
+                </span>
+              </button>
+              <details className="quick-presets-details">
+                <summary>Variants</summary>
+                <div className="quick-presets" aria-label={`${a.title} parameter presets`}>
+                  {a.presets.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      className="quick-preset-chip"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        applyPrompt(p.template(target));
+                      }}
+                      title={`Use preset: ${p.label}`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {!isFirstRun && (recentProjects.length > 0 || recentConvs.length > 0 || activeTasks.length > 0) && (
         <section className="home-recent" aria-label="Continue work">
           <div className="home-recent-head">
@@ -526,28 +633,6 @@ export function EmptyState({
               </button>
             )}
           </div>
-
-          {activeTasks.length > 0 && (
-            <div className="home-active-band" aria-label="Active work">
-              <span className="home-active-label">
-                <ClockIcon size={12} /> Active work
-              </span>
-              <div className="home-active-list">
-                {activeTasks.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className="home-task-chip"
-                    onClick={() => openTask(t.id)}
-                    title={`Open ${toolDisplayName(t.tool)}`}
-                  >
-                    <span>{toolDisplayName(t.tool)}</span>
-                    <span className={`pill ${statusPillClass(t.status)}`}>{statusLabel(t.status)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           <div className="home-recent-grid">
             <div className="home-recent-col">
@@ -642,86 +727,6 @@ export function EmptyState({
           )}
         </section>
       )}
-
-      {offensiveHint && showScopeBanner && (
-        <div className="mission-scope-hint">
-          <OffensiveScopeHintChip onDismiss={dismissOffensiveScopeBanner} />
-        </div>
-      )}
-
-      {/* Assessment target specifier */}
-      <div className="mission-target-bar">
-        <div className="mission-target-row">
-          <label htmlFor="mission-target-input" className="mission-target-label">
-            Assessment Target
-          </label>
-          <input
-            id="mission-target-input"
-            type="text"
-            className="mission-target-input"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-            placeholder="e.g. 127.0.0.1/32, 192.168.1.0/24, api.target.internal"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleLaunchTarget();
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="btn btn--primary zcode-btn-sm"
-            onClick={handleLaunchTarget}
-            title="Prepare the surface scan prompt in the composer"
-          >
-            <PlayIcon size={12} />
-            <span>Use prompt</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="quick-grid" role="group" aria-label="Quick reconnaissance workflows">
-        {QUICK_ACTIONS.map((a) => (
-          <div key={a.title} className="quick-tile">
-            <button
-              type="button"
-              className="quick-tile-main"
-              onClick={() => applyPrompt(a.defaultPrompt(target))}
-            >
-              <span className="quick-tile-header">
-                <span className="quick-icon-box">
-                  <a.icon size={18} />
-                </span>
-                <span className="quick-tag">{a.tag}</span>
-              </span>
-              <span className="quick-tile-body">
-                <span className="quick-title">{a.title}</span>
-                <span className="quick-sub">{a.sub}</span>
-              </span>
-            </button>
-            <details className="quick-presets-details">
-              <summary>Variants</summary>
-              <div className="quick-presets" aria-label={`${a.title} parameter presets`}>
-                {a.presets.map((p) => (
-                  <button
-                    key={p.label}
-                    type="button"
-                    className="quick-preset-chip"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      applyPrompt(p.template(target));
-                    }}
-                    title={`Use preset: ${p.label}`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </details>
-          </div>
-        ))}
-      </div>
 
       <div className="empty-hints" aria-hidden="true">
         <span>

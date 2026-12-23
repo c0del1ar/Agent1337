@@ -76,7 +76,7 @@ export function OperationsAgents({ onOpenRun, onOpenConversation }: OperationsAg
   }, [agents, query, statusFilter]);
 
   return (
-    <div className="ops-panel">
+    <div className="ops-panel pp-ops-agents">
       <div className="ops-panel-head">
         <div>
           <div className="section-label">Agents</div>
@@ -147,9 +147,10 @@ export function OperationsAgents({ onOpenRun, onOpenConversation }: OperationsAg
       {filtered.length > 0 && (
         <ul className="ops-list">
           {filtered.map((a) => (
-            <li key={a.id} className="ops-row">
+            <li key={a.id} className="ops-row pp-agent-row">
               <div className="ops-row-main">
                 <div className="ops-row-top">
+                  <span className={`pp-status-node pp-status-node--${a.status === "running" || a.status === "waiting" ? "info" : a.status === "done" ? "ok" : a.status === "failed" ? "error" : a.status === "idle" ? "warn" : "muted"}`} aria-hidden="true" />
                   <span className="run-entity-title">{a.role || "agent"}</span>
                   <span className={agentPill(a.status)}>
                     <span className="pill-dot" />

@@ -1,12 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CompassIcon, GlobeIcon, PlugIcon, RadioIcon, ShieldIcon, XIcon } from "./icons";
+import {
+  ChevronRightIcon,
+  CompassIcon,
+  GlobeIcon,
+  PlugIcon,
+  RadioIcon,
+  ShieldIcon,
+  XIcon,
+} from "./icons";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { AgentTree } from "./AgentTree";
 import { EngagementTile } from "./EngagementTile";
 import { SurfaceAssetsList } from "./SurfaceAssetsList";
-import { statusLabel, statusPillClass, toolDisplayName, trafficDotClass, TaskTrafficLights } from "./TaskCard";
-import { findingsList, taskCancel, type Finding, type TaskDTO } from "../lib/wails";
+import { statusLabel, toolDisplayName } from "./TaskCard";
+import { ElapsedTimer } from "./ElapsedTimer";
+import {
+  findingsList,
+  taskApprove,
+  taskCancel,
+  taskDeny,
+  taskGet,
+  type Finding,
+  type TaskDTO,
+} from "../lib/wails";
 import { useBugHuntingStatus } from "../lib/bugHuntingStatus";
 import { providerStatusView } from "../lib/providerStatus";
 
@@ -65,6 +82,73 @@ function taskProgressText(t: TaskDTO): string {
   return "";
 }
 
+type TaskTone = "ok" | "info" | "warn" | "error" | "muted";
+
+function taskStatusTone(status?: TaskDTO["status"] | string): TaskTone {
+  switch (status) {
+    case "completed":
+      return "ok";
+    case "running":
+    case "queued":
+      return "info";
+    case "pending_confirmation":
+    case "canceling":
+    case "paused":
+    case "completed_with_errors":
+      return "warn";
+    case "failed":
+      return "error";
+    default:
+      return "muted";
+  }
+}
+
+/** Compact one-line target/input summary for the execution row. */
+function taskInputSummary(t: TaskDTO): string {
+  const p = t.params ?? {};
+  const text = (v: unknown): string => {
+    if (typeof v === "string") return v.trim();
+    if (typeof v === "number") return String(v);
+    if (Array.isArray(v)) {
+      const items = v
+        .filter((x): x is string | number => typeof x === "string" || typeof x === "number")
+        .map(String);
+      if (items.length === 0) return "";
+      return items.length <= 2 ? items.join(", ") : `${items[0]} +${items.length - 1} more`;
+    }
+    return "";
+  };
+  for (const key of [
+    "target",
+    "url",
+    "domain",
+    "host",
+    "asset",
+    "command",
+    "objective",
+    "path",
+    "query",
+    "name",
+    "targets",
+  ]) {
+    const value = text(p[key]);
+    if (!value) continue;
+    const extras: string[] = [];
+    if (key !== "ports" && (typeof p["ports"] === "string" || typeof p["ports"] === "number")) {
+      extras.push(`ports ${String(p["ports"])}`);
+    }
+    if (key !== "method" && typeof p["method"] === "string") extras.push(p["method"]);
+    return extras.length > 0 ? `${value} (${extras.join(", ")})` : value;
+  }
+  return "";
+}
+
+function taskDisplayStatus(t: TaskDTO): string {
+  if (t.status === "pending_confirmation" && t.gateDecision === "approved") return "Approved";
+  if (t.status === "pending_confirmation" && t.gateDecision === "denied") return "Denied";
+  return statusLabel(t.status);
+}
+
 export function TaskSidebar({
   onClose,
   onOpenTask,
@@ -89,6 +173,12 @@ export function TaskSidebar({
   const [activeTab, setActiveTab] = useState<"tasks" | "surface" | "findings">("tasks");
   const [panelFindings, setPanelFindings] = useState<Finding[] | null>(null);
   const [panelFindingsError, setPanelFindingsError] = useState(false);
+  const [gateBusy, setGateBusy] = useState<{ taskId: string; decision: "approved" | "denied" } | null>(null);
+  const [gateError, setGateError] = useState<{
+    taskId: string;
+    decision: "approved" | "denied";
+    message: string;
+  } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -176,8 +266,45 @@ export function TaskSidebar({
     [chatTasks, onOpenTask, selectedIndex]
   );
 
+  const decideGate = useCallback(
+    async (task: TaskDTO, decision: "approved" | "denied") => {
+      if (gateBusy) return;
+      const prevTask = useTaskStore.getState().tasks[task.id];
+      setGateBusy({ taskId: task.id, decision });
+      setGateError(null);
+      useTaskStore.getState().applyGateDecision({
+        taskId: task.id,
+        decision,
+        reason: decision === "denied" ? "denied_by_user" : undefined,
+      });
+      try {
+        if (decision === "approved") {
+          await taskApprove(task.id);
+        } else {
+          await taskDeny(task.id, "denied_by_user");
+        }
+      } catch (err) {
+        if (prevTask) {
+          useTaskStore.getState().applyCreated(prevTask);
+        } else {
+          const fresh = await taskGet(task.id).catch(() => null);
+          if (fresh) useTaskStore.getState().applyCreated(fresh);
+        }
+        const detail = String(err).replace(/^Error:\s*/, "");
+        setGateError({
+          taskId: task.id,
+          decision,
+          message: `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(task.tool)} — ${detail || "the backend did not respond"}.`,
+        });
+      } finally {
+        setGateBusy(null);
+      }
+    },
+    [gateBusy],
+  );
+
   const body = (
-    <div className="task-sidebar-body" style={embedded ? { height: "100%", padding: "var(--space-3)" } : undefined}>
+    <div className="task-sidebar-body pp-task-panel" style={embedded ? { height: "100%" } : undefined}>
       {chatTasks.length > 0 && (
         <div className="task-sidebar-tabs" role="tablist" aria-label="Investigation panels">
           <button
@@ -251,7 +378,7 @@ export function TaskSidebar({
                         onOpenProjectDestination?.(workspaceId, "findings", f.id)
                       }
                     >
-                      <span className={`pill ${f.severity === "critical" || f.severity === "high" ? "pill--warn" : "pill--muted"}`}>
+                      <span className={`pp-task-status pp-task-status--${f.severity === "critical" || f.severity === "high" ? "warn" : "muted"}`}>
                         {f.severity}
                       </span>
                       <span className="task-sidebar-finding-preview-title">{f.title}</span>
@@ -278,30 +405,33 @@ export function TaskSidebar({
 
           {chatTasks.length === 0 ? (
             <div className="task-sidebar-empty">
-              <div className="workspace-context-card" aria-label="Active workspace posture">
+              <div className="workspace-context-card pp-context-block" aria-label="Active workspace posture">
                 <span className="workspace-context-title">Workspace Context</span>
                 <div className="workspace-context-row">
-                  <span className="text-secondary">Scope Policy</span>
+                  <span className="pp-context-label">Scope Policy</span>
                   {bugHunting.guardActive ? (
-                    <span className="pill pill--success mono" style={{ fontSize: "10px" }}>
+                    <span className="pp-context-value pp-context-value--ok">
+                      <span className="pp-status-node pp-status-node--ok" aria-hidden="true" />
                       Enforced
                     </span>
                   ) : bugHunting.enabled ? (
-                    <span className="pill pill--warn mono" style={{ fontSize: "10px" }}>
+                    <span className="pp-context-value pp-context-value--warn">
+                      <span className="pp-status-node pp-status-node--warn" aria-hidden="true" />
                       Needs scope
                     </span>
                   ) : (
-                    <span className="pill pill--muted mono" style={{ fontSize: "10px" }}>
+                    <span className="pp-context-value pp-context-value--muted">
+                      <span className="pp-status-node pp-status-node--muted" aria-hidden="true" />
                       Neutral
                     </span>
                   )}
                 </div>
                 <div className="workspace-context-row">
-                  <span className="text-secondary">Gateway</span>
+                  <span className="pp-context-label">Gateway</span>
                   <span className="workspace-context-val">{providerView.label}</span>
                 </div>
                 <div className="workspace-context-row">
-                  <span className="text-secondary">Local Ledger</span>
+                  <span className="pp-context-label">Local Ledger</span>
                   <span className="workspace-context-val">SQLite Ready</span>
                 </div>
               </div>
@@ -315,7 +445,7 @@ export function TaskSidebar({
                       <button
                         key={q.title}
                         type="button"
-                        className="task-sidebar-quick-btn"
+                        className="task-sidebar-quick-btn pp-quick-launch"
                         onClick={() => {
                           useChatStore.getState().setComposerText(q.prompt);
                           const input =
@@ -325,8 +455,9 @@ export function TaskSidebar({
                         }}
                         title={`Insert "${q.title}" prompt`}
                       >
-                        <Icon size={13} className="accent-icon" />
-                        <span>{q.title}</span>
+                        <Icon size={13} className="accent-icon pp-quick-icon" />
+                        <span className="pp-quick-label">{q.title}</span>
+                        <ChevronRightIcon size={12} className="pp-quick-chevron" aria-hidden="true" />
                       </button>
                     );
                   })}
@@ -334,76 +465,202 @@ export function TaskSidebar({
               </div>
             </div>
           ) : (
-        <>
-          <ul
-            id="tasks-tile-list"
-            className="task-sidebar-list"
-            ref={listRef}
-            tabIndex={0}
-            onKeyDown={handleListKeyDown}
-            role="listbox"
-            aria-label="Tasks list"
-          >
-            {chatTasks.map((t, idx) => {
-              const progress = taskProgressText(t);
-              const isRunning = t.status === "running" || t.status === "queued";
-              const isSelected = idx === selectedIndex;
+            <>
+              <div className="pp-task-list-head">
+                <span className="section-label">Execution tasks</span>
+                <span className="pp-task-list-count mono">{chatTasks.length}</span>
+              </div>
+              <ul
+                id="tasks-tile-list"
+                className="task-sidebar-list"
+                ref={listRef}
+                tabIndex={0}
+                onKeyDown={handleListKeyDown}
+                role="listbox"
+                aria-label="Tasks list"
+              >
+                {chatTasks.map((t, idx) => {
+                  const progress = taskProgressText(t);
+                  const isRunning = t.status === "running" || t.status === "queued";
+                  const isSelected = idx === selectedIndex;
+                  const summary = taskInputSummary(t);
+                  const pendingGate = t.status === "pending_confirmation" && !t.gateDecision;
+                  const tone = taskStatusTone(t.status);
+                  const busyDecision = gateBusy?.taskId === t.id ? gateBusy.decision : null;
+                  const rowError = gateError?.taskId === t.id ? gateError : null;
 
-              return (
-                <li key={t.id} className="task-sidebar-item">
-                  <div
-                    className={`task-sidebar-card mini-window-card ${isSelected ? "is-keyboard-cursor" : ""}`}
-                    onClick={() => {
-                      setSelectedIndex(idx);
-                      onOpenTask(t.id);
-                    }}
-                    onMouseEnter={() => setSelectedIndex(idx)}
-                    role="option"
-                    aria-selected={isSelected}
-                    tabIndex={isSelected ? 0 : -1}
-                  >
-                    <div className="task-sidebar-card-top" style={{ alignItems: "center" }}>
-                      <TaskTrafficLights status={t.status} />
-                      <span className="task-sidebar-tool-name">{toolDisplayName(t.tool)}</span>
-                      <span className={statusPillClass(t.status)}>
-                        {statusLabel(t.status)}
-                      </span>
-                    </div>
-
-                    <div className="task-sidebar-card-meta">
-                      {progress && (
-                        <span className="task-sidebar-metric mono">{progress}</span>
-                      )}
-                      <span className="task-sidebar-id mono">{t.id.slice(0, 8)}…</span>
-                    </div>
-
-                    {isRunning && (
-                      <div className="task-sidebar-card-actions">
-                        <button
-                          type="button"
-                          className="btn btn--danger zcode-btn-sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            taskCancel(t.id).catch(() => undefined);
+                  if (pendingGate) {
+                    return (
+                      <li key={t.id} className="task-sidebar-item">
+                        <div
+                          className={`task-sidebar-card pp-task-row pp-task-row--gate ${
+                            isSelected ? "is-keyboard-cursor" : ""
+                          }`}
+                          onClick={() => {
+                            setSelectedIndex(idx);
+                            onOpenTask(t.id);
                           }}
-                          title="Cancel this task (or press 'c')"
+                          onMouseEnter={() => setSelectedIndex(idx)}
+                          role="option"
+                          aria-selected={isSelected}
+                          tabIndex={isSelected ? 0 : -1}
+                          aria-label={`Approval required for ${toolDisplayName(t.tool)}`}
                         >
-                          Cancel
-                        </button>
+                          <div className="pp-task-gate-head">
+                            <span className="pp-status-node pp-status-node--warn" aria-hidden="true" />
+                            <span className="task-sidebar-tool-name">{toolDisplayName(t.tool)}</span>
+                            <span className="pp-task-gate-level mono">{t.gateLevel || "high"} risk</span>
+                            <span className="pp-task-status pp-task-status--warn">Needs approval</span>
+                          </div>
+                          {(t.gateSubject || summary) && (
+                            <div className="pp-task-gate-subject mono" title={t.gateSubject || summary}>
+                              {t.gateSubject || summary}
+                            </div>
+                          )}
+                          <div className="pp-task-gate-reason">
+                            {t.gateReason || "This tool needs your approval before it can run."}
+                          </div>
+                          <div className="pp-task-gate-consequence">
+                            Allow runs {toolDisplayName(t.tool)}; Deny cancels it. Nothing has run yet —
+                            the agent resumes automatically after your decision.
+                          </div>
+                          {rowError && (
+                            <div className="pp-task-gate-error" role="alert">
+                              <span>{rowError.message}</span>
+                              <button
+                                type="button"
+                                className="pp-task-gate-retry"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void decideGate(t, rowError.decision);
+                                }}
+                              >
+                                Retry
+                              </button>
+                            </div>
+                          )}
+                          <div className="pp-task-gate-actions">
+                            <button
+                              type="button"
+                              className="btn btn--primary pp-task-gate-btn"
+                              disabled={gateBusy !== null}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void decideGate(t, "approved");
+                              }}
+                            >
+                              {busyDecision === "approved" ? "Approving…" : "Allow"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn--danger pp-task-gate-btn"
+                              disabled={gateBusy !== null}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void decideGate(t, "denied");
+                              }}
+                            >
+                              {busyDecision === "denied" ? "Denying…" : "Deny"}
+                            </button>
+                            <span className="pp-task-gate-spacer" />
+                            <button
+                              type="button"
+                              className="pp-task-details-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenTask(t.id);
+                              }}
+                            >
+                              Details ↗
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  }
+
+                  return (
+                    <li key={t.id} className="task-sidebar-item">
+                      <div
+                        className={`task-sidebar-card pp-task-row ${
+                          isSelected ? "is-keyboard-cursor" : ""
+                        }`}
+                        onClick={() => {
+                          setSelectedIndex(idx);
+                          onOpenTask(t.id);
+                        }}
+                        onMouseEnter={() => setSelectedIndex(idx)}
+                        role="option"
+                        aria-selected={isSelected}
+                        tabIndex={isSelected ? 0 : -1}
+                      >
+                        <div className="pp-task-row-main">
+                          <span
+                            className={`pp-status-node pp-status-node--${tone}`}
+                            aria-hidden="true"
+                          />
+                          <span className="task-sidebar-tool-name">{toolDisplayName(t.tool)}</span>
+                          {summary && (
+                            <span className="pp-task-row-summary mono" title={summary}>
+                              {summary}
+                            </span>
+                          )}
+                        </div>
+                        <div className="pp-task-row-meta">
+                          <span className={`pp-task-status pp-task-status--${tone}`}>
+                            {taskDisplayStatus(t)}
+                          </span>
+                          {progress && (
+                            <span className="task-sidebar-metric mono">{progress}</span>
+                          )}
+                          <ElapsedTimer
+                            startedAt={t.startedAt}
+                            finishedAt={t.finishedAt}
+                            createdAt={t.createdAt}
+                            active={isRunning}
+                            compact
+                            className="pp-task-duration"
+                          />
+                          <span className="task-sidebar-id mono">{t.id.slice(0, 8)}…</span>
+                          <span className="pp-task-meta-spacer" />
+                          {isRunning && (
+                            <button
+                              type="button"
+                              className="pp-task-cancel-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                taskCancel(t.id).catch(() => undefined);
+                              }}
+                              title="Cancel this task (or press 'c')"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="pp-task-details-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenTask(t.id);
+                            }}
+                            title="Open task details"
+                            aria-label={`Open ${toolDisplayName(t.tool)} details`}
+                          >
+                            Details ↗
+                          </button>
+                        </div>
                       </div>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="task-sidebar-keys-hint" aria-hidden="true">
-            <span><kbd className="mono">↑</kbd><kbd className="mono">↓</kbd> navigate</span>
-            <span><kbd className="mono">Enter</kbd> details</span>
-            <span><kbd className="mono">c</kbd> cancel</span>
-          </div>
-        </>
-      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="task-sidebar-keys-hint" aria-hidden="true">
+                <span><kbd className="mono">↑</kbd><kbd className="mono">↓</kbd> navigate</span>
+                <span><kbd className="mono">Enter</kbd> details</span>
+                <span><kbd className="mono">c</kbd> cancel</span>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>
