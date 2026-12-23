@@ -52,10 +52,17 @@ xcrun stapler staple build/bin/agent1337.app
 ## 5. Verifikasi rilis
 
 ```bash
-go test -race ./...            # termasuk E2E + scope bypass
+go run ./cmd/gooslint .        # kebijakan suffix filename GOOS + //go:build
+GOOS=windows CGO_ENABLED=0 go build ./...
+GOOS=darwin CGO_ENABLED=0 go build ./...
+go test -race -tags webkit2_41 ./...
 govulncheck ./...              # dependency scan (PLAN/07 §10)
 cd frontend && npm audit
 ```
+
+Gerbang lint nama file dan cross-compile full-module di atas wajib jalan
+untuk perubahan yang menyentuh file platform-specific (`*_GOOS.go`,
+`*_GOOS_test.go`, build tag).
 
 Checklist keamanan penuh ada di PLAN/07 §10 dan dicakup test:
 `internal/gateway/scope_bypass_test.go` (bypass + fuzz), `e2e_test.go`

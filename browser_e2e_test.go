@@ -18,6 +18,7 @@ import (
 	"agent1337/internal/gateway"
 	"agent1337/internal/programs"
 	"agent1337/internal/registry"
+	"agent1337/internal/testutil"
 )
 
 // formPage halaman uji: heading, form POST, teks brief — mirror bentuk
@@ -133,29 +134,7 @@ func approveAndRun(t *testing.T, app *App, taskID string) {
 	if err := app.tasks.Approve(taskID); err != nil {
 		t.Fatalf("approve %s: %v", taskID, err)
 	}
-	deadline := time.After(45 * time.Second)
-	for {
-		row, err := app.db.GetTask(context.Background(), taskID)
-		if err != nil {
-			t.Fatalf("GetTask: %v", err)
-		}
-		switch row.Status {
-		case "completed", "completed_with_errors":
-			return
-		case "failed", "canceled":
-			spec, _, serr := app.gateway.TaskSummary(context.Background(), taskID)
-			reason := ""
-			if serr == nil {
-				reason = strings.Join(spec.Notes, " | ")
-			}
-			t.Fatalf("task %s berakhir %s: %s", taskID, row.Status, reason)
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("task %s timeout (status %s)", taskID, row.Status)
-		case <-time.After(25 * time.Millisecond):
-		}
-	}
+	testutil.WaitTerminal(t, app.db, taskID)
 }
 
 // browserReportFlow alur laporan penuh, identik untuk kedua keluarga
@@ -324,44 +303,28 @@ func TestE2EBrowserStaleRef(t *testing.T) {
 	if err := app.tasks.Approve(res.TaskID); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	// Tunggu terminal FAILED — waitTerminal menolak failed, jadi poll
-	// manual di sini.
-	deadline := time.After(30 * time.Second)
-	for {
-		row, err := app.db.GetTask(context.Background(), res.TaskID)
-		if err != nil {
-			t.Fatalf("GetTask: %v", err)
-		}
-		switch row.Status {
-		case "failed":
-			spec, _, serr := gw.TaskSummary(context.Background(), res.TaskID)
-			if serr != nil {
-				t.Fatalf("TaskSummary: %v", serr)
-			}
-			joined := strings.Join(spec.Notes, "\n")
-			// Dua varian pesan jujur: map ref sudah dibersihkan navigasi
-			// ("tidak ada di snapshot terakhir") atau elemen hilang
-			// ("stale"). Keduanya memerintah snapshot ulang.
-			if !strings.Contains(joined, "re-snapshot") && !strings.Contains(joined, "stale") {
-				t.Fatalf("summary tidak menjelaskan stale: %q", joined)
-			}
-			// Sesi tetap hidup: snapshot ulang memulihkan.
-			snap2, serr := mgr.Snapshot(context.Background(), conv, 8000)
-			if serr != nil {
-				t.Fatalf("snapshot recovery: %v", serr)
-			}
-			if !strings.Contains(snap2.Rendered, "Two") {
-				t.Fatalf("halaman p2 tidak terbaca:\n%s", snap2.Rendered)
-			}
-			return
-		case "completed", "completed_with_errors", "canceled":
-			t.Fatalf("stale click seharusnya gagal, status = %s", row.Status)
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("task stale timeout (status %s)", row.Status)
-		case <-time.After(25 * time.Millisecond):
-		}
+	row := testutil.WaitTerminalAny(t, app.db, res.TaskID)
+	if row.Status != "failed" {
+		t.Fatalf("stale click seharusnya gagal, status = %s", row.Status)
+	}
+	spec, _, serr := gw.TaskSummary(context.Background(), res.TaskID)
+	if serr != nil {
+		t.Fatalf("TaskSummary: %v", serr)
+	}
+	joined := strings.Join(spec.Notes, "\n")
+	// Dua varian pesan jujur: map ref sudah dibersihkan navigasi
+	// ("tidak ada di snapshot terakhir") atau elemen hilang
+	// ("stale"). Keduanya memerintah snapshot ulang.
+	if !strings.Contains(joined, "re-snapshot") && !strings.Contains(joined, "stale") {
+		t.Fatalf("summary tidak menjelaskan stale: %q", joined)
+	}
+	// Sesi tetap hidup: snapshot ulang memulihkan.
+	snap2, serr := mgr.Snapshot(context.Background(), conv, 8000)
+	if serr != nil {
+		t.Fatalf("snapshot recovery: %v", serr)
+	}
+	if !strings.Contains(snap2.Rendered, "Two") {
+		t.Fatalf("halaman p2 tidak terbaca:\n%s", snap2.Rendered)
 	}
 }
 

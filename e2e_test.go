@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
@@ -19,6 +18,7 @@ import (
 	"agent1337/internal/llm"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
+	"agent1337/internal/testutil"
 	"agent1337/internal/tools"
 )
 
@@ -64,7 +64,7 @@ func TestE2EMultiToolChain(t *testing.T) {
 	if d1.Status != "ok" {
 		t.Fatalf("discover = %+v", d1)
 	}
-	waitTerminal(t, db, d1.TaskID)
+	testutil.WaitTerminal(t, db, d1.TaskID)
 
 	// 2) port_scan disambungkan ke hasil discover lewat task:<id>.
 	d2 := app.DevRunTool("port_scan", map[string]any{
@@ -74,7 +74,7 @@ func TestE2EMultiToolChain(t *testing.T) {
 	if d2.Status != "ok" {
 		t.Fatalf("port_scan chain = %+v", d2)
 	}
-	waitTerminal(t, db, d2.TaskID)
+	testutil.WaitTerminal(t, db, d2.TaskID)
 	page, _ := app.TaskResultsPage(d2.TaskID, "open", "", "port", "asc", 0, 10)
 	if page.Total != 2 {
 		t.Fatalf("port_scan open = %d, want 2 (ssh+http)", page.Total)
@@ -87,7 +87,7 @@ func TestE2EMultiToolChain(t *testing.T) {
 	if d3.Status != "ok" {
 		t.Fatalf("service_banner = %+v", d3)
 	}
-	waitTerminal(t, db, d3.TaskID)
+	testutil.WaitTerminal(t, db, d3.TaskID)
 	rows, _, _ := db.QueryResultsFiltered(context.Background(), d3.TaskID, store.ResultQuery{})
 	if len(rows) != 1 || !strings.Contains(rows[0].Detail, "ssh") {
 		t.Fatalf("banner rows = %+v", rows)
@@ -100,7 +100,7 @@ func TestE2EMultiToolChain(t *testing.T) {
 	if d4.Status != "ok" {
 		t.Fatalf("http_probe = %+v", d4)
 	}
-	waitTerminal(t, db, d4.TaskID)
+	testutil.WaitTerminal(t, db, d4.TaskID)
 	httpRows, _, _ := db.QueryResultsFiltered(context.Background(), d4.TaskID, store.ResultQuery{})
 	if len(httpRows) != 1 {
 		t.Fatalf("http rows = %+v", httpRows)
@@ -118,32 +118,6 @@ func TestE2EMultiToolChain(t *testing.T) {
 		t.Fatalf("audit invoke=%d, want >=4", invokes)
 	}
 	_ = tasks
-}
-
-func waitTerminal(t *testing.T, db *store.DB, taskID string) string {
-	t.Helper()
-	deadline := time.After(45 * time.Second)
-	for {
-		row, err := db.GetTask(context.Background(), taskID)
-		if err != nil {
-			t.Fatalf("GetTask: %v", err)
-		}
-		switch row.Status {
-		case "completed", "completed_with_errors":
-			return row.Status
-		case "failed", "canceled":
-			reason := ""
-			if row.FailReason != nil {
-				reason = *row.FailReason
-			}
-			t.Fatalf("task %s berakhir %s (%s)", taskID, row.Status, reason)
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("task %s timeout (status %s)", taskID, row.Status)
-		case <-time.After(25 * time.Millisecond):
-		}
-	}
 }
 
 var registerAllOnce sync.Once

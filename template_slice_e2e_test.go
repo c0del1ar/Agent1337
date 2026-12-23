@@ -6,41 +6,14 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 )
-
-// e2eAuditHasEvent membaca jejak JSONL audit workspace e2e (pola sama
-// dengan auditHasEvent di package gateway).
-func e2eAuditHasEvent(t *testing.T, workspace, event, tool string) bool {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(workspace, "audit", "audit-*.jsonl"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("file audit tidak ditemukan di %s: %v", workspace, err)
-	}
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatalf("baca %s: %v", f, err)
-		}
-		for _, line := range strings.Split(string(raw), "\n") {
-			var rec struct {
-				Event string `json:"event"`
-				Tool  string `json:"tool"`
-			}
-			if json.Unmarshal([]byte(line), &rec) == nil && rec.Event == event && rec.Tool == tool {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 func TestTemplateScanFindingInProjectReport(t *testing.T) {
 	app, db, _, _, _ := newE2EApp(t)
@@ -134,10 +107,10 @@ func TestPlaybookRunsNewUtilitySteps(t *testing.T) {
 	app.playbookRunsWait()
 
 	// Jejak audit e2e ada di workspace yang dibuat newE2EApp.
-	if !e2eAuditHasEvent(t, e2eWorkspace, "tool.invoke", "encode_chain") {
+	if !testutil.AuditHasEventForTool(t, e2eWorkspace, "tool.invoke", "encode_chain") {
 		t.Error("langkah encode_chain harus terinvoke lewat gateway")
 	}
-	if !e2eAuditHasEvent(t, e2eWorkspace, "tool.invoke", "wordlist_info") {
+	if !testutil.AuditHasEventForTool(t, e2eWorkspace, "tool.invoke", "wordlist_info") {
 		t.Error("langkah wordlist_info harus terinvoke lewat gateway")
 	}
 }

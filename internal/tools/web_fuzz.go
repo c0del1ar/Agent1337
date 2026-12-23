@@ -94,14 +94,16 @@ func runWebFuzz(ctx context.Context, in registry.Input, ev registry.Emitter) (re
 	if err := requireAuthResolved(in); err != nil {
 		return registry.Output{}, err
 	}
-	rawTargets, _ := in.Params["targets"].([]string)
+	rawTargets, err := urlParams(in.Params, "targets")
+	if err != nil {
+		return registry.Output{}, err
+	}
 	if len(rawTargets) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
 	}
 
 	wlParam := strParam(in.Params, "wordlist", "default")
 	var words []string
-	var err error
 	// Wordlist proyek (ticket #66): referensi wl:<name> di-resolve ke
 	// <workspace>/wordlists — muncul apa adanya di params task. Bukan
 	// wl: → jalur bawaan embed.

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
@@ -16,6 +15,7 @@ import (
 	"agent1337/internal/llm"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
+	"agent1337/internal/testutil"
 )
 
 // TestDevRunToolEndToEnd menguji jalur produksi penuh tanpa GUI:
@@ -91,31 +91,12 @@ func TestDevRunToolEndToEnd(t *testing.T) {
 		t.Fatalf("TaskList = %v, %v", list, err)
 	}
 
-	// Tunggu terminal DI DB, bukan TaskGet (memori): status memori di-set
-	// di awal finalize, sedangkan artifact/counter/status DB ditulis di
-	// akhir — poll DB menjamin seluruh pipeline selesai sebelum halaman
+	// Tunggu terminal DI DB lewat house helper (bukan state memori):
+	// helper memastikan seluruh pipeline finalize selesai sebelum halaman
 	// hasil/artifact dibaca.
-	deadline := time.After(30 * time.Second)
-	for {
-		row, err := db.GetTask(context.Background(), res.TaskID)
-		if err != nil {
-			t.Fatalf("GetTask: %v", err)
-		}
-		if taskmgr.Status(row.Status).Terminal() {
-			if row.Status != string(taskmgr.StatusCompleted) {
-				reason := ""
-				if row.FailReason != nil {
-					reason = *row.FailReason
-				}
-				t.Fatalf("status = %s (%s)", row.Status, reason)
-			}
-			break
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("timeout; status=%s", row.Status)
-		case <-time.After(20 * time.Millisecond):
-		}
+	row := testutil.WaitTerminal(t, db, res.TaskID)
+	if row.Status != string(taskmgr.StatusCompleted) {
+		t.Fatalf("status = %s, ingin completed", row.Status)
 	}
 
 	page, err := app.TaskResultsPage(res.TaskID, "live", "", "seq", "asc", 0, 10)

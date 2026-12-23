@@ -11,10 +11,10 @@ package taskmgr
 import (
 	"context"
 	"testing"
-	"time"
 
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 )
 
 // fakeExternal mencatat pemanggilan dan mengembalikan output tetap.
@@ -61,28 +61,6 @@ func startManager(t *testing.T) (*Manager, *store.DB) {
 	return m, db
 }
 
-// waitTerminal menunggu status terminal DI DATABASE — bukan memori.
-// Status in-memory di-set di awal finalize, sebelum rename/artifact/DB
-// commit; test yang lanjut membaca DB setelah sinyal memori bisa melihat
-// "running" (dan cleanup menutup DB di tengah finalize → "database is
-// closed"). DB status ditulis paling akhir di finalize, jadi baris
-// terminal = seluruh pipeline selesai.
-func waitTerminal(t *testing.T, m *Manager, id string) {
-	t.Helper()
-	db := m.db
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		row, err := db.GetTask(context.Background(), id)
-		if err == nil && Status(row.Status).Terminal() {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("task %s tidak terminal dalam 5s", id)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 func TestApprovedExternalTaskRunsThroughRunner(t *testing.T) {
 	m, db := startManager(t)
 
@@ -105,7 +83,7 @@ func TestApprovedExternalTaskRunsThroughRunner(t *testing.T) {
 		t.Fatalf("Approve: %v", err)
 	}
 
-	waitTerminal(t, m, task.ID)
+	testutil.WaitTerminal(t, m.db, task.ID)
 
 	row, err := db.GetTask(context.Background(), task.ID)
 	if err != nil {
@@ -149,7 +127,7 @@ func TestApprovedExternalTaskWithoutRunnerFails(t *testing.T) {
 		t.Fatalf("Approve: %v", err)
 	}
 
-	waitTerminal(t, m, task.ID)
+	testutil.WaitTerminalAny(t, m.db, task.ID)
 
 	row, err := db.GetTask(context.Background(), task.ID)
 	if err != nil {
@@ -180,7 +158,7 @@ func TestExternalRunnerUnhandledNameFallsBack(t *testing.T) {
 		t.Fatalf("Approve: %v", err)
 	}
 
-	waitTerminal(t, m, task.ID)
+	testutil.WaitTerminalAny(t, m.db, task.ID)
 
 	row, err := db.GetTask(context.Background(), task.ID)
 	if err != nil {
@@ -210,7 +188,7 @@ func TestExternalRunnerErrorFinalizesFailed(t *testing.T) {
 		t.Fatalf("Approve: %v", err)
 	}
 
-	waitTerminal(t, m, task.ID)
+	testutil.WaitTerminalAny(t, m.db, task.ID)
 	row, err := db.GetTask(context.Background(), task.ID)
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)

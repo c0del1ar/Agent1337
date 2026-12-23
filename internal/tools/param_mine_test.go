@@ -49,7 +49,7 @@ func execParamMine(t *testing.T, target string, maxReq int64) (registry.Output, 
 	em := rowCollector{&rows}
 	out, err := ParamMine().Run(context.Background(), registry.Input{
 		Params: map[string]any{
-			"target": target, "max_requests": maxReq, "timeout_ms": int64(3000),
+			"target": []string{target}, "max_requests": maxReq, "timeout_ms": int64(3000),
 		},
 	}, em)
 	return out, rows, err

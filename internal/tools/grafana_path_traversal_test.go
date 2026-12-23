@@ -681,14 +681,16 @@ func TestGrafanaIPv6Target(t *testing.T) {
 }
 
 func TestGrafanaBadSchemeRejected(t *testing.T) {
-	_, _, em := exploitRun(t, GrafanaPathTraversal(), map[string]any{
-		"targets": []string{"ftp://example.invalid"}, "timeout_ms": int64(500),
-	})
-	if em.counter["errors"] != 1 {
-		t.Fatalf("skema tidak didukung tidak ditolak (counter=%v)", em.counter)
+	em := &collectEmitter{}
+	_, err := GrafanaPathTraversal().Run(testCtx(), registry.Input{
+		Params:  map[string]any{"targets": []string{"ftp://example.invalid"}, "timeout_ms": int64(500)},
+		Workdir: t.TempDir(),
+	}, em)
+	if err == nil || !strings.Contains(err.Error(), "hanya http/https") {
+		t.Fatalf("skema tidak didukung err = %v, ingin penolakan http/https", err)
 	}
-	if em.counter["confirmed"] != 0 {
-		t.Fatalf("skema tidak didukung dilaporkan confirmed (counter=%v)", em.counter)
+	if em.counter["errors"] != 0 || em.counter["confirmed"] != 0 {
+		t.Fatalf("skema tidak didukung harus ditolak sebelum run (counter=%v)", em.counter)
 	}
 }
 

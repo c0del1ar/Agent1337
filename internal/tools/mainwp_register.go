@@ -413,7 +413,10 @@ type mainwpOutcome struct {
 }
 
 func runMainWPRegister(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	urls := exploitTargets(in.Params, ev)
+	urls, err := exploitTargets(in.Params, ev)
+	if err != nil {
+		return registry.Output{}, err
+	}
 	if len(urls) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
 	}

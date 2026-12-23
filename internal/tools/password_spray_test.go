@@ -60,7 +60,7 @@ func sprayRun(t *testing.T, srvURL string, params map[string]any) (registry.Outp
 	if params == nil {
 		params = map[string]any{}
 	}
-	params["login_url"] = srvURL
+	params["login_url"] = []string{srvURL}
 	params["users"] = users
 	params["passwords"] = passes
 	ev := &wrapCollector{}
@@ -149,7 +149,7 @@ func TestPasswordSprayComboCapRefused(t *testing.T) {
 		TaskID:  "t_spray_cap",
 		Workdir: dir,
 		Params: map[string]any{
-			"login_url": srv.URL, "users": users, "passwords": passes,
+			"login_url": []string{srv.URL}, "users": users, "passwords": passes,
 			"body_template": `{"u":"{{user}}"}`, "timeout_ms": int64(30000),
 		},
 	}, &wrapCollector{})
@@ -173,4 +173,57 @@ func FuzzSprayTemplate(f *testing.F) {
 			t.Fatalf("slot {{pass}} tidak terinjeksi: %q", out)
 		}
 	})
+}
+
+func TestPasswordSprayRejectsMultipleLoginURLs(t *testing.T) {
+	srv := sprayFixture(t, "bob", "Summer2024!", 0)
+	dir := t.TempDir()
+	users := filepath.Join(dir, "u.txt")
+	passes := filepath.Join(dir, "p.txt")
+	os.WriteFile(users, []byte("bob\n"), 0o644)
+	os.WriteFile(passes, []byte("Summer2024!\n"), 0o644)
+	_, err := PasswordSpray().Run(context.Background(), registry.Input{
+		TaskID: "t_spray_multi", Workdir: dir,
+		Params: map[string]any{
+			"login_url": []string{srv.URL + "/one", srv.URL + "/two"},
+			"users":     users, "passwords": passes,
+			"body_template": `{"u":"{{user}}","p":"{{pass}}"}`,
+		},
+	}, &wrapCollector{})
+	if err == nil || !strings.Contains(err.Error(), "satu URL") {
+		t.Fatalf("multiple login_url harus ditolak, err = %v", err)
+	}
+}
+
+func TestPasswordSprayEmitterCountersAreDeltas(t *testing.T) {
+	srv := sprayFixture(t, "bob", "Summer2024!", 0)
+	dir := t.TempDir()
+	users := filepath.Join(dir, "users.txt")
+	passes := filepath.Join(dir, "pass.txt")
+	os.WriteFile(users, []byte("alice\nbob\n"), 0o644)
+	os.WriteFile(passes, []byte("WrongPass!\nSummer2024!\n"), 0o644)
+	em := &collectEmitter{}
+	out, err := PasswordSpray().Run(context.Background(), registry.Input{
+		TaskID: "t_spray_emit", Workdir: dir,
+		Params: map[string]any{
+			"login_url": []string{srv.URL + "/login"},
+			"users":     users, "passwords": passes,
+			"body_template":  `{"u":"{{user}}","p":"{{pass}}"}`,
+			"success_marker": "dashboard",
+			"interval_ms":    int64(0), "timeout_ms": int64(60000),
+		},
+	}, em)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if em.counter["attempts"] != out.Summary.Counters["attempts"] {
+		t.Fatalf("emitter attempts = %d, stored summary attempts = %d (double-count?)",
+			em.counter["attempts"], out.Summary.Counters["attempts"])
+	}
+	if em.counter["found"] != 1 || out.Summary.Counters["found"] != 1 {
+		t.Fatalf("found emitter=%d summary=%d, want 1", em.counter["found"], out.Summary.Counters["found"])
+	}
+	if em.counter["attempts"] != 4 {
+		t.Errorf("attempts = %d, want 4 (no post-loop total)", em.counter["attempts"])
+	}
 }

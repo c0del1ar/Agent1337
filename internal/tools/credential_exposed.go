@@ -457,7 +457,10 @@ type credFinding struct {
 }
 
 func runCredentialExposed(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	urls := targetsParam(in.Params)
+	urls, err := urlParams(in.Params, "targets")
+	if err != nil {
+		return registry.Output{}, err
+	}
 	samplePath := strings.TrimSpace(strParam(in.Params, "sample", ""))
 	if len(urls) == 0 && samplePath == "" {
 		return registry.Output{}, fmt.Errorf("tidak ada sumber: isi targets (URL) atau sample (att:<id>)")

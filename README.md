@@ -238,8 +238,9 @@ GARBLE_SEED=<contents of the .seed file> bash build/release.sh
 The `-tiny` trade-off: panic stack traces lose line info — which is exactly
 why the release seed is stored; rebuild with the same seed to debug a crash.
 
-**CI** (`.github/workflows/ci.yml`): pushes and PRs run vet/gofmt/tests and
-the frontend suite across 3 OSes; pushing a `v*` tag adds a garble release
+**CI** (`.github/workflows/ci.yml`): pushes and PRs run the GOOS filename
+lint, full-module Windows/Darwin cross-compile, vet/gofmt/tests, and the
+frontend suite across 3 OSes; pushing a `v*` tag adds a garble release
 build per OS as an artifact.
 
 ## Project structure

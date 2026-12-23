@@ -149,8 +149,9 @@ func lastAgentIDIn(text string) string {
 	return all[len(all)-1]
 }
 
-// waitTerminal menunggu semua agen ber-id ini mencapai status terminal.
-func waitTerminal(t *testing.T, db *store.DB, ids ...string) []store.Agent {
+// waitAgentsTerminal menunggu semua agen ber-id ini mencapai status terminal.
+// (Berbeda dari testutil.WaitTerminal yang menunggu baris task di SQLite.)
+func waitAgentsTerminal(t *testing.T, db *store.DB, ids ...string) []store.Agent {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -332,7 +333,7 @@ func TestWorkerSpawnParentsToWorker(t *testing.T) {
 		t.Fatalf("pohon tidak lengkap: orch=%q root=%d", orchID, len(root))
 	}
 
-	rows := waitTerminal(t, db, root[0].ID, leaf[0].ID)
+	rows := waitAgentsTerminal(t, db, root[0].ID, leaf[0].ID)
 	for _, a := range rows {
 		if a.Status != store.AgentStatusDone {
 			t.Errorf("agent %s status = %s, ingin done", a.ID, a.Status)
@@ -395,7 +396,7 @@ func TestWorkerFinishCancelsRunningChildren(t *testing.T) {
 
 	// Root selesai normal → leaf yang masih memblock harus terbawa
 	// canceled oleh cancel ctx root.
-	rows := waitTerminal(t, db, root[0].ID, leaf[0].ID)
+	rows := waitAgentsTerminal(t, db, root[0].ID, leaf[0].ID)
 	if rows[0].Status != store.AgentStatusDone {
 		t.Errorf("root status = %s, ingin done", rows[0].Status)
 	}
@@ -496,7 +497,7 @@ func TestParallelSpawnsRunConcurrently(t *testing.T) {
 			t.Errorf("worker %s parent = %v, ingin %q", w.ID, w.ParentID, orchID)
 		}
 	}
-	rows := waitTerminal(t, db, ids...)
+	rows := waitAgentsTerminal(t, db, ids...)
 	for _, a := range rows {
 		if a.Status != store.AgentStatusDone {
 			t.Errorf("worker %s status = %s, ingin done", a.ID, a.Status)
@@ -589,7 +590,7 @@ func TestConcurrentSpawnsRespectCap(t *testing.T) {
 	if err := rt.StopTurn(context.Background(), convID); err != nil {
 		t.Fatalf("StopTurn: %v", err)
 	}
-	waitTerminal(t, db, workerIDs...)
+	waitAgentsTerminal(t, db, workerIDs...)
 }
 
 // ---------------------------------------------------------------------------
@@ -680,7 +681,7 @@ func TestCancelTreeKillsDescendants(t *testing.T) {
 		t.Fatalf("CancelAgent: %v", err)
 	}
 
-	rows := waitTerminal(t, db, root[0].ID, leaf[0].ID)
+	rows := waitAgentsTerminal(t, db, root[0].ID, leaf[0].ID)
 	if rows[0].Status != store.AgentStatusCanceled {
 		t.Errorf("root status = %s, ingin canceled", rows[0].Status)
 	}
@@ -756,7 +757,7 @@ func TestStopTurnCancelsWorkers(t *testing.T) {
 
 	// Cancel itu async: worker goroutine butuh sejenak untuk mengamati ctx
 	// yang cancel lalu menulis statusnya — jadi POLL, bukan cek sekali.
-	rows := waitTerminal(t, db, workers[0].ID)
+	rows := waitAgentsTerminal(t, db, workers[0].ID)
 	if rows[0].Status != store.AgentStatusCanceled {
 		t.Errorf("worker status = %s, ingin canceled setelah StopTurn", rows[0].Status)
 	}
@@ -927,7 +928,7 @@ func TestAgentAskRoundTrip(t *testing.T) {
 	// saat worker masih di iterasi 3 — koneksi putus → retry transient →
 	// goroutine bocor ke test berikutnya (kelas race yang sama dengan
 	// TestConcurrentSpawnsRespectCap).
-	waitTerminal(t, db, workers[0].ID)
+	waitAgentsTerminal(t, db, workers[0].ID)
 }
 
 // TestAgentAskToTerminalTargetFails: bertanya ke worker yang sudah selesai
@@ -1064,7 +1065,7 @@ func TestBroadcastReachesActiveWorkers(t *testing.T) {
 	}
 	close(proceed)
 
-	rows := waitTerminal(t, db,
+	rows := waitAgentsTerminal(t, db,
 		waitWorkersByTag(t, db, convID, "M3:bc1|", 1)[0].ID,
 		waitWorkersByTag(t, db, convID, "M3:bc2|", 1)[0].ID,
 	)

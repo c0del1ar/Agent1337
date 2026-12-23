@@ -1,6 +1,7 @@
 package main
 
 import (
+	"agent1337/internal/testutil"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,7 @@ func TestE2EWebCrawl(t *testing.T) {
 	if res.Status != "ok" {
 		t.Fatalf("web_crawl rejected: %+v", res)
 	}
-	waitTerminal(t, db, res.TaskID)
+	testutil.WaitTerminal(t, db, res.TaskID)
 
 	arts, _ := app.TaskArtifacts(res.TaskID)
 	names := ""

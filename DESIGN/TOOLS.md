@@ -47,6 +47,16 @@ Field-by-field, with the *why*:
 | `ChainStates` | Which result states other tools may consume via `task:<id>` (§4). Empty means legacy `live`/`open`. |
 | `MitreID/Name` | Feeds the ATT&CK coverage matrix in reports. |
 
+**ParamURL contract.** The gateway delivers every `ParamURL` param to
+`Run` as a `[]string` (it splits comma/newline input, expands `task:<id>`,
+validates http/https + host, and dedupes). Tools must read `url` params
+only through `internal/tools/urls.go`: `singleURLParam(params, key)` for
+single-target params (returns one validated URL; rejects missing, empty,
+invalid, or multiple values instead of picking the first) and
+`urlParams(params, key)` for list-valued params (accepts the gateway
+`[]string` plus the legacy direct-call comma/newline string form). Do not
+hand-roll another ParamURL parser.
+
 ## 2. Execution contract
 
 ```go
@@ -103,6 +113,16 @@ Rules, and why:
 Report HTML (`internal/report`) is built from the same data: rows per
 task, counters, ATT&CK matrix from the manifests, hardening checklists
 from `Category`.
+
+### Emitter counter contract
+
+Emitter counters are additive. Emit per-event deltas, never a running
+total after the loop. TaskSummary reads accumulated database counters:
+`taskmgr` overwrites `Summary.Counters` with the emitter snapshot and
+stores it in `task_counters`, so a per-attempt `ev.Counter("attempts", 1)`
+plus a post-loop `ev.Counter("attempts", total)` doubles the ledger value.
+If a counter is only emitted once after the loop, keep it that way; do not
+also emit it incrementally.
 
 ## 3. How tools work end to end
 
@@ -407,6 +427,33 @@ supplies a skill name, never a path.
    from the manifest.
 6. No changes needed in the agent loop, UI, or reports — manifests
    flow everywhere automatically. That is the point.
+7. **Cross-platform files & compile gate.** A `_GOOS.go` / `_GOOS_GOARCH.go`
+   filename is for a genuinely platform-specific implementation file
+   (`computer_linux.go`, `hardening_windows_windows.go`) and creates an
+   implicit build constraint; leave those names alone. Shared tests must
+   not use an implicit platform suffix—Go silently skips them on other
+   OSes. Put platform-specific tests in a neutral filename with an
+   explicit `//go:build` constraint; remember an explicit build tag does
+   not cancel an implicit filename constraint. Run all three gates for
+   platform-sensitive changes:
+   ```bash
+   go run ./cmd/gooslint .
+   GOOS=windows CGO_ENABLED=0 go build ./...
+   GOOS=darwin CGO_ENABLED=0 go build ./...
+   ```
+   The filename lint and both full-module cross-compiles run in CI's early
+   lint job.
+8. **ParamURL params** go through the shared dual-type reader in
+   `internal/tools/urls.go` (`singleURLParam` / `urlParams`); the gateway
+   delivers `[]string`. Never read a single-target URL with a string-only
+   assertion or pick `[0]` out of multiple entries.
+9. **Emitter counters** are additive: emit per-event deltas, never a
+   running total after the loop. `TaskSummary` reads accumulated database
+   counters.
+10. **Tests** reuse `internal/testutil`: `WaitTerminal` (DB-backed wait;
+    fails on failed/canceled with the real reason), `WaitTerminalAny` only
+    when asserting failure, and `AuditHasEvent` /
+    `AuditHasEventForTool` (per-line JSONL field match, never substring).
 
 ## 7. The binary wrapper pattern
 

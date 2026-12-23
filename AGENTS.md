@@ -24,7 +24,8 @@ Every change must match the checks in `.github/workflows/ci.yml` so tests that p
 
 Run the full CI gate before pushing (create a placeholder `frontend/dist/index.html` if `frontend/dist` is absent so `go:embed` compiles):
 
-- Formatting & static analysis: `test -z "$(gofmt -l .)"`, `go vet -tags webkit2_41 ./...`, `staticcheck ./...`, `govulncheck ./...`, and `GOOS=darwin CGO_ENABLED=0 go build ./internal/...`.
+- Cross-platform gates (full module): `go run ./cmd/gooslint .`, `GOOS=windows CGO_ENABLED=0 go build ./...`, and `GOOS=darwin CGO_ENABLED=0 go build ./...`.
+- Formatting & static analysis: `test -z "$(gofmt -l .)"`, `go vet -tags webkit2_41 ./...`, `staticcheck ./...`, and `govulncheck ./...`.
 - Go suite with race detector: `go test -race -tags webkit2_41 ./...`.
 - Frontend (`frontend/`): `npm test`, `npm audit --audit-level=high`, and `npm run build`.
 
@@ -35,3 +36,5 @@ Run the full CI gate before pushing (create a placeholder `frontend/dist/index.h
 - **Give browser tests Windows headroom & clean teardown**: Set `timeout_ms` to at least `15000`–`20000` for headless browser tests under `-race`, and clean temporary browser profile dirs with a brief `os.RemoveAll` retry after `Shutdown()` so exiting helper processes never fail `t.TempDir()` cleanup.
 - **Sync error assertions**: When changing user-facing or tool error strings, search and update every matching test assertion in the same change — including E2E tests that skip when a browser binary is absent locally.
 - **Eliminate async races**: Await background workers/goroutines (`waitAgentTerminal` or explicit completion signals) and guard shared mock/script state with mutexes before reading test assertions.
+- **Go filename constraints**: `*_GOOS.go` / `*_GOOS_GOARCH.go` is for genuine platform-specific implementations; `*_GOOS_test.go` without an explicit matching `//go:build` is banned because Go silently skips it on other OSes. Platform-specific tests use a neutral filename + explicit `//go:build`; an explicit build tag does not cancel an implicit filename suffix. Run `go run ./cmd/gooslint .` plus both full-module `GOOS` builds above.
+- **Shared test helpers**: E2E/gateway/taskmgr tests use `internal/testutil.WaitTerminal`, `WaitTerminalAny` (failure-asserting tests only), and `AuditHasEvent`/`AuditHasEventForTool` instead of local polling loops or substring audit checks.

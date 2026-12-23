@@ -305,8 +305,10 @@ func WebVulnProbe() *registry.Tool {
 	}
 }
 
-// targetsParam membaca param targets: []string dari gateway, ATAU string
-// comma-separated dari pemanggilan langsung (dev/test).
+// targetsParam is the legacy list reader for ParamHostlist consumers
+// (ldap_enum, smb_enum, ssh_audit): []string from the gateway, or a
+// comma-separated string from direct dev/test calls. ParamURL consumers
+// use urlParams instead, which also validates http(s) URLs.
 func targetsParam(params map[string]any) []string {
 	switch v := params["targets"].(type) {
 	case []string:
@@ -337,7 +339,10 @@ func runWebVulnProbe(ctx context.Context, in registry.Input, ev registry.Emitter
 	if err := requireAuthResolved(in); err != nil {
 		return registry.Output{}, err
 	}
-	urls := targetsParam(in.Params)
+	urls, err := urlParams(in.Params, "targets")
+	if err != nil {
+		return registry.Output{}, err
+	}
 	if len(urls) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
 	}

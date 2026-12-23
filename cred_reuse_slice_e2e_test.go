@@ -23,6 +23,7 @@ import (
 
 	"agent1337/internal/programs"
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -119,7 +120,7 @@ func TestLateralMovementSliceSameCredentialManyDoors(t *testing.T) {
 		if err := app.tasks.Approve(res.TaskID); err != nil {
 			t.Fatalf("Approve %s: %v", tool, err)
 		}
-		waitTerminal(t, db, res.TaskID)
+		testutil.WaitTerminal(t, db, res.TaskID)
 		return res.TaskID
 	}
 

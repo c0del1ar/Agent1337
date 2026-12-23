@@ -107,7 +107,10 @@ type cookieVerdict struct {
 }
 
 func runCookieAudit(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	urls := targetsParam(in.Params)
+	urls, err := urlParams(in.Params, "targets")
+	if err != nil {
+		return registry.Output{}, err
+	}
 	if len(urls) == 0 {
 		return registry.Output{}, fmt.Errorf("targets kosong")
 	}

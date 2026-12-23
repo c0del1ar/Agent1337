@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"agent1337/internal/registry"
+	"agent1337/internal/testutil"
 )
 
 var computerProbeOnce sync.Once
@@ -41,7 +42,7 @@ func TestComputerControlRequiresOptInSetting(t *testing.T) {
 	if !strings.Contains(res.Error, "computer control is disabled") {
 		t.Errorf("error harus menjelaskan opt-in: %s", res.Error)
 	}
-	if !auditHasEvent(t, dir, "policy.deny") {
+	if !testutil.AuditHasEvent(t, dir, "policy.deny") {
 		t.Error("blok computer control harus teraudit policy.deny")
 	}
 

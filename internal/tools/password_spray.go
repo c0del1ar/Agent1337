@@ -114,23 +114,11 @@ func renderSprayBody(template, user, pass string) string {
 	return strings.ReplaceAll(out, "{{pass}}", pass)
 }
 
-// singleURLEnumParam pembaca dua-tipe untuk param URL tunggal: gateway
-// mengirim []string (ParamURL di-resolve finalizeURLs), jalur langsung
-// mengirim string (pola jwtSingleTarget).
-func singleURLEnumParam(params map[string]any, key string) string {
-	switch v := params[key].(type) {
-	case []string:
-		if len(v) > 0 {
-			return strings.TrimSpace(v[0])
-		}
-	case string:
-		return strings.TrimSpace(v)
-	}
-	return ""
-}
-
 func runPasswordSpray(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
-	loginURL := singleURLEnumParam(in.Params, "login_url")
+	loginURL, err := singleURLParam(in.Params, "login_url")
+	if err != nil {
+		return registry.Output{}, err
+	}
 	tpl := strParam(in.Params, "body_template", "")
 	if tpl == "" {
 		return registry.Output{}, fmt.Errorf("body_template wajib — JSON body dengan slot {{user}}/{{pass}}")
