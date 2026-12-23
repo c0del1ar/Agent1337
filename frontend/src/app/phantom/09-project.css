@@ -916,6 +916,16 @@
   font-size: var(--text-meta);
 }
 
+.pp-project .project-asset-filters .pp-select-control,
+.pp-project .project-finding-filters .pp-select-control {
+  flex: 0 1 140px;
+  min-width: 0;
+}
+
+.pp-project .project-finding-filters .pp-select-control {
+  max-width: 190px;
+}
+
 .pp-project .project-finding-filters .input {
   flex: 0 1 auto;
   max-width: 190px;
@@ -2018,6 +2028,8 @@
     grid-area: chevron;
   }
 
+  .pp-project .project-asset-filters .pp-select-control,
+  .pp-project .project-finding-filters .pp-select-control,
   .pp-project .project-finding-filters .input {
     flex: 1 1 140px;
     max-width: none;

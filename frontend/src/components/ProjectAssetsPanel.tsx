@@ -11,6 +11,7 @@ import { EvidenceList } from "./EvidenceList";
 import { severityPillClass } from "./FindingBadges";
 import {
   AlertTriangleIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
   GlobeIcon,
@@ -269,30 +270,34 @@ export function ProjectAssetsPanel({
                   aria-label="Search assets"
                 />
               </div>
-              <select
-                className="input"
-                value={kindFilter}
-                onChange={(e) => setKindFilter(e.target.value)}
-                aria-label="Filter assets by type"
-              >
-                <option value="">All types</option>
-                {kinds.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="input"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                aria-label="Sort assets"
-              >
-                <option value="last_seen">Recently seen</option>
-                <option value="first_seen">First seen</option>
-                <option value="kind">Type</option>
-                <option value="value">Value A–Z</option>
-              </select>
+              <span className="pp-select-control">
+                <select
+                  value={kindFilter}
+                  onChange={(e) => setKindFilter(e.target.value)}
+                  aria-label="Filter assets by type"
+                >
+                  <option value="">All types</option>
+                  {kinds.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
+              <span className="pp-select-control">
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  aria-label="Sort assets"
+                >
+                  <option value="last_seen">Recently seen</option>
+                  <option value="first_seen">First seen</option>
+                  <option value="kind">Type</option>
+                  <option value="value">Value A–Z</option>
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
             </div>
 
             {filtered.length === 0 ? (

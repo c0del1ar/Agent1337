@@ -255,9 +255,10 @@ Pre-edit audit and contract inventory: `DESIGN/STAGE_D3_WORKBENCH_AUDIT.md`.
   is found, so unrelated folder expansion and user scrolling are not
   interrupted. Output status, Run scope, and log-level selects now use the
   shared token-based select wrapper + chevron.
-- `phantom.css` §15: scoped `.pp-workbench .library-select-wrap` select
-  styling, flex search/filter rows, intentional narrow wrapping, and corrected
-  stacked filter-row flex behavior.
+- `phantom/01-shell.css` + `phantom/11-workbench.css`: shared
+  `.pp-select-control` filter select primitive (formerly scoped
+  `.library-select-wrap`) and Workbench layout-only flex select sizing, intentional
+  narrow wrapping, and corrected stacked filter-row flex behavior.
 - Tests: `WorkbenchD3.test.tsx` adds deeply nested initial path scroll,
   final-file selection scroll, unrelated expansion non-jump, and Output filter
   wrapper/label coverage.

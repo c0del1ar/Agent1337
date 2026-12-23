@@ -193,7 +193,7 @@ describe("Phase 4 Tool Library", () => {
     expect(await screen.findByText("Scan TCP ports on hosts.")).toBeTruthy();
     expect(container.querySelector(".library-split.pp-library-tools")).toBeTruthy();
     expect(container.querySelectorAll(".library-filter-field").length).toBe(4);
-    expect(container.querySelectorAll(".library-select-wrap select").length).toBe(5);
+    expect(container.querySelectorAll(".pp-select-control select").length).toBe(5);
     expect(screen.getByRole("group", { name: "Tool filters" })).toBeTruthy();
     // Select port_scan explicitly (hash_crack sorts first and has no params).
     fireEvent.click(screen.getByText("Scan TCP ports on hosts.").closest("button")!);

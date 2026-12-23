@@ -224,9 +224,8 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
           <div className="library-filters" role="group" aria-label="Tool filters">
             <label className="library-filter-field">
               <span className="library-filter-label">Category</span>
-              <span className="library-select-wrap">
+              <span className="pp-select-control">
                 <select
-                  className="input mono"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   aria-label="Filter tools by category"
@@ -241,9 +240,8 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
             </label>
             <label className="library-filter-field">
               <span className="library-filter-label">Availability</span>
-              <span className="library-select-wrap">
+              <span className="pp-select-control">
                 <select
-                  className="input mono"
                   value={availabilityFilter}
                   onChange={(e) => setAvailabilityFilter(e.target.value)}
                   aria-label="Filter tools by availability"
@@ -257,9 +255,8 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
             </label>
             <label className="library-filter-field">
               <span className="library-filter-label">Kind</span>
-              <span className="library-select-wrap">
+              <span className="pp-select-control">
                 <select
-                  className="input mono"
                   value={kindFilter}
                   onChange={(e) => setKindFilter(e.target.value)}
                   aria-label="Filter tools by kind"
@@ -273,9 +270,8 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
             </label>
             <label className="library-filter-field">
               <span className="library-filter-label">Privilege</span>
-              <span className="library-select-wrap">
+              <span className="pp-select-control">
                 <select
-                  className="input mono"
                   value={privilegeFilter}
                   onChange={(e) => setPrivilegeFilter(e.target.value)}
                   aria-label="Filter tools by privilege"
@@ -298,9 +294,8 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
             )}
             <label className="library-inline-label">
               <span>Sort</span>
-              <span className="library-select-wrap">
+              <span className="pp-select-control">
                 <select
-                  className="input mono"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortKey)}
                   aria-label="Sort tools by"

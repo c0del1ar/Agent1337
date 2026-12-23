@@ -26,6 +26,7 @@ import {
 import type { AssetFocus } from "./ProjectAssetsPanel";
 import {
   AlertTriangleIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   PlusIcon,
   SearchIcon,
@@ -424,28 +425,32 @@ export function ProjectFindingsPanel({
               aria-label="Search findings"
             />
           </div>
-          <select
-            className="input"
-            value={severityFilter}
-            onChange={(e) => setSeverityFilter(e.target.value)}
-            aria-label="Filter findings by severity"
-          >
-            <option value="">All severities</option>
-            {SEVERITIES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-          <select
-            className="input"
-            value={stateFilter}
-            onChange={(e) => setStateFilter(e.target.value)}
-            aria-label="Filter findings by status"
-          >
-            <option value="">All statuses</option>
-            {STATES.map((s) => (
-              <option key={s} value={s}>{findingStateLabel(s)}</option>
-            ))}
-          </select>
+          <span className="pp-select-control">
+            <select
+              value={severityFilter}
+              onChange={(e) => setSeverityFilter(e.target.value)}
+              aria-label="Filter findings by severity"
+            >
+              <option value="">All severities</option>
+              {SEVERITIES.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+            <ChevronDownIcon size={12} />
+          </span>
+          <span className="pp-select-control">
+            <select
+              value={stateFilter}
+              onChange={(e) => setStateFilter(e.target.value)}
+              aria-label="Filter findings by status"
+            >
+              <option value="">All statuses</option>
+              {STATES.map((s) => (
+                <option key={s} value={s}>{findingStateLabel(s)}</option>
+              ))}
+            </select>
+            <ChevronDownIcon size={12} />
+          </span>
           <input
             className="input"
             value={assetFilter}
@@ -453,28 +458,32 @@ export function ProjectFindingsPanel({
             placeholder="Affected asset…"
             aria-label="Filter findings by affected asset"
           />
-          <select
-            className="input"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Filter findings by type or source"
-          >
-            <option value="">All types</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-          <select
-            className="input"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            aria-label="Sort findings"
-          >
-            <option value="updated">Recently updated</option>
-            <option value="created">First detected</option>
-            <option value="severity">Severity high→low</option>
-            <option value="title">Title A–Z</option>
-          </select>
+          <span className="pp-select-control">
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label="Filter findings by type or source"
+            >
+              <option value="">All types</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+            <ChevronDownIcon size={12} />
+          </span>
+          <span className="pp-select-control">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              aria-label="Sort findings"
+            >
+              <option value="updated">Recently updated</option>
+              <option value="created">First detected</option>
+              <option value="severity">Severity high→low</option>
+              <option value="title">Title A–Z</option>
+            </select>
+            <ChevronDownIcon size={12} />
+          </span>
         </div>
       )}
 

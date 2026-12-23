@@ -35,17 +35,17 @@ Order is enforced by `test/StyleLayers.test.ts`.
 
 | Module | Lines | Owns |
 |---|---:|---|
-| `phantom/01-shell.css` | 1,327 | Compositor root/canvas, tile/split frame, rail, sidebar, status bar, menu/popover surfaces. |
+| `phantom/01-shell.css` | 1,394 | Compositor root/canvas, tile/split frame, rail, sidebar, status bar, menu/popover surfaces. |
 | `phantom/02-home.css` | 994 | Home command center / hero / setup / recent / signature orbits. |
 | `phantom/03-chat.css` | 1,224 | Chat surface, inline execution trace, tool foldouts, agent graph. |
-| `phantom/04-operations.css` | 929 | Operations Runs/tasks/agents/approvals/timeline; responsive/accessibility guards. |
+| `phantom/04-operations.css` | 924 | Operations Runs/tasks/agents/approvals/timeline; responsive/accessibility guards. |
 | `phantom/05-light-corrections.css` | 112 | Moonlit Lilac legacy-override corrections for shell/home/chat/operations. |
 | `phantom/06-right-panel.css` | 1,181 | Right contextual inspector (`pp-task-panel`) and compact composer. |
 | `phantom/07-task-drawer.css` | 2,405 | Task Detail Drawer, results readability table, responsive drawer rows. |
 | `phantom/08-overlays.css` | 365 | Shared overlay scrim/elevated surfaces/modals/panels, shell guard media rules. |
-| `phantom/09-project.css` | 2,085 | Project Workspace, Overview, Assets, Findings, Evidence, Reports, report comparison. |
-| `phantom/10-library.css` | 1,462 | Tools, Playbooks, Integrations library, filter controls, technical insets. |
-| `phantom/11-workbench.css` | 1,209 | Contextual Workbench Files tree/preview, Output, Artifacts, Terminal deferral, selection scrolling. |
+| `phantom/09-project.css` | 2,097 | Project Workspace, Overview, Assets, Findings, Evidence, Reports, report comparison. |
+| `phantom/10-library.css` | 1,418 | Tools, Playbooks, Integrations library, filter controls, technical insets. |
+| `phantom/11-workbench.css` | 1,158 | Contextual Workbench Files tree/preview, Output, Artifacts, Terminal deferral, selection scrolling. |
 
 ## Token architecture
 
@@ -235,3 +235,43 @@ the remaining acceptance limitation, not claimed as signed off.
   floating-window override via XWayland (production code/CSS unchanged).
 - Fixture data lives only under `/tmp/phantom-final-ws`; no production data
   or secrets are in the repo.
+
+
+## Post-acceptance final polish — Cross-workspace filter control consistency
+
+Scoped correction after Stage E acceptance; no backend, filter semantics,
+accessibility labels, or workspace redesign changes.
+
+- Added shared `.pp-select-control` token primitive in
+  `frontend/src/app/phantom/01-shell.css` (transparent base, hairline border,
+  30px height, `--radius-sm`, `--text-meta`, custom `ChevronDownIcon`, hover
+  surface, accent `:focus-visible` ring, theme-aware option colors, disabled
+  state). Removed duplicated `.library-select-wrap` implementations from
+  `phantom/10-library.css` and `phantom/11-workbench.css`.
+- Migrated Tools Inventory, Workbench Output, Operations Runs (and related
+  Tasks/Agents `.runs-filters`), Project Assets, and Project Findings filter
+  selects to the shared wrapper; removed the generic `.input` modifier from
+  filter selects. Playbook, finding editor/export/lifecycle, and Settings form
+  selects intentionally retain their inset `.input` form treatment.
+- Workspace CSS now owns layout only: Operations filter flex/wrap, Project
+  filter wrapper flex sizing and narrow layout, Workbench stacked filter
+  layout. No new stylesheet, raw colors, `!important`, or selector escalation
+  added.
+- Automated computed-style/accessibility audit at 1908, 1440, 900, 760, and
+  520:
+  - runs: 3 filter selects; assets: 2; findings: 4; all `appearance: none`,
+    transparent idle background, 30px height, custom chevron, and inside
+    viewport at every width.
+  - focus-visible accent input on all filter groups; 0 document/row overflow;
+    0 unnamed controls; 0 unlabeled inputs/selects/textareas; 0 duplicate IDs.
+  - light theme evaluator confirmed unchanged token colors/transparent idle
+    surfaces; option colors remain `--surface-elevated` / `--text-primary`.
+- Native Wails captures (8) in
+  `docs/screenshots/phantom-purple-final-polish/`:
+  Operations Runs filters dark/light, Project Assets filters dark/light,
+  Project Findings filters dark/light, narrow Findings at 760×800 and
+  520×800. Native AT-SPI confirmed filter select names/roles, screen extents
+  inside the window, and focusable/enabled state.
+- Verification: `npm test -- --run` (74 files / 491 tests), `npm run build`,
+  `npx tsc --noEmit`, `git diff --check`, and native `wails build`
+  (`linux/amd64`, `webkit2_41`) all passed. Go backend unchanged.

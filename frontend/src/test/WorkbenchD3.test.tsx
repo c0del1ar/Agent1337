@@ -8,6 +8,7 @@ import { useTaskStore } from "../stores/taskStore";
 import { useRunStore } from "../stores/runStore";
 import * as wails from "../lib/wails";
 import phantomCss from "../app/phantom/11-workbench.css?raw";
+import shellCss from "../app/phantom/01-shell.css?raw";
 import type {
   AgentRun,
   RunDetailView,
@@ -195,8 +196,9 @@ describe("Stage D.3 Workbench Files and previews", () => {
     expect(phantomCss).toContain(".pp-workbench .wb-tree-children");
     expect(phantomCss).toContain(".pp-workbench .wb-preview-text");
     expect(phantomCss).toContain(".pp-workbench .wb-terminal-deferred");
-    expect(phantomCss).toContain(".pp-workbench .library-select-wrap select");
-    expect(phantomCss).toMatch(/\.pp-workbench \.library-select-wrap select[\s\S]*appearance: none/);
+    expect(shellCss).toContain(".pp-select-control select");
+    expect(shellCss).toMatch(/\.pp-select-control select \{[\s\S]*appearance: none/);
+    expect(phantomCss).toMatch(/\.pp-workbench \.wb-filter-selects \.pp-select-control/);
     expect(phantomCss.indexOf(".pp-workbench .wb-filter-row--stack .runs-search")).toBeGreaterThan(
       phantomCss.indexOf(".pp-workbench .wb-filter-row .runs-search {"),
     );
@@ -449,7 +451,7 @@ describe("Stage D.3 Workbench Files and previews", () => {
     expect(await screen.findByText("scan started")).toBeTruthy();
     expect(screen.getByLabelText("Filter project tasks by status")).toBeTruthy();
     expect(screen.getByLabelText("Filter task logs by level")).toBeTruthy();
-    expect(container.querySelectorAll(".pp-workbench .library-select-wrap select").length).toBe(2);
+    expect(container.querySelectorAll(".pp-workbench .pp-select-control select").length).toBe(2);
     const taskSearch = screen.getByLabelText("Search project tasks");
     fireEvent.change(taskSearch, { target: { value: "port" } });
 

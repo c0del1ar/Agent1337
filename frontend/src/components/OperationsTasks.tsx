@@ -4,7 +4,7 @@ import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { errorText } from "../stores/toastStore";
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
-import { AlertTriangleIcon, RotateCcwIcon, SearchIcon } from "./icons";
+import { AlertTriangleIcon, ChevronDownIcon, RotateCcwIcon, SearchIcon } from "./icons";
 
 export interface OperationsTasksProps {
   onOpenTask: (taskId: string) => void;
@@ -143,27 +143,31 @@ export function OperationsTasks({ onOpenTask, onOpenRun }: OperationsTasksProps)
           />
         </div>
         <div className="runs-filters">
-          <select
-            className="input mono"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter tasks by status"
-          >
-            {STATUS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-          <select
-            className="input mono"
-            value={projectFilter}
-            onChange={(e) => setProjectFilter(e.target.value)}
-            aria-label="Filter tasks by project"
-          >
-            <option value="">All projects</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+          <span className="pp-select-control">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter tasks by status"
+            >
+              {STATUS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            <ChevronDownIcon size={12} />
+          </span>
+          <span className="pp-select-control">
+            <select
+              value={projectFilter}
+              onChange={(e) => setProjectFilter(e.target.value)}
+              aria-label="Filter tasks by project"
+            >
+              <option value="">All projects</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <ChevronDownIcon size={12} />
+          </span>
           <button type="button" className="icon-btn" onClick={() => void refresh()} title="Refresh tasks" aria-label="Refresh tasks">
             <RotateCcwIcon size={13} />
           </button>

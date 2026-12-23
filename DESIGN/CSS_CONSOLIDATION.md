@@ -285,7 +285,7 @@ and the Phantom selectors cover their layout states.
 ## Stage D.2.1 — Library interaction consolidation notes
 
 - Added no stylesheet and no legacy edits; §14 in `app/phantom.css` gained:
-  - `.library-filters` / `.library-filter-field` / `.library-select-wrap` token-based select controls with `appearance: none`, custom `ChevronDownIcon`, hover/focus rings, and transparent base surfaces.
+  - `.library-filters` / `.library-filter-field` token-based select controls with `appearance: none`, custom `ChevronDownIcon`, hover/focus rings, and transparent base surfaces (the wrapper was originally `.library-select-wrap` and is now the shared `.pp-select-control` primitive; see final polish notes below).
   - Bounded `.integration-row-actions` wrapping (`flex: 0 1 auto; max-width: 100%; white-space: nowrap` on controls), full-width action rows in the narrow container query, and compact-row flex safeguards.
   - Flat `.integration-error-summary` hierarchy and flat hairline `.mcp-diag-box` disclosure with `.mcp-diag-facts` / `.mcp-diag-error` (no nested diagnostic card).
 - No new `!important` declarations were added.
@@ -326,7 +326,8 @@ tab group extended for `.pp-workbench .project-ws-tabs`,
   scrollTop adjustment on selection/restoration only), not a layout change;
   tree/preview proportions and typography are unchanged.
 - Output filter selects reuse the Stage D.2.1 token-based select wrapper
-  (`.library-select-wrap` + `ChevronDownIcon`), scoped under `.pp-workbench`,
+  (originally `.library-select-wrap`, now `.pp-select-control`, with
+  `ChevronDownIcon`), scoped under `.pp-workbench`,
   replacing the old native-looking select surface. The legacy
   `.wb-filter-row--stack` column layout now explicitly uses `flex-wrap:
   nowrap` and full-width search/selects in scope so narrow filters cannot
@@ -374,3 +375,37 @@ tab group extended for `.pp-workbench .project-ws-tabs`,
   18 removed/3 changed blocks; legacy stylesheet structural/visual blocks remain
   frozen and documented with their remaining ownership reasons in
   `STAGE_E_FINAL_ACCEPTANCE.md`.
+
+---
+
+## Final polish — cross-workspace filter select consistency
+
+- Added one shared token-based filter select primitive in
+  `frontend/src/app/phantom/01-shell.css`:
+  - `.pp-select-control` owns the wrapper positioning and custom
+    `ChevronDownIcon` placement; descendant `select` owns the transparent base
+    surface, hairline border, `30px` height, `--radius-sm`, `--text-meta`
+    typography, hover surface, accent `:focus-visible` ring, theme-aware
+    `option` colors, and disabled state.
+  - No raw colors, no new `!important`, and no new stylesheet.
+- Removed the duplicated `.library-select-wrap` select implementations from
+  `phantom/10-library.css` and `phantom/11-workbench.css`; Tools Library and
+  Workbench Output now use `.pp-select-control` and keep only workspace layout
+  sizing.
+- Migrated equivalent filter selects in Operations Runs (plus the related
+  Tasks/Agents `.runs-filters` controls), Project Assets, and Project Findings
+  to `.pp-select-control` with `ChevronDownIcon`. Filter selects no longer
+  carry the generic `.input` class so legacy inset input styling cannot win.
+- Genuine form/configuration selects — Playbook fields, finding editor,
+  export template, lifecycle transition, and Settings controls — remain on
+  `.input` inset surfaces and were intentionally not restyled as filters.
+- Workspace CSS is layout-only for these controls: `.runs-filters` and project
+  filter wrappers flex/wrap within their existing toolbars; Workbench retains
+  its stacked filter layout at narrow widths.
+- Browser computed-style/accessibility audit at 1908, 1440, 900, 760, and 520
+  confirmed `appearance: none`, transparent idle backgrounds, matching 30px
+  controls, visible custom chevrons, accent focus rings, zero horizontal
+  overflow, zero unlabeled controls, and zero unnamed buttons across Runs,
+  Assets, and Findings.
+- Native Wails captures (8) are in
+  `docs/screenshots/phantom-purple-final-polish/`.

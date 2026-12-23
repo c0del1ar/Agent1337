@@ -15,6 +15,7 @@ import { errorText } from "../stores/toastStore";
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import {
   AlertTriangleIcon,
+  ChevronDownIcon,
   ClockIcon,
   FolderIcon,
   ListIcon,
@@ -366,46 +367,52 @@ export function RunsPanel({
             />
           </div>
           <div className="runs-filters">
-            <select
-              className="input mono"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter runs by status"
-            >
-              <option value="">All statuses</option>
-              {RUN_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {runStatusLabel(s)}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input mono"
-              value={triggerFilter}
-              onChange={(e) => setTriggerFilter(e.target.value)}
-              aria-label="Filter runs by trigger"
-            >
-              <option value="">All triggers</option>
-              {RUN_TRIGGERS.map((t) => (
-                <option key={t} value={t}>
-                  {runTriggerLabel(t)}
-                </option>
-              ))}
-            </select>
-            {!projectId && (
+            <span className="pp-select-control">
               <select
-                className="input mono"
-                value={projectFilter}
-                onChange={(e) => setProjectFilter(e.target.value)}
-                aria-label="Filter runs by project"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label="Filter runs by status"
               >
-                <option value="">All projects</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
+                <option value="">All statuses</option>
+                {RUN_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {runStatusLabel(s)}
                   </option>
                 ))}
               </select>
+              <ChevronDownIcon size={12} />
+            </span>
+            <span className="pp-select-control">
+              <select
+                value={triggerFilter}
+                onChange={(e) => setTriggerFilter(e.target.value)}
+                aria-label="Filter runs by trigger"
+              >
+                <option value="">All triggers</option>
+                {RUN_TRIGGERS.map((t) => (
+                  <option key={t} value={t}>
+                    {runTriggerLabel(t)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDownIcon size={12} />
+            </span>
+            {!projectId && (
+              <span className="pp-select-control">
+                <select
+                  value={projectFilter}
+                  onChange={(e) => setProjectFilter(e.target.value)}
+                  aria-label="Filter runs by project"
+                >
+                  <option value="">All projects</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
             )}
             <button
               type="button"

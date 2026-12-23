@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { agentListRecent, type AgentInfo } from "../lib/wails";
 import { useRunStore } from "../stores/runStore";
 import { errorText } from "../stores/toastStore";
-import { AlertTriangleIcon, RotateCcwIcon, SearchIcon } from "./icons";
+import { AlertTriangleIcon, ChevronDownIcon, RotateCcwIcon, SearchIcon } from "./icons";
 
 export interface OperationsAgentsProps {
   onOpenRun?: (runId: string) => void;
@@ -101,20 +101,22 @@ export function OperationsAgents({ onOpenRun, onOpenConversation }: OperationsAg
           />
         </div>
         <div className="runs-filters">
-          <select
-            className="input mono"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter agents by status"
-          >
-            <option value="">All statuses</option>
-            <option value="running">Running</option>
-            <option value="waiting">Waiting</option>
-            <option value="idle">Idle</option>
-            <option value="done">Done</option>
-            <option value="failed">Failed</option>
-            <option value="canceled">Canceled</option>
-          </select>
+          <span className="pp-select-control">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter agents by status"
+            >
+              <option value="">All statuses</option>
+              <option value="running">Running</option>
+              <option value="waiting">Waiting</option>
+              <option value="idle">Idle</option>
+              <option value="done">Done</option>
+              <option value="failed">Failed</option>
+              <option value="canceled">Canceled</option>
+            </select>
+            <ChevronDownIcon size={12} />
+          </span>
           <button type="button" className="icon-btn" onClick={() => setRefreshTick((v) => v + 1)} title="Refresh agents" aria-label="Refresh agents">
             <RotateCcwIcon size={13} />
           </button>

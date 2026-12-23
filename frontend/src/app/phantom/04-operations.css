@@ -203,15 +203,10 @@
   flex-wrap: wrap;
 }
 
-.pp-runs .runs-filters .input {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-sans);
-  font-size: var(--text-meta);
+.pp-runs .runs-filters .pp-select-control,
+.pp-ops .runs-filters .pp-select-control {
+  flex: 1 1 120px;
+  min-width: 110px;
 }
 
 .pp-runs .runs-list {

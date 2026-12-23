@@ -247,8 +247,7 @@
   box-shadow: none;
 }
 
-.pp-library .library-toolbar .input,
-.pp-library .library-toolbar select {
+.pp-library .library-toolbar .input {
   height: 30px;
   min-height: 30px;
   min-width: 0;
@@ -285,50 +284,7 @@
   line-height: 1.2;
 }
 
-.pp-library .library-select-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.pp-library .library-select-wrap select {
-  width: 100%;
-  padding-right: 24px;
-  appearance: none;
-  -webkit-appearance: none;
-  cursor: pointer;
-  text-overflow: ellipsis;
-}
-
-.pp-library .library-select-wrap select:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-
-.pp-library .library-select-wrap select:focus-visible {
-  border-color: var(--accent);
-  background: var(--surface-hover);
-  box-shadow: 0 0 0 2px var(--accent-ring);
-  outline: none;
-}
-
-.pp-library .library-select-wrap select option {
-  background: var(--surface-elevated);
-  color: var(--text-primary);
-}
-
-.pp-library .library-select-wrap > svg {
-  position: absolute;
-  right: 8px;
-  color: var(--text-muted);
-  pointer-events: none;
-  flex-shrink: 0;
-}
-
-.pp-library .library-toolbar .input:focus-visible,
-.pp-library .library-toolbar select:focus-visible {
+.pp-library .library-toolbar .input:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-ring);
 }
@@ -351,7 +307,7 @@
   font-size: var(--text-meta);
 }
 
-.pp-library .library-inline-label .library-select-wrap {
+.pp-library .library-inline-label .pp-select-control {
   flex: 0 1 auto;
   width: auto;
   max-width: 160px;

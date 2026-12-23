@@ -791,9 +791,8 @@ function TaskOutputDetail({
                 aria-label="Filter task logs"
               />
             </div>
-            <span className="library-select-wrap wb-select-wrap">
+            <span className="pp-select-control">
               <select
-                className="input mono"
                 value={logLevel}
                 onChange={(e) => setLogLevel(e.target.value)}
                 aria-label="Filter task logs by level"
@@ -1021,9 +1020,8 @@ function OutputPane({
             />
           </div>
           <div className="wb-filter-selects">
-            <span className="library-select-wrap wb-select-wrap">
+            <span className="pp-select-control">
               <select
-                className="input mono"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 aria-label="Filter project tasks by status"
@@ -1036,9 +1034,8 @@ function OutputPane({
               <ChevronDownIcon size={12} />
             </span>
             {initialRunId && (
-              <span className="library-select-wrap wb-select-wrap">
+              <span className="pp-select-control">
                 <select
-                  className="input mono"
                   value={scopeFilter}
                   onChange={(e) => setScopeFilter(e.target.value as "all" | "run")}
                   aria-label="Filter project tasks by Run"
