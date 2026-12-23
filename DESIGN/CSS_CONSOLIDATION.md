@@ -279,3 +279,14 @@ declarations were added; the file's `!important` count remains 78.
 Do not delete legacy Library blocks until the remaining Library consumers are
 audited against `library-*`, `pb-*`, `integration*`, and `mcp-*` inventories
 and the Phantom selectors cover their layout states.
+
+---
+
+## Stage D.2.1 — Library interaction consolidation notes
+
+- Added no stylesheet and no legacy edits; §14 in `app/phantom.css` gained:
+  - `.library-filters` / `.library-filter-field` / `.library-select-wrap` token-based select controls with `appearance: none`, custom `ChevronDownIcon`, hover/focus rings, and transparent base surfaces.
+  - Bounded `.integration-row-actions` wrapping (`flex: 0 1 auto; max-width: 100%; white-space: nowrap` on controls), full-width action rows in the narrow container query, and compact-row flex safeguards.
+  - Flat `.integration-error-summary` hierarchy and flat hairline `.mcp-diag-box` disclosure with `.mcp-diag-facts` / `.mcp-diag-error` (no nested diagnostic card).
+- No new `!important` declarations were added.
+- Legacy `shell.css` still owns base `.integration-row` / `.library-toolbar` layout; Phantom §14 overrides remain scoped under `.pp-library`.

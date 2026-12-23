@@ -192,6 +192,9 @@ describe("Phase 4 Tool Library", () => {
     const { container } = render(<ToolsLibrary onUseInConversation={onUse} onAddToWorkflow={onWorkflow} />);
     expect(await screen.findByText("Scan TCP ports on hosts.")).toBeTruthy();
     expect(container.querySelector(".library-split.pp-library-tools")).toBeTruthy();
+    expect(container.querySelectorAll(".library-filter-field").length).toBe(4);
+    expect(container.querySelectorAll(".library-select-wrap select").length).toBe(5);
+    expect(screen.getByRole("group", { name: "Tool filters" })).toBeTruthy();
     // Select port_scan explicitly (hash_crack sorts first and has no params).
     fireEvent.click(screen.getByText("Scan TCP ports on hosts.").closest("button")!);
     expect(screen.getAllByText("Available").length).toBeGreaterThan(0);
@@ -474,8 +477,11 @@ describe("Phase 4 Integrations Library", () => {
     expect(await screen.findByText("Connected")).toBeTruthy();
     expect(screen.getByText("Error")).toBeTruthy();
     expect(screen.getAllByText("Disabled").length).toBeGreaterThan(0);
-    expect(screen.getByText(/Connection failed: binary not found/i)).toBeTruthy();
-    expect(screen.getByText(/Check the command or endpoint/i)).toBeTruthy();
+    expect(screen.getByText("Connection failed")).toBeTruthy();
+    expect(screen.getByText("Configured command or prerequisite could not be started.")).toBeTruthy();
+    expect(screen.getByText(/Use Test or Restart to retry/i)).toBeTruthy();
+    // The full backend error stays behind Diagnostics, not in the default row.
+    expect(screen.queryByText(/binary not found/i)).toBeNull();
 
     // Raw credentials returned in this mocked config must not be displayed.
     expect(screen.queryByText(/super-secret-token/)).toBeNull();
@@ -521,7 +527,13 @@ describe("Phase 4 Integrations Library", () => {
     // Diagnostics and restart show real backend data.
     fireEvent.click(within(semgrepRow).getByRole("button", { name: "Diagnostics" }));
     await waitFor(() => expect(wails.mcpServerDiag).toHaveBeenCalledWith("semgrep"));
-    expect(await screen.findByText(/semgrep mcp · offline/)).toBeTruthy();
+    const diag = await screen.findByRole("region", { name: "Diagnostics for semgrep" });
+    expect(within(diag).getByText("stdio")).toBeTruthy();
+    expect(within(diag).getByText("semgrep mcp")).toBeTruthy();
+    expect(within(diag).getByText("Offline")).toBeTruthy();
+    expect(within(diag).getByText("binary not found")).toBeTruthy();
+    expect(within(diag).getByText("stderr tail line")).toBeTruthy();
+    expect(within(diag).getByText(/Last sanitized error/i)).toBeTruthy();
     fireEvent.click(within(semgrepRow).getByRole("button", { name: "Restart" }));
     await waitFor(() => expect(wails.mcpServerRestart).toHaveBeenCalledWith("semgrep"));
 

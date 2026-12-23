@@ -215,3 +215,15 @@ Pre-edit audit and selector inventory: `DESIGN/STAGE_D2_LIBRARY_AUDIT.md`.
 | Integrations | `IntegrationsLibrary.tsx`, `phantom.css` | Root `.integrations-library.pp-library-integrations`; provider/custom provider/MCP sections as flat flow with hairline-separated rows, inline facts, real status dot+label, compact actions; MCP tools/diagnostics are one inset technical well. Masked credentials, omission/replacement, provider activation/test, MCP enable/disable/restart/test/diagnostics behavior untouched. |
 | Tests | `Phase4LibraryWorkbench.test.tsx` | Added scope/root markers, dynamic count, optional-parameter disclosure, privilege filter, binary/capability search, Playbook row requirement/state, pre-execution summary, and connected workflow structural assertions. |
 | Captures | `docs/screenshots/phantom-purple-d2/` | 24 native captures: Tools 01–07, Playbooks 08–13, Integrations 14–19, responsive 20–24, plus dark/light representatives. |
+
+---
+
+## Stage D.2.1 — MCP Startup Recovery, Integration Presentation & Playbook Run Verification
+
+| Area | Files | Change |
+|---|---|---|
+| MCP startup lifecycle | `main.go`, `internal/mcp/startup_test.go`, `integrations_binding_test.go` | Startup now calls `mcpMgr.Reload(context.Background())` after spill/emitter/gateway/agent wiring, loading persisted `mcp.servers` before the initial probe. Regression tests cover fresh-Manager cold start, enabled probing, disabled non-launch, isolated failures, status accuracy, repeated reload/session reaping, and masked bindings. |
+| Integrations rows/diagnostics | `IntegrationsLibrary.tsx`, `phantom.css` | Row actions wrap within rows at all audited widths; default error state shows semantic Error + short human summary + recovery hint; full sanitized error, transport/target, counts, and stderr stay in a flat Diagnostics disclosure landmark. |
+| Tools filters | `ToolsLibrary.tsx`, `phantom.css` | Four filters are grouped under a labeled filter group with custom chevrons and token-based transparent controls instead of gray native-looking selects; behavior and responsive layout preserved. |
+| Playbook verification | fixture only | `Surface Recon` run generated two persisted scanner Tasks with matching `run_id` and project scoping; no runtime semantics changed. |
+| Captures | `docs/screenshots/phantom-purple-d2-1/` | 12 native captures: Integrations dark/light, connected/disabled/error/expanded diagnostics, credential replacement, Tools filters dark/light, narrow 760/520 actions, and Operations Run with Tasks. |

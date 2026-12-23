@@ -53,6 +53,38 @@ function mcpTarget(server: { transport?: string; url?: string; command?: string;
   return [server.command || "No command", ...(server.args ?? [])].join(" ");
 }
 
+// Short, user-facing classification for the default Integrations row. The
+// full sanitized backend error stays behind the Diagnostics disclosure so a
+// stack/transport error cannot dominate the catalog.
+function mcpErrorSummary(error: string): string {
+  const text = error.toLowerCase();
+  if (text.includes("unauthorized") || text.includes("forbidden") || text.includes("401") || text.includes("403")) {
+    return "Server rejected authentication or authorization.";
+  }
+  if (text.includes("timeout") || text.includes("timed out") || text.includes("deadline")) {
+    return "Server did not respond before the timeout.";
+  }
+  if (
+    text.includes("executable file not found") ||
+    text.includes("binary not found") ||
+    text.includes("gagal menjalankan") ||
+    text.includes("no such file") ||
+    text.includes("enoent")
+  ) {
+    return "Configured command or prerequisite could not be started.";
+  }
+  if (
+    text.includes("connection refused") ||
+    text.includes("dial tcp") ||
+    text.includes("connect gagal") ||
+    text.includes("server_down") ||
+    text.includes("connection closed")
+  ) {
+    return "Endpoint refused the connection or did not respond.";
+  }
+  return "Server failed its last connection probe.";
+}
+
 function MCPStatePill({
   enabled,
   status,
@@ -614,16 +646,27 @@ export function IntegrationsLibrary({
                           )}
                         </div>
                         {st?.error && (
-                          <p className="integration-error" role="alert">
-                            Connection failed: {st.error}. Check the command or endpoint, install any
-                            missing prerequisite, then use Test or Restart.
+                          <p className="integration-error integration-error-summary" role="alert">
+                            <span className="integration-error-title">Connection failed</span>
+                            <span>{mcpErrorSummary(st.error)}</span>
+                            <span className="integration-error-recovery">
+                              Use Test or Restart to retry, or open Diagnostics for the full sanitized error.
+                            </span>
                           </p>
                         )}
                         {test && !test.running && (
-                          <p className={test.error ? "integration-error" : "integration-ok"} role="status">
-                            {test.error
-                              ? `Test failed: ${test.error}. Verify prerequisites and retry.`
-                              : `Test OK — ${(test.tools ?? []).length} tool${(test.tools ?? []).length === 1 ? "" : "s"} discovered${(test.tools ?? []).length ? `: ${(test.tools ?? []).join(", ")}` : ""}.`}
+                          <p className={test.error ? "integration-error integration-error-summary" : "integration-ok"} role="status">
+                            {test.error ? (
+                              <>
+                                <span className="integration-error-title">Test failed</span>
+                                <span>{mcpErrorSummary(test.error)}</span>
+                                <span className="integration-error-recovery">
+                                  Use Restart to start a fresh session, or open Diagnostics for the full sanitized error.
+                                </span>
+                              </>
+                            ) : (
+                              `Test OK — ${(test.tools ?? []).length} tool${(test.tools ?? []).length === 1 ? "" : "s"} discovered${(test.tools ?? []).length ? `: ${(test.tools ?? []).join(", ")}` : ""}.`
+                            )}
                           </p>
                         )}
                         {mcpToolsOpen[s.name] && (
@@ -660,18 +703,46 @@ export function IntegrationsLibrary({
                           </div>
                         )}
                         {mcpDiagOpen[s.name] && (
-                          <div className="mcp-diag-box">
+                          <div
+                            className="mcp-diag-box"
+                            role="region"
+                            aria-label={`Diagnostics for ${s.name}`}
+                          >
                             {diag ? (
                               <>
-                                <span className="mono">
-                                  {diag.transport} · {diag.target} · {diag.connected ? "connected" : "offline"} · {diag.toolCount} tool{diag.toolCount === 1 ? "" : "s"}
-                                </span>
-                                {diag.lastError && <span className="integration-error">Last error: {diag.lastError}</span>}
+                                <dl className="mcp-diag-facts">
+                                  <div><dt>Transport</dt><dd className="mono">{diag.transport}</dd></div>
+                                  <div><dt>Target</dt><dd className="mono">{diag.target}</dd></div>
+                                  <div><dt>State</dt><dd>{diag.connected ? "Connected" : "Offline"}</dd></div>
+                                  <div>
+                                    <dt>Tools</dt>
+                                    <dd className="mono">
+                                      {diag.toolCount} tool{diag.toolCount === 1 ? "" : "s"}
+                                    </dd>
+                                  </div>
+                                </dl>
+                                {(diag.lastError || st?.error) && (
+                                  <div className="mcp-diag-error">
+                                    <span className="mcp-diag-label">Last sanitized error</span>
+                                    <pre className="mono">{diag.lastError || st?.error}</pre>
+                                  </div>
+                                )}
+                                {test?.error && test.error !== (diag.lastError || st?.error) && (
+                                  <div className="mcp-diag-error">
+                                    <span className="mcp-diag-label">Last test error</span>
+                                    <pre className="mono">{test.error}</pre>
+                                  </div>
+                                )}
                                 {diag.stderr && (
                                   <details className="library-disclosure">
                                     <summary>Server stderr tail</summary>
                                     <pre className="mono">{diag.stderr}</pre>
                                   </details>
+                                )}
+                                {!diag.lastError && !st?.error && !test?.error && !diag.stderr && (
+                                  <span className="text-muted">
+                                    No error or stderr reported by the backend.
+                                  </span>
                                 )}
                               </>
                             ) : (
@@ -700,6 +771,7 @@ export function IntegrationsLibrary({
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm"
+                          title={`Test connection to ${s.name}`}
                           onClick={() => void testMcp(s.name)}
                           disabled={!!busy}
                         >
@@ -708,6 +780,7 @@ export function IntegrationsLibrary({
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm"
+                          title={`${mcpToolsOpen[s.name] ? "Hide" : "Show"} tools for ${s.name}`}
                           onClick={() => void loadMcpTools(s.name)}
                         >
                           {mcpToolsOpen[s.name] ? "Hide tools" : "Tools"}
@@ -715,6 +788,7 @@ export function IntegrationsLibrary({
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm"
+                          title={`${mcpDiagOpen[s.name] ? "Hide" : "Show"} diagnostics for ${s.name}`}
                           onClick={() => void loadMcpDiag(s.name)}
                         >
                           {mcpDiagOpen[s.name] ? "Hide diagnostics" : "Diagnostics"}
@@ -722,6 +796,7 @@ export function IntegrationsLibrary({
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm"
+                          title={`Restart MCP server ${s.name}`}
                           onClick={() => void restartMcp(s.name)}
                           disabled={!!busy}
                         >

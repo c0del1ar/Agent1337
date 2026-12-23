@@ -10884,10 +10884,76 @@
   padding: 0 8px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  background: var(--surface-inset);
-  color: var(--text-primary);
+  background: transparent;
+  color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: var(--text-meta);
+}
+
+.pp-library .library-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.pp-library .library-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+.pp-library .library-filter-label {
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+}
+
+.pp-library .library-select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.pp-library .library-select-wrap select {
+  width: 100%;
+  padding-right: 24px;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.pp-library .library-select-wrap select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.pp-library .library-select-wrap select:focus-visible {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+  outline: none;
+}
+
+.pp-library .library-select-wrap select option {
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+}
+
+.pp-library .library-select-wrap > svg {
+  position: absolute;
+  right: 8px;
+  color: var(--text-muted);
+  pointer-events: none;
+  flex-shrink: 0;
 }
 
 .pp-library .library-toolbar .input:focus-visible,
@@ -10914,9 +10980,14 @@
   font-size: var(--text-meta);
 }
 
-.pp-library .library-inline-label select {
+.pp-library .library-inline-label .library-select-wrap {
   flex: 0 1 auto;
   width: auto;
+  max-width: 160px;
+}
+
+.pp-library .library-inline-label select {
+  width: 100%;
   max-width: 160px;
 }
 
@@ -11662,6 +11733,7 @@
 .pp-library .integration-row {
   gap: 10px 16px;
   align-items: flex-start;
+  min-width: 0;
   padding: 12px 0;
   border: 0;
   border-bottom: 1px solid var(--border-subtle);
@@ -11679,6 +11751,9 @@
 
 .pp-library .integration-row-main {
   gap: 6px;
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pp-library .integration-row-title-line {
@@ -11723,9 +11798,20 @@
 }
 
 .pp-library .integration-row-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   gap: 4px;
   align-items: center;
   justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pp-library .integration-row-actions .btn,
+.pp-library .integration-row-actions .integration-toggle {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .pp-library .integration-row-actions .btn {
@@ -11782,6 +11868,24 @@
   line-height: 1.5;
 }
 
+.pp-library .integration-error-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.pp-library .integration-error-title {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.pp-library .integration-error-recovery {
+  color: var(--text-muted);
+  font-size: var(--text-meta);
+}
+
 .pp-library .integration-ok {
   color: var(--ok);
   font-size: var(--text-meta);
@@ -11817,14 +11921,86 @@
   font-family: var(--font-mono);
 }
 
-.pp-library .mcp-tool-list,
-.pp-library .mcp-diag-box {
+.pp-library .mcp-tool-list {
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-inset);
   font-size: var(--text-meta);
+}
+
+.pp-library .mcp-diag-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 9px 0 0 10px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--text-meta);
+}
+
+.pp-library .mcp-diag-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0 14px;
+  margin: 0;
+}
+
+.pp-library .mcp-diag-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.pp-library .mcp-diag-facts dt {
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.pp-library .mcp-diag-facts dd {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+
+.pp-library .mcp-diag-error {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pp-library .mcp-diag-label {
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  font-weight: 500;
+}
+
+.pp-library .mcp-diag-error pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .pp-library .mcp-tool-row {
@@ -11837,13 +12013,12 @@
   border-bottom: 0;
 }
 
-.pp-library .mcp-diag-box pre {
-  padding: 8px 0 0;
-  border-top: 1px solid var(--border-subtle);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-meta);
+.pp-library .mcp-diag-box .library-disclosure {
+  border-top-color: var(--border-subtle);
+}
+
+.pp-library .mcp-diag-box .library-disclosure > summary {
+  padding: 6px 0;
 }
 
 .pp-library .integrations-empty {
@@ -11896,7 +12071,21 @@
     flex-direction: column;
   }
 
+  .pp-library .integration-row-main {
+    flex: none;
+    width: 100%;
+  }
+
   .pp-library .integration-row-actions {
+    width: 100%;
     justify-content: flex-start;
+  }
+
+  .pp-library .integration-compact-row {
+    align-items: flex-start;
+  }
+
+  .pp-library .integration-compact-main {
+    flex: 1 1 180px;
   }
 }

@@ -101,3 +101,60 @@ func TestMCPSettingsToggleAndCredentialReplacementPreserveSecrets(t *testing.T) 
 		t.Fatalf("old credential still present after replacement: %s", raw)
 	}
 }
+
+func TestMCPStartupReloadMasksPersistedCredentialsInBindings(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	writer := mcp.New(app.db, nil)
+	app.mcp = writer
+	_, err := app.MCPSettingsSave([]mcp.ServerConfig{
+		{
+			Name: "startup_remote", Transport: "http", URL: "http://127.0.0.1:9/mcp",
+			Headers: map[string]string{"Authorization": "Bearer startup-remote-secret-444"},
+			Enabled: false,
+		},
+		{
+			Name: "startup_local", Transport: "stdio", Command: "/bin/true",
+			Env:     map[string]string{"API_TOKEN": "startup-local-secret-555"},
+			Enabled: false,
+		},
+	})
+	if err != nil {
+		t.Fatalf("initial save: %v", err)
+	}
+	writer.Close()
+
+	// Fresh manager against the same DB, as on a cold app start.
+	fresh := mcp.New(app.db, nil)
+	t.Cleanup(fresh.Close)
+	if err := fresh.Reload(app.ctx); err != nil {
+		t.Fatalf("startup Reload: %v", err)
+	}
+	app.mcp = fresh
+
+	view, err := app.MCPSettings()
+	if err != nil {
+		t.Fatalf("MCPSettings after startup reload: %v", err)
+	}
+	if len(view.Servers) != 2 || len(view.Status) != 2 {
+		t.Fatalf("startup settings view = %d servers / %d statuses, want 2/2",
+			len(view.Servers), len(view.Status))
+	}
+	payload, _ := json.Marshal(view)
+	for _, secret := range []string{"startup-remote-secret-444", "startup-local-secret-555"} {
+		if strings.Contains(string(payload), secret) {
+			t.Fatalf("startup settings binding leaked credential %q: %s", secret, payload)
+		}
+	}
+	for _, sc := range view.Servers {
+		switch sc.Name {
+		case "startup_remote":
+			if sc.Headers["Authorization"] == "Bearer startup-remote-secret-444" {
+				t.Fatalf("remote header returned unmasked: %+v", sc.Headers)
+			}
+		case "startup_local":
+			if sc.Env["API_TOKEN"] == "startup-local-secret-555" {
+				t.Fatalf("local env returned unmasked: %+v", sc.Env)
+			}
+		}
+	}
+}

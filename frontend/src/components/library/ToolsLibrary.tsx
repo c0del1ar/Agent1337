@@ -11,6 +11,7 @@ import { toolDisplayName } from "../TaskCard";
 import {
   AlertTriangleIcon,
   BoxIcon,
+  ChevronDownIcon,
   RotateCcwIcon,
   SearchIcon,
 } from "../icons";
@@ -220,47 +221,73 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
               aria-label="Search tools"
             />
           </div>
-          <select
-            className="input mono"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            aria-label="Filter tools by category"
-          >
-            <option value="">All categories</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-          <select
-            className="input mono"
-            value={availabilityFilter}
-            onChange={(e) => setAvailabilityFilter(e.target.value)}
-            aria-label="Filter tools by availability"
-          >
-            <option value="">Any availability</option>
-            <option value="available">Available</option>
-            <option value="unavailable">Unavailable</option>
-          </select>
-          <select
-            className="input mono"
-            value={kindFilter}
-            onChange={(e) => setKindFilter(e.target.value)}
-            aria-label="Filter tools by kind"
-          >
-            <option value="">Any kind</option>
-            <option value="scanner">Scanner</option>
-            <option value="utility">Utility</option>
-          </select>
-          <select
-            className="input mono"
-            value={privilegeFilter}
-            onChange={(e) => setPrivilegeFilter(e.target.value)}
-            aria-label="Filter tools by privilege"
-          >
-            <option value="">Any privilege</option>
-            <option value="standard">Standard privileges</option>
-            <option value="elevated">Elevated privileges</option>
-          </select>
+          <div className="library-filters" role="group" aria-label="Tool filters">
+            <label className="library-filter-field">
+              <span className="library-filter-label">Category</span>
+              <span className="library-select-wrap">
+                <select
+                  className="input mono"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  aria-label="Filter tools by category"
+                >
+                  <option value="">All categories</option>
+                  {categories.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
+            </label>
+            <label className="library-filter-field">
+              <span className="library-filter-label">Availability</span>
+              <span className="library-select-wrap">
+                <select
+                  className="input mono"
+                  value={availabilityFilter}
+                  onChange={(e) => setAvailabilityFilter(e.target.value)}
+                  aria-label="Filter tools by availability"
+                >
+                  <option value="">Any availability</option>
+                  <option value="available">Available</option>
+                  <option value="unavailable">Unavailable</option>
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
+            </label>
+            <label className="library-filter-field">
+              <span className="library-filter-label">Kind</span>
+              <span className="library-select-wrap">
+                <select
+                  className="input mono"
+                  value={kindFilter}
+                  onChange={(e) => setKindFilter(e.target.value)}
+                  aria-label="Filter tools by kind"
+                >
+                  <option value="">Any kind</option>
+                  <option value="scanner">Scanner</option>
+                  <option value="utility">Utility</option>
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
+            </label>
+            <label className="library-filter-field">
+              <span className="library-filter-label">Privilege</span>
+              <span className="library-select-wrap">
+                <select
+                  className="input mono"
+                  value={privilegeFilter}
+                  onChange={(e) => setPrivilegeFilter(e.target.value)}
+                  aria-label="Filter tools by privilege"
+                >
+                  <option value="">Any privilege</option>
+                  <option value="standard">Standard privileges</option>
+                  <option value="elevated">Elevated privileges</option>
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
+            </label>
+          </div>
           <div className="library-sort-row">
             {tools && (
               <span className="library-inventory-count mono">
@@ -271,17 +298,20 @@ export function ToolsLibrary({ onUseInConversation, onAddToWorkflow }: ToolsLibr
             )}
             <label className="library-inline-label">
               <span>Sort</span>
-              <select
-                className="input mono"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortKey)}
-                aria-label="Sort tools by"
-              >
-                <option value="name">Name</option>
-                <option value="category">Category</option>
-                <option value="risk">Risk</option>
-                <option value="availability">Availability</option>
-              </select>
+              <span className="library-select-wrap">
+                <select
+                  className="input mono"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortKey)}
+                  aria-label="Sort tools by"
+                >
+                  <option value="name">Name</option>
+                  <option value="category">Category</option>
+                  <option value="risk">Risk</option>
+                  <option value="availability">Availability</option>
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
             </label>
             <button
               type="button"

@@ -229,11 +229,14 @@ func main() {
 	// "tool not found").
 	tasks.SetExternalRunner(gw)
 	agent.SetMCPTools(mcpMgr)
-	// Probe awal supaya tool MCP langsung terlihat di giliran pertama.
+	// Muat config MCP tersimpan lalu probe awal supaya tool MCP langsung
+	// terlihat di giliran pertama. Reload (bukan Refresh) wajib di sini:
+	// Refresh hanya membaca config in-memory, jadi tanpa LoadConfig dulu
+	// server yang tersimpan tidak pernah dikenal setelah restart.
 	// Server yang gagal connect sengaja TIDAK mematikan startup: satu
 	// server salah konfigurasi tidak boleh membuat aplikasi gagal dibuka.
-	if err := mcpMgr.Refresh(context.Background()); err != nil {
-		logger.Warn("mcp: initial refresh", "err", err)
+	if err := mcpMgr.Reload(context.Background()); err != nil {
+		logger.Warn("mcp: initial reload", "err", err)
 	}
 	// Worker yang masih aktif dari proses sebelumnya ditutup: kalau tidak,
 	// cap "worker aktif" terkunci dan tidak ada yang bisa spawn lagi.
