@@ -909,7 +909,7 @@ export function ProjectWorkspace({
                   </button>
                 </div>
                 <div className="project-report-list-head" aria-hidden="true">
-                  <span>Compare</span>
+                  <span />
                   <span>Report</span>
                   <span>Actions</span>
                 </div>

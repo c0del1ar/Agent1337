@@ -214,7 +214,15 @@ describe("ProjectWorkspace", () => {
     await waitFor(() => expect(screen.getByText("report-old.html")).toBeTruthy());
     expect(screen.getByText("report-new.html")).toBeTruthy();
     expect(document.querySelectorAll(".project-report-row").length).toBe(2);
-    expect(document.querySelector(".project-report-list-head")).toBeTruthy();
+    const reportHead = document.querySelector(".project-report-list-head");
+    expect(reportHead).toBeTruthy();
+    expect(reportHead?.textContent).not.toContain("Compare");
+    expect(reportHead?.textContent).toContain("Report");
+    expect(reportHead?.textContent).toContain("Actions");
+    expect(reportHead?.firstElementChild?.textContent).toBe("");
+    expect(
+      screen.getByRole("checkbox", { name: "Select report report-old.html for comparison" }),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Open report report-old.html" }));
     await waitFor(() => expect(openReport).toHaveBeenCalledWith(project.id, "r1"));

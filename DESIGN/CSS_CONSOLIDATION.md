@@ -219,3 +219,25 @@ added.
 All visual colors in §13 resolve through existing tokens/`color-mix`; the
 StyleLayers guard still passes (no raw color literals, no duplicate identical
 rule bodies across sheets, all `!important` declarations documented).
+
+
+### Stage D.1.1 correction notes
+
+- Reports header fix: the 22px checkbox column now renders an empty spacer
+  span; `Report` and `Actions` remain in the data/action columns, with the
+  Actions label right-aligned to the action cell edge. Report-row checkbox
+  labels are unchanged, so selection behavior and accessibility remain
+  preserved.
+- Duplicate selector review in §13: repeated selectors are intentional
+  container/media overrides except the finding-prose base rule, which was
+  consolidated into one selector block (layout + typography declarations
+  merged). No duplicate identical rule bodies or redundant new visual rules
+  were added in D.1.1.
+- Remaining Stage D.2 ownership concerns: legacy `shell.css` still carries the
+  structural Project Workspace block (panel/detail/row card declarations,
+  editor/form layout, filter flex defaults) and `compositor.css` still owns
+  `.finding-state-pill` base colors and `.report-compare-*` internals.
+  `.pp-project` overrides them; do not remove the legacy blocks until all
+  remaining project consumers are migrated and `phantom.css` selectors are
+  audited against `project-ws-*`, `project-asset-*`, `project-finding-*`,
+  `project-report-*`, and `evidence-*` inventories.

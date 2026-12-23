@@ -9303,8 +9303,8 @@
   font-weight: 500;
 }
 
-.pp-project .project-report-list-head span:first-child {
-  text-align: center;
+.pp-project .project-report-list-head span:last-child {
+  text-align: right;
 }
 
 .pp-project .project-report-list {
@@ -9823,9 +9823,6 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-}
-
-.pp-project .project-finding-prose {
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
