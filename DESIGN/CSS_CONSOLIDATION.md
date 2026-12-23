@@ -315,3 +315,22 @@ tab group extended for `.pp-workbench .project-ws-tabs`,
   the migrated surfaces and responsive behavior in scope.
 - No new `!important` declarations were added; StyleLayers/DesignTokens guards
   pass.
+
+---
+
+## Stage D.3.1 — Workbench selection visibility & filter consistency
+
+- All changes remain inside the existing `.pp-workbench` section of
+  `app/phantom.css`; no new stylesheet and no new `!important` declarations.
+- Selected-file visibility is behavior in `FilesPane` (internal `.wb-tree`
+  scrollTop adjustment on selection/restoration only), not a layout change;
+  tree/preview proportions and typography are unchanged.
+- Output filter selects reuse the Stage D.2.1 token-based select wrapper
+  (`.library-select-wrap` + `ChevronDownIcon`), scoped under `.pp-workbench`,
+  replacing the old native-looking select surface. The legacy
+  `.wb-filter-row--stack` column layout now explicitly uses `flex-wrap:
+  nowrap` and full-width search/selects in scope so narrow filters cannot
+  wrap into horizontal overflow.
+- One scoped `@media (max-width: 900px)` block continues to own narrow
+  Workbench containment; search/filters wrap intentionally without hiding
+  controls or adding a new toolbar card.

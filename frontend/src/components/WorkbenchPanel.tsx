@@ -27,6 +27,7 @@ import {
   AlertTriangleIcon,
   ArrowLeftIcon,
   BoxIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   FileTextIcon,
   FolderIcon,
@@ -193,6 +194,8 @@ function FilesPane({
   const [previewError, setPreviewError] = useState("");
   const aliveRef = useRef(true);
   const previewReq = useRef(0);
+  const treeRef = useRef<HTMLUListElement | null>(null);
+  const pendingScrollRef = useRef<string | null>(null);
   const dirTokens = useRef<Record<string, number>>({});
   const dirLoading = useRef<Set<string>>(new Set());
   const dirLoaded = useRef<Set<string>>(new Set());
@@ -252,6 +255,7 @@ function FilesPane({
   const openFile = useCallback(
     (filePath: string) => {
       if (!aliveRef.current) return;
+      pendingScrollRef.current = filePath;
       setSelectedFile(filePath);
       setActiveDir(parentRelPath(filePath));
       setPreview(null);
@@ -271,6 +275,31 @@ function FilesPane({
     },
     [projectId],
   );
+
+  const scrollSelectedIntoView = useCallback((filePath: string) => {
+    const container = treeRef.current;
+    if (!container) return false;
+    const row = Array.from(container.querySelectorAll<HTMLElement>("[data-file-path]")).find(
+      (el) => el.dataset.filePath === filePath,
+    );
+    if (!row) return false;
+    const c = container.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (c.height <= 0) return false;
+    const edge = 4;
+    if (r.top < c.top + edge) {
+      container.scrollTop = Math.max(0, container.scrollTop - (c.top + edge - r.top));
+    } else if (r.bottom > c.bottom - edge) {
+      container.scrollTop += r.bottom - (c.bottom - edge);
+    }
+    return true;
+  }, []);
+
+  useEffect(() => {
+    const target = pendingScrollRef.current;
+    if (!target) return;
+    if (scrollSelectedIntoView(target)) pendingScrollRef.current = null;
+  }, [selectedFile, tree, scrollSelectedIntoView]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -312,6 +341,7 @@ function FilesPane({
   };
 
   const navigateTo = (next: string) => {
+    pendingScrollRef.current = null;
     setActiveDir(next);
     setSelectedFile(null);
     setPreview(null);
@@ -350,6 +380,7 @@ function FilesPane({
             onClick={() => (e.isDir ? toggleDir(e.path) : openFile(e.path))}
             aria-expanded={e.isDir ? isExpanded : undefined}
             aria-pressed={e.isDir ? undefined : isSelected}
+            data-file-path={e.path}
             title={e.path}
           >
             {e.isDir ? (
@@ -458,7 +489,7 @@ function FilesPane({
           </div>
         )}
         {root && root.entries.length > 0 && (
-          <ul className="wb-tree wb-file-list" aria-label="Project directory entries">
+          <ul ref={treeRef} className="wb-tree wb-file-list" aria-label="Project directory entries">
             {renderEntries(root.entries)}
           </ul>
         )}
@@ -694,17 +725,20 @@ function TaskOutputDetail({
                 aria-label="Filter task logs"
               />
             </div>
-            <select
-              className="input mono"
-              value={logLevel}
-              onChange={(e) => setLogLevel(e.target.value)}
-              aria-label="Filter task logs by level"
-            >
-              <option value="">All levels</option>
-              {levels.map((l) => (
-                <option key={l} value={l}>{l}</option>
-              ))}
-            </select>
+            <span className="library-select-wrap wb-select-wrap">
+              <select
+                className="input mono"
+                value={logLevel}
+                onChange={(e) => setLogLevel(e.target.value)}
+                aria-label="Filter task logs by level"
+              >
+                <option value="">All levels</option>
+                {levels.map((l) => (
+                  <option key={l} value={l}>{l}</option>
+                ))}
+              </select>
+              <ChevronDownIcon size={12} />
+            </span>
           </div>
           <p className="wb-pane-note">
             Showing a bounded tail (last {logs.length} lines). Search and level filters apply to the loaded lines.
@@ -921,27 +955,33 @@ function OutputPane({
             />
           </div>
           <div className="wb-filter-selects">
-            <select
-              className="input mono"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter project tasks by status"
-            >
-              <option value="">All statuses</option>
-              {statuses.map((s) => (
-                <option key={s} value={s}>{statusLabel(s as never)}</option>
-              ))}
-            </select>
-            {initialRunId && (
+            <span className="library-select-wrap wb-select-wrap">
               <select
                 className="input mono"
-                value={scopeFilter}
-                onChange={(e) => setScopeFilter(e.target.value as "all" | "run")}
-                aria-label="Filter project tasks by Run"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label="Filter project tasks by status"
               >
-                <option value="run">This Run</option>
-                <option value="all">All project tasks</option>
+                <option value="">All statuses</option>
+                {statuses.map((s) => (
+                  <option key={s} value={s}>{statusLabel(s as never)}</option>
+                ))}
               </select>
+              <ChevronDownIcon size={12} />
+            </span>
+            {initialRunId && (
+              <span className="library-select-wrap wb-select-wrap">
+                <select
+                  className="input mono"
+                  value={scopeFilter}
+                  onChange={(e) => setScopeFilter(e.target.value as "all" | "run")}
+                  aria-label="Filter project tasks by Run"
+                >
+                  <option value="run">This Run</option>
+                  <option value="all">All project tasks</option>
+                </select>
+                <ChevronDownIcon size={12} />
+              </span>
             )}
           </div>
         </div>

@@ -195,8 +195,118 @@ describe("Stage D.3 Workbench Files and previews", () => {
     expect(phantomCss).toContain(".pp-workbench .wb-tree-children");
     expect(phantomCss).toContain(".pp-workbench .wb-preview-text");
     expect(phantomCss).toContain(".pp-workbench .wb-terminal-deferred");
+    expect(phantomCss).toContain(".pp-workbench .library-select-wrap select");
+    expect(phantomCss).toMatch(/\.pp-workbench \.library-select-wrap select[\s\S]*appearance: none/);
     expect(phantomCss).toMatch(/@media \(max-width: 900px\)[\s\S]*\.pp-workbench \.wb-pane-grid/);
     expect(phantomCss).toMatch(/\.pp-workbench \.wb-file-row\.is-selected[\s\S]*var\(--accent\)/);
+  });
+
+  it("restores a deeply nested initial file and scrolls only the internal tree", async () => {
+    vi.spyOn(wails, "workbenchFiles").mockImplementation(async (pid, path = "") => {
+      if (path === "a") {
+        return { projectId: pid, path, entries: [{ name: "b", path: "a/b", isDir: true, sizeBytes: 0, modTime: 100 }] };
+      }
+      if (path === "a/b") {
+        return { projectId: pid, path, entries: [{ name: "deep.txt", path: "a/b/deep.txt", isDir: false, sizeBytes: 20, modTime: 100 }] };
+      }
+      if (path === "") {
+        return { projectId: pid, path, entries: [{ name: "a", path: "a", isDir: true, sizeBytes: 0, modTime: 100 }] };
+      }
+      return { projectId: pid, path, entries: [] };
+    });
+    vi.spyOn(wails, "workbenchFilePreview").mockResolvedValue({
+      projectId: "ws_1", path: "a/b/deep.txt", name: "deep.txt", sizeBytes: 20,
+      modTime: 100, kind: "text", content: "deep preview",
+    });
+    const rect = (top: number, bottom: number): DOMRect =>
+      ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("wb-tree")) return rect(100, 220);
+      if (this.dataset.filePath === "a/b/deep.txt") return rect(260, 295);
+      return rect(0, 0);
+    });
+
+    const { container } = render(
+      <WorkbenchPanel
+        request={{
+          projectId: "ws_1",
+          projectName: "Acme",
+          section: "files",
+          origin: { kind: "project", label: "Project files · Acme", filePath: "a/b/deep.txt" },
+        }}
+        onClose={vi.fn()}
+        onOpenTask={vi.fn()}
+        onOpenRun={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("deep preview")).toBeTruthy();
+    await waitFor(() => expect(wails.workbenchFiles).toHaveBeenCalledWith("ws_1", "a/b"));
+    const tree = container.querySelector(".wb-tree") as HTMLElement;
+    await waitFor(() => expect(tree.scrollTop).toBeGreaterThan(0));
+    expect(screen.getByRole("button", { name: /deep\.txt/ }).className).toContain("is-selected");
+    expect(window.scrollY).toBe(0);
+  });
+
+  it("scrolls the final file into view and preserves user scrolling during unrelated folder expansion", async () => {
+    vi.spyOn(wails, "workbenchFiles").mockImplementation(async (pid, path = "") => {
+      if (path === "alpha") {
+        return {
+          projectId: pid, path,
+          entries: [
+            { name: "mid.txt", path: "alpha/mid.txt", isDir: false, sizeBytes: 8, modTime: 100 },
+            { name: "final.txt", path: "alpha/final.txt", isDir: false, sizeBytes: 8, modTime: 100 },
+          ],
+        };
+      }
+      if (path === "beta") {
+        return { projectId: pid, path, entries: [{ name: "other.txt", path: "beta/other.txt", isDir: false, sizeBytes: 8, modTime: 100 }] };
+      }
+      return {
+        projectId: pid, path,
+        entries: [
+          { name: "alpha", path: "alpha", isDir: true, sizeBytes: 0, modTime: 100 },
+          { name: "beta", path: "beta", isDir: true, sizeBytes: 0, modTime: 100 },
+        ],
+      };
+    });
+    vi.spyOn(wails, "workbenchFilePreview").mockImplementation(async (_pid, path) => ({
+      projectId: "ws_1", path, name: path.split("/").pop() || path, sizeBytes: 8, modTime: 100,
+      kind: "text", content: `preview ${path}`,
+    }));
+    const rect = (top: number, bottom: number): DOMRect =>
+      ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("wb-tree")) return rect(100, 220);
+      if (this.dataset.filePath === "alpha/final.txt") return rect(300, 335);
+      return rect(0, 0);
+    });
+
+    const { container } = render(
+      <WorkbenchPanel
+        request={{
+          projectId: "ws_1", projectName: "Acme", section: "files",
+          origin: { kind: "project", label: "Project files · Acme" },
+        }}
+        onClose={vi.fn()}
+        onOpenTask={vi.fn()}
+        onOpenRun={vi.fn()}
+      />,
+    );
+    await screen.findByText("alpha");
+    fireEvent.click(screen.getByRole("button", { name: /alpha/ }));
+    const finalRow = await screen.findByRole("button", { name: /final\.txt/ });
+    fireEvent.click(finalRow);
+    const tree = container.querySelector(".wb-tree") as HTMLElement;
+    await waitFor(() => expect(tree.scrollTop).toBeGreaterThan(0));
+    const scrolled = tree.scrollTop;
+
+    // Simulate user scrolling upward, then expanding an unrelated folder:
+    // selection has not changed, so the view must not jump back.
+    tree.scrollTop = 0;
+    fireEvent.click(screen.getByRole("button", { name: /beta/ }));
+    await screen.findByText("other.txt");
+    expect(tree.scrollTop).toBe(0);
+    expect(scrolled).toBeGreaterThan(0);
   });
 
   it("keeps visited pane state across tabs and resets for a different project request", async () => {
@@ -266,6 +376,9 @@ describe("Stage D.3 Workbench Files and previews", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Output" }));
     expect(await screen.findByText("scan started")).toBeTruthy();
+    expect(screen.getByLabelText("Filter project tasks by status")).toBeTruthy();
+    expect(screen.getByLabelText("Filter task logs by level")).toBeTruthy();
+    expect(container.querySelectorAll(".pp-workbench .library-select-wrap select").length).toBe(2);
     const taskSearch = screen.getByLabelText("Search project tasks");
     fireEvent.change(taskSearch, { target: { value: "port" } });
 

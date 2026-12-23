@@ -244,3 +244,21 @@ Pre-edit audit and contract inventory: `DESIGN/STAGE_D3_WORKBENCH_AUDIT.md`.
 | Context | `App.tsx` | Task-origin Workbench now remembers the originating Task id and restores the Task drawer on Return/close; explicit Run/Finding/Project navigation clears restore state; Escape uses the same close path. |
 | Tests | `WorkbenchD3.test.tsx` | Added tree expansion/preview/empty/error/loading tests, pane-state retention across tabs, project-switch reset, Task drawer restore, Run return context, bounded preview, and Phantom narrow CSS ownership assertions. |
 | Captures | `docs/screenshots/phantom-purple-d3/` | 17 native captures covering Files dark/light, selected tree, text/image/binary/bounded previews, Output, Artifacts inventory/preview, Task/Run entry, Return restoration, deferred Terminal, and 900/760/520 narrow layouts. |
+
+---
+
+## Stage D.3.1 — Workbench selection visibility & filter consistency
+
+- `WorkbenchPanel.tsx`: `FilesPane` tracks selected rows by `data-file-path`
+  and minimally adjusts the internal `.wb-tree` `scrollTop` when a file is
+  selected or restored via `initialPath`; pending scroll clears after the row
+  is found, so unrelated folder expansion and user scrolling are not
+  interrupted. Output status, Run scope, and log-level selects now use the
+  shared token-based select wrapper + chevron.
+- `phantom.css` §15: scoped `.pp-workbench .library-select-wrap` select
+  styling, flex search/filter rows, intentional narrow wrapping, and corrected
+  stacked filter-row flex behavior.
+- Tests: `WorkbenchD3.test.tsx` adds deeply nested initial path scroll,
+  final-file selection scroll, unrelated expansion non-jump, and Output filter
+  wrapper/label coverage.
+- Captures: `docs/screenshots/phantom-purple-d3-1/` (6 native captures).
