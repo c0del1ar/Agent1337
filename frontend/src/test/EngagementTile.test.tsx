@@ -61,9 +61,15 @@ describe("EngagementTile", () => {
     const values = Array.from(container.querySelectorAll(".engagement-metric-value")).map(
       (el) => el.textContent,
     );
-    // Urutan tile: hosts, open ports, findings, runs.
+    // Urutan tile: hosts, open ports, findings, tasks.
     expect(values).toEqual(["2", "3", "2", "2"]);
     expect(container.textContent).toContain("2 hosts · 3 open ports");
+    const labels = Array.from(container.querySelectorAll(".engagement-metric-label")).map(
+      (el) => el.textContent,
+    );
+    // Backend `summary.tasks` is COUNT(*) FROM tasks — it is not a Run count.
+    expect(labels).toEqual(["hosts", "open ports", "findings", "tasks"]);
+    expect(labels).not.toContain("runs");
   });
 
   it("renders nothing when the conversation has no results", async () => {

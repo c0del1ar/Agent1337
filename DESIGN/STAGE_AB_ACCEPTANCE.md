@@ -121,3 +121,33 @@ in the native app), 1440×900, dark + light:
     status pills, 3 status nodes, 13.5px objective copy, zero row gaps.
   - Console/page errors: none.
 - Updated captures: `docs/screenshots/phantom-purple-b1/01`–`07`.
+
+---
+
+## 7. Stage B.1.1 corrections
+
+- **Session metrics semantics**: `EngagementTile.tsx` labels `summary.tasks` as
+  `tasks` (backend `COUNT(*) FROM tasks`, never a Run count). Regression test in
+  `EngagementTile.test.tsx` asserts the label list ends in `tasks` and never
+  `runs`; no Run count is fabricated.
+- **Workspace Context**: the provider-status row is labeled `Model provider`
+  (from `providerStatusView`), not `Gateway`. Regression test in
+  `RightPanelInspector.test.tsx` asserts `Model provider` is present and
+  `Gateway` is absent.
+- **Narrow composer / tile header**: `Composer.tsx` groups controls into left
+  (mode + attachments) and right (model, quality/effort, stop/send) groups;
+  `phantom.css` adds container-query wrapping at tile width ≤ 620px and ≤ 420px,
+  right-anchors model menus, ellipsizes long tile titles before action buttons,
+  and keeps title text available via tooltip. Verified at 900×800 and 760×800:
+  zero horizontal overflow, no tile-title/action collision, zero clipped
+  composer controls, model menu fully inside the tile and viewport.
+- **Task Detail Drawer**: `.pp-drawer` scope flattens the drawer into one
+  elevated surface + editorial header + underline tabs + compact run summary /
+  inline metrics / flat hairline blocks / one technical inset (JSON panel, log
+  console, artifact preview, or result detail) with flat rows in Results, Files,
+  Detection, and Agents tabs. All tabs, Run again, Workbench, Copy summary,
+  Results, Logs, Files, Detection, and Agents behavior remain intact. Legacy
+  `!important` surface/selection overrides are explicitly marked `legacy:`.
+- **Verification**: `npm test` 71 files / 474 tests passed; `npm run build`
+  passed; `npx tsc --noEmit` passed; `git diff --check` clean; native Wails build
+  succeeded. Captures: `docs/screenshots/phantom-purple-b1-1/01`–`09`.

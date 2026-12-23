@@ -167,7 +167,6 @@ export function WorkersTab({ conversationId }: { conversationId?: string }) {
                 key={mode}
                 className={`btn btn--ghost ${filter === mode ? "btn--filter-active" : ""}`}
                 onClick={() => setFilter(mode)}
-                style={{ fontSize: 11, padding: "2px 8px" }}
                 title={
                   mode === "all"
                     ? "Show every agent"

@@ -142,3 +142,14 @@ Applied on top of Stage A/B without adding stylesheets or backend changes.
 | Home signature | `EmptyState.tsx`, `phantom.css` | Hero copy capped beside a three-ring orbital/measurement reticle with crosshair lines and bottom filament; Assessment Target promoted to 54px target console with accent marker; workflow launch section has a header/hint and clearer title hierarchy; setup/recent stay flat. Active-work strip sits before launch. |
 | Verification | `RightPanelInspector.test.tsx` | Tests right-panel status node/summary/progress/details, pending gate warning band + Allow API call, and Deny rollback/retry. |
 | Captures | `docs/screenshots/phantom-purple-b1/` | Seven native captures covering Home dark/light with right panel, split task rows, Tasks Solo graph + list, pending approval, expanded task detail, and narrow compositor. |
+
+---
+
+## Stage B.1.1 — Semantic accuracy, narrow composer & task detail
+
+| Area | Files | Change |
+|---|---|---|
+| Session metrics | `EngagementTile.tsx`, `EngagementTile.test.tsx`, `RightPanelInspector.test.tsx` | `summary.tasks` labeled `tasks` (not `runs`); regression test asserts terminology; provider row labeled `Model provider`. |
+| Narrow composer / header | `Composer.tsx`, `Tile.tsx`, `phantom.css` | Left/right control groups wrap at narrow container widths; all controls stay reachable; model/effort triggers shrink and menus right-anchor; tile title ellipsizes with `title` tooltip and action buttons keep space. |
+| Task Detail Drawer | `TaskDetailDrawer.tsx`, `task-detail/WorkersTab.tsx`, `phantom.css` | `.pp-drawer` scope: one elevated surface, editorial header, underline tabs, compact run summary with inline metrics, flat hairline sections and flat rows, one technical inset per tab; preserved all actions/data and added light-theme corrections. |
+| Captures | `docs/screenshots/phantom-purple-b1-1/` | Nine native captures: Home dark/light, right-panel metrics, 900px and 760px narrow, drawer overview/results/logs, approval state. |

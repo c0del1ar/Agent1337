@@ -118,10 +118,10 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
     // aside → head → body kosong): React mempertahankan node DOM saat
     // taskGet selesai — isi terisi tanpa ganti subtree, tanpa blink.
     return (
-      <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
+      <div className={`drawer-overlay pp-drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
         <aside
           ref={drawerRef}
-          className={`drawer task-drawer ${closing ? "is-closing" : ""}`}
+          className={`drawer task-drawer pp-drawer ${closing ? "is-closing" : ""}`}
           onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-modal="true"
@@ -158,10 +158,10 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
   const reloadTask = () => taskGet(taskId).then((t) => t && setDbTask(t));
 
   return (
-    <div className={`drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
+    <div className={`drawer-overlay pp-drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
       <aside
         ref={drawerRef}
-        className={`drawer task-drawer ${closing ? "is-closing" : ""}`}
+        className={`drawer task-drawer pp-drawer ${closing ? "is-closing" : ""}`}
         data-status={task.status}
         onClick={(e) => e.stopPropagation()}
         role="dialog"

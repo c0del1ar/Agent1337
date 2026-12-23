@@ -57,7 +57,7 @@ export function Tile({
               <span className={`tile-traffic-dot ${focused ? "is-focused" : ""}`} />
             </div>
             {icon}
-            <span className="compositor-tile-title">{title}</span>
+            <span className="compositor-tile-title" title={title}>{title}</span>
             {badge}
           </div>
 

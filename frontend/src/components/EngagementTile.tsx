@@ -122,7 +122,7 @@ export function EngagementTile({ conversationId }: EngagementTileProps) {
             </span>
             <span className="engagement-metric">
               <span className="engagement-metric-value">{summary.tasks}</span>
-              <span className="engagement-metric-label">runs</span>
+              <span className="engagement-metric-label">tasks</span>
             </span>
           </div>
 

@@ -111,4 +111,16 @@ describe("Right panel contextual execution inspector", () => {
     expect(current.gateDecision).not.toBe("denied");
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
+
+  it("labels provider status as Model provider, not Gateway", async () => {
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = render(<TaskSidebar embedded onOpenTask={vi.fn()} />));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Workspace Context")).toBeTruthy();
+    expect(screen.getByText("Model provider")).toBeTruthy();
+    expect(screen.queryByText("Gateway")).toBeNull();
+    expect(container.querySelector(".pp-context-label")?.textContent).toBe("Scope Policy");
+  });
 });

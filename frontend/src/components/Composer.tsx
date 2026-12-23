@@ -582,44 +582,47 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           />
         </div>
         <div className="composer-controls">
-          <AutonomySelector mode={mode} onSelectMode={applyMode} disabled={disabled} />
-          <button
-            className="icon-btn"
-            onClick={() => void pick("auto")}
-            title="Attach file — image, target list, or sample (auto-detected); the agent reads it in place, by its filename"
-            aria-label="Attach file"
-          >
-            <PaperclipIcon />
-          </button>
-          <button
-            className="icon-btn"
-            onClick={() => void pick("folder")}
-            title="Attach working folder — the agent can list, read, and (with your approval) edit files inside it for this task"
-            aria-label="Attach working folder"
-          >
-            <FolderIcon />
-          </button>
-          <div className="composer-controls-spacer" aria-hidden="true" />
-          <ModelFlyout onOpenSettings={onOpenSettings} disabled={disabled} />
-          {streaming && (
+          <div className="composer-controls-left">
+            <AutonomySelector mode={mode} onSelectMode={applyMode} disabled={disabled} />
             <button
-              className="btn-stop"
-              onClick={stop}
-              title="Stop the turn and cancel all its workers"
-              aria-label="Stop"
+              className="icon-btn"
+              onClick={() => void pick("auto")}
+              title="Attach file — image, target list, or sample (auto-detected); the agent reads it in place, by its filename"
+              aria-label="Attach file"
             >
-              ■
+              <PaperclipIcon />
             </button>
-          )}
-          <button
-            className="btn-send"
-            onClick={() => void submit()}
-            disabled={disabled || value.trim().length === 0}
-            title={streaming ? "Send (queued after this turn)" : "Send (Enter)"}
-            aria-label="Send message"
-          >
-            <SendIcon />
-          </button>
+            <button
+              className="icon-btn"
+              onClick={() => void pick("folder")}
+              title="Attach working folder — the agent can list, read, and (with your approval) edit files inside it for this task"
+              aria-label="Attach working folder"
+            >
+              <FolderIcon />
+            </button>
+          </div>
+          <div className="composer-controls-right">
+            <ModelFlyout onOpenSettings={onOpenSettings} disabled={disabled} />
+            {streaming && (
+              <button
+                className="btn-stop"
+                onClick={stop}
+                title="Stop the turn and cancel all its workers"
+                aria-label="Stop"
+              >
+                ■
+              </button>
+            )}
+            <button
+              className="btn-send"
+              onClick={() => void submit()}
+              disabled={disabled || value.trim().length === 0}
+              title={streaming ? "Send (queued after this turn)" : "Send (Enter)"}
+              aria-label="Send message"
+            >
+              <SendIcon />
+            </button>
+          </div>
         </div>
       </div>
       <p className="composer-hint">
