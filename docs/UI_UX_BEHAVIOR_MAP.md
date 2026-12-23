@@ -251,7 +251,7 @@ Screenshots: `06`–`13`, `59-project-aryakun-real-dark.png`.
 
 ## 9. Contextual Workbench
 
-Full-canvas overlay launched from project header or Task/Run links; returns to preserved underlying project surface.
+Full-canvas overlay launched from project header or Task/Run links; returns to preserved underlying surface, restoring the originating Task drawer when opened from Task/FilesTab. Visited panes remain mounted across tab switches.
 
 ### Chrome
 
@@ -261,7 +261,7 @@ Full-canvas overlay launched from project header or Task/Run links; returns to p
 
 ### Sections
 
-- **Files**: bounded directory listing, folder navigation, breadcrumb/up path, text/binary/image preview, truncation messages, unreadable/symlink warnings.
+- **Files**: bounded lazy project tree (expand/collapse folders via existing `WorkbenchFiles` contract), breadcrumb path reset, inline type/size, text/binary/image preview, truncation messages, unreadable/symlink warnings.
 - **Output**: project tasks, filter by Run or all project tasks, selected task metadata, logs/results tabs with filters/search/paging, files/artifacts links, open task/run.
 - **Artifacts**: generated artifacts with provenance (Task/Run/conversation/tool/status), bounded preview, unavailable/safety messages, related project reports and findings/evidence links.
 - **Terminal**: explicitly deferred/contained message; no unrestricted OS shell or interactive PTY is exposed.

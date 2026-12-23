@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   findingsList,
   projectReportOpen,
@@ -30,6 +30,7 @@ import {
   ChevronRightIcon,
   FileTextIcon,
   FolderIcon,
+  ImageIcon,
   ListIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -86,22 +87,56 @@ function parentRelPath(path: string): string {
   return idx > 0 ? cleaned.slice(0, idx) : "";
 }
 
+function originKindLabel(kind: WorkbenchOrigin["kind"]): string {
+  switch (kind) {
+    case "project":
+      return "From project";
+    case "task":
+      return "From task";
+    case "run":
+      return "From run";
+    case "report":
+      return "From report";
+    case "finding":
+      return "From finding";
+    case "evidence":
+      return "From evidence";
+    case "artifact":
+      return "From artifact";
+    case "file":
+      return "From file";
+  }
+}
+
+function fileKindLabel(name: string): string {
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || dot === name.length - 1) return "file";
+  return name.slice(dot + 1).toLowerCase().slice(0, 8);
+}
+
 export function FilePreviewView({ preview }: { preview: WorkbenchFilePreview }) {
   return (
     <div className="wb-preview">
       <div className="wb-preview-head">
         <div className="wb-preview-name mono" title={preview.path}>
-          <FileTextIcon size={13} /> {preview.path}
+          {preview.kind === "image" ? <ImageIcon size={13} /> : <FileTextIcon size={13} />}
+          <span>{preview.path}</span>
         </div>
         <div className="wb-preview-meta mono text-muted">
+          <span>{fileKindLabel(preview.name)}</span>
           <span>{fmtSize(preview.sizeBytes)}</span>
-          <span>· {preview.kind}</span>
-          <span>· {fmtDate(preview.modTime)}</span>
+          <span>{preview.kind}</span>
+          <span>{fmtDate(preview.modTime)}</span>
         </div>
       </div>
       {preview.kind === "image" && preview.dataUrl && (
         <div className="wb-preview-image-frame">
-          <img src={preview.dataUrl} alt={`Preview of ${preview.name}`} className="wb-preview-image" />
+          <img
+            src={preview.dataUrl}
+            alt={`Preview of ${preview.name}`}
+            className="wb-preview-image"
+            decoding="async"
+          />
         </div>
       )}
       {preview.kind === "text" && (
@@ -109,7 +144,7 @@ export function FilePreviewView({ preview }: { preview: WorkbenchFilePreview }) 
       )}
       {preview.kind === "binary" && (
         <div className="wb-hex-wrap">
-          <div className="hex-viewer mono wb-hex-viewer">
+          <div className="hex-viewer wb-hex-viewer">
             <div className="hex-rows">
               {(preview.hex ?? []).map((r) => (
                 <div key={r.offset} className="hex-row">
@@ -123,16 +158,21 @@ export function FilePreviewView({ preview }: { preview: WorkbenchFilePreview }) 
           </div>
         </div>
       )}
-      {preview.truncated && (
+      {(preview.truncated || preview.message) && (
         <p className="wb-preview-note" role="status">
           {preview.message || "Preview is truncated by the backend bound."}
         </p>
       )}
-      {!preview.truncated && preview.message && (
-        <p className="wb-preview-note" role="status">{preview.message}</p>
-      )}
     </div>
   );
+}
+
+interface WorkbenchDirState {
+  entries: WorkbenchFileEntry[];
+  loading: boolean;
+  loaded: boolean;
+  error: string;
+  truncated: boolean;
 }
 
 function FilesPane({
@@ -144,88 +184,232 @@ function FilesPane({
   projectName: string;
   initialPath?: string;
 }) {
-  const [path, setPath] = useState(() => (initialPath ? parentRelPath(initialPath) : ""));
-  const [entries, setEntries] = useState<WorkbenchFileEntry[]>([]);
-  const [truncated, setTruncated] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [tree, setTree] = useState<Record<string, WorkbenchDirState>>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [activeDir, setActiveDir] = useState(() => (initialPath ? parentRelPath(initialPath) : ""));
   const [selectedFile, setSelectedFile] = useState<string | null>(initialPath ?? null);
   const [preview, setPreview] = useState<WorkbenchFilePreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
-  const [refreshTick, setRefreshTick] = useState(0);
-  const listReq = useRef(0);
+  const aliveRef = useRef(true);
   const previewReq = useRef(0);
+  const dirTokens = useRef<Record<string, number>>({});
+  const dirLoading = useRef<Set<string>>(new Set());
+  const dirLoaded = useRef<Set<string>>(new Set());
 
-  useEffect(() => {
-    const req = ++listReq.current;
-    setLoading(true);
-    setError("");
-    workbenchFiles(projectId, path)
-      .then((res) => {
-        if (req !== listReq.current) return;
-        setEntries(res.entries);
-        setTruncated(!!res.truncated);
-      })
-      .catch((err) => {
-        if (req !== listReq.current) return;
-        setEntries([]);
-        setError(errorText(err));
-      })
-      .finally(() => {
-        if (req === listReq.current) setLoading(false);
-      });
-  }, [path, projectId, refreshTick]);
-
-  useEffect(() => {
-    return () => {
-      listReq.current++;
-      previewReq.current++;
-    };
-  }, []);
+  const loadDir = useCallback(
+    (dir: string, force = false) => {
+      if (!aliveRef.current) return;
+      if (!force && (dirLoading.current.has(dir) || dirLoaded.current.has(dir))) return;
+      const token = (dirTokens.current[dir] ?? 0) + 1;
+      dirTokens.current[dir] = token;
+      dirLoading.current.add(dir);
+      setTree((prev) => ({
+        ...prev,
+        [dir]: {
+          entries: prev[dir]?.entries ?? [],
+          loading: true,
+          loaded: prev[dir]?.loaded ?? false,
+          error: "",
+          truncated: prev[dir]?.truncated ?? false,
+        },
+      }));
+      workbenchFiles(projectId, dir)
+        .then((res) => {
+          if (!aliveRef.current || dirTokens.current[dir] !== token) return;
+          dirLoaded.current.add(dir);
+          setTree((prev) => ({
+            ...prev,
+            [dir]: {
+              entries: res.entries,
+              loading: false,
+              loaded: true,
+              error: "",
+              truncated: !!res.truncated,
+            },
+          }));
+        })
+        .catch((err) => {
+          if (!aliveRef.current || dirTokens.current[dir] !== token) return;
+          setTree((prev) => ({
+            ...prev,
+            [dir]: {
+              entries: [],
+              loading: false,
+              loaded: false,
+              error: errorText(err),
+              truncated: false,
+            },
+          }));
+        })
+        .finally(() => {
+          if (dirTokens.current[dir] === token) dirLoading.current.delete(dir);
+        });
+    },
+    [projectId],
+  );
 
   const openFile = useCallback(
     (filePath: string) => {
+      if (!aliveRef.current) return;
       setSelectedFile(filePath);
+      setActiveDir(parentRelPath(filePath));
       setPreview(null);
       setPreviewError("");
       const req = ++previewReq.current;
       setPreviewLoading(true);
       workbenchFilePreview(projectId, filePath)
         .then((res) => {
-          if (req === previewReq.current) setPreview(res);
+          if (aliveRef.current && req === previewReq.current) setPreview(res);
         })
         .catch((err) => {
-          if (req === previewReq.current) setPreviewError(errorText(err));
+          if (aliveRef.current && req === previewReq.current) setPreviewError(errorText(err));
         })
         .finally(() => {
-          if (req === previewReq.current) setPreviewLoading(false);
+          if (aliveRef.current && req === previewReq.current) setPreviewLoading(false);
         });
     },
     [projectId],
   );
 
   useEffect(() => {
-    if (initialPath) openFile(initialPath);
-    // Only on mount/request identity; opening files later is user action.
+    aliveRef.current = true;
+    loadDir("", true);
+    if (initialPath) {
+      const parts = initialPath.split("/").filter(Boolean);
+      const dirs: string[] = [];
+      let prefix = "";
+      for (const seg of parts.slice(0, -1)) {
+        prefix = prefix ? `${prefix}/${seg}` : seg;
+        dirs.push(prefix);
+      }
+      if (dirs.length > 0) {
+        setExpanded(new Set(dirs));
+        dirs.forEach((dir) => loadDir(dir));
+      }
+      setActiveDir(parentRelPath(initialPath));
+      setSelectedFile(initialPath);
+      openFile(initialPath);
+    }
+    return () => {
+      aliveRef.current = false;
+      previewReq.current++;
+    };
+    // Only on mount/request identity; later navigation is user action.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const segments = path ? path.split("/") : [];
-  const navigate = (next: string) => {
-    setPath(next);
+  const toggleDir = (dirPath: string) => {
+    setActiveDir(dirPath);
+    const isOpen = expanded.has(dirPath);
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(dirPath)) next.delete(dirPath);
+      else next.add(dirPath);
+      return next;
+    });
+    if (!isOpen) loadDir(dirPath);
+  };
+
+  const navigateTo = (next: string) => {
+    setActiveDir(next);
     setSelectedFile(null);
     setPreview(null);
     setPreviewError("");
     previewReq.current++;
+    const prefixes = new Set<string>();
+    let prefix = "";
+    for (const seg of next.split("/").filter(Boolean)) {
+      prefix = prefix ? `${prefix}/${seg}` : seg;
+      prefixes.add(prefix);
+    }
+    setExpanded(prefixes);
+    prefixes.forEach((dir) => loadDir(dir));
   };
+
+  const refreshTree = () => {
+    const dirs = new Set<string>(["", ...expanded]);
+    dirs.forEach((dir) => loadDir(dir, true));
+  };
+
+  const segments = activeDir ? activeDir.split("/") : [];
+  const root = tree[""];
+
+  const renderEntries = (entries: WorkbenchFileEntry[]): ReactNode[] =>
+    entries.map((e) => {
+      const isExpanded = e.isDir && expanded.has(e.path);
+      const child = e.isDir ? tree[e.path] : undefined;
+      const isSelected = selectedFile === e.path;
+      return (
+        <li key={e.path} className="wb-tree-item">
+          <button
+            type="button"
+            className={`wb-file-row wb-tree-row ${e.isDir ? "wb-tree-row--folder" : "wb-tree-row--file"} ${
+              isSelected ? "is-selected" : ""
+            } ${e.isDir && activeDir === e.path && !selectedFile ? "is-current" : ""}`}
+            onClick={() => (e.isDir ? toggleDir(e.path) : openFile(e.path))}
+            aria-expanded={e.isDir ? isExpanded : undefined}
+            aria-pressed={e.isDir ? undefined : isSelected}
+            title={e.path}
+          >
+            {e.isDir ? (
+              <span className="wb-tree-chevron" aria-hidden="true">
+                <ChevronRightIcon size={11} />
+              </span>
+            ) : (
+              <span className="wb-tree-spacer" aria-hidden="true" />
+            )}
+            {e.isDir ? (
+              <FolderIcon size={14} />
+            ) : /\.png$/i.test(e.name) ? (
+              <ImageIcon size={14} />
+            ) : (
+              <FileTextIcon size={14} />
+            )}
+            <span className="wb-file-name mono">{e.name}</span>
+            <span className="wb-file-meta mono text-muted">
+              {e.isDir ? "folder" : `${fileKindLabel(e.name)} · ${fmtSize(e.sizeBytes)}`}
+            </span>
+          </button>
+          {e.isDir && isExpanded && (
+            <ul className="wb-tree-children" aria-label={`${e.name} contents`}>
+              {!child || (child.loading && !child.loaded) ? (
+                <li className="wb-tree-state">Loading folder…</li>
+              ) : child.error ? (
+                <li className="wb-tree-state wb-tree-state--error">
+                  <AlertTriangleIcon size={12} /> {child.error}
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => loadDir(e.path, true)}
+                  >
+                    Retry
+                  </button>
+                </li>
+              ) : child.entries.length === 0 ? (
+                <li className="wb-tree-state">Empty folder</li>
+              ) : (
+                <>
+                  {renderEntries(child.entries)}
+                  {child.truncated && (
+                    <li className="wb-tree-state">
+                      Listing bounded to the first {child.entries.length} entries.
+                    </li>
+                  )}
+                </>
+              )}
+            </ul>
+          )}
+        </li>
+      );
+    });
 
   return (
     <div className="wb-pane-grid">
       <section className="wb-side-pane" aria-label="Project files">
         <div className="wb-pane-head">
           <div className="wb-breadcrumb" aria-label="Project path">
-            <button type="button" className="wb-crumb" onClick={() => navigate("")}>
+            <button type="button" className="wb-crumb" onClick={() => navigateTo("")}>
               {projectName}
             </button>
             {segments.map((seg, i) => {
@@ -233,7 +417,7 @@ function FilesPane({
               return (
                 <span key={prefix} className="wb-crumb-wrap">
                   <ChevronRightIcon size={11} />
-                  <button type="button" className="wb-crumb" onClick={() => navigate(prefix)}>
+                  <button type="button" className="wb-crumb" onClick={() => navigateTo(prefix)}>
                     {seg}
                   </button>
                 </span>
@@ -243,9 +427,9 @@ function FilesPane({
           <button
             type="button"
             className="icon-btn"
-            title="Refresh project folder"
+            title="Refresh project tree"
             aria-label="Refresh project folder"
-            onClick={() => setRefreshTick((v) => v + 1)}
+            onClick={refreshTree}
           >
             <RotateCcwIcon size={13} />
           </button>
@@ -254,47 +438,33 @@ function FilesPane({
           Project-managed files only. Paths are project-relative; symlinks, traversal, and internal
           metadata are rejected by the backend.
         </p>
-        {loading && (
+        {(!root || (root.loading && root.entries.length === 0)) && !root?.error && (
           <p className="runs-muted wb-pane-state" role="status">Loading folder…</p>
         )}
-        {error && (
+        {root?.error && (
           <div className="project-inline-error project-inline-error--action wb-pane-state" role="alert">
             <span className="project-inline-error-text">
-              <AlertTriangleIcon size={13} /> {error}
+              <AlertTriangleIcon size={13} /> {root.error}
             </span>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setRefreshTick((v) => v + 1)}>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => loadDir("", true)}>
               Retry
             </button>
           </div>
         )}
-        {!loading && !error && entries.length === 0 && (
+        {root && !root.loading && !root.error && root.entries.length === 0 && (
           <div className="runs-empty wb-pane-state">
             <strong>Empty folder</strong>
             <p>No files or subfolders are present in this project directory.</p>
           </div>
         )}
-        {!loading && !error && entries.length > 0 && (
-          <ul className="wb-file-list" aria-label="Project directory entries">
-            {entries.map((e) => (
-              <li key={e.path}>
-                <button
-                  type="button"
-                  className={`wb-file-row ${selectedFile === e.path ? "is-selected" : ""}`}
-                  onClick={() => (e.isDir ? navigate(e.path) : openFile(e.path))}
-                >
-                  {e.isDir ? <FolderIcon size={14} /> : <FileTextIcon size={14} />}
-                  <span className="wb-file-name mono">{e.name}</span>
-                  <span className="wb-file-meta mono text-muted">
-                    {e.isDir ? "folder" : fmtSize(e.sizeBytes)}
-                  </span>
-                </button>
-              </li>
-            ))}
+        {root && root.entries.length > 0 && (
+          <ul className="wb-tree wb-file-list" aria-label="Project directory entries">
+            {renderEntries(root.entries)}
           </ul>
         )}
-        {truncated && (
+        {root?.truncated && (
           <p className="wb-preview-note" role="status">
-            Directory listing is bounded to the first {entries.length} safe entries.
+            Directory listing is bounded to the first {root.entries.length} safe entries.
           </p>
         )}
       </section>
@@ -1071,6 +1241,7 @@ function ArtifactsPane({
                 </div>
               </header>
               <dl className="wb-task-facts mono">
+                <div><dt>Project</dt><dd>{selected.projectId}</dd></div>
                 <div><dt>Task</dt><dd>{selected.taskId}</dd></div>
                 {selected.runId && <div><dt>Run</dt><dd>{selected.runId}</dd></div>}
                 {selected.conversationId && <div><dt>Conversation</dt><dd>{selected.conversationId}</dd></div>}
@@ -1163,8 +1334,13 @@ function ArtifactsPane({
 function TerminalPane({ projectName }: { projectName: string }) {
   return (
     <div className="wb-terminal-deferred">
-      <span className="runs-empty-icon" aria-hidden="true"><TerminalIcon size={20} /></span>
-      <h3>Interactive terminal deferred</h3>
+      <div className="wb-terminal-head">
+        <span className="wb-terminal-icon" aria-hidden="true"><TerminalIcon size={18} /></span>
+        <div className="wb-terminal-title-block">
+          <span className="wb-terminal-kicker">Workbench · Terminal</span>
+          <h3>Interactive terminal deferred</h3>
+        </div>
+      </div>
       <p>
         {projectName} Workbench does not expose an unrestricted OS shell. Agent1337&apos;s existing
         secure execution model runs shell commands through the gateway-approved{" "}
@@ -1176,11 +1352,20 @@ function TerminalPane({ projectName }: { projectName: string }) {
         without a terminal rather than adding a second execution path. Use conversation tasks or
         Playbooks when you need approved command execution.
       </p>
-      <ul className="library-constraint-list">
-        <li>No gateway bypass and no second filesystem root.</li>
-        <li>Project scope and workspace boundaries remain enforced by the backend.</li>
-        <li>Sensitive file/output content is never injected into LLM context automatically.</li>
-      </ul>
+      <div className="wb-terminal-boundaries">
+        <span className="wb-terminal-label">Current boundaries</span>
+        <ul className="library-constraint-list">
+          <li>No gateway bypass and no second filesystem root.</li>
+          <li>Project scope and workspace boundaries remain enforced by the backend.</li>
+          <li>Sensitive file/output content is never injected into LLM context automatically.</li>
+        </ul>
+      </div>
+      <p className="wb-terminal-next">
+        Need command execution now? Add an approved{" "}
+        <span className="mono">shell_run</span> step in a conversation or a Playbook. Every call
+        still enters through <span className="mono">gateway.Execute</span> with scope, autonomy mode,
+        approval gates, deny list, and audit.
+      </p>
     </div>
   );
 }
@@ -1194,10 +1379,23 @@ export function WorkbenchPanel({
   onOpenProjectTab,
 }: WorkbenchPanelProps) {
   const [section, setSection] = useState<WorkbenchSection>(request.section);
+  const [visited, setVisited] = useState<Set<WorkbenchSection>>(
+    () => new Set<WorkbenchSection>([request.section]),
+  );
 
   useEffect(() => {
     setSection(request.section);
+    setVisited(new Set<WorkbenchSection>([request.section]));
   }, [request.section, request.nonce]);
+
+  useEffect(() => {
+    setVisited((prev) => {
+      if (prev.has(section)) return prev;
+      const next = new Set(prev);
+      next.add(section);
+      return next;
+    });
+  }, [section]);
 
   const tabs: { id: WorkbenchSection; label: string }[] = [
     { id: "files", label: "Files" },
@@ -1207,22 +1405,24 @@ export function WorkbenchPanel({
   ];
 
   return (
-    <section className="workbench-overlay" aria-label="Contextual Workbench" role="region">
+    <section className="workbench-overlay pp-workbench" aria-label="Contextual Workbench" role="region">
       <header className="workbench-head">
         <div className="workbench-head-main">
           <button
             type="button"
             className="btn btn--ghost btn--sm workbench-back"
             onClick={onClose}
+            title={`Return to ${request.origin.label}`}
+            aria-label={`Return to ${request.origin.label}`}
           >
             <ArrowLeftIcon size={12} /> Return
           </button>
           <div className="workbench-title-block">
-            <span className="ops-eyebrow mono">Contextual Workbench · {request.projectName}</span>
+            <span className="ops-eyebrow mono">Workbench · {request.projectName}</span>
             <h2 className="workbench-title">Project files, output &amp; artifacts</h2>
             <span className="workbench-origin">
-              <span className="pill pill--info">origin</span>
-              <span className="mono">{request.origin.label}</span>
+              <span className="workbench-origin-kind">{originKindLabel(request.origin.kind)}</span>
+              <span className="workbench-origin-label mono">{request.origin.label}</span>
             </span>
           </div>
         </div>
@@ -1247,35 +1447,45 @@ export function WorkbenchPanel({
       </nav>
 
       <div className="workbench-body" role="tabpanel">
-        {section === "files" && (
-          <FilesPane
-            key={`${request.projectId}:${request.nonce ?? "files"}:${request.origin.filePath ?? ""}`}
-            projectId={request.projectId}
-            projectName={request.projectName}
-            initialPath={request.origin.filePath}
-          />
+        {visited.has("files") && (
+          <div className="wb-panel" hidden={section !== "files"}>
+            <FilesPane
+              key={`${request.projectId}:${request.nonce ?? "files"}:${request.origin.filePath ?? ""}`}
+              projectId={request.projectId}
+              projectName={request.projectName}
+              initialPath={request.origin.filePath}
+            />
+          </div>
         )}
-        {section === "output" && (
-          <OutputPane
-            key={`${request.projectId}:${request.nonce ?? "output"}:${request.origin.taskId ?? ""}:${request.origin.runId ?? ""}`}
-            projectId={request.projectId}
-            initialTaskId={request.origin.taskId}
-            initialRunId={request.origin.runId}
-            onOpenTask={onOpenTask}
-            onOpenRun={onOpenRun}
-          />
+        {visited.has("output") && (
+          <div className="wb-panel" hidden={section !== "output"}>
+            <OutputPane
+              key={`${request.projectId}:${request.nonce ?? "output"}:${request.origin.taskId ?? ""}:${request.origin.runId ?? ""}`}
+              projectId={request.projectId}
+              initialTaskId={request.origin.taskId}
+              initialRunId={request.origin.runId}
+              onOpenTask={onOpenTask}
+              onOpenRun={onOpenRun}
+            />
+          </div>
         )}
-        {section === "artifacts" && (
-          <ArtifactsPane
-            key={`${request.projectId}:${request.nonce ?? "artifacts"}:${request.origin.artifactId ?? ""}:${request.origin.runId ?? ""}`}
-            projectId={request.projectId}
-            initialArtifactId={request.origin.artifactId}
-            initialRunId={request.origin.runId}
-            onOpenFinding={onOpenFinding}
-            onOpenProjectTab={onOpenProjectTab}
-          />
+        {visited.has("artifacts") && (
+          <div className="wb-panel" hidden={section !== "artifacts"}>
+            <ArtifactsPane
+              key={`${request.projectId}:${request.nonce ?? "artifacts"}:${request.origin.artifactId ?? ""}:${request.origin.runId ?? ""}`}
+              projectId={request.projectId}
+              initialArtifactId={request.origin.artifactId}
+              initialRunId={request.origin.runId}
+              onOpenFinding={onOpenFinding}
+              onOpenProjectTab={onOpenProjectTab}
+            />
+          </div>
         )}
-        {section === "terminal" && <TerminalPane projectName={request.projectName} />}
+        {visited.has("terminal") && (
+          <div className="wb-panel" hidden={section !== "terminal"}>
+            <TerminalPane projectName={request.projectName} />
+          </div>
+        )}
       </div>
     </section>
   );

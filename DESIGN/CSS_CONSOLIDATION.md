@@ -290,3 +290,28 @@ and the Phantom selectors cover their layout states.
   - Flat `.integration-error-summary` hierarchy and flat hairline `.mcp-diag-box` disclosure with `.mcp-diag-facts` / `.mcp-diag-error` (no nested diagnostic card).
 - No new `!important` declarations were added.
 - Legacy `shell.css` still owns base `.integration-row` / `.library-toolbar` layout; Phantom §14 overrides remain scoped under `.pp-library`.
+
+---
+
+## Stage D.3 — Contextual Workbench consolidation notes
+
+Stage D.3 added §15 in `app/phantom.css` (no new stylesheet, no legacy file
+edits) and scoped Workbench overrides under `.pp-workbench`, with the shared
+tab group extended for `.pp-workbench .project-ws-tabs`,
+`.pp-workbench .wb-output-toggle`, and `.pp-workbench .project-ws-tab`.
+
+- Workbench header/tabs reuse the Stage C overlay surface and shared tab
+  filament; the header eyebrow/context/origin are refined in scope without
+  duplicating the overlay shell.
+- Files tree rows, Output task/log rows, Artifact rows, related rows, and
+  terminal state are flat; the only visible insets are the intentional
+  technical preview/output wells (`wb-preview-text`/`wb-preview-image-frame`/
+  `wb-hex-wrap`, `wb-log-list`, `wb-table-wrap`, `library-json`).
+- Workbench stacking uses one scoped `@media (max-width: 900px)` block in §15
+  (base `.pp-workbench .wb-pane-grid` specificity otherwise overrides the
+  legacy media query); no duplicate container/media queries were added.
+- Existing legacy Workbench block in `shell.css` (~8985–9716) remains frozen
+  until the Workbench consumer inventory is fully audited; `phantom.css` owns
+  the migrated surfaces and responsive behavior in scope.
+- No new `!important` declarations were added; StyleLayers/DesignTokens guards
+  pass.

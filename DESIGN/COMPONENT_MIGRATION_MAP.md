@@ -227,3 +227,20 @@ Pre-edit audit and selector inventory: `DESIGN/STAGE_D2_LIBRARY_AUDIT.md`.
 | Tools filters | `ToolsLibrary.tsx`, `phantom.css` | Four filters are grouped under a labeled filter group with custom chevrons and token-based transparent controls instead of gray native-looking selects; behavior and responsive layout preserved. |
 | Playbook verification | fixture only | `Surface Recon` run generated two persisted scanner Tasks with matching `run_id` and project scoping; no runtime semantics changed. |
 | Captures | `docs/screenshots/phantom-purple-d2-1/` | 12 native captures: Integrations dark/light, connected/disabled/error/expanded diagnostics, credential replacement, Tools filters dark/light, narrow 760/520 actions, and Operations Run with Tasks. |
+
+---
+
+## Stage D.3 — Contextual Workbench
+
+Pre-edit audit and contract inventory: `DESIGN/STAGE_D3_WORKBENCH_AUDIT.md`.
+
+| Area | Files | Change |
+|---|---|---|
+| Workbench shell | `WorkbenchPanel.tsx`, `phantom.css` | Root `.pp-workbench`; sentence-case project context, flat origin kind + label, contextual Return label, shared underline tabs extended from the `.pp-ops` group. Visited panes remain mounted hidden behind `.wb-panel` wrappers so Files/Output/Artifacts state survives tab switches; request/project changes reset panes. |
+| Files | `WorkbenchPanel.tsx`, `phantom.css` | Lazy expandable project tree using the existing `workbenchFiles(projectId, relPath)` contract; nested indentation/tree connectors, folder chevrons, inline type/size, selected filament, loading/error/empty folder states, breadcrumb root reset, bounded listing note. Preview is one header + one technical well for text/image/hex with backend truncation notices. |
+| Output | `WorkbenchPanel.tsx`, `phantom.css` | Flat task identity/facts/provenance, sentence-case facts, counters as inline semantic labels, shared Phantom logs/results tabs, tokenized filters, one bounded log well and one results table well; contracts, filters, paging, run/task links unchanged. |
+| Artifacts | `WorkbenchPanel.tsx`, `phantom.css` | Flat artifact inventory rows with inline kind/size/tool/date/path and selected filament; provenance facts include Project; flat related reports/findings rail with hairline rows; bounded artifact preview unchanged. |
+| Terminal | `WorkbenchPanel.tsx`, `phantom.css` | Intentional deferred state with boundary list and gateway `shell_run`/Playbook guidance; no inputs, PTY, or execution path added. |
+| Context | `App.tsx` | Task-origin Workbench now remembers the originating Task id and restores the Task drawer on Return/close; explicit Run/Finding/Project navigation clears restore state; Escape uses the same close path. |
+| Tests | `WorkbenchD3.test.tsx` | Added tree expansion/preview/empty/error/loading tests, pane-state retention across tabs, project-switch reset, Task drawer restore, Run return context, bounded preview, and Phantom narrow CSS ownership assertions. |
+| Captures | `docs/screenshots/phantom-purple-d3/` | 17 native captures covering Files dark/light, selected tree, text/image/binary/bounded previews, Output, Artifacts inventory/preview, Task/Run entry, Return restoration, deferred Terminal, and 900/760/520 narrow layouts. |

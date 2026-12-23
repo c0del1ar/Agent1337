@@ -155,6 +155,7 @@ export default function App() {
   const [workbench, setWorkbench] = useState<WorkbenchRequest | null>(null);
   const workbenchSeq = useRef(0);
   const taskWorkbenchReq = useRef(0);
+  const workbenchReturnTask = useRef<string | null>(null);
   const [projectDestination, setProjectDestination] = useState<{
     tab: ProjectWorkspaceTab;
     findingId?: string;
@@ -620,6 +621,7 @@ export default function App() {
     setProjectDestination(null);
     setOperationsOpen(false);
     setLibraryOpen(false);
+    workbenchReturnTask.current = null;
     setWorkbench(null);
     if (activeWorkspace === 3 || soloTile === "tasks") {
       setActiveWorkspace(2);
@@ -772,9 +774,11 @@ export default function App() {
       projectId: string,
       projectName: string,
       req: { section: "files" | "output" | "artifacts"; origin: WorkbenchOrigin },
+      returnDrawerTaskId?: string,
     ) => {
       taskWorkbenchReq.current += 1;
       workbenchSeq.current += 1;
+      workbenchReturnTask.current = returnDrawerTaskId ?? null;
       setWorkbench({
         projectId,
         projectName,
@@ -786,6 +790,13 @@ export default function App() {
     },
     [],
   );
+
+  const closeWorkbench = useCallback(() => {
+    const restoreTaskId = workbenchReturnTask.current;
+    workbenchReturnTask.current = null;
+    setWorkbench(null);
+    if (restoreTaskId) setDrawerTaskId(restoreTaskId);
+  }, []);
 
   const openWorkbenchForTask = useCallback(
     async (taskId: string, artifactId?: string) => {
@@ -830,18 +841,23 @@ export default function App() {
         return;
       }
       setDrawerTaskId(null);
-      openWorkbenchProject(project.id, project.name, {
-        section: artifactId ? "artifacts" : "output",
-        origin: {
-          kind: artifactId ? "artifact" : "task",
-          label: artifactId
-            ? `Artifact ${artifactId} · Task ${taskId}`
-            : `Task ${taskId} · ${task.tool}`,
-          taskId,
-          artifactId,
-          runId: task.runId,
+      openWorkbenchProject(
+        project.id,
+        project.name,
+        {
+          section: artifactId ? "artifacts" : "output",
+          origin: {
+            kind: artifactId ? "artifact" : "task",
+            label: artifactId
+              ? `Artifact ${artifactId} · Task ${taskId}`
+              : `Task ${taskId} · ${task.tool}`,
+            taskId,
+            artifactId,
+            runId: task.runId,
+          },
         },
-      });
+        taskId,
+      );
     },
     [openWorkbenchProject, projects],
   );
@@ -965,7 +981,7 @@ export default function App() {
         }
         if (workbench) {
           e.preventDefault();
-          setWorkbench(null);
+          closeWorkbench();
           return;
         }
         if (sidebarOpen && !sidebarPinned) {
@@ -1156,6 +1172,7 @@ export default function App() {
     selectWorkspace,
     settingsOpen,
     closeSettings,
+    closeWorkbench,
     workbench,
     shortcutsOpen,
     sidebarOpen,
@@ -1742,19 +1759,22 @@ export default function App() {
           {workbench && (
             <WorkbenchPanel
               request={workbench}
-              onClose={() => setWorkbench(null)}
+              onClose={closeWorkbench}
               onOpenTask={(taskId) => setDrawerTaskId(taskId)}
               onOpenRun={(runId) => {
+                workbenchReturnTask.current = null;
                 setWorkbench(null);
                 openOperations(runId);
               }}
               onOpenFinding={(findingId) => {
                 const pid = workbench.projectId;
+                workbenchReturnTask.current = null;
                 setWorkbench(null);
                 openProjectDestination(pid, "findings", findingId);
               }}
               onOpenProjectTab={(tab) => {
                 const pid = workbench.projectId;
+                workbenchReturnTask.current = null;
                 setWorkbench(null);
                 openProjectDestination(pid, tab);
               }}
