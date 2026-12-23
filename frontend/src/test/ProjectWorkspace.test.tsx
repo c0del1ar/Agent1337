@@ -79,7 +79,7 @@ describe("ProjectWorkspace", () => {
     const onNewChatInProject = vi.fn();
     const onOpenTask = vi.fn();
 
-    render(
+    const { container } = render(
       <ProjectWorkspace
         project={project}
         onBack={vi.fn()}
@@ -89,6 +89,7 @@ describe("ProjectWorkspace", () => {
       />,
     );
 
+    expect(container.querySelector(".project-workspace.pp-project")?.getAttribute("data-project-tab")).toBe("overview");
     expect(screen.getByRole("tab", { name: /Overview/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Chats/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Assets/ })).toBeTruthy();
@@ -108,6 +109,7 @@ describe("ProjectWorkspace", () => {
     expect(onOpenTask).toHaveBeenCalledWith("active");
 
     fireEvent.click(screen.getByRole("tab", { name: /Chats/ }));
+    expect(container.querySelector(".project-workspace")?.getAttribute("data-project-tab")).toBe("chats");
     expect(screen.queryByText("Other project")).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: /New chat/ })[0]);
     expect(onNewChatInProject).toHaveBeenCalledWith(project.id);
@@ -211,6 +213,8 @@ describe("ProjectWorkspace", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
     await waitFor(() => expect(screen.getByText("report-old.html")).toBeTruthy());
     expect(screen.getByText("report-new.html")).toBeTruthy();
+    expect(document.querySelectorAll(".project-report-row").length).toBe(2);
+    expect(document.querySelector(".project-report-list-head")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Open report report-old.html" }));
     await waitFor(() => expect(openReport).toHaveBeenCalledWith(project.id, "r1"));

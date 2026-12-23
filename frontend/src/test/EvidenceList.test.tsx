@@ -23,7 +23,9 @@ describe("EvidenceList", () => {
       respHeaders: JSON.stringify({ "Set-Cookie": "session=SUPER_SECRET" }),
       respBody: "ok",
     });
-    render(<EvidenceList projectId="ws_1" refs={[trafficRef]} />);
+    const { container } = render(<EvidenceList projectId="ws_1" refs={[trafficRef]} />);
+    expect(container.querySelector(".evidence-list.pp-evidence-list")).toBeTruthy();
+    expect(container.querySelector(".evidence-item--traffic")?.getAttribute("data-evidence-kind")).toBe("traffic");
     expect(screen.getByText("Traffic")).toBeTruthy();
     expect(screen.getByText("Available")).toBeTruthy();
     expect(screen.getByText(/Captured traffic/)).toBeTruthy();

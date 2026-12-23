@@ -55,7 +55,7 @@ describe("ProjectAssetsPanel", () => {
   it("filters, sorts, and shows asset details with provenance and security distinction", async () => {
     const onOpenFinding = vi.fn();
     const onOpenTask = vi.fn();
-    render(
+    const { container } = render(
       <ProjectAssetsPanel
         project={project}
         onOpenFinding={onOpenFinding}
@@ -64,8 +64,14 @@ describe("ProjectAssetsPanel", () => {
     );
     await waitFor(() => expect(screen.getByText("api.example.com")).toBeTruthy());
     expect(screen.getByText("192.0.2.10")).toBeTruthy();
+    expect(container.querySelector(".project-assets-panel.pp-project-assets")).toBeTruthy();
+    expect(container.querySelector(".project-asset-list-head")).toBeTruthy();
+    expect(container.querySelectorAll(".project-asset-row-seen").length).toBe(2);
     await waitFor(() => expect(screen.getByText(/Observed asset only/)).toBeTruthy());
     expect(screen.getByText(/never automatically an authorized assessment target/)).toBeTruthy();
+    expect(
+      [...container.querySelectorAll(".project-asset-detail-body .section-label")].map((e) => e.textContent),
+    ).toEqual(["Observation context", "Related findings (1)", "Related assets (1)", "Coverage and provenance"]);
     expect(screen.getByText(/port_scan/)).toBeTruthy();
     expect(screen.getByText(/Coverage · tls · tested/)).toBeTruthy();
     expect(wails.assetDetail).toHaveBeenCalledWith(project.id, "as_host");

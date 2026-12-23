@@ -180,3 +180,42 @@ No new selector uses `!important` for visual preference; when the matching
 premium/compositor block is removed in a later phase, delete its Phantom
 override in the same commit. No raw color literals are present in
 `phantom.css` (guard test enforces).
+
+
+---
+
+## Stage D.1 — Project & Investigation Workspace consolidation notes
+
+Stage D.1 added §13 in `app/phantom.css` (no new stylesheet, no legacy file
+edits) and scoped every rule under `.pp-project`, `.pp-evidence-list`, or the
+existing `.report-compare-modal` root. No new `!important` declarations were
+added.
+
+### Consolidated / shared rules
+
+- Project tabs reuse the existing Stage A/B `.project-ws-tabs` /
+  `.project-ws-tab` / active-filament rule groups by extending their selectors
+  with `.pp-project`; no duplicate tab-style block was added.
+- The project Runs tab continues to use the shared `.pp-runs` layer; §13 only
+  removes the legacy `.project-runs-panel` card padding/height collision.
+- Finding prose is styled on `.project-finding-prose` itself because
+  `MarkdownBody` renders a ReactMarkdown fragment (no `.md` wrapper element);
+  the legacy `.project-finding-prose .md` rule was ineffective.
+- Evidence detail is one level-3 inset well; nested `pre` blocks inside
+  `.evidence-detail` override legacy bordered pre styling to transparent,
+  borderless content separated by section hairlines.
+- Report comparison internals are flattened in §13 against
+  `compositor.css` legacy selectors; the modal shell/header remains owned by
+  Stage C §12.
+
+### Remaining legacy dependencies (intentional)
+
+| Legacy sheet | Project-owned selectors still present | Disposition |
+|---|---|---|
+| `shell.css` | Full Project Workspace structural block (~5887–7340): layout widths, search/filter flex, drawer/editor inputs, responsive base | Kept frozen; Phantom §13 overrides surfaces/typography/spacing with `.pp-project` scope |
+| `compositor.css` | `.finding-state-pill` raw-color base, `.report-compare-*` internals | Kept frozen; scoped Phantom overrides restore token colors and flat structure |
+| `premium.css` | Global `.pill` mono/uppercase base and report-compare title font | Kept frozen; `.pp-project .pill` and report modal rules override in scope |
+
+All visual colors in §13 resolve through existing tokens/`color-mix`; the
+StyleLayers guard still passes (no raw color literals, no duplicate identical
+rule bodies across sheets, all `!important` declarations documented).

@@ -364,7 +364,7 @@ export function ProjectFindingsPanel({
   const nextStates = detail ? FINDING_NEXT_STATES[detail.finding.state || "draft"] ?? [] : [];
 
   return (
-    <section className="project-panel project-findings-panel" aria-label="Project findings">
+    <section className="project-panel project-findings-panel pp-project-findings" aria-label="Project findings">
       <div className="project-panel-head">
         <div>
           <div className="section-label">Findings</div>
@@ -498,11 +498,11 @@ export function ProjectFindingsPanel({
                     aria-pressed={selectedId === f.id}
                   >
                     <span className="project-finding-row-top">
-                      <span className={`pill ${severityPillClass(f.severity)}`}>{f.severity}</span>
+                      <span className={`pill ${severityPillClass(f.severity)} pp-severity`}>{f.severity}</span>
                       <span className={`finding-state-pill state-${f.state ?? "draft"}`}>
                         {findingStateLabel(f.state)}
                       </span>
-                      <span className="project-finding-confidence">
+                      <span className="project-finding-confidence pp-confidence">
                         confidence {confidenceLabel(f.confidence)}
                       </span>
                     </span>
@@ -674,13 +674,13 @@ export function ProjectFindingsPanel({
                 {!detailLoading && detail && (
                   <div className="project-finding-detail">
                     <div className="project-finding-title-row">
-                      <span className={`pill ${severityPillClass(detail.finding.severity)}`}>
+                      <span className={`pill ${severityPillClass(detail.finding.severity)} pp-severity`}>
                         {detail.finding.severity}
                       </span>
                       <span className={`finding-state-pill state-${detail.finding.state ?? "draft"}`}>
                         {findingStateLabel(detail.finding.state)}
                       </span>
-                      <span className="pill pill--muted">
+                      <span className="pill pill--muted pp-confidence">
                         confidence {confidenceLabel(detail.finding.confidence)}
                       </span>
                     </div>
@@ -741,6 +741,13 @@ export function ProjectFindingsPanel({
                       </button>
                     </div>
 
+                    {detail.finding.bodyMd && (
+                      <div className="project-finding-prose">
+                        <div className="section-label">Description</div>
+                        <MarkdownBody text={detail.finding.bodyMd} />
+                      </div>
+                    )}
+
                     <div className="project-subsection">
                       <div className="section-label">
                         Affected assets ({(detail.assets?.length ?? 0) > 0 ? detail.assets.length : 1})
@@ -777,52 +784,6 @@ export function ProjectFindingsPanel({
                       </ul>
                     </div>
 
-                    <dl className="project-detail-grid">
-                      <div>
-                        <dt>Source tool</dt>
-                        <dd className="mono">{detail.finding.sourceTool || "—"}</dd>
-                      </div>
-                      <div>
-                        <dt>First detected</dt>
-                        <dd>{fmtDate(detail.finding.createdAt)}</dd>
-                      </div>
-                      <div>
-                        <dt>Last updated</dt>
-                        <dd>{fmtDate(detail.finding.updatedAt)}</dd>
-                      </div>
-                      {detail.finding.conversationId && (
-                        <div>
-                          <dt>Origin conversation</dt>
-                          <dd className="mono">{detail.finding.conversationId}</dd>
-                        </div>
-                      )}
-                      {detail.finding.vrtId && (
-                        <div>
-                          <dt>Type / VRT</dt>
-                          <dd className="mono">{detail.finding.vrtId}</dd>
-                        </div>
-                      )}
-                      {detail.finding.cwe && (
-                        <div>
-                          <dt>CWE</dt>
-                          <dd className="mono">{detail.finding.cwe}</dd>
-                        </div>
-                      )}
-                    </dl>
-
-                    {detail.finding.bodyMd && (
-                      <div className="project-finding-prose">
-                        <div className="section-label">Description</div>
-                        <MarkdownBody text={detail.finding.bodyMd} />
-                      </div>
-                    )}
-                    {detail.finding.remediationMd && (
-                      <div className="project-finding-prose">
-                        <div className="section-label">Remediation</div>
-                        <MarkdownBody text={detail.finding.remediationMd} />
-                      </div>
-                    )}
-
                     <div className="project-subsection">
                       <div className="section-label">Supporting evidence ({detail.evidence.length})</div>
                       <EvidenceList
@@ -846,6 +807,13 @@ export function ProjectFindingsPanel({
                         contextFindingId={detail.finding.id}
                       />
                     </div>
+
+                    {detail.finding.remediationMd && (
+                      <div className="project-finding-prose project-finding-prose--remediation">
+                        <div className="section-label">Remediation</div>
+                        <MarkdownBody text={detail.finding.remediationMd} />
+                      </div>
+                    )}
 
                     {nextStates.length > 0 && (
                       <div className="project-subsection project-finding-lifecycle">
@@ -897,6 +865,42 @@ export function ProjectFindingsPanel({
                         )}
                       </div>
                     )}
+
+                    <div className="project-subsection">
+                      <div className="section-label">Technical details</div>
+                      <dl className="project-detail-grid">
+                        <div>
+                          <dt>Source tool</dt>
+                          <dd className="mono">{detail.finding.sourceTool || "—"}</dd>
+                        </div>
+                        <div>
+                          <dt>First detected</dt>
+                          <dd>{fmtDate(detail.finding.createdAt)}</dd>
+                        </div>
+                        <div>
+                          <dt>Last updated</dt>
+                          <dd>{fmtDate(detail.finding.updatedAt)}</dd>
+                        </div>
+                        {detail.finding.conversationId && (
+                          <div>
+                            <dt>Origin conversation</dt>
+                            <dd className="mono">{detail.finding.conversationId}</dd>
+                          </div>
+                        )}
+                        {detail.finding.vrtId && (
+                          <div>
+                            <dt>Type / VRT</dt>
+                            <dd className="mono">{detail.finding.vrtId}</dd>
+                          </div>
+                        )}
+                        {detail.finding.cwe && (
+                          <div>
+                            <dt>CWE</dt>
+                            <dd className="mono">{detail.finding.cwe}</dd>
+                          </div>
+                        )}
+                      </dl>
+                    </div>
 
                     {detail.events.length > 0 && (
                       <details className="project-scope-terms">

@@ -182,3 +182,21 @@ Pre-edit audit and selector inventory: `DESIGN/STAGE_C_SHELL_AUDIT.md`.
 | Shared overlays | `phantom.css` (§12), no new stylesheet | One `--scrim`, solid `--surface-elevated` modal surface, 10px radius, overlay shadow, no glass blur, consistent header rhythm/close buttons, edge drawer slide vs centered fade+scale, `overscroll-behavior: contain`, scoped reduced-motion coverage. Task Detail Drawer remains the reference and loses legacy backdrop blur. |
 | Tests | `StageCShell.test.tsx` | Rail grouping/aria/counts; StatusBar disclosure/Escape/action close; Sidebar current project/conversation/tree semantics. |
 | Captures | `docs/screenshots/phantom-purple-c/` | Native Wails 14 required views + 520px floating compositor evidence. |
+
+
+---
+
+## Stage D.1 — Project & Investigation Workspace
+
+Pre-edit audit and selector inventory: `DESIGN/STAGE_D1_PROJECT_AUDIT.md`.
+
+| Area | Files | Change |
+|---|---|---|
+| Project shell | `ProjectWorkspace.tsx`, `phantom.css` | Root `.pp-project` + `data-project-tab`; compact 62px editorial header with plain folder mark; floating Project Details disclosure; flat underline tabs (shared selector group with Operations tab rules); max-width 1280px flow on the workspace surface. |
+| Overview | `phantom.css` | `.project-panel` no longer a bordered card; hairline-separated sections; scope status is dot + label without pill box; target-check results are left-rail rows; facts are a hairline inline strip; recent activity is flat editorial rows. |
+| Assets | `ProjectAssetsPanel.tsx`, `phantom.css` | Scope marker `.pp-project-assets`; editorial inventory table header + rows with Type, Asset (+ context), Last seen; shared split surface with hairline divider and flat detail column. Detail hierarchy: identity → observation context → related findings → related assets → coverage and provenance; one inset only in metadata/technical pre. Explicit observed-asset ≠ Authorized Scope note retained. |
+| Findings | `ProjectFindingsPanel.tsx`, `phantom.css` | Scope marker `.pp-project-findings`; flat list rows with selected filament; severity (`pp-severity`, filled semantic dot + status color) distinct from confidence (`pp-confidence`, hollow marker + muted label); flat detail column with description → affected assets → supporting evidence → remediation → lifecycle → technical details → history/retests; flat prose container styled directly (MarkdownBody renders fragments, no `.md` wrapper). |
+| Evidence | `EvidenceList.tsx`, `phantom.css` | Scope `.pp-evidence-list`; evidence item kind modifier + data attribute; metadata-first rows separated by hairlines; availability dot + label; one inset well for revealed traffic/attachment detail, with borderless `pre` sections inside; redaction and explicit-reveal logic untouched. |
+| Reports | `ProjectWorkspace.tsx`, `ReportCompareModal.tsx`, `phantom.css` | Reports history is a flat row list with explicit header row, comparison checkbox, date/file/tasks/path, secondary Open/Workbench actions; export actions remain in panel header. Comparison modal internals flattened: inline coverage summary, hairline technique/table rows, plain semantic deltas; fixed inline 11px footer button to token size. |
+| Tests | `ProjectWorkspace.test.tsx`, `ProjectAssetsPanel.test.tsx`, `ProjectFindingsPanel.test.tsx`, `EvidenceList.test.tsx` | Added structural regression assertions for project root/tab attribute, report rows, asset detail section order/seen markers, findings severity/confidence markers + detail order, and evidence scope/kind markers. |
+| Captures | `docs/screenshots/phantom-purple-d1/` | 17 native captures covering Overview dark/light + details, Assets dark/light + provenance, Findings + evidence reveal, Reports history, narrow 760/520, tab navigation, empty assets/reports, and error reports/findings. |

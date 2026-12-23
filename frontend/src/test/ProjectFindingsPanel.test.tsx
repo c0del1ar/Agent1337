@@ -74,7 +74,7 @@ describe("ProjectFindingsPanel", () => {
   it("filters findings and shows investigation detail with separate severity/confidence and provenance", async () => {
     const onOpenAsset = vi.fn();
     const onOpenTask = vi.fn();
-    render(
+    const { container } = render(
       <ProjectFindingsPanel
         project={project}
         onOpenAsset={onOpenAsset}
@@ -83,8 +83,22 @@ describe("ProjectFindingsPanel", () => {
     );
     await waitFor(() => expect(screen.getByText("SQL injection /login")).toBeTruthy());
     expect(screen.getByText("TLS weak cipher")).toBeTruthy();
+    expect(container.querySelector(".project-findings-panel.pp-project-findings")).toBeTruthy();
+    expect(container.querySelectorAll(".project-finding-row .pp-severity").length).toBe(2);
+    expect(container.querySelectorAll(".project-finding-row .pp-confidence").length).toBe(2);
     await waitFor(() => expect(screen.getByText("Parameterize queries")).toBeTruthy());
     expect(screen.getAllByText(/confidence medium/i).length).toBeGreaterThan(0);
+    expect(
+      [...container.querySelectorAll(".project-finding-detail .section-label")].map((e) => e.textContent),
+    ).toEqual([
+      "Description",
+      "Affected assets (1)",
+      "Supporting evidence (1)",
+      "Remediation",
+      "Lifecycle",
+      "Technical details",
+    ]);
+    expect(container.querySelector(".evidence-list.pp-evidence-list")).toBeTruthy();
     expect(screen.getByText("CWE-89")).toBeTruthy();
     expect(screen.getByText(/Task execution/)).toBeTruthy();
     expect(screen.getByText(/sql_inject · completed/)).toBeTruthy();

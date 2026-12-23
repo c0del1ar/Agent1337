@@ -209,7 +209,7 @@ export function ProjectAssetsPanel({
   }, [assets, kindFilter, query, sortBy]);
 
   return (
-    <section className="project-panel project-assets-panel" aria-label="Project assets">
+    <section className="project-panel project-assets-panel pp-project-assets" aria-label="Project assets">
       <div className="project-panel-head">
         <div>
           <div className="section-label">Assets</div>
@@ -298,31 +298,47 @@ export function ProjectAssetsPanel({
             {filtered.length === 0 ? (
               <p className="project-panel-sub">No assets match the current filters.</p>
             ) : (
-              <ul className="project-asset-list" aria-label="Project asset inventory">
-                {filtered.map((a) => (
-                  <li key={a.id}>
-                    <button
-                      type="button"
-                      className={`project-asset-row ${selectedId === a.id ? "is-selected" : ""}`}
-                      onClick={() => {
-                        setSelectedId(a.id);
-                        setFocusNote("");
-                      }}
-                      aria-pressed={selectedId === a.id}
-                    >
-                      <span className="project-asset-kind mono">
-                        {assetIcon(a.kind)}
-                        {a.kind}
-                      </span>
-                      <span className="project-asset-value mono">{a.value}</span>
-                      <span className="project-asset-row-meta">
-                        {a.service || a.tech || fmtDate(a.lastSeen)}
-                      </span>
-                      <ChevronRightIcon size={12} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <div className="project-asset-list-head" aria-hidden="true">
+                  <span>Type</span>
+                  <span>Asset</span>
+                  <span>Last seen</span>
+                  <span />
+                </div>
+                <ul className="project-asset-list" aria-label="Project asset inventory">
+                  {filtered.map((a) => {
+                    const context = [a.service || a.tech, a.host && a.host !== a.value ? a.host : ""]
+                      .filter(Boolean)
+                      .join(" · ");
+                    return (
+                      <li key={a.id}>
+                        <button
+                          type="button"
+                          className={`project-asset-row ${selectedId === a.id ? "is-selected" : ""}`}
+                          onClick={() => {
+                            setSelectedId(a.id);
+                            setFocusNote("");
+                          }}
+                          aria-pressed={selectedId === a.id}
+                        >
+                          <span className="project-asset-kind mono">
+                            {assetIcon(a.kind)}
+                            {a.kind}
+                          </span>
+                          <span className="project-asset-row-main">
+                            <span className="project-asset-value mono">{a.value}</span>
+                            <span className="project-asset-row-meta">
+                              {context || "Observed asset"}
+                            </span>
+                          </span>
+                          <span className="project-asset-row-seen mono">{fmtDate(a.lastSeen)}</span>
+                          <ChevronRightIcon size={12} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </div>
 
@@ -357,56 +373,114 @@ export function ProjectAssetsPanel({
                 <p className="project-asset-authorization-note">
                   Observed asset only — never automatically an authorized assessment target.
                 </p>
-                <dl className="project-detail-grid">
-                  <div>
-                    <dt>First seen</dt>
-                    <dd>{fmtDate(detail.asset.firstSeen)}</dd>
-                  </div>
-                  <div>
-                    <dt>Last seen</dt>
-                    <dd>{fmtDate(detail.asset.lastSeen)}</dd>
-                  </div>
-                  {detail.asset.host && (
-                    <div>
-                      <dt>Host</dt>
-                      <dd className="mono">{detail.asset.host}</dd>
-                    </div>
-                  )}
-                  {detail.asset.ip && (
-                    <div>
-                      <dt>IP</dt>
-                      <dd className="mono">{detail.asset.ip}</dd>
-                    </div>
-                  )}
-                  {detail.asset.service && (
-                    <div>
-                      <dt>Service</dt>
-                      <dd>{detail.asset.service}</dd>
-                    </div>
-                  )}
-                  {detail.asset.tech && (
-                    <div>
-                      <dt>Technology</dt>
-                      <dd>{detail.asset.tech}</dd>
-                    </div>
-                  )}
-                </dl>
-
-                {detail.asset.metaJson && (
-                  <details className="project-scope-terms">
-                    <summary>Asset metadata</summary>
-                    <pre className="evidence-pre mono">{detail.asset.metaJson}</pre>
-                  </details>
-                )}
 
                 <div className="project-subsection">
-                  <div className="section-label">Observation provenance</div>
+                  <div className="section-label">Observation context</div>
+                  <dl className="project-detail-grid">
+                    <div>
+                      <dt>First seen</dt>
+                      <dd>{fmtDate(detail.asset.firstSeen)}</dd>
+                    </div>
+                    <div>
+                      <dt>Last seen</dt>
+                      <dd>{fmtDate(detail.asset.lastSeen)}</dd>
+                    </div>
+                    {detail.asset.host && (
+                      <div>
+                        <dt>Host</dt>
+                        <dd className="mono">{detail.asset.host}</dd>
+                      </div>
+                    )}
+                    {detail.asset.ip && (
+                      <div>
+                        <dt>IP</dt>
+                        <dd className="mono">{detail.asset.ip}</dd>
+                      </div>
+                    )}
+                    {detail.asset.service && (
+                      <div>
+                        <dt>Service</dt>
+                        <dd>{detail.asset.service}</dd>
+                      </div>
+                    )}
+                    {detail.asset.tech && (
+                      <div>
+                        <dt>Technology</dt>
+                        <dd>{detail.asset.tech}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  {detail.asset.metaJson && (
+                    <details className="project-scope-terms">
+                      <summary>Asset metadata</summary>
+                      <pre className="evidence-pre mono">{detail.asset.metaJson}</pre>
+                    </details>
+                  )}
+                </div>
+
+                <div className="project-subsection">
+                  <div className="section-label">Related findings ({detail.relatedFindings.length})</div>
+                  {detail.relatedFindings.length === 0 ? (
+                    <p className="project-panel-sub">No findings reference this asset.</p>
+                  ) : (
+                    <ul className="project-asset-findings">
+                      {detail.relatedFindings.map((rel) => (
+                        <li key={rel.finding.id} className="project-asset-finding">
+                          <button
+                            type="button"
+                            className="project-asset-finding-main"
+                            onClick={() => onOpenFinding(rel.finding.id)}
+                          >
+                            <span className={`pill ${severityPillClass(rel.finding.severity)} pp-severity`}>
+                              {rel.finding.severity}
+                            </span>
+                            <span className="project-asset-finding-title">{rel.finding.title}</span>
+                            <span className="project-row-meta">{rel.finding.state || "draft"}</span>
+                            <ChevronRightIcon size={12} />
+                          </button>
+                          {rel.evidence.length > 0 && (
+                            <div className="project-asset-finding-evidence">
+                              <EvidenceList projectId={project.id} refs={rel.evidence} compact />
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="project-subsection">
+                  <div className="section-label">Related assets ({detail.edges.length})</div>
+                  {detail.edges.length === 0 ? (
+                    <p className="project-panel-sub">No recorded relationships with other assets.</p>
+                  ) : (
+                    <ul className="project-row-list">
+                      {detail.edges.map((e) => (
+                        <li key={`${e.direction}-${e.relation}-${e.asset.id}`}>
+                          <button
+                            type="button"
+                            className="project-ws-row"
+                            onClick={() => setSelectedId(e.asset.id)}
+                          >
+                            <span className="pill mono">{e.relation}</span>
+                            <span className="project-row-main mono">{e.asset.value}</span>
+                            <span className="project-row-meta">{e.direction}</span>
+                            <ChevronRightIcon size={12} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="project-subsection">
+                  <div className="section-label">Coverage and provenance</div>
                   {detail.observations.length === 0 && detail.coverage.length === 0 ? (
                     <p className="project-panel-sub">
                       No task-level observation or coverage provenance is recorded for this asset yet.
                     </p>
                   ) : (
-                    <ul className="project-row-list">
+                    <ul className="project-row-list project-provenance-list">
                       {detail.observations.map((o) => (
                         <li key={o.id} className="project-provenance-row">
                           <span className="project-row-main">
@@ -443,59 +517,6 @@ export function ProjectAssetsPanel({
                               <TerminalIcon size={11} /> Task {c.taskId.slice(0, 10)}…
                             </button>
                           )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="project-subsection">
-                  <div className="section-label">Related findings ({detail.relatedFindings.length})</div>
-                  {detail.relatedFindings.length === 0 ? (
-                    <p className="project-panel-sub">No findings reference this asset.</p>
-                  ) : (
-                    <ul className="project-asset-findings">
-                      {detail.relatedFindings.map((rel) => (
-                        <li key={rel.finding.id} className="project-asset-finding">
-                          <button
-                            type="button"
-                            className="project-asset-finding-main"
-                            onClick={() => onOpenFinding(rel.finding.id)}
-                          >
-                            <span className={`pill ${severityPillClass(rel.finding.severity)}`}>
-                              {rel.finding.severity}
-                            </span>
-                            <span className="project-asset-finding-title">{rel.finding.title}</span>
-                            <span className="project-row-meta">{rel.finding.state || "draft"}</span>
-                            <ChevronRightIcon size={12} />
-                          </button>
-                          {rel.evidence.length > 0 && (
-                            <EvidenceList projectId={project.id} refs={rel.evidence} compact />
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="project-subsection">
-                  <div className="section-label">Related assets ({detail.edges.length})</div>
-                  {detail.edges.length === 0 ? (
-                    <p className="project-panel-sub">No recorded relationships with other assets.</p>
-                  ) : (
-                    <ul className="project-row-list">
-                      {detail.edges.map((e) => (
-                        <li key={`${e.direction}-${e.relation}-${e.asset.id}`}>
-                          <button
-                            type="button"
-                            className="project-ws-row"
-                            onClick={() => setSelectedId(e.asset.id)}
-                          >
-                            <span className="pill mono">{e.relation}</span>
-                            <span className="project-row-main mono">{e.asset.value}</span>
-                            <span className="project-row-meta">{e.direction}</span>
-                            <ChevronRightIcon size={12} />
-                          </button>
                         </li>
                       ))}
                     </ul>

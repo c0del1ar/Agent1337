@@ -169,14 +169,14 @@ export function EvidenceList({
   }
 
   return (
-    <ul className={`evidence-list ${compact ? "evidence-list--compact" : ""}`} aria-label="Evidence references">
+    <ul className={`evidence-list pp-evidence-list ${compact ? "evidence-list--compact" : ""}`} aria-label="Evidence references">
       {refs.map((ref, idx) => {
         const key = `${ref.ref || "ref"}-${idx}`;
         const tOpen = trafficOpen[ref.id];
         const aOpen = attachmentOpen[ref.id];
         const available = ref.found;
         return (
-          <li key={key} className={`evidence-item ${available ? "" : "is-unavailable"}`}>
+          <li key={key} className={`evidence-item evidence-item--${ref.kind} ${available ? "" : "is-unavailable"}`} data-evidence-kind={ref.kind}>
             <div className="evidence-head">
               <span className="evidence-kind mono">
                 {ref.kind === "task" ? (

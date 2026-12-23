@@ -385,7 +385,7 @@ export function ProjectWorkspace({
   ];
 
   return (
-    <div className="project-workspace">
+    <div className="project-workspace pp-project" data-project-tab={tab}>
       <header className="project-ws-head">
         <div className="project-ws-identity">
           <button type="button" className="project-back-btn" onClick={onBack}>
@@ -908,11 +908,19 @@ export function ProjectWorkspace({
                     {compareLoading ? "Comparing…" : `Compare (${selectedReports.length}/2)`}
                   </button>
                 </div>
+                <div className="project-report-list-head" aria-hidden="true">
+                  <span>Compare</span>
+                  <span>Report</span>
+                  <span>Actions</span>
+                </div>
                 <ul className="project-report-list">
                   {reports.map((r) => {
                     const selected = selectedReports.includes(r.id);
                     return (
-                      <li key={r.id} className="project-report-card">
+                      <li
+                        key={r.id}
+                        className={`project-report-card project-report-row ${selected ? "is-selected" : ""}`}
+                      >
                         <label className="project-report-select" title="Select for comparison">
                           <input
                             type="checkbox"
@@ -924,42 +932,44 @@ export function ProjectWorkspace({
                         <div className="project-report-info">
                           <div className="project-report-title-row">
                             <span className="project-report-date">{fmtDate(r.createdAt)}</span>
+                            <span className="project-report-file mono" title={r.path}>
+                              {r.file}
+                            </span>
                             <span className="pill">{r.taskCount} task{r.taskCount === 1 ? "" : "s"}</span>
-                          </div>
-                          <div className="project-report-file mono" title={r.path}>
-                            {r.file}
                           </div>
                           <div className="project-report-path mono" title={r.path}>
                             {r.path}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn--ghost btn--sm"
-                          onClick={() => void openReport(r)}
-                          aria-label={`Open report ${r.file}`}
-                        >
-                          Open report
-                        </button>
-                        {onOpenWorkbench && (
+                        <div className="project-report-row-actions">
                           <button
                             type="button"
                             className="btn btn--ghost btn--sm"
-                            onClick={() =>
-                              onOpenWorkbench({
-                                section: "artifacts",
-                                origin: {
-                                  kind: "report",
-                                  label: `Report ${r.file}`,
-                                  reportId: r.id,
-                                },
-                              })
-                            }
-                            aria-label={`Open Workbench for report ${r.file}`}
+                            onClick={() => void openReport(r)}
+                            aria-label={`Open report ${r.file}`}
                           >
-                            Workbench
+                            Open report
                           </button>
-                        )}
+                          {onOpenWorkbench && (
+                            <button
+                              type="button"
+                              className="btn btn--ghost btn--sm"
+                              onClick={() =>
+                                onOpenWorkbench({
+                                  section: "artifacts",
+                                  origin: {
+                                    kind: "report",
+                                    label: `Report ${r.file}`,
+                                    reportId: r.id,
+                                  },
+                                })
+                              }
+                              aria-label={`Open Workbench for report ${r.file}`}
+                            >
+                              Workbench
+                            </button>
+                          )}
+                        </div>
                       </li>
                     );
                   })}

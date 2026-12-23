@@ -346,7 +346,7 @@ export function ReportCompareModal({
 
         <div className="report-compare-foot mono">
           <span>Snapshots are captured at export time — re-export the project to compare fresh data.</span>
-          <button type="button" className="btn btn--ghost" style={{ fontSize: 11 }} onClick={onClose}>
+          <button type="button" className="btn btn--ghost" style={{ fontSize: "var(--text-meta)" }} onClick={onClose}>
             Esc to close
           </button>
         </div>
