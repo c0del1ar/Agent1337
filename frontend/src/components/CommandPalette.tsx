@@ -1,5 +1,5 @@
 /**
- * CommandPalette — Ctrl/Cmd+P / Ctrl/Cmd+K (DESIGN/UI.md §3).
+ * CommandPalette — Ctrl/Cmd+P / Ctrl/Cmd+K (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3).
  * Launcher: chats, tasks, actions, projects — fuzzy-scored. Primary navigation.
  */
 

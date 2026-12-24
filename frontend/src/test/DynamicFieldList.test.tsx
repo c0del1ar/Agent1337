@@ -4,7 +4,7 @@ import React from "react";
 import { DynamicKVField, DynamicListField } from "../components/DynamicFieldList";
 
 /**
- * Kontrak dynamic input field (DESIGN/UI.md §5): baris tumbuh/berkurang
+ * Kontrak dynamic input field (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §5): baris tumbuh/berkurang
  * per entri, record/list selalu mengikuti baris, baris tanpa key tidak
  * masuk record, dan sinkronisasi dari luar (load ulang config) bekerja.
  */

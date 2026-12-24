@@ -11,7 +11,7 @@ import { MarkdownBody, PlainTextBody } from "./MarkdownText";
  * sekali per `ms`. Selama stream terus mengalir, render terjadi tiap `ms`;
  * saat berhenti, nilai terakhir selalu ter-render (tidak ada fragmen
  * hilang di akhir). Dipakai LiveMarkdownBody supaya re-parse markdown
- * tumbuh ter-batas (DESIGN/UI.md §4.2 — 150ms).
+ * tumbuh ter-batas (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4.2 — 150ms).
  */
 function useThrottledValue(text: string, ms = 150): string {
   const [value, setValue] = useState(text);
@@ -48,7 +48,7 @@ function useThrottledValue(text: string, ms = 150): string {
 
 /**
  * LiveMarkdownBody — teks segmen live dirender lewat pipeline markdown
- * YANG SAMA dengan pesan final (DESIGN/UI.md §4.2): tidak ada lagi MD
+ * YANG SAMA dengan pesan final (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4.2): tidak ada lagi MD
  * mentah terlihat selama streaming lalu "snap" ter-render di akhir.
  * MarkdownBody di-lazy via MarkdownText; parse dibatasi 150ms. Fallback
  * PlainTextBody menutup jedalah chunk (dan menampung render sinkron di

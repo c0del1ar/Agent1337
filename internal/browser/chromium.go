@@ -13,7 +13,7 @@ import (
 // user, berlapis. Aplikasi tidak pernah mengunduh browser diam-diam
 // (offline-first, PLAN/07 §7): bila tidak ketemu, kembalikan error jelas.
 // Dipakai dua konsumen: tool web_crawl dan session manager di paket ini
-// (browser profil persisten, ADR 0002).
+// (browser profil persisten, ADR 0004).
 //
 // Urutan:
 //  1. env AGENT1337_CHROMIUM (override eksplisit)

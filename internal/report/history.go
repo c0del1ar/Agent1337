@@ -1,6 +1,6 @@
 package report
 
-// Report history + compare (NEXT-MILESTONE §2).
+// Report history + compare.
 //
 // Export report proyek menyimpan SNAPSHOT terstruktur dari data yang
 // dirender — bukan hasil parse ulang HTML. Snapshot inilah sumber
@@ -248,7 +248,7 @@ func (b *SnapshotBuilder) Snapshot() Snapshot {
 // detectionRank memberi urutan agregasi: detected > unknown >
 // not_detected > belum dinilai.
 //
-// Urutan ini sama dengan matriks ATT&CK di aplikasi (DESIGN/UI.md):
+// Urutan ini sama dengan matriks ATT&CK di aplikasi (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md):
 // "detected" menang karena satu run yang terdeteksi membuktikan defender
 // punya jalur melihat teknik itu; "unknown" menang atas "not_detected"
 // karena ketidaktahuan tidak boleh menyamar sebagai keamanan. Kalau kedua

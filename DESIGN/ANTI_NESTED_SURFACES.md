@@ -1,9 +1,12 @@
 # Anti-Nested Surfaces — Less Boxes. More Flow.
 
 This specification defines the surface taxonomy and the decision rules that
-keep Agent1337 from becoming a stack of cards. It applies to the Stage A/B
-benchmark surfaces (Home, Chat, Operations) and is the rulebook for future
-workspace migration.
+keep Agent1337 from becoming a stack of cards. It was authored for the Stage
+A/B benchmark surfaces (Home, Chat, Operations) and now applies product-wide
+across all migrated surfaces — shell/compositor, Home, Chat, Operations,
+Project/Assets/Findings/Evidence/Reports, Library, Workbench, overlays, right
+panel, task drawer, and legacy-aligned Settings — whenever a surface is
+added or revised.
 
 ---
 
@@ -174,5 +177,8 @@ For each redesigned view:
 - File/artifact/task/integration rows are flat editorial rows with hairlines
   and selection filaments; no nested cards or card grids were reintroduced.
 - Stage E audit evidence and responsive/accessibility results live in
-  `STAGE_E_FINAL_ACCEPTANCE.md`; legacy structural CSS retained for unmigrated
-  Settings/legacy surfaces is documented in `CSS_CONSOLIDATION.md`.
+  `DESIGN/history/visual/STAGE_E_FINAL_ACCEPTANCE.md`; legacy structural CSS
+  retained for legacy surfaces is documented in
+  `DESIGN/history/visual/CSS_CONSOLIDATION.md`. The original exhaustive
+  screenshot sets were retired during F.5; curated synthetic captures live in
+  `docs/screenshots/showcase/`.

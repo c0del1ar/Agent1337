@@ -1,7 +1,7 @@
 package main
 
 // browser_binding.go — jembatan UI untuk sesi browser + login platform
-// (ADR 0002). Ini AKSI USER (bukan panggilan model): membuka/menutup
+// (ADR 0004). Ini AKSI USER (bukan panggilan model): membuka/menutup
 // jendela login, menghapus cookie platform, membaca status. Pola sama
 // dengan mcp_binding.go — audit di bridge, detail tanpa rahasia; tool
 // browser_* milik model teraudit sebagai tool.invoke di gateway.

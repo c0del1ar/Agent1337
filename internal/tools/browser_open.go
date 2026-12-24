@@ -1,7 +1,7 @@
 package tools
 
 // browser_open — buka/pakai-ulang sesi browser percakapan dengan profil
-// persisten milik user (ADR 0002). Idempoten: sesi sudah ada → dipakai
+// persisten milik user (ADR 0004). Idempoten: sesi sudah ada → dipakai
 // ulang, tidak menumpuk tab. Login platform TIDAK di sini — user login
 // sekali lewat jendela login app (Settings → Platform sessions), cookie
 // menempel di profil dan otomatis terpakai oleh sesi ini.

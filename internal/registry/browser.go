@@ -1,6 +1,6 @@
 package registry
 
-// Kontrak browser session (ADR 0002): agen mengoperasikan Chromium
+// Kontrak browser session (ADR 0004): agen mengoperasikan Chromium
 // milik aplikasi dengan profil PERSISTEN milik user — login platform
 // bug bounty (Bugcrowd, HackerOne, dst.) dilakukan sekali lewat jendela
 // login, lalu tool browser_* membaca halaman dan mengisi/mengirim form

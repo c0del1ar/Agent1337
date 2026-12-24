@@ -859,7 +859,7 @@ func (m *Manager) runTask(t *Task) {
 		Workdir: t.Workdir,
 		Extra:   t.extra,
 		// ConvID dibawa juga untuk task fixed-registry yang ber-gate
-		// (browser_click/type parkir dulu — ADR 0002): tool sesi browser
+		// (browser_click/type parkir dulu — ADR 0004): tool sesi browser
 		// butuh identitas percakapan untuk menemukan sesinya.
 		ConvID: t.ConvID,
 	}, em)
@@ -887,7 +887,7 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 		// Detail error selama ini hilang begitu saja (fail_reason hanya
 		// "tool") — model tidak tahu KENAPA task gagal, padahal pesan itu
 		// yang ia butuhkan untuk memperbaiki langkah (mis. "ref stale —
-		// snapshot ulang", browser ADR 0002). Ikutkan ter-bound ke summary
+		// snapshot ulang", browser ADR 0004). Ikutkan ter-bound ke summary
 		// (summary.json → TaskSummary → konteks model) + log task.
 		errMsg := runErr.Error()
 		if len(errMsg) > errMsgNoteMax {

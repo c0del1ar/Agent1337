@@ -30,7 +30,7 @@ internal/mcp       MCP client: stdio + streamable-HTTP + legacy SSE,
                    tools/resources/prompts, error taxonomy, preset
                    catalog (burp_suite/semgrep/playwright/shodan/censys_platform, dikompilasi
                    ke binary supaya risk overrides bisa direview)
-internal/browser   browser session manager (ADR 0002/0003): ONE app-owned
+internal/browser   browser session manager (ADR 0004/0005): ONE app-owned
                    browser with a persistent profile, sessions per
                    conversation with idle TTL, snapshot refs, platform
                    login windows — two drivers behind one seam:

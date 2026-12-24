@@ -1,6 +1,6 @@
 package registry
 
-// Kontrak scope_add (ADR 0002/0003 ekosistem bug bounty): agent membaca
+// Kontrak scope_add (ADR 0004/0005 ekosistem bug bounty): agent membaca
 // halaman program/engagement lewat browser, lalu mendaftarkan target
 // yang dia temukan ke Program Scope proyek. Nilai ditulis HANYA lewat
 // closure yang di-inject gateway (pola FindingSaveFunc/TodoSaveFunc) —

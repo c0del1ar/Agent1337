@@ -82,7 +82,7 @@ export function ChatArea({
   );
   const isPinnedRef = useRef(true);
   // Follow stream ter-batch rAF: satu penulisan scrollTop per frame,
-  // bukan per fragmen (kontrak scroll DESIGN/UI.md §4.1).
+  // bukan per fragmen (kontrak scroll DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4.1).
   const followRafRef = useRef(0);
 
   const FOLLOW_THRESHOLD = 120;
@@ -181,7 +181,7 @@ export function ChatArea({
     const el = scrollRef.current;
     if (!el) return;
     // behavior:"smooth" in scrollTo options ignores CSS scroll-behavior, so
-    // reduced motion must be checked here (DESIGN/UI.md §2).
+    // reduced motion must be checked here (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §2).
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;

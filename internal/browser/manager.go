@@ -1,6 +1,6 @@
 package browser
 
-// Session manager browser milik aplikasi (ADR 0002, driver ganda ADR
+// Session manager browser milik aplikasi (ADR 0004, driver ganda ADR
 // 0003): SATU browser milik app dengan profil PERSISTEN per keluarga —
 // login platform bug bounty (Bugcrowd, HackerOne, dst.) dilakukan sekali
 // lewat jendela login user, cookie tetap di disk, dan tool browser_*
@@ -42,7 +42,7 @@ const (
 	SettingIdleTimeout = "browser.idle_timeout_min"
 	// SettingBinary pilih browser agent: "auto" (default — default OS,
 	// lalu keluarga chromium, lalu firefox) atau path absolut binary
-	// yang terdeteksi (Detected.Path dari Status). ADR 0003.
+	// yang terdeteksi (Detected.Path dari Status). ADR 0005.
 	SettingBinary = "browser.binary"
 )
 
@@ -112,7 +112,7 @@ type session struct {
 	lastUsed time.Time
 	alert    string // pesan dialog JS terakhir (alert/confirm/prompt)
 
-	// auth profile sesi (ADR 0002/§9): di-resolve gateway dari param
+	// auth profile sesi (ADR 0004/§9): di-resolve gateway dari param
 	// auth_profile — HANYA kind cookie (header name "Cookie"). Nilai
 	// tidak pernah di-log; cookies dipasang per-host saat navigasi,
 	// host platform bug bounty dikecualikan agar login window yang
@@ -161,7 +161,7 @@ func (m *Manager) profileDirFor(f Family) string {
 
 // ensureBrowser mengembalikan driver aktif, meluncurkan bila perlu.
 // Pemilihan binary ikut setting browser.binary (auto → default OS →
-// urutan keluarga, ADR 0003). Bila mode headless minta beda dari yang
+// urutan keluarga, ADR 0005). Bila mode headless minta beda dari yang
 // berjalan, relaunch: semua sesi ditutup dengan alasan jelas (kebijakan
 // §9 — jujur, bukan diam).
 func (m *Manager) ensureBrowser(ctx context.Context, headless bool) (driver, error) {

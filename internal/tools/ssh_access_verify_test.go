@@ -167,7 +167,7 @@ func TestSSHAccessVerifyUnreachableNoHang(t *testing.T) {
 }
 
 func TestSSHAccessVerifyProofCommandNotAParam(t *testing.T) {
-	// ADR 0004: proof command konstanta — manifest tidak punya param untuknya.
+	// ADR 0006: proof command konstanta — manifest tidak punya param untuknya.
 	for _, p := range SSHAccessVerify().Params {
 		if strings.Contains(strings.ToLower(p.Name), "command") || strings.Contains(strings.ToLower(p.Name), "proof") {
 			t.Errorf("proof command tidak boleh jadi parameter: %s", p.Name)

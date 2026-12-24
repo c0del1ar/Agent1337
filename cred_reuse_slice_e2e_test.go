@@ -3,7 +3,7 @@ package main
 // Vertical slice (ticket #90): bukti lateral essence — SATU kredensial,
 // banyak pintu. ssh_access_verify membuktikan akses SSH (leg 1),
 // cred_reuse_check membuktikan reuse di dua door HTTP (leg 2). Semua
-// parkir dulu (kelas offensive) lalu disetujui. ADR 0004: proof `id`
+// parkir dulu (kelas offensive) lalu disetujui. ADR 0006: proof `id`
 // tetap; ADR 0003: verifikasi berhenti di proof.
 
 import (

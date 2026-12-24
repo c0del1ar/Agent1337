@@ -1,8 +1,8 @@
 # Agent1337 — UI/UX Behavior Map
 
-This document maps the current application shells, destinations, panels, overlays, keyboard controls, and state behavior using the source in `frontend/src/` and the native Linux Wails build exercised against the existing profile at `/home/aryakun/Agent1337`.
+This document maps the current application shells, destinations, panels, overlays, keyboard controls, and state behavior using the source in `frontend/src/` and native Wails builds exercised against isolated fixture workspaces.
 
-Screenshots live in [`docs/screenshots/`](./screenshots/). The primary numbered set (`01`–`63`) was captured from the native app with the existing workspace profile. Earlier screenshot sets are preserved under `docs/screenshots/archive/phase4/` and `docs/screenshots/archive/final/`.
+Curated screenshots live in [`docs/screenshots/showcase/`](./screenshots/showcase/), captured from the native app using the synthetic `fixture-lab.test` fixture workspace. Earlier exhaustive capture sets were retired during F.5 documentation consolidation; only the curated showcase is retained.
 
 ---
 
@@ -23,13 +23,13 @@ Screenshots live in [`docs/screenshots/`](./screenshots/). The primary numbered 
 
 | Destination | Trigger | Main behavior | Screenshot |
 |---|---|---|---|
-| Home / Command Center | Rail Home button | Setup posture, assessment target, quick recon workflows, recent projects/chats, active/completed work, scope hint | `01-home-dark.png`, `02-home-light.png` |
-| Chat workspace | Home/New chat/conversation | Empty-state mission screen or active conversation with composer, messages, task tile, queued turns, gate prompts | `28-chat-split-dark.png`, `29-chat-solo.png`, `30-tasks-solo.png`, `05-private-session.png` |
-| Project Workspace | Rail Projects or project row | Project overview, chats, runs, assets, findings, reports, scope, Workbench entry | `06`–`13`, `59-project-aryakun-real-dark.png` |
-| Operations | Rail Operations | Global Runs, Tasks, Agents, and Approvals inventory/detail | `14`–`19` |
-| Library | Rail Library | Tools, Playbooks, Integrations catalogs and actions | `20`–`22` |
-| Contextual Workbench | Project header / Task drawer / Run detail | Project-contained Files, Output, Artifacts, Terminal disposition | `23`–`27`, `60-workbench-aryakun-files.png` |
-| Settings | Rail Settings / palette / header | Ten configuration categories in full-screen settings page | `42`–`51` |
+| Home / Command Center | Rail Home button | Setup posture, assessment target, quick recon workflows, recent projects/chats, active/completed work, scope hint | `showcase/01-home-dark.png`, `showcase/02-home-light.png` |
+| Chat workspace | Home/New chat/conversation | Empty-state mission screen or active conversation with composer, messages, task tile, queued turns, gate prompts | — |
+| Project Workspace | Rail Projects or project row | Project overview, chats, runs, assets, findings, reports, scope, Workbench entry | `showcase/08-project-overview.png` |
+| Operations | Rail Operations | Global Runs, Tasks, Agents, and Approvals inventory/detail | `showcase/06-operations-runs.png` |
+| Library | Rail Library | Tools, Playbooks, Integrations catalogs and actions | `showcase/12-tools-inventory-detail.png`, `showcase/14-integrations-connected-error.png` |
+| Contextual Workbench | Project header / Task drawer / Run detail | Project-contained Files, Output, Artifacts, Terminal disposition | — |
+| Settings | Rail Settings / palette / header | Ten configuration categories in full-screen settings page | — |
 
 ### Workspace modes
 
@@ -91,10 +91,10 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Provider/scope posture banners such as Bug Hunting mode/scope hints appear conditionally.
 - Sidebar shows projects/conversations concurrently when open.
 
-### Real-profile Home screenshots
+### Showcase captures
 
-- `01-home-dark.png`
-- `02-home-light.png`
+- [`showcase/01-home-dark.png`](./screenshots/showcase/01-home-dark.png)
+- [`showcase/02-home-light.png`](./screenshots/showcase/02-home-light.png)
 
 ---
 
@@ -123,8 +123,8 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 
 ### Project creation / private session
 
-- `04-create-project-modal.png`: name field, not-an-authorization-boundary note, Create button, advanced “open existing folder” flow.
-- `05-private-session.png`: private banner (“not saved; history, artifacts, traffic, and browser profile are discarded on close”), private pill in sidebar; deleting/closing/shutdown purges session state.
+- Create Project modal: name field, not-an-authorization-boundary note, Create button, advanced “open existing folder” flow.
+- Private session: private banner (“not saved; history, artifacts, traffic, and browser profile are discarded on close”), private pill in sidebar; deleting/closing/shutdown purges session state.
 
 ---
 
@@ -160,7 +160,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
   - Queue UI shows pending turns, allows remove/requeue.
 - Chat/private banner and shortcut hints reflect current context.
 
-Screenshots: `28-chat-split-dark.png`, `29-chat-solo.png`, `30-tasks-solo.png`, `05-private-session.png`, `53`–`58` real streaming/final states.
+See the curated showcase for the narrow compositor and pending-approval states: [`showcase/20-narrow-compositor.png`](./screenshots/showcase/20-narrow-compositor.png), [`showcase/19-pending-approval.png`](./screenshots/showcase/19-pending-approval.png).
 
 ---
 
@@ -184,7 +184,7 @@ Screenshots: `28-chat-split-dark.png`, `29-chat-solo.png`, `30-tasks-solo.png`, 
   - Findings tab: scoped findings preview (up to 4) + link to Project Findings.
   - Keys hint strip.
 
-Screenshots: `28-chat-split-dark.png`, `31-task-sidebar-surface.png`, `32-task-sidebar-findings.png`, `33-task-sidebar-tasks.png`, `17-operations-agents.png` (global Agents view), `57-real-assessment-with-tree.png`.
+Screenshots: see the curated showcase for Operations and the narrow compositor; the retired real-profile capture set is not retained.
 
 ---
 
@@ -211,7 +211,7 @@ Right-side overlay drawer opened by clicking task cards, palette task results, o
 | Agents (N) | Appears only when current conversation has persisted agents; shows worker activity/results |
 | Run links | Overview/task meta can open Run in Operations |
 
-Screenshots: `36-task-drawer-overview.png`, `37-task-drawer-results.png`, `38-task-drawer-logs.png`, `39-task-drawer-files.png`, `40-task-drawer-detection.png`, `41-task-drawer-agents.png`, `61`–`63` real task drawer.
+Screenshots: see the curated showcase for the pending approval and operations states; exhaustive task-drawer captures were retired during F.5.
 
 ---
 
@@ -230,14 +230,14 @@ Opened from rail Projects (prefers active conversation's project, else first pro
 
 ### Tabs
 
-| Tab | Behavior | Screenshot |
+| Tab | Behavior | Showcase |
 |---|---|---|
-| Overview | Authorized Scope status/definition/enforcement, scope configuration modal, assessment target evaluation through backend `ScopeEvaluate`, project facts (chats/reports/active/completed tasks), project activity, recent chats/tasks, reports/storability states | `06`, `07`, `59` |
-| Chats | Project-scoped conversations with open action and New chat | `08` |
-| Runs | Shared `RunsPanel` scoped to registered project; Run detail, timeline, tasks, agents, gates, parent/children, Workbench open | `09` |
-| Assets | Project-scoped asset inventory/detail, observations, edges, coverage, related findings/evidence | `10` |
-| Findings | Project-scoped findings CRUD, lifecycle state transitions, evidence list, affected assets, export markdown, retest/history | `11` |
-| Reports | Report history for project, open report, export HTML, export STIX, compare two snapshots | `12` |
+| Overview | Authorized Scope status/definition/enforcement, scope configuration modal, assessment target evaluation through backend `ScopeEvaluate`, project facts (chats/reports/active/completed tasks), project activity, recent chats/tasks, reports/storability states | [`showcase/08-project-overview.png`](./screenshots/showcase/08-project-overview.png) |
+| Chats | Project-scoped conversations with open action and New chat | — |
+| Runs | Shared `RunsPanel` scoped to registered project; Run detail, timeline, tasks, agents, gates, parent/children, Workbench open | — |
+| Assets | Project-scoped asset inventory/detail, observations, edges, coverage, related findings/evidence | — |
+| Findings | Project-scoped findings CRUD, lifecycle state transitions, evidence list, affected assets, export markdown, retest/history | [`showcase/10-findings-detail-evidence.png`](./screenshots/showcase/10-findings-detail-evidence.png) |
+| Reports | Report history for project, open report, export HTML, export STIX, compare two snapshots | — |
 
 ### Loading/error/empty invariants
 
@@ -245,7 +245,7 @@ Opened from rail Projects (prefers active conversation's project, else first pro
 - Loading, empty, and actionable error states include Retry where recoverable.
 - Scope/status UI uses backend status values; project/chat/asset membership is explicitly not authorization.
 
-Screenshots: `06`–`13`, `59-project-aryakun-real-dark.png`.
+Screenshots: [`showcase/08-project-overview.png`](./screenshots/showcase/08-project-overview.png), [`showcase/10-findings-detail-evidence.png`](./screenshots/showcase/10-findings-detail-evidence.png).
 
 ---
 
@@ -266,7 +266,7 @@ Full-canvas overlay launched from project header or Task/Run links; returns to p
 - **Artifacts**: generated artifacts with provenance (Task/Run/conversation/tool/status), bounded preview, unavailable/safety messages, related project reports and findings/evidence links.
 - **Terminal**: explicitly deferred/contained message; no unrestricted OS shell or interactive PTY is exposed.
 
-Screenshots: `23`–`27`, `60-workbench-aryakun-files.png`.
+Screenshots: exhaustive Workbench captures were retired during F.5; behavior contracts remain those above.
 
 ---
 
@@ -276,19 +276,19 @@ Global runtime observability, independent of Project Workspace.
 
 ### Tabs
 
-| Tab | Behavior | Screenshot |
+| Tab | Behavior | Showcase |
 |---|---|---|
-| Runs | Global Runs inventory with search/status/trigger/project filters, refresh; selecting a Run loads detail: status/trigger/pending gates/error, timestamps/duration, outcome JSON, context links (open project/workbench/assets/findings/reports/conversation), counts, task list, agent list, gate list, timeline of `run:event` events, parent/children | `14`, `15` |
-| Tasks | Recent tasks (bounded task list), search across tool/ID/run/chat/project, status/project filters, refresh; rows show Run/gate/status/params count and open Task/Run | `16` |
-| Agents | Persisted agents inventory, role/status/objective/conversation/run links, open chat/run | `17` |
-| Approvals | Independent gate queue; per-task approve/deny; no batch-all controls in Operations approvals; pending count in tab badge | `18` |
+| Runs | Global Runs inventory with search/status/trigger/project filters, refresh; selecting a Run loads detail: status/trigger/pending gates/error, timestamps/duration, outcome JSON, context links (open project/workbench/assets/findings/reports/conversation), counts, task list, agent list, gate list, timeline of `run:event` events, parent/children | [`showcase/06-operations-runs.png`](./screenshots/showcase/06-operations-runs.png) |
+| Tasks | Recent tasks (bounded task list), search across tool/ID/run/chat/project, status/project filters, refresh; rows show Run/gate/status/params count and open Task/Run | — |
+| Agents | Persisted agents inventory, role/status/objective/conversation/run links, open chat/run | — |
+| Approvals | Independent gate queue; per-task approve/deny; no batch-all controls in Operations approvals; pending count in tab badge | — |
 
 ### Approval Inbox modal
 
 - `Ctrl+G` or rail pending badge opens modal listing all pending confirmation gates regardless of active conversation.
 - Per-gate details and Allow/Deny controls; no implicit approval; queue state refreshes via task events.
 
-Screenshots: `14`–`19`.
+Screenshots: [`showcase/06-operations-runs.png`](./screenshots/showcase/06-operations-runs.png), [`showcase/19-pending-approval.png`](./screenshots/showcase/19-pending-approval.png).
 
 ---
 
@@ -298,14 +298,14 @@ One catalog over backend contracts.
 
 ### Tabs
 
-- **Tools** (`20-library-tools.png`):
+- **Tools**:
   - Catalog/search/category filters; tool detail with risk, binaries/availability requirements, params manifest, tactic/MITRE metadata.
   - Availability derives from external binary checks only; Copy/use in conversation action; Add to workflow seeds Playbook editor.
-- **Playbooks** (`21-library-playbooks.png`):
+- **Playbooks**:
   - Saved playbooks list/search; create/edit/delete; per-step tool and param editor with required/missing badges, enum/bool/json inputs, chained slot display.
   - Validation/inspection via backend (`PlaybookInspect`/`PlaybookValidate`), project/conversation selection, explicit Run in new conversation/Runs, linked Run navigation.
   - Empty/loading/error/dirty states; stale request guards.
-- **Integrations** (`22-library-integrations.png`):
+- **Integrations**:
   - Provider summary and Custom providers list (masked credentials) plus MCP server status/tool counts.
   - Links into Settings API/MCP tabs; copy/reference actions; no secret values exposed.
 
@@ -317,18 +317,18 @@ Full-screen overlay with header (Back to Workspace, title, theme switcher), left
 
 ### Tabs
 
-| Tab | Primary behaviors | Screenshot |
-|---|---|---|
-| Basic | Workspace info/path/DB size, theme/appearance, general preferences | `42-settings-basic.png` |
-| Performance | Smart Agent/performance controls and explanatory copy | `44-settings-performance.png` |
-| API & Provider | Built-in provider and custom provider master-detail; provider activation/test/balance/models; custom provider add/edit (stored key never prefilled); preset quick-add | `43-settings-api-provider.png` |
-| Shell & Security | Deny list tools, path deny list, shell/native bypass, computer-control opt-in/confirmation, dangerous-action posture | `45-settings-shell-security.png` |
-| MCP Servers | Server config editor, env/headers masked, add/remove, presets, import parser, test connection, restart, diagnostics, OAuth connect/disconnect/status, enable/risk/allowlist | `46-settings-mcp.png` |
-| Bug Hunting Platform | Global/project mode controls, HackerOne token (never pre-filled/displayed), platform login/status | `47-settings-platforms.png` |
-| Playbooks | Playbook management shortcut/embedded panel | `48-settings-playbooks.png` |
-| Skills | Discovered skills, enable/disable toggles, usage counts, open folder | `49-settings-skills.png` |
-| Privacy & Audit | Audit export, workspace/private-session data posture, local-only messaging | `50-settings-privacy.png` |
-| Desktop | Notifications, close-to-tray, start-at-login, platform availability status | `51-settings-desktop.png` |
+| Tab | Primary behaviors |
+|---|---|
+| Basic | Workspace info/path/DB size, theme/appearance, general preferences |
+| Performance | Smart Agent/performance controls and explanatory copy |
+| API & Provider | Built-in provider and custom provider master-detail; provider activation/test/balance/models; custom provider add/edit (stored key never prefilled); preset quick-add |
+| Shell & Security | Deny list tools, path deny list, shell/native bypass, computer-control opt-in/confirmation, dangerous-action posture |
+| MCP Servers | Server config editor, env/headers masked, add/remove, presets, import parser, test connection, restart, diagnostics, OAuth connect/disconnect/status, enable/risk/allowlist |
+| Bug Hunting Platform | Global/project mode controls, HackerOne token (never pre-filled/displayed), platform login/status |
+| Playbooks | Playbook management shortcut/embedded panel |
+| Skills | Discovered skills, enable/disable toggles, usage counts, open folder |
+| Privacy & Audit | Audit export, workspace/private-session data posture, local-only messaging |
+| Desktop | Notifications, close-to-tray, start-at-login, platform availability status |
 
 Interactions:
 
@@ -348,35 +348,28 @@ Interactions:
 - Actions include Home, Operations, Create project, New chat, New private session, focus composer, workspace modes, tile focus/solo, approval inbox, task toggle, sidebar toggle, Settings, shortcuts, attack matrix, export report, cancel active task.
 - Keyboard: type to filter, arrows navigate, Enter runs, Esc closes; background dims.
 
-`03-command-palette.png`.
-
 ### Create Project modal
 
 - Project name input (max 80 chars), validation/disabled state, explanatory note “project is storage/organization, not an authorization boundary”.
 - Advanced disclosure allows opening an existing folder via OS directory dialog.
 - Submit creates managed project and opens Project Workspace; errors stay inline.
-- `04-create-project-modal.png`.
 
 ### Shortcuts modal (`Ctrl+/` or `?` outside inputs)
 
 - Grouped shortcut cheatsheet; Escape closes; focus trap.
-- `34-shortcuts-modal.png`.
 
 ### ATT&CK coverage matrix (`Ctrl+Shift+A`)
 
 - Matrix overlay summarizing observed techniques/tasks from backend/report data; Esc closes.
-- `35-attack-matrix.png`.
 
 ### Approval inbox modal (`Ctrl+G`)
 
 - Global pending gate queue with per-task Allow/Deny and details navigation.
-- `19-approval-inbox-empty.png` + `18-operations-approvals.png`.
 
 ### Authorized Scope panel
 
 - Project-scoped modal opened from Project Workspace header/overview.
 - Shows Bug Hunting override, program metadata, manual/synced scope entries, exclusions, scope sync, HackerOne token handling, Auth Profiles (masked credential values, add/remove, verify URL), Save confirmation/dirty guard.
-- `13-project-authorized-scope.png`.
 
 ### Other overlays/panels
 
@@ -436,75 +429,43 @@ Accessibility/focus conventions:
 
 ---
 
-## 16. Real LLM test exercised from the native UI
+## 16. Behavioral verification notes
 
-### Test setup
+The behavior map was cross-checked against `frontend/src/` and exercised on
+native Wails builds in isolated synthetic fixture workspaces. Verification
+covered:
 
-- Opened native Wails build with existing workspace `AGENT1337_WORKSPACE=/home/aryakun/Agent1337` and existing profile/database.
-- Provider used existing active custom provider configuration; stored API key was never displayed or copied into screenshots.
-- First prompt targeted `https://aryakun.site` in existing **Labs** project, whose loaded Authorized Scope covers only `www.vinted.com`, `www.vinted.net`, `www.vintedgo.com`.
-- Observed correct scope behavior: agent loaded `scope-discipline`/recon skills, refused active reconnaissance, asked a scope question, and did not spawn workers or execute tasks. The ask-user timeout produced a safe refusal summary. Screenshot: `52-real-task-scope-blocked.png`.
-
-### Authorized assessment run
-
-- Created a new project **aryakun.site Review** in the existing workspace (`/home/aryakun/Agent1337/Projects/aryakun-site-review`).
-- Added explicit Authorized Scope entries for `aryakun.site` and `*.aryakun.site` with Bug Hunting mode enabled for that project only.
-- Sent a non-destructive assessment prompt requesting HTTP, DNS, TLS, and web-hardening checks, explicit worker delegation, and no brute force/destructive actions.
-- Real run data recorded:
-  - Conversation: `c_01MAF3N4YSP119SM5K6R087CHS`
-  - Run: `run_01MAF3N50PAP2BR7SVP1XVZ3CB` (capped at iteration cap; Continue/Agent results retained)
-  - Orchestrator: `ag_01MAF3N50TKW2MX8DKRKJ6E3KT`
-  - Worker 1 (DNS/TLS): `ag_01MAF3NT8RS9HCP3W1MVQH2Q90`
-  - Worker 2 (HTTP/hardening): `ag_01MAF3NYBEAK9KDYK2HJ636827`
-  - Tasks: `http_probe`, `dns_enum`, `hardening_web`, `tls_inspect` — all completed.
-- A follow-up prompt asked the orchestrator to collect worker results and summarize them (`run_01MAF4YATJ9B5RV5EVPZWX81T9`, completed).
-- A further follow-up produced a concise client-ready summary while live streaming (`run_01MAF55CZD87SFPR2D347V4KE3`, completed).
-- Observed non-destructive results as reported by the agent/tools:
-  - DNS enumeration: no subdomains found; 10 queried names had no DNS record.
-  - TLS: certificate CN `aryakun.site`, ~32 days remaining at inspection time.
-  - HTTP probe: HTTP and HTTPS returned 200; Laravel detected.
-  - Web hardening: one missing security header reported; summary did not identify the exact header.
-  - No tool errors reported.
-- Captured progress screenshots during live streaming (`53`–`56`), final conversation with agent/tasks tree (`57`), client-ready summary (`58`), Operations Runs/Agents/Tasks/Run detail (`14`–`17`), Workbench (`60`), and real task drawer (`61`–`63`).
-- Test data written to existing workspace includes the new project and its conversation/workers/tasks/Runs, plus follow-up messages in the existing Labs conversation; a pre-test SQLite backup was saved outside Git at `/tmp/agent1337-user-db-backup-before-ui-audit.db`. The temporary private session created for screenshot `05` was purged on shutdown.
+- An out-of-scope target prompt was refused before execution; the scope guard
+  remained backend-authoritative and no tasks were spawned.
+- An authorized assessment with explicit scope entries produced live
+  streaming updates, a multi-agent task tree, and completed task summaries.
+- Private-session state was purged on close/shutdown as described above.
+- Personal workspace paths, target names, provider endpoints, run/conversation
+  identifiers, and profile details from earlier audits are intentionally
+  omitted from documentation.
 
 ---
 
 ## 17. Screenshot index
 
-Primary files in `docs/screenshots/`:
-
-- `01-home-dark.png`, `02-home-light.png` — Home command center, dark/light.
-- `03-command-palette.png` — Command palette categories/filter.
-- `04-create-project-modal.png` — Create project dialog.
-- `05-private-session.png` — Private/ephemeral session state.
-- `06-project-overview-dark.png`, `07-project-overview-light.png` — Project Workspace overview.
-- `08-project-chats.png`, `09-project-runs.png`, `10-project-assets.png`, `11-project-findings.png`, `12-project-reports.png` — Project tabs.
-- `13-project-authorized-scope.png` — Authorized Scope panel.
-- `14-operations-runs.png`, `15-operations-run-detail.png`, `16-operations-tasks.png`, `17-operations-agents.png`, `18-operations-approvals.png`, `19-approval-inbox-empty.png` — Operations surfaces.
-- `20-library-tools.png`, `21-library-playbooks.png`, `22-library-integrations.png` — Library tabs.
-- `23-workbench-files-dark.png`, `24-workbench-output-real.png`, `25-workbench-artifacts-real.png`, `26-workbench-terminal.png`, `27-workbench-light.png` — Workbench sections/themes.
-- `28-chat-split-dark.png`, `29-chat-solo.png`, `30-tasks-solo.png` — Workspace/tile modes.
-- `31-task-sidebar-surface.png`, `32-task-sidebar-findings.png`, `33-task-sidebar-tasks.png` — Task sidebar tabs.
-- `34-shortcuts-modal.png`, `35-attack-matrix.png` — Global overlays.
-- `36`–`41` — Task detail drawer tabs: overview, results, logs, files, detection, agents.
-- `42`–`51` — Settings tabs (basic, API/provider, performance, shell/security, MCP, platforms, playbooks, skills, privacy, desktop).
-- `52-real-task-scope-blocked.png` — Real scope-guard refusal state.
-- `53`–`56` — Live streaming progress frames from the real authorized assessment.
-- `57-real-assessment-with-tree.png`, `58-real-assessment-summary-final.png` — Real assessment task/agent tree and final summary.
-- `59-project-aryakun-real-dark.png`, `60-workbench-aryakun-files.png` — New project and its Workbench.
-- `61`–`63` — Real task drawer states.
-
-Archived earlier sets remain under `docs/screenshots/archive/phase4/` and `docs/screenshots/archive/final/`.
+Curated showcase screenshots live in
+[`docs/screenshots/showcase/`](./screenshots/showcase/) and are described in
+[`docs/screenshots/README.md`](./screenshots/README.md). Showcase data is
+synthetic (`fixture-lab.test`). The earlier numbered, stage, archive, and
+real-profile capture sets were retired during F.5 documentation
+consolidation; only the nine curated showcase images remain in the current
+repository tree.
 
 ---
 
 ## Stage E final verification
 
-Final consolidated implementation and acceptance evidence are documented in
-`DESIGN/STAGE_E_FINAL_ACCEPTANCE.md`; final native captures are indexed in
-`docs/screenshots/phantom-purple-final/README.md`. Phantom CSS is organized as
-ordered component modules under `frontend/src/app/phantom/` loaded through
-`frontend/src/app/phantom.css`. Behavior contracts in this map are unchanged:
-no backend, scope, gateway, approval, Run/Task lifecycle, filesystem security,
-or terminal semantics were modified in Stage E.
+Final consolidated implementation and acceptance evidence are recorded in the
+historical records at
+[`DESIGN/history/visual/STAGE_E_FINAL_ACCEPTANCE.md`](../DESIGN/history/visual/STAGE_E_FINAL_ACCEPTANCE.md)
+and [`DESIGN/history/visual/README.md`](../DESIGN/history/visual/README.md).
+Phantom CSS is organized as ordered component modules under
+`frontend/src/app/phantom/` loaded through `frontend/src/app/phantom.css`.
+Behavior contracts in this map are unchanged: no backend, scope, gateway,
+approval, Run/Task lifecycle, filesystem security, or terminal semantics were
+modified in Stage E.

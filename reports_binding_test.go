@@ -1,6 +1,6 @@
 package main
 
-// Report history + compare (NEXT-MILESTONE §2): export mencatat
+// Report history + compare: export mencatat
 // snapshot, riwayat terurut, compare menghasilkan delta nyata, dan
 // report proyek lain tidak bisa dibaca lewat proyek yang salah.
 

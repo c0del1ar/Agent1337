@@ -2,7 +2,7 @@ package tools
 
 // ssh_access_verify (spec #87, ticket #88): verifikasi akses SSH —
 // autentikasi ke endpoint in-scope dengan kredensial operator, lalu
-// jalankan SATU perintah proof tetap: `id` (ADR 0004 — perintah proof
+// jalankan SATU perintah proof tetap: `id` (ADR 0006 — perintah proof
 // adalah konstanta tool, BUKAN parameter; agen tidak pernah memilih
 // apa yang dieksekusi di mesin lain).
 //
@@ -28,7 +28,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// sshProofCommand perintah proof TETAP (ADR 0004) — satu-satunya yang
+// sshProofCommand perintah proof TETAP (ADR 0006) — satu-satunya yang
 // dieksekusi di host remote, dan hanya SETELAH autentikasi sukses.
 const sshProofCommand = "id"
 
@@ -73,7 +73,7 @@ func SSHAccessVerify() *registry.Tool {
 		MitreID:    "T1078.003",
 		MitreName:  "Valid Accounts: Local Accounts",
 		// SENGAJA tanpa ChainStates: kredensial tidak mengalir otomatis.
-		Description: "Verify SSH access on in-scope endpoints with operator-curated credentials, then run the FIXED read-only proof command `id` (ADR 0004) — the crossing is proven by successful auth plus command output. The proof command is a tool constant, not a parameter: the agent never chooses what executes on another machine. Host key verification is DISABLED (lab use): operator credentials could face a MITM on hostile networks. No payload delivery, no state change. Offensive-class: scope-required and approval-gated.",
+		Description: "Verify SSH access on in-scope endpoints with operator-curated credentials, then run the FIXED read-only proof command `id` (ADR 0006) — the crossing is proven by successful auth plus command output. The proof command is a tool constant, not a parameter: the agent never chooses what executes on another machine. Host key verification is DISABLED (lab use): operator credentials could face a MITM on hostile networks. No payload delivery, no state change. Offensive-class: scope-required and approval-gated.",
 		Params: []registry.Param{
 			{Name: "targets", Type: registry.ParamHostlist, Required: true,
 				Description: "SSH hosts, comma separated (scope-guarded)"},
@@ -177,7 +177,7 @@ func runSSHAccessVerify(ctx context.Context, in registry.Input, ev registry.Emit
 
 	notes := []string{
 		fmt.Sprintf("verifikasi SSH: %d attempt, %d exploitable, %d discovered", attempts, exploitable, discovered),
-		"proof command tetap `id` (ADR 0004) — agen tidak pernah memilih eksekusi di host lain",
+		"proof command tetap `id` (ADR 0006) — agen tidak pernah memilih eksekusi di host lain",
 	}
 	if credsTruncated {
 		notes = append(notes, fmt.Sprintf("daftar kredensial dipotong di %d baris", sshCredsLinesMax))

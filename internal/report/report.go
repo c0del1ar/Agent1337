@@ -482,7 +482,7 @@ type techAgg struct {
 // yang dijalankan dua kali muncul dua kali dengan verdict berlawanan —
 // pembaca tidak bisa menyimpulkan apa pun dari tabel yang justru ada untuk
 // menjawab pertanyaan itu. Aturan agregasinya sama dengan matriks di
-// aplikasi (DESIGN/UI.md): detected menang, lalu unknown, lalu
+// aplikasi (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md): detected menang, lalu unknown, lalu
 // not_detected, supaya ketidaktahuan tidak menyamar sebagai keamanan.
 func writeAttackMatrix(b htmlWriter, tasks []TaskReport) {
 	if len(tasks) == 0 {

@@ -1,6 +1,6 @@
 package tools
 
-// Helper bersama untuk keluarga tool browser_* (ADR 0002): sesi Chromium
+// Helper bersama untuk keluarga tool browser_* (ADR 0004): sesi Chromium
 // profil persisten milik user — login platform bug bounty dilakukan user
 // lewat jendela login (Settings → Platform sessions), tool di sini hanya
 // mengoperasikan sesi itu (baca halaman, isi/kirim form laporan).
@@ -13,7 +13,7 @@ package tools
 //   - URL param memakai ParamString SENGAJA, bukan ParamURL: tool ini
 //     berinteraksi dengan PLATFORM (bugcrowd.com, hackerone.com) yang
 //     bukan scope program — scope guard scanner tidak berlaku di sini
-//     (disediakan ADR 0002). Aksi perubahan state (click/type) tetap
+//     (disediakan ADR 0004). Aksi perubahan state (click/type) tetap
 //     wajib approval lewat RiskLevel high.
 //   - Semua hasil ter-bound (Snapshot.Rendered ≤ max_chars, echo ≤ 200
 //     char) — isi halaman untrusted, tidak pernah dieksekusi.

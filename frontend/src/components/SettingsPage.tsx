@@ -1608,7 +1608,7 @@ export function SettingsPage({
               </section>
             )}
 
-            {/* Bug Hunting Platform (ADR 0002 + mode opt-in) */}
+            {/* Bug Hunting Platform (ADR 0004 + mode opt-in) */}
             {activeTab === "platforms" && (
               <section className="settings-card" id="settings-platforms">
                 <div className="settings-card-head">

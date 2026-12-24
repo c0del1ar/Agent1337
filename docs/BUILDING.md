@@ -1,93 +1,219 @@
-# Building & signing Agent1337
+# Building, packaging, and signing Agent1337
 
-Ringkasan alur rilis (PLAN/07 §6, PLAN/08 Phase 4). Installer yang
-ditandatangani memerlukan sertifikat milik Anda — langkah signing di
-bawah adalah perintah yang perlu dijalankan, bukan yang sudah aktif.
+This document describes the **current** build and release behavior verified
+against `go.mod`, `wails.json`, `frontend/package.json`, `build/release.sh`,
+`build/release.ps1`, `.github/workflows/ci.yml`, and
+`.github/workflows/release.yml`.
 
-## 1. Prasyarat
+It distinguishes four things that are easy to conflate:
 
-- Go 1.25+, Node 22+
-- Wails CLI: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`
-- garble: `go install mvdan.cc/garble@latest`
-- Linux: `libgtk-3-dev`, `libwebkit2gtk-4.1-dev` (tag `webkit2_41` sudah di `wails.json`)
+1. **Development build** — local `wails dev` / `wails build`.
+2. **Current release build** — what `build/release.sh` and
+   `build/release.ps1` actually do today.
+3. **Optional signing support** — partial, optional signing paths wired into
+   the scripts; not production-ready.
+4. **Production distribution readiness** — **not complete**. Trusted signing,
+   notarization, provenance, fail-closed releases, and asset allowlisting are
+   deferred in GitHub Issue #102.
 
-## 2. Build development / release
+## 1. Prerequisites (verified)
 
-```bash
-wails build              # dev/normal, tanpa obfuscasi
-bash build/release.sh    # release: garble -literals -tiny + seed tercatat
-pwsh build/release.ps1   # Windows
-```
+| Tool | Requirement / source |
+|---|---|
+| Go | **1.27.0** (`go.mod` declares `go 1.27.0`; CI and release workflows use `go-version: "1.27"`) |
+| Node.js | **22** in CI (`node-version: "22"`); frontend uses npm and `package-lock.json` |
+| Wails CLI | v2 **v2.16.0** is the module/CLI version used by the release workflow (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0`) |
+| Linux build packages | `pkg-config`, `libgtk-3-dev`, `libwebkit2gtk-4.1-dev` (installed in CI); the `webkit2_41` build tag is set in `wails.json` |
+| Git | For cloning/checking out the repository |
 
-Seed disimpan di `build/bin/agent1337.seed`; rebuild reproducible:
-`GARBLE_SEED=<seed> bash build/release.sh`.
+Optional tools depending on the packaging path:
 
-## 3. Installer per OS
+- `dpkg-deb` — Linux `.deb` packaging (skipped with a warning if absent).
+- `makensis` (NSIS) — Windows installer, only when `RELEASE_NSIS=1`.
+- `signtool.exe` — Windows Authenticode signing, only when PFX env vars are
+  supplied.
+- `hdiutil`, `codesign`, `xcrun notarytool`, `stapler` — macOS packaging and
+  optional signing/notarization.
 
-| OS | Perintah | Hasil |
-|---|---|---|
-| Windows | `wails build -nsis` | `build/bin/agent1337-amd64-installer.exe` |
-| macOS | `wails build -platform darwin/universal` lalu buat DMG (`hdiutil`) | `.app` + `.dmg` |
-| Linux | `wails build` lalu bungkus AppImage | `.AppImage` |
+The release workflow installs Garble, but **the current release scripts do
+not invoke Garble**. Installing Garble is not required for current script
+behavior.
 
-## 4. Signing (butuh sertifikat Anda)
+## 2. Development build
 
-**Windows (EV/OV, hilangkan SmartScreen):**
-```powershell
-signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f cert.pfx /p $env:PASS build/bin/agent1337.exe
-```
-
-**macOS (Developer ID + notarisasi):**
-```bash
-codesign --deep --force --options runtime --sign "Developer ID Application: ..." \
-  build/bin/agent1337.app
-ditto -c -k --keepParent build/bin/agent1337.app app.zip
-xcrun notarytool submit app.zip --apple-id ... --team-id ... --password ... --wait
-xcrun stapler staple build/bin/agent1337.app
-```
-
-**Linux:** AppImage tidak ditandatangani; distribusikan checksum SHA-256
-(`sha256sum agent1337-x86_64.AppImage`).
-
-## 5. Verifikasi rilis
+From the repository root:
 
 ```bash
-go run ./cmd/gooslint .        # kebijakan suffix filename GOOS + //go:build
+wails dev     # Wails dev loop (Go backend + frontend dev server)
+wails build   # production desktop build via wails.json
+```
+
+For direct Go/frontend development without the Wails CLI wrapper:
+
+```bash
+cd frontend
+npm ci
+npm run build       # tsc && vite build -> frontend/dist
+cd ..
+go build -tags webkit2_41 ./...
+```
+
+`main.go` embeds `all:frontend/dist`. If `frontend/dist/index.html` is absent,
+create a placeholder before running `go vet`, `staticcheck`, `govulncheck`, or
+the Go test suite:
+
+```bash
+mkdir -p frontend/dist
+printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
+```
+
+See [developer/DEVELOPMENT.md](developer/DEVELOPMENT.md) for the full test and
+CI-parity workflow. On Linux, Go builds/tests that include the Wails main
+package need the GTK/WebKit development packages listed above (CI uses the
+`webkit2_41` build tag).
+
+## 3. Current release build behavior
+
+Entry points:
+
+```bash
+# Linux / macOS
+bash build/release.sh
+
+# Windows
+pwsh build/release.ps1
+```
+
+Both scripts:
+
+- Read `RELEASE_VERSION` (default `0.0.0-dev`) for versioned artifact names.
+- Run `wails build -ldflags "-s -w" -trimpath` (with `-s` passed by the
+  release workflow to skip rebuilding the already-built frontend dist).
+- Write the literal seed marker `standard-release` into
+  `build/bin/agent1337.seed` (later copied to a per-OS `.seed` filename).
+
+**Important accuracy notes:**
+
+- The scripts do **not** call Garble and do **not** implement
+  `GARBLE_SEED` or reproducible builds. The `standard-release` marker is a
+  literal string, not a per-build random seed. Do not describe current release
+  binaries as Garble-obfuscated or byte-reproducible.
+- `GARBLE_SEED` has no effect on the inspected scripts.
+- Release binaries are built with symbol stripping (`-ldflags "-s -w"`), not
+  Garble obfuscation.
+
+### Platform outputs (current scripts)
+
+| Platform | Current outputs |
+|---|---|
+| Linux | `build/bin/agent1337-linux-portable/` (binary, `.desktop`, `install.sh`, optional icon), versioned and canonical `.tar.gz` bundles, and — when `dpkg-deb` exists — versioned and canonical `.deb` packages. **No AppImage is created.** |
+| Windows | `wails build` output; NSIS installer only when `RELEASE_NSIS=1` and `makensis` is in `PATH`; standardized `agent1337-windows-x64.exe` (installer if present, otherwise the plain exe); `agent1337-windows-x86_64.zip`; optional signing via `signtool`. |
+| macOS | If `build/bin/agent1337.app` exists: optional codesign/notarization steps, then `agent1337-<version>.dmg` and a copy named `agent1337-darwin-universal.dmg`. Unsigned builds print a warning. |
+
+### Release workflow (`.github/workflows/release.yml`)
+
+- Triggers on `v*` tags and manual `workflow_dispatch` with an optional
+  version override.
+- Runs on `ubuntu-22.04`, `windows-latest`, and `macos-latest`.
+- Builds the frontend, installs Wails CLI v2.16.0 and Garble (Garble is not
+  invoked by the scripts), decodes optional signing secrets when present, runs
+  the platform release script, uploads `build/bin/agent1337*`, and publishes
+  those files to a GitHub Release on `v*` tags.
+- Because paths are `build/bin/agent1337*`, the current workflow publishes
+  matching artifacts including the `.seed` marker files. Explicit asset
+  allowlisting is deferred in Issue #102.
+- **Current release behavior is not fail-closed**: missing signing
+  credentials produce unsigned builds with warnings rather than failing a
+  production release.
+
+### Current release status (verified 2026-12-23)
+
+- `v1.0.0` has no attached assets.
+- `v0.1.0-beta` contains unsigned build artifacts and `.seed` files produced
+  by the current scripts.
+- Do not represent any currently published artifact as a fully signed,
+  notarized, or production-verified distribution.
+
+## 4. Optional signing support (not production-ready)
+
+These paths exist in the current scripts/workflow but are optional and are not
+guaranteed production-ready. Issue #102 tracks the required hardening.
+
+### Windows (Authenticode, optional)
+
+Environment variables:
+
+- `WINDOWS_PFX_FILE` — path to a `.pfx` certificate file.
+- `WINDOWS_PFX_PASSWORD` — certificate password.
+
+In CI they come from `WINDOWS_PFX_BASE64` / `WINDOWS_PFX_PASSWORD`, decoded on
+the Windows runner when the secret is configured. The script locates
+`signtool.exe` under Windows Kits, signs matching `agent1337*.exe` and
+`*installer*.exe` files with SHA-256 and a DigiCert timestamp, and warns (does
+not fail the release) if credentials or `signtool` are missing. SmartScreen
+reputation is not guaranteed by a signature alone.
+
+### macOS (codesign / notarization, optional)
+
+Environment variables:
+
+- `MACOS_CODESIGN_IDENT` — signing identity in the runner keychain.
+- `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` — notarization
+  credentials.
+
+The current script runs `codesign --force --deep --options runtime
+--timestamp` when an identity is set; if all notarization variables are set it
+stores a temporary `notarytool` keychain profile, zips the `.app`, submits it
+with `--wait`, and staples the `.app` before creating the DMG. Missing values
+produce unsigned/not-notarized warnings. This is **not** the hardened
+inside-out signing, final-DMG notarization/stapling, verification, cleanup, or
+fail-closed flow required for production distribution in Issue #102.
+
+### Linux (integrity, optional/future)
+
+The current scripts create no checksum manifest, signature, or provenance
+attestation. Release scripts do not create AppImage output. Verifiable
+checksums/provenance are deferred in Issue #102.
+
+## 5. Verification commands
+
+Run the same gates as CI before contributing (see
+[AGENTS.md](../AGENTS.md) and [developer/DEVELOPMENT.md](developer/DEVELOPMENT.md)):
+
+```bash
+go run ./cmd/gooslint .
 GOOS=windows CGO_ENABLED=0 go build ./...
 GOOS=darwin CGO_ENABLED=0 go build ./...
+test -z "$(gofmt -l .)"
+go vet -tags webkit2_41 ./...
+staticcheck ./...
+govulncheck ./...
 go test -race -tags webkit2_41 ./...
-govulncheck ./...              # dependency scan (PLAN/07 §10)
-cd frontend && npm audit
+go run ./cmd/doccheck .
+
+cd frontend
+npm ci
+npm test
+npm audit --audit-level=high
+npm run build
 ```
 
-Gerbang lint nama file dan cross-compile full-module di atas wajib jalan
-untuk perubahan yang menyentuh file platform-specific (`*_GOOS.go`,
-`*_GOOS_test.go`, build tag).
+`go run ./cmd/doccheck .` verifies local Markdown and image references without
+network access.
 
-Checklist keamanan penuh ada di PLAN/07 §10 dan dicakup test:
-`internal/gateway/scope_bypass_test.go` (bypass + fuzz), `e2e_test.go`
-(alur produksi), `internal/secrets` (keychain), CSP di `main.go`.
+## 6. Browser for `web_crawl`
 
-## 6. Browser untuk `web_crawl`
+`web_crawl` runs the app's own headless Chromium (not your personal browser)
+to render JavaScript pages and take screenshots. The app does not download a
+browser automatically; it looks in this order:
 
-`web_crawl` menjalankan **Chromium headless milik aplikasi** (bukan browser
-pribadi Anda) untuk merender halaman ber-JavaScript dan mengambil
-screenshot. Aplikasi **tidak mengunduh browser otomatis** — ia memakai
-yang sudah ada di sistem, berlapis:
-
-1. Env `AGENT1337_CHROMIUM=/path/to/chrome`
+1. `AGENT1337_CHROMIUM=/path/to/chrome`
 2. `PATH`: google-chrome / chromium / brave / microsoft-edge
-3. Cache Playwright (`~/.cache/ms-playwright/*/chrome-linux64/chrome`)
-4. Lokasi umum macOS (`/Applications/…`) dan Windows (`%ProgramFiles%`).
+3. Playwright cache (`~/.cache/ms-playwright/*/chrome-linux64/chrome`)
+4. Common macOS (`/Applications/…`) and Windows (`%ProgramFiles%`) locations
 
-Bila tidak ada yang ditemukan, tool mengembalikan pesan yang meminta Anda
-mengatur `AGENT1337_CHROMIUM`. Contoh memakai Chromium dari cache Playwright:
-
-```bash
-export AGENT1337_CHROMIUM="$HOME/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"
-```
-
-Catatan sandbox: Chromium dijalankan **dengan sandbox** secara default.
-Jika lingkungan Anda menolaknya (mis. container tanpa user namespace),
-set `AGENT1337_CHROMIUM_NO_SANDBOX=1` — tapi ketahui konsekuensinya
-(isolasi render melemah); hanya untuk lingkungan tepercaya.
+If none is found, the tool returns an error asking you to set
+`AGENT1337_CHROMIUM`. Chromium runs with its sandbox enabled by default; if
+your environment rejects it (for example a container without user
+namespaces), `AGENT1337_CHROMIUM_NO_SANDBOX=1` disables the sandbox and
+weakens render isolation — use only in a trusted environment.

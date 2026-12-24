@@ -22,7 +22,7 @@ import (
 // 126 → 127 oleh param_mine issue #25; 127 → 128 oleh js_analyze
 // issue #26; 128 → 129 oleh hacktivity_search issue #24; 129 → 146
 // oleh batch Q1–Q5 + T-batch selanjutnya (lihat riwayat file ini);
-// 146 → 153 oleh keluarga browser_* ADR 0002: browser_open,
+// 146 → 153 oleh keluarga browser_* ADR 0004: browser_open,
 // browser_navigate, browser_snapshot, browser_click, browser_type,
 // browser_screenshot, browser_close; 153 → 154 oleh scope_add
 // (auto-fill target scope dari halaman program, flow bug bounty);
@@ -64,7 +64,7 @@ func TestToolCountS16(t *testing.T) {
 		"skill_load",
 		// Deteksi kredensial terbuka (respons HTTP / file lampiran).
 		"credential_exposed",
-		// Sesi browser + platform submission (ADR 0002).
+		// Sesi browser + platform submission (ADR 0004).
 		"browser_open", "browser_navigate", "browser_snapshot",
 		"browser_click", "browser_type", "browser_screenshot", "browser_close",
 		"scope_add",
