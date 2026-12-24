@@ -46,7 +46,7 @@ drives a local security-investigation toolkit:
 React (stores + components)
    │  Wails bindings + events
    ▼
-app.go (bridge) ──► agent.Runtime (turn loop, BuildContext, compaction)
+app.go + *_binding.go (bridge) ──► agent.Runtime (turn loop, BuildContext, compaction)
    │                     │ gateway.Execute  ← THE choke point
    │                     ▼
    │                gateway ──► taskmgr ──► tool.Run (registry)

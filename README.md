@@ -109,7 +109,11 @@ GitHub Releases status (verified 2026-12-23):
 ## Repository layout
 
 ```
-app.go + *_binding.go   Wails bridge (UI-facing API surface per domain)
+app.go                  App/Deps/NewApp core for the Wails bridge
+app_lifecycle.go        Wails lifecycle (startup, beforeClose, shutdown, event sink)
+*_binding.go            Wails bridge per domain (settings, provider, tasks, agents,
+                        conversations, chat, attachments, tools, reports, artifacts,
+                        workspaces, findings, mcp, playbooks, ...)
 main.go                 Startup: workspace layout, DB, logging, wiring
 internal/agent          Turn loop, context assembly, compaction, multi-agent
 internal/gateway        The choke point: validation, modes, deny list, gates, audit
