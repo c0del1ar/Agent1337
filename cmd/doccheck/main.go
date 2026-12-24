@@ -177,10 +177,7 @@ func skipTarget(target string) bool {
 			return true
 		}
 	}
-	if strings.HasPrefix(target, "/") {
-		return true
-	}
-	return false
+	return strings.HasPrefix(target, "/")
 }
 
 func stripQueryAndFragment(target string) string {
