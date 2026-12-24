@@ -4,6 +4,8 @@
 #   Jalan lebih dulu sebagai gerbang cepat sebelum backend dijalankan.
 # - Frontend (ubuntu-latest): vitest + npm audit + tsc + vite build, lalu upload
 #   artifact frontend-dist (retensi 1 hari) untuk dipakai kedua backend runner.
+#   Bila kuota storage artifact penuh, frontend/dist disimpan/dipulihkan via
+#   Actions cache sebagai fallback (cache dihapus otomatis saat tidak terpakai).
 # - Backend (ubuntu-22.04, windows-latest): restore frontend-dist + go test -race
 #   + go build. fail-fast=true membatalkan runner sebelah saat satu gagal.
 # - macOS runner hanya dijalankan di release.yml.
@@ -104,10 +106,20 @@ jobs:
           cache: true
 
       - name: Download frontend dist
+        id: download-frontend-dist
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: frontend-dist
           path: frontend/dist
+
+      - name: Restore frontend dist from cache fallback
+        if: steps.download-frontend-dist.outcome != 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: frontend/dist
+          key: frontend-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
 
       - name: Verify frontend dist
         shell: bash
@@ -159,9 +171,18 @@ jobs:
         run: npm run build
 
       - name: Upload frontend dist
+        id: upload-frontend-dist
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: frontend-dist
           path: frontend/dist/
           if-no-files-found: error
           retention-days: 1
+
+      - name: Cache frontend dist fallback
+        if: steps.upload-frontend-dist.outcome != 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: frontend/dist
+          key: frontend-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
