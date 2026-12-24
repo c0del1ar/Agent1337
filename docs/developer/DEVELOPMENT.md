@@ -140,14 +140,17 @@ replayed automatically by the normal Go test suite in CI.
 2. `npm test` (Vitest)
 3. `npm audit --audit-level=high`
 4. `npm run build` (TypeScript check + Vite build)
-5. Upload `frontend/dist/` as the `frontend-dist` artifact (1-day retention)
+5. Upload `frontend/dist/` as the `frontend-dist` artifact (1-day retention).
+   If artifact storage quota is unavailable, `frontend/dist/` is saved to
+   Actions cache as a fallback for the backend jobs.
 
 ### `backend` job (`ubuntu-22.04`, `windows-latest`)
 
 Depends on both `lint` and `frontend` (`needs: [lint, frontend]`), with
 `fail-fast: true` so one platform failure cancels the sibling runner.
 
-1. Download the `frontend-dist` artifact into `frontend/dist/` and verify
+1. Download the `frontend-dist` artifact into `frontend/dist/` (or restore the
+   cache fallback if artifact download fails) and verify
    `frontend/dist/index.html` exists; Linux installs WebView dependencies.
 2. `go test -race -tags webkit2_41 ./...`
 3. `go build -tags webkit2_41 ./...`
