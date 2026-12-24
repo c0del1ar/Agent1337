@@ -120,6 +120,7 @@ jobs:
           path: frontend/dist
           key: frontend-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           fail-on-cache-miss: true
+          enableCrossOsArchive: true
 
       - name: Verify frontend dist
         shell: bash
@@ -186,3 +187,4 @@ jobs:
         with:
           path: frontend/dist
           key: frontend-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
