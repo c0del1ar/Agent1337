@@ -1,10 +1,14 @@
 # CI Agent1337 — Lean CI untuk push ke main & PR.
 # - Lint & Security (ubuntu-22.04): filename GOOS lint + full-module Windows/Darwin
-#   cross-compile + gofmt + go vet + staticcheck + govulncheck.
-#   Jalan lebih dulu sebagai gerbang cepat sebelum Windows runner dinyalakan.
-# - Backend (ubuntu-22.04, windows-latest): go test -race + frontend dist + go build.
-#   macOS runner (10x menit di repo private) hanya dijalankan di release.yml.
-# - Frontend (ubuntu-latest): vitest + npm audit + tsc + vite build.
+#   cross-compile + doccheck + gofmt + go vet + staticcheck + govulncheck.
+#   Jalan lebih dulu sebagai gerbang cepat sebelum backend dijalankan.
+# - Frontend (ubuntu-latest): vitest + npm audit + tsc + vite build, lalu upload
+#   artifact frontend-dist (retensi 1 hari) untuk dipakai kedua backend runner.
+# - Backend (ubuntu-22.04, windows-latest): restore frontend-dist + go test -race
+#   + go build. fail-fast=true membatalkan runner sebelah saat satu gagal.
+# - macOS runner hanya dijalankan di release.yml.
+# - push main dipertahankan: branch protection/rulesets tidak tersedia untuk
+#   diverifikasi di repo private Free plan.
 # - Tag v* tidak memicu workflow ini — lihat .github/workflows/release.yml.
 # - Fuzzing penuh terjadwal mingguan/manual — lihat .github/workflows/fuzz.yml
 #   (regression seed di testdata/fuzz tetap otomatis di-replay oleh `go test`).
@@ -15,6 +19,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -31,6 +36,9 @@ jobs:
         with:
           go-version: "1.27"
           cache: true
+
+      - name: Documentation link check
+        run: go run ./cmd/doccheck .
 
       # main.go meng-embed `all:frontend/dist` — placeholder memenuhi pola embed
       # agar go vet/staticcheck/govulncheck bisa jalan tanpa build frontend dulu.
@@ -81,10 +89,10 @@ jobs:
 
   backend:
     name: Backend (${{ matrix.os }})
-    needs: [lint]
+    needs: [lint, frontend]
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         os: [ubuntu-22.04, windows-latest]
     steps:
@@ -95,19 +103,15 @@ jobs:
           go-version: "1.27"
           cache: true
 
-      - uses: actions/setup-node@v4
+      - name: Download frontend dist
+        uses: actions/download-artifact@v4
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          name: frontend-dist
+          path: frontend/dist
 
-      - name: Placeholder frontend/dist (embed target)
+      - name: Verify frontend dist
         shell: bash
-        run: |
-          mkdir -p frontend/dist
-          if [ ! -f frontend/dist/index.html ]; then
-            printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
-          fi
+        run: test -f frontend/dist/index.html
 
       # Wails di Linux butuh header GTK/WebKit untuk compile main package.
       - name: Install Linux WebView dependencies
@@ -121,13 +125,7 @@ jobs:
       - name: go test -race
         run: go test -race -tags webkit2_41 ./...
 
-      # Compile binary desktop (butuh frontend/dist asli).
-      - name: Build frontend dist
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run build
-
+      # Compile binary desktop dengan frontend/dist asli dari artifact.
       - name: go build
         run: go build -tags webkit2_41 ./...
 
@@ -160,16 +158,10 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-  docs:
-    name: Documentation links (doccheck)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - name: Upload frontend dist
+        uses: actions/upload-artifact@v4
         with:
-          go-version: "1.27"
-          cache: true
-
-      - name: Local Markdown and image link check
-        run: go run ./cmd/doccheck .
+          name: frontend-dist
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 1

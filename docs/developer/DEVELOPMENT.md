@@ -116,29 +116,23 @@ replayed automatically by the normal Go test suite in CI.
 
 ## 5. CI checks
 
-`ci.yml` runs on pushes to `main` and on pull requests. `v*` tags trigger
-`release.yml` instead (see [BUILDING.md](../BUILDING.md)).
+`ci.yml` runs on pushes to `main` and on pull requests targeting `main`.
+`v*` tags trigger `release.yml` instead (see [BUILDING.md](../BUILDING.md)).
 
 ### `lint` job (`ubuntu-22.04`)
 
-With a placeholder `frontend/dist/index.html`:
-
-1. `go run ./cmd/gooslint .`
-2. `GOOS=windows CGO_ENABLED=0 go build ./...`
-3. `GOOS=darwin CGO_ENABLED=0 go build ./...`
-4. Linux WebView dependencies installed:
+1. `go run ./cmd/doccheck .` — verifies local relative Markdown and image
+   references (external URLs are ignored; no network access).
+2. Creates a placeholder `frontend/dist/index.html` for the Go embed target.
+3. `go run ./cmd/gooslint .`
+4. `GOOS=windows CGO_ENABLED=0 go build ./...`
+5. `GOOS=darwin CGO_ENABLED=0 go build ./...`
+6. Linux WebView dependencies installed:
    `pkg-config`, `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`
-5. `test -z "$(gofmt -l .)"`
-6. `go vet -tags webkit2_41 ./...`
-7. `staticcheck ./...` (installed via `go install ...@latest`)
-8. `govulncheck ./...` (installed via `go install ...@latest`)
-
-### `backend` job (`ubuntu-22.04`, `windows-latest`)
-
-1. Placeholder embed target; Linux installs WebView dependencies.
-2. `go test -race -tags webkit2_41 ./...`
-3. `npm ci && npm run build` in `frontend/`
-4. `go build -tags webkit2_41 ./...`
+7. `test -z "$(gofmt -l .)"`
+8. `go vet -tags webkit2_41 ./...`
+9. `staticcheck ./...` (installed via `go install ...@latest`)
+10. `govulncheck ./...` (installed via `go install ...@latest`)
 
 ### `frontend` job (`ubuntu-latest`)
 
@@ -146,11 +140,17 @@ With a placeholder `frontend/dist/index.html`:
 2. `npm test` (Vitest)
 3. `npm audit --audit-level=high`
 4. `npm run build` (TypeScript check + Vite build)
+5. Upload `frontend/dist/` as the `frontend-dist` artifact (1-day retention)
 
-### `docs` job (`ubuntu-latest`)
+### `backend` job (`ubuntu-22.04`, `windows-latest`)
 
-- `go run ./cmd/doccheck .` — verifies local relative Markdown and image
-  references (external URLs are ignored; no network access).
+Depends on both `lint` and `frontend` (`needs: [lint, frontend]`), with
+`fail-fast: true` so one platform failure cancels the sibling runner.
+
+1. Download the `frontend-dist` artifact into `frontend/dist/` and verify
+   `frontend/dist/index.html` exists; Linux installs WebView dependencies.
+2. `go test -race -tags webkit2_41 ./...`
+3. `go build -tags webkit2_41 ./...`
 
 ### Other workflows
 
