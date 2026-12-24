@@ -199,12 +199,30 @@ func browserReportFlow(t *testing.T, app *App, exec func(tool string, args map[s
 	}
 
 	// 6) halaman hasil: snapshot sesudah click membuktikan efek di UI.
-	snap2, err := mgr.Snapshot(context.Background(), conv, 8000)
-	if err != nil {
-		t.Fatalf("snapshot akhir: %v", err)
-	}
-	if !strings.Contains(snap2.Rendered, "Report submitted: XSS in profile bio") {
-		t.Fatalf("halaman hasil tidak membuktikan submit:\n%s", snap2.Rendered)
+	// Form submit memicu navigasi asinkron; click sudah selesai saat POST
+	// diterima server, jadi beri waktu dokumen hasil sempat termuat sebelum
+	// gagal (WebDriver BiDi/Firefox di Windows bisa lebih lambat).
+	wantResult := "Report submitted: XSS in profile bio"
+	deadline := time.Now().Add(8 * time.Second)
+	var lastSnap string
+	var lastErr error
+	for {
+		snap2, err := mgr.Snapshot(context.Background(), conv, 8000)
+		if err == nil {
+			lastSnap = snap2.Rendered
+			if strings.Contains(lastSnap, wantResult) {
+				break
+			}
+		} else {
+			lastErr = err
+		}
+		if time.Now().After(deadline) {
+			if lastErr != nil {
+				t.Fatalf("snapshot akhir: %v", lastErr)
+			}
+			t.Fatalf("halaman hasil tidak membuktikan submit:\n%s", lastSnap)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 
 	// 7) close: jalur bersih; open ulang sesudahnya jalan lagi (profil persisten).
