@@ -2,6 +2,10 @@
 // repository without network access. Run from the repository root:
 //
 //	go run ./cmd/doccheck .
+//
+// It handles the repository's supported inline and reference-style link
+// patterns, plus a guard for malformed bracket-label targets such as
+// [label]target.md; it is not a full CommonMark parser.
 package main
 
 import (
@@ -28,6 +32,11 @@ var refDefRe = regexp.MustCompile(`^\s*\[[^\]]+\]:\s*(\S+)`)
 // inlineCodeRe matches single-line inline code spans so link-like examples in
 // backticks are not treated as links.
 var inlineCodeRe = regexp.MustCompile("`[^`\\n]*`")
+
+// malformedLinkRe detects a bracket label immediately followed by a local
+// path-like target without the required "(...)" wrapper, for example
+// "[label]target.md". This is a targeted guard, not CommonMark validation.
+var malformedLinkRe = regexp.MustCompile(`\[[^\]\n]+\][A-Za-z0-9._~/%#?&=-]+\.(?:md|markdown|png|jpe?g|gif|webp|svg|pdf)(?:[?#][^\s)]*)?`)
 
 func main() {
 	root := "."
@@ -122,6 +131,9 @@ func checkFile(root, file string) ([]string, error) {
 			continue
 		}
 		line := inlineCodeRe.ReplaceAllString(raw, "")
+		for _, m := range malformedLinkRe.FindAllString(line, -1) {
+			broken = append(broken, fmt.Sprintf("%s:%d: malformed local link (missing parentheses): %s", rel, lineNo, m))
+		}
 		var targets []string
 		for _, m := range inlineLinkRe.FindAllStringSubmatch(line, -1) {
 			targets = append(targets, m[2])

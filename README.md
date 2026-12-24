@@ -20,9 +20,12 @@ summaries and the task ledger.
 - **Scope and authorization stay explicit.** A project is storage and
   organization, not authorization. Authorized Scope is loaded per project;
   observed assets do not automatically become authorized targets.
-- **Approvals are visible.** High-risk operations park as pending approvals;
-  Full Access skips confirmation gates but never bypasses the deny list,
-  scope guard, or offensive-class gates.
+- **Approvals are visible and mode-dependent.** Ordinary high-risk/gated calls
+  may park as pending approvals depending on the selected autonomy mode
+  (`standard`/`cautious` can require approval; Full Access can skip ordinary
+  confirmation gates). Full Access never bypasses deny lists, path deny lists,
+  the scope guard, or offensive-class gates: offensive-class tools still
+  require loaded scope and explicit approval in every mode.
 - **Local-first evidence.** Workspaces, SQLite state, artifacts, logs, and the
   central audit trail live on your machine.
 

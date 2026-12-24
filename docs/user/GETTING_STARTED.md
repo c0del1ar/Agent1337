@@ -51,7 +51,11 @@ copy.
    a new chat and describe the task. The agent proposes tool calls; the Go
    gateway validates and enforces policy.
 5. **Review approvals.**
-   High-risk actions and offensive-class tools park as pending approvals in the
+   Ordinary high-risk/gated calls may park as pending confirmations depending
+   on the selected autonomy mode (`standard`/`cautious` can require approval;
+   Full Access can skip ordinary confirmation gates). Offensive-class tools
+   always require loaded scope and explicit approval in every mode, and deny
+   lists/path deny lists remain enforced. Pending calls appear in the
    sidebar/task panel and in the approval inbox (`Ctrl/Cmd+G`). Allow or deny
    explicitly.
 

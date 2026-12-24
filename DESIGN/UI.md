@@ -5,10 +5,10 @@ established in Stage A/B and completed through Stage E. It applies product-wide.
 
 Use these active references:
 
-- [PHANTOM_PURPLE_V2.md]PHANTOM_PURPLE_V2.md — authoritative visual
+- [PHANTOM_PURPLE_V2.md](PHANTOM_PURPLE_V2.md) — authoritative visual
   identity: color tokens, typography, layout/atmosphere rules, benchmark specs,
   and Stage E final state.
-- [ANTI_NESTED_SURFACES.md]ANTI_NESTED_SURFACES.md — surface taxonomy and
+- [ANTI_NESTED_SURFACES.md](ANTI_NESTED_SURFACES.md) — surface taxonomy and
   "Less Boxes. More Flow." decision rules for all screens.
 - [docs/UI_UX_BEHAVIOR_MAP.md](../docs/UI_UX_BEHAVIOR_MAP.md) — current
   shells, destinations, overlays, keyboard controls, state matrix, and
