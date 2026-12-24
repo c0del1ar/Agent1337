@@ -56,10 +56,11 @@ printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
   dev server with hot reload.
 - `wails build` — builds the desktop binary using `wails.json`
   (`frontend:build` runs `npm run build`; `build:tags` is `webkit2_41`).
-- Backend Wails bindings live in `app.go` and the per-domain `*_binding.go`
-  files. The frontend talks only through `frontend/src/lib/wails.ts`; events
-  are consumed with `onEvent` there. Do not call `window.go` directly from
-  components.
+- Backend Wails bindings live in `app.go` (App/Deps/NewApp),
+  `app_lifecycle.go` (startup/shutdown/event sink), and the per-domain
+  `*_binding.go` files. The frontend talks only through
+  `frontend/src/lib/wails.ts`; events are consumed with `onEvent` there. Do
+  not call `window.go` directly from components.
 - Backend packages follow the dependency rules in
   [DESIGN/ARCHITECTURE.md](../../DESIGN/ARCHITECTURE.md). In particular:
   `agent → gateway → taskmgr/registry/tools`; tools never import

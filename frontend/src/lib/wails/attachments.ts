@@ -1,0 +1,45 @@
+// File/folder attachment and mention bindings.
+
+import { asArray, callBinding, hasBackend } from "./core";
+import type { AttachmentInfo, MentionInfo } from "./types/attachments";
+
+export async function attachmentPreview(
+  attachmentId: string,
+): Promise<string[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<string[] | null>("AttachmentPreview", attachmentId));
+}
+
+export async function attachmentPick(
+  // "auto": satu tombol attach global — backend mendeteksi jenis dari
+  // isi file (image → vision, teks → targets, biner → sample).
+  kind: "auto" | "targets" | "sample" | "image",
+  convId = "",
+): Promise<AttachmentInfo | null> {
+  if (!hasBackend()) return null;
+  return callBinding<AttachmentInfo | null>("AttachmentPick", kind, convId);
+}
+
+/** Lampirkan folder kerja (CTF challenge / proyek) — file harness
+ *  (list_files/read_file/write_file) bekerja di dalamnya, tanpa salinan. */
+export async function attachmentPickFolder(
+  convId = "",
+): Promise<AttachmentInfo | null> {
+  if (!hasBackend()) return null;
+  return callBinding<AttachmentInfo | null>("AttachmentPickFolder", convId);
+}
+
+/**
+ * Kandidat mention "@" untuk composer: attachment staged (yang sedang
+ * dipegang composer) + seluruh attachment percakapan — himpunan tertutup
+ * yang sama dengan yang di-resolve gateway. root kosong = level atas;
+ * root "chal" / "chal/src" = isi folder (lazy, satu level).
+ */
+export async function conversationMentions(
+  convId: string,
+  root = "",
+  stagedIds: string[] = [],
+): Promise<MentionInfo[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<MentionInfo[] | null>("ConversationMentions", convId, root, stagedIds));
+}

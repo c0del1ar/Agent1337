@@ -15,7 +15,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -302,4 +304,76 @@ func loadWorkspaceEntries(ctx context.Context, db *store.DB) ([]WorkspaceEntry, 
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// ============ workspace ============
+
+// WorkspaceInfo mengembalikan info workspace untuk ditampilkan UI.
+func (a *App) WorkspaceInfo() WorkspaceInfo {
+	info := WorkspaceInfo{Path: a.workspace}
+	if st, err := os.Stat(filepath.Join(a.workspace, "app.db")); err == nil {
+		info.DbSizeBytes = st.Size()
+	}
+	return info
+}
+
+// WorkspaceInfo payload untuk WorkspaceInfo().
+type WorkspaceInfo struct {
+	Path        string `json:"path"`
+	DbSizeBytes int64  `json:"dbSizeBytes"`
+}
+
+// WorkspaceOpen membuka path hasil artifact di file manager OS. Hanya
+// path di dalam workspace utama yang boleh — file manager menerima
+// argumen apa pun, jadi gerbangnya di sini. Untuk folder ROOT proyek
+// (di luar workspace utama) pakai WorkspaceOpenRoot, yang memvalidasi
+// lewat registri proyek, bukan lewat path bebas.
+func (a *App) WorkspaceOpen(path string) error {
+	rootReal, real, err := resolveCanonicalInsideRoot(a.workspace, path)
+	if err != nil {
+		return err
+	}
+	if samePath(real, rootReal) {
+		return openInFileManager(real)
+	}
+	if real == "" {
+		return fmt.Errorf("path tidak ada")
+	}
+	if _, err := os.Stat(real); err != nil {
+		return fmt.Errorf("path tidak ada: %s", real)
+	}
+	return openInFileManager(real)
+}
+
+// WorkspaceOpenRoot membuka folder root proyek di file manager. ID-nya
+// divalidasi terhadap registri — path tidak pernah diterima bebas dari
+// frontend.
+func (a *App) WorkspaceOpenRoot(id string) error {
+	list, err := a.loadWorkspaces()
+	if err != nil {
+		return err
+	}
+	for _, w := range list {
+		if w.ID == id {
+			if _, err := os.Stat(w.Path); err != nil {
+				return fmt.Errorf("folder proyek tidak ada: %s", w.Path)
+			}
+			return openInFileManager(w.Path)
+		}
+	}
+	return fmt.Errorf("proyek %q tidak ditemukan", id)
+}
+
+// openInFileManager membuka folder di file manager OS.
+func openInFileManager(abs string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("explorer", abs)
+	case "darwin":
+		cmd = exec.Command("open", abs)
+	default:
+		cmd = exec.Command("xdg-open", abs)
+	}
+	return cmd.Start()
 }

@@ -4,10 +4,13 @@
 
 ```
 main.go            startup: workspace layout, DB, logging, wiring
-app.go             Wails bindings (UI-facing API surface), event sink
-                   + per-domain binding files: mcp_binding.go,
-                   workspaces_binding.go, playbooks_binding.go,
-                   csp_production.go
+app.go             App/Deps/NewApp core for the Wails bridge
+app_lifecycle.go   Wails lifecycle (startup, beforeClose, shutdown, event sink)
+*_binding.go       per-domain Wails bindings: settings, provider, tasks,
+                   agents, conversations, chat, attachments, tools, reports,
+                   artifacts, workspaces, findings, graph, mcp, mentions,
+                   playbooks, programs, runs, scope, skills, traffic,
+                   workbench, browser, desktop, custom provider
 internal/agent     turn loop: BuildContext (system prompt + project
                    instructions + skill index + todo + ledger +
                    compaction), parallel tool calls, queueing,
