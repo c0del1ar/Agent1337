@@ -1,0 +1,28 @@
+// Domain types for attachments — re-exported by lib/wails.ts.
+
+export interface AttachmentInfo {
+  id: string;
+  filename: string;
+  /** Path asli file/folder (live-reference — tidak disalin ke workspace). */
+  path: string;
+  sizeBytes: number;
+  lineCount: number;
+  /**
+   * "targets" (daftar host/URL), "sample" (file untuk tool berbasis file,
+   * M-A), "image" (vision, PLAN/13 §5 #4 — image part ke model DAN bisa
+   * dipakai file tool), atau "folder" (root kerja harness: list_files /
+   * read_file / write_file bekerja di bawahnya).
+   */
+  kind?: "targets" | "sample" | "image" | "folder";
+}
+
+/**
+ * Kandidat mention "@" (mirror main.MentionInfo). Ref adalah bentuk yang
+ * diketik user di chat — persis yang di-resolve gateway.
+ */
+export interface MentionInfo {
+  ref: string;
+  kind: string;
+  sizeBytes: number;
+  dir: boolean;
+}

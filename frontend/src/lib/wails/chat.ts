@@ -1,0 +1,102 @@
+// Conversation CRUD, chat turn, queue, and ask-user bindings.
+
+import { asArray, callBinding, hasBackend } from "./core";
+import type { Conversation, ConversationDetail, QueuedMessage } from "./types/chat";
+
+// ---- conversations & chat bindings ----
+
+export async function conversationCreate(
+  workspaceId = "",
+): Promise<Conversation> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<Conversation>("ConversationCreate", workspaceId);
+}
+
+/** Buat percakapan Private/Ephemeral (state dibersihkan saat ditutup). */
+export async function conversationCreatePrivate(
+  workspaceId = "",
+): Promise<Conversation> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<Conversation>("ConversationCreatePrivate", workspaceId);
+}
+
+export async function conversationList(): Promise<Conversation[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<Conversation[] | null>("ConversationList"));
+}
+
+export async function conversationGet(
+  id: string,
+): Promise<ConversationDetail | null> {
+  if (!hasBackend()) return null;
+  try {
+    const detail = await callBinding<ConversationDetail>("ConversationGet", id);
+    return detail ? { ...detail, messages: asArray(detail.messages) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Id percakapan yang isi pesannya cocok query (F29). */
+export async function conversationSearch(query: string): Promise<string[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<string[] | null>("ConversationSearch", query));
+}
+
+export async function conversationDelete(id: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("ConversationDelete", id);
+}
+
+export async function chatSend(
+  convId: string,
+  text: string,
+  attachmentIds: string[],
+): Promise<void> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<void>("ChatSend", convId, text, attachmentIds);
+}
+
+/**
+ * chatContinue melanjutkan giliran yang berhenti karena iteration cap
+ * tanpa menambah pesan user (PLAN/02 §8).
+ */
+export async function chatContinue(convId: string): Promise<void> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<void>("ChatContinue", convId);
+}
+
+/** Retry a failed/stopped user turn as a new Run linked to the prior Run. */
+export async function chatRetry(
+  convId: string,
+  text: string,
+  attachmentIds: string[] = [],
+): Promise<void> {
+  if (!hasBackend()) throw new Error("backend not running");
+  return callBinding<void>("ChatRetry", convId, text, attachmentIds);
+}
+
+export async function chatQueueList(): Promise<QueuedMessage[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<QueuedMessage[] | null>("ChatQueueList"));
+}
+
+export async function chatQueueRemove(id: string): Promise<boolean> {
+  if (!hasBackend()) return false;
+  return callBinding<boolean>("ChatQueueRemove", id);
+}
+
+/** Stop membatalkan giliran aktif beserta seluruh worker yang masih hidup. */
+export async function chatStop(convId: string): Promise<void> {
+  if (!hasBackend()) return;
+  return callBinding<void>("ChatStop", convId);
+}
+
+/** Jawab pertanyaan ask_user. Hanya jawaban pertama yang berlaku. */
+export async function askUserRespond(
+  id: string,
+  answers: string[],
+  declined: boolean,
+): Promise<void> {
+  return callBinding<void>("AskUserRespond", id, answers, declined);
+}
