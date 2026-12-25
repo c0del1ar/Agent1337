@@ -19,11 +19,7 @@ import { CreateProjectModal } from "./components/CreateProjectModal";
 import { ProjectWorkspace, type ProjectWorkspaceTab } from "./components/ProjectWorkspace";
 import { OperationsWorkspace } from "./components/OperationsWorkspace";
 import { LibraryWorkspace, type LibraryTab } from "./components/LibraryWorkspace";
-import {
-  WorkbenchPanel,
-  type WorkbenchOrigin,
-  type WorkbenchRequest,
-} from "./components/WorkbenchPanel";
+import { WorkbenchPanel, type WorkbenchRequest } from "./components/WorkbenchPanel";
 import type { SettingsTab } from "./components/SettingsPage";
 import { usePlaybookStore } from "./stores/playbookStore";
 import { useRunStore } from "./stores/runStore";
@@ -35,6 +31,7 @@ import {
 import { createStreamBatcher } from "./lib/streamBatch";
 import { PROJECTS_CHANGED_EVENT } from "./lib/projectEvents";
 import { buildPaletteCommands } from "./app/palette/buildPaletteCommands";
+import { useWorkbenchNavigation } from "./app/workbench/useWorkbenchNavigation";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
@@ -106,7 +103,6 @@ import {
   type TaskProgressEvent,
   type TaskResultsEvent,
   type TaskStatusEvent,
-  type TaskDTO,
   type WorkspaceInfo,
   type WorkspaceRecoveredEvent,
   type AgentRun,
@@ -153,8 +149,6 @@ export default function App() {
   const [libraryInitialTab, setLibraryInitialTab] = useState<LibraryTab>("tools");
   const [librarySession, setLibrarySession] = useState(0);
   const [workbench, setWorkbench] = useState<WorkbenchRequest | null>(null);
-  const workbenchSeq = useRef(0);
-  const taskWorkbenchReq = useRef(0);
   const workbenchReturnTask = useRef<string | null>(null);
   const [projectDestination, setProjectDestination] = useState<{
     tab: ProjectWorkspaceTab;
@@ -187,6 +181,39 @@ export default function App() {
   const [focusedTile, setFocusedTile] = useState<"chat" | "tasks">("chat");
   const [soloTile, setSoloTile] = useState<"chat" | "tasks" | null>(null);
   const [tasksOpen, setTasksOpen] = useState(true);
+
+  const getStoredTask = useCallback(
+    (taskId: string) => useTaskStore.getState().tasks[taskId] ?? null,
+    [],
+  );
+  const findConversation = useCallback(
+    (id: string) => useChatStore.getState().conversations.find((c) => c.id === id),
+    [],
+  );
+  const notifyWorkbenchError = useCallback((message: string, detail?: string) => {
+    toast.error(message, detail);
+  }, []);
+  const {
+    openWorkbenchProject,
+    openWorkbenchForTask,
+    invalidatePendingTaskWorkbench,
+  } = useWorkbenchNavigation({
+    projectsRef,
+    projectReloadSeq,
+    projectWriteSeq,
+    workbenchReturnTask,
+    commitProjects,
+    setWorkbench,
+    setDrawerTaskId,
+    setFocusedTile,
+    getStoredTask,
+    findConversation,
+    taskGet,
+    conversationGet,
+    runGet,
+    workspaceList,
+    notifyError: notifyWorkbenchError,
+  });
 
   // Sidebar state (overlay / pinned, resizable width)
   const [sidebarOpen, setSidebarOpen] = useState(() => {
@@ -587,15 +614,6 @@ export default function App() {
     if (paletteOpen) void reloadProjects();
   }, [paletteOpen, reloadProjects]);
 
-  // Lookup Workbench yang masih pending tidak boleh menyelesaikan state/toast
-  // setelah App unmount. Effect ini hanya cleanup (aman untuk StrictMode).
-  useEffect(
-    () => () => {
-      taskWorkbenchReq.current += 1;
-    },
-    [],
-  );
-
   // Focus composer helper
   const focusComposer = useCallback(() => {
     setFocusedTile("chat");
@@ -633,7 +651,7 @@ export default function App() {
   }, []);
 
   const ensureChatSurface = useCallback(() => {
-    taskWorkbenchReq.current += 1;
+    invalidatePendingTaskWorkbench();
     setProjectWorkspaceId(null);
     setProjectDestination(null);
     setOperationsOpen(false);
@@ -646,7 +664,7 @@ export default function App() {
       setTasksOpen(true);
     }
     setFocusedTile("chat");
-  }, [activeWorkspace, soloTile]);
+  }, [activeWorkspace, invalidatePendingTaskWorkbench, soloTile]);
 
   const newChat = useCallback(() => {
     ensureChatSurface();
@@ -786,106 +804,12 @@ export default function App() {
     [ensureChatSurface, switchTileFocus],
   );
 
-  const openWorkbenchProject = useCallback(
-    (
-      projectId: string,
-      projectName: string,
-      req: { section: "files" | "output" | "artifacts"; origin: WorkbenchOrigin },
-      returnDrawerTaskId?: string,
-    ) => {
-      taskWorkbenchReq.current += 1;
-      workbenchSeq.current += 1;
-      workbenchReturnTask.current = returnDrawerTaskId ?? null;
-      setWorkbench({
-        projectId,
-        projectName,
-        section: req.section,
-        origin: req.origin,
-        nonce: workbenchSeq.current,
-      });
-      setFocusedTile("chat");
-    },
-    [],
-  );
-
   const closeWorkbench = useCallback(() => {
     const restoreTaskId = workbenchReturnTask.current;
     workbenchReturnTask.current = null;
     setWorkbench(null);
     if (restoreTaskId) setDrawerTaskId(restoreTaskId);
   }, []);
-
-  const openWorkbenchForTask = useCallback(
-    async (taskId: string, artifactId?: string) => {
-      const req = ++taskWorkbenchReq.current;
-      let task: TaskDTO | null = useTaskStore.getState().tasks[taskId] ?? null;
-      if (!task) task = await taskGet(taskId).catch(() => null);
-      if (req !== taskWorkbenchReq.current) return;
-      if (!task) {
-        toast.error("Workbench unavailable", "Task not found.");
-        return;
-      }
-      let projectId = task.projectId ?? "";
-      if (!projectId && task.conversationId) {
-        const conv = useChatStore
-          .getState()
-          .conversations.find((c) => c.id === task.conversationId);
-        if (conv?.workspaceId) projectId = conv.workspaceId;
-        if (!projectId) {
-          const fresh = await conversationGet(task.conversationId).catch(() => null);
-          if (req !== taskWorkbenchReq.current) return;
-          if (fresh?.workspaceId) projectId = fresh.workspaceId;
-        }
-      }
-      if (!projectId && task.runId) {
-        const run = await runGet(task.runId).catch(() => null);
-        if (req !== taskWorkbenchReq.current) return;
-        if (run?.projectId) projectId = run.projectId;
-      }
-      if (!projectId) {
-        toast.error("Workbench unavailable", "This task is not linked to a registered project.");
-        return;
-      }
-      let project = projectsRef.current.find((p) => p.id === projectId) ?? null;
-      if (!project) {
-        const reloadSeq = projectReloadSeq.current;
-        const writeSeq = projectWriteSeq.current;
-        const list = await workspaceList().catch(() => [] as WorkspaceEntry[]);
-        if (req !== taskWorkbenchReq.current) return;
-        // Fallback hanya boleh menulis/menentukan proyek bila tidak ada
-        // request registry lain yang mulai atau commit selama lookup ini.
-        if (reloadSeq === projectReloadSeq.current && writeSeq === projectWriteSeq.current) {
-          commitProjects(list);
-          project = list.find((p) => p.id === projectId) ?? null;
-        } else {
-          project = projectsRef.current.find((p) => p.id === projectId) ?? null;
-        }
-      }
-      if (!project) {
-        toast.error("Workbench unavailable", "Project is no longer registered.");
-        return;
-      }
-      setDrawerTaskId(null);
-      openWorkbenchProject(
-        project.id,
-        project.name,
-        {
-          section: artifactId ? "artifacts" : "output",
-          origin: {
-            kind: artifactId ? "artifact" : "task",
-            label: artifactId
-              ? `Artifact ${artifactId} · Task ${taskId}`
-              : `Task ${taskId} · ${task.tool}`,
-            taskId,
-            artifactId,
-            runId: task.runId,
-          },
-        },
-        taskId,
-      );
-    },
-    [commitProjects, openWorkbenchProject],
-  );
 
   const handleOpenConversation = useCallback(
     async (id: string) => {
