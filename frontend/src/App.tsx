@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
-import { CommandPalette, type Command } from "./components/CommandPalette";
+import { CommandPalette } from "./components/CommandPalette";
 import { NavigationRail } from "./components/NavigationRail";
 import { StatusBar } from "./components/StatusBar";
 import { WhichKeyBar } from "./components/WhichKeyBar";
@@ -14,7 +14,6 @@ import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ToastHost } from "./components/ToastHost";
 import { errorText, toast } from "./stores/toastStore";
 import { ContextMenu } from "./components/ContextMenu";
-import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { CreateProjectModal } from "./components/CreateProjectModal";
 import { ProjectWorkspace, type ProjectWorkspaceTab } from "./components/ProjectWorkspace";
@@ -35,6 +34,7 @@ import {
 } from "./features/settings/useSettings";
 import { createStreamBatcher } from "./lib/streamBatch";
 import { PROJECTS_CHANGED_EVENT } from "./lib/projectEvents";
+import { buildPaletteCommands } from "./app/palette/buildPaletteCommands";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
@@ -66,7 +66,6 @@ import {
   XIcon,
 } from "./components/icons";
 import { useBugHuntingStatus } from "./lib/bugHuntingStatus";
-import { modKeyLabel } from "./lib/platform";
 import {
   chatSend,
   chatContinue,
@@ -1219,137 +1218,75 @@ export default function App() {
   }, []);
 
   // Perintah palette
-  const paletteCommands = useMemo<Command[]>(() => {
-    const cancelActiveTask = () => {
-      const currentTasks = useTaskStore.getState().tasks;
-      const active = Object.values(currentTasks).find(
-        (t) => t.status === "running" || t.status === "queued",
-      );
-      if (active) void taskCancel(active.id).catch(() => undefined);
-    };
+  const cancelActiveTask = useCallback(() => {
+    const currentTasks = useTaskStore.getState().tasks;
+    const active = Object.values(currentTasks).find(
+      (t) => t.status === "running" || t.status === "queued",
+    );
+    if (active) void taskCancel(active.id).catch(() => undefined);
+  }, []);
 
-    const actions: Command[] = [
-      { id: "home", label: "Home / Command Center", section: "Actions", run: goHome },
-      { id: "operations", label: "Operations workspace", section: "Actions", run: () => openOperations(null) },
-      { id: "create-project", label: "Create project", section: "Actions", run: () => setCreateProjectOpen(true) },
-      { id: "new-chat", label: "New chat", hint: modKeyLabel("N"), section: "Actions", run: newChat },
-      {
-        id: "new-private-chat",
-        label: "New private session",
-        hint: `${modKeyLabel("Shift+N")}`,
-        section: "Actions",
-        run: () => void newPrivateChat(),
-      },
-      { id: "focus-composer", label: "Focus composer prompt", hint: "Ctrl+I", section: "Actions", run: focusComposer },
-      { id: "ws-1", label: "Workspace 1: Chat Solo", hint: "Ctrl+1", section: "Actions", run: () => selectWorkspace(1) },
-      { id: "ws-2", label: "Workspace 2: Split View", hint: "Ctrl+2", section: "Actions", run: () => selectWorkspace(2) },
-      { id: "ws-3", label: "Workspace 3: Tasks Solo", hint: "Ctrl+3", section: "Actions", run: () => selectWorkspace(3) },
-      { id: "toggle-tile-focus", label: "Move focus between tiles", hint: "Ctrl+;", section: "Actions", run: () => switchTileFocus(undefined, true) },
-      { id: "solo-tile", label: "Solo / restore focused tile", hint: "Ctrl+\\", section: "Actions", run: () => toggleSolo(focusedTile) },
-      { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G", section: "Actions", run: () => setApprovalsOpen(true) },
-      { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T", section: "Actions", run: toggleTasks },
-      { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: toggleSidebar },
-      { id: "open-settings", label: "Open settings", section: "Actions", run: () => openSettings() },
-      { id: "shortcuts", label: "Keyboard shortcuts & cheatsheet", hint: "Ctrl+/", section: "Actions", run: () => setShortcutsOpen(true) },
-      { id: "attack-matrix", label: "ATT&CK coverage matrix", hint: "Ctrl+Shift+A", section: "Actions", run: () => setAttackOpen(true) },
-      {
-        id: "export-report",
-        label: "Export conversation report (HTML)",
-        section: "Actions",
-        run: () => {
-          const convId = useChatStore.getState().activeConvId;
-          if (!convId) return;
-          const conv = conversations.find((c) => c.id === convId);
-          if (conv?.ephemeral) {
-            toast.error("Export unavailable", "Private sessions are discarded on close and cannot be exported.");
-            return;
-          }
-          exportConversationReport(convId);
+  const notifyExportUnavailable = useCallback(() => {
+    toast.error("Export unavailable", "Private sessions are discarded on close and cannot be exported.");
+  }, []);
+
+  const paletteCommands = useMemo(
+    () =>
+      buildPaletteCommands({
+        conversations,
+        projects,
+        tasks,
+        activeConvId,
+        focusedTile,
+        actions: {
+          goHome,
+          openOperations,
+          openCreateProject: () => setCreateProjectOpen(true),
+          newChat,
+          newPrivateChat,
+          focusComposer,
+          selectWorkspace,
+          switchTileFocus,
+          toggleSolo,
+          openApprovals: () => setApprovalsOpen(true),
+          toggleTasks,
+          toggleSidebar,
+          openSettings,
+          openShortcuts: () => setShortcutsOpen(true),
+          openAttackMatrix: () => setAttackOpen(true),
+          exportConversationReport,
+          notifyExportUnavailable,
+          cancelActiveTask,
+          openConversation,
+          openProjectWorkspace,
+          newChatInProject,
+          openTaskDrawer: setDrawerTaskId,
         },
-      },
-      { id: "cancel-task", label: "Cancel active task", hint: "Ctrl+Shift+C", section: "Actions", run: cancelActiveTask },
-    ];
-
-    const convCommands: Command[] = conversations
-      .slice()
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 20)
-      .map((c) => ({
-        id: `conv-${c.id}`,
-        label: c.title || "Untitled chat",
-        sublabel: c.id,
-        section: "Conversations" as const,
-        run: () => {
-          switchTileFocus("chat");
-          void openConversation(c.id);
-        },
-      }));
-
-    const projectCommands: Command[] = projects.flatMap((ws) => [
-      {
-        id: `project-${ws.id}`,
-        label: ws.name,
-        sublabel: ws.path,
-        hint: "Open workspace",
-        section: "Projects" as const,
-        run: () => openProjectWorkspace(ws),
-      },
-      {
-        id: `project-new-chat-${ws.id}`,
-        label: `New chat in ${ws.name}`,
-        sublabel: ws.path,
-        section: "Projects" as const,
-        run: () => newChatInProject(ws.id),
-      },
-    ]);
-
-    const taskCommands: Command[] = Object.values(tasks)
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-      .slice(0, 30)
-      .map((t) => {
-        let sub = "";
-        if (typeof t.params?.["command"] === "string") sub = t.params["command"];
-        else if (Array.isArray(t.params?.["targets"]))
-          sub = `${t.params["targets"].length} targets: ${t.params["targets"].slice(0, 3).join(", ")}`;
-        else if (typeof t.params?.["targets"] === "string") sub = t.params["targets"];
-        else if (typeof t.params?.["domain"] === "string") sub = t.params["domain"];
-        else sub = t.id;
-
-        return {
-          id: `task-${t.id}`,
-          label: toolDisplayName(t.tool),
-          sublabel: sub,
-          badge: statusLabel(t.status),
-          badgeClass: statusPillClass(t.status),
-          section: "Tasks" as const,
-          run: () => {
-            setDrawerTaskId(t.id);
-          },
-        };
-      });
-
-    return [...actions, ...convCommands, ...projectCommands, ...taskCommands];
-  }, [
-    conversations,
-    exportConversationReport,
-    focusComposer,
-    focusedTile,
-    goHome,
-    newChat,
-    newChatInProject,
-    openOperations,
-    newPrivateChat,
-    openConversation,
-    openProjectWorkspace,
-    projects,
-    selectWorkspace,
-    setPendingWorkspace,
-    switchTileFocus,
-    tasks,
-    toggleSidebar,
-    toggleSolo,
-    toggleTasks,
-  ]);
+      }),
+    [
+      activeConvId,
+      cancelActiveTask,
+      conversations,
+      exportConversationReport,
+      focusComposer,
+      focusedTile,
+      goHome,
+      newChat,
+      newChatInProject,
+      notifyExportUnavailable,
+      openConversation,
+      openOperations,
+      openProjectWorkspace,
+      openSettings,
+      projects,
+      selectWorkspace,
+      switchTileFocus,
+      tasks,
+      toggleSidebar,
+      toggleSolo,
+      toggleTasks,
+    ],
+  );
 
   // Kirim ulang pesan user terakhir
   const resendLast = useCallback(async (text: string) => {
