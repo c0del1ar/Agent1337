@@ -134,7 +134,8 @@ export default function App() {
     void import("./components/MarkdownBody");
   }, []);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
-  const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
+  const [projects, setProjectsState] = useState<WorkspaceEntry[]>([]);
+  const projectsRef = useRef<WorkspaceEntry[]>([]);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("basic");
@@ -162,17 +163,23 @@ export default function App() {
     assetValue?: string;
   } | null>(null);
   const projectReloadSeq = useRef(0);
+  const projectWriteSeq = useRef(0);
+  const commitProjects = useCallback((list: WorkspaceEntry[]) => {
+    projectWriteSeq.current += 1;
+    projectsRef.current = list;
+    setProjectsState(list);
+  }, []);
   const reloadProjects = useCallback(() => {
     const seq = ++projectReloadSeq.current;
     return workspaceList()
       .then((list) => {
         if (seq !== projectReloadSeq.current) return;
-        setProjects(list);
+        commitProjects(list);
         setProjectWorkspaceId((cur) => (cur && list.some((p) => p.id === cur) ? cur : null));
         setWorkbench((cur) => (cur && list.some((p) => p.id === cur.projectId) ? cur : null));
       })
       .catch(() => undefined);
-  }, []);
+  }, [commitProjects]);
 
   // Compositor & Tile state (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §1 & §3)
   const [activeWorkspace, setActiveWorkspace] = useState<1 | 2 | 3>(2);
@@ -579,6 +586,15 @@ export default function App() {
     if (paletteOpen) void reloadProjects();
   }, [paletteOpen, reloadProjects]);
 
+  // Lookup Workbench yang masih pending tidak boleh menyelesaikan state/toast
+  // setelah App unmount. Effect ini hanya cleanup (aman untuk StrictMode).
+  useEffect(
+    () => () => {
+      taskWorkbenchReq.current += 1;
+    },
+    [],
+  );
+
   // Focus composer helper
   const focusComposer = useCallback(() => {
     setFocusedTile("chat");
@@ -616,6 +632,7 @@ export default function App() {
   }, []);
 
   const ensureChatSurface = useCallback(() => {
+    taskWorkbenchReq.current += 1;
     setProjectWorkspaceId(null);
     setProjectDestination(null);
     setOperationsOpen(false);
@@ -828,12 +845,20 @@ export default function App() {
         toast.error("Workbench unavailable", "This task is not linked to a registered project.");
         return;
       }
-      let project = projects.find((p) => p.id === projectId) ?? null;
+      let project = projectsRef.current.find((p) => p.id === projectId) ?? null;
       if (!project) {
+        const reloadSeq = projectReloadSeq.current;
+        const writeSeq = projectWriteSeq.current;
         const list = await workspaceList().catch(() => [] as WorkspaceEntry[]);
         if (req !== taskWorkbenchReq.current) return;
-        setProjects(list);
-        project = list.find((p) => p.id === projectId) ?? null;
+        // Fallback hanya boleh menulis/menentukan proyek bila tidak ada
+        // request registry lain yang mulai atau commit selama lookup ini.
+        if (reloadSeq === projectReloadSeq.current && writeSeq === projectWriteSeq.current) {
+          commitProjects(list);
+          project = list.find((p) => p.id === projectId) ?? null;
+        } else {
+          project = projectsRef.current.find((p) => p.id === projectId) ?? null;
+        }
       }
       if (!project) {
         toast.error("Workbench unavailable", "Project is no longer registered.");
@@ -858,7 +883,7 @@ export default function App() {
         taskId,
       );
     },
-    [openWorkbenchProject, projects],
+    [commitProjects, openWorkbenchProject],
   );
 
   const handleOpenConversation = useCallback(
@@ -906,11 +931,13 @@ export default function App() {
 
   const handleProjectCreated = useCallback(
     (entry: WorkspaceEntry) => {
-      setProjects((prev) => (prev.some((p) => p.id === entry.id) ? prev : [...prev, entry]));
+      const prev = projectsRef.current;
+      const next = prev.some((p) => p.id === entry.id) ? prev : [...prev, entry];
+      commitProjects(next);
       void reloadProjects();
       openProjectWorkspace(entry);
     },
-    [openProjectWorkspace, reloadProjects],
+    [commitProjects, openProjectWorkspace, reloadProjects],
   );
 
   const toggleSolo = useCallback((tile: "chat" | "tasks") => {
@@ -1257,7 +1284,7 @@ export default function App() {
           exportConversationReport,
           notifyExportUnavailable,
           cancelActiveTask,
-          openConversation,
+          openConversation: handleOpenConversation,
           openProjectWorkspace,
           newChatInProject,
           openTaskDrawer: setDrawerTaskId,
@@ -1273,8 +1300,8 @@ export default function App() {
       goHome,
       newChat,
       newChatInProject,
+      handleOpenConversation,
       notifyExportUnavailable,
-      openConversation,
       openOperations,
       openProjectWorkspace,
       openSettings,
