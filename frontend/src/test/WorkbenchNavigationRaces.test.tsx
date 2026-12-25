@@ -486,6 +486,68 @@ describe("Workbench navigation and project registry races", () => {
   });
 
   describe("project registry sequencing", () => {
+    it("does not let an older reload overwrite a newer fallback commit or close Workbench", async () => {
+      const conversations = [chatConversation({ id: "c1", title: "Active chat", workspaceId: project.id })];
+      installBaseWailsMocks(conversations);
+      const newerProject: WorkspaceEntry = { id: "ws_2", name: "Newer Project", path: "/w/Projects/newer" };
+      const eventReloads: Deferred<WorkspaceEntry[]>[] = [];
+      let fallback: Deferred<WorkspaceEntry[]> | null = null;
+      let mode: "initial" | "event" | "fallback" = "initial";
+      vi.spyOn(wails, "workspaceList").mockImplementation(() => {
+        if (mode === "event") {
+          const pending = deferred<WorkspaceEntry[]>();
+          eventReloads.push(pending);
+          return pending.promise;
+        }
+        if (mode === "fallback") {
+          mode = "initial";
+          fallback = deferred<WorkspaceEntry[]>();
+          return fallback.promise;
+        }
+        return Promise.resolve([project]);
+      });
+      const task = makeTask({ id: "t_reload_order", projectId: "ws_2", conversationId: "c1" });
+      seedAppState(conversations, "c1", [task]);
+
+      render(<App />);
+      await waitForRail();
+      await waitFor(() => expect(wails.workspaceList).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.getByText(project.name)).toBeTruthy());
+
+      mode = "event";
+      act(() => {
+        notifyProjectsChanged();
+      });
+      await waitFor(() => expect(eventReloads).toHaveLength(2));
+
+      mode = "fallback";
+      await openDrawerAndClickWorkbench(task);
+      await waitFor(() => expect(fallback).not.toBeNull());
+
+      // Fallback response resolves first with the newer registry and opens Workbench.
+      await act(async () => {
+        fallback!.resolve([newerProject]);
+      });
+      const wb = await screen.findByRole("region", { name: "Contextual Workbench" });
+      expect(within(wb).getByText(`Workbench · ${newerProject.name}`)).toBeTruthy();
+
+      // Older reload responses resolve afterward with a stale registry.
+      await act(async () => {
+        for (const reload of eventReloads) reload.resolve([project]);
+      });
+
+      expect(screen.getByRole("region", { name: "Contextual Workbench" })).toBeTruthy();
+      expect(
+        within(screen.getByRole("region", { name: "Contextual Workbench" })).getByText(
+          `Workbench · ${newerProject.name}`,
+        ),
+      ).toBeTruthy();
+
+      // The newer fallback registry must remain the App project registry.
+      fireEvent.click(within(rail()).getByRole("button", { name: "Projects workspace" }));
+      expect(await screen.findByRole("heading", { name: newerProject.name })).toBeTruthy();
+    });
+
     it("ignores a stale fallback registry and resolves against the newer registry", async () => {
       const conversations = [chatConversation({ id: "c1", title: "Active chat", workspaceId: project.id })];
       installBaseWailsMocks(conversations);
@@ -610,6 +672,130 @@ describe("Workbench navigation and project registry races", () => {
       );
       assertNoWorkbench();
       expect(screen.queryByText(secondProject.name)).toBeNull();
+    });
+
+    it("keeps the latest of multiple overlapping reload requests", async () => {
+      const conversations = [chatConversation({ id: "c1", title: "Active chat", workspaceId: project.id })];
+      installBaseWailsMocks(conversations);
+      const olderProject: WorkspaceEntry = { id: "ws_3", name: "Older Reload Project", path: "/w/Projects/older" };
+      const latestProject: WorkspaceEntry = { id: "ws_2", name: "Latest Reload Project", path: "/w/Projects/latest" };
+      const eventReloads: Deferred<WorkspaceEntry[]>[] = [];
+      let mode: "initial" | "event" = "initial";
+      vi.spyOn(wails, "workspaceList").mockImplementation(() => {
+        if (mode === "event") {
+          const pending = deferred<WorkspaceEntry[]>();
+          eventReloads.push(pending);
+          return pending.promise;
+        }
+        return Promise.resolve([project]);
+      });
+      const task = makeTask({ id: "t_overlap", projectId: project.id, conversationId: "c1" });
+      seedAppState(conversations, "c1", [task]);
+
+      render(<App />);
+      await waitForRail();
+      await waitFor(() => expect(wails.workspaceList).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.getByText(project.name)).toBeTruthy());
+
+      mode = "event";
+      act(() => {
+        notifyProjectsChanged();
+      });
+      await waitFor(() => expect(eventReloads).toHaveLength(2));
+      act(() => {
+        notifyProjectsChanged();
+      });
+      await waitFor(() => expect(eventReloads).toHaveLength(4));
+
+      // Newer reload resolves first.
+      await act(async () => {
+        eventReloads[2].resolve([latestProject]);
+        eventReloads[3].resolve([latestProject]);
+      });
+      await waitFor(() => expect(screen.getByText(latestProject.name)).toBeTruthy());
+
+      // Older reload resolves later with a stale registry and must not overwrite it.
+      await act(async () => {
+        eventReloads[0].resolve([olderProject]);
+        eventReloads[1].resolve([olderProject]);
+      });
+      expect(screen.queryByText(olderProject.name)).toBeNull();
+      expect(screen.getByText(latestProject.name)).toBeTruthy();
+
+      fireEvent.click(within(rail()).getByRole("button", { name: "Projects workspace" }));
+      expect(await screen.findByRole("heading", { name: latestProject.name })).toBeTruthy();
+    });
+
+    it("commits normal reload results and preserves the selected project", async () => {
+      const conversations = [chatConversation({ id: "c1", title: "Active chat", workspaceId: project.id })];
+      installBaseWailsMocks(conversations);
+      const renamedProject: WorkspaceEntry = { id: project.id, name: "Acme Renamed", path: project.path };
+      const eventReloads: Deferred<WorkspaceEntry[]>[] = [];
+      let mode: "initial" | "event" = "initial";
+      vi.spyOn(wails, "workspaceList").mockImplementation(() => {
+        if (mode === "event") {
+          const pending = deferred<WorkspaceEntry[]>();
+          eventReloads.push(pending);
+          return pending.promise;
+        }
+        return Promise.resolve([project]);
+      });
+      const task = makeTask({ id: "t_normal_reload", projectId: project.id, conversationId: "c1" });
+      seedAppState(conversations, "c1", [task]);
+
+      render(<App />);
+      await waitForRail();
+      await waitFor(() => expect(screen.getByText(project.name)).toBeTruthy());
+
+      fireEvent.click(within(rail()).getByRole("button", { name: "Projects workspace" }));
+      expect(await screen.findByRole("heading", { name: project.name })).toBeTruthy();
+
+      mode = "event";
+      act(() => {
+        notifyProjectsChanged();
+      });
+      await waitFor(() => expect(eventReloads).toHaveLength(2));
+      await act(async () => {
+        for (const reload of eventReloads) reload.resolve([renamedProject]);
+      });
+
+      expect(await screen.findByRole("heading", { name: renamedProject.name })).toBeTruthy();
+    });
+
+    it("closes Workbench when a normal reload removes its project", async () => {
+      const conversations = [chatConversation({ id: "c1", title: "Active chat", workspaceId: project.id })];
+      installBaseWailsMocks(conversations);
+      const eventReloads: Deferred<WorkspaceEntry[]>[] = [];
+      let mode: "initial" | "event" = "initial";
+      vi.spyOn(wails, "workspaceList").mockImplementation(() => {
+        if (mode === "event") {
+          const pending = deferred<WorkspaceEntry[]>();
+          eventReloads.push(pending);
+          return pending.promise;
+        }
+        return Promise.resolve([project]);
+      });
+      const task = makeTask({ id: "t_remove_open", projectId: project.id, conversationId: "c1" });
+      seedAppState(conversations, "c1", [task]);
+
+      render(<App />);
+      await waitForRail();
+      await waitFor(() => expect(screen.getByText(project.name)).toBeTruthy());
+      await openDrawerAndClickWorkbench(task);
+      const wb = await screen.findByRole("region", { name: "Contextual Workbench" });
+      expect(within(wb).getByText(`Workbench · ${project.name}`)).toBeTruthy();
+
+      mode = "event";
+      act(() => {
+        notifyProjectsChanged();
+      });
+      await waitFor(() => expect(eventReloads).toHaveLength(2));
+      await act(async () => {
+        for (const reload of eventReloads) reload.resolve([]);
+      });
+
+      await waitFor(() => assertNoWorkbench());
+      expect(screen.queryByText(project.name)).toBeNull();
     });
 
     it("keeps only the newest competing task Workbench request", async () => {

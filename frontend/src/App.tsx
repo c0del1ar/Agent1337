@@ -171,9 +171,10 @@ export default function App() {
   }, []);
   const reloadProjects = useCallback(() => {
     const seq = ++projectReloadSeq.current;
+    const writeSeq = projectWriteSeq.current;
     return workspaceList()
       .then((list) => {
-        if (seq !== projectReloadSeq.current) return;
+        if (seq !== projectReloadSeq.current || writeSeq !== projectWriteSeq.current) return;
         commitProjects(list);
         setProjectWorkspaceId((cur) => (cur && list.some((p) => p.id === cur) ? cur : null));
         setWorkbench((cur) => (cur && list.some((p) => p.id === cur.projectId) ? cur : null));
