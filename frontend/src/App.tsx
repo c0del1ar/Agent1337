@@ -30,6 +30,7 @@ import { useWorkbenchNavigation } from "./app/workbench/useWorkbenchNavigation";
 import { useRuntimeEvents } from "./app/runtime/useRuntimeEvents";
 import { useKeyboardShortcuts } from "./app/keyboard/useKeyboardShortcuts";
 import { useAppSidebar } from "./app/sidebar/useAppSidebar";
+import { useCompositorControls } from "./app/compositor/useCompositorControls";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
@@ -155,11 +156,23 @@ export default function App() {
       .catch(() => undefined);
   }, [commitProjects]);
 
-  // Compositor & Tile state (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §1 & §3)
-  const [activeWorkspace, setActiveWorkspace] = useState<1 | 2 | 3>(2);
-  const [focusedTile, setFocusedTile] = useState<"chat" | "tasks">("chat");
-  const [soloTile, setSoloTile] = useState<"chat" | "tasks" | null>(null);
-  const [tasksOpen, setTasksOpen] = useState(true);
+  const {
+    activeWorkspace,
+    focusedTile,
+    soloTile,
+    tasksOpen,
+    canvasSwitching,
+    setActiveWorkspace,
+    setFocusedTile,
+    setSoloTile,
+    setTasksOpen,
+    triggerCanvasSwitch,
+    selectWorkspace,
+    cycleWorkspace,
+    switchTileFocus,
+    toggleSolo,
+    toggleTasks,
+  } = useCompositorControls();
 
   const getStoredTask = useCallback(
     (taskId: string) => useTaskStore.getState().tasks[taskId] ?? null,
@@ -476,33 +489,6 @@ export default function App() {
     input?.focus();
   }, []);
 
-  // Switch tile focus helper with DOM focus shifting (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-  const switchTileFocus = useCallback((target?: "chat" | "tasks", focusElement = false) => {
-    setFocusedTile((prev) => {
-      const next = target ?? (prev === "chat" ? "tasks" : "chat");
-      if (focusElement) {
-        requestAnimationFrame(() => {
-          // Never steal focus or clear selection if user highlighted text
-          const selection = window.getSelection()?.toString() || "";
-          if (selection.trim().length > 0) return;
-
-          if (next === "chat") {
-            const input =
-              document.getElementById("chat-composer-input") ??
-              document.querySelector<HTMLTextAreaElement>(".composer-input");
-            input?.focus();
-          } else {
-            const taskList =
-              document.getElementById("tasks-tile-list") ??
-              document.querySelector<HTMLElement>(".task-sidebar-list");
-            taskList?.focus();
-          }
-        });
-      }
-      return next;
-    });
-  }, []);
-
   const ensureChatSurface = useCallback(() => {
     invalidatePendingTaskWorkbench();
     setProjectWorkspaceId(null);
@@ -548,40 +534,6 @@ export default function App() {
       toast.error("Could not start private session", errorText(err));
     }
   }, [ensureChatSurface, setConversations, switchTileFocus]);
-
-  // Canvas crossfade on workspace switch or tile solo (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §2)
-  const [canvasSwitching, setCanvasSwitching] = useState(false);
-
-  const triggerCanvasSwitch = useCallback(() => {
-    setCanvasSwitching(true);
-    setTimeout(() => setCanvasSwitching(false), 160);
-  }, []);
-
-  // Workspaces selection (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-  const selectWorkspace = useCallback((ws: 1 | 2 | 3) => {
-    triggerCanvasSwitch();
-    setActiveWorkspace(ws);
-    if (ws === 1) {
-      setSoloTile("chat");
-      setTasksOpen(false);
-      switchTileFocus("chat");
-    } else if (ws === 2) {
-      setSoloTile(null);
-      setTasksOpen(true);
-    } else if (ws === 3) {
-      setSoloTile("tasks");
-      setTasksOpen(true);
-      switchTileFocus("tasks");
-    }
-  }, [switchTileFocus, triggerCanvasSwitch]);
-
-  const cycleWorkspace = useCallback(() => {
-    setActiveWorkspace((current) => {
-      const next = (current === 1 ? 2 : current === 2 ? 3 : 1) as 1 | 2 | 3;
-      selectWorkspace(next);
-      return next;
-    });
-  }, [selectWorkspace]);
 
   const openProjectWorkspace = useCallback((project: WorkspaceEntry) => {
     triggerCanvasSwitch();
@@ -717,25 +669,6 @@ export default function App() {
     },
     [commitProjects, openProjectWorkspace, reloadProjects],
   );
-
-  const toggleSolo = useCallback((tile: "chat" | "tasks") => {
-    triggerCanvasSwitch();
-    setSoloTile((prev) => {
-      if (prev === tile) return null;
-      switchTileFocus(tile);
-      return tile;
-    });
-  }, [switchTileFocus, triggerCanvasSwitch]);
-
-  const toggleTasks = useCallback(() => {
-    setTasksOpen((prev) => {
-      const next = !prev;
-      if (next && soloTile === "chat") {
-        setSoloTile(null);
-      }
-      return next;
-    });
-  }, [soloTile]);
 
   const getTasks = useCallback(() => useTaskStore.getState().tasks, []);
 
