@@ -1,0 +1,448 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import React from "react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { SettingsPage, type SettingsPageProps } from "../components/SettingsPage";
+import * as wails from "../lib/wails";
+import type { ProviderInfo } from "../lib/wails";
+
+function baseProps(overrides: Partial<SettingsPageProps> = {}): SettingsPageProps {
+  return {
+    open: true,
+    theme: "dark",
+    nativeBypass: false,
+    showThinking: true,
+    smartAgent: false,
+    onClose: vi.fn(),
+    onToggleTheme: vi.fn(),
+    onToggleNativeBypass: vi.fn(),
+    onToggleShowThinking: vi.fn(),
+    onToggleSmartAgent: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderSettings(overrides: Partial<SettingsPageProps> = {}) {
+  const props = baseProps(overrides);
+  const result = render(<SettingsPage {...props} />);
+  return { ...result, props };
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("SettingsPage lifecycle and navigation", () => {
+  it("preserves the original initial loading order on open", async () => {
+    const calls: string[] = [];
+    vi.spyOn(wails, "providerGet").mockImplementation(async () => {
+      calls.push("providerGet");
+      return null;
+    });
+    vi.spyOn(wails, "providerBalance").mockImplementation(async () => {
+      calls.push("providerBalance");
+      return null;
+    });
+    vi.spyOn(wails, "toolDenyGet").mockImplementation(async () => {
+      calls.push("toolDenyGet");
+      return [];
+    });
+    vi.spyOn(wails, "pathDenyGet").mockImplementation(async () => {
+      calls.push("pathDenyGet");
+      return [];
+    });
+    vi.spyOn(wails, "getWorkspaceInfo").mockImplementation(async () => {
+      calls.push("getWorkspaceInfo");
+      return null;
+    });
+    vi.spyOn(wails, "customProvidersList").mockImplementation(async () => {
+      calls.push("customProvidersList");
+      return { list: [], active: "" };
+    });
+    vi.spyOn(wails, "providerPresets").mockImplementation(async () => {
+      calls.push("providerPresets");
+      return [];
+    });
+    vi.spyOn(wails, "skillsList").mockImplementation(async () => {
+      calls.push("skillsList");
+      return [];
+    });
+    vi.spyOn(wails, "desktopGet").mockImplementation(async () => {
+      calls.push("desktopGet");
+      return null;
+    });
+    vi.spyOn(wails, "getSettings").mockImplementation(async () => {
+      calls.push("getSettings");
+      return {};
+    });
+
+    renderSettings();
+    await waitFor(() => expect(calls).toContain("getSettings"));
+    expect(calls).toEqual([
+      "providerGet",
+      "providerBalance",
+      "toolDenyGet",
+      "pathDenyGet",
+      "getWorkspaceInfo",
+      "customProvidersList",
+      "providerPresets",
+      "skillsList",
+      "desktopGet",
+      "getSettings",
+    ]);
+  });
+
+  it("honors initialTab and keeps provider form state across tab switches", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "https://api.test/v1",
+      model: "m1",
+      hasKey: true,
+    });
+    vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "" });
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
+
+    renderSettings({ initialTab: "api" });
+    expect(screen.getByRole("button", { name: /API & Provider/i }).classList.contains("is-active")).toBe(true);
+    await screen.findByText("m1");
+
+    const keyInput = screen.getByLabelText("Developer API key") as HTMLInputElement;
+    fireEvent.change(keyInput, { target: { value: "sk-draft" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /Privacy & Audit/i }));
+    expect(screen.queryByLabelText("Developer API key")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
+    expect((screen.getByLabelText("Developer API key") as HTMLInputElement).value).toBe("sk-draft");
+  });
+
+  it("ignores stale initial-load responses after close and reopen", async () => {
+    let resolveFirst!: (value: ProviderInfo | null) => void;
+    let resolveSecond!: (value: ProviderInfo | null) => void;
+    const providerGet = vi
+      .spyOn(wails, "providerGet")
+      .mockImplementationOnce(() => new Promise<ProviderInfo | null>((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise<ProviderInfo | null>((resolve) => { resolveSecond = resolve; }));
+
+    const { rerender, props } = renderSettings({ initialTab: "api" });
+    rerender(<SettingsPage {...props} open={false} />);
+    rerender(<SettingsPage {...props} open={true} initialTab="api" />);
+    expect(providerGet).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveSecond({ baseUrl: "https://api.test/v1", model: "new-model", hasKey: true });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolveFirst({ baseUrl: "https://api.test/v1", model: "old-model", hasKey: true });
+      await Promise.resolve();
+    });
+
+    await screen.findByText("new-model");
+    expect(screen.queryByText("old-model")).toBeNull();
+  });
+
+  it("cleans up its Escape listener on unmount and focuses the dialog", () => {
+    const { props, unmount } = renderSettings();
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Settings Page" }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+
+    unmount();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SettingsPage provider domain", () => {
+  it("loads balance, activates provider, tests connection, and shows activation errors", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "https://api.test/v1",
+      model: "m1",
+      hasKey: true,
+      keyMask: "sk-…1234",
+    });
+    vi.spyOn(wails, "providerBalance").mockResolvedValue({
+      creditBalance: 12.5,
+      usage: { requests: 3, tokensIn: 10, tokensOut: 20 },
+    });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "" });
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
+    const activate = vi.spyOn(wails, "providerActivate").mockResolvedValue({
+      baseUrl: "https://api.test/v1",
+      model: "m2",
+      hasKey: true,
+    });
+    const test = vi.spyOn(wails, "providerTest").mockResolvedValue({ ok: true, latencyMs: 12 });
+
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
+    await screen.findByText(/12\.5 credits/);
+    expect(screen.getByText(/Used: 3 requests/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Developer API key"), { target: { value: "  sk-new  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+    await waitFor(() => expect(activate).toHaveBeenCalledWith("sk-new"));
+    await screen.findByText("Activated — model: m2");
+    expect((screen.getByLabelText("Developer API key") as HTMLInputElement).value).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    await screen.findByText("OK — 12 ms");
+    expect(test).toHaveBeenCalledTimes(1);
+
+    activate.mockRejectedValueOnce(new Error("bad key"));
+    fireEvent.change(screen.getByLabelText("Developer API key"), { target: { value: "sk-bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+    await screen.findByText("bad key");
+  });
+
+  it("adds, edits, and removes a custom provider", async () => {
+    const saved: Array<{ id: string; name: string; baseUrl: string; apiKey: string; model?: string }> = [];
+    vi.spyOn(wails, "providerGet").mockResolvedValue(null);
+    vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
+    const list = vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "" });
+    const save = vi.spyOn(wails, "customProvidersSave").mockImplementation(async (next) => {
+      saved.length = 0;
+      saved.push(...next);
+      return { list: next, active: "" };
+    });
+
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: " Local " } });
+    fireEvent.change(screen.getByLabelText("Custom provider base URL"), {
+      target: { value: " http://localhost:11434/v1 " },
+    });
+    fireEvent.change(screen.getByLabelText("Custom provider model"), { target: { value: " llama " } });
+
+    list.mockResolvedValueOnce({
+      list: [{ id: "cp1", name: "Local", baseUrl: "http://localhost:11434/v1", apiKey: "", model: "llama" }],
+      active: "",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
+    await screen.findByText("Provider saved — activate it below.");
+    expect(save).toHaveBeenCalledWith([
+      { id: "", name: "Local", baseUrl: "http://localhost:11434/v1", apiKey: "", model: "llama" },
+    ]);
+
+    await screen.findByRole("button", { name: /Local/ });
+    fireEvent.click(screen.getByRole("button", { name: /Local/ }));
+    fireEvent.change(screen.getByLabelText("Provider name"), { target: { value: "Local 2" } });
+    list.mockResolvedValueOnce({
+      list: [{ id: "cp1", name: "Local 2", baseUrl: "http://localhost:11434/v1", apiKey: "", model: "llama" }],
+      active: "",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith([
+        expect.objectContaining({ id: "cp1", name: "Local 2" }),
+      ]),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Agent1337 Developer API/i }));
+    await screen.findByText("Provider saved.");
+
+    fireEvent.click(screen.getByRole("button", { name: /Local 2/ }));
+    list.mockResolvedValueOnce({ list: [], active: "" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith([]));
+    expect(list).toHaveBeenCalled();
+  });
+
+  it("installs a preset provider and activates it", async () => {
+    const preset = {
+      id: "local-ai",
+      name: "Local AI",
+      baseUrl: "http://localhost:11434/v1",
+      description: "Local endpoint",
+      defaultModel: "llama3",
+      keyOptional: true,
+    };
+    const added = {
+      id: "cp_new",
+      name: "Local AI",
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "k",
+      model: "llama3",
+    };
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "http://localhost:11434/v1",
+      model: "llama3",
+      hasKey: false,
+      custom: true,
+      customName: "Local AI",
+    });
+    vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([preset]);
+    const list = vi.spyOn(wails, "customProvidersList")
+      .mockResolvedValueOnce({ list: [], active: "" })
+      .mockResolvedValue({ list: [added], active: "cp_new" });
+    const save = vi
+      .spyOn(wails, "customProvidersSave")
+      .mockResolvedValue({ list: [added], active: "" });
+    const activate = vi
+      .spyOn(wails, "customProviderActivate")
+      .mockResolvedValue(added);
+
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Local AI/ }));
+    fireEvent.change(screen.getByLabelText("Local AI API key"), { target: { value: "k" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add & Activate" }));
+
+    await screen.findByText("Active — Local AI (model: llama3)");
+    expect(save).toHaveBeenCalledWith([
+      expect.objectContaining({ name: "Local AI", baseUrl: preset.baseUrl, apiKey: "k", model: "llama3" }),
+    ]);
+    expect(activate).toHaveBeenCalledWith("cp_new");
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("SettingsPage security and policy domains", () => {
+  it("loads and saves tool and path deny lists", async () => {
+    vi.spyOn(wails, "toolDenyGet").mockResolvedValue(["http_.*"]);
+    vi.spyOn(wails, "pathDenyGet").mockResolvedValue(["~/.ssh"]);
+    const saveTools = vi.spyOn(wails, "toolDenySet").mockResolvedValue(["http_.*"]);
+    const savePaths = vi.spyOn(wails, "pathDenySet").mockResolvedValue(["~/.ssh"]);
+
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    await screen.findByDisplayValue("http_.*");
+    await screen.findByDisplayValue("~/.ssh");
+
+    const toolInput = screen.getByDisplayValue("http_.*");
+    fireEvent.change(toolInput, { target: { value: "  http_.*  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add pattern" }));
+    const toolInputs = screen.getAllByLabelText("Tool deny list patterns entry");
+    fireEvent.change(toolInputs[toolInputs.length - 1], { target: { value: "# ignored" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save deny list" }));
+    await screen.findByText("Saved — 1 pattern active.");
+    expect(saveTools).toHaveBeenCalledWith(["http_.*"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save protected paths" }));
+    await screen.findByText("Saved — 1 protected path active.");
+    expect(savePaths).toHaveBeenCalledWith(["~/.ssh"]);
+  });
+
+  it("rolls back computer control and Bug Hunting toggles when saving fails", async () => {
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(wails, "saveSettings").mockRejectedValue(new Error("disk full"));
+
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    const computerToggle = await screen.findByRole("switch", { name: /Allow computer control/i });
+    fireEvent.click(computerToggle);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Could not save computer control. Check workspace storage and retry (disk full).",
+      ),
+    );
+    expect(computerToggle.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: /Bug Hunting Platform/i }));
+    const bugToggle = await screen.findByRole("switch", {
+      name: /Toggle Bug Hunting Platform mode globally/i,
+    });
+    fireEvent.click(bugToggle);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Could not save Bug Hunting mode. Check workspace storage and retry (disk full).",
+      ),
+    );
+    expect(bugToggle.getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("SettingsPage skills, desktop, and privacy domains", () => {
+  it("loads skills and toggles them, surfacing toggle failures in the Skills tab", async () => {
+    const skill = {
+      name: "recon",
+      description: "Recon playbook",
+      source: "workspace",
+      path: "/skills/recon/SKILL.md",
+      enabled: true,
+      loadCount: 2,
+    };
+    vi.spyOn(wails, "skillsList").mockResolvedValue([skill]);
+    const toggle = vi.spyOn(wails, "skillsToggle").mockResolvedValue([{ ...skill, enabled: false }]);
+
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /^Skills$/i }));
+    await screen.findByText("recon");
+    const switchBtn = screen.getByRole("switch", { name: "Toggle skill recon" });
+    fireEvent.click(switchBtn);
+    await waitFor(() => expect(toggle).toHaveBeenCalledWith("recon", false));
+    await waitFor(() => expect(switchBtn.getAttribute("aria-checked")).toBe("false"));
+
+    toggle.mockRejectedValueOnce(new Error("cannot write"));
+    fireEvent.click(switchBtn);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("cannot write"));
+    expect(switchBtn.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("surfaces skills loading failures in the Skills tab", async () => {
+    vi.spyOn(wails, "skillsList").mockRejectedValue(new Error("skills directory unavailable"));
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /^Skills$/i }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("skills directory unavailable"),
+    );
+  });
+
+  it("loads desktop preferences and persists toggles", async () => {
+    vi.spyOn(wails, "desktopGet").mockResolvedValue({
+      preferences: { notifications: true, closeToTray: false, startAtLogin: true },
+      status: { available: true, permission: "granted", platform: "linux", devMode: false },
+    });
+    const save = vi.spyOn(wails, "desktopSave").mockResolvedValue({
+      notifications: false,
+      closeToTray: false,
+      startAtLogin: true,
+    });
+
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /^Desktop$/i }));
+    const notifications = await screen.findByRole("switch", { name: "Desktop notifications" });
+    await waitFor(() => expect(notifications.getAttribute("aria-checked")).toBe("true"));
+    expect(screen.getByRole("switch", { name: "Start at login" }).getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(notifications);
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        notifications: false,
+        closeToTray: false,
+        startAtLogin: true,
+      }),
+    );
+    await waitFor(() => expect(notifications.getAttribute("aria-checked")).toBe("false"));
+  });
+
+  it("exports the audit log and shows the result", async () => {
+    const exportAudit = vi.spyOn(wails, "auditExport").mockResolvedValue("/tmp/audit.jsonl");
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /Privacy & Audit/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Export audit log (JSONL)" }));
+    await screen.findByText("Exported to /tmp/audit.jsonl");
+    expect(exportAudit).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows audit export failures", async () => {
+    vi.spyOn(wails, "auditExport").mockRejectedValue(new Error("disk full"));
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /Privacy & Audit/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Export audit log (JSONL)" }));
+    await screen.findByText("Error: disk full");
+  });
+});
