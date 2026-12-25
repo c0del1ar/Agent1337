@@ -28,10 +28,10 @@ import {
   stepFontScale,
   useSettings,
 } from "./features/settings/useSettings";
-import { createStreamBatcher } from "./lib/streamBatch";
 import { PROJECTS_CHANGED_EVENT } from "./lib/projectEvents";
 import { buildPaletteCommands } from "./app/palette/buildPaletteCommands";
 import { useWorkbenchNavigation } from "./app/workbench/useWorkbenchNavigation";
+import { useRuntimeEvents } from "./app/runtime/useRuntimeEvents";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
@@ -84,27 +84,8 @@ import {
   workspaceList,
   type WorkspaceEntry,
   type AgentUpdateEvent,
-  type ChatDeltaEvent,
-  type ChatDoneEvent,
-  type ChatResetEvent,
-  type ChatRetryEvent,
-  type MCPElicitEvent,
-  type AskUserEvent,
-  type ChatThoughtEvent,
-  type ChatToolEvent,
-  type ChatTurnStartEvent,
-  type ProviderStatusEvent,
-  type QueuedMessage,
-  type TaskCountersEvent,
-  type TaskCreatedEvent,
   type PlaybookStepEvent,
-  type TaskGateDecisionEvent,
-  type TaskLogEvent,
-  type TaskProgressEvent,
-  type TaskResultsEvent,
-  type TaskStatusEvent,
   type WorkspaceInfo,
-  type WorkspaceRecoveredEvent,
   type AgentRun,
   type RunEventPayload,
 } from "./lib/wails";
@@ -447,87 +428,57 @@ export default function App() {
   const applyAgentUpdate = useAgentStore((s) => s.applyUpdate);
   const clearAgents = useAgentStore((s) => s.clear);
 
+  const onAgentUpdate = useCallback(
+    (e: AgentUpdateEvent) => {
+      applyAgentUpdate(e);
+      useRunStore.getState().bumpAgents();
+    },
+    [applyAgentUpdate],
+  );
+  const onRunUpdate = useCallback((e: AgentRun) => {
+    useRunStore.getState().applyUpdate(e);
+  }, []);
+  const onRunEvent = useCallback((e: RunEventPayload) => {
+    useRunStore.getState().applyEvent(e);
+  }, []);
+  const onPlaybookStep = useCallback((e: PlaybookStepEvent) => {
+    usePlaybookStore.getState().applyStepEvent(e);
+  }, []);
+
   // Event bus + hydrate awal (PLAN/01 §6).
-  useEffect(() => {
-    // Streaming digabung per frame: provider mengirim delta per token, dan
-    // satu render per token membuat tombol tidak responsif. Event non-stream
-    // (tool/done/reset) selalu mendahului flush supaya urutan timeline
-    // tetap benar.
-    const batcher = createStreamBatcher({
-      onDelta: applyDelta,
-      onThought: (e) => {
-        if (showThinkingRef.current) applyThought(e);
-      },
-    });
-    const offs = [
-      onEvent<TaskCreatedEvent>("task:created", applyCreated),
-      onEvent<TaskStatusEvent>("task:status", applyStatus),
-      onEvent<TaskProgressEvent>("task:progress", applyProgress),
-      onEvent<TaskCountersEvent>("task:counters", applyCounters),
-      onEvent<TaskLogEvent>("task:log", applyLog),
-      onEvent<TaskResultsEvent>("task:results", applyResults),
-      onEvent<TaskGateDecisionEvent>("task:gate_decision", applyGateDecision),
-      onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
-      onEvent<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
-      onEvent<ChatDeltaEvent>("chat:delta", batcher.pushDelta),
-      onEvent<ChatThoughtEvent>("chat:thought", batcher.pushThought),
-      onEvent<ChatDoneEvent>("chat:done", (e) => {
-        batcher.flush();
-        void applyDone(e);
-      }),
-      onEvent<ChatToolEvent>("chat:tool", (e) => {
-        batcher.flush();
-        applyToolEvent(e);
-      }),
-      onEvent<ChatResetEvent>("chat:reset", (e) => {
-        // Attempt baru meregenerasi dari awal: fragmen attempt yang putus
-        // dibuang, bukan dikirim lalu ditimpa.
-        batcher.drop(e.convId);
-        applyReset(e);
-      }),
-      onEvent<ChatRetryEvent>("chat:retry", applyRetry),
-      onEvent<MCPElicitEvent>("mcp:elicit", (e) => {
-        batcher.flush();
-        applyElicit(e);
-      }),
-      onEvent<{ id: string }>("mcp:elicit_closed", applyElicitClosed),
-      onEvent<AskUserEvent>("chat:ask", (e) => {
-        batcher.flush();
-        applyAsk(e);
-      }),
-      onEvent<{ id: string }>("chat:ask_closed", applyAskClosed),
-      onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
-      onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
-      onEvent<AgentUpdateEvent>("agent:update", (e) => {
-        applyAgentUpdate(e);
-        useRunStore.getState().bumpAgents();
-      }),
-      onEvent<AgentRun>("run:update", (e) => {
-        useRunStore.getState().applyUpdate(e);
-      }),
-      onEvent<RunEventPayload>("run:event", (e) => {
-        useRunStore.getState().applyEvent(e);
-      }),
-      onEvent<PlaybookStepEvent>("playbook:step", (e) => {
-        usePlaybookStore.getState().applyStepEvent(e);
-      }),
-    ];
-    taskList().then(hydrateTasks).catch(() => undefined);
-    conversationList()
-      .then(setConversations)
-      .catch(() => undefined);
-    return () => {
-      batcher.flush();
-      offs.forEach((off) => off());
-    };
-  }, [
-    applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
+  useRuntimeEvents({
+    showThinkingRef,
+    onEvent,
+    taskList,
+    hydrateTasks,
+    conversationList,
+    setConversations,
+    applyCreated,
+    applyStatus,
+    applyProgress,
+    applyCounters,
+    applyLog,
     applyResults,
     applyGateDecision,
-    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyTurnStart, applyRetry, applyElicit, applyElicitClosed, applyAsk, applyAskClosed, applyProviderStatus,
-    setConversations, hydrateTasks,
-    applyAgentUpdate,
-  ]);
+    applyRecovered,
+    applyTurnStart,
+    applyDelta,
+    applyThought,
+    applyDone,
+    applyToolEvent,
+    applyReset,
+    applyRetry,
+    applyElicit,
+    applyElicitClosed,
+    applyAsk,
+    applyAskClosed,
+    applyProviderStatus,
+    applyQueueEvent,
+    onAgentUpdate,
+    onRunUpdate,
+    onRunEvent,
+    onPlaybookStep,
+  });
 
   // Pohon agen mengikuti conversation aktif
   useEffect(() => {
