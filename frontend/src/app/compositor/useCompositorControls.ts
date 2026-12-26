@@ -31,17 +31,12 @@ export function useCompositorControls(): UseCompositorControlsResult {
   const [soloTile, setSoloTile] = useState<"chat" | "tasks" | null>(null);
   const [tasksOpen, setTasksOpen] = useState(true);
   const [canvasSwitching, setCanvasSwitching] = useState(false);
-  // Refs mirror the latest committed UI state so batched calls within a
-  // single interaction see the result of prior calls without side effects
-  // inside functional state updaters.
+  // Refs track the latest logically requested state, including updates queued
+  // during the current interaction. They are updated only by the wrappers below.
   const activeWorkspaceRef = useRef(activeWorkspace);
   const focusedTileRef = useRef(focusedTile);
   const soloTileRef = useRef(soloTile);
   const tasksOpenRef = useRef(tasksOpen);
-  activeWorkspaceRef.current = activeWorkspace;
-  focusedTileRef.current = focusedTile;
-  soloTileRef.current = soloTile;
-  tasksOpenRef.current = tasksOpen;
 
   const setActiveWorkspaceState: Dispatch<SetStateAction<1 | 2 | 3>> = useCallback((next) => {
     const value = typeof next === "function" ? next(activeWorkspaceRef.current) : next;
