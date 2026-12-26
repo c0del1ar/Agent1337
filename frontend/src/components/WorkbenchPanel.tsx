@@ -1148,6 +1148,14 @@ function ArtifactsPane({
   const [refreshTick, setRefreshTick] = useState(0);
   const req = useRef(0);
   const previewReq = useRef(0);
+  const reportOpenReq = useRef(0);
+
+  useEffect(
+    () => () => {
+      reportOpenReq.current++;
+    },
+    [],
+  );
 
   useEffect(() => {
     const r = ++req.current;
@@ -1226,11 +1234,14 @@ function ArtifactsPane({
   }, [artifacts, query]);
 
   const openReport = async (r: ReportListItem) => {
+    const reqSeq = ++reportOpenReq.current;
     setNotice(null);
     try {
       await projectReportOpen(projectId, r.id);
+      if (reqSeq !== reportOpenReq.current) return;
       setNotice(`Opened report ${r.file}.`);
     } catch (err) {
+      if (reqSeq !== reportOpenReq.current) return;
       setNotice(`Could not open report ${r.file}: ${errorText(err)}`);
     }
   };

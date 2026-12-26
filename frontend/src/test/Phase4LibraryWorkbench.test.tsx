@@ -33,6 +33,60 @@ import type {
 
 const project: WorkspaceEntry = { id: "ws_1", name: "Acme", path: "/w/Projects/acme" };
 
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function renderArtifactReports() {
+  vi.spyOn(wails, "workbenchArtifacts").mockResolvedValue([]);
+  vi.spyOn(wails, "projectReports").mockResolvedValue([
+    {
+      id: "r_a",
+      projectId: "ws_1",
+      path: "/w/Reports/a.html",
+      file: "a.html",
+      createdAt: 100,
+      taskCount: 1,
+    },
+    {
+      id: "r_b",
+      projectId: "ws_1",
+      path: "/w/Reports/b.html",
+      file: "b.html",
+      createdAt: 200,
+      taskCount: 2,
+    },
+  ]);
+  vi.spyOn(wails, "findingsList").mockResolvedValue([]);
+  render(
+    <WorkbenchPanel
+      request={{
+        projectId: "ws_1",
+        projectName: "Acme",
+        section: "artifacts",
+        origin: { kind: "artifact", label: "Artifact · Project", artifactId: "f_1" },
+      }}
+      onClose={vi.fn()}
+      onOpenTask={vi.fn()}
+      onOpenRun={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText("a.html")).toBeTruthy();
+  expect(screen.getByText("b.html")).toBeTruthy();
+}
+
 const portScan: ToolInfo = {
   name: "port_scan",
   version: "1.0.0",
@@ -556,22 +610,6 @@ describe("Phase 4 Contextual Workbench", () => {
     vi.restoreAllMocks();
   });
 
-  type Deferred<T> = {
-    promise: Promise<T>;
-    resolve: (value: T) => void;
-    reject: (reason?: unknown) => void;
-  };
-
-  function deferred<T>(): Deferred<T> {
-    let resolve!: (value: T) => void;
-    let reject!: (reason?: unknown) => void;
-    const promise = new Promise<T>((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    return { promise, resolve, reject };
-  }
-
   type WorkbenchResultPage = { rows: ResultRow[]; total: number };
 
   async function renderOutputTaskResults() {
@@ -970,6 +1008,104 @@ describe("Phase 4 Contextual Workbench", () => {
     expect(onOpenFinding).toHaveBeenCalledWith("fnd1");
     fireEvent.click(screen.getByRole("button", { name: "Project reports" }));
     expect(onOpenProjectTab).toHaveBeenCalledWith("reports");
+  });
+});
+
+describe("Phase 4 Artifact report notifications", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function clickOpenReport(index: number) {
+    fireEvent.click(screen.getAllByRole("button", { name: "Open report" })[index]);
+  }
+
+  it("keeps the newer success notice when an older success resolves later", async () => {
+    const reportA = deferred<void>();
+    const reportB = deferred<void>();
+    const open = vi
+      .spyOn(wails, "projectReportOpen")
+      .mockImplementationOnce(() => reportA.promise)
+      .mockImplementationOnce(() => reportB.promise);
+
+    await renderArtifactReports();
+    clickOpenReport(0);
+    clickOpenReport(1);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      reportB.resolve(undefined);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Opened report b.html.")).toBeTruthy();
+
+    await act(async () => {
+      reportA.resolve(undefined);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Opened report b.html.")).toBeTruthy();
+    expect(screen.queryByText("Opened report a.html.")).toBeNull();
+    expect(open).toHaveBeenNthCalledWith(1, "ws_1", "r_a");
+    expect(open).toHaveBeenNthCalledWith(2, "ws_1", "r_b");
+  });
+
+  it("keeps the newer success notice when an older failure resolves later", async () => {
+    const reportA = deferred<void>();
+    const reportB = deferred<void>();
+    const open = vi
+      .spyOn(wails, "projectReportOpen")
+      .mockImplementationOnce(() => reportA.promise)
+      .mockImplementationOnce(() => reportB.promise);
+
+    await renderArtifactReports();
+    clickOpenReport(0);
+    clickOpenReport(1);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      reportB.resolve(undefined);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Opened report b.html.")).toBeTruthy();
+
+    await act(async () => {
+      reportA.reject(new Error("disk full"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Opened report b.html.")).toBeTruthy();
+    expect(screen.queryByText(/Could not open report a\.html/)).toBeNull();
+  });
+
+  it("keeps the latest failure notice and ignores an older success", async () => {
+    const reportA = deferred<void>();
+    const reportB = deferred<void>();
+    const open = vi
+      .spyOn(wails, "projectReportOpen")
+      .mockImplementationOnce(() => reportA.promise)
+      .mockImplementationOnce(() => reportB.promise);
+
+    await renderArtifactReports();
+    clickOpenReport(0);
+    clickOpenReport(1);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      reportA.resolve(undefined);
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Opened report a.html.")).toBeNull();
+    expect(screen.queryByText(/Opened report/)).toBeNull();
+
+    await act(async () => {
+      reportB.reject(new Error("permission denied"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Could not open report b.html: permission denied")).toBeTruthy();
+    expect(screen.queryByText("Opened report a.html.")).toBeNull();
+    expect(screen.queryByText("Opened report b.html.")).toBeNull();
   });
 });
 
