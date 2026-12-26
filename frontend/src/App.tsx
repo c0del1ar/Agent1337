@@ -88,7 +88,11 @@ import {
   type RunEventPayload,
 } from "./lib/wails";
 import { useAgentStore } from "./stores/agentStore";
-import { useChatStore } from "./stores/chatStore";
+import {
+  getChatNavigationToken,
+  getChatTurnToken,
+  useChatStore,
+} from "./stores/chatStore";
 import { useTaskStore } from "./stores/taskStore";
 
 export default function App() {
@@ -493,8 +497,10 @@ export default function App() {
   const newPrivateChat = useCallback(async () => {
     try {
       ensureChatSurface();
+      const navToken = getChatNavigationToken();
       const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
       const conv = await conversationCreatePrivate(wsId);
+      if (getChatNavigationToken() !== navToken) return;
       useChatStore.getState().setPendingWorkspace(null);
       useChatStore.getState().setActive({
         id: conv.id,
@@ -655,7 +661,14 @@ export default function App() {
     const convId = useChatStore.getState().activeConvId;
     if (!convId) return;
     useChatStore.getState().beginTurn(convId);
+    const turnToken = getChatTurnToken();
     chatContinue(convId).catch((err) => {
+      if (
+        useChatStore.getState().activeConvId !== convId ||
+        getChatTurnToken() !== turnToken
+      ) {
+        return;
+      }
       useChatStore.getState().cancelPendingTurn();
       useChatStore.getState().setChatError(String(err));
     });
@@ -758,9 +771,16 @@ export default function App() {
     // menunggu token pertama dari provider. Retry creates a new Run linked
     // to the previous Run via backend trigger + parent_run_id.
     useChatStore.getState().beginTurn(convId);
+    const turnToken = getChatTurnToken();
     try {
       await chatRetry(convId, text, []);
     } catch (err) {
+      if (
+        useChatStore.getState().activeConvId !== convId ||
+        getChatTurnToken() !== turnToken
+      ) {
+        return;
+      }
       useChatStore.getState().cancelPendingTurn();
       useChatStore.getState().setChatError(String(err));
     }
@@ -773,17 +793,28 @@ export default function App() {
     const active = useChatStore.getState().activeConvId;
     if (active) return active;
     try {
+      const navToken = getChatNavigationToken();
       const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
       const conv = await conversationCreate(wsId);
+      // Jangan bajak percakapan baru bila user sudah bernavigasi selama
+      // pembuatan masih berjalan.
+      if (getChatNavigationToken() !== navToken) {
+        conversationList()
+          .then(setConversations)
+          .catch(() => undefined);
+        return conv.id;
+      }
       useChatStore.getState().setPendingWorkspace(null);
-      // Percakapan baru pasti kosong: aktifkan secara lokal SEKETIKA agar
-      // bubble user tidak menunggu dua round-trip DB lagi (list + detail).
+      // Percakapan baru pasti kosong; aktifkan secara lokal SEKETIKA agar
+      // bubble user dan indikator "thinking" muncul tanpa menunggu round-trip
+      // provider.
       useChatStore.getState().setActive({
         id: conv.id,
         title: conv.title,
         createdAt: conv.createdAt,
         updatedAt: conv.updatedAt,
         workspaceId: conv.workspaceId,
+        ephemeral: conv.ephemeral,
         messages: [],
       });
       conversationList()

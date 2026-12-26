@@ -141,8 +141,10 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
   const [groupLimit, setGroupLimit] = useState(GROUP_LIMIT);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const [collapsedHosts, setCollapsedHosts] = useState<ReadonlySet<string>>(new Set());
+  const reqRef = useRef(0);
 
   const load = useCallback(() => {
+    const req = ++reqRef.current;
     // Mode per-host selalu urut target: baris satu host harus bersebelahan,
     // kalau tidak grupnya terpecah dan pohonnya berbohong.
     const query =
@@ -153,14 +155,36 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
     const limit = mode === "hosts" ? groupLimit : RESULT_PAGE;
     taskResults(taskId, offset, limit, query)
       .then((r) => {
+        if (req !== reqRef.current) return;
         setRows(r.rows);
         setTotal(r.total);
       })
       .catch(() => undefined)
-      .finally(() => setLoaded(true));
+      .finally(() => {
+        if (req === reqRef.current) setLoaded(true);
+      });
   }, [taskId, page, state, search, sortBy, sortDir, mode, groupLimit]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    reqRef.current++;
+    setRows([]);
+    setTotal(0);
+    setPage(0);
+    setState("");
+    setSearch("");
+    setMode("flat");
+    setGroupLimit(GROUP_LIMIT);
+    setExpanded(new Set());
+    setCollapsedHosts(new Set());
+    setLoaded(false);
+  }, [taskId]);
+
+  useEffect(() => {
+    load();
+    return () => {
+      reqRef.current++;
+    };
+  }, [load]);
 
   // ---- live feed ---------------------------------------------------------
   // Selama run berjalan, baris datang lewat event task:results dan
@@ -218,27 +242,28 @@ export function ResultsTab({ taskId, active }: { taskId: string; active: boolean
   // Seed sekali saat drawer dibuka untuk task yang sudah berjalan: tanpa
   // ini, baris yang dipancarkan sebelum drawer dibuka tidak pernah muncul
   // sampai run selesai.
-  const seededRef = useRef(false);
+  const seededRef = useRef<string | null>(null);
   useEffect(() => {
     if (!live) {
-      seededRef.current = false;
+      seededRef.current = null;
       return;
     }
-    if (seededRef.current) return;
-    seededRef.current = true;
+    if (seededRef.current === taskId) return;
+    seededRef.current = taskId;
     taskResults(taskId, 0, LIVE_RESULT_MAX, { sortBy: "seq", sortDir: "desc" })
       .then((r) => seedLiveResults(taskId, r.rows))
       .catch(() => undefined);
   }, [taskId, live]);
 
   // Transisi running → selesai: buang buffer live, muat dari DB.
-  const wasLiveRef = useRef(live);
+  const wasLiveRef = useRef({ taskId, live });
   useEffect(() => {
-    if (wasLiveRef.current && !live) {
+    const prev = wasLiveRef.current;
+    if (prev.taskId === taskId && prev.live && !live) {
       resetLiveResults(taskId);
       load();
     }
-    wasLiveRef.current = live;
+    wasLiveRef.current = { taskId, live };
   }, [live, taskId, load]);
 
   // Tampilan live menyaring dan mengurutkan di klien: buffer sudah dibatasi

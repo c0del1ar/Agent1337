@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FolderIcon } from "../icons";
 import {
   artifactHex,
@@ -58,31 +58,39 @@ export function FilesTab({
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; dataUrl: string } | null>(null);
   const [hex, setHex] = useState<HexDump | null>(null);
+  const previewReq = useRef(0);
+  const hexReq = useRef(0);
 
   const openPng = async (f: ArtifactInfo) => {
     if (preview?.name === f.name) {
+      previewReq.current++;
       setPreview(null);
       return;
     }
+    const req = ++previewReq.current;
     try {
       const dataUrl = await artifactPreview(f.path);
+      if (req !== previewReq.current) return;
       setPreview({ name: f.name, dataUrl });
     } catch {
-      setPreview(null);
+      if (req === previewReq.current) setPreview(null);
     }
   };
 
   // Hex viewer (M-A): buka/tutup dump untuk artifact biner.
   const openHex = async (f: ArtifactInfo) => {
     if (hex?.path === f.path) {
+      hexReq.current++;
       setHex(null);
       return;
     }
+    const req = ++hexReq.current;
     try {
       const dump = await artifactHex(f.path, 0, 512);
+      if (req !== hexReq.current) return;
       setHex(dump);
     } catch {
-      setHex(null);
+      if (req === hexReq.current) setHex(null);
     }
   };
 

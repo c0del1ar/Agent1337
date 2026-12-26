@@ -202,6 +202,16 @@ interface ChatState {
 let loadToken = 0;
 let turnCompletionToken = 0;
 
+/** Current conversation navigation generation; used by async create flows. */
+export function getChatNavigationToken(): number {
+  return loadToken;
+}
+
+/** Current turn generation; invalidated by any newer turn or navigation. */
+export function getChatTurnToken(): number {
+  return turnCompletionToken;
+}
+
 /**
  * startTurnState — keadaan live yang bersih untuk giliran baru. Semua
  * pemicu giliran (composer, Continue, resume gate, antrean) memakai
@@ -257,20 +267,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   // Bubble user muncul seketika saat dikirim; DB reload menyusul di done.
   applyLocalUser: (convId, text) =>
-    set((state) => ({
-      turnCapped: false,
-      turnAwaitingGate: false,
-      messages: [
-        ...state.messages,
-        {
-          id: "",
-          conversationId: convId,
-          role: "user",
-          content: text,
-          createdAt: Math.floor(Date.now() / 1000),
-        },
-      ],
-    })),
+    set((state) => {
+      if (convId !== state.activeConvId) return state;
+      return {
+        turnCapped: false,
+        turnAwaitingGate: false,
+        messages: [
+          ...state.messages,
+          {
+            id: "",
+            conversationId: convId,
+            role: "user",
+            content: text,
+            createdAt: Math.floor(Date.now() / 1000),
+          },
+        ],
+      };
+    }),
 
   setActive: (conv) => {
     loadToken++;

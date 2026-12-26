@@ -12,7 +12,7 @@ import {
   ShieldIcon,
   XIcon,
 } from "./icons";
-import { useChatStore } from "../stores/chatStore";
+import { getChatNavigationToken, useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
 import { errorText, toast } from "../stores/toastStore";
@@ -261,9 +261,11 @@ export function Sidebar({
    * memory/instruction proyek, state dibuang saat ditutup). */
   const newPrivateChatIn = async (wsId: string | null) => {
     try {
+      const navToken = getChatNavigationToken();
       const conv = await conversationCreatePrivate(wsId ?? "");
       const list = await conversationList();
       setConversationsOuter(list);
+      if (getChatNavigationToken() !== navToken) return;
       await openConversation(conv.id);
     } catch (err) {
       toast.error("Could not start private session", errorText(err));
@@ -276,10 +278,13 @@ export function Sidebar({
     if (!pbId) return;
     setRunning(ws.id);
     try {
+      const navToken = getChatNavigationToken();
       const conv = await conversationCreate(ws.id);
       const list = await conversationList();
       setConversationsOuter(list);
-      await openConversation(conv.id);
+      if (getChatNavigationToken() === navToken) {
+        await openConversation(conv.id);
+      }
       await playbookRun(pbId, ws.id, conv.id);
       // Progres mengalir lewat event playbook:step + task sidebar.
     } catch (err) {

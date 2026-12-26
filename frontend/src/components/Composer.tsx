@@ -40,7 +40,7 @@ import {
   type SlashCommand,
 } from "../lib/slashCommands";
 import { useAgentStore } from "../stores/agentStore";
-import { useChatStore } from "../stores/chatStore";
+import { getChatTurnToken, useChatStore } from "../stores/chatStore";
 import {
   useOffensiveScopeHint,
   useOffensiveScopeBannerVisible,
@@ -195,13 +195,31 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     if (!activeConvId) {
       return;
     }
-    agentModeGet(activeConvId).then(setMode).catch(() => undefined);
+    let cancelled = false;
+    agentModeGet(activeConvId)
+      .then((next) => {
+        if (!cancelled && useChatStore.getState().activeConvId === activeConvId) setMode(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConvId]);
+
+  useEffect(() => {
+    setPreview(null);
+    setAttachError(null);
   }, [activeConvId]);
 
   const applyMode = (next: AgentMode) => {
+    const convId = activeConvId;
     setMode(next);
-    if (activeConvId) {
-      agentModeSet(activeConvId, next).then(setMode).catch(() => undefined);
+    if (convId) {
+      agentModeSet(convId, next)
+        .then((saved) => {
+          if (useChatStore.getState().activeConvId === convId) setMode(saved);
+        })
+        .catch(() => undefined);
     }
   };
 
@@ -210,11 +228,13 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
       setPreview(null);
       return;
     }
+    const convId = activeConvId;
     try {
       const lines = await attachmentPreview(id);
+      if (useChatStore.getState().activeConvId !== convId) return;
       setPreview({ id, lines });
     } catch {
-      setPreview(null);
+      if (useChatStore.getState().activeConvId === convId) setPreview(null);
     }
   };
 
@@ -286,30 +306,41 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
       text = outcome.text;
     }
 
+    const startingConvId = useChatStore.getState().activeConvId;
     const convId = await onEnsureConversation();
     if (!convId) {
-      setChatError("Failed to create conversation");
+      if (useChatStore.getState().activeConvId === startingConvId) {
+        setChatError("Failed to create conversation");
+      }
       return;
     }
     if (mode) {
       await agentModeSet(convId, mode).catch(() => undefined);
     }
     const ids = attachments.map((a) => a.id);
+    const stillActive = () => useChatStore.getState().activeConvId === convId;
+    let turnToken = getChatTurnToken();
     // Optimis seketika: bubble user + indikator giliran tampil tanpa
-    // menunggu round-trip chatSend atau delta pertama provider.
-    useChatStore.getState().applyLocalUser(convId, text);
-    useChatStore.getState().beginTurn(convId);
-    setValue("");
+    // menunggu round-trip chatSend atau delta pertama provider. Kalau user
+    // sudah berpindah percakapan selama await, jangan cemari chat baru.
+    if (stillActive()) {
+      useChatStore.getState().applyLocalUser(convId, text);
+      useChatStore.getState().beginTurn(convId);
+      turnToken = getChatTurnToken();
+      setValue("");
+    }
     try {
       // Saat giliran lain berjalan backend mengantre, bukan menolak —
       // jadi bubble di sini akan cocok dengan riwayat setelah giliran
       // berjalan.
       await chatSend(convId, text, ids);
       // Attachment dikonsumsi giliran ini.
-      attachments.forEach((a) => removeAttachment(a.id));
+      if (stillActive()) attachments.forEach((a) => removeAttachment(a.id));
     } catch (err) {
-      useChatStore.getState().cancelPendingTurn();
-      setChatError(String(err));
+      if (stillActive() && getChatTurnToken() === turnToken) {
+        useChatStore.getState().cancelPendingTurn();
+        setChatError(String(err));
+      }
     }
   };
 
@@ -332,7 +363,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         kind === "folder"
           ? await attachmentPickFolder(convId)
           : await attachmentPick(kind, convId);
-      if (a) addAttachment(a);
+      if (a && (useChatStore.getState().activeConvId ?? "") === convId) addAttachment(a);
     } catch (err) {
       // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan.
       const msg = String(err).replace(/^Error:\s*/, "");

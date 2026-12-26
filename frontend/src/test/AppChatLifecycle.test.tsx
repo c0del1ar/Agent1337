@@ -1,0 +1,259 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import React from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import App from "../App";
+import { useChatStore } from "../stores/chatStore";
+import { useTaskStore } from "../stores/taskStore";
+import * as wails from "../lib/wails";
+import type { Conversation, ConversationDetail } from "../lib/wails";
+
+const c1: Conversation = { id: "c1", title: "Chat 1", createdAt: 1, updatedAt: 2 };
+const c2: Conversation = { id: "c2", title: "Chat 2", createdAt: 3, updatedAt: 4 };
+
+function detail(id: string, messages: ConversationDetail["messages"] = []): ConversationDetail {
+  return {
+    id,
+    title: id,
+    createdAt: 1,
+    updatedAt: 2,
+    messages,
+  };
+}
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function installBaseMocks(conversations: Conversation[] = [c1, c2]) {
+  vi.spyOn(wails, "workspaceList").mockResolvedValue([]);
+  vi.spyOn(wails, "conversationList").mockResolvedValue(conversations);
+  vi.spyOn(wails, "conversationGet").mockImplementation(async (id) => detail(id));
+  vi.spyOn(wails, "getWorkspaceInfo").mockResolvedValue({ path: "/w", dbSizeBytes: 0 });
+  vi.spyOn(wails, "authorizedScopeStatus").mockResolvedValue({
+    projectId: "ws_1",
+    definition: { configured: false, loaded: false, included: 0, excluded: 0 },
+    enforcement: { modeEnabled: false, active: false, reason: "mode_off" },
+  });
+  vi.spyOn(wails, "projectReports").mockResolvedValue([]);
+  vi.spyOn(wails, "taskList").mockResolvedValue([]);
+  vi.spyOn(wails, "taskGet").mockResolvedValue(null);
+  vi.spyOn(wails, "providerGet").mockResolvedValue(null);
+  vi.spyOn(wails, "toolList").mockResolvedValue([]);
+  vi.spyOn(wails, "toolAvailabilityAll").mockResolvedValue([]);
+  vi.spyOn(wails, "playbookList").mockResolvedValue([]);
+  vi.spyOn(wails, "runSearch").mockResolvedValue([]);
+  vi.spyOn(wails, "findingsList").mockResolvedValue([]);
+  vi.spyOn(wails, "desktopWindowState").mockResolvedValue(undefined);
+  vi.spyOn(wails, "chatQueueList").mockResolvedValue([]);
+  vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
+  vi.spyOn(wails, "agentModeSet").mockImplementation(async (_id, mode) => mode);
+  vi.spyOn(wails, "chatSend").mockResolvedValue(undefined);
+}
+
+async function renderApp() {
+  render(<App />);
+  await screen.findByRole("navigation", { name: "Compositor navigation rail" });
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  useChatStore.getState().reset();
+  useChatStore.setState({
+    activeConvId: null,
+    conversations: [],
+    drafts: {},
+    providerConfigured: null,
+    providerStatus: null,
+    queue: [],
+  });
+  useTaskStore.setState({ tasks: {}, order: [], unread: {} });
+  localStorage.clear();
+});
+
+describe("App chat async lifecycle ownership", () => {
+  it("ignores a stale retry failure after switching conversations", async () => {
+    installBaseMocks();
+    useChatStore.getState().setActive(detail("c1", [
+      { id: "m1", conversationId: "c1", role: "user", content: "retry me", createdAt: 1 },
+    ]));
+    useChatStore.setState({ chatError: { message: "failed", canContinue: false } });
+    const retry = deferred<void>();
+    const retrySpy = vi.spyOn(wails, "chatRetry").mockReturnValue(retry.promise);
+
+    await renderApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry last message" }));
+    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "retry me", []));
+
+    act(() => {
+      useChatStore.getState().setActive(detail("c2"));
+      useChatStore.getState().beginTurn("c2");
+    });
+    await act(async () => {
+      retry.reject(new Error("retry failed"));
+      await Promise.resolve();
+    });
+
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBe("c2");
+    expect(state.streaming).toBe(true);
+    expect(state.chatError).toBeNull();
+  });
+
+  it("ignores a stale retry failure after a newer turn starts in the same conversation", async () => {
+    installBaseMocks();
+    useChatStore.getState().setActive(detail("c1", [
+      { id: "m1", conversationId: "c1", role: "user", content: "retry me", createdAt: 1 },
+    ]));
+    useChatStore.setState({ chatError: { message: "failed", canContinue: false } });
+    const retry = deferred<void>();
+    const retrySpy = vi.spyOn(wails, "chatRetry").mockReturnValue(retry.promise);
+
+    await renderApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry last message" }));
+    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "retry me", []));
+
+    act(() => {
+      useChatStore.getState().beginTurn("c1");
+    });
+    await act(async () => {
+      retry.reject(new Error("stale retry failed"));
+      await Promise.resolve();
+    });
+
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBe("c1");
+    expect(state.streaming).toBe(true);
+    expect(state.chatError).toBeNull();
+  });
+
+  it("ignores a stale continue failure after switching conversations", async () => {
+    installBaseMocks();
+    useChatStore.getState().setActive(detail("c1", [
+      { id: "m1", conversationId: "c1", role: "user", content: "continue me", createdAt: 1 },
+    ]));
+    useChatStore.setState({ turnCapped: true });
+    const cont = deferred<void>();
+    const continueSpy = vi.spyOn(wails, "chatContinue").mockReturnValue(cont.promise);
+
+    await renderApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(continueSpy).toHaveBeenCalledWith("c1"));
+
+    act(() => {
+      useChatStore.getState().setActive(detail("c2"));
+      useChatStore.getState().beginTurn("c2");
+    });
+    await act(async () => {
+      cont.reject(new Error("continue failed"));
+      await Promise.resolve();
+    });
+
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBe("c2");
+    expect(state.streaming).toBe(true);
+    expect(state.chatError).toBeNull();
+  });
+
+  it("does not let a late private-session creation hijack a newer conversation", async () => {
+    installBaseMocks();
+    useChatStore.getState().setActive(detail("c1"));
+    const privateCreate = deferred<Conversation>();
+    const createSpy = vi
+      .spyOn(wails, "conversationCreatePrivate")
+      .mockReturnValue(privateCreate.promise);
+
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "New private session" }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+
+    act(() => {
+      useChatStore.getState().setActive(detail("c2"));
+    });
+    await act(async () => {
+      privateCreate.resolve({
+        id: "c_private", title: "Private", createdAt: 5, updatedAt: 5, ephemeral: true,
+      });
+      await Promise.resolve();
+    });
+
+    expect(useChatStore.getState().activeConvId).toBe("c2");
+  });
+
+  it("does not hijack navigation when async playbook conversation creation completes", async () => {
+    installBaseMocks();
+    vi.spyOn(wails, "workspaceList").mockResolvedValue([
+      { id: "ws_1", name: "Acme", path: "/w/Projects/acme" },
+    ]);
+    vi.spyOn(wails, "playbookList").mockResolvedValue([
+      { id: "pb_1", name: "Recon", steps: [], createdAt: 1 },
+    ]);
+    const created = deferred<Conversation>();
+    const createSpy = vi.spyOn(wails, "conversationCreate").mockReturnValue(created.promise);
+    const runSpy = vi.spyOn(wails, "playbookRun").mockResolvedValue({
+      playbookId: "pb_1", projectId: "ws_1", convId: "c_pb", runId: "run_1", steps: 0,
+    });
+    useChatStore.getState().setActive(detail("c1"));
+
+    await renderApp();
+    fireEvent.click(await screen.findByRole("button", { name: /Acme/ }));
+    fireEvent.click(await screen.findByText("More actions"));
+    fireEvent.change(screen.getByLabelText("Run playbook in Acme"), {
+      target: { value: "pb_1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalledWith("ws_1"));
+
+    act(() => {
+      useChatStore.getState().setActive(detail("c2"));
+    });
+    await act(async () => {
+      created.resolve({ id: "c_pb", title: "Playbook", createdAt: 5, updatedAt: 5 });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(runSpy).toHaveBeenCalledWith("pb_1", "ws_1", "c_pb"));
+    expect(useChatStore.getState().activeConvId).toBe("c2");
+  });
+
+  it("does not let a late conversation creation hijack a newer conversation", async () => {
+    installBaseMocks();
+    const created = deferred<Conversation>();
+    const createSpy = vi
+      .spyOn(wails, "conversationCreate")
+      .mockReturnValue(created.promise);
+    const chatSend = vi.spyOn(wails, "chatSend").mockResolvedValue(undefined);
+
+    await renderApp();
+    const input = document.getElementById("chat-composer-input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "hello new chat" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+
+    act(() => {
+      useChatStore.getState().setActive(detail("c2"));
+    });
+    await act(async () => {
+      created.resolve({ id: "c_new", title: "New", createdAt: 5, updatedAt: 5 });
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(chatSend).toHaveBeenCalledWith("c_new", "hello new chat", []),
+    );
+
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBe("c2");
+    expect(state.messages).toEqual([]);
+    expect(state.streaming).toBe(false);
+  });
+});
