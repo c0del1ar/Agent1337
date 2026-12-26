@@ -213,10 +213,12 @@ export function EmptyState({
       return;
     }
     let alive = true;
+    let requestSeq = 0;
     const load = () => {
+      const seq = ++requestSeq;
       workspaceList()
         .then((list) => {
-          if (alive) setLoadedProjects(list);
+          if (alive && seq === requestSeq) setLoadedProjects(list);
         })
         .catch(() => undefined);
     };
@@ -224,6 +226,7 @@ export function EmptyState({
     window.addEventListener(PROJECTS_CHANGED_EVENT, load);
     return () => {
       alive = false;
+      requestSeq++;
       window.removeEventListener(PROJECTS_CHANGED_EVENT, load);
     };
   }, [projectsProp]);

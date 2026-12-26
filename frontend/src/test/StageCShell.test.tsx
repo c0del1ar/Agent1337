@@ -143,3 +143,84 @@ describe("Stage C shell: Sidebar hierarchy semantics", () => {
     expect(activeConv?.getAttribute("aria-current")).toBe("page");
   });
 });
+
+describe("Stage C shell: Sidebar project refresh ordering", () => {
+  type Deferred<T> = {
+    promise: Promise<T>;
+    resolve: (value: T) => void;
+  };
+  const deferred = <T,>(): Deferred<T> => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  };
+  const projectA = { id: "ws_a", name: "Alpha Project", path: "/w/alpha" };
+  const projectB = { id: "ws_b", name: "Beta Project", path: "/w/beta" };
+
+  beforeEach(() => {
+    useChatStore.getState().reset();
+    useTaskStore.setState({ tasks: {}, order: [] });
+    vi.restoreAllMocks();
+    vi.spyOn(wails, "playbookList").mockResolvedValue([]);
+    vi.spyOn(wails, "conversationSearch").mockResolvedValue([]);
+  });
+
+  it("keeps the latest Sidebar project response when an older request resolves later", async () => {
+    const first = deferred<typeof projectA[]>();
+    const second = deferred<typeof projectB[]>();
+    const workspaceList = vi
+      .spyOn(wails, "workspaceList")
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = render(
+        <Sidebar open pinned width={280} onNewChat={vi.fn()} onOpenTask={vi.fn()} />,
+      ));
+    });
+    expect(workspaceList).toHaveBeenCalledTimes(1);
+
+    act(() => window.dispatchEvent(new Event("agent1337:projects-changed")));
+    expect(workspaceList).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      second.resolve([projectB]);
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("button", { name: /Beta Project/ })).toBeTruthy();
+
+    await act(async () => {
+      first.resolve([projectA]);
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("button", { name: /Alpha Project/ })).toBeNull();
+    expect(container.querySelector(".sidebar-project")?.textContent).toContain("Beta Project");
+  });
+
+  it("ignores a pending Sidebar project response after unmount", async () => {
+    const pending = deferred<typeof projectA[]>();
+    const workspaceList = vi.spyOn(wails, "workspaceList").mockReturnValue(pending.promise);
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+
+    const { unmount } = render(
+      <Sidebar open pinned width={280} onNewChat={vi.fn()} onOpenTask={vi.fn()} />,
+    );
+    expect(workspaceList).toHaveBeenCalledTimes(1);
+    const addCall = addSpy.mock.calls.find(([type]) => type === "agent1337:projects-changed");
+    expect(addCall).toBeTruthy();
+
+    unmount();
+    const removeCall = removeSpy.mock.calls.find(([type]) => type === "agent1337:projects-changed");
+    expect(removeCall?.[1]).toBe(addCall?.[1]);
+
+    await act(async () => {
+      pending.resolve([projectA]);
+      await Promise.resolve();
+    });
+    expect(document.body.textContent).not.toContain(projectA.name);
+  });
+});
