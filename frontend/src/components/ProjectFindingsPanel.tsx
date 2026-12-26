@@ -119,7 +119,9 @@ export function ProjectFindingsPanel({
   const listReqRef = useRef(0);
   const detailReqRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
+  const selectionGenRef = useRef(0);
   const selectFinding = useCallback((id: string | null) => {
+    if (selectedIdRef.current !== id) selectionGenRef.current += 1;
     selectedIdRef.current = id;
     setSelectedId(id);
     setMoveError("");
@@ -209,8 +211,8 @@ export function ProjectFindingsPanel({
       setFocusNote("The referenced finding is not available in this project.");
       return;
     }
-    if (!selectedId && findings.length > 0) selectFinding(findings[0].id);
-  }, [findings, focusFindingId, selectedId, selectFinding]);
+    if (!selectedId && !editing && findings.length > 0) selectFinding(findings[0].id);
+  }, [editing, findings, focusFindingId, selectedId, selectFinding]);
 
   useEffect(() => {
     let alive = true;
@@ -232,7 +234,6 @@ export function ProjectFindingsPanel({
       setDetail(null);
       setDetailError("");
       setDetailLoading(false);
-      setEditing(null);
       return;
     }
     setEditing(null);
@@ -298,16 +299,25 @@ export function ProjectFindingsPanel({
 
   const saveEditing = async () => {
     if (!editing) return;
+    const targetProjectId = project.id;
+    const editingTarget = editing;
+    const selectedAtStart = selectedIdRef.current;
+    const selectionGenAtStart = selectionGenRef.current;
+    const ownsSelection = () =>
+      projectRef.current === targetProjectId &&
+      selectionGenRef.current === selectionGenAtStart;
     setSaving(true);
     setEditError("");
     try {
-      const saved = await findingsSave(project.id, editing);
-      setEditing(null);
+      const saved = await findingsSave(targetProjectId, editingTarget);
+      if (projectRef.current !== targetProjectId) return;
       await loadFindings();
+      if (!ownsSelection()) return;
       selectFinding(saved.id);
-      if (selectedId === saved.id) await loadDetail(saved.id);
+      setEditing(null);
+      if (selectedAtStart === saved.id) await loadDetail(saved.id);
     } catch (err) {
-      setEditError(errorText(err));
+      if (ownsSelection()) setEditError(errorText(err));
     } finally {
       setSaving(false);
     }
@@ -315,12 +325,18 @@ export function ProjectFindingsPanel({
 
   const removeSelected = async (f: Finding) => {
     if (!window.confirm(`Delete finding "${f.title}"? This cannot be undone.`)) return;
+    const targetProjectId = project.id;
+    const targetFindingId = f.id;
     setEditError("");
     try {
-      await findingsDelete(project.id, f.id);
-      selectFinding(null);
-      setDetail(null);
+      await findingsDelete(targetProjectId, targetFindingId);
+      if (projectRef.current !== targetProjectId) return;
       await loadFindings();
+      if (projectRef.current !== targetProjectId) return;
+      if (selectedIdRef.current === targetFindingId) {
+        selectFinding(null);
+        setDetail(null);
+      }
     } catch (err) {
       toast.error("Could not delete finding", errorText(err));
     }

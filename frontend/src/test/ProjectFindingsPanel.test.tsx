@@ -37,6 +37,12 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
+const f3: Finding = {
+  id: "f_3", projectId: project.id, title: "SSRF metadata", severity: "high", confidence: "medium",
+  asset: "169.254.169.254", bodyMd: "ssrf body", evidence: "[]", sourceTool: "ssrf_probe",
+  state: "draft", createdAt: 75, updatedAt: 400,
+};
+
 function detailFor(f: Finding): FindingDetailView {
   return {
     finding: f,
@@ -432,4 +438,479 @@ describe("ProjectFindingsPanel transition selection ownership", () => {
       .map((el) => el.textContent);
     expect(rowStates).toContain("submitted");
   });
+});
+
+describe("ProjectFindingsPanel save/delete selection ownership", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(wails, "assetsList").mockResolvedValue([]);
+  });
+
+  const findingsList = () => within(screen.getByRole("list", { name: "Findings list" }));
+
+  it("keeps B selected when edit A save resolves after selecting B", async () => {
+    const bDetail = deferred<FindingDetailView>();
+    const refresh = deferred<Finding[]>();
+    const saveDeferred = deferred<Finding>();
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) =>
+        id === "f_2" ? bDetail.promise : Promise.resolve(detailFor(f1)),
+      );
+    const saveSpy = vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    const savedA = { ...f1, title: "SQL injection /login saved", updatedAt: 250 };
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding" }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: savedA.title },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
+    expect(saveSpy.mock.calls[0][1].title).toBe(savedA.title);
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(project.id, "f_2"));
+    await act(async () => {
+      bDetail.resolve(detailFor(f2));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+
+    await act(async () => {
+      saveDeferred.resolve(savedA);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([savedA, f2]);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: savedA.title })).toBeNull();
+    expect(
+      findingsList().getByRole("button", { name: /TLS weak cipher/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(findingsList().getByRole("button", { name: /SQL injection \/login saved/ })).toBeTruthy();
+    expect(detailSpy.mock.calls.filter(([, id]) => id === "f_1")).toHaveLength(1);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show save A failure in B editor and releases saving state", async () => {
+    const bDetail = deferred<FindingDetailView>();
+    const saveDeferred = deferred<Finding>();
+    const listSpy = vi.spyOn(wails, "findingsList").mockResolvedValue([f1, f2]);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) =>
+        id === "f_2" ? bDetail.promise : Promise.resolve(detailFor(f1)),
+      );
+    vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding" }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: "SQL injection /login edited" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(wails.findingsSave).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(project.id, "f_2"));
+    await act(async () => {
+      bDetail.resolve(detailFor(f2));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding" }));
+    expect((screen.getByLabelText("Finding title") as HTMLInputElement).value).toBe("TLS weak cipher");
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+
+    await act(async () => {
+      saveDeferred.reject(new Error("save A failed"));
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/save A failed/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save finding" })).not.toBeDisabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /TLS weak cipher/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(listSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes current A after a normal edit save", async () => {
+    const saveDeferred = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const refreshedDetail = deferred<FindingDetailView>();
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockResolvedValueOnce(detailFor(f1))
+      .mockImplementationOnce(() => refreshedDetail.promise);
+    vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    const savedA = { ...f1, title: "SQL injection /login authoritative", updatedAt: 260 };
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding" }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: savedA.title },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(wails.findingsSave).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+
+    await act(async () => {
+      saveDeferred.resolve(savedA);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([savedA, f2]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledTimes(2));
+    expect(detailSpy).toHaveBeenLastCalledWith(project.id, "f_1");
+
+    await act(async () => {
+      refreshedDetail.resolve(detailFor(savedA));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: savedA.title })).toBeTruthy(),
+    );
+    expect(screen.queryByText("Saving…")).toBeNull();
+    expect(findingsList().getByRole("button", { name: /SQL injection \/login authoritative/ })).toBeTruthy();
+    expect(
+      findingsList()
+        .getByRole("button", { name: /SQL injection \/login authoritative/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByRole("button", { name: "Edit finding" })).toBeTruthy();
+  });
+
+  it("keeps B selected when delete A resolves after selecting B", async () => {
+    const deleteDeferred = deferred<void>();
+    const refresh = deferred<Finding[]>();
+    const bDetail = deferred<FindingDetailView>();
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2, f3])
+      .mockImplementationOnce(() => refresh.promise);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) =>
+        id === "f_2" ? bDetail.promise : Promise.resolve(detailFor(id === "f_3" ? f3 : f1)),
+      );
+    const deleteSpy = vi.spyOn(wails, "findingsDelete").mockReturnValue(deleteDeferred.promise);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(project.id, "f_1"));
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(project.id, "f_2"));
+    await act(async () => {
+      bDetail.resolve(detailFor(f2));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+
+    await act(async () => {
+      deleteDeferred.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([f3, f2]);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /TLS weak cipher/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(findingsList().queryByRole("button", { name: /SQL injection \/login/ })).toBeNull();
+    expect(findingsList().getByRole("button", { name: /SSRF metadata/ })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /SSRF metadata/ }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(detailSpy.mock.calls.filter(([, id]) => id === "f_1")).toHaveLength(1);
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves selection to a valid remaining finding when deleting the selected finding", async () => {
+    const deleteDeferred = deferred<void>();
+    const refresh = deferred<Finding[]>();
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    vi.spyOn(wails, "findingDetail").mockImplementation(async (_pid, id) =>
+      detailFor(id === "f_2" ? f2 : f1),
+    );
+    const deleteSpy = vi.spyOn(wails, "findingsDelete").mockReturnValue(deleteDeferred.promise);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(project.id, "f_1"));
+
+    await act(async () => {
+      deleteDeferred.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([f2]);
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "SQL injection /login" })).toBeNull();
+    expect(
+      findingsList().getByRole("button", { name: /TLS weak cipher/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(findingsList().queryByRole("button", { name: /SQL injection \/login/ })).toBeNull();
+  });
+
+  it("does not let an A save completion override selection after navigating A → B → A", async () => {
+    const saveDeferred = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const bDetail = deferred<FindingDetailView>();
+    const aDetailAfterReturn = deferred<FindingDetailView>();
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    let f1DetailCalls = 0;
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) => {
+        if (id === "f_2") return bDetail.promise;
+        f1DetailCalls += 1;
+        return f1DetailCalls === 1
+          ? Promise.resolve(detailFor(f1))
+          : aDetailAfterReturn.promise;
+      });
+    vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding" }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: "SQL injection /login saved" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(wails.findingsSave).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(project.id, "f_2"));
+    await act(async () => {
+      bDetail.resolve(detailFor(f2));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+
+    fireEvent.click(findingsList().getByRole("button", { name: /SQL injection \/login/ }));
+    await waitFor(() =>
+      expect(detailSpy.mock.calls.filter(([, id]) => id === "f_1")).toHaveLength(2),
+    );
+
+    const savedA = { ...f1, title: "SQL injection /login saved", updatedAt: 260 };
+    await act(async () => {
+      saveDeferred.resolve(savedA);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([savedA, f2]);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(detailSpy.mock.calls.filter(([, id]) => id === "f_1")).toHaveLength(2);
+    await act(async () => {
+      aDetailAfterReturn.resolve(detailFor(savedA));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: savedA.title })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /SQL injection \/login saved/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("does not select a newly created finding after the user navigates to B", async () => {
+    const saveDeferred = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const bDetail = deferred<FindingDetailView>();
+    const savedNew: Finding = {
+      id: "f_new", projectId: project.id, title: "Created finding", severity: "medium",
+      confidence: "", asset: "new.example", bodyMd: "created body", evidence: "[]",
+      state: "draft", createdAt: 200, updatedAt: 300,
+    };
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) =>
+        id === "f_2" ? bDetail.promise : Promise.resolve(detailFor(id === "f_new" ? savedNew : f1)),
+      );
+    vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /New finding/ }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: savedNew.title },
+    });
+    fireEvent.change(screen.getByLabelText("Affected asset"), {
+      target: { value: savedNew.asset },
+    });
+    fireEvent.change(screen.getByLabelText("Finding description markdown"), {
+      target: { value: savedNew.bodyMd },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(wails.findingsSave).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(project.id, "f_2"));
+    await act(async () => {
+      bDetail.resolve(detailFor(f2));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+
+    await act(async () => {
+      saveDeferred.resolve(savedNew);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([savedNew, f1, f2]);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /TLS weak cipher/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(findingsList().getByRole("button", { name: /Created finding/ })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /Created finding/ }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(detailSpy.mock.calls.filter(([, id]) => id === "f_new")).toHaveLength(0);
+  });
+
+  it("selects and loads a newly created finding while remaining in the create context", async () => {
+    const saveDeferred = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const newDetail = deferred<FindingDetailView>();
+    const savedNew: Finding = {
+      id: "f_new", projectId: project.id, title: "Created finding", severity: "medium",
+      confidence: "", asset: "new.example", bodyMd: "created body", evidence: "[]",
+      state: "draft", createdAt: 200, updatedAt: 300,
+    };
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) =>
+        id === "f_new" ? newDetail.promise : Promise.resolve(detailFor(f1)),
+      );
+    vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /New finding/ }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: savedNew.title },
+    });
+    fireEvent.change(screen.getByLabelText("Affected asset"), {
+      target: { value: savedNew.asset },
+    });
+    fireEvent.change(screen.getByLabelText("Finding description markdown"), {
+      target: { value: savedNew.bodyMd },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(wails.findingsSave).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      saveDeferred.resolve(savedNew);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([savedNew, f1, f2]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(project.id, "f_new"));
+    await act(async () => {
+      newDetail.resolve(detailFor(savedNew));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("heading", { name: savedNew.title })).toBeTruthy();
+  });
+
 });
