@@ -7,6 +7,7 @@ import {
   type UseRuntimeEventsDeps,
 } from "../app/runtime/useRuntimeEvents";
 import type { ConversationDetail, TaskDTO } from "../lib/wails";
+import { useChatStore } from "../stores/chatStore";
 
 const EXPECTED_EVENTS = [
   "task:created",
@@ -142,6 +143,7 @@ function stubAnimationFrames() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  useChatStore.getState().reset();
 });
 
 describe("useRuntimeEvents", () => {
@@ -284,11 +286,41 @@ describe("useRuntimeEvents", () => {
     renderHook(() => useRuntimeEvents(h.deps));
 
     h.fire("chat:delta", { convId: "c1", msgId: "m1", delta: "pending" });
-    h.fire("chat:retry", { convId: "c1", attempt: 1, max: 3 });
+    h.fire("provider:status", { provider: "openai", configured: true });
     expect(h.deps.applyDelta).not.toHaveBeenCalled();
 
     frames.run();
     expect(h.deps.applyDelta).toHaveBeenCalledWith({ convId: "c1", msgId: "m1", delta: "pending" });
+  });
+
+  it("flushes pending stream data before chat:retry and preserves retry state", () => {
+    const frames = stubAnimationFrames();
+    useChatStore.getState().setActive({
+      id: "c1",
+      title: "T",
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [],
+    });
+    const h = createHarness();
+    h.deps.applyDelta = useChatStore.getState().applyDelta;
+    h.deps.applyRetry = useChatStore.getState().applyRetry;
+    renderHook(() => useRuntimeEvents(h.deps));
+
+    h.fire("chat:delta", { convId: "c1", msgId: "m1", delta: "partial before retry" });
+    expect(useChatStore.getState().turnSegments).toEqual([]);
+
+    h.fire("chat:retry", { convId: "c1", attempt: 1, max: 3, error: "connection reset" });
+
+    let state = useChatStore.getState();
+    expect(state.turnSegments).toEqual([{ kind: "text", text: "partial before retry" }]);
+    expect(state.turnRetrying).toEqual({ attempt: 1, max: 3, error: "connection reset" });
+
+    frames.run();
+
+    state = useChatStore.getState();
+    expect(state.turnSegments).toEqual([{ kind: "text", text: "partial before retry" }]);
+    expect(state.turnRetrying).toEqual({ attempt: 1, max: 3, error: "connection reset" });
   });
 
   it("flushes pending stream data before unsubscribing and offs every subscription once", () => {

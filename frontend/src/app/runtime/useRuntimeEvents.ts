@@ -137,7 +137,10 @@ export function useRuntimeEvents({
         batcher.drop(e.convId);
         applyReset(e);
       }),
-      onEvent<ChatRetryEvent>("chat:retry", applyRetry),
+      onEvent<ChatRetryEvent>("chat:retry", (e) => {
+        batcher.flush();
+        applyRetry(e);
+      }),
       onEvent<MCPElicitEvent>("mcp:elicit", (e) => {
         batcher.flush();
         applyElicit(e);

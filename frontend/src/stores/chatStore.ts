@@ -200,6 +200,7 @@ interface ChatState {
 }
 
 let loadToken = 0;
+let turnCompletionToken = 0;
 
 /**
  * startTurnState — keadaan live yang bersih untuk giliran baru. Semua
@@ -273,6 +274,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setActive: (conv) => {
     loadToken++;
+    turnCompletionToken++;
     set((state) => {
       const prevKey = state.activeConvId ?? "__new__";
       const drafts: Record<string, ChatDraft> = { ...state.drafts };
@@ -317,6 +319,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     const token = ++loadToken;
+    turnCompletionToken++;
     // Set immediate active conversation ID & loading state to prevent UI freeze/race.
     // Simpan draft percakapan lama dan pulihkan draft percakapan tujuan.
     set((state) => {
@@ -376,6 +379,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   reset: () => {
     loadToken++;
+    turnCompletionToken++;
     set((state) => {
       const drafts: Record<string, ChatDraft> = { ...state.drafts };
       if (state.activeConvId) {
@@ -482,10 +486,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })),
 
   applyDone: async (e) => {
-    if (e.convId !== get().activeConvId) {
-      set({ streaming: false, streamingMsgId: null, turnTools: [], turnSegments: [], finalizing: false, turnRetrying: null, turnThoughts: "", asks: [], turnStartedAt: 0 });
-      return;
-    }
+    if (e.convId !== get().activeConvId) return;
+    const completion = ++turnCompletionToken;
     set((state) => ({
       ...state,
       streaming: false,
@@ -512,9 +514,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       turnAwaitingGate: e.reason === "waiting_approval",
     }));
     // Muat ulang pesan dari DB agar tool call/result chips tampil.
-    const detail = await conversationGet(e.convId);
-    // Verifikasi kembali activeConvId tetap cocok setelah await
-    if (detail && get().activeConvId === e.convId) {
+    const detail = await conversationGet(e.convId).catch(() => null);
+    // Only the latest completion for the same active conversation may
+    // replace history or clear live buffers; a newer turn, conversation
+    // switch/reset, or newer completion invalidates this request.
+    if (get().activeConvId !== e.convId || completion !== turnCompletionToken) return;
+    if (detail) {
       // Riwayat DB dan pembuangan buffer live terjadi dalam SATU update,
       // jadi tidak ada frame kosong di antara keduanya.
       set({
@@ -523,7 +528,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnThoughts: "",
         finalizing: false,
       });
-    } else if (get().activeConvId === e.convId) {
+    } else {
       // Reload gagal: jangan biarkan buffer live selamanya di layar
       // seolah giliran masih berjalan.
       set({ turnSegments: [], turnThoughts: "", finalizing: false });
@@ -601,21 +606,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return { ...state, turnTools, turnSegments: segs };
     }),
 
-  beginTurn: (convId) =>
-    set((state) => {
-      if (state.activeConvId !== convId) return state;
-      return startTurnState();
-    }),
+  beginTurn: (convId) => {
+    if (get().activeConvId !== convId) return;
+    turnCompletionToken++;
+    set(startTurnState());
+  },
 
-  applyTurnStart: (e) =>
-    set((state) => {
-      if (e.convId !== state.activeConvId) return state;
-      // Sama dengan beginTurn: giliran baru selalu mulai dari buffer
-      // kosong. Ini juga membersihkan banner iteration cap / gate dan
-      // kartu error dari giliran sebelumnya, yang tanpa sinyal ini tetap
-      // terlihat seolah giliran belum berjalan.
-      return startTurnState();
-    }),
+  applyTurnStart: (e) => {
+    if (e.convId !== get().activeConvId) return;
+    // Sama dengan beginTurn: giliran baru selalu mulai dari buffer
+    // kosong. Ini juga membersihkan banner iteration cap / gate dan
+    // kartu error dari giliran sebelumnya, yang tanpa sinyal ini tetap
+    // terlihat seolah giliran belum berjalan.
+    turnCompletionToken++;
+    set(startTurnState());
+  },
 
   cancelPendingTurn: () =>
     set((state) => {

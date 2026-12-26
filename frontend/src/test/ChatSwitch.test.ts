@@ -115,6 +115,7 @@ describe("Conversation switching & resilience", () => {
   });
 
   it("does not overwrite active conversation in applyDone if conversation was switched", async () => {
+    const conversationGet = vi.spyOn(wails, "conversationGet");
     useChatStore.setState({
       activeConvId: "chat-B",
       messages: [
@@ -126,7 +127,16 @@ describe("Conversation switching & resilience", () => {
           createdAt: 200,
         },
       ],
+      streaming: true,
+      streamingMsgId: "m-b-live",
+      turnSegments: [{ kind: "text", text: "live B answer" }],
+      turnTools: [{ tool: "port_scan", taskId: "t-b" }],
+      turnThoughts: "thinking B",
+      turnRetrying: { attempt: 1, max: 3, error: "retry B" },
+      finalizing: true,
+      turnAwaitingGate: true,
     });
+    const before = useChatStore.getState();
 
     // Done event for chat-A arrives while user is on chat-B
     await useChatStore.getState().applyDone({
@@ -135,10 +145,33 @@ describe("Conversation switching & resilience", () => {
       reason: "complete",
     });
 
+    expect(conversationGet).not.toHaveBeenCalled();
     const state = useChatStore.getState();
     expect(state.activeConvId).toBe("chat-B");
-    expect(state.messages.length).toBe(1);
-    expect(state.messages[0].id).toBe("m-b");
+    expect(state.messages).toEqual(before.messages);
+    expect(state.streaming).toBe(true);
+    expect(state.streamingMsgId).toBe("m-b-live");
+    expect(state.turnSegments).toEqual(before.turnSegments);
+    expect(state.turnTools).toEqual(before.turnTools);
+    expect(state.turnThoughts).toBe("thinking B");
+    expect(state.turnRetrying).toEqual(before.turnRetrying);
+    expect(state.finalizing).toBe(true);
+    expect(state.turnAwaitingGate).toBe(true);
+  });
+
+  it("ignores applyDone when no conversation is active without resurrecting live state", async () => {
+    const conversationGet = vi.spyOn(wails, "conversationGet");
+    useChatStore.getState().reset();
+    expect(useChatStore.getState().activeConvId).toBeNull();
+
+    await useChatStore.getState().applyDone({ convId: "chat-A", reason: "complete" });
+
+    expect(conversationGet).not.toHaveBeenCalled();
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBeNull();
+    expect(state.streaming).toBe(false);
+    expect(state.turnSegments).toEqual([]);
+    expect(state.finalizing).toBe(false);
   });
 
   it("filters tasks per conversation correctly", () => {
