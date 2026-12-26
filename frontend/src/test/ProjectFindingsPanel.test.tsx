@@ -438,6 +438,142 @@ describe("ProjectFindingsPanel transition selection ownership", () => {
       .map((el) => el.textContent);
     expect(rowStates).toContain("submitted");
   });
+
+  it("refreshes A authoritative detail after A → B → A and transition completion", async () => {
+    const transition = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const returnedADetail = deferred<FindingDetailView>();
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    let f1Calls = 0;
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) => {
+        if (id === "f_2") return Promise.resolve(detailFor(f2));
+        f1Calls += 1;
+        if (f1Calls === 1) return Promise.resolve(detailFor(f1));
+        if (f1Calls === 2) return returnedADetail.promise;
+        return Promise.resolve(detailFor({ ...f1, state: "submitted", updatedAt: 210 }));
+      });
+    vi.spyOn(wails, "findingSetState").mockReturnValue(transition.promise);
+
+    const { container } = render(
+      <ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.change(screen.getByLabelText("Move finding to status"), {
+      target: { value: "submitted" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply transition" }));
+    await waitFor(() => expect(wails.findingSetState).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+
+    fireEvent.click(findingsList().getByRole("button", { name: /SQL injection \/login/ }));
+    await waitFor(() =>
+      expect(detailSpy.mock.calls.filter(([, id]) => id === "f_1")).toHaveLength(2),
+    );
+    await act(async () => {
+      returnedADetail.resolve(detailFor(f1));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: "SQL injection /login" })).toBeTruthy();
+    expect(container.querySelector(".project-finding-detail .finding-state-pill")?.textContent).toBe(
+      "draft",
+    );
+
+    await act(async () => {
+      transition.resolve({ ...f1, state: "submitted" });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([{ ...f1, state: "submitted", updatedAt: 210 }, f2]);
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(detailSpy.mock.calls.filter(([, id]) => id === "f_1")).toHaveLength(3),
+    );
+    await waitFor(() =>
+      expect(container.querySelector(".project-finding-detail .finding-state-pill")?.textContent).toBe(
+        "submitted",
+      ),
+    );
+  });
+
+  it("does not let an older A detail response overwrite the transition refresh", async () => {
+    const transition = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const staleADetail = deferred<FindingDetailView>();
+    const freshADetail = deferred<FindingDetailView>();
+    vi.spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    let f1Calls = 0;
+    vi.spyOn(wails, "findingDetail").mockImplementation((_pid, id) => {
+      if (id === "f_2") return Promise.resolve(detailFor(f2));
+      f1Calls += 1;
+      if (f1Calls === 1) return Promise.resolve(detailFor(f1));
+      if (f1Calls === 2) return staleADetail.promise;
+      return freshADetail.promise;
+    });
+    vi.spyOn(wails, "findingSetState").mockReturnValue(transition.promise);
+
+    const { container } = render(
+      <ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+    fireEvent.change(screen.getByLabelText("Move finding to status"), {
+      target: { value: "submitted" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply transition" }));
+    await waitFor(() => expect(wails.findingSetState).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    fireEvent.click(findingsList().getByRole("button", { name: /SQL injection \/login/ }));
+    await waitFor(() => expect(f1Calls).toBe(2));
+
+    await act(async () => {
+      transition.resolve({ ...f1, state: "submitted" });
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(
+        vi.mocked(wails.findingsList).mock.calls.length,
+      ).toBe(2),
+    );
+    await act(async () => {
+      refresh.resolve([{ ...f1, state: "submitted", updatedAt: 210 }, f2]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(f1Calls).toBe(3));
+    await act(async () => {
+      freshADetail.resolve(detailFor({ ...f1, state: "submitted", updatedAt: 210 }));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(container.querySelector(".project-finding-detail .finding-state-pill")?.textContent).toBe(
+        "submitted",
+      ),
+    );
+
+    await act(async () => {
+      staleADetail.resolve(detailFor(f1));
+      await Promise.resolve();
+    });
+    expect(container.querySelector(".project-finding-detail .finding-state-pill")?.textContent).toBe(
+      "submitted",
+    );
+  });
 });
 
 describe("ProjectFindingsPanel save/delete selection ownership", () => {
@@ -913,4 +1049,167 @@ describe("ProjectFindingsPanel save/delete selection ownership", () => {
     expect(await screen.findByRole("heading", { name: savedNew.title })).toBeTruthy();
   });
 
+});
+
+describe("ProjectFindingsPanel editor session ownership", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(wails, "assetsList").mockResolvedValue([]);
+  });
+
+  const findingsList = () => within(screen.getByRole("list", { name: "Findings list" }));
+
+  it("does not close a second create editor when the first create save resolves", async () => {
+    const saveDeferred = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const savedFirst: Finding = {
+      id: "f_new", projectId: project.id, title: "First create", severity: "medium",
+      confidence: "", asset: "first.example", bodyMd: "first body", evidence: "[]",
+      state: "draft", createdAt: 200, updatedAt: 300,
+    };
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1])
+      .mockImplementationOnce(() => refresh.promise);
+    vi.spyOn(wails, "findingDetail").mockResolvedValue(detailFor(f1));
+    const saveSpy = vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /New finding/ }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: savedFirst.title },
+    });
+    fireEvent.change(screen.getByLabelText("Affected asset"), {
+      target: { value: savedFirst.asset },
+    });
+    fireEvent.change(screen.getByLabelText("Finding description markdown"), {
+      target: { value: savedFirst.bodyMd },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /New finding/ }));
+    expect((screen.getByLabelText("Finding title") as HTMLInputElement).value).toBe("");
+
+    await act(async () => {
+      saveDeferred.resolve(savedFirst);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([savedFirst, f1]);
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save finding" })).toBeTruthy(),
+    );
+    expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull();
+
+    expect((screen.getByLabelText("Finding title") as HTMLInputElement).value).toBe("");
+    expect(findingsList().getByRole("button", { name: /First create/ })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /First create/ }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(saveSpy.mock.calls[0][1].title).toBe(savedFirst.title);
+  });
+
+  it("does not show the first create save failure in a second create editor", async () => {
+    const saveDeferred = deferred<Finding>();
+    const listSpy = vi.spyOn(wails, "findingsList").mockResolvedValue([f1]);
+    vi.spyOn(wails, "findingDetail").mockResolvedValue(detailFor(f1));
+    vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /New finding/ }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: "First draft" },
+    });
+    fireEvent.change(screen.getByLabelText("Affected asset"), {
+      target: { value: "first.example" },
+    });
+    fireEvent.change(screen.getByLabelText("Finding description markdown"), {
+      target: { value: "first body" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(wails.findingsSave).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /New finding/ }));
+    expect((screen.getByLabelText("Finding title") as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+
+    await act(async () => {
+      saveDeferred.reject(new Error("first create failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save finding" })).toBeTruthy(),
+    );
+    expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull();
+
+    expect((screen.getByLabelText("Finding title") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByText(/first create failed/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(listSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not clobber a canceled and reopened editor when an earlier save settles", async () => {
+    const saveDeferred = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const findingsListSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockResolvedValueOnce(detailFor(f1))
+      .mockResolvedValue(detailFor(f2));
+    const saveSpy = vi.spyOn(wails, "findingsSave").mockReturnValue(saveDeferred.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding" }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: "First edit" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save finding" }));
+    await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("heading", { name: "SQL injection /login" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding" }));
+    fireEvent.change(screen.getByLabelText("Finding title"), {
+      target: { value: "Second edit" },
+    });
+
+    const savedFirst = { ...f1, title: "First edit", updatedAt: 250 };
+    await act(async () => {
+      saveDeferred.resolve(savedFirst);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(findingsListSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([savedFirst, f2]);
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save finding" })).not.toBeDisabled(),
+    );
+
+    expect((screen.getByLabelText("Finding title") as HTMLInputElement).value).toBe("Second edit");
+    expect(findingsList().getByRole("button", { name: /First edit/ })).toBeTruthy();
+    expect(detailSpy.mock.calls.filter(([, id]) => id === "f_1")).toHaveLength(1);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+  });
 });

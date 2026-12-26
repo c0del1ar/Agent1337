@@ -120,17 +120,27 @@ export function ProjectFindingsPanel({
   const detailReqRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   const selectionGenRef = useRef(0);
+  const editorGenRef = useRef(0);
   const selectFinding = useCallback((id: string | null) => {
     if (selectedIdRef.current !== id) selectionGenRef.current += 1;
     selectedIdRef.current = id;
     setSelectedId(id);
     setMoveError("");
   }, []);
+  const beginEditor = useCallback((next: Finding) => {
+    editorGenRef.current += 1;
+    setEditing(next);
+  }, []);
+  const closeEditor = useCallback(() => {
+    editorGenRef.current += 1;
+    setEditing(null);
+  }, []);
   useEffect(() => {
     return () => {
       projectRef.current = "";
       listReqRef.current++;
       detailReqRef.current++;
+      editorGenRef.current++;
     };
   }, []);
 
@@ -186,7 +196,7 @@ export function ProjectFindingsPanel({
     setDetail(null);
     setDetailError("");
     setDetailLoading(false);
-    setEditing(null);
+    closeEditor();
     setEditError("");
     setMoveError("");
     setFocusNote("");
@@ -197,7 +207,7 @@ export function ProjectFindingsPanel({
     setCategoryFilter("");
     setSortBy("updated");
     void loadFindings();
-  }, [project.id, loadFindings, selectFinding]);
+  }, [closeEditor, project.id, loadFindings, selectFinding]);
 
   useEffect(() => {
     if (!findings) return;
@@ -236,9 +246,9 @@ export function ProjectFindingsPanel({
       setDetailLoading(false);
       return;
     }
-    setEditing(null);
+    closeEditor();
     void loadDetail(selectedId);
-  }, [selectedId, loadDetail]);
+  }, [closeEditor, selectedId, loadDetail]);
 
   const categories = useMemo(() => {
     const present = new Set<string>();
@@ -283,7 +293,7 @@ export function ProjectFindingsPanel({
   }, [assetFilter, categoryFilter, findings, query, severityFilter, sortBy, stateFilter]);
 
   const startCreate = () => {
-    setEditing({ ...emptyFinding(), affectedAssetIds: [] });
+    beginEditor({ ...emptyFinding(), affectedAssetIds: [] });
     setEditError("");
     selectFinding(null);
     setDetail(null);
@@ -293,7 +303,7 @@ export function ProjectFindingsPanel({
     const additional = (detailView?.assets ?? [])
       .filter((a) => a.role !== "primary")
       .map((a) => a.asset.id);
-    setEditing({ ...f, affectedAssetIds: additional });
+    beginEditor({ ...f, affectedAssetIds: additional });
     setEditError("");
   };
 
@@ -303,21 +313,23 @@ export function ProjectFindingsPanel({
     const editingTarget = editing;
     const selectedAtStart = selectedIdRef.current;
     const selectionGenAtStart = selectionGenRef.current;
-    const ownsSelection = () =>
+    const editorGenAtStart = editorGenRef.current;
+    const ownsSession = () =>
       projectRef.current === targetProjectId &&
-      selectionGenRef.current === selectionGenAtStart;
+      selectionGenRef.current === selectionGenAtStart &&
+      editorGenRef.current === editorGenAtStart;
     setSaving(true);
     setEditError("");
     try {
       const saved = await findingsSave(targetProjectId, editingTarget);
       if (projectRef.current !== targetProjectId) return;
       await loadFindings();
-      if (!ownsSelection()) return;
+      if (!ownsSession()) return;
       selectFinding(saved.id);
-      setEditing(null);
+      closeEditor();
       if (selectedAtStart === saved.id) await loadDetail(saved.id);
     } catch (err) {
-      if (ownsSelection()) setEditError(errorText(err));
+      if (ownsSession()) setEditError(errorText(err));
     } finally {
       setSaving(false);
     }
@@ -346,7 +358,6 @@ export function ProjectFindingsPanel({
     if (!detail || !nextState) return;
     const targetProjectId = project.id;
     const targetFindingId = detail.finding.id;
-    const detailRequestAtStart = detailReqRef.current;
     setMovingState(true);
     setMoveError("");
     try {
@@ -361,11 +372,7 @@ export function ProjectFindingsPanel({
         detail.finding.currency ?? "USD",
       );
       await loadFindings();
-      if (
-        projectRef.current === targetProjectId &&
-        selectedIdRef.current === targetFindingId &&
-        detailReqRef.current === detailRequestAtStart
-      ) {
+      if (projectRef.current === targetProjectId && selectedIdRef.current === targetFindingId) {
         await loadDetail(targetFindingId);
       }
     } catch (err) {
@@ -534,7 +541,7 @@ export function ProjectFindingsPanel({
                     className={`project-finding-row ${selectedId === f.id ? "is-selected" : ""}`}
                     onClick={() => {
                       selectFinding(f.id);
-                      setEditing(null);
+                      closeEditor();
                       setFocusNote("");
                     }}
                     aria-pressed={selectedId === f.id}
@@ -565,7 +572,7 @@ export function ProjectFindingsPanel({
               <div className="project-finding-editor">
                 <div className="project-finding-editor-head">
                   <div className="section-label">{editing.id ? "Edit finding" : "New finding"}</div>
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(null)}>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={closeEditor}>
                     Cancel
                   </button>
                 </div>
