@@ -485,6 +485,99 @@ describe("Workbench navigation and project registry races", () => {
     });
   });
 
+  describe("closing Workbench invalidates pending task navigation", () => {
+    it("does not reopen or toast when closing the current Workbench during a pending task request", async () => {
+      const conversations = [chatConversation({ id: "c1", title: "Active chat", workspaceId: project.id })];
+      installBaseWailsMocks(conversations);
+      const task = makeTask({ id: "t_close", projectId: project.id, conversationId: "c1" });
+
+      vi.spyOn(wails, "workbenchTasks").mockResolvedValue([
+        {
+          id: task.id,
+          tool: task.tool,
+          status: task.status,
+          createdAt: task.createdAt,
+        },
+      ]);
+      vi.spyOn(wails, "workbenchTask").mockResolvedValue({
+        id: task.id,
+        tool: task.tool,
+        status: "completed",
+        createdAt: task.createdAt,
+        projectId: project.id,
+        params: {},
+      });
+      const pendingLookup = deferred<TaskDTO | null>();
+      let signalPendingLookup!: () => void;
+      const pendingLookupCalled = new Promise<void>((resolve) => {
+        signalPendingLookup = resolve;
+      });
+      let holdNextLookup = false;
+      vi.spyOn(wails, "taskGet").mockImplementation(() => {
+        if (holdNextLookup) {
+          holdNextLookup = false;
+          signalPendingLookup();
+          return pendingLookup.promise;
+        }
+        return Promise.resolve(task);
+      });
+
+      seedAppState(conversations, "c1", [task]);
+      render(<App />);
+      await waitForRail();
+      await waitFor(() => expect(screen.getByText(project.name)).toBeTruthy());
+
+      // Existing Workbench opened from the task drawer (sets return-to-task target).
+      await openDrawerAndClickWorkbench(task);
+      const existingWb = await screen.findByRole("region", { name: "Contextual Workbench" });
+      expect(within(existingWb).getByText(`Workbench · ${project.name}`)).toBeTruthy();
+      expect(screen.queryByRole("dialog", { name: `Task detail ${task.tool}` })).toBeNull();
+
+      // Open the task drawer from inside the existing Workbench, then start a
+      // task-based Workbench lookup that remains pending.
+      fireEvent.click(await within(existingWb).findByRole("button", { name: "Open task" }));
+      const drawer = await screen.findByRole("dialog", { name: `Task detail ${task.tool}` });
+      await waitFor(() => expect(wails.taskGet).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      act(() => {
+        useTaskStore.setState({ tasks: {}, order: [], unread: {} });
+      });
+      holdNextLookup = true;
+      fireEvent.click(within(drawer).getByRole("button", { name: "Workbench" }));
+      await pendingLookupCalled;
+      expect(screen.getByRole("region", { name: "Contextual Workbench" })).toBeTruthy();
+
+      // Close the drawer first so closing Workbench must actively restore it.
+      fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+      fireEvent.click(within(existingWb).getByRole("button", { name: "Close Workbench" }));
+      await waitFor(() => assertNoWorkbench());
+      expect(screen.getByRole("dialog", { name: `Task detail ${task.tool}` })).toBeTruthy();
+
+      await act(async () => {
+        pendingLookup.resolve(task);
+        await Promise.resolve();
+      });
+
+      assertNoWorkbench();
+      expect(useToastStore.getState().toasts).toEqual([]);
+      expect(screen.getByRole("dialog", { name: `Task detail ${task.tool}` })).toBeTruthy();
+
+      // A fresh task-based request after the close still opens Workbench.
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: `Task detail ${task.tool}` })).getByRole("button", {
+          name: "Workbench",
+        }),
+      );
+      const reopened = await screen.findByRole("region", { name: "Contextual Workbench" });
+      expect(within(reopened).getByText(/Task t_close · port_scan/)).toBeTruthy();
+      expect(useToastStore.getState().toasts).toEqual([]);
+    });
+  });
+
   describe("project registry sequencing", () => {
     it("does not let an older reload overwrite a newer fallback commit or close Workbench", async () => {
       const conversations = [chatConversation({ id: "c1", title: "Active chat", workspaceId: project.id })];

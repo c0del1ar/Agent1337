@@ -570,11 +570,12 @@ export default function App() {
   );
 
   const closeWorkbench = useCallback(() => {
+    invalidatePendingTaskWorkbench();
     const restoreTaskId = workbenchReturnTask.current;
     workbenchReturnTask.current = null;
     setWorkbench(null);
     if (restoreTaskId) setDrawerTaskId(restoreTaskId);
-  }, []);
+  }, [invalidatePendingTaskWorkbench]);
 
   const handleOpenConversation = useCallback(
     async (id: string) => {
