@@ -31,6 +31,7 @@ import { useRuntimeEvents } from "./app/runtime/useRuntimeEvents";
 import { useKeyboardShortcuts } from "./app/keyboard/useKeyboardShortcuts";
 import { useAppSidebar } from "./app/sidebar/useAppSidebar";
 import { useCompositorControls } from "./app/compositor/useCompositorControls";
+import { useSecurityGateActions } from "./app/security/useSecurityGateActions";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
@@ -75,9 +76,7 @@ import {
   getWorkspaceInfo,
   onEvent,
   runGet,
-  taskApprove,
   taskCancel,
-  taskDeny,
   taskGet,
   taskList,
   workspaceList,
@@ -278,35 +277,13 @@ export default function App() {
     [agents],
   );
 
-  // Security gate pending confirmation tasks
-  const pendingGates = useMemo(
-    () => Object.values(tasks).filter((t) => t.status === "pending_confirmation" && !t.gateDecision),
-    [tasks],
-  );
-
-  const handleApprove = useCallback((id: string) => {
-    useTaskStore.getState().applyGateDecision({ taskId: id, decision: "approved" });
-    taskApprove(id).catch(() => undefined);
-  }, []);
-
-  const handleDeny = useCallback((id: string) => {
-    useTaskStore.getState().applyGateDecision({ taskId: id, decision: "denied", reason: "denied_by_user" });
-    taskDeny(id, "denied_by_user").catch(() => undefined);
-  }, []);
-
-  const handleApproveAll = useCallback(() => {
-    pendingGates.forEach((t) => {
-      useTaskStore.getState().applyGateDecision({ taskId: t.id, decision: "approved" });
-      taskApprove(t.id).catch(() => undefined);
-    });
-  }, [pendingGates]);
-
-  const handleDenyAll = useCallback(() => {
-    pendingGates.forEach((t) => {
-      useTaskStore.getState().applyGateDecision({ taskId: t.id, decision: "denied", reason: "denied_by_user" });
-      taskDeny(t.id, "denied_by_user").catch(() => undefined);
-    });
-  }, [pendingGates]);
+  const {
+    pendingGates,
+    handleApprove,
+    handleDeny,
+    handleApproveAll,
+    handleDenyAll,
+  } = useSecurityGateActions(tasks);
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
   const applyStatus = useTaskStore((s) => s.applyStatus);
