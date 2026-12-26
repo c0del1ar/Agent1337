@@ -3,6 +3,7 @@ import React from "react";
 import { act, renderHook } from "@testing-library/react";
 import { useSecurityGateActions } from "../app/security/useSecurityGateActions";
 import { useTaskStore } from "../stores/taskStore";
+import { useToastStore } from "../stores/toastStore";
 import * as wails from "../lib/wails";
 import type { TaskDTO } from "../lib/wails";
 
@@ -26,15 +27,21 @@ function orderedTasks(entries: Array<[string, TaskDTO]>): TaskMap {
   return Object.fromEntries(entries);
 }
 
-let originalApplyGateDecision: TaskDTO extends never ? never : ReturnType<typeof useTaskStore.getState>["applyGateDecision"];
+const originalApplyGateDecision = useTaskStore.getState().applyGateDecision;
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  originalApplyGateDecision = useTaskStore.getState().applyGateDecision;
+  useTaskStore.setState({
+    tasks: {},
+    order: [],
+    applyGateDecision: originalApplyGateDecision,
+  });
+  useToastStore.getState().clear();
 });
 
 afterEach(() => {
   useTaskStore.setState({ applyGateDecision: originalApplyGateDecision });
+  useToastStore.getState().clear();
   vi.restoreAllMocks();
 });
 
@@ -56,7 +63,7 @@ describe("useSecurityGateActions — pending gate projection", () => {
     expect(result.current.pendingGates.map((t) => t.id)).toEqual(["a", "c", "f"]);
   });
 
-  it("updates pending gates and bulk actions when the task collection changes", () => {
+  it("updates pending gates and bulk actions when the task collection changes", async () => {
     const first = orderedTasks([
       ["a", makeTask("a", { gateDecision: "" })],
       ["b", makeTask("b", { status: "pending_confirmation", gateDecision: "approved" })],
@@ -71,6 +78,10 @@ describe("useSecurityGateActions — pending gate projection", () => {
       ["c", makeTask("c", { gateDecision: "" })],
       ["d", makeTask("d", { status: "pending_confirmation", gateDecision: "" })],
     ]);
+    useTaskStore.setState({
+      tasks: { c: next.c, d: next.d },
+      order: ["c", "d"],
+    });
     rerender({ tasks: next });
 
     expect(result.current.pendingGates.map((t) => t.id)).toEqual(["c", "d"]);
@@ -78,6 +89,7 @@ describe("useSecurityGateActions — pending gate projection", () => {
     const order: string[] = [];
     const apply = vi.fn((decision: { taskId: string; decision: string }) => {
       order.push(`apply:${decision.taskId}:${decision.decision}`);
+      originalApplyGateDecision(decision as never);
     });
     const approve = vi.fn(async (id: string) => {
       order.push(`api:approve:${id}`);
@@ -85,7 +97,10 @@ describe("useSecurityGateActions — pending gate projection", () => {
     useTaskStore.setState({ applyGateDecision: apply as never });
     vi.spyOn(wails, "taskApprove").mockImplementation(approve);
 
-    act(() => result.current.handleApproveAll());
+    let outcome!: Awaited<ReturnType<typeof result.current.handleApproveAll>>;
+    await act(async () => {
+      outcome = await result.current.handleApproveAll();
+    });
 
     expect(order).toEqual([
       "apply:c:approved",
@@ -93,15 +108,18 @@ describe("useSecurityGateActions — pending gate projection", () => {
       "apply:d:approved",
       "api:approve:d",
     ]);
+    expect(outcome.acceptedTaskIds).toEqual(["c", "d"]);
   });
 });
 
 describe("useSecurityGateActions — individual actions", () => {
-  it("applies the local approved decision before invoking taskApprove", () => {
+  it("applies the local approved decision before invoking taskApprove", async () => {
     const tasks = orderedTasks([["a", makeTask("a", { gateDecision: "" })]]);
+    useTaskStore.setState({ tasks: { a: tasks.a }, order: ["a"] });
     const order: string[] = [];
     const apply = vi.fn((decision: { taskId: string; decision: string }) => {
       order.push(`apply:${decision.taskId}:${decision.decision}`);
+      originalApplyGateDecision(decision as never);
     });
     useTaskStore.setState({ applyGateDecision: apply as never });
     vi.spyOn(wails, "taskApprove").mockImplementation(async (id) => {
@@ -109,18 +127,25 @@ describe("useSecurityGateActions — individual actions", () => {
     });
 
     const { result } = renderHook(() => useSecurityGateActions(tasks));
-    act(() => result.current.handleApprove("a"));
+    let outcome!: Awaited<ReturnType<typeof result.current.handleApprove>>;
+    await act(async () => {
+      outcome = await result.current.handleApprove("a");
+    });
 
     expect(order).toEqual(["apply:a:approved", "api:approve:a"]);
     expect(apply).toHaveBeenCalledWith({ taskId: "a", decision: "approved" });
     expect(wails.taskApprove).toHaveBeenCalledWith("a");
+    expect(outcome).toEqual({ status: "accepted", taskId: "a", decision: "approved" });
+    expect(useTaskStore.getState().tasks.a.gateDecision).toBe("approved");
   });
 
-  it("applies the local denied decision with denied_by_user before invoking taskDeny", () => {
+  it("applies the local denied decision with denied_by_user before invoking taskDeny", async () => {
     const tasks = orderedTasks([["a", makeTask("a", { gateDecision: "" })]]);
+    useTaskStore.setState({ tasks: { a: tasks.a }, order: ["a"] });
     const order: string[] = [];
     const apply = vi.fn((decision: { taskId: string; decision: string; reason?: string }) => {
       order.push(`apply:${decision.taskId}:${decision.decision}:${decision.reason}`);
+      originalApplyGateDecision(decision as never);
     });
     useTaskStore.setState({ applyGateDecision: apply as never });
     vi.spyOn(wails, "taskDeny").mockImplementation(async (id, reason) => {
@@ -128,7 +153,10 @@ describe("useSecurityGateActions — individual actions", () => {
     });
 
     const { result } = renderHook(() => useSecurityGateActions(tasks));
-    act(() => result.current.handleDeny("a"));
+    let outcome!: Awaited<ReturnType<typeof result.current.handleDeny>>;
+    await act(async () => {
+      outcome = await result.current.handleDeny("a");
+    });
 
     expect(order).toEqual(["apply:a:denied:denied_by_user", "api:deny:a:denied_by_user"]);
     expect(apply).toHaveBeenCalledWith({
@@ -137,20 +165,27 @@ describe("useSecurityGateActions — individual actions", () => {
       reason: "denied_by_user",
     });
     expect(wails.taskDeny).toHaveBeenCalledWith("a", "denied_by_user");
+    expect(outcome).toEqual({ status: "accepted", taskId: "a", decision: "denied" });
+    expect(useTaskStore.getState().tasks.a.status).toBe("canceled");
   });
 });
 
 describe("useSecurityGateActions — bulk actions", () => {
-  it("approves every pending gate sequentially in original order", () => {
+  it("approves every pending gate concurrently in original order", async () => {
     const tasks = orderedTasks([
       ["z", makeTask("z", { gateDecision: "" })],
       ["a", makeTask("a", { status: "running" })],
       ["m", makeTask("m", { gateDecision: "" })],
       ["k", makeTask("k", { status: "pending_confirmation", gateDecision: "approved" })],
     ]);
+    useTaskStore.setState({
+      tasks: { z: tasks.z, m: tasks.m },
+      order: ["z", "m"],
+    });
     const order: string[] = [];
     const apply = vi.fn((decision: { taskId: string; decision: string }) => {
       order.push(`apply:${decision.taskId}:${decision.decision}`);
+      originalApplyGateDecision(decision as never);
     });
     useTaskStore.setState({ applyGateDecision: apply as never });
     vi.spyOn(wails, "taskApprove").mockImplementation(async (id) => {
@@ -158,7 +193,10 @@ describe("useSecurityGateActions — bulk actions", () => {
     });
 
     const { result } = renderHook(() => useSecurityGateActions(tasks));
-    act(() => result.current.handleApproveAll());
+    let outcome!: Awaited<ReturnType<typeof result.current.handleApproveAll>>;
+    await act(async () => {
+      outcome = await result.current.handleApproveAll();
+    });
 
     expect(order).toEqual([
       "apply:z:approved",
@@ -167,17 +205,23 @@ describe("useSecurityGateActions — bulk actions", () => {
       "api:approve:m",
     ]);
     expect(wails.taskApprove).toHaveBeenCalledTimes(2);
+    expect(outcome.acceptedTaskIds).toEqual(["z", "m"]);
   });
 
-  it("denies every pending gate sequentially in original order", () => {
+  it("denies every pending gate concurrently in original order", async () => {
     const tasks = orderedTasks([
       ["z", makeTask("z", { gateDecision: "" })],
       ["a", makeTask("a", { status: "running" })],
       ["m", makeTask("m", { gateDecision: "" })],
     ]);
+    useTaskStore.setState({
+      tasks: { z: tasks.z, m: tasks.m },
+      order: ["z", "m"],
+    });
     const order: string[] = [];
     const apply = vi.fn((decision: { taskId: string; decision: string; reason?: string }) => {
       order.push(`apply:${decision.taskId}:${decision.decision}:${decision.reason}`);
+      originalApplyGateDecision(decision as never);
     });
     useTaskStore.setState({ applyGateDecision: apply as never });
     vi.spyOn(wails, "taskDeny").mockImplementation(async (id, reason) => {
@@ -185,7 +229,10 @@ describe("useSecurityGateActions — bulk actions", () => {
     });
 
     const { result } = renderHook(() => useSecurityGateActions(tasks));
-    act(() => result.current.handleDenyAll());
+    let outcome!: Awaited<ReturnType<typeof result.current.handleDenyAll>>;
+    await act(async () => {
+      outcome = await result.current.handleDenyAll();
+    });
 
     expect(order).toEqual([
       "apply:z:denied:denied_by_user",
@@ -194,9 +241,10 @@ describe("useSecurityGateActions — bulk actions", () => {
       "api:deny:m:denied_by_user",
     ]);
     expect(wails.taskDeny).toHaveBeenCalledTimes(2);
+    expect(outcome.acceptedTaskIds).toEqual(["z", "m"]);
   });
 
-  it("performs no actions when there are no pending gates", () => {
+  it("performs no actions when there are no pending gates", async () => {
     const tasks = orderedTasks([
       ["done", makeTask("done", { status: "completed" })],
       ["decided", makeTask("decided", { status: "pending_confirmation", gateDecision: "approved" })],
@@ -209,49 +257,84 @@ describe("useSecurityGateActions — bulk actions", () => {
     const { result } = renderHook(() => useSecurityGateActions(tasks));
     expect(result.current.pendingGates).toEqual([]);
 
-    act(() => {
-      result.current.handleApproveAll();
-      result.current.handleDenyAll();
+    let approveOutcome!: Awaited<ReturnType<typeof result.current.handleApproveAll>>;
+    let denyOutcome!: Awaited<ReturnType<typeof result.current.handleDenyAll>>;
+    await act(async () => {
+      approveOutcome = await result.current.handleApproveAll();
+      denyOutcome = await result.current.handleDenyAll();
     });
 
     expect(apply).not.toHaveBeenCalled();
     expect(approve).not.toHaveBeenCalled();
     expect(deny).not.toHaveBeenCalled();
+    expect(approveOutcome.outcomes).toEqual([]);
+    expect(denyOutcome.outcomes).toEqual([]);
   });
 });
 
 describe("useSecurityGateActions — errors, rerenders, and StrictMode", () => {
-  it("swallows individual and bulk API rejections without throwing", async () => {
+  it("reports individual and bulk rejections without swallowing them and rolls state back", async () => {
     const tasks = orderedTasks([
       ["a", makeTask("a", { gateDecision: "" })],
       ["b", makeTask("b", { gateDecision: "" })],
     ]);
-    const apply = vi.fn();
+    useTaskStore.setState({
+      tasks: { a: tasks.a, b: tasks.b },
+      order: ["a", "b"],
+    });
+    const apply = vi.fn(originalApplyGateDecision);
     useTaskStore.setState({ applyGateDecision: apply as never });
     vi.spyOn(wails, "taskApprove").mockRejectedValue(new Error("backend unavailable"));
     vi.spyOn(wails, "taskDeny").mockRejectedValue(new Error("backend unavailable"));
+    vi.spyOn(wails, "taskGet").mockRejectedValue(new Error("refetch unavailable"));
+    const push = vi.spyOn(useToastStore.getState(), "push");
 
     const { result } = renderHook(() => useSecurityGateActions(tasks));
-
-    expect(() => act(() => result.current.handleApprove("a"))).not.toThrow();
-    expect(() => act(() => result.current.handleDeny("b"))).not.toThrow();
-    expect(() => act(() => result.current.handleApproveAll())).not.toThrow();
-    expect(() => act(() => result.current.handleDenyAll())).not.toThrow();
+    let approveOutcome!: Awaited<ReturnType<typeof result.current.handleApprove>>;
+    let denyOutcome!: Awaited<ReturnType<typeof result.current.handleDeny>>;
+    let approveAllOutcome!: Awaited<ReturnType<typeof result.current.handleApproveAll>>;
+    let denyAllOutcome!: Awaited<ReturnType<typeof result.current.handleDenyAll>>;
     await act(async () => {
-      await Promise.resolve();
+      approveOutcome = await result.current.handleApprove("a");
+      denyOutcome = await result.current.handleDeny("b");
+      approveAllOutcome = await result.current.handleApproveAll();
+      denyAllOutcome = await result.current.handleDenyAll();
     });
 
+    expect(approveOutcome).toMatchObject({
+      status: "reconciliation_failed",
+      taskId: "a",
+      decision: "approved",
+      error: "backend unavailable",
+      rollback: "restored",
+    });
+    expect(denyOutcome).toMatchObject({
+      status: "reconciliation_failed",
+      taskId: "b",
+      decision: "denied",
+      error: "backend unavailable",
+      rollback: "restored",
+    });
+    expect(approveAllOutcome.failures).toHaveLength(2);
+    expect(denyAllOutcome.failures).toHaveLength(2);
     expect(apply).toHaveBeenCalledTimes(6);
     expect(wails.taskApprove).toHaveBeenCalledTimes(3);
     expect(wails.taskDeny).toHaveBeenCalledTimes(3);
+    expect(push).toHaveBeenCalledTimes(4);
+    expect(push.mock.calls.map(([kind]) => kind)).toEqual(["error", "error", "error", "error"]);
+    expect(useTaskStore.getState().tasks.a.status).toBe("pending_confirmation");
+    expect(useTaskStore.getState().tasks.a.gateDecision).toBeFalsy();
+    expect(useTaskStore.getState().tasks.b.status).toBe("pending_confirmation");
+    expect(useTaskStore.getState().tasks.b.gateDecision).toBeFalsy();
   });
 
-  it("does not perform actions on mount, including StrictMode mount/cleanup/remount", () => {
+  it("does not perform actions on mount, including StrictMode mount/cleanup/remount", async () => {
     const tasks = orderedTasks([
       ["a", makeTask("a", { gateDecision: "" })],
       ["b", makeTask("b", { gateDecision: "" })],
     ]);
-    const apply = vi.fn();
+    useTaskStore.setState({ tasks: { a: tasks.a, b: tasks.b }, order: ["a", "b"] });
+    const apply = vi.fn(originalApplyGateDecision);
     useTaskStore.setState({ applyGateDecision: apply as never });
     const approve = vi.spyOn(wails, "taskApprove").mockResolvedValue(undefined);
     const deny = vi.spyOn(wails, "taskDeny").mockResolvedValue(undefined);
@@ -265,7 +348,9 @@ describe("useSecurityGateActions — errors, rerenders, and StrictMode", () => {
     expect(approve).not.toHaveBeenCalled();
     expect(deny).not.toHaveBeenCalled();
 
-    act(() => result.current.handleApprove("a"));
+    await act(async () => {
+      await result.current.handleApprove("a");
+    });
     expect(apply).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledWith("a");
     unmount();

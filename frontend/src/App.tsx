@@ -290,6 +290,8 @@ export default function App() {
     handleDeny,
     handleApproveAll,
     handleDenyAll,
+    handleApproveMany,
+    handleDenyMany,
   } = useSecurityGateActions(tasks);
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
@@ -1203,6 +1205,8 @@ export default function App() {
         onDeny={handleDeny}
         onApproveAll={handleApproveAll}
         onDenyAll={handleDenyAll}
+        onApproveMany={handleApproveMany}
+        onDenyMany={handleDenyMany}
         onOpenDetails={(id) => {
           setApprovalsOpen(false);
           setDrawerTaskId(id);

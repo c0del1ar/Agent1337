@@ -25,6 +25,8 @@ export interface ApprovalInboxModalProps {
   onOpenDetails: (id: string) => void;
   onApproveAll?: () => void;
   onDenyAll?: () => void;
+  onApproveMany?: (ids: string[]) => void;
+  onDenyMany?: (ids: string[]) => void;
 }
 
 function riskMeta(level?: RiskLevel | string) {
@@ -206,6 +208,8 @@ export function ApprovalInboxModal({
   onOpenDetails,
   onApproveAll,
   onDenyAll,
+  onApproveMany,
+  onDenyMany,
 }: ApprovalInboxModalProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [expandedParams, setExpandedParams] = useState<Record<string, boolean>>({});
@@ -253,20 +257,24 @@ export function ApprovalInboxModal({
   const handleApproveAll = useCallback(() => {
     if (onApproveAll) {
       onApproveAll();
+    } else if (onApproveMany) {
+      onApproveMany(pendingTasks.map((t) => t.id));
     } else {
       pendingTasks.forEach((t) => onApprove(t.id));
     }
     setConfirmHighRisk(false);
-  }, [onApproveAll, onApprove, pendingTasks]);
+  }, [onApproveAll, onApproveMany, onApprove, pendingTasks]);
 
   const handleDenyAll = useCallback(() => {
     if (onDenyAll) {
       onDenyAll();
+    } else if (onDenyMany) {
+      onDenyMany(pendingTasks.map((t) => t.id));
     } else {
       pendingTasks.forEach((t) => onDeny(t.id));
     }
     setConfirmHighRisk(false);
-  }, [onDenyAll, onDeny, pendingTasks]);
+  }, [onDenyAll, onDenyMany, onDeny, pendingTasks]);
 
   const toggleParams = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -287,7 +295,11 @@ export function ApprovalInboxModal({
         if (hasHighRisk) {
           if (lowRiskTasks.length > 0) {
             // Batch approve low-risk / recon tasks only; hold active / destructive for manual review
-            lowRiskTasks.forEach((t) => onApprove(t.id));
+            if (onApproveMany) {
+              onApproveMany(lowRiskTasks.map((t) => t.id));
+            } else {
+              lowRiskTasks.forEach((t) => onApprove(t.id));
+            }
             return;
           }
           // Only high-risk tasks remain: require hold-confirm / second keypress
@@ -348,6 +360,7 @@ export function ApprovalInboxModal({
     hasHighRisk,
     lowRiskTasks,
     confirmHighRisk,
+    onApproveMany,
   ]);
 
   if (!open) return null;

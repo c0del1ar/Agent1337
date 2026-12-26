@@ -22,12 +22,16 @@ export function OverviewTab({
   task,
   onApprove,
   onDeny,
+  gateBusy,
+  gateError,
   onOpenTab,
   onOpenRun,
 }: {
   task: TaskDTO;
   onApprove?: () => void;
   onDeny?: () => void;
+  gateBusy?: "approved" | "denied" | null;
+  gateError?: string | null;
   onOpenTab: (tab: Tab) => void;
   onOpenRun?: (runId: string) => void;
 }) {
@@ -168,16 +172,18 @@ export function OverviewTab({
                   <button
                     className="btn btn--primary"
                     onClick={onApprove}
+                    disabled={Boolean(gateBusy)}
                     aria-label="Run anyway unconfined"
                   >
-                    Approve &amp; run
+                    {gateBusy === "approved" ? "Approving…" : "Approve & run"}
                   </button>
                   <button
                     className="btn btn--danger"
                     onClick={onDeny}
+                    disabled={Boolean(gateBusy)}
                     aria-label="Deny and cancel task"
                   >
-                    Deny &amp; cancel
+                    {gateBusy === "denied" ? "Denying…" : "Deny & cancel"}
                   </button>
                 </div>
               </>
@@ -191,6 +197,15 @@ export function OverviewTab({
                 )}
               </div>
             ) : null}
+            {gateError && (
+              <div
+                className="task-gate-error text-error text-xs"
+                role="alert"
+                style={{ marginTop: 8 }}
+              >
+                {gateError}
+              </div>
+            )}
           </div>
         </div>
       )}

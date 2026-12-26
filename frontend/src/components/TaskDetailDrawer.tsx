@@ -11,13 +11,17 @@ import {
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
 import {
-  taskApprove,
   taskCancel,
-  taskDeny,
   taskGet,
   taskRetry,
   type TaskDTO,
 } from "../lib/wails";
+import {
+  decideTaskGate,
+  isGateDecisionFailure,
+  isGateDecisionPending,
+  type GateDecision,
+} from "../app/security/gateDecisionCoordinator";
 import { useAgentStore } from "../stores/agentStore";
 import { useTaskStore } from "../stores/taskStore";
 import { useFocusTrap } from "../lib/focusTrap";
@@ -43,6 +47,8 @@ export interface TaskDetailDrawerProps {
 export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }: TaskDetailDrawerProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const [runNote, setRunNote] = useState<string | null>(null);
+  const [gateBusy, setGateBusy] = useState<GateDecision | null>(null);
+  const [gateError, setGateError] = useState<string | null>(null);
   const [dbTask, setDbTask] = useState<TaskDTO | null>(null);
   const liveTask = useTaskStore((s) => s.tasks[taskId]);
   const task = liveTask ?? dbTask;
@@ -57,6 +63,14 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
       cancelled = true;
     };
   }, [taskId]);
+
+  const reloadTask = useCallback(
+    () =>
+      taskGet(taskId).then((t) => {
+        if (t) setDbTask(t);
+      }),
+    [taskId],
+  );
 
   const [closing, setClosing] = useState(false);
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -155,7 +169,23 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
       : "") +
     (task.status === "failed" && task.failReason ? ` (${task.failReason})` : "");
 
-  const reloadTask = () => taskGet(taskId).then((t) => t && setDbTask(t));
+  const decideGate = async (decision: GateDecision) => {
+    if (gateBusy || isGateDecisionPending(taskId)) return;
+    setGateBusy(decision);
+    setGateError(null);
+    try {
+      const outcome = await decideTaskGate(taskId, decision);
+      if (outcome.status === "accepted") {
+        void reloadTask().catch(() => undefined);
+      } else if (isGateDecisionFailure(outcome)) {
+        setGateError(
+          `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(task.tool)} — ${outcome.error || "the backend did not respond"}.`,
+        );
+      }
+    } finally {
+      setGateBusy(null);
+    }
+  };
 
   return (
     <div className={`drawer-overlay pp-drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
@@ -292,22 +322,10 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
               task={task}
               onOpenTab={setTab}
               onOpenRun={onOpenRun}
-              onApprove={() => {
-                useTaskStore
-                  .getState()
-                  .applyGateDecision({ taskId: task.id, decision: "approved" });
-                taskApprove(task.id)
-                  .then(reloadTask)
-                  .catch(() => undefined);
-              }}
-              onDeny={() => {
-                useTaskStore
-                  .getState()
-                  .applyGateDecision({ taskId: task.id, decision: "denied", reason: "denied_by_user" });
-                taskDeny(task.id, "denied_by_user")
-                  .then(reloadTask)
-                  .catch(() => undefined);
-              }}
+              gateBusy={gateBusy}
+              gateError={gateError}
+              onApprove={() => void decideGate("approved")}
+              onDeny={() => void decideGate("denied")}
             />
           )}
           {tab === "results" && <ResultsTab taskId={taskId} active={active} />}

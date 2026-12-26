@@ -1,13 +1,49 @@
 import { useCallback, useMemo } from "react";
-import { taskApprove, taskDeny, type TaskDTO } from "../../lib/wails";
+import type { TaskDTO } from "../../lib/wails";
 import { useTaskStore } from "../../stores/taskStore";
+import { toast } from "../../stores/toastStore";
+import {
+  decideGateBatch,
+  decideTaskGate,
+  isGateDecisionFailure,
+  type GateDecision,
+  type GateDecisionBatchOutcome,
+  type GateDecisionOutcome,
+} from "./gateDecisionCoordinator";
 
 export interface UseSecurityGateActionsResult {
   pendingGates: TaskDTO[];
-  handleApprove: (id: string) => void;
-  handleDeny: (id: string) => void;
-  handleApproveAll: () => void;
-  handleDenyAll: () => void;
+  handleApprove: (id: string) => Promise<GateDecisionOutcome>;
+  handleDeny: (id: string) => Promise<GateDecisionOutcome>;
+  handleApproveAll: () => Promise<GateDecisionBatchOutcome>;
+  handleDenyAll: () => Promise<GateDecisionBatchOutcome>;
+  handleApproveMany: (ids: string[]) => Promise<GateDecisionBatchOutcome>;
+  handleDenyMany: (ids: string[]) => Promise<GateDecisionBatchOutcome>;
+}
+
+function taskLabel(taskId: string): string {
+  return useTaskStore.getState().tasks[taskId]?.tool || taskId;
+}
+
+function reportIndividualFailure(
+  taskId: string,
+  decision: GateDecision,
+  outcome: GateDecisionOutcome,
+): void {
+  if (!isGateDecisionFailure(outcome)) return;
+  const verb = decision === "approved" ? "approve" : "deny";
+  toast.error(`Could not ${verb} ${taskLabel(taskId)}`, outcome.error);
+}
+
+function reportBatchFailure(outcome: GateDecisionBatchOutcome): void {
+  if (outcome.failures.length === 0) return;
+  const verb = outcome.decision === "approved" ? "approve" : "deny";
+  const labels = outcome.failures.map((failure) => taskLabel(failure.taskId));
+  const total = outcome.outcomes.length;
+  toast.error(
+    `Could not ${verb} ${outcome.failures.length} of ${total} gates`,
+    `${outcome.acceptedTaskIds.length} succeeded; failed: ${labels.join(", ")}`,
+  );
 }
 
 export function useSecurityGateActions(
@@ -19,29 +55,39 @@ export function useSecurityGateActions(
     [tasks],
   );
 
-  const handleApprove = useCallback((id: string) => {
-    useTaskStore.getState().applyGateDecision({ taskId: id, decision: "approved" });
-    taskApprove(id).catch(() => undefined);
+  const handleApproveMany = useCallback(async (ids: string[]) => {
+    const outcome = await decideGateBatch(ids, "approved");
+    reportBatchFailure(outcome);
+    return outcome;
   }, []);
 
-  const handleDeny = useCallback((id: string) => {
-    useTaskStore.getState().applyGateDecision({ taskId: id, decision: "denied", reason: "denied_by_user" });
-    taskDeny(id, "denied_by_user").catch(() => undefined);
+  const handleDenyMany = useCallback(async (ids: string[]) => {
+    const outcome = await decideGateBatch(ids, "denied");
+    reportBatchFailure(outcome);
+    return outcome;
   }, []);
 
-  const handleApproveAll = useCallback(() => {
-    pendingGates.forEach((t) => {
-      useTaskStore.getState().applyGateDecision({ taskId: t.id, decision: "approved" });
-      taskApprove(t.id).catch(() => undefined);
-    });
-  }, [pendingGates]);
+  const handleApprove = useCallback(async (id: string) => {
+    const outcome = await decideTaskGate(id, "approved");
+    reportIndividualFailure(id, "approved", outcome);
+    return outcome;
+  }, []);
 
-  const handleDenyAll = useCallback(() => {
-    pendingGates.forEach((t) => {
-      useTaskStore.getState().applyGateDecision({ taskId: t.id, decision: "denied", reason: "denied_by_user" });
-      taskDeny(t.id, "denied_by_user").catch(() => undefined);
-    });
-  }, [pendingGates]);
+  const handleDeny = useCallback(async (id: string) => {
+    const outcome = await decideTaskGate(id, "denied");
+    reportIndividualFailure(id, "denied", outcome);
+    return outcome;
+  }, []);
+
+  const handleApproveAll = useCallback(
+    () => handleApproveMany(pendingGates.map((t) => t.id)),
+    [handleApproveMany, pendingGates],
+  );
+
+  const handleDenyAll = useCallback(
+    () => handleDenyMany(pendingGates.map((t) => t.id)),
+    [handleDenyMany, pendingGates],
+  );
 
   return {
     pendingGates,
@@ -49,5 +95,7 @@ export function useSecurityGateActions(
     handleDeny,
     handleApproveAll,
     handleDenyAll,
+    handleApproveMany,
+    handleDenyMany,
   };
 }

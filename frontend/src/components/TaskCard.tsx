@@ -1,7 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { PauseIcon, PlugIcon, PlayIcon, XIcon } from "./icons";
-import { taskApprove, taskCancel, taskDeny, taskPause, taskResume, type TaskDTO } from "../lib/wails";
+import { taskCancel, taskPause, taskResume, type TaskDTO } from "../lib/wails";
 import { useTaskStore } from "../stores/taskStore";
+import {
+  decideTaskGate,
+  isGateDecisionFailure,
+  isGateDecisionPending,
+  type GateDecision,
+} from "../app/security/gateDecisionCoordinator";
 import { ElapsedTimer } from "./ElapsedTimer";
 
 export function statusPillClass(status: TaskDTO["status"]): string {
@@ -183,6 +189,8 @@ function counterRow(task: TaskDTO): { label: string; cls: string; n: number }[] 
 }
 
 export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
+  const [gateBusy, setGateBusy] = useState<GateDecision | null>(null);
+  const [gateError, setGateError] = useState<string | null>(null);
   const active = task.status === "running" || task.status === "canceling" || task.status === "queued";
   // pending_confirmation sengaja TIDAK `active`: task ini belum berjalan,
   // jadi menampilkan spinner "working…" akan berbohong tentang state.
@@ -200,15 +208,24 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
     call(task.id).catch(() => undefined);
   };
 
-  const onApprove = () => {
-    useTaskStore.getState().applyGateDecision({ taskId: task.id, decision: "approved" });
-    taskApprove(task.id).catch(() => undefined);
+  const decideGate = async (decision: GateDecision) => {
+    if (gateBusy || isGateDecisionPending(task.id)) return;
+    setGateBusy(decision);
+    setGateError(null);
+    try {
+      const outcome = await decideTaskGate(task.id, decision);
+      if (isGateDecisionFailure(outcome)) {
+        setGateError(
+          `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(task.tool)} — ${outcome.error || "the backend did not respond"}.`,
+        );
+      }
+    } finally {
+      setGateBusy(null);
+    }
   };
 
-  const onDeny = () => {
-    useTaskStore.getState().applyGateDecision({ taskId: task.id, decision: "denied", reason: "denied_by_user" });
-    taskDeny(task.id, "denied_by_user").catch(() => undefined);
-  };
+  const onApprove = () => void decideGate("approved");
+  const onDeny = () => void decideGate("denied");
 
   return (
     <div className={`task-card mini-window-card ${active ? "task-card--active is-active-card" : ""}`} data-testid={`task-${task.id}`}>
@@ -261,20 +278,27 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
             <button
               className="btn btn--primary"
               onClick={onApprove}
+              disabled={gateBusy !== null}
               data-testid={`approve-${task.id}`}
               aria-label="Run anyway unconfined"
             >
-              Run anyway (unconfined)
+              {gateBusy === "approved" ? "Approving…" : "Run anyway (unconfined)"}
             </button>
             <button
               className="btn btn--danger"
               onClick={onDeny}
+              disabled={gateBusy !== null}
               data-testid={`deny-${task.id}`}
               aria-label="Deny and cancel task"
             >
-              Deny &amp; Cancel task
+              {gateBusy === "denied" ? "Denying…" : "Deny & Cancel task"}
             </button>
           </div>
+          {gateError && (
+            <div className="task-gate-error text-error text-xs" role="alert">
+              {gateError}
+            </div>
+          )}
         </div>
       )}
 
@@ -286,6 +310,11 @@ export function TaskCard({ task, activity, onDetails }: TaskCardProps) {
           {task.gateDecision === "denied" && task.failReason && (
             <span className="text-muted text-xs mono">({task.failReason})</span>
           )}
+        </div>
+      )}
+      {gateError && !awaiting && (
+        <div className="task-gate-error text-error text-xs" role="alert">
+          {gateError}
         </div>
       )}
 
