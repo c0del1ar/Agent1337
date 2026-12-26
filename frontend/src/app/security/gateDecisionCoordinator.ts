@@ -125,13 +125,24 @@ export async function decideTaskGate(
       const fresh = await taskGet(taskId).catch(() => null);
 
       if (fresh) {
-        // Jangan menimpa event live yang tiba selama taskGet berjalan.
+        // Jangan menimpa event live yang tiba selama taskGet berjalan. Kalau
+        // snapshot sudah basi, tetap rollback optimistic gate dengan guard:
+        // event keputusan otoritatif dipertahankan, update progress/status
+        // non-keputusan tetap utuh, dan field gate yang masih milik optimistic
+        // dikembalikan.
         const revisionsUnchanged =
           getTaskRevision(taskId) === revisionBeforeReconcile &&
           getTaskGateRevision(taskId) === gateRevisionBeforeReconcile;
         if (revisionsUnchanged && applyTaskIfRevision(taskId, revisionBeforeReconcile, fresh)) {
           return { status: "rejected", taskId, decision, error, reconciled: true };
         }
+        rollbackOptimisticGateDecision({
+          taskId,
+          previousTask,
+          optimisticTask,
+          optimisticTaskRevision,
+          optimisticGateRevision,
+        });
         return { status: "rejected", taskId, decision, error, reconciled: false };
       }
 
@@ -152,23 +163,24 @@ export async function decideTaskGate(
     }
   } catch (err) {
     // Defensive: kegagalan tak terduga tetap mengembalikan outcome terstruktur
-    // dan tidak meninggalkan optimistic decision yatim.
+    // dan tidak meninggalkan optimistic decision yatim. Laporkan hasil rollback
+    // yang sebenarnya, bukan hardcode "preserved".
     const error = errorText(err);
-    if (optimisticApplied) {
-      rollbackOptimisticGateDecision({
-        taskId,
-        previousTask,
-        optimisticTask,
-        optimisticTaskRevision,
-        optimisticGateRevision,
-      });
-    }
+    const rollback: "restored" | "preserved" = optimisticApplied
+      ? rollbackOptimisticGateDecision({
+          taskId,
+          previousTask,
+          optimisticTask,
+          optimisticTaskRevision,
+          optimisticGateRevision,
+        })
+      : "preserved";
     return {
       status: "reconciliation_failed",
       taskId,
       decision,
       error,
-      rollback: "preserved",
+      rollback,
     };
   } finally {
     pendingDecisions.delete(taskId);

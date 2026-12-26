@@ -333,6 +333,249 @@ describe("gate decision coordinator", () => {
     expect(getPendingGateDecision("fail")).toBeNull();
   });
 
+  it("A. rolls back optimistic fields when taskGet resolves stale after a live progress update", async () => {
+    const previous = makeTask("t1", { counters: { found: 1 } });
+    seed(previous);
+    vi.spyOn(wails, "taskApprove").mockRejectedValue(new Error("backend unavailable"));
+
+    let signalGet!: () => void;
+    const getCalled = new Promise<void>((resolve) => {
+      signalGet = resolve;
+    });
+    const get = deferred<TaskDTO | null>();
+    const getSpy = vi.spyOn(wails, "taskGet").mockImplementation(() => {
+      signalGet();
+      return get.promise;
+    });
+
+    const pending = decideTaskGate("t1", "approved");
+    await getCalled;
+    expect(getSpy).toHaveBeenCalledWith("t1");
+
+    useTaskStore.getState().applyProgress({
+      taskId: "t1",
+      done: 7,
+      total: 10,
+      counters: { found: 2 },
+    });
+    useTaskStore.getState().applyCounters({
+      taskId: "t1",
+      counters: { found: 3 },
+    });
+
+    const stale = makeTask("t1", {
+      gateLevel: "low",
+      counters: { stale: 1 },
+      done: 1,
+      total: 2,
+    });
+    get.resolve(stale);
+
+    const outcome = await pending;
+
+    expect(outcome).toEqual({
+      status: "rejected",
+      taskId: "t1",
+      decision: "approved",
+      error: "backend unavailable",
+      reconciled: false,
+    });
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    const task = useTaskStore.getState().tasks.t1;
+    expect(task.done).toBe(7);
+    expect(task.total).toBe(10);
+    expect(task.counters).toEqual({ found: 3 });
+    expect(task.gateDecision).toBeUndefined();
+    expect(task.status).toBe("pending_confirmation");
+    expect(task.failReason).toBeUndefined();
+    expect(task.gateLevel).toBe("high");
+    expect(isGateDecisionPending("t1")).toBe(false);
+  });
+
+  it("A2. restores denial fields when a stale taskGet resolves after a live update", async () => {
+    const previous = makeTask("t1", { counters: { found: 1 } });
+    seed(previous);
+    vi.spyOn(wails, "taskDeny").mockRejectedValue(new Error("backend unavailable"));
+
+    let signalGet!: () => void;
+    const getCalled = new Promise<void>((resolve) => {
+      signalGet = resolve;
+    });
+    const get = deferred<TaskDTO | null>();
+    vi.spyOn(wails, "taskGet").mockImplementation(() => {
+      signalGet();
+      return get.promise;
+    });
+
+    const pending = decideTaskGate("t1", "denied");
+    await getCalled;
+    useTaskStore.getState().applyProgress({
+      taskId: "t1",
+      done: 4,
+      total: 9,
+      counters: { found: 2 },
+    });
+    get.resolve(makeTask("t1", { counters: { stale: 1 } }));
+
+    const outcome = await pending;
+
+    expect(outcome).toMatchObject({
+      status: "rejected",
+      taskId: "t1",
+      decision: "denied",
+      error: "backend unavailable",
+      reconciled: false,
+    });
+    const task = useTaskStore.getState().tasks.t1;
+    expect(task.done).toBe(4);
+    expect(task.total).toBe(9);
+    expect(task.counters).toEqual({ found: 2 });
+    expect(task.gateDecision).toBeUndefined();
+    expect(task.status).toBe("pending_confirmation");
+    expect(task.failReason).toBeUndefined();
+    expect(isGateDecisionPending("t1")).toBe(false);
+  });
+
+  it("B. preserves a conflicting authoritative decision event while stale taskGet resolves", async () => {
+    seed(makeTask("t1"));
+    vi.spyOn(wails, "taskApprove").mockRejectedValue(new Error("already denied"));
+
+    let signalGet!: () => void;
+    const getCalled = new Promise<void>((resolve) => {
+      signalGet = resolve;
+    });
+    const get = deferred<TaskDTO | null>();
+    vi.spyOn(wails, "taskGet").mockImplementation(() => {
+      signalGet();
+      return get.promise;
+    });
+
+    const pending = decideTaskGate("t1", "approved");
+    await getCalled;
+    useTaskStore.getState().applyGateDecision({
+      taskId: "t1",
+      decision: "denied",
+      reason: "approval_timeout",
+    });
+    get.resolve(makeTask("t1"));
+
+    const outcome = await pending;
+
+    expect(outcome).toEqual({
+      status: "rejected",
+      taskId: "t1",
+      decision: "approved",
+      error: "already denied",
+      reconciled: false,
+    });
+    const task = useTaskStore.getState().tasks.t1;
+    expect(task.gateDecision).toBe("denied");
+    expect(task.status).toBe("canceled");
+    expect(task.failReason).toBe("approval_timeout");
+    expect(isGateDecisionPending("t1")).toBe(false);
+  });
+
+  it("B2. preserves a matching authoritative decision event while stale taskGet resolves", async () => {
+    seed(makeTask("t1"));
+    vi.spyOn(wails, "taskApprove").mockRejectedValue(new Error("already approved"));
+
+    let signalGet!: () => void;
+    const getCalled = new Promise<void>((resolve) => {
+      signalGet = resolve;
+    });
+    const get = deferred<TaskDTO | null>();
+    vi.spyOn(wails, "taskGet").mockImplementation(() => {
+      signalGet();
+      return get.promise;
+    });
+
+    const pending = decideTaskGate("t1", "approved");
+    await getCalled;
+    useTaskStore.getState().applyGateDecision({
+      taskId: "t1",
+      decision: "approved",
+    });
+    get.resolve(makeTask("t1", { gateLevel: "low", counters: { stale: 1 } }));
+
+    const outcome = await pending;
+
+    expect(outcome).toEqual({
+      status: "rejected",
+      taskId: "t1",
+      decision: "approved",
+      error: "already approved",
+      reconciled: false,
+    });
+    const task = useTaskStore.getState().tasks.t1;
+    expect(task.gateDecision).toBe("approved");
+    expect(task.status).toBe("queued");
+    expect(task.failReason).toBeFalsy();
+    expect(task.gateLevel).toBe("high");
+    expect(task.counters).toEqual({});
+    expect(isGateDecisionPending("t1")).toBe(false);
+  });
+
+  it("C. applies the authoritative taskGet snapshot when no update arrives during reconciliation", async () => {
+    seed(makeTask("t1"));
+    vi.spyOn(wails, "taskApprove").mockRejectedValue(new Error("already approved"));
+
+    let signalGet!: () => void;
+    const getCalled = new Promise<void>((resolve) => {
+      signalGet = resolve;
+    });
+    const get = deferred<TaskDTO | null>();
+    vi.spyOn(wails, "taskGet").mockImplementation(() => {
+      signalGet();
+      return get.promise;
+    });
+
+    const pending = decideTaskGate("t1", "approved");
+    await getCalled;
+    get.resolve(
+      makeTask("t1", {
+        status: "queued",
+        gateDecision: "approved",
+        counters: { fresh: 1 },
+      }),
+    );
+
+    const outcome = await pending;
+
+    expect(outcome).toEqual({
+      status: "rejected",
+      taskId: "t1",
+      decision: "approved",
+      error: "already approved",
+      reconciled: true,
+    });
+    const task = useTaskStore.getState().tasks.t1;
+    expect(task.status).toBe("queued");
+    expect(task.gateDecision).toBe("approved");
+    expect(task.counters).toEqual({ fresh: 1 });
+    expect(isGateDecisionPending("t1")).toBe(false);
+  });
+
+  it("D. reports the actual rollback result on an unexpected synchronous taskGet failure", async () => {
+    const previous = makeTask("t1", { counters: { found: 1 } });
+    seed(previous);
+    vi.spyOn(wails, "taskApprove").mockRejectedValue(new Error("backend unavailable"));
+    vi.spyOn(wails, "taskGet").mockImplementation(() => {
+      throw new Error("taskGet exploded");
+    });
+
+    const outcome = await decideTaskGate("t1", "approved");
+
+    expect(outcome).toEqual({
+      status: "reconciliation_failed",
+      taskId: "t1",
+      decision: "approved",
+      error: "taskGet exploded",
+      rollback: "restored",
+    });
+    expect(useTaskStore.getState().tasks.t1).toEqual(previous);
+    expect(isGateDecisionPending("t1")).toBe(false);
+  });
+
   it("summarizes deterministic batch outcomes and skips tasks already in flight", async () => {
     seed(makeTask("a"), makeTask("b"), makeTask("c"));
     const apiA = deferred<void>();

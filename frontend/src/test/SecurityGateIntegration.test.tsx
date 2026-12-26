@@ -289,6 +289,50 @@ describe("security gate integration", () => {
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 
+  it("OperationsApprovals keeps live progress, rolls back, and shows error when taskGet is stale", async () => {
+    const gate = gateTask("t_ops_stale", { counters: { found: 1 } });
+    seed(gate);
+    vi.spyOn(wails, "taskApprove").mockRejectedValue(new Error("backend unavailable"));
+
+    let signalGet!: () => void;
+    const getCalled = new Promise<void>((resolve) => {
+      signalGet = resolve;
+    });
+    const get = deferred<TaskDTO | null>();
+    vi.spyOn(wails, "taskGet").mockImplementation(() => {
+      signalGet();
+      return get.promise;
+    });
+
+    render(<OperationsApprovals onOpenTask={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await getCalled;
+
+    useTaskStore.getState().applyProgress({
+      taskId: "t_ops_stale",
+      done: 4,
+      total: 9,
+      counters: { found: 2 },
+    });
+
+    await act(async () => {
+      get.resolve(gateTask("t_ops_stale", { counters: { stale: 1 } }));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("backend unavailable"),
+    );
+    const task = useTaskStore.getState().tasks.t_ops_stale;
+    expect(task.done).toBe(4);
+    expect(task.total).toBe(9);
+    expect(task.counters).toEqual({ found: 2 });
+    expect(task.status).toBe("pending_confirmation");
+    expect(task.gateDecision).toBeUndefined();
+    expect(isGateDecisionPending("t_ops_stale")).toBe(false);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+  });
+
   it("different surfaces deciding the same task concurrently issue only one backend request", async () => {
     const gate = gateTask("t_shared");
     seed(gate);
