@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { ProjectFindingsPanel } from "../components/ProjectFindingsPanel";
 import * as wails from "../lib/wails";
 import type { Finding, FindingDetailView, WorkspaceEntry } from "../lib/wails";
@@ -20,6 +20,22 @@ const f2: Finding = {
   asset: "api.example.com", bodyMd: "body", evidence: "[]", sourceTool: "tls_audit",
   state: "triaged", createdAt: 50, updatedAt: 150,
 };
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function detailFor(f: Finding): FindingDetailView {
   return {
@@ -232,5 +248,188 @@ describe("ProjectFindingsPanel stale async protection", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByText("Alpha stale finding")).toBeNull();
     expect(screen.getAllByText("Beta finding").length).toBeGreaterThan(0);
+  });
+});
+
+describe("ProjectFindingsPanel transition selection ownership", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(wails, "assetsList").mockResolvedValue([]);
+  });
+
+  const findingsList = () => within(screen.getByRole("list", { name: "Findings list" }));
+
+  it("keeps B selected and visible when transition A resolves after selection changes", async () => {
+    const bDetail = deferred<FindingDetailView>();
+    const refresh = deferred<Finding[]>();
+    const transition = deferred<Finding>();
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) =>
+        id === "f_2" ? bDetail.promise : Promise.resolve(detailFor(f1)),
+      );
+    const setStateSpy = vi
+      .spyOn(wails, "findingSetState")
+      .mockReturnValue(transition.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+    expect(detailSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText("Move finding to status"), {
+      target: { value: "submitted" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply transition" }));
+    await waitFor(() => expect(setStateSpy).toHaveBeenCalledTimes(1));
+    expect(setStateSpy).toHaveBeenCalledWith(
+      project.id,
+      "f_1",
+      "submitted",
+      "",
+      "",
+      0,
+      "USD",
+    );
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(project.id, "f_2"));
+    await act(async () => {
+      bDetail.resolve(detailFor(f2));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /TLS weak cipher/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    await act(async () => {
+      transition.resolve({ ...f1, state: "submitted" });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([{ ...f1, state: "submitted", updatedAt: 210 }, f2]);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "SQL injection /login" })).toBeNull();
+    expect(
+      findingsList().getByRole("button", { name: /TLS weak cipher/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(detailSpy.mock.calls.filter(([, id]) => id === "f_1")).toHaveLength(1);
+    expect(setStateSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Apply transition" })).toBeTruthy();
+  });
+
+  it("does not display a failed transition A error while B is selected", async () => {
+    const bDetail = deferred<FindingDetailView>();
+    const transition = deferred<Finding>();
+    const listSpy = vi.spyOn(wails, "findingsList").mockResolvedValue([f1, f2]);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockImplementation((_pid, id) =>
+        id === "f_2" ? bDetail.promise : Promise.resolve(detailFor(f1)),
+      );
+    vi.spyOn(wails, "findingSetState").mockReturnValue(transition.promise);
+
+    render(<ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.change(screen.getByLabelText("Move finding to status"), {
+      target: { value: "submitted" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply transition" }));
+    await waitFor(() => expect(wails.findingSetState).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(findingsList().getByRole("button", { name: /TLS weak cipher/ }));
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(project.id, "f_2"));
+    await act(async () => {
+      bDetail.resolve(detailFor(f2));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+
+    await act(async () => {
+      transition.reject(new Error("transition failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.queryByText("Applying…")).toBeNull());
+
+    expect(screen.getByRole("heading", { name: "TLS weak cipher" })).toBeTruthy();
+    expect(
+      findingsList().getByRole("button", { name: /TLS weak cipher/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.queryByText(/transition failed/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Apply transition" })).toBeTruthy();
+    expect(listSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes the findings list and current A detail after a normal transition", async () => {
+    const transition = deferred<Finding>();
+    const refresh = deferred<Finding[]>();
+    const refreshedDetail = deferred<FindingDetailView>();
+    const listSpy = vi
+      .spyOn(wails, "findingsList")
+      .mockResolvedValueOnce([f1, f2])
+      .mockImplementationOnce(() => refresh.promise);
+    const detailSpy = vi
+      .spyOn(wails, "findingDetail")
+      .mockResolvedValueOnce(detailFor(f1))
+      .mockImplementationOnce(() => refreshedDetail.promise);
+    vi.spyOn(wails, "findingSetState").mockReturnValue(transition.promise);
+
+    const { container } = render(
+      <ProjectFindingsPanel project={project} onOpenAsset={vi.fn()} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "SQL injection /login" })).toBeTruthy(),
+    );
+
+    fireEvent.change(screen.getByLabelText("Move finding to status"), {
+      target: { value: "submitted" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply transition" }));
+    await waitFor(() => expect(wails.findingSetState).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Applying…" })).toBeDisabled();
+
+    await act(async () => {
+      transition.resolve({ ...f1, state: "submitted" });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve([{ ...f1, state: "submitted", updatedAt: 210 }, f2]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledTimes(2));
+    expect(detailSpy).toHaveBeenLastCalledWith(project.id, "f_1");
+
+    await act(async () => {
+      refreshedDetail.resolve(detailFor({ ...f1, state: "submitted", updatedAt: 210 }));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.queryByText("Loading finding detail…")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Apply transition" })).toBeTruthy());
+
+    expect(screen.queryByText("Applying…")).toBeNull();
+    expect(container.querySelector(".project-finding-detail .finding-state-pill")?.textContent).toBe(
+      "submitted",
+    );
+    const rowStates = [...container.querySelectorAll(".project-finding-row .finding-state-pill")]
+      .map((el) => el.textContent);
+    expect(rowStates).toContain("submitted");
   });
 });

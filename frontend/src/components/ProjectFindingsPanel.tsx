@@ -118,6 +118,12 @@ export function ProjectFindingsPanel({
   projectRef.current = project.id;
   const listReqRef = useRef(0);
   const detailReqRef = useRef(0);
+  const selectedIdRef = useRef<string | null>(null);
+  const selectFinding = useCallback((id: string | null) => {
+    selectedIdRef.current = id;
+    setSelectedId(id);
+    setMoveError("");
+  }, []);
   useEffect(() => {
     return () => {
       projectRef.current = "";
@@ -174,7 +180,7 @@ export function ProjectFindingsPanel({
     listReqRef.current++;
     detailReqRef.current++;
     setFindings(null);
-    setSelectedId(null);
+    selectFinding(null);
     setDetail(null);
     setDetailError("");
     setDetailLoading(false);
@@ -189,22 +195,22 @@ export function ProjectFindingsPanel({
     setCategoryFilter("");
     setSortBy("updated");
     void loadFindings();
-  }, [project.id, loadFindings]);
+  }, [project.id, loadFindings, selectFinding]);
 
   useEffect(() => {
     if (!findings) return;
     if (focusFindingId) {
       const match = findings.find((f) => f.id === focusFindingId);
       if (match) {
-        setSelectedId(match.id);
+        selectFinding(match.id);
         setFocusNote("");
         return;
       }
       setFocusNote("The referenced finding is not available in this project.");
       return;
     }
-    if (!selectedId && findings.length > 0) setSelectedId(findings[0].id);
-  }, [findings, focusFindingId, selectedId]);
+    if (!selectedId && findings.length > 0) selectFinding(findings[0].id);
+  }, [findings, focusFindingId, selectedId, selectFinding]);
 
   useEffect(() => {
     let alive = true;
@@ -278,7 +284,7 @@ export function ProjectFindingsPanel({
   const startCreate = () => {
     setEditing({ ...emptyFinding(), affectedAssetIds: [] });
     setEditError("");
-    setSelectedId(null);
+    selectFinding(null);
     setDetail(null);
   };
 
@@ -298,7 +304,7 @@ export function ProjectFindingsPanel({
       const saved = await findingsSave(project.id, editing);
       setEditing(null);
       await loadFindings();
-      setSelectedId(saved.id);
+      selectFinding(saved.id);
       if (selectedId === saved.id) await loadDetail(saved.id);
     } catch (err) {
       setEditError(errorText(err));
@@ -312,7 +318,7 @@ export function ProjectFindingsPanel({
     setEditError("");
     try {
       await findingsDelete(project.id, f.id);
-      setSelectedId(null);
+      selectFinding(null);
       setDetail(null);
       await loadFindings();
     } catch (err) {
@@ -322,13 +328,16 @@ export function ProjectFindingsPanel({
 
   const applyTransition = async () => {
     if (!detail || !nextState) return;
+    const targetProjectId = project.id;
+    const targetFindingId = detail.finding.id;
+    const detailRequestAtStart = detailReqRef.current;
     setMovingState(true);
     setMoveError("");
     try {
       const amount = Number.parseInt(bounty, 10);
       await findingSetState(
-        project.id,
-        detail.finding.id,
+        targetProjectId,
+        targetFindingId,
         nextState,
         reportUrl,
         detail.finding.platformReportId ?? "",
@@ -336,9 +345,17 @@ export function ProjectFindingsPanel({
         detail.finding.currency ?? "USD",
       );
       await loadFindings();
-      await loadDetail(detail.finding.id);
+      if (
+        projectRef.current === targetProjectId &&
+        selectedIdRef.current === targetFindingId &&
+        detailReqRef.current === detailRequestAtStart
+      ) {
+        await loadDetail(targetFindingId);
+      }
     } catch (err) {
-      setMoveError(errorText(err));
+      if (projectRef.current === targetProjectId && selectedIdRef.current === targetFindingId) {
+        setMoveError(errorText(err));
+      }
     } finally {
       setMovingState(false);
     }
@@ -500,7 +517,7 @@ export function ProjectFindingsPanel({
                     type="button"
                     className={`project-finding-row ${selectedId === f.id ? "is-selected" : ""}`}
                     onClick={() => {
-                      setSelectedId(f.id);
+                      selectFinding(f.id);
                       setEditing(null);
                       setFocusNote("");
                     }}
