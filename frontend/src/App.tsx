@@ -16,7 +16,7 @@ import { errorText, toast } from "./stores/toastStore";
 import { ContextMenu } from "./components/ContextMenu";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { CreateProjectModal } from "./components/CreateProjectModal";
-import { ProjectWorkspace, type ProjectWorkspaceTab } from "./components/ProjectWorkspace";
+import { ProjectWorkspace } from "./components/ProjectWorkspace";
 import { OperationsWorkspace } from "./components/OperationsWorkspace";
 import { LibraryWorkspace, type LibraryTab } from "./components/LibraryWorkspace";
 import { WorkbenchPanel, type WorkbenchRequest } from "./components/WorkbenchPanel";
@@ -24,7 +24,6 @@ import type { SettingsTab } from "./components/SettingsPage";
 import { usePlaybookStore } from "./stores/playbookStore";
 import { useRunStore } from "./stores/runStore";
 import { useSettings } from "./features/settings/useSettings";
-import { PROJECTS_CHANGED_EVENT } from "./lib/projectEvents";
 import { buildPaletteCommands } from "./app/palette/buildPaletteCommands";
 import { useWorkbenchNavigation } from "./app/workbench/useWorkbenchNavigation";
 import { useRuntimeEvents } from "./app/runtime/useRuntimeEvents";
@@ -32,6 +31,7 @@ import { useKeyboardShortcuts } from "./app/keyboard/useKeyboardShortcuts";
 import { useAppSidebar } from "./app/sidebar/useAppSidebar";
 import { useCompositorControls } from "./app/compositor/useCompositorControls";
 import { useSecurityGateActions } from "./app/security/useSecurityGateActions";
+import { useProjectNavigation } from "./app/projects/useProjectNavigation";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
@@ -109,8 +109,6 @@ export default function App() {
     void import("./components/MarkdownBody");
   }, []);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
-  const [projects, setProjectsState] = useState<WorkspaceEntry[]>([]);
-  const projectsRef = useRef<WorkspaceEntry[]>([]);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("basic");
@@ -120,7 +118,6 @@ export default function App() {
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [whichKeyVisible, setWhichKeyVisible] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
-  const [projectWorkspaceId, setProjectWorkspaceId] = useState<string | null>(null);
   const [operationsOpen, setOperationsOpen] = useState(false);
   const [operationsFocusRunId, setOperationsFocusRunId] = useState<string | null>(null);
   const [operationsSession, setOperationsSession] = useState(0);
@@ -129,31 +126,6 @@ export default function App() {
   const [librarySession, setLibrarySession] = useState(0);
   const [workbench, setWorkbench] = useState<WorkbenchRequest | null>(null);
   const workbenchReturnTask = useRef<string | null>(null);
-  const [projectDestination, setProjectDestination] = useState<{
-    tab: ProjectWorkspaceTab;
-    findingId?: string;
-    assetId?: string;
-    assetValue?: string;
-  } | null>(null);
-  const projectReloadSeq = useRef(0);
-  const projectWriteSeq = useRef(0);
-  const commitProjects = useCallback((list: WorkspaceEntry[]) => {
-    projectWriteSeq.current += 1;
-    projectsRef.current = list;
-    setProjectsState(list);
-  }, []);
-  const reloadProjects = useCallback(() => {
-    const seq = ++projectReloadSeq.current;
-    const writeSeq = projectWriteSeq.current;
-    return workspaceList()
-      .then((list) => {
-        if (seq !== projectReloadSeq.current || writeSeq !== projectWriteSeq.current) return;
-        commitProjects(list);
-        setProjectWorkspaceId((cur) => (cur && list.some((p) => p.id === cur) ? cur : null));
-        setWorkbench((cur) => (cur && list.some((p) => p.id === cur.projectId) ? cur : null));
-      })
-      .catch(() => undefined);
-  }, [commitProjects]);
 
   const {
     activeWorkspace,
@@ -184,6 +156,47 @@ export default function App() {
   const notifyWorkbenchError = useCallback((message: string, detail?: string) => {
     toast.error(message, detail);
   }, []);
+  const tasks = useTaskStore((s) => s.tasks);
+  const activeConvId = useChatStore((s) => s.activeConvId);
+  const autonomyMode = useChatStore((s) => s.autonomyMode);
+  const conversations = useChatStore((s) => s.conversations);
+  const pendingWorkspaceId = useChatStore((s) => s.pendingWorkspaceId);
+  const setPendingWorkspace = useChatStore((s) => s.setPendingWorkspace);
+
+  const ensureChatSurfaceRef = useRef<() => void>(() => {});
+  const requestCreateProject = useCallback(() => setCreateProjectOpen(true), []);
+  const onProjectRegistryCommitted = useCallback((list: WorkspaceEntry[]) => {
+    setWorkbench((cur) => (cur && list.some((p) => p.id === cur.projectId) ? cur : null));
+  }, []);
+  const ensureChatSurfaceForProject = useCallback(
+    () => ensureChatSurfaceRef.current(),
+    [],
+  );
+  const {
+    projects,
+    projectsRef,
+    projectReloadSeq,
+    projectWriteSeq,
+    commitProjects,
+    reloadProjects,
+    projectWorkspaceId,
+    projectDestination,
+    projectWorkspace,
+    openProjectWorkspace,
+    openProjectDestination,
+    openProjectsDestination,
+    handleProjectCreated,
+    resetProjectSurface,
+  } = useProjectNavigation({
+    triggerCanvasSwitch,
+    ensureChatSurface: ensureChatSurfaceForProject,
+    activeConvId,
+    conversations,
+    pendingWorkspaceId,
+    onRequestCreateProject: requestCreateProject,
+    onProjectRegistryCommitted,
+  });
+
   const {
     openWorkbenchProject,
     openWorkbenchForTask,
@@ -219,12 +232,6 @@ export default function App() {
     toggleSidebarPin,
   } = useAppSidebar();
 
-  const tasks = useTaskStore((s) => s.tasks);
-  const activeConvId = useChatStore((s) => s.activeConvId);
-  const autonomyMode = useChatStore((s) => s.autonomyMode);
-  const conversations = useChatStore((s) => s.conversations);
-  const pendingWorkspaceId = useChatStore((s) => s.pendingWorkspaceId);
-  const setPendingWorkspace = useChatStore((s) => s.setPendingWorkspace);
   const activeConvWorkspaceId = useMemo(
     () =>
       activeConvId
@@ -441,17 +448,10 @@ export default function App() {
         if (alive) setWorkspace(info);
       })
       .catch(() => undefined);
-    void reloadProjects();
-    const onChange = () => {
-      void reloadProjects();
-    };
-    window.addEventListener(PROJECTS_CHANGED_EVENT, onChange);
     return () => {
       alive = false;
-      projectReloadSeq.current++;
-      window.removeEventListener(PROJECTS_CHANGED_EVENT, onChange);
     };
-  }, [reloadProjects]);
+  }, []);
 
   useEffect(() => {
     if (paletteOpen) void reloadProjects();
@@ -468,8 +468,7 @@ export default function App() {
 
   const ensureChatSurface = useCallback(() => {
     invalidatePendingTaskWorkbench();
-    setProjectWorkspaceId(null);
-    setProjectDestination(null);
+    resetProjectSurface();
     setOperationsOpen(false);
     setLibraryOpen(false);
     workbenchReturnTask.current = null;
@@ -480,7 +479,8 @@ export default function App() {
       setTasksOpen(true);
     }
     setFocusedTile("chat");
-  }, [activeWorkspace, invalidatePendingTaskWorkbench, soloTile]);
+  }, [activeWorkspace, invalidatePendingTaskWorkbench, resetProjectSurface, soloTile]);
+  ensureChatSurfaceRef.current = ensureChatSurface;
 
   const newChat = useCallback(() => {
     ensureChatSurface();
@@ -511,25 +511,6 @@ export default function App() {
       toast.error("Could not start private session", errorText(err));
     }
   }, [ensureChatSurface, setConversations, switchTileFocus]);
-
-  const openProjectWorkspace = useCallback((project: WorkspaceEntry) => {
-    triggerCanvasSwitch();
-    ensureChatSurface();
-    setProjectWorkspaceId(project.id);
-    setProjectDestination({ tab: "overview" });
-  }, [ensureChatSurface, triggerCanvasSwitch]);
-
-  const openProjectDestination = useCallback(
-    (projectId: string, tab: ProjectWorkspaceTab, findingId?: string) => {
-      const project = projects.find((p) => p.id === projectId);
-      if (!project) return;
-      triggerCanvasSwitch();
-      ensureChatSurface();
-      setProjectWorkspaceId(project.id);
-      setProjectDestination({ tab, findingId });
-    },
-    [ensureChatSurface, projects, triggerCanvasSwitch],
-  );
 
   const openOperations = useCallback(
     (runId: string | null = null) => {
@@ -622,30 +603,6 @@ export default function App() {
       input?.focus();
     });
   }, [ensureChatSurface, resetChat, setPendingWorkspace]);
-
-  const openProjectsDestination = useCallback(() => {
-    if (projects.length === 0) {
-      setCreateProjectOpen(true);
-      return;
-    }
-    const currentWsId = activeConvId
-      ? conversations.find((c) => c.id === activeConvId)?.workspaceId
-      : pendingWorkspaceId;
-    const preferred =
-      (currentWsId && projects.find((p) => p.id === currentWsId)) || projects[0];
-    openProjectWorkspace(preferred);
-  }, [activeConvId, conversations, openProjectWorkspace, pendingWorkspaceId, projects]);
-
-  const handleProjectCreated = useCallback(
-    (entry: WorkspaceEntry) => {
-      const prev = projectsRef.current;
-      const next = prev.some((p) => p.id === entry.id) ? prev : [...prev, entry];
-      commitProjects(next);
-      void reloadProjects();
-      openProjectWorkspace(entry);
-    },
-    [commitProjects, openProjectWorkspace, reloadProjects],
-  );
 
   const getTasks = useCallback(() => useTaskStore.getState().tasks, []);
 
@@ -844,10 +801,6 @@ export default function App() {
   }, [conversations, activeConvId]);
 
   const activeConvTitle = activeConv?.title || (activeConvId ? "Chat" : "Agent1337");
-  const projectWorkspace = useMemo(
-    () => (projectWorkspaceId ? projects.find((p) => p.id === projectWorkspaceId) ?? null : null),
-    [projects, projectWorkspaceId],
-  );
   const tileTitle = libraryOpen
     ? "Library"
     : operationsOpen
