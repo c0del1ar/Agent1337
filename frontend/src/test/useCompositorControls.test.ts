@@ -361,3 +361,150 @@ describe("useCompositorControls — direct setters, rerender, and StrictMode", (
     unmount();
   });
 });
+
+describe("useCompositorControls — updater purity and batching regressions", () => {
+  it("cycleWorkspace triggers exactly one canvas transition per call under StrictMode", () => {
+    vi.useFakeTimers();
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(React.StrictMode, null, children);
+    const { result, unmount } = renderHook(() => useCompositorControls(), { wrapper });
+
+    act(() => result.current.cycleWorkspace());
+    expect(result.current.activeWorkspace).toBe(3);
+    expect(result.current.soloTile).toBe("tasks");
+    expect(result.current.focusedTile).toBe("tasks");
+    expect(result.current.tasksOpen).toBe(true);
+    expect(result.current.canvasSwitching).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(160);
+    });
+    expect(result.current.canvasSwitching).toBe(false);
+
+    act(() => result.current.cycleWorkspace());
+    expect(result.current.activeWorkspace).toBe(1);
+    expect(result.current.soloTile).toBe("chat");
+    expect(result.current.tasksOpen).toBe(false);
+    expect(result.current.focusedTile).toBe("chat");
+    expect(result.current.canvasSwitching).toBe(true);
+    unmount();
+  });
+
+  it("switchTileFocus schedules exactly one animation frame per invocation under StrictMode", () => {
+    const raf = stubAnimationFrames();
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(React.StrictMode, null, children);
+    const { result, unmount } = renderHook(() => useCompositorControls(), { wrapper });
+
+    act(() => result.current.switchTileFocus("tasks", true));
+    expect(result.current.focusedTile).toBe("tasks");
+    expect(raf.frames).toHaveLength(1);
+
+    act(() => result.current.switchTileFocus("chat", true));
+    expect(result.current.focusedTile).toBe("chat");
+    expect(raf.frames).toHaveLength(2);
+    unmount();
+  });
+
+  it("toggleSolo preserves solo and focus behavior under StrictMode", () => {
+    vi.useFakeTimers();
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(React.StrictMode, null, children);
+    const { result, unmount } = renderHook(() => useCompositorControls(), { wrapper });
+
+    act(() => result.current.toggleSolo("tasks"));
+    expect(result.current.soloTile).toBe("tasks");
+    expect(result.current.focusedTile).toBe("tasks");
+    expect(result.current.canvasSwitching).toBe(true);
+
+    act(() => result.current.toggleSolo("tasks"));
+    expect(result.current.soloTile).toBeNull();
+    expect(result.current.focusedTile).toBe("tasks");
+
+    act(() => result.current.toggleSolo("chat"));
+    expect(result.current.soloTile).toBe("chat");
+    expect(result.current.focusedTile).toBe("chat");
+    unmount();
+  });
+
+  it("toggleTasks clears chat solo only when opening and preserves tasks solo", () => {
+    const first = renderHook(() => useCompositorControls());
+    act(() => first.result.current.toggleSolo("chat"));
+    act(() => first.result.current.toggleTasks());
+    expect(first.result.current.tasksOpen).toBe(false);
+    expect(first.result.current.soloTile).toBe("chat");
+    act(() => first.result.current.toggleTasks());
+    expect(first.result.current.tasksOpen).toBe(true);
+    expect(first.result.current.soloTile).toBeNull();
+    first.unmount();
+
+    const second = renderHook(() => useCompositorControls());
+    act(() => {
+      second.result.current.setSoloTile("tasks");
+      second.result.current.setTasksOpen(false);
+    });
+    act(() => second.result.current.toggleTasks());
+    expect(second.result.current.tasksOpen).toBe(true);
+    expect(second.result.current.soloTile).toBe("tasks");
+    second.unmount();
+  });
+
+  it("keeps repeated batched action calls behaving like sequential interactions", () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useCompositorControls());
+
+    act(() => {
+      result.current.toggleTasks();
+      result.current.toggleTasks();
+    });
+    expect(result.current.tasksOpen).toBe(true);
+
+    act(() => {
+      result.current.toggleSolo("chat");
+      result.current.toggleSolo("chat");
+    });
+    expect(result.current.soloTile).toBeNull();
+    expect(result.current.focusedTile).toBe("chat");
+
+    act(() => {
+      result.current.switchTileFocus();
+      result.current.switchTileFocus();
+    });
+    expect(result.current.focusedTile).toBe("chat");
+
+    act(() => {
+      result.current.cycleWorkspace();
+      result.current.cycleWorkspace();
+    });
+    expect(result.current.activeWorkspace).toBe(1);
+    expect(result.current.soloTile).toBe("chat");
+    expect(result.current.canvasSwitching).toBe(true);
+  });
+
+  it("supports functional direct setters across batched calls", () => {
+    const { result } = renderHook(() => useCompositorControls());
+
+    act(() => {
+      result.current.setTasksOpen((prev) => !prev);
+      result.current.setTasksOpen((prev) => !prev);
+      result.current.setFocusedTile((prev) => (prev === "chat" ? "tasks" : "chat"));
+      result.current.setFocusedTile((prev) => (prev === "chat" ? "tasks" : "chat"));
+      result.current.setSoloTile((prev) => (prev ? null : "chat"));
+      result.current.setSoloTile((prev) => (prev ? null : "chat"));
+    });
+
+    expect(result.current.tasksOpen).toBe(true);
+    expect(result.current.focusedTile).toBe("chat");
+    expect(result.current.soloTile).toBeNull();
+  });
+
+  it("schedules no animation frame from non-focusing switchTileFocus calls", () => {
+    const raf = stubAnimationFrames();
+    const { result } = renderHook(() => useCompositorControls());
+    act(() => {
+      result.current.switchTileFocus("tasks");
+      result.current.switchTileFocus("chat");
+    });
+    expect(raf.frames).toHaveLength(0);
+  });
+});
