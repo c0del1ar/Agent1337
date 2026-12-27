@@ -4,31 +4,81 @@ package main
 // daftar/pembatalan baris agen, dan jawaban ask_user.
 
 import (
+	"sync"
+
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/store"
 )
 
+// conversationModeLock mengembalikan lock serial per conversation. Peta
+// dilindungi modeMu; lock-nya sendiri tidak pernah dipegang saat modeMu
+// dipegang.
+func (a *App) conversationModeLock(convID string) *sync.Mutex {
+	a.modeMu.Lock()
+	defer a.modeMu.Unlock()
+	if a.modeLocks == nil {
+		a.modeLocks = make(map[string]*sync.Mutex)
+	}
+	if a.modeLastSeq == nil {
+		a.modeLastSeq = make(map[string]uint64)
+	}
+	lock := a.modeLocks[convID]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		a.modeLocks[convID] = lock
+	}
+	return lock
+}
+
 // AgentModeGet mengembalikan mode otonomi aktif untuk satu conversation
 // (PLAN/13): override per-conversation → default global → standard.
 func (a *App) AgentModeGet(convID string) (string, error) {
+	lock := a.conversationModeLock(convID)
+	lock.Lock()
+	defer lock.Unlock()
 	return string(gateway.ModeFor(a.ctx, a.db, convID)), nil
 }
 
 // AgentModeSet mengganti mode otonomi conversation (plan | cautious |
 // standard | full). Setiap perubahan masuk audit dengan mode sebelum/
 // sesudah — "kapan full access dinyalakan" harus bisa direkonstruksi.
+//
+// Penulisan diserialkan per conversation. Nomor urut diambil saat call
+// masuk; bila call dengan nomor lebih lama baru mendapat lock setelah call
+// lebih baru menulis, call lama dilewati sehingga setting akhir selalu
+// mengikuti pilihan user terbaru.
 func (a *App) AgentModeSet(convID, mode string) (string, error) {
 	parsed, err := gateway.ParseMode(mode)
 	if err != nil {
 		return "", err
 	}
+	lock := a.conversationModeLock(convID)
+	a.modeMu.Lock()
+	a.modeSeq++
+	seq := a.modeSeq
+	a.modeMu.Unlock()
+
+	lock.Lock()
+	defer lock.Unlock()
+
+	a.modeMu.Lock()
+	last := a.modeLastSeq[convID]
+	a.modeMu.Unlock()
+	if seq < last {
+		// Call lama kalah oleh call yang lebih baru; jangan timpa setting.
+		return string(gateway.ModeFor(a.ctx, a.db, convID)), nil
+	}
+
 	prev := string(gateway.ModeFor(a.ctx, a.db, convID))
 	if _, err := a.SettingsSave(map[string]string{
 		"agent.mode." + convID: marshalSetting(string(parsed)),
 	}); err != nil {
 		return "", err
 	}
+	a.modeMu.Lock()
+	a.modeLastSeq[convID] = seq
+	a.modeMu.Unlock()
 	if err := a.audit.Record(audit.EventModeChange, "", "", audit.Detail{
 		"conv": convID, "from": prev, "to": string(parsed),
 	}, audit.OutcomeOk); err != nil {

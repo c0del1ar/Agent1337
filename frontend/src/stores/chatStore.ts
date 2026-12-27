@@ -185,6 +185,15 @@ interface ChatState {
   removeAttachment: (id: string) => void;
   setComposerText: (text: string) => void;
   /**
+   * consumeSubmittedDraft menghapus hanya snapshot teks/attachment yang
+   * dikirim untuk percakapan asal, tanpa menyentuh percakapan aktif lain
+   * atau draft yang lebih baru di percakapan yang sama.
+   */
+  consumeSubmittedDraft: (
+    draftKey: string,
+    submitted: { text: string; attachmentIds: string[] },
+  ) => void;
+  /**
    * Proyek yang percakapan BARU berikutnya ikuti (multi-workspace):
    * di-set tombol "New chat" di bawah sebuah project, dikonsumsi
    * ensureConversation saat percakapan benar-benar dibuat, dan dibuang
@@ -680,6 +689,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
         composerText: text,
         drafts: { ...state.drafts, [key]: { text, attachments: state.attachments } },
       };
+    }),
+
+  consumeSubmittedDraft: (draftKey, submitted) =>
+    set((state) => {
+      const activeKey = state.activeConvId ?? "__new__";
+      const isActive = activeKey === draftKey;
+      const existing = state.drafts[draftKey];
+      if (!isActive && !existing) return state;
+      const current = isActive
+        ? { text: state.composerText, attachments: state.attachments }
+        : existing!;
+      const nextText = current.text === submitted.text ? "" : current.text;
+      const submittedIds = new Set(submitted.attachmentIds);
+      const nextAttachments = current.attachments.filter((a) => !submittedIds.has(a.id));
+      if (nextText === current.text && nextAttachments.length === current.attachments.length) {
+        return state;
+      }
+      const drafts = {
+        ...state.drafts,
+        [draftKey]: { text: nextText, attachments: nextAttachments },
+      };
+      return isActive
+        ? { ...state, composerText: nextText, attachments: nextAttachments, drafts }
+        : { ...state, drafts };
     }),
 
   setPendingWorkspace: (wsId) => set({ pendingWorkspaceId: wsId }),

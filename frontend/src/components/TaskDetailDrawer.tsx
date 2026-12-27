@@ -55,6 +55,13 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
   const active = task ? ["queued", "running", "canceling"].includes(task.status) : false;
   const taskIdRef = useRef(taskId);
   taskIdRef.current = taskId;
+  const lastSessionTaskIdRef = useRef(taskId);
+  const viewSessionRef = useRef(0);
+  if (lastSessionTaskIdRef.current !== taskId) {
+    lastSessionTaskIdRef.current = taskId;
+    viewSessionRef.current += 1;
+  }
+  const retryNoteSeqRef = useRef(0);
   const aliveRef = useRef(true);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -81,8 +88,16 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
 
   const reloadTask = useCallback(async () => {
     const requestedTaskId = taskId;
+    const requestedSession = viewSessionRef.current;
     const next = await taskGet(requestedTaskId);
-    if (!next || !aliveRef.current || taskIdRef.current !== requestedTaskId) return;
+    if (
+      !next ||
+      !aliveRef.current ||
+      taskIdRef.current !== requestedTaskId ||
+      viewSessionRef.current !== requestedSession
+    ) {
+      return;
+    }
     setDbTask(next);
   }, [taskId]);
 
@@ -254,9 +269,18 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
                 title="Run this tool again with the same parameters"
                 onClick={() => {
                   const retryTaskId = task.id;
+                  const retrySession = viewSessionRef.current;
+                  const retrySeq = ++retryNoteSeqRef.current;
                   taskRetry(retryTaskId)
                     .then((r) => {
-                      if (!aliveRef.current || taskIdRef.current !== retryTaskId) return;
+                      if (
+                        !aliveRef.current ||
+                        taskIdRef.current !== retryTaskId ||
+                        viewSessionRef.current !== retrySession ||
+                        retryNoteSeqRef.current !== retrySeq
+                      ) {
+                        return;
+                      }
                       setRunNote(
                         r.status === "ok"
                           ? `Re-run submitted: ${r.taskId}`
@@ -266,7 +290,14 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
                       );
                     })
                     .catch((err) => {
-                      if (!aliveRef.current || taskIdRef.current !== retryTaskId) return;
+                      if (
+                        !aliveRef.current ||
+                        taskIdRef.current !== retryTaskId ||
+                        viewSessionRef.current !== retrySession ||
+                        retryNoteSeqRef.current !== retrySeq
+                      ) {
+                        return;
+                      }
                       setRunNote(String(err));
                     });
                 }}

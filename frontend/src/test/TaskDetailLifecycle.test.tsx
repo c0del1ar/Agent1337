@@ -301,4 +301,119 @@ describe("TaskDetailDrawer task-switch lifecycle", () => {
     expect(screen.queryByAltText("Preview a.png")).toBeNull();
   });
 
+
+  it("ignores an older A reload completing after A → B → A and a newer A load", async () => {
+    const taskA = task("t_a");
+    const taskB = task("t_b");
+    const oldReload = deferred<TaskDTO | null>();
+    let aCalls = 0;
+    vi.spyOn(wails, "taskGet").mockImplementation((id) => {
+      if (id === "t_b") return Promise.resolve(taskB);
+      aCalls += 1;
+      if (aCalls === 1) return Promise.resolve(taskA);
+      if (aCalls === 2) return oldReload.promise;
+      return Promise.resolve(taskA);
+    });
+    const detectionSave = deferred<void>();
+    vi.spyOn(wails, "taskSetDetection").mockReturnValue(detectionSave.promise);
+
+    const { container, rerender } = render(
+      <TaskDetailDrawer taskId="t_a" onClose={vi.fn()} />,
+    );
+    expect(await screen.findByRole("dialog", { name: "Task detail shell_run" })).toBeTruthy();
+    await openTab(container, "Detection");
+    fireEvent.click(screen.getByRole("button", { name: "Save assessment" }));
+    await waitFor(() => expect(wails.taskSetDetection).toHaveBeenCalledWith("t_a", "", "", ""));
+    await act(async () => {
+      detectionSave.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(aCalls).toBe(2));
+
+    rerender(<TaskDetailDrawer taskId="t_b" onClose={vi.fn()} />);
+    expect(await screen.findByRole("dialog", { name: "Task detail cookie_audit" })).toBeTruthy();
+    rerender(<TaskDetailDrawer taskId="t_a" onClose={vi.fn()} />);
+    expect(await screen.findByRole("dialog", { name: "Task detail shell_run" })).toBeTruthy();
+    expect(aCalls).toBe(3);
+
+    await act(async () => {
+      oldReload.resolve({ ...taskA, tool: "old_tool" });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("dialog", { name: "Task detail shell_run" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Task detail old_tool" })).toBeNull();
+  });
+
+  it("ignores an older A retry note after reopening A and starting a newer retry", async () => {
+    const taskA = task("t_a");
+    const taskB = task("t_b");
+    const firstRetry = deferred<Awaited<ReturnType<typeof wails.taskRetry>>>();
+    const secondRetry = deferred<Awaited<ReturnType<typeof wails.taskRetry>>>();
+    vi.spyOn(wails, "taskGet").mockImplementation(async (id) =>
+      id === "t_a" ? taskA : taskB,
+    );
+    vi.spyOn(wails, "taskRetry")
+      .mockReturnValueOnce(firstRetry.promise)
+      .mockReturnValueOnce(secondRetry.promise);
+
+    const { rerender } = render(<TaskDetailDrawer taskId="t_a" onClose={vi.fn()} />);
+    expect(await screen.findByRole("dialog", { name: "Task detail shell_run" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+    await waitFor(() => expect(wails.taskRetry).toHaveBeenCalledTimes(1));
+
+    rerender(<TaskDetailDrawer taskId="t_b" onClose={vi.fn()} />);
+    expect(await screen.findByRole("dialog", { name: "Task detail cookie_audit" })).toBeTruthy();
+    rerender(<TaskDetailDrawer taskId="t_a" onClose={vi.fn()} />);
+    expect(await screen.findByRole("dialog", { name: "Task detail shell_run" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+    await waitFor(() => expect(wails.taskRetry).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      secondRetry.resolve({ status: "ok", taskId: "t_sha_new" } as never);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Re-run submitted: t_sha_new")).toBeTruthy();
+
+    await act(async () => {
+      firstRetry.resolve({ status: "ok", taskId: "t_sha_old" } as never);
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Re-run submitted: t_sha_new")).toBeTruthy();
+    expect(screen.queryByText(/t_sha_old/)).toBeNull();
+  });
+
+  it("shows a normal retry note and refreshes detail after a normal reload", async () => {
+    const initial = task("t_a");
+    const refreshed = { ...initial, status: "failed" as const, failReason: "reloaded" };
+    let gets = 0;
+    vi.spyOn(wails, "taskGet").mockImplementation(async () => {
+      gets += 1;
+      return gets === 1 ? initial : refreshed;
+    });
+    const detectionSave = deferred<void>();
+    vi.spyOn(wails, "taskSetDetection").mockReturnValue(detectionSave.promise);
+    const retry = deferred<Awaited<ReturnType<typeof wails.taskRetry>>>();
+    vi.spyOn(wails, "taskRetry").mockReturnValue(retry.promise);
+
+    const { container } = render(<TaskDetailDrawer taskId="t_a" onClose={vi.fn()} />);
+    expect(await screen.findByRole("dialog", { name: "Task detail shell_run" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+    await act(async () => {
+      retry.resolve({ status: "ok", taskId: "t_retry_ok" } as never);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Re-run submitted: t_retry_ok")).toBeTruthy();
+
+    await openTab(container, "Detection");
+    fireEvent.click(screen.getByRole("button", { name: "Save assessment" }));
+    await waitFor(() => expect(wails.taskSetDetection).toHaveBeenCalled());
+    await act(async () => {
+      detectionSave.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(gets).toBe(2));
+    await waitFor(() => expect(container.textContent).toContain("reloaded"));
+  });
+
 });

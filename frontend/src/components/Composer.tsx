@@ -40,7 +40,11 @@ import {
   type SlashCommand,
 } from "../lib/slashCommands";
 import { useAgentStore } from "../stores/agentStore";
-import { getChatTurnToken, useChatStore } from "../stores/chatStore";
+import {
+  getChatNavigationToken,
+  getChatTurnToken,
+  useChatStore,
+} from "../stores/chatStore";
 import {
   useOffensiveScopeHint,
   useOffensiveScopeBannerVisible,
@@ -129,6 +133,10 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   // Satu fetch per root: generasi menaik membatalkan respons basi dan
   // mencegah request dobel selagi in-flight.
   const mentionFetchGen = useRef(0);
+  const modeReqSeqRef = useRef<Map<string, number>>(new Map());
+  const modeIntentRef = useRef<
+    Map<string, { seq: number; mode: AgentMode; pending: boolean }>
+  >(new Map());
 
   useEffect(() => {
     setSlashIndex(0);
@@ -195,10 +203,22 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     if (!activeConvId) {
       return;
     }
+    const intent = modeIntentRef.current.get(activeConvId);
+    if (intent?.pending) {
+      // Mode write untuk conversation ini masih in-flight; tampilkan intent
+      // terbaru dan jangan biarkan modeGet lama menimpanya.
+      setMode(intent.mode);
+      return;
+    }
     let cancelled = false;
+    const seqAtStart = modeReqSeqRef.current.get(activeConvId) ?? 0;
     agentModeGet(activeConvId)
       .then((next) => {
-        if (!cancelled && useChatStore.getState().activeConvId === activeConvId) setMode(next);
+        if (!cancelled && useChatStore.getState().activeConvId === activeConvId) {
+          if ((modeReqSeqRef.current.get(activeConvId) ?? 0) !== seqAtStart) return;
+          if (modeIntentRef.current.get(activeConvId)?.pending) return;
+          setMode(next);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -213,14 +233,30 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
 
   const applyMode = (next: AgentMode) => {
     const convId = activeConvId;
-    setMode(next);
-    if (convId) {
-      agentModeSet(convId, next)
-        .then((saved) => {
-          if (useChatStore.getState().activeConvId === convId) setMode(saved);
-        })
-        .catch(() => undefined);
+    if (!convId) {
+      setMode(next);
+      return;
     }
+    const seq = (modeReqSeqRef.current.get(convId) ?? 0) + 1;
+    modeReqSeqRef.current.set(convId, seq);
+    modeIntentRef.current.set(convId, { seq, mode: next, pending: true });
+    setMode(next);
+    agentModeSet(convId, next)
+      .then((saved) => {
+        if (modeReqSeqRef.current.get(convId) !== seq) return;
+        const intent = modeIntentRef.current.get(convId);
+        if (intent?.seq === seq) {
+          modeIntentRef.current.set(convId, { seq, mode: saved, pending: false });
+        }
+        if (useChatStore.getState().activeConvId === convId) setMode(saved);
+      })
+      .catch(() => {
+        if (modeReqSeqRef.current.get(convId) !== seq) return;
+        const intent = modeIntentRef.current.get(convId);
+        if (intent?.seq === seq) {
+          modeIntentRef.current.set(convId, { ...intent, pending: false });
+        }
+      });
   };
 
   const openPreview = async (id: string) => {
@@ -307,6 +343,8 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     }
 
     const startingConvId = useChatStore.getState().activeConvId;
+    const submittedDraftText = value;
+    const submittedAttachmentIds = attachments.map((a) => a.id);
     const convId = await onEnsureConversation();
     if (!convId) {
       if (useChatStore.getState().activeConvId === startingConvId) {
@@ -314,28 +352,33 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
       }
       return;
     }
+    let draftKey = startingConvId ?? "__new__";
+    if (startingConvId === null && useChatStore.getState().activeConvId === convId) {
+      draftKey = convId;
+    }
     if (mode) {
       await agentModeSet(convId, mode).catch(() => undefined);
     }
-    const ids = attachments.map((a) => a.id);
     const stillActive = () => useChatStore.getState().activeConvId === convId;
     let turnToken = getChatTurnToken();
     // Optimis seketika: bubble user + indikator giliran tampil tanpa
-    // menunggu round-trip chatSend atau delta pertama provider. Kalau user
-    // sudah berpindah percakapan selama await, jangan cemari chat baru.
+    // menunggu round-trip chatSend atau delta pertama provider. Draft asli
+    // tetap disimpan sampai backend mengonfirmasi send sukses.
     if (stillActive()) {
       useChatStore.getState().applyLocalUser(convId, text);
       useChatStore.getState().beginTurn(convId);
       turnToken = getChatTurnToken();
-      setValue("");
     }
     try {
       // Saat giliran lain berjalan backend mengantre, bukan menolak —
       // jadi bubble di sini akan cocok dengan riwayat setelah giliran
       // berjalan.
-      await chatSend(convId, text, ids);
-      // Attachment dikonsumsi giliran ini.
-      if (stillActive()) attachments.forEach((a) => removeAttachment(a.id));
+      await chatSend(convId, text, submittedAttachmentIds);
+      // Konsumsi hanya snapshot draft yang dikirim, untuk percakapan asal.
+      useChatStore.getState().consumeSubmittedDraft(draftKey, {
+        text: submittedDraftText,
+        attachmentIds: submittedAttachmentIds,
+      });
     } catch (err) {
       if (stillActive() && getChatTurnToken() === turnToken) {
         useChatStore.getState().cancelPendingTurn();
@@ -355,19 +398,24 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   };
 
   const pick = async (kind: "auto" | "folder") => {
+    const convId = useChatStore.getState().activeConvId ?? "";
+    const navToken = getChatNavigationToken();
+    const ownsPicker = () =>
+      (useChatStore.getState().activeConvId ?? "") === convId &&
+      getChatNavigationToken() === navToken;
     try {
       // convID aktif disimpan untuk simetri binding; lampiran live-reference
       // menunjuk file/folder di path aslinya (tidak ada salinan).
-      const convId = useChatStore.getState().activeConvId ?? "";
       const a =
         kind === "folder"
           ? await attachmentPickFolder(convId)
           : await attachmentPick(kind, convId);
-      if (a && (useChatStore.getState().activeConvId ?? "") === convId) addAttachment(a);
+      if (a && ownsPicker()) addAttachment(a);
     } catch (err) {
-      // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan.
+      // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan
+      // hanya bila picker masih milik percakapan/sesi yang sama.
       const msg = String(err).replace(/^Error:\s*/, "");
-      if (msg) setAttachError(msg);
+      if (msg && ownsPicker()) setAttachError(msg);
     }
   };
 
