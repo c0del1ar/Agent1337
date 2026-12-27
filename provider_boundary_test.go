@@ -306,3 +306,58 @@ func TestProviderTimeoutClassified(t *testing.T) {
 		t.Fatalf("timeout classification = %q", kind)
 	}
 }
+
+func TestLLMErrorTextRedactsCredential(t *testing.T) {
+	const canary = "CANARY-LLM-ERROR-SECRET-123456"
+	statusSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = fmt.Fprint(w, "bad request echo "+r.Header.Get("Authorization"))
+	}))
+	t.Cleanup(statusSrv.Close)
+	client := llm.New(llm.Config{BaseURL: statusSrv.URL + "/v1", APIKey: canary, Model: "m"})
+	_, err := client.StreamChat(context.Background(), llm.Request{
+		Messages: []llm.Message{{Role: llm.RoleUser, Content: "hi"}},
+	}, func(llm.StreamEvent) error { return nil })
+	if err == nil {
+		t.Fatal("expected HTTP 400 error")
+	}
+	if strings.Contains(err.Error(), canary) || strings.Contains(err.Error(), canary[4:len(canary)-4]) {
+		t.Fatalf("LLM status error leaked credential: %v", err)
+	}
+
+	sseSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: {\"error\":{\"message\":\"upstream echo %s\"}}\n\n", canary)
+	}))
+	t.Cleanup(sseSrv.Close)
+	client = llm.New(llm.Config{BaseURL: sseSrv.URL + "/v1", APIKey: canary, Model: "m"})
+	_, err = client.StreamChat(context.Background(), llm.Request{
+		Messages: []llm.Message{{Role: llm.RoleUser, Content: "hi"}},
+	}, func(llm.StreamEvent) error { return nil })
+	if err == nil {
+		t.Fatal("expected provider stream error")
+	}
+	if strings.Contains(err.Error(), canary) || strings.Contains(err.Error(), canary[4:len(canary)-4]) {
+		t.Fatalf("LLM stream error leaked credential: %v", err)
+	}
+}
+
+func TestGenericSettingsSaveCannotBypassProviderValidation(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	for _, key := range []string{
+		providerapi.SettingCustomProviders,
+		providerapi.SettingCustomActive,
+		settingProviderAPIKey,
+		settingProviderModel,
+	} {
+		if _, err := app.SettingsSave(map[string]string{key: marshalSetting("")}); err == nil {
+			t.Errorf("generic SettingsSave accepted managed provider key %q", key)
+		}
+	}
+	// Non-provider settings controlled by composer/UI still save normally.
+	if _, err := app.SettingsSave(map[string]string{
+		"provider.reasoning_effort": marshalSetting("high"),
+	}); err != nil {
+		t.Fatalf("generic SettingsSave rejected reasoning effort: %v", err)
+	}
+}

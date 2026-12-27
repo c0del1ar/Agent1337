@@ -579,7 +579,7 @@ func (a *App) CustomProviderModels(id string) ([]string, error) {
 				kind, _ := providerapi.ClassifyFailure(err)
 				a.recordProviderVerification(cfg, verificationForFailure(kind))
 			}
-			return nil, err
+			return nil, fmt.Errorf("%s", providerErrorGuidance(err, p.APIKey))
 		}
 		ids := providerapi.ModelIDs(models)
 		if isActive {

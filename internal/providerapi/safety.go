@@ -228,14 +228,6 @@ func SanitizedURL(raw string) string {
 	return u.String()
 }
 
-// safeDisplayURL wraps SanitizedURL for callers that need a non-empty label.
-func safeDisplayURL(raw string) string {
-	if clean := SanitizedURL(raw); clean != "" {
-		return clean
-	}
-	return "(invalid URL)"
-}
-
 // ErrorMessage returns a safe, readable message for an error.
 func ErrorMessage(err error) string {
 	if err == nil {

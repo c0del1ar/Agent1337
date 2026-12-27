@@ -135,3 +135,15 @@ compacted-history summaries, vision images the user explicitly
 attached. Never sent: attachment contents (except explicitly attached
 images), raw logs, absolute paths, MCP env values, API keys.
 
+Provider credentials are endpoint-owned and isolated: managed Developer API
+credentials never reach custom endpoints and custom credentials never reach
+managed endpoints. Custom-provider credentials are preserved only for the
+same provider ID and equivalent canonical endpoint; endpoint changes require
+an explicit replacement or clear decision. Provider API requests (discovery,
+account, activation, and chat streaming) block HTTP redirects instead of
+forwarding Authorization headers, and error text/audit metadata are redacted
+before truncation. Secret settings including provider keys use AES-256-GCM
+encryption at rest with an OS keyring key when available and a local 0600
+key-file fallback; legacy plaintext secret values are sealed on workspace
+open. The database as a whole is not encrypted at rest.
+

@@ -83,17 +83,6 @@ func newCustomProviderTestServer(t *testing.T, rec *providerRequestRecorder) *ht
 	return srv
 }
 
-func newCustomProviderErrorEchoServer(t *testing.T, rec *providerRequestRecorder) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rec.add(r)
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = fmt.Fprint(w, "upstream echo "+r.Header.Get("Authorization"))
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func assertRecordedRequests(t *testing.T, label string, got []recordedProviderRequest, wantMethod, wantPath, wantAuth string, wantCount int) {
 	t.Helper()
 	if len(got) != wantCount {
@@ -124,10 +113,12 @@ func assertNoCredentialInRequests(t *testing.T, label string, got []recordedProv
 
 func saveManagedCredentialsForTest(t *testing.T, app *App, key, model string) {
 	t.Helper()
-	if _, err := app.SettingsSave(map[string]string{
+	// Test setup writes the persisted managed pair directly; production writes
+	// go through ProviderActivate/ProviderSetModel validation and CAS.
+	if err := app.db.ApplySettings(app.ctx, map[string]string{
 		settingProviderAPIKey: marshalSetting(key),
 		settingProviderModel:  marshalSetting(model),
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("save managed credentials: %v", err)
 	}
 }

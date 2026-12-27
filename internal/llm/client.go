@@ -251,14 +251,6 @@ func readSSE(r io.Reader, onEvent func(StreamEvent) error, secrets ...string) (*
 	}, nil
 }
 
-// truncate membatasi panjang string (body error dsb).
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}
-
 // Ping memverifikasi endpoint + key dengan GET /models (cepat, tanpa
 // biaya token). Dipakai tombol Test di Settings.
 func (c *Client) Ping(ctx context.Context) (time.Duration, error) {

@@ -129,6 +129,43 @@ func (a *App) recordProviderVerification(cfg providerRouteConfig, state string) 
 	a.providerVerifyMu.Unlock()
 }
 
+// providerErrorGuidance appends consistent English recovery guidance to a
+// classified provider error while redacting credentials. Callers surface the
+// result in UI/audit; the underlying error classification is preserved where
+// callers still need it.
+func providerErrorGuidance(err error, secrets ...string) string {
+	if err == nil {
+		return ""
+	}
+	msg := redactSecretText(err.Error(), secrets...)
+	kind, _ := providerapi.ClassifyFailure(err)
+	suffix := ""
+	switch kind {
+	case providerapi.FailureAuth:
+		suffix = "check the API key and try again"
+	case providerapi.FailureConnection:
+		suffix = "check the Base URL and endpoint connectivity, then try again"
+	case providerapi.FailureModelUnavailable:
+		suffix = "choose a model offered by the active provider"
+	case providerapi.FailureNotConfigured:
+		suffix = "configure it in Settings → API & Provider"
+	case providerapi.FailureVerificationUnavailable:
+		suffix = "review the endpoint; manual model activation requires explicit confirmation"
+	case providerapi.FailureTimeout:
+		suffix = "check endpoint connectivity and retry"
+	case providerapi.FailureSaveFailed:
+		suffix = "review the fields and retry; the previous configuration is unchanged"
+	case providerapi.FailureRedirectBlocked:
+		suffix = "use the final provider Base URL directly"
+	case providerapi.FailureProvider:
+		suffix = "review the provider account, quota/rate limits, and endpoint configuration, then retry"
+	}
+	if suffix == "" || strings.Contains(msg, suffix) {
+		return msg
+	}
+	return msg + " — " + suffix
+}
+
 func (a *App) clearProviderVerification() {
 	a.providerVerifyMu.Lock()
 	a.providerVerify = providerVerificationRecord{}

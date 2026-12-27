@@ -34,7 +34,7 @@ func TestProviderActivateFlow(t *testing.T) {
 	// Key salah → error ramah dari ErrAuth.
 	if _, err := app.ProviderActivate("wrong-key"); err == nil {
 		t.Fatal("key salah harusnya ditolak")
-	} else if want := "api key tidak valid atau dicabut"; !strings.Contains(err.Error(), want) {
+	} else if want := "authentication failed"; !strings.Contains(err.Error(), want) {
 		t.Errorf("pesan error = %q, ingin mengandung %q", err.Error(), want)
 	}
 

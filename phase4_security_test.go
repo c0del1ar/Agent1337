@@ -29,10 +29,10 @@ func TestPhase4ProviderErrorsRedactCredentials(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Setenv("AGENT1337_API_BASE_URL", srv.URL)
 
-	if _, err := app.SettingsSave(map[string]string{
+	if err := app.db.ApplySettings(app.ctx, map[string]string{
 		settingProviderAPIKey: marshalSetting(storedKey),
 		settingProviderModel:  marshalSetting("m1"),
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := app.ProviderTest(); got.Ok || !strings.Contains(got.Error, "redacted") || strings.Contains(got.Error, storedKey) || strings.Contains(got.Error, "stored-key-123456") {

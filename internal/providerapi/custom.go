@@ -56,7 +56,7 @@ func CanonicalEndpoint(raw string) (string, error) {
 		return "", errors.New("base URL is not a valid URL")
 	}
 	if u.Opaque != "" || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Hostname() == "" {
-		return "", errors.New("base URL must be http(s)://host[:port]/...")
+		return "", errors.New("base URL must include http(s)://host[:port]/path")
 	}
 	if u.User != nil {
 		return "", errors.New("base URL must not contain userinfo credentials; use the API key field")

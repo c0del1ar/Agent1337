@@ -117,7 +117,7 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 
 	models, err := providerapi.ListModels(a.ctx, key)
 	if err != nil {
-		return ProviderInfo{}, fmt.Errorf("%s", redactSecretText(err.Error(), key))
+		return ProviderInfo{}, fmt.Errorf("%s", providerErrorGuidance(err, key))
 	}
 	model, err := providerapi.PickModel(models)
 	if err != nil {
@@ -183,7 +183,7 @@ func (a *App) ProviderModels() ([]string, error) {
 	if err != nil {
 		kind, _ := providerapi.ClassifyFailure(err)
 		a.recordProviderVerification(cfg, verificationForFailure(kind))
-		return nil, err
+		return nil, fmt.Errorf("%s", providerErrorGuidance(err, cfg.APIKey))
 	}
 	ids := providerapi.ModelIDs(models)
 	a.setModelsCache(cfg, ids)
@@ -229,7 +229,7 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	if err != nil {
 		kind, _ := providerapi.ClassifyFailure(err)
 		a.recordProviderVerification(cfg, verificationForFailure(kind))
-		return ProviderInfo{}, err
+		return ProviderInfo{}, fmt.Errorf("%s", providerErrorGuidance(err, cfg.APIKey))
 	}
 	if !providerapi.ContainsModel(models, model) {
 		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
@@ -335,7 +335,7 @@ func (a *App) ProviderBalance() (*ProviderAccount, error) {
 	}
 	acct, err := providerapi.GetAccount(a.ctx, key)
 	if err != nil {
-		return nil, fmt.Errorf("%s", redactSecretText(err.Error(), key))
+		return nil, fmt.Errorf("%s", providerErrorGuidance(err, key))
 	}
 	out := &ProviderAccount{ID: acct.ID, CreditBalance: acct.CreditBalance}
 	if acct.Usage != nil {

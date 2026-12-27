@@ -1,7 +1,8 @@
 # Provider configuration and connection testing
 
 Agent1337 talks to an OpenAI-compatible model provider. Configure it in
-**Settings → API & Provider**.
+**Settings → API & Provider**. Saved Playbooks are edited in the Library's
+**Playbooks** tab; the old Settings → Playbooks link redirects there.
 
 ## 1. Built-in Developer API
 
@@ -13,18 +14,27 @@ The built-in provider uses the app's Developer API endpoint.
    key and discover available models, then stores the selected model.
 4. Pick or switch the active model from the composer's model flyout.
 
-The **Test connection** action validates the stored key and endpoint
-reachability and reports latency/success. It records an audit
-`provider.test` event with the endpoint/model, never the key.
+The **Check /models** action verifies endpoint discovery with
+`GET /models` and reports latency/success. It does not test a chat completion
+or billing; **Credits & usage** is fetched separately from `GET /api/me` by
+the Refresh control. Each check records an audit `provider.test` event with
+the sanitized endpoint/model and failure classification, never the key.
 
 ### Key handling
 
-- The key is stored **locally in plaintext** in the workspace SQLite settings
-  table (this is an explicit current design decision; do not assume
-  encryption-at-rest for settings).
+- **Provider API keys are encrypted in local settings. The encryption key is
+  stored in your operating system's keyring when available, with a local
+  key-file fallback** (`<workspace>/.agent1337.key`, mode `0600`). Stored
+  values use AES-256-GCM; legacy plaintext secret settings are sealed on
+  workspace open.
+- This is not a claim that the entire SQLite database is encrypted. Non-secret
+  settings and conversation/task data remain normal local files; protect the
+  workspace directory, key file, and backups with OS permissions.
 - The key is masked in the UI and never returned in full to the frontend.
 - The key is sent as a Bearer token to the configured provider endpoint only;
-  it is never logged and never written to the audit trail.
+  it is never logged and never written to the error text, UI, or audit trail.
+- Provider HTTP requests reject redirects (including same-host and
+  scheme/port downgrade redirects) rather than forwarding credentials.
 - `AGENT1337_API_KEY` provides an environment override for the built-in
   provider when no custom provider is active and is not persisted to settings.
 - `AGENT1337_API_BASE_URL` is a development/test endpoint override; treat it
@@ -40,33 +50,54 @@ In **Settings → API & Provider** you can:
 - Add a provider from a preset catalog (one click fills a provider form; you
   supply your own key) or configure a custom endpoint manually.
 - Set a display name, base URL (`http(s)://host[:port]/...`, without
-  `/chat/completions`), optional API key, and model.
-- Activate the provider. Activation calls `<baseUrl>/models`; if that list is
-  unavailable, activation is allowed only when you explicitly provide a model
-  name, and the unverified-model path is recorded in audit.
+  `/chat/completions`), optional API key, and optional manual model.
+- Activate the provider. Activation calls `<baseUrl>/models`:
+  - a successful discovery must include the selected model (or selects the
+    first offered model) before activation is `Endpoint verified`;
+  - `401`/`403` always blocks as `Auth failed`;
+  - transport, timeout, TLS, `5xx`, malformed responses, and redirects block
+    without changing the active provider;
+  - only genuinely unsupported discovery (`404`/`405`/`501`) with a manual
+    model offers a short-lived, one-time confirmation. Confirming activates
+    the route as **Active · not verified**; no endpoint verification is
+    implied.
 - Switch, edit, or deactivate the active provider. Editing a stored key never
-  pre-fills the real value; saving an empty/masked value preserves the stored
-  key, while entering a new value replaces it.
+  pre-fills the real value.
+- Credential preservation is bound to provider identity **and** canonical
+  endpoint equivalence (scheme/host case, default port, trailing slash/dot
+  path normalization). Saving an empty/masked value preserves the stored key
+  only for the same equivalent endpoint; entering a new value replaces it.
+- Changing the endpoint requires an explicit decision: enter a replacement
+  key, or choose to clear the saved key and continue without one. The UI and
+  backend both enforce this; masked placeholders are never stored.
+- A custom provider cannot target the managed Agent1337 Developer API
+  endpoint, and base URLs containing userinfo (`user:pass@host`), query
+  strings, or fragments are rejected.
 
-Base URLs containing embedded userinfo (`user:pass@host`) are rejected — put
-credentials in the API key field instead. A custom provider can have an empty
-key for local servers without authentication.
+Custom provider configuration (including keys) is stored in the same
+encrypted local settings path, masked in UI responses, and excluded from
+audit and error text. A custom provider can have an empty key for local
+servers without authentication.
 
-Custom provider keys are stored in the same local settings storage
-(plaintext), masked in UI responses, and excluded from the audit trail.
+## 3. Verification states and testing
 
-## 3. Testing and troubleshooting
+Verification is **session-only evidence**; it is never persisted to SQLite.
+After restart the active route is **Active · not checked** until a real check
+succeeds. States are separate from configuration/active state:
 
-- Use **Test connection** after activating a provider. If the endpoint is
-  unreachable or rejects the key, the UI shows the error with secrets
-  redacted.
-- If model discovery fails but you know the model name, enter the model
-  explicitly for a custom provider.
-- The composer model picker reflects the active provider's models; switching
-  providers/keys may require refreshing or re-activating.
-- Request/response behavior is OpenAI-compatible streaming; the payload sent
-  to the provider is described in
-  [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md).
+- **Not configured** — no usable managed API key and no active custom provider
+- **Active · not checked** — configured route with no session evidence yet
+- **Endpoint verified** — `/models` succeeded and the selected model is offered
+- **Active · not verified** — manual-model activation after explicit confirmation
+- **Auth failed / Connection failed / Model unavailable / Redirect blocked /
+  Timed out / Verification unavailable** — classified failures that block
+  activation and preserve the previously active provider where applicable
+
+Use **Check /models** after activating a provider. The composer model picker
+shares the active route, cached model list, and verification state with
+Settings and Library Integrations without a reload. Errors in UI copy use
+consistent English recovery guidance and never include raw credentials or
+uncontrolled upstream bodies.
 
 For the security boundary, see
 [../../DESIGN/SECURITY.md](../../DESIGN/SECURITY.md) §5 and §7.

@@ -42,18 +42,20 @@ func EffectiveBaseURL() string {
 type ErrAuth struct{ Status int }
 
 func (e *ErrAuth) Error() string {
-	return fmt.Sprintf("api key tidak valid atau dicabut (HTTP %d)", e.Status)
+	return fmt.Sprintf("authentication failed — API key is invalid or revoked (HTTP %d)", e.Status)
 }
 
 // ErrPayment = kredit habis (402).
 type ErrPayment struct{ Body string }
 
-func (e *ErrPayment) Error() string { return "kredit habis — isi ulang di panel developer" }
+func (e *ErrPayment) Error() string {
+	return "payment required — Developer API credits are exhausted; top up in the developer panel"
+}
 
 // ErrRateLimited = throttle (429).
 type ErrRateLimited struct{ Body string }
 
-func (e *ErrRateLimited) Error() string { return "terlalu banyak permintaan — coba lagi sebentar" }
+func (e *ErrRateLimited) Error() string { return "rate limit exceeded — wait a moment and try again" }
 
 // ModelInfo satu entri /v1/models (subset OpenAI-compatible).
 type ModelInfo struct {
@@ -129,7 +131,7 @@ func interpretStatus(status int, body []byte, secrets ...string) error {
 // ListModelsAt dengan BaseURL+key milik provider custom itu.
 func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
 	if key == "" {
-		return nil, errors.New("api key kosong")
+		return nil, errors.New("API key is empty")
 	}
 	ctx, cancel := context.WithTimeout(ctx, TimeoutHTTP)
 	defer cancel()
@@ -162,7 +164,7 @@ func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
 // mengirim managed credential.
 func GetAccount(ctx context.Context, key string) (*Account, error) {
 	if key == "" {
-		return nil, errors.New("api key kosong")
+		return nil, errors.New("API key is empty")
 	}
 	ctx, cancel := context.WithTimeout(ctx, TimeoutHTTP)
 	defer cancel()
@@ -195,7 +197,7 @@ func GetAccount(ctx context.Context, key string) (*Account, error) {
 // user memilih lewat UI); bila gateway kosong, error.
 func PickModel(models []ModelInfo) (string, error) {
 	if len(models) == 0 {
-		return "", errors.New("gateway tidak menawarkan model apa pun")
+		return "", errors.New("the gateway offers no models")
 	}
 	return models[0].ID, nil
 }

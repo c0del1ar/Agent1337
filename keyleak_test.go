@@ -1,10 +1,9 @@
 package main
 
-// Verifikasi PLAN/07 §10 item 4 (versi S11): API key memang disimpan
-// plaintext di settings DB (keputusan S11 — milik user, mesin user),
-// tapi key tidak boleh sampai ke audit log, ke log aplikasi, atau ke
-// payload yang dibroadcast/dikembalikan selain milik user sendiri
-// (ProviderGet hanya boleh membawa mask).
+// Verifikasi PLAN/07 §10 item 4: provider API key disimpan terenkripsi
+// AES-256-GCM di settings DB (dengan fallback file kunci 0600), dan key
+// tidak boleh sampai ke audit log, log aplikasi, atau payload UI selain
+// mask (ProviderGet hanya membawa mask).
 
 import (
 	"bytes"
