@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import { SettingsPage, type SettingsPageProps } from "../components/SettingsPage";
 import * as wails from "../lib/wails";
 import type { ProviderAccount, ProviderInfo } from "../lib/wails";
+import { useProviderStore } from "../stores/providerStore";
 
 function baseProps(overrides: Partial<SettingsPageProps> = {}): SettingsPageProps {
   return {
@@ -30,6 +31,7 @@ function renderSettings(overrides: Partial<SettingsPageProps> = {}) {
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  useProviderStore.getState().reset();
 });
 
 afterEach(() => {
@@ -116,7 +118,7 @@ describe("SettingsPage lifecycle and navigation", () => {
     renderSettings({ initialTab: "api" });
     await screen.findByText(/Credits & usage are available only while the Agent1337 Developer API is active/);
     expect(balance).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Test" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check /models" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
   });
 
@@ -161,7 +163,7 @@ describe("SettingsPage lifecycle and navigation", () => {
     expect(screen.queryByText("Active")).toBeNull();
     expect(screen.queryByText(/cus-…9999/)).toBeNull();
     expect(screen.getByText(/Managed credential status is hidden while a custom provider is active/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Test" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check /models" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
     expect(balance).not.toHaveBeenCalled();
   });
@@ -264,7 +266,7 @@ describe("SettingsPage provider domain", () => {
     await screen.findByText("Activated — model: m2");
     expect((screen.getByLabelText("Developer API key") as HTMLInputElement).value).toBe("");
 
-    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check /models" }));
     await screen.findByText("OK — 12 ms");
     expect(test).toHaveBeenCalledTimes(1);
 
@@ -318,12 +320,12 @@ describe("SettingsPage provider domain", () => {
         expect.objectContaining({ id: "cp1", name: "Local 2" }),
       ]),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Agent1337 Developer API/i }));
     await screen.findByText("Provider saved.");
 
     fireEvent.click(screen.getByRole("button", { name: /Local 2/ }));
     list.mockResolvedValueOnce({ list: [], active: "" });
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove provider" }));
     await waitFor(() => expect(save).toHaveBeenLastCalledWith([]));
     expect(list).toHaveBeenCalled();
   });
@@ -365,6 +367,7 @@ describe("SettingsPage provider domain", () => {
     renderSettings({ initialTab: "api" });
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove provider" }));
 
     await waitFor(() => expect(save).toHaveBeenLastCalledWith([]));
     await screen.findByText(/9\.5 credits/);
@@ -373,7 +376,7 @@ describe("SettingsPage provider domain", () => {
     expect(balance).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: /^Local$/ })).toBeNull();
     expect(screen.getByText("Active")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Test" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check /models" })).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh" })).not.toBeDisabled();
     expect(screen.queryByText(/cus-…9999/)).toBeNull();
   });
@@ -413,7 +416,13 @@ describe("SettingsPage provider domain", () => {
       .mockResolvedValueOnce({ list: [], active: "" })
       .mockResolvedValue({ list: [added], active: added.id });
     vi.spyOn(wails, "customProvidersSave").mockResolvedValue({ list: [added], active: "" });
-    vi.spyOn(wails, "customProviderActivate").mockResolvedValue(added);
+    vi.spyOn(wails, "customProviderActivate").mockResolvedValue({
+      outcome: "activated",
+      provider: added,
+      model: added.model,
+      verified: true,
+      verification: "endpoint_verified",
+    });
 
     renderSettings({ initialTab: "api" });
     await waitFor(() => expect(balance).toHaveBeenCalledTimes(1));
@@ -472,7 +481,13 @@ describe("SettingsPage provider domain", () => {
       .mockResolvedValueOnce({ list: [], active: "" })
       .mockResolvedValue({ list: [added], active: added.id });
     vi.spyOn(wails, "customProvidersSave").mockResolvedValue({ list: [added], active: "" });
-    vi.spyOn(wails, "customProviderActivate").mockResolvedValue(added);
+    vi.spyOn(wails, "customProviderActivate").mockResolvedValue({
+      outcome: "activated",
+      provider: added,
+      model: added.model,
+      verified: true,
+      verification: "endpoint_verified",
+    });
 
     renderSettings({ initialTab: "api" });
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
@@ -525,7 +540,13 @@ describe("SettingsPage provider domain", () => {
     vi.spyOn(wails, "providerPresets").mockResolvedValue([preset]);
     vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "" });
     vi.spyOn(wails, "customProvidersSave").mockResolvedValue({ list: [added], active: "" });
-    vi.spyOn(wails, "customProviderActivate").mockResolvedValue(added);
+    vi.spyOn(wails, "customProviderActivate").mockResolvedValue({
+      outcome: "activated",
+      provider: added,
+      model: added.model,
+      verified: true,
+      verification: "endpoint_verified",
+    });
 
     renderSettings({ initialTab: "api" });
     await screen.findByText(/12\.5 credits/);
@@ -577,7 +598,13 @@ describe("SettingsPage provider domain", () => {
       .mockResolvedValue({ list: [added], active: "" });
     const activate = vi
       .spyOn(wails, "customProviderActivate")
-      .mockResolvedValue(added);
+      .mockResolvedValue({
+        outcome: "activated",
+        provider: added,
+        model: added.model,
+        verified: true,
+        verification: "endpoint_verified",
+      });
 
     renderSettings();
     fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
@@ -590,7 +617,7 @@ describe("SettingsPage provider domain", () => {
     expect(save).toHaveBeenCalledWith([
       expect.objectContaining({ name: "Local AI", baseUrl: preset.baseUrl, apiKey: "k", model: "llama3" }),
     ]);
-    expect(activate).toHaveBeenCalledWith("cp_new");
+    expect(activate).toHaveBeenCalledWith("cp_new", {});
     expect(list).toHaveBeenCalledTimes(2);
   });
 });

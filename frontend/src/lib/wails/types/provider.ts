@@ -14,7 +14,7 @@ export interface ProviderInfo {
   custom?: boolean;
   customName?: string;
   /** Session-only verification evidence for the active route. */
-  verification: string;
+  verification?: string;
 }
 
 export interface ProviderTestResult {

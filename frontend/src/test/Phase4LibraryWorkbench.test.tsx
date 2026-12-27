@@ -10,6 +10,7 @@ import { WorkbenchPanel, type WorkbenchRequest } from "../components/WorkbenchPa
 import { TaskDetailDrawer } from "../components/TaskDetailDrawer";
 import { RunsPanel } from "../components/RunsPanel";
 import { useChatStore } from "../stores/chatStore";
+import { useProviderStore } from "../stores/providerStore";
 import { useTaskStore } from "../stores/taskStore";
 import { useRunStore } from "../stores/runStore";
 import * as wails from "../lib/wails";
@@ -231,6 +232,10 @@ function inspectionFor(pb: Playbook, valid = true): PlaybookInspection {
     errors: ok ? [] : ['langkah 1 (discover_hosts): parameter wajib "targets" hilang'],
   };
 }
+
+beforeEach(() => {
+  useProviderStore.getState().reset();
+});
 
 describe("Phase 4 Tool Library", () => {
   beforeEach(() => {
@@ -494,7 +499,11 @@ describe("Phase 4 Integrations Library", () => {
     });
     vi.spyOn(wails, "providerTest").mockResolvedValue({ ok: false, latencyMs: 12, error: "401 unauthorized" });
     vi.spyOn(wails, "customProviderActivate").mockResolvedValue({
-      id: "cp_1", name: "Local LLM", baseUrl: "http://localhost:11434/v1", apiKey: "sk-c…cret", model: "local-model",
+      outcome: "activated",
+      provider: { id: "cp_1", name: "Local LLM", baseUrl: "http://localhost:11434/v1", apiKey: "sk-c…cret", model: "local-model" },
+      model: "local-model",
+      verified: true,
+      verification: "endpoint_verified",
     });
     vi.spyOn(wails, "customProviderDeactivate").mockResolvedValue(undefined);
     vi.spyOn(wails, "mcpSettings").mockResolvedValue(mcpView);
@@ -545,9 +554,9 @@ describe("Phase 4 Integrations Library", () => {
     expect(screen.getByText("API key stored")).toBeTruthy();
 
     // Explicit backend provider test surfaces real failure; no fabricated health.
-    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check /models" }));
     await waitFor(() => expect(wails.providerTest).toHaveBeenCalled());
-    expect(await screen.findByText(/Provider test failed: 401 unauthorized/)).toBeTruthy();
+    expect(await screen.findByText(/Provider endpoint check failed: 401 unauthorized/)).toBeTruthy();
 
     // Provider and MCP management stay separated.
     fireEvent.click(screen.getByRole("button", { name: /Manage providers/ }));
@@ -600,7 +609,7 @@ describe("Phase 4 Integrations Library", () => {
     // Activate custom provider via backend.
     const localRow = screen.getByText("Local LLM").closest(".integration-compact-row") as HTMLElement;
     fireEvent.click(within(localRow).getByRole("button", { name: "Activate" }));
-    await waitFor(() => expect(wails.customProviderActivate).toHaveBeenCalledWith("cp_1"));
+    await waitFor(() => expect(wails.customProviderActivate).toHaveBeenCalledWith("cp_1", {}));
     expect(await screen.findByText(/Activated Local LLM \(model: local-model\)/)).toBeTruthy();
   });
 });

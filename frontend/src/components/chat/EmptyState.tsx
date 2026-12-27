@@ -28,6 +28,7 @@ import {
   useBugHuntingStatus,
 } from "../../lib/bugHuntingStatus";
 import { providerStatusView } from "../../lib/providerStatus";
+import { useProviderStore } from "../../stores/providerStore";
 import { modKeyLabel } from "../../lib/platform";
 import { PROJECTS_CHANGED_EVENT } from "../../lib/projectEvents";
 import { scopeStatusView } from "../../lib/scopeStatus";
@@ -138,7 +139,8 @@ function HeroStatus({ status }: { status: BugHuntingStatus }) {
       Object.values(s.tasks).filter((t) => t.status === "running" || t.status === "queued").length,
   );
 
-  const providerView = providerStatusView(providerStatus, providerConfigured);
+  const providerVerification = useProviderStore((s) => s.info?.verification ?? null);
+  const providerView = providerStatusView(providerStatus, providerConfigured, providerVerification);
   const gatewayLabel = providerView.label;
 
   const dotClass =

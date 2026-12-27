@@ -19,14 +19,10 @@ export async function providerPresets(): Promise<ProviderPreset[]> {
 
 export async function customProvidersList(): Promise<CustomProvidersView> {
   if (!hasBackend()) return { list: [], active: "" };
-  try {
-    const res = await callBinding<CustomProvidersView | null>(
-      "CustomProvidersList",
-    );
-    return { list: asArray(res?.list), active: res?.active ?? "" };
-  } catch {
-    return { list: [], active: "" };
-  }
+  const res = await callBinding<CustomProvidersView | null>(
+    "CustomProvidersList",
+  );
+  return { list: asArray(res?.list), active: res?.active ?? "" };
 }
 
 export async function customProvidersSave(

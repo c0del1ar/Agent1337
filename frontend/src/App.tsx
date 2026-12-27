@@ -22,6 +22,7 @@ import { LibraryWorkspace, type LibraryTab } from "./components/LibraryWorkspace
 import { WorkbenchPanel, type WorkbenchRequest } from "./components/WorkbenchPanel";
 import type { SettingsTab } from "./components/SettingsPage";
 import { usePlaybookStore } from "./stores/playbookStore";
+import { useProviderStore } from "./stores/providerStore";
 import { useRunStore } from "./stores/runStore";
 import { useSettings } from "./features/settings/useSettings";
 import { buildPaletteCommands } from "./app/palette/buildPaletteCommands";
@@ -448,6 +449,14 @@ export default function App() {
     };
   });
 
+  // Hydrate shared provider identity/catalog at startup so status surfaces,
+  // ModelFlyout, Settings, and Library read one synchronized source.
+  useEffect(() => {
+    const provider = useProviderStore.getState();
+    if (!provider.identityLoaded && !provider.identityLoading) void provider.loadIdentity();
+    if (!provider.catalogLoaded && !provider.catalogLoading) void provider.loadCatalog();
+  }, []);
+
   useEffect(() => {
     let alive = true;
     getWorkspaceInfo()
@@ -549,10 +558,16 @@ export default function App() {
     [ensureChatSurface, triggerCanvasSwitch],
   );
 
-  const openSettings = useCallback((tab: SettingsTab = "basic") => {
-    setSettingsInitialTab(tab);
+  const openSettings = useCallback((tab: SettingsTab | "playbooks" = "basic") => {
+    // Legacy Settings → Playbooks deep link now resolves to the canonical
+    // Library editor; Settings no longer hosts a competing editor.
+    if ((tab as string) === "playbooks") {
+      openLibrary("playbooks");
+      return;
+    }
+    setSettingsInitialTab(tab as SettingsTab);
     setSettingsOpen(true);
-  }, []);
+  }, [openLibrary]);
 
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
@@ -1264,7 +1279,7 @@ export default function App() {
       />
 
       {/* Dirender hanya saat dibuka: lazy + conditional membuat chunk
-          Settings (termasuk MCPPanel/PlaybooksPanel) tidak pernah diunduh
+          Settings (termasuk MCPPanel) dan Playbooks Library tidak pernah diunduh di awal
           untuk user yang tidak membuka Settings. */}
       {settingsOpen && (
         <Suspense fallback={null}>
@@ -1275,6 +1290,10 @@ export default function App() {
             showThinking={settings.showThinking}
             smartAgent={settings.smartAgent}
             initialTab={settingsInitialTab}
+            onOpenLibraryPlaybooks={() => {
+              closeSettings();
+              openLibrary("playbooks");
+            }}
             onClose={closeSettings}
             onToggleTheme={() =>
               settings.setTheme(settings.theme === "dark" ? "light" : "dark")

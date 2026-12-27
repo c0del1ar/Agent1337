@@ -19,8 +19,7 @@ import { useSkillsSettings } from "./settings/hooks/useSkillsSettings";
 import { useDesktopSettings } from "./settings/hooks/useDesktopSettings";
 import { usePrivacySettings } from "./settings/hooks/usePrivacySettings";
 import { MCPPanel } from "./MCPPanel";
-import { PlaybooksPanel } from "./PlaybooksPanel";
-import { BoxIcon, ListIcon } from "./icons";
+import { BoxIcon } from "./icons";
 import type { SettingsTab } from "./settings/types";
 
 export type { SettingsTab } from "./settings/types";
@@ -32,6 +31,8 @@ export interface SettingsPageProps {
   showThinking: boolean;
   smartAgent: boolean;
   initialTab?: SettingsTab;
+  /** Legacy deep-link target: Settings → Playbooks now redirects to Library. */
+  onOpenLibraryPlaybooks?: () => void;
   onClose: () => void;
   onToggleTheme: () => void;
   onToggleNativeBypass: () => void;
@@ -46,6 +47,7 @@ export function SettingsPage({
   showThinking,
   smartAgent,
   initialTab,
+  onOpenLibraryPlaybooks,
   onClose,
   onToggleTheme,
   onToggleNativeBypass,
@@ -53,9 +55,16 @@ export function SettingsPage({
   onToggleSmartAgent,
 }: SettingsPageProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "basic");
+  const [pendingClose, setPendingClose] = useState(false);
   useEffect(() => {
-    if (open && initialTab) setActiveTab(initialTab);
-  }, [open, initialTab]);
+    if (!open) return;
+    if ((initialTab as string | undefined) === "playbooks") {
+      setActiveTab("basic");
+      onOpenLibraryPlaybooks?.();
+      return;
+    }
+    if (initialTab) setActiveTab(initialTab);
+  }, [open, initialTab, onOpenLibraryPlaybooks]);
 
   const provider = useProviderSettings();
   const security = useSecuritySettings();
@@ -81,17 +90,28 @@ export function SettingsPage({
     };
   }, [open]);
 
-  // Support pressing Escape to go back to workspace
+  const requestClose = () => {
+    if (provider.isDirty) {
+      setPendingClose(true);
+      return;
+    }
+    onClose();
+  };
+
+  // Support pressing Escape to go back to workspace, guarding unsaved drafts.
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
+      if (e.key !== "Escape") return;
+      if (pendingClose) {
+        setPendingClose(false);
+        return;
       }
+      requestClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, provider.isDirty, pendingClose]);
 
   const paneRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -142,9 +162,45 @@ export function SettingsPage({
       aria-label="Settings Page"
       tabIndex={-1}
     >
-      <SettingsHeader theme={theme} onClose={onClose} onToggleTheme={onToggleTheme} />
+      <SettingsHeader theme={theme} onClose={requestClose} onToggleTheme={onToggleTheme} />
 
       {/* Main Settings Body */}
+      {pendingClose && (
+        <div className="settings-confirm-layer" role="presentation">
+          <div
+            className="provider-confirm"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Discard unsaved provider changes"
+          >
+            <div className="provider-confirm-title">Discard unsaved provider changes?</div>
+            <p className="provider-confirm-text">
+              Provider settings contain an unsaved draft. Closing now will discard it; the active
+              provider is unchanged.
+            </p>
+            <div className="provider-confirm-actions">
+              <button
+                type="button"
+                className="btn btn--danger btn--sm"
+                onClick={() => {
+                  provider.discardDraft();
+                  setPendingClose(false);
+                  onClose();
+                }}
+              >
+                Discard and close
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => setPendingClose(false)}
+              >
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="settings-page-body">
         <SettingsSidebar activeTab={activeTab} onSelectTab={setActiveTab} navRef={navRef} />
 
@@ -227,23 +283,6 @@ export function SettingsPage({
                 toggleSkill={skills.toggleSkill}
                 skillsOpenFolder={skills.skillsOpenFolder}
               />
-            )}
-
-            {activeTab === "playbooks" && (
-              <section className="settings-card" id="settings-playbooks">
-                <div className="settings-card-head">
-                  <div className="settings-card-title" role="heading" aria-level={2}>
-                    <span className="settings-card-icon">
-                      <ListIcon size={16} />
-                    </span>
-                    <span>Playbooks</span>
-                  </div>
-                </div>
-                <p className="settings-card-desc">
-                  Pre-scripted multi-turn agent execution workflows.
-                </p>
-                <PlaybooksPanel />
-              </section>
             )}
 
             {activeTab === "desktop" && (

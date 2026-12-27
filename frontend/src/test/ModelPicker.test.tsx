@@ -3,10 +3,12 @@ import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { Composer } from "../components/Composer";
 import * as wails from "../lib/wails";
+import { useProviderStore } from "../stores/providerStore";
 
 describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    useProviderStore.getState().reset();
   });
 
   it("renders model trigger button even when Developer API has no key and empty models", async () => {
@@ -107,12 +109,19 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
       ],
     });
     vi.spyOn(wails, "getSettings").mockResolvedValue({});
-    const activateSpy = vi.spyOn(wails, "customProviderActivate").mockResolvedValue({
+    const cp = {
       id: "cp_ollama",
       name: "Ollama Local",
       baseUrl: "http://localhost:11434/v1",
       apiKey: "",
       model: "llama3:8b",
+    };
+    const activateSpy = vi.spyOn(wails, "customProviderActivate").mockResolvedValue({
+      outcome: "activated",
+      provider: cp,
+      model: cp.model,
+      verified: true,
+      verification: "endpoint_verified",
     });
 
     let res: ReturnType<typeof render>;
@@ -137,7 +146,7 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
       fireEvent.click(ollamaBtn);
     });
 
-    expect(activateSpy).toHaveBeenCalledWith("cp_ollama");
+    expect(activateSpy).toHaveBeenCalledWith("cp_ollama", {});
   });
 
   it("displays model list and selects model when provider is connected", async () => {

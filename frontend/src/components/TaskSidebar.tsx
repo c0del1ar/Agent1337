@@ -30,6 +30,7 @@ import {
 } from "../app/security/gateDecisionCoordinator";
 import { useBugHuntingStatus } from "../lib/bugHuntingStatus";
 import { providerStatusView } from "../lib/providerStatus";
+import { useProviderStore } from "../stores/providerStore";
 
 export interface TaskSidebarProps {
   onClose?: () => void;
@@ -169,7 +170,8 @@ export function TaskSidebar({
   const bugHunting = useBugHuntingStatus(workspaceId);
   const providerStatus = useChatStore((s) => s.providerStatus);
   const providerConfigured = useChatStore((s) => s.providerConfigured);
-  const providerView = providerStatusView(providerStatus, providerConfigured);
+  const providerVerification = useProviderStore((s) => s.info?.verification ?? null);
+  const providerView = providerStatusView(providerStatus, providerConfigured, providerVerification);
   const taskOrder = useTaskStore((s) => s.order);
   const tasks = useTaskStore((s) => s.tasks);
 
