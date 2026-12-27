@@ -36,7 +36,7 @@ import { useProjectNavigation } from "./app/projects/useProjectNavigation";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
- * MCPPanel + PlaybooksPanel), drawer detail task, dan DevPanel bersama-sama
+ * MCPPanel), drawer detail task, dan DevPanel bersama-sama
  * menyumbang sebagian besar bundle, tapi tidak satu pun terlihat saat app
  * dibuka — memuatnya di awal hanya memperlambat start dan menambah memori.
  * Drawer dan Settings sudah di-render kondisional, jadi chunk-nya baru
