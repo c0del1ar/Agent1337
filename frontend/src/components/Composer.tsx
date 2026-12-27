@@ -303,7 +303,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     startModeRead(convId);
   };
 
-  const markModeReadReady = (convId: string) => {
+  const markModeVerified = (convId: string) => {
     const state = modeReadStateRef.current.get(convId);
     if (state?.status === "ready" && !state.error) return;
     modeReadStateRef.current.set(convId, { status: "ready", error: null });
@@ -330,12 +330,30 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
       setMode(next);
       return;
     }
+    const verifiedAtStart = modeReadStateRef.current.get(convId)?.status === "ready";
     const seq = (modeReqSeqRef.current.get(convId) ?? 0) + 1;
     modeReqSeqRef.current.set(convId, seq);
     modeIntentRef.current.set(convId, { seq, mode: next, pending: true });
-    markModeReadReady(convId);
     setModeErrorFor(convId, null);
-    setMode(next);
+    if (verifiedAtStart) {
+      // Conversation ini sudah punya mode terkonfirmasi: pertahankan
+      // perilaku optimis + rollback/rekonsiliasi yang lama.
+      setMode(next);
+    } else {
+      // Mode tersimpan belum diketahui. Jangan promosikan status ke
+      // ready sebelum write benar-benar sukses; selector tetap unavailable
+      // selama write pending.
+      const persisted = modePersistedRef.current.get(convId);
+      if (persisted) setMode(persisted);
+      else setMode(next);
+      // Batalkan pembacaan lama yang masih in-flight; status read baru
+      // ditentukan oleh hasil write/rekonsiliasi eksplisit ini.
+      modeReadGenRef.current.set(convId, (modeReadGenRef.current.get(convId) ?? 0) + 1);
+      modeReadStateRef.current.set(convId, { status: "loading", error: null });
+      if (useChatStore.getState().activeConvId === convId) {
+        setModeView({ convId, status: "loading", error: null });
+      }
+    }
     agentModeSet(convId, next)
       .then((saved) => {
         if (modeReqSeqRef.current.get(convId) !== seq) return;
@@ -344,6 +362,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         if (intent?.seq === seq) {
           modeIntentRef.current.set(convId, { seq, mode: saved, pending: false });
         }
+        markModeVerified(convId);
         if (useChatStore.getState().activeConvId === convId) setMode(saved);
       })
       .catch((err: unknown) => {
@@ -369,6 +388,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
             if (modeIntentRef.current.get(convId)?.seq !== seq) return;
             modePersistedRef.current.set(convId, persisted);
             modeIntentRef.current.set(convId, { seq, mode: persisted, pending: false });
+            markModeVerified(convId);
             if (useChatStore.getState().activeConvId === convId) setMode(persisted);
           })
           .catch((readErr: unknown) => {
@@ -378,10 +398,20 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
             modeIntentRef.current.set(convId, { seq, mode: fallback, pending: false });
             if (useChatStore.getState().activeConvId === convId) setMode(fallback);
             const readDetail = errorText(readErr);
-            setModeErrorFor(
-              convId,
-              `Could not change approval mode (${writeDetail}); saved mode could not be confirmed: ${readDetail}`,
-            );
+            if (verifiedAtStart) {
+              setModeErrorFor(
+                convId,
+                `Could not change approval mode (${writeDetail}); saved mode could not be confirmed: ${readDetail}`,
+              );
+            } else {
+              const message = `Could not verify approval mode (${writeDetail}); saved mode could not be confirmed: ${readDetail}`;
+              modeReadStateRef.current.set(convId, { status: "error", error: message });
+              if (useChatStore.getState().activeConvId === convId) {
+                setModeView({ convId, status: "error", error: message });
+              }
+              // Satu alert error dengan Retry; detail write sudah tercakup.
+              setModeErrorFor(convId, null);
+            }
           });
       });
   };

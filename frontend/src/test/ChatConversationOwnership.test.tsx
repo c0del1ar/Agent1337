@@ -810,6 +810,231 @@ describe("chat conversation ownership", () => {
     expect(screen.queryByText(/Could not verify approval mode/i)).toBeNull();
   });
 
+  it("keeps mode unverified when slash write and reconciliation both fail after initial read failure", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockRejectedValueOnce(new Error("initial offline"))
+      .mockImplementationOnce(() => reconcile.promise);
+    const reconcile = deferred<"standard" | "full" | "plan" | "cautious">();
+    const write = deferred<"plan">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    await screen.findByRole("alert");
+
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "/mode plan" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "plan"));
+    expect(screen.getByRole("button", { name: "Checking agent mode" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Agent mode: Standard/i })).toBeNull();
+
+    await act(async () => {
+      write.reject(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      reconcile.reject(new Error("read failed"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Could not verify approval mode"),
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("write failed");
+    expect(alert.textContent).toContain("read failed");
+    expect(screen.queryByText(/Checking approval mode/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Agent mode: Standard/i })).toBeNull();
+    expect(screen.queryByText(/^Standard$/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Agent mode unavailable" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
+  it("verifies the persisted mode when reconciliation succeeds after an unverified write failure", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const reconcile = deferred<"standard" | "full" | "plan" | "cautious">();
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockRejectedValueOnce(new Error("initial offline"))
+      .mockImplementationOnce(() => reconcile.promise);
+    const write = deferred<"plan">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    await screen.findByRole("alert");
+
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "/mode plan" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "plan"));
+    await act(async () => {
+      write.reject(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      reconcile.resolve("cautious");
+      await Promise.resolve();
+    });
+    await waitForModeReady(/Agent mode: Cautious/i);
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+    expect(screen.queryByText(/Could not verify approval mode/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Cautious/i }));
+    expect(screen.getByRole("menu", { name: "Agent mode" })).toBeTruthy();
+  });
+
+  it("ends in an error state when a pending initial read and failed write reconciliation both fail", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const initial = deferred<"standard" | "full" | "plan" | "cautious">();
+    const reconcile = deferred<"standard" | "full" | "plan" | "cautious">();
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockImplementationOnce(() => initial.promise)
+      .mockImplementationOnce(() => reconcile.promise);
+    const write = deferred<"plan">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    expect(screen.getByRole("button", { name: "Checking agent mode" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "/mode plan" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "plan"));
+    expect(screen.getByRole("button", { name: "Checking agent mode" })).toBeDisabled();
+    await act(async () => {
+      write.reject(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      reconcile.reject(new Error("reconcile read failed"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Could not verify approval mode"),
+    );
+    expect(screen.queryByText(/Checking approval mode/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Agent mode unavailable" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Agent mode: Standard/i })).toBeNull();
+
+    await act(async () => {
+      initial.resolve("full");
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Agent mode unavailable" })).toBeDisabled();
+    expect(screen.getByRole("alert").textContent).toContain("Could not verify approval mode");
+  });
+
+  it("keeps a previously confirmed mode stale and disabled after later write reconciliation fails", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const initialC1 = deferred<"full">();
+    const refreshC1 = deferred<"standard" | "full" | "cautious">();
+    const reconcileC1 = deferred<"standard" | "full" | "cautious">();
+    let c1Reads = 0;
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockImplementation((id) => {
+      if (id === "c2") return Promise.resolve("cautious");
+      const call = c1Reads++;
+      if (call === 0) return initialC1.promise;
+      if (call === 1) return refreshC1.promise;
+      return reconcileC1.promise;
+    });
+    const write = deferred<"plan">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    await act(async () => {
+      initialC1.resolve("full");
+      await Promise.resolve();
+    });
+    await waitForModeReady(/Agent mode: Full Access/i);
+
+    act(() => {
+      useChatStore.getState().setActive(conv("c2"));
+    });
+    await waitForModeReady(/Agent mode: Cautious/i);
+    act(() => {
+      useChatStore.getState().setActive(conv("c1"));
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(3));
+    await act(async () => {
+      refreshC1.reject(new Error("refresh failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Could not verify approval mode"),
+    );
+    expect(screen.getByRole("button", { name: /Agent mode: Full Access/i })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "/mode plan" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "plan"));
+    expect(screen.getByRole("button", { name: /Agent mode: Full Access/i })).toBeDisabled();
+    await act(async () => {
+      write.reject(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(4));
+    await act(async () => {
+      reconcileC1.reject(new Error("reconcile failed"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Could not verify approval mode"),
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("last confirmed mode");
+    expect(alert.textContent).toContain("stale");
+    expect(screen.getByRole("button", { name: /Agent mode: Full Access/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Agent mode: Standard/i })).toBeNull();
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
+  it("verifies mode only after an explicit write succeeds on an unverified conversation", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockRejectedValueOnce(new Error("initial offline"));
+    const write = deferred<"plan">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    await screen.findByRole("alert");
+
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "/mode plan" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "plan"));
+    expect(screen.getByRole("button", { name: "Checking agent mode" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Agent mode: Plan/i })).toBeNull();
+
+    await act(async () => {
+      write.resolve("plan");
+      await Promise.resolve();
+    });
+    await waitForModeReady(/Agent mode: Plan/i);
+    expect(useChatStore.getState().autonomyMode).toBe("plan");
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Could not verify approval mode/i)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("does not write the default mode while the persisted mode is unverified", async () => {
     useChatStore.getState().setActive(conv("c1"));
     useChatStore.getState().setComposerText("send while mode read failed");
