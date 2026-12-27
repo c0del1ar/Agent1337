@@ -286,3 +286,23 @@ func TestProviderSettingsReadFailuresAreFailClosed(t *testing.T) {
 		t.Errorf("ProviderTest read failure must be classified, got %+v", res)
 	}
 }
+
+func TestProviderTimeoutClassified(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(250 * time.Millisecond):
+		case <-r.Context().Done():
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := providerapi.ListModelsAt(ctx, srv.URL+"/v1", "timeout-key")
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if kind, _ := providerapi.ClassifyFailure(err); kind != providerapi.FailureTimeout {
+		t.Fatalf("timeout classification = %q", kind)
+	}
+}
