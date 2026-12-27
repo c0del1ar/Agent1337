@@ -86,8 +86,12 @@ func TestPhase4CustomProviderErrorsRedactAndCredentialSemantics(t *testing.T) {
 	if strings.Contains(saved.List[0].APIKey, "custom-phase4-secret-123456") {
 		t.Fatalf("save returned raw key: %q", saved.List[0].APIKey)
 	}
-	if _, err := app.CustomProviderActivate(id); err == nil || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "custom-phase4-secret-123456") {
-		t.Fatalf("activation error not sanitized: %v", err)
+	act, actErr := app.CustomProviderActivate(id, ProviderActivationOptions{})
+	if actErr != nil || act.Outcome != "blocked" {
+		t.Fatalf("activation should be blocked: outcome=%q err=%v", act.Outcome, actErr)
+	}
+	if strings.Contains(act.Error, secret) || strings.Contains(act.Error, "custom-phase4-secret-123456") {
+		t.Fatalf("activation error not sanitized")
 	}
 	if _, err := app.CustomProviderModels(id); err == nil || strings.Contains(err.Error(), secret) {
 		t.Fatalf("models error not sanitized: %v", err)

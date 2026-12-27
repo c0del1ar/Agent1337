@@ -254,7 +254,7 @@ func TestProviderFromSettingsEndpointOverridePrecedence(t *testing.T) {
 	if managedKeyCalls != 1 {
 		t.Errorf("managed keyFunc calls = %d, want 1 for override", managedKeyCalls)
 	}
-	assertChatRequests(t, "override endpoint", overrideRec.snapshot(), "/chat/completions", "Bearer "+managedKey, "custom-model", 1)
+	assertChatRequests(t, "override endpoint", overrideRec.snapshot(), "/chat/completions", "Bearer "+managedKey, "managed-model", 1)
 	assertChatRequests(t, "custom endpoint", customRec.snapshot(), "/v1/chat/completions", "", "", 0)
 	for _, req := range overrideRec.snapshot() {
 		if strings.Contains(req.auth, customKey) {

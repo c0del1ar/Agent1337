@@ -45,9 +45,9 @@ func (a *App) SettingsSave(patch map[string]string) (map[string]string, error) {
 		if !json.Valid([]byte(v)) {
 			return nil, fmt.Errorf("settings: value for %q must be a JSON string", k)
 		}
-		if err := a.db.SetSetting(a.ctx, k, v); err != nil {
-			return nil, err
-		}
+	}
+	if err := a.db.ApplySettings(a.ctx, patch, nil); err != nil {
+		return nil, err
 	}
 	if err := a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys": keysOf(patch),

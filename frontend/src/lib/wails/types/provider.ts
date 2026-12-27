@@ -13,12 +13,44 @@ export interface ProviderInfo {
   models?: string[];
   custom?: boolean;
   customName?: string;
+  /** Session-only verification evidence for the active route. */
+  verification: string;
 }
 
 export interface ProviderTestResult {
   ok: boolean;
   latencyMs: number;
   error?: string;
+  failureKind?: string;
+  httpStatus?: number;
+  verification?: string;
+}
+
+export type ProviderFailureKind =
+  | "auth_failed"
+  | "connection_failed"
+  | "model_unavailable"
+  | "not_configured"
+  | "verification_unavailable"
+  | "timeout"
+  | "save_failed"
+  | "redirect_blocked"
+  | "provider_error";
+
+export interface ProviderActivationOptions {
+  confirmationToken?: string;
+}
+
+export interface ProviderActivationResult {
+  outcome: "activated" | "confirmation_required" | "blocked";
+  provider: CustomProvider;
+  model: string;
+  verified: boolean;
+  verification: string;
+  failureKind?: ProviderFailureKind | string;
+  error?: string;
+  confirmationToken?: string;
+  models?: string[];
 }
 
 /** Saldo + usage dari GET /api/me — metering ada di sisi server (PLAN/09). */
@@ -53,6 +85,8 @@ export interface CustomProvider {
   baseUrl: string;
   apiKey: string; // boleh kosong (server lokal)
   model?: string;
+  /** Request-only: explicitly clear the stored key when switching endpoints. */
+  clearApiKey?: boolean;
 }
 
 /** Preset endpoint populer — satu klik mengisi form tambah. */

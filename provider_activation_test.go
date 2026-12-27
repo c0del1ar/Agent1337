@@ -118,7 +118,7 @@ func TestProviderModelChoice(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("jumlah model = %d, ingin 3", len(got))
 	}
-	info := app.ProviderGet()
+	info, _ := app.ProviderGet()
 	if len(info.Models) != 3 {
 		t.Fatalf("ProviderGet.Models = %v, ingin 3 entri", info.Models)
 	}

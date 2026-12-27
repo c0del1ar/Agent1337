@@ -92,7 +92,7 @@ export function CoverageCounts(arg1:string):Promise<Record<string, number>>;
 
 export function CoverageList(arg1:string):Promise<Array<store.CoverageEntry>>;
 
-export function CustomProviderActivate(arg1:string):Promise<providerapi.CustomProvider>;
+export function CustomProviderActivate(arg1:string,arg2:main.ProviderActivationOptions):Promise<main.ProviderActivationResult>;
 
 export function CustomProviderDeactivate():Promise<void>;
 

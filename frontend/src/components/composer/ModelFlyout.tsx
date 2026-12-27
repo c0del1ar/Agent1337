@@ -21,6 +21,7 @@ import {
   providerGet,
   providerModels,
   providerSetModel,
+  requireActivatedProvider,
   saveSettings,
   type CustomProvider,
 } from "../../lib/wails";
@@ -166,7 +167,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
     setSwitchingTo(target);
     try {
       if (activateId) {
-        await customProviderActivate(activateId);
+        requireActivatedProvider(await customProviderActivate(activateId));
       } else {
         await customProviderDeactivate();
       }
@@ -312,7 +313,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
         setModelMenuOpen(false);
         return;
       }
-      await customProviderActivate(providerId);
+      requireActivatedProvider(await customProviderActivate(providerId));
       try {
         const info = await providerSetModel(m);
         if (info.model) setModel(info.model);

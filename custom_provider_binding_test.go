@@ -47,16 +47,17 @@ func TestCustomProviderFlow(t *testing.T) {
 	id := saved.List[0].ID
 
 	// Aktivasi: /models diuji, model pertama dipilih otomatis.
-	cp, err := app.CustomProviderActivate(id)
-	if err != nil {
-		t.Fatalf("activate: %v", err)
+	res, err := app.CustomProviderActivate(id, ProviderActivationOptions{})
+	cp := res.Provider
+	if err != nil || res.Outcome != "activated" {
+		t.Fatalf("activate: outcome=%q err=%v", res.Outcome, err)
 	}
 	if cp.Model != "mistral-large" {
 		t.Errorf("model otomatis = %q", cp.Model)
 	}
 
 	// ProviderGet mencerminkan endpoint custom.
-	info := app.ProviderGet()
+	info, _ := app.ProviderGet()
 	if !info.Custom || info.CustomName != "Mistral" || info.BaseURL != srv.URL+"/v1" {
 		t.Fatalf("info = %+v", info)
 	}
@@ -84,13 +85,13 @@ func TestCustomProviderFlow(t *testing.T) {
 	if err := app.CustomProviderDeactivate(); err != nil {
 		t.Fatalf("deactivate: %v", err)
 	}
-	info = app.ProviderGet()
+	info, _ = app.ProviderGet()
 	if info.Custom {
 		t.Error("harus kembali ke Developer API")
 	}
 
 	// Aktivasi id hilang ditolak.
-	if _, err := app.CustomProviderActivate("cp_ghost"); err == nil {
+	if res, err := app.CustomProviderActivate("cp_ghost", ProviderActivationOptions{}); err == nil || res.Outcome != "blocked" {
 		t.Error("id hilang harus ditolak")
 	}
 }
@@ -108,10 +109,11 @@ func TestCustomProviderActivateTestsEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.CustomProviderActivate(saved2.List[0].ID); err == nil {
-		t.Fatal("key salah harus gagal aktivasi")
+	act, actErr := app.CustomProviderActivate(saved2.List[0].ID, ProviderActivationOptions{})
+	if actErr != nil || act.Outcome != "blocked" || act.FailureKind != string(providerapi.FailureAuth) {
+		t.Fatalf("key salah harus gagal aktivasi: outcome=%q kind=%q err=%v", act.Outcome, act.FailureKind, actErr)
 	}
-	if info := app.ProviderGet(); info.Custom {
+	if info, _ := app.ProviderGet(); info.Custom {
 		t.Error("aktivasi gagal tidak boleh mengubah provider aktif")
 	}
 }
@@ -166,8 +168,9 @@ func TestCustomProviderActivateWithoutModelsEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.CustomProviderActivate(v.List[0].ID); err == nil {
-		t.Fatal("tanpa model + /models mati harus ditolak")
+	blocked, err := app.CustomProviderActivate(v.List[0].ID, ProviderActivationOptions{})
+	if err != nil || blocked.Outcome != "blocked" || blocked.FailureKind != string(providerapi.FailureModelUnavailable) {
+		t.Fatalf("tanpa model + /models mati harus ditolak: outcome=%q kind=%q err=%v", blocked.Outcome, blocked.FailureKind, err)
 	}
 
 	// Dengan model manual → aktif tak terverifikasi, model dipakai apa adanya.
@@ -178,15 +181,23 @@ func TestCustomProviderActivateWithoutModelsEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cp, err := app.CustomProviderActivate(v.List[0].ID)
-	if err != nil {
-		t.Fatalf("activate unverified: %v", err)
+	confirm, err := app.CustomProviderActivate(v.List[0].ID, ProviderActivationOptions{})
+	if err != nil || confirm.Outcome != "confirmation_required" || confirm.ConfirmationToken == "" {
+		t.Fatalf("manual model activation must request confirmation: outcome=%q token=%q err=%v", confirm.Outcome, confirm.ConfirmationToken, err)
 	}
+	if info, _ := app.ProviderGet(); info.Custom {
+		t.Fatal("confirmation_required must not activate the provider")
+	}
+	res, err := app.CustomProviderActivate(v.List[0].ID, ProviderActivationOptions{ConfirmationToken: confirm.ConfirmationToken})
+	if err != nil || res.Outcome != "activated" || res.Verification != providerapi.VerificationActiveUnverified {
+		t.Fatalf("activate unverified: outcome=%q verification=%q err=%v", res.Outcome, res.Verification, err)
+	}
+	cp := res.Provider
 	if cp.Model != "claude-sonnet-4-5" {
 		t.Errorf("model manual tertimpa: %q", cp.Model)
 	}
-	info := app.ProviderGet()
-	if !info.Custom || info.Model != "claude-sonnet-4-5" {
+	info, _ := app.ProviderGet()
+	if !info.Custom || info.Model != "claude-sonnet-4-5" || info.Verification != providerapi.VerificationActiveUnverified {
 		t.Errorf("info = %+v", info)
 	}
 }
@@ -247,7 +258,7 @@ func TestCustomProviderEmptyKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = app.CustomProviderActivate(saved.List[0].ID)
+	_, err = app.CustomProviderActivate(saved.List[0].ID, ProviderActivationOptions{})
 	if err != nil {
 		t.Fatalf("activate: %v", err)
 	}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   customProviderActivate,
   customProviderDeactivate,
+  requireActivatedProvider,
   customProvidersList,
   mcpServerDiag,
   mcpServerRestart,
@@ -216,7 +217,7 @@ export function IntegrationsLibrary({
     setProviderBusy("activate");
     setNotice(null);
     try {
-      const cp = await customProviderActivate(id);
+      const cp = requireActivatedProvider(await customProviderActivate(id));
       await loadProviders();
       setProviderTestState(null);
       setNotice({

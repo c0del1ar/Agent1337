@@ -5,6 +5,8 @@ import type {
   CustomProvider,
   CustomProvidersView,
   ProviderAccount,
+  ProviderActivationOptions,
+  ProviderActivationResult,
   ProviderInfo,
   ProviderPreset,
   ProviderTestResult,
@@ -37,11 +39,24 @@ export async function customProvidersSave(
   return { list: asArray(res.list), active: res.active };
 }
 
-/** Uji endpoint (GET /models) lalu aktifkan. */
+/**
+ * Probe /models and activate a custom provider. The structured result may be
+ * confirmation_required (manual model, short-lived token) or blocked; callers
+ * must handle all outcomes and never assume activation succeeded.
+ */
 export async function customProviderActivate(
   id: string,
-): Promise<CustomProvider> {
-  return callBinding<CustomProvider>("CustomProviderActivate", id);
+  options: ProviderActivationOptions = {},
+): Promise<ProviderActivationResult> {
+  return callBinding<ProviderActivationResult>("CustomProviderActivate", id, options);
+}
+
+/** Extract the masked provider from an activated result or throw its error. */
+export function requireActivatedProvider(
+  result: ProviderActivationResult,
+): CustomProvider {
+  if (result.outcome === "activated") return result.provider;
+  throw new Error(result.error || `Provider activation ${result.outcome}`);
 }
 
 export async function customProviderDeactivate(): Promise<void> {

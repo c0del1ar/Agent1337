@@ -9,6 +9,7 @@ import {
   providerGet,
   providerPresets,
   providerTest,
+  requireActivatedProvider,
   type CustomProvider,
   type ProviderAccount,
   type ProviderInfo,
@@ -175,7 +176,7 @@ export function useProviderSettings() {
       if (id) {
         // Sudah ada: aktifkan apa adanya — key/model tersimpan menang,
         // jangan ditimpa field form yang kosong.
-        const cp = await customProviderActivate(id);
+        const cp = requireActivatedProvider(await customProviderActivate(id));
         await reloadCustoms(version);
         const next = await providerGet();
         if (version !== identityVersion.current) return;
@@ -204,7 +205,7 @@ export function useProviderSettings() {
         id = added?.id ?? "";
       }
       if (!id) throw new Error("provider not saved");
-      const cp = await customProviderActivate(id);
+      const cp = requireActivatedProvider(await customProviderActivate(id));
       await reloadCustoms(version);
       const next = await providerGet();
       if (version !== identityVersion.current) return;
@@ -327,7 +328,7 @@ export function useProviderSettings() {
     setCpMsg(null);
     setCpBusy(id);
     try {
-      const cp = await customProviderActivate(id);
+      const cp = requireActivatedProvider(await customProviderActivate(id));
       await reloadCustoms(version);
       const next = await providerGet();
       if (version !== identityVersion.current) return;

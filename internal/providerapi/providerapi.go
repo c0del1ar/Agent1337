@@ -93,19 +93,32 @@ func newRequest(ctx context.Context, method, url, key string) (*http.Request, er
 	return req, nil
 }
 
-// interpretStatus memetakan kode HTTP gateway → error yang tepat.
-func interpretStatus(status int, body []byte) error {
+// interpretStatus maps gateway HTTP codes to typed errors. Error bodies are
+// redacted BEFORE truncation so a credential crossing the cut boundary never
+// leaks even partially.
+func interpretStatus(status int, body []byte, secrets ...string) error {
 	switch status {
-	case 200:
+	case 200, 201, 204:
 		return nil
 	case 401, 403:
 		return &ErrAuth{Status: status}
 	case 402:
-		return &ErrPayment{Body: truncate(string(body), 300)}
+		return &ErrPayment{Body: RedactAndTruncate(string(body), 300, secrets...)}
 	case 429:
-		return &ErrRateLimited{Body: truncate(string(body), 300)}
+		return &ErrRateLimited{Body: RedactAndTruncate(string(body), 300, secrets...)}
+	case 404, 405, 501:
+		return &FailureError{
+			Kind:    FailureVerificationUnavailable,
+			Status:  status,
+			Message: fmt.Sprintf("endpoint /models discovery is unavailable (HTTP %d)", status),
+		}
 	default:
-		return fmt.Errorf("gateway HTTP %d: %s", status, truncate(string(body), 300))
+		detail := RedactAndTruncate(string(body), 300, secrets...)
+		msg := fmt.Sprintf("provider HTTP %d", status)
+		if detail != "" {
+			msg += ": " + detail
+		}
+		return &FailureError{Kind: FailureConnection, Status: status, Message: msg}
 	}
 }
 
@@ -124,18 +137,22 @@ func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := HTTPClient().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("gateway tidak terjangkau: %w", err)
+		return nil, safeTransportError("provider gateway unreachable", err, key)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err := interpretStatus(resp.StatusCode, body); err != nil {
+	if err := interpretStatus(resp.StatusCode, body, key); err != nil {
 		return nil, err
 	}
 	var parsed modelsResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("jawaban /models tidak valid: %w", err)
+		return nil, &FailureError{
+			Kind:    FailureVerificationUnavailable,
+			Message: "invalid /models response from provider gateway",
+			Cause:   err,
+		}
 	}
 	return parsed.Data, nil
 }
@@ -153,18 +170,22 @@ func GetAccount(ctx context.Context, key string) (*Account, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := HTTPClient().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("gateway tidak terjangkau: %w", err)
+		return nil, safeTransportError("provider gateway unreachable", err, key)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err := interpretStatus(resp.StatusCode, body); err != nil {
+	if err := interpretStatus(resp.StatusCode, body, key); err != nil {
 		return nil, err
 	}
 	var acct Account
 	if err := json.Unmarshal(body, &acct); err != nil {
-		return nil, fmt.Errorf("jawaban /api/me tidak valid: %w", err)
+		return nil, &FailureError{
+			Kind:    FailureVerificationUnavailable,
+			Message: "invalid /api/me response from provider gateway",
+			Cause:   err,
+		}
 	}
 	return &acct, nil
 }

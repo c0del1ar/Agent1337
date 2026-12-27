@@ -109,7 +109,7 @@ func TestAPIKeyNeverLeaksToAuditLogAppLogOrUI(t *testing.T) {
 	if !res.Ok {
 		t.Fatalf("ProviderTest terhadap gateway palsu harusnya sukses: %s", res.Error)
 	}
-	info := app.ProviderGet()
+	info, _ := app.ProviderGet()
 	if !info.HasKey || info.KeyMask == "" {
 		t.Fatalf("ProviderGet tidak melihat key: %+v", info)
 	}

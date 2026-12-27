@@ -162,8 +162,8 @@ export function CoverageList(arg1) {
   return window['go']['main']['App']['CoverageList'](arg1);
 }
 
-export function CustomProviderActivate(arg1) {
-  return window['go']['main']['App']['CustomProviderActivate'](arg1);
+export function CustomProviderActivate(arg1, arg2) {
+  return window['go']['main']['App']['CustomProviderActivate'](arg1, arg2);
 }
 
 export function CustomProviderDeactivate() {

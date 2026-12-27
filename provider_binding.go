@@ -19,7 +19,7 @@ import (
 const (
 	settingProviderBaseURL = "provider.base_url" // legacy: tidak ditulis/dibaca lagi (PLAN/09)
 	settingProviderModel   = "provider.model"
-	settingProviderAPIKey  = "provider.api_key" // lokal, milik user (lihat S11)
+	settingProviderAPIKey  = "provider.api_key"
 )
 
 // ProviderInfo status provider aktif (key tidak pernah keluar utuh).
@@ -29,14 +29,19 @@ type ProviderInfo struct {
 	HasKey  bool   `json:"hasKey"`
 	KeyMask string `json:"keyMask,omitempty"`
 	FromEnv bool   `json:"fromEnv,omitempty"` // key berasal dari env, bukan settings
-	// Models adalah daftar model yang ditawarkan gateway saat aktivasi
-	// (dan bisa di-refresh lewat ProviderModels). Kosong bila belum
-	// pernah aktivasi atau key tidak valid — UI menyembunyikan picker.
+	// Models adalah daftar model untuk route aktif yang di-cache pada sesi
+	// ini. Kosong bila belum pernah discovery. Cache terikat ke fingerprint
+	// route sehingga daftar custom tidak pernah bocor ke managed (dan sebaliknya).
 	Models []string `json:"models,omitempty"`
-	// Custom aktif (BYO endpoint): BaseURL/Key di atas milik provider
+	// Custom aktif (BYO endpoint): BaseURL/Key/Model di atas milik provider
 	// custom ini, bukan Developer API.
 	Custom     bool   `json:"custom,omitempty"`
 	CustomName string `json:"customName,omitempty"`
+	// Verification is session-only evidence for the active route:
+	// endpoint_verified | active_unverified | not_checked |
+	// auth_failed | connection_failed | model_unavailable | not_configured |
+	// redirect_blocked | timeout | verification_unavailable.
+	Verification string `json:"verification"`
 }
 
 // managedProviderKeyFromSettings mengembalikan HANYA credential
@@ -55,184 +60,245 @@ func managedProviderKeyFromSettings(settings map[string]string) (key string, fro
 	return "", false
 }
 
-func maskKey(k string) string {
-	if k == "" {
-		return ""
-	}
-	if len(k) <= 8 {
-		return "••••"
-	}
-	return k[:4] + "…" + k[len(k)-4:]
-}
+func maskKey(k string) string { return providerapi.MaskSecret(k) }
 
 // ProviderGet mengembalikan status provider aktif: endpoint yang
-// menangani giliran berikutnya, model aktif, dan mask key (key tidak
-// pernah keluar utuh). Metadata key/env selalu berasal dari provider
-// aktif yang sama — key managed tidak boleh bocor ke metadata custom
-// (dan sebaliknya).
-func (a *App) ProviderGet() ProviderInfo {
-	settings, _ := a.db.AllSettings(a.ctx)
-	a.modelsMu.RLock()
-	cached := append([]string(nil), a.modelsCache...)
-	a.modelsMu.RUnlock()
-	base := providerapi.EffectiveBaseURL()
-	model := unquoteSetting(settings[settingProviderModel])
-	info := ProviderInfo{BaseURL: base, Model: model, Models: cached}
-	if cp, ok := providerapi.ActiveCustom(settings); ok {
-		info.BaseURL = providerapi.SanitizedURL(cp.BaseURL)
-		info.Custom = true
-		info.CustomName = cp.Name
-		if cp.Model != "" {
-			info.Model = cp.Model
-		}
-		info.HasKey = cp.APIKey != ""
-		info.KeyMask = maskKey(cp.APIKey)
-		info.FromEnv = false
-		return info
+// menangani giliran berikutnya, model aktif, mask key, dan bukti
+// verifikasi sesi. Gagal membaca settings = error fail-closed (UI tidak
+// boleh menampilkan status provider palsu).
+func (a *App) ProviderGet() (ProviderInfo, error) {
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return ProviderInfo{}, fmt.Errorf("provider settings could not be read: %w", err)
 	}
-	key, fromEnv := managedProviderKeyFromSettings(settings)
-	info.HasKey = key != ""
-	info.KeyMask = maskKey(key)
-	info.FromEnv = fromEnv
-	return info
+	cfg, err := providerRouteFromSettings(settings)
+	if err != nil {
+		return ProviderInfo{}, err
+	}
+	info := ProviderInfo{
+		BaseURL:      providerapi.SanitizedURL(cfg.BaseURL),
+		Model:        cfg.Model,
+		HasKey:       cfg.APIKey != "",
+		KeyMask:      maskKey(cfg.APIKey),
+		FromEnv:      cfg.FromEnv,
+		Models:       a.cachedModels(cfg),
+		Custom:       cfg.Custom,
+		CustomName:   cfg.CustomName,
+		Verification: a.providerVerification(cfg),
+	}
+	if cfg.Custom {
+		// Active custom provider owns its model; never fall back to the
+		// managed provider.model preference.
+		info.FromEnv = false
+	}
+	return info, nil
 }
 
-// ProviderActivate mengaktifkan aplikasi dengan Developer API key
-// (PLAN/09 §3, produksi): key divalidasi ke GET /v1/models gateway,
-// model DIPILIH GATEWAY (entri pertama) dan disimpan, key disimpan
-// lokal (S11 — plaintext settings, milik user). User tidak pernah
-// mengisi base URL maupun model.
+// ProviderActivate mengaktifkan aplikasi dengan Developer API key:
+// key divalidasi ke GET /v1/models gateway, model dipilih gateway,
+// key+model disimpan atomik, dan provider custom aktif dibersihkan dalam
+// transaksi yang sama. Kegagalan persistensi tidak pernah dilaporkan
+// sebagai sukses dan tidak mengubah state sebelumnya.
 func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
-		return ProviderInfo{}, fmt.Errorf("api key kosong")
+		return ProviderInfo{}, &providerapi.FailureError{
+			Kind:    providerapi.FailureNotConfigured,
+			Message: "API key is required to activate the Agent1337 Developer API",
+		}
 	}
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return ProviderInfo{}, fmt.Errorf("provider settings could not be read: %w", err)
+	}
+	expected := settingsWatched(settings,
+		settingProviderAPIKey, settingProviderModel,
+		providerapi.SettingCustomProviders, providerapi.SettingCustomActive)
+
 	models, err := providerapi.ListModels(a.ctx, key)
 	if err != nil {
 		return ProviderInfo{}, fmt.Errorf("%s", redactSecretText(err.Error(), key))
 	}
 	model, err := providerapi.PickModel(models)
 	if err != nil {
-		return ProviderInfo{}, err
+		return ProviderInfo{}, &providerapi.FailureError{
+			Kind:    providerapi.FailureModelUnavailable,
+			Message: "the Developer API returned no models",
+		}
 	}
-	if _, err := a.SettingsSave(map[string]string{
+	set := map[string]string{
 		settingProviderAPIKey: marshalSetting(key),
 		settingProviderModel:  marshalSetting(model),
-	}); err != nil {
+	}
+	if err := a.db.ApplySettingsIfUnchanged(a.ctx, expected, set, []string{providerapi.SettingCustomActive}); err != nil {
+		if isSettingsConflict(err) {
+			return ProviderInfo{}, &providerapi.FailureError{
+				Kind:    providerapi.FailureSaveFailed,
+				Message: "provider settings changed while activation was in progress; nothing was saved — review and retry",
+			}
+		}
 		return ProviderInfo{}, err
 	}
-	// Aktivasi Developer API = meninggalkan custom provider (bila aktif).
-	if err := a.db.DeleteSetting(a.ctx, providerapi.SettingCustomActive); err != nil {
-		a.logger.Warn("app: clear custom provider active", "err", err)
+
+	newSettings := cloneSettingsWith(settings, set, []string{providerapi.SettingCustomActive})
+	newCfg, cfgErr := providerRouteFromSettings(newSettings)
+	if cfgErr != nil {
+		return ProviderInfo{}, cfgErr
 	}
-	// Cache daftar model agar UI bisa menampilkan picker pilihan model
-	// (bukan lagi dipilih gateway diam-diam).
-	a.modelsMu.Lock()
-	a.modelsCache = providerapi.ModelIDs(models)
-	a.modelsMu.Unlock()
-	info := a.ProviderGet()
+	a.clearProviderVerification()
+	a.clearProviderConfirmations()
+	a.recordProviderVerification(newCfg, providerapi.VerificationEndpointVerified)
+	a.setModelsCache(newCfg, providerapi.ModelIDs(models))
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys":  []string{settingProviderAPIKey, settingProviderModel},
 		"model": model,
 	}, audit.OutcomeOk)
+	info, err := a.ProviderGet()
+	if err != nil {
+		return ProviderInfo{}, err
+	}
 	return info, nil
 }
 
-// ProviderModels mengembalikan daftar model yang ditawarkan gateway untuk
-// key aktif (GET /v1/models). Dipakai UI untuk membangun picker pilihan
-// model; user memilih lewat ProviderSetModel, bukan lagi dipilih
-// otomatis. Bila key belum ada, error ramah.
+// ProviderModels mengembalikan daftar model yang ditawarkan provider untuk
+// route aktif (GET /models). Ini hanya discovery: tidak pernah menimpa
+// model pilihan user secara diam-diam. Status verifikasi sesi diperbarui
+// jujur (endpoint_verified / model_unavailable).
 func (a *App) ProviderModels() ([]string, error) {
 	settings, err := a.db.AllSettings(a.ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("provider settings could not be read: %w", err)
 	}
-	_, isCustom := providerapi.ActiveCustom(settings)
-	key, _ := managedProviderKeyFromSettings(settings)
-	if key == "" && !isCustom {
-		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
-	}
-	models, err := a.listActiveModels(settings)
+	cfg, err := providerRouteFromSettings(settings)
 	if err != nil {
 		return nil, err
 	}
+	if !cfg.Configured {
+		return nil, &providerapi.FailureError{
+			Kind:    providerapi.FailureNotConfigured,
+			Message: "no Developer API key configured — activate it in Settings",
+		}
+	}
+	models, err := a.listActiveModels(settings)
+	if err != nil {
+		kind, _ := providerapi.ClassifyFailure(err)
+		a.recordProviderVerification(cfg, verificationForFailure(kind))
+		return nil, err
+	}
 	ids := providerapi.ModelIDs(models)
-	a.modelsMu.Lock()
-	a.modelsCache = ids
-	a.modelsMu.Unlock()
-	// Sinkronkan model terpilih: bila settings belum punya (aktivasi
-	// lama) atau tidak lagi ada di daftar gateway, pilih default gateway.
-	current := unquoteSetting(a.currentModelSetting())
-	if current == "" || !providerapi.ContainsModel(models, current) {
-		def, derr := providerapi.PickModel(models)
-		if derr != nil {
-			return nil, derr
-		}
-		if _, serr := a.SettingsSave(map[string]string{
-			settingProviderModel: marshalSetting(def),
-		}); serr != nil {
-			return nil, serr
-		}
+	a.setModelsCache(cfg, ids)
+	switch {
+	case cfg.Model == "":
+		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+	case !providerapi.ContainsModel(models, cfg.Model):
+		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+	default:
+		a.recordProviderVerification(cfg, providerapi.VerificationEndpointVerified)
 	}
 	return ids, nil
 }
 
-// currentModelSetting membaca setting provider.model (JSON string).
-func (a *App) currentModelSetting() string {
-	settings, err := a.db.AllSettings(a.ctx)
-	if err != nil {
-		return ""
-	}
-	return settings[settingProviderModel]
-}
-
 // ProviderSetModel menyimpan model yang dipilih user. Model harus ada
-// dalam daftar yang ditawarkan gateway (divalidasi ke GET /v1/models)
-// — key tidak pernah disentuh user sebagai input bebas. Setelah disimpan,
-// seluruh percakapan baru dijalankan dengan model ini.
+// dalam daftar yang ditawarkan provider aktif. Model custom disimpan hanya
+// ke entry custom aktif; preferensi model managed di provider.model tidak
+// disentuh oleh route custom (dan sebaliknya). Commit memakai compare-and-swap
+// agar aktivasi/perubahan lain yang lebih baru tidak ditimpa.
 func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	model = strings.TrimSpace(model)
 	settings, err := a.db.AllSettings(a.ctx)
 	if err != nil {
-		return ProviderInfo{}, err
+		return ProviderInfo{}, fmt.Errorf("provider settings could not be read: %w", err)
 	}
-	_, isCustom := providerapi.ActiveCustom(settings)
-	key, _ := managedProviderKeyFromSettings(settings)
-	if key == "" && !isCustom {
-		return ProviderInfo{}, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
-	}
-	if model == "" {
-		return ProviderInfo{}, fmt.Errorf("model kosong")
-	}
-	models, err := a.listActiveModels(settings)
+	cfg, err := providerRouteFromSettings(settings)
 	if err != nil {
 		return ProviderInfo{}, err
 	}
-	if !providerapi.ContainsModel(models, model) {
-		return ProviderInfo{}, fmt.Errorf("model %q tidak ditawarkan provider aktif", model)
+	if !cfg.Configured {
+		return ProviderInfo{}, &providerapi.FailureError{
+			Kind:    providerapi.FailureNotConfigured,
+			Message: "no Developer API key configured — activate it in Settings",
+		}
 	}
-	if _, err := a.SettingsSave(map[string]string{
-		settingProviderModel: marshalSetting(model),
-	}); err != nil {
+	if model == "" {
+		return ProviderInfo{}, &providerapi.FailureError{
+			Kind:    providerapi.FailureModelUnavailable,
+			Message: "model cannot be empty",
+		}
+	}
+	models, err := a.listActiveModels(settings)
+	if err != nil {
+		kind, _ := providerapi.ClassifyFailure(err)
+		a.recordProviderVerification(cfg, verificationForFailure(kind))
 		return ProviderInfo{}, err
 	}
-	_ = a.saveCustomModelChoice(model)
-	a.modelsMu.Lock()
-	a.modelsCache = providerapi.ModelIDs(models)
-	a.modelsMu.Unlock()
-	info := a.ProviderGet()
+	if !providerapi.ContainsModel(models, model) {
+		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+		return ProviderInfo{}, &providerapi.FailureError{
+			Kind:    providerapi.FailureModelUnavailable,
+			Message: fmt.Sprintf("model %q is not offered by the active provider", model),
+		}
+	}
+
+	expected := settingsWatched(settings,
+		settingProviderAPIKey, settingProviderModel,
+		providerapi.SettingCustomProviders, providerapi.SettingCustomActive)
+	set := map[string]string{}
+	auditKey := settingProviderModel
+	if cfg.Custom {
+		list, lerr := providerapi.LoadCustomProviders(settings)
+		if lerr != nil {
+			return ProviderInfo{}, lerr
+		}
+		found := false
+		for i := range list {
+			if list[i].ID == cfg.CustomID {
+				list[i].Model = model
+				found = true
+				break
+			}
+		}
+		if !found {
+			return ProviderInfo{}, &providerapi.FailureError{
+				Kind:    providerapi.FailureNotConfigured,
+				Message: "the active custom provider no longer exists",
+			}
+		}
+		value, verr := customProvidersSettingValue(list)
+		if verr != nil {
+			return ProviderInfo{}, verr
+		}
+		set[providerapi.SettingCustomProviders] = value
+		auditKey = providerapi.SettingCustomProviders
+	} else {
+		set[settingProviderModel] = marshalSetting(model)
+	}
+	if err := a.db.ApplySettingsIfUnchanged(a.ctx, expected, set, nil); err != nil {
+		if isSettingsConflict(err) {
+			return ProviderInfo{}, &providerapi.FailureError{
+				Kind:    providerapi.FailureSaveFailed,
+				Message: "provider settings changed while selecting a model; nothing was saved — review and retry",
+			}
+		}
+		return ProviderInfo{}, err
+	}
+
+	newSettings := cloneSettingsWith(settings, set, nil)
+	newCfg, cfgErr := providerRouteFromSettings(newSettings)
+	if cfgErr != nil {
+		return ProviderInfo{}, cfgErr
+	}
+	a.clearProviderVerification()
+	a.clearProviderConfirmations()
+	a.recordProviderVerification(newCfg, providerapi.VerificationEndpointVerified)
+	a.setModelsCache(newCfg, providerapi.ModelIDs(models))
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
-		"keys":  []string{settingProviderModel},
+		"keys":  []string{auditKey},
 		"model": model,
 	}, audit.OutcomeOk)
-	return info, nil
+	return a.ProviderGet()
 }
 
-// ProviderUsage adalah pemakaian yang ditampilkan di Settings. Tipe
-// bernama, bukan struct anonim: generator binding Wails tidak bisa
-// memetakan struct anonim ("Not found: struct { Requests int64 ...}")
-// dan frontend butuh tipe TS-nya. Tag camelCase — providerapi.UsageInfo
-// memakai snake_case milik API-nya, binding UI memakai camelCase.
+// ProviderUsage adalah pemakaian yang ditampilkan di Settings.
 type ProviderUsage struct {
 	Requests    int64    `json:"requests,omitempty"`
 	CreditsUsed *float64 `json:"creditsUsed,omitempty"`
@@ -255,14 +321,17 @@ type ProviderAccount struct {
 func (a *App) ProviderBalance() (*ProviderAccount, error) {
 	settings, err := a.db.AllSettings(a.ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("provider settings could not be read: %w", err)
 	}
 	if _, ok := providerapi.ActiveCustom(settings); ok {
-		return nil, fmt.Errorf("custom provider aktif — saldo Developer API tidak tersedia")
+		return nil, fmt.Errorf("custom provider is active — Developer API balance is unavailable")
 	}
 	key, _ := managedProviderKeyFromSettings(settings)
 	if key == "" {
-		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
+		return nil, &providerapi.FailureError{
+			Kind:    providerapi.FailureNotConfigured,
+			Message: "no Developer API key configured — activate it in Settings",
+		}
 	}
 	acct, err := providerapi.GetAccount(a.ctx, key)
 	if err != nil {
@@ -280,61 +349,119 @@ func (a *App) ProviderBalance() (*ProviderAccount, error) {
 	return out, nil
 }
 
+// ProviderTestResult payload ProviderTest with structured failure info.
+type ProviderTestResult struct {
+	Ok           bool   `json:"ok"`
+	LatencyMs    int64  `json:"latencyMs"`
+	Error        string `json:"error,omitempty"`
+	FailureKind  string `json:"failureKind,omitempty"`
+	HTTPStatus   int    `json:"httpStatus,omitempty"`
+	Verification string `json:"verification,omitempty"`
+}
+
 // ProviderTest menguji provider AKTIF lewat GET /models:
 //   - custom aktif: endpoint custom + credential custom (key kosong tetap
 //     tanpa header Authorization; tidak pernah fallback ke key managed);
 //   - managed aktif: gateway Developer API + credential managed saja.
 //
 // Error selalu diredaksi dengan credential yang benar-benar dikirim ke
-// request tersebut.
+// request tersebut dan diklasifikasikan; hasil disimpan sebagai bukti
+// verifikasi sesi, bukan status persisten.
 func (a *App) ProviderTest() ProviderTestResult {
 	settings, err := a.db.AllSettings(a.ctx)
 	if err != nil {
-		return ProviderTestResult{Ok: false, Error: "provider settings tidak terbaca"}
+		return ProviderTestResult{
+			Ok:           false,
+			Error:        "provider settings could not be read",
+			FailureKind:  string(providerapi.FailureVerificationUnavailable),
+			Verification: providerapi.VerificationVerificationUnavailable,
+		}
+	}
+	cfg, cfgErr := providerRouteFromSettings(settings)
+	if cfgErr != nil {
+		return ProviderTestResult{
+			Ok:           false,
+			Error:        cfgErr.Error(),
+			FailureKind:  string(providerapi.FailureVerificationUnavailable),
+			Verification: providerapi.VerificationVerificationUnavailable,
+		}
+	}
+	if !cfg.Configured {
+		return ProviderTestResult{
+			Ok:           false,
+			Error:        "no Developer API key configured — activate it in Settings",
+			FailureKind:  string(providerapi.FailureNotConfigured),
+			Verification: providerapi.VerificationNotConfigured,
+		}
 	}
 
-	if cp, ok := providerapi.ActiveCustom(settings); ok {
-		started := time.Now()
-		_, err := providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
-		latency := time.Since(started)
-		outcome, errMsg := audit.OutcomeOk, ""
-		if err != nil {
-			outcome, errMsg = audit.OutcomeError, redactSecretText(err.Error(), cp.APIKey)
-		}
-		if aerr := a.audit.Record(audit.EventProviderTest, "custom_provider", "", audit.Detail{
-			"name":     cp.Name,
-			"base_url": providerapi.SanitizedURL(cp.BaseURL),
-			"model":    cp.Model,
-		}, outcome); aerr != nil {
-			a.logger.Error("app: audit provider test", "err", aerr)
-		}
-		return ProviderTestResult{Ok: err == nil, LatencyMs: latency.Milliseconds(), Error: errMsg}
-	}
-
-	key, _ := managedProviderKeyFromSettings(settings)
-	if key == "" {
-		return ProviderTestResult{Ok: false, Error: "belum ada API key — aktifkan dulu"}
+	baseLabel := providerapi.SanitizedURL(cfg.BaseURL)
+	auditTarget := ""
+	if cfg.Custom {
+		auditTarget = "custom_provider"
 	}
 	started := time.Now()
-	_, err = providerapi.ListModels(a.ctx, key)
+	var models []providerapi.ModelInfo
+	if cfg.Custom {
+		models, err = providerapi.ListModelsAt(a.ctx, cfg.BaseURL, cfg.APIKey)
+	} else {
+		models, err = providerapi.ListModels(a.ctx, cfg.APIKey)
+	}
 	latency := time.Since(started)
-	outcome, errMsg := audit.OutcomeOk, ""
-	if err != nil {
-		outcome, errMsg = audit.OutcomeError, redactSecretText(err.Error(), key)
-	}
-	baseURL := providerapi.EffectiveBaseURL()
-	model := unquoteSetting(settings[settingProviderModel])
-	if err := a.audit.Record(audit.EventProviderTest, "", "", audit.Detail{
-		"base_url": baseURL, "model": model,
-	}, outcome); err != nil {
-		a.logger.Error("app: audit provider test", "err", err)
-	}
-	return ProviderTestResult{Ok: err == nil, LatencyMs: latency.Milliseconds(), Error: errMsg}
-}
 
-// ProviderTestResult payload ProviderTest.
-type ProviderTestResult struct {
-	Ok        bool   `json:"ok"`
-	LatencyMs int64  `json:"latencyMs"`
-	Error     string `json:"error,omitempty"`
+	finish := func(out ProviderTestResult, outcome string, detail audit.Detail) ProviderTestResult {
+		if detail == nil {
+			detail = audit.Detail{}
+		}
+		detail["base_url"] = baseLabel
+		detail["model"] = cfg.Model
+		if cfg.Custom {
+			detail["name"] = cfg.CustomName
+		}
+		if out.FailureKind != "" {
+			detail["failure_kind"] = out.FailureKind
+		}
+		if out.Verification != "" {
+			detail["verification"] = out.Verification
+		}
+		if out.Error != "" {
+			detail["err"] = out.Error
+		}
+		if aerr := a.audit.Record(audit.EventProviderTest, auditTarget, "", detail, outcome); aerr != nil {
+			a.logger.Error("app: audit provider test", "err", aerr)
+		}
+		return out
+	}
+
+	if err != nil {
+		msg := redactSecretText(err.Error(), cfg.APIKey)
+		kind, status := providerapi.ClassifyFailure(err)
+		state := verificationForFailure(kind)
+		a.recordProviderVerification(cfg, state)
+		return finish(ProviderTestResult{
+			Ok:           false,
+			LatencyMs:    latency.Milliseconds(),
+			Error:        msg,
+			FailureKind:  string(kind),
+			HTTPStatus:   status,
+			Verification: state,
+		}, audit.OutcomeError, audit.Detail{})
+	}
+	if cfg.Model != "" && !providerapi.ContainsModel(models, cfg.Model) {
+		msg := fmt.Sprintf("model %q is not offered by the active provider", cfg.Model)
+		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+		return finish(ProviderTestResult{
+			Ok:           false,
+			LatencyMs:    latency.Milliseconds(),
+			Error:        msg,
+			FailureKind:  string(providerapi.FailureModelUnavailable),
+			Verification: providerapi.VerificationModelUnavailable,
+		}, audit.OutcomeError, audit.Detail{})
+	}
+	a.recordProviderVerification(cfg, providerapi.VerificationEndpointVerified)
+	return finish(ProviderTestResult{
+		Ok:           true,
+		LatencyMs:    latency.Milliseconds(),
+		Verification: providerapi.VerificationEndpointVerified,
+	}, audit.OutcomeOk, audit.Detail{})
 }

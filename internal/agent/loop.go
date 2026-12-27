@@ -126,6 +126,10 @@ func transientLLMErr(err error) bool {
 	if errors.As(err, &st) {
 		return st.Status == 429
 	}
+	var redirect *llm.ErrRedirect
+	if errors.As(err, &redirect) {
+		return false
+	}
 	return true
 }
 
