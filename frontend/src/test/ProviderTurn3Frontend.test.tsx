@@ -176,11 +176,12 @@ describe("R-01 catalog consistency and recovery", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
     fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: "Draft" } });
     fireEvent.change(screen.getByLabelText("Custom provider base URL"), {
       target: { value: "http://localhost:9/v1" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/still loading/i);
     expect(save).not.toHaveBeenCalled();
@@ -191,8 +192,8 @@ describe("R-01 catalog consistency and recovery", () => {
       await Promise.resolve();
     });
     await waitFor(() => expect(useProviderStore.getState().catalogStatus).toBe("ready"));
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
-    await screen.findByText("Provider saved — activate it below.");
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await screen.findByText(/Saved as inactive/);
     expect(save).toHaveBeenCalledWith(
       [expect.objectContaining({ name: "Draft" })],
       "rev-0",
@@ -209,7 +210,7 @@ describe("R-01 catalog consistency and recovery", () => {
       .mockRejectedValueOnce(new Error("db locked"))
       .mockResolvedValue(view({ revision: "rev-after-retry" }));
     const save = vi.spyOn(wails, "customProvidersSave").mockResolvedValue(
-      view({ list: [local], revision: "rev-next" }),
+      view({ list: [{...local,name:"Draft"}], revision: "rev-next" }),
     );
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
@@ -217,19 +218,20 @@ describe("R-01 catalog consistency and recovery", () => {
       /Could not load provider catalog: db locked/,
     );
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
     fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: "Draft" } });
     fireEvent.change(screen.getByLabelText("Custom provider base URL"), {
       target: { value: "http://localhost:9/v1" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     expect(await screen.findByText(/provider catalog could not be loaded/)).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
 
     customList.mockResolvedValue(view({ revision: "rev-after-retry" }));
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(useProviderStore.getState().catalogStatus).toBe("ready"));
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
-    await screen.findByText("Provider saved — activate it below.");
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await screen.findByText(/Saved as inactive/);
     expect(save).toHaveBeenCalledWith(
       [expect.objectContaining({ name: "Draft" })],
       "rev-after-retry",
@@ -252,12 +254,13 @@ describe("R-01 catalog consistency and recovery", () => {
     expect(await screen.findByText(/Could not load provider presets: preset request failed/)).toBeTruthy();
     expect(await screen.findByRole("button", { name: /^Local$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
     fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: "Manual" } });
     fireEvent.change(screen.getByLabelText("Custom provider base URL"), {
       target: { value: "http://localhost:9/v1" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
-    await screen.findByText("Provider saved — activate it below.");
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await screen.findByText(/Saved as inactive/);
     expect(save).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ name: "Manual" })]),
       "rev-1",

@@ -318,7 +318,9 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     // Discard guard appears because add view is dirty; confirm it.
     fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
     expect((screen.getByLabelText("Custom provider name") as HTMLInputElement).value).toBe("");
+    expect(screen.getByLabelText("Custom provider API key")).toHaveValue("");
     expect(screen.queryByLabelText("Local AI API key")).toBeNull();
   });
 });

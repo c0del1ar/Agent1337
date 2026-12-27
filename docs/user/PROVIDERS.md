@@ -9,10 +9,10 @@ Agent1337 talks to an OpenAI-compatible model provider. Configure it in
 The built-in provider uses the app's Developer API endpoint.
 
 1. Open **Settings → AI Runtime**.
-2. Paste your API key and activate it.
+2. Paste your API key and choose **Validate & activate**.
 3. Activation calls the provider's `GET /v1/models` endpoint to validate the
    key and discover available models, then stores the selected model.
-4. Pick or switch the active model from the composer's model flyout.
+4. Use **Discover models** and select a model. Changes apply to subsequent turns across conversations.
 
 The **Test endpoint** action verifies endpoint discovery with `GET /models`
 and reports latency/success. It does not test a chat completion or billing;
@@ -45,13 +45,19 @@ the sanitized endpoint/model and failure classification, never the key.
 Custom providers let you point at your own OpenAI-compatible endpoint
 (Ollama, LM Studio, OpenRouter, vLLM, hosted gateways, and similar).
 
-In **Settings → AI Runtime** you can:
+In **Settings → AI Runtime**, choose **Add provider**.
 
-- Add a provider from a preset catalog (one click fills a provider form; you
-  supply your own key) or configure a custom endpoint manually.
-- Set a display name, base URL (`http(s)://host[:port]/...`, without
-  `/chat/completions`), optional API key, and optional manual model.
-- Activate the provider. Activation calls `<baseUrl>/models`:
+1. Choose a hosted service, local preset or custom OpenAI-compatible endpoint.
+2. Enter the name and base URL including the API version prefix. Hosted presets
+   require a key. Choose **Save & continue** to store the inactive connection
+   and request its model list. Leaving setup now keeps the saved entry.
+3. Select an offered model. **Save only** leaves this connection inactive.
+   **Save & use for new turns** saves the model and checks the endpoint before
+   switching. If discovery fails, you can save a manual ID and retry activation.
+   A failed switch leaves the previous route in place.
+
+Activation calls `<baseUrl>/models` with the saved endpoint's credential.
+
   - a successful discovery must include the selected model (or selects the
     first offered model) before activation is `Endpoint verified`;
   - `401`/`403` always blocks as `Auth failed`;

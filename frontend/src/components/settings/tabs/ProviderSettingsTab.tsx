@@ -1,3 +1,4 @@
+import { AddConnection, SetupModels } from "../AddConnection";
 import { useEffect, useState } from "react";
 import type { ProviderSettingsController } from "../hooks/useProviderSettings";
 import { ModelChoices } from "../ModelChoices";
@@ -21,7 +22,6 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     catalogError,
     catalogIssues,
     catalogActiveError,
-    presetsLoading,
     presetsError,
     saved,
     customs,
@@ -38,29 +38,12 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     savingProvider,
     activeModelError,
     repairInvalidCatalog,
-    cpName,
-    setCpName,
-    cpUrl,
-    setCpUrl,
-    cpKey,
-    setCpKey,
     cpMsg,
     presets,
-    cpModel,
-    setCpModel,
-    pickedPreset,
-    setPickedPreset,
-    presetKey,
-    setPresetKey,
-    presetModel,
-    setPresetModel,
-    presetBusy,
     cpBusy,
     pendingConfirmation,
     confirmManualActivation,
     cancelManualConfirmation,
-    addPresetAndActivate,
-    addCustom,
     saveProviderDraft,
     removeCustom,
     activateCustom,
@@ -101,7 +84,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
         <button
           type="button"
           className="btn btn--primary btn--sm"
-          disabled={cpBusy === pendingConfirmation.id}
+          disabled={draftStale || cpBusy === pendingConfirmation.id}
           onClick={() => void confirmManualActivation()}
         >
           {cpBusy === pendingConfirmation.id ? "Activating…" : "Activate without verification"}
@@ -276,7 +259,9 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                 <strong>{selectedCustom?.name || "Provider"}</strong>
                 <ConnectionStatus provider={provider} id={providerView.id} />
               </div>
-              {provider.editing ? (
+              {provider.setup === 3 && !provider.editing ? (
+                <>{pendingConfirmation ? confirmationPanel : <SetupModels provider={provider} />}</>
+              ) : provider.editing ? (
                 <>
                   {activeCustom && (
                     <p className="text-warn">
@@ -438,153 +423,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
             </>
           )}
 
-          {providerView.kind === "add" && (
-            <>
-              <div className="provider-detail-head">
-                <span className="provider-detail-name">Add provider</span>
-              </div>
-              {confirmationPanel}
-              <div className="settings-sublabel">Quick add — known providers</div>
-              {presetsLoading && presets.length === 0 && (
-                <p className="settings-feedback text-muted" role="status">
-                  Loading provider presets…
-                </p>
-              )}
-              {presets.length > 0 && (
-                <div className="provider-cards" role="group" aria-label="Choose a provider">
-                  {presets.map((p) => {
-                    const added = customs.find((c) => c.baseUrl === p.baseUrl);
-                    const picked = pickedPreset?.id === p.id;
-                    return (
-                      <div key={p.id} className="provider-card-wrap">
-                        <button
-                          type="button"
-                          className={"provider-card" + (picked ? " is-picked" : "")}
-                          title={p.docs || p.baseUrl}
-                          onClick={() => {
-                            if (picked) {
-                              setPickedPreset(null);
-                              setPresetKey("");
-                              setPresetModel("");
-                              return;
-                            }
-                            setPickedPreset(p);
-                            setPresetModel(p.defaultModel ?? "");
-                            setPresetKey("");
-                          }}
-                        >
-                          <span className="provider-card-name">{p.name}</span>
-                          {p.description && <span className="provider-card-desc">{p.description}</span>}
-                          {customActive && added?.id === customActive ? (
-                            <span className="pill pill--ok">active</span>
-                          ) : added ? (
-                            <span className="pill">added</span>
-                          ) : null}
-                        </button>
-                        {picked && (
-                          <div className="provider-card-config">
-                            <input
-                              className="input settings-input mono"
-                              type="password"
-                              placeholder={p.keyOptional ? "API key (not needed locally)" : "API key"}
-                              aria-label={`${p.name} API key`}
-                              value={presetKey}
-                              onChange={(e) => setPresetKey(e.target.value)}
-                            />
-                            <input
-                              className="input settings-input mono"
-                              placeholder="Model"
-                              aria-label={`${p.name} model`}
-                              value={presetModel}
-                              onChange={(e) => setPresetModel(e.target.value)}
-                            />
-                            <button
-                              type="button"
-                              className="btn btn--primary btn--sm"
-                              disabled={presetBusy || (!added && !presetKey.trim() && !p.keyOptional)}
-                              title={
-                                added
-                                  ? "Activate with the stored key and model"
-                                  : "Save this endpoint and probe GET /models; manual confirmation may be required"
-                              }
-                              onClick={() => void addPresetAndActivate()}
-                            >
-                              {presetBusy ? "…" : added ? "Activate" : "Add & Activate"}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className="settings-sublabel">Create custom provider</div>
-              <div className="provider-form">
-                <div className="provider-form-grid">
-                  <label className="field">
-                    <span>Name</span>
-                    <input
-                      className="input settings-input"
-                      placeholder="My provider"
-                      aria-label="Custom provider name"
-                      value={cpName}
-                      onChange={(e) => setCpName(e.target.value)}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Base URL</span>
-                    <input
-                      className="input settings-input mono"
-                      placeholder="http://localhost:11434/v1"
-                      aria-label="Custom provider base URL"
-                      value={cpUrl}
-                      onChange={(e) => setCpUrl(e.target.value)}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>API key (optional)</span>
-                    <input
-                      className="input settings-input mono"
-                      type="password"
-                      placeholder="API key (optional)"
-                      aria-label="Custom provider API key"
-                      value={cpKey}
-                      onChange={(e) => setCpKey(e.target.value)}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Model (optional — manual model)</span>
-                    <input
-                      className="input settings-input mono"
-                      placeholder="Model (optional)"
-                      aria-label="Custom provider model"
-                      title="Used when /models discovery is unsupported; manual activation requires explicit confirmation"
-                      value={cpModel}
-                      onChange={(e) => setCpModel(e.target.value)}
-                    />
-                  </label>
-                </div>
-                <p className="text-muted settings-note">{ENCRYPTION_COPY}</p>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={!cpName.trim() || !cpUrl.trim().startsWith("http") || cpBusy === "add"}
-                  onClick={() => void addCustom()}
-                >
-                  {cpBusy === "add" ? "…" : "Create provider"}
-                </button>
-              </div>
-              {cpMsg && (
-                <p
-                  className={`settings-feedback ${cpMsg.kind === "ok" ? "text-ok" : cpMsg.kind === "warn" ? "text-warn" : "text-error"}`}
-                  role={cpMsg.kind === "error" ? "alert" : "status"}
-                >
-                  {cpMsg.msg}
-                </p>
-              )}
-            </>
-          )}
+          {providerView.kind === "add" && <AddConnection provider={provider} />}
         </div>
       </div>
     </>

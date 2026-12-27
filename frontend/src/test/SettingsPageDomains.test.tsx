@@ -286,16 +286,19 @@ describe("SettingsPage provider domain", () => {
     fireEvent.click(screen.getByRole("button", { name: /AI Runtime/i }));
     await waitFor(() => expect(useProviderStore.getState().catalogStatus).toBe("ready"));
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
     fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: " Local " } });
     fireEvent.change(screen.getByLabelText("Custom provider base URL"), {
       target: { value: " http://localhost:11434/v1 " },
     });
-    fireEvent.change(screen.getByLabelText("Custom provider model"), { target: { value: " llama " } });
+    vi.spyOn(wails, "customProviderModels").mockResolvedValue(["llama"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
-    await screen.findByText("Provider saved — activate it below.");
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await screen.findByText(/Saved as inactive/);
+    fireEvent.click(await screen.findByRole("button", { name: "Save only" }));
+    await screen.findByText(/Model saved. Connection remains inactive/);
     expect(save).toHaveBeenCalledWith(
-      [{ id: "", name: "Local", baseUrl: "http://localhost:11434/v1", apiKey: "", model: "llama" }],
+      [{ id: "cp1", name: "Local", baseUrl: "http://localhost:11434/v1", apiKey: "", model: "llama" }],
       expect.any(String),
       expect.anything(),
     );
@@ -421,7 +424,9 @@ describe("SettingsPage provider domain", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Local AI/ }));
     fireEvent.change(screen.getByLabelText("Local AI API key"), { target: { value: "k" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add & Activate" }));
+    vi.spyOn(wails, "customProviderModels").mockResolvedValue(["llama3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save & use for new turns" }));
     await screen.findByText("Active — Local AI (model: llama3)");
 
     fireEvent.click(screen.getByRole("button", { name: /Agent1337 Developer API/i }));
@@ -484,7 +489,9 @@ describe("SettingsPage provider domain", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Local AI/ }));
     fireEvent.change(screen.getByLabelText("Local AI API key"), { target: { value: "k" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add & Activate" }));
+    vi.spyOn(wails, "customProviderModels").mockResolvedValue(["llama3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save & use for new turns" }));
     await screen.findByText("Active — Local AI (model: llama3)");
 
     fireEvent.click(screen.getByRole("button", { name: /Agent1337 Developer API/i }));
@@ -529,7 +536,7 @@ describe("SettingsPage provider domain", () => {
       .mockResolvedValue(customInfo);
     const balance = vi.spyOn(wails, "providerBalance").mockResolvedValue({ creditBalance: 12.5 });
     vi.spyOn(wails, "providerPresets").mockResolvedValue([preset]);
-    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "" });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValueOnce({ list: [], active: "" }).mockResolvedValue({ list: [added], active: added.id });
     vi.spyOn(wails, "customProvidersSave").mockResolvedValue({ list: [added], active: "" });
     vi.spyOn(wails, "customProviderActivate").mockResolvedValue({
       outcome: "activated",
@@ -546,7 +553,9 @@ describe("SettingsPage provider domain", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Local AI/ }));
     fireEvent.change(screen.getByLabelText("Local AI API key"), { target: { value: "k" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add & Activate" }));
+    vi.spyOn(wails, "customProviderModels").mockResolvedValue(["llama3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save & use for new turns" }));
     await screen.findByText("Active — Local AI (model: llama3)");
 
     fireEvent.click(screen.getByRole("button", { name: /Agent1337 Developer API/i }));
@@ -602,11 +611,13 @@ describe("SettingsPage provider domain", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Local AI/ }));
     fireEvent.change(screen.getByLabelText("Local AI API key"), { target: { value: "k" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add & Activate" }));
+    vi.spyOn(wails, "customProviderModels").mockResolvedValue(["llama3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save & use for new turns" }));
 
     await screen.findByText("Active — Local AI (model: llama3)");
     expect(save).toHaveBeenCalledWith(
-      [expect.objectContaining({ name: "Local AI", baseUrl: preset.baseUrl, apiKey: "k", model: "llama3" })],
+      [expect.objectContaining({ name: "Local AI", baseUrl: preset.baseUrl, apiKey: "k", model: "" })],
       expect.any(String),
       expect.objectContaining({}),
     );
@@ -807,5 +818,55 @@ describe("Runtime model selection", () => {
     await screen.findByText("Provider saved.");
     expect(save).toHaveBeenCalledWith([{ ...item, model: "gamma" }], "one", expect.anything());
     expect(useProviderStore.getState().info).toMatchObject(managed);
+  });
+});
+
+describe("Guided connection setup", () => {
+  const local = { id: "local", name: "Local", baseUrl: "http://localhost:11434/v1", apiKey: "" };
+  function setup() {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({ baseUrl: "https://example.test", hasKey: true, model: "old" });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "", revision: "r1" });
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([{ ...local, keyOptional: true }]);
+    const save = vi.spyOn(wails, "customProvidersSave").mockImplementation(async (list, rev) => ({
+      list: list.map(c => ({...c,id:local.id,apiKey:""})), active:"", revision: rev+"x",
+    }));
+    renderSettings({ initialTab: "runtime" });
+    fireEvent.click(screen.getByRole("button", {name: "Add provider"}));
+    return save;
+  }
+
+  it("rejects unsafe endpoints and clears a key typed for a different URL", async () => {
+    const save = setup();
+    fireEvent.click(await screen.findByRole("button", { name: /Local/ }));
+    fireEvent.change(screen.getByLabelText("Local API key"), { target: {value:"draft-secret"} });
+    const url = screen.getByLabelText("Custom provider base URL");
+    for (const value of ["https://user:pass@host", "https://host/v1?key=x", "http://host/chat/completions", "http:bad"]) {
+      fireEvent.change(url, { target: {value} });
+      expect(screen.getByRole("button", { name: "Save & continue" })).toBeDisabled();
+    }
+    expect(screen.getByLabelText("Local API key")).toHaveValue("");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("keeps a saved inactive entry on discovery failure and offers consent only for a backend challenge", async () => {
+    const save = setup();
+    vi.spyOn(wails, "customProviderModels").mockRejectedValue(new Error("401 secret-response"));
+    const activate = vi.spyOn(wails, "customProviderActivate")
+      .mockResolvedValueOnce({ outcome: "blocked", failureKind: "auth_failed", provider: local, model:"manual", verified:false, verification:"auth_failed" })
+      .mockResolvedValueOnce({ outcome: "confirmation_required", confirmationToken:"once", provider:local, model:"manual", verified:false, verification:"verification_unavailable" });
+    fireEvent.click(await screen.findByRole("button", { name: /Local/ }));
+    fireEvent.click(screen.getByRole("button", { name:"Save & continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Authentication failed");
+    expect(screen.queryByText(/secret-response/)).toBeNull();
+    expect(activate).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Manual model ID"),{target:{value:"manual"}});
+    fireEvent.click(screen.getByRole("button",{name:"Save and retry activation"}));
+    await waitFor(() => expect(activate).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(useProviderStore.getState().info?.model).toBe("old");
+    expect(save).toHaveBeenLastCalledWith([{...local,model:"manual"}],"r1x",expect.anything());
+    fireEvent.click(screen.getByRole("button",{name:"Save and retry activation"}));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("without endpoint verification");
+    expect(save).toHaveBeenCalledTimes(2);
   });
 });

@@ -209,3 +209,5 @@
     border-bottom: 1px solid var(--border-subtle);
   }
 }
+.setup-choice { display: flex; align-items: center; border-bottom: 1px solid var(--border-subtle); }
+.setup-choice a { flex-shrink: 0; color: var(--violet-300); }
