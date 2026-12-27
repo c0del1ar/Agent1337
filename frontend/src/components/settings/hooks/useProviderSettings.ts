@@ -18,7 +18,6 @@ interface PendingConfirmation {
   name: string;
   model: string;
   token: string;
-  error?: string;
 }
 
 function errText(err: unknown): string {
@@ -81,6 +80,10 @@ export function useProviderSettings() {
   const [saved, setSaved] = useState<SettingsMessage | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  useEffect(() => {
+    setTestResult(null);
+    if (providerView.kind === "builtin") setDiscovery(null);
+  }, [info?.baseUrl, info?.customName, info?.keyMask]);
   const [draftRevision, setDraftRevision] = useState("");
   const [providerView, setProviderViewState] = useState<ProviderView>({ kind: "builtin" });
   const [providerDraft, setProviderDraft] = useState<ProviderDraft>({
@@ -118,10 +121,19 @@ export function useProviderSettings() {
   const activeCustomSelected = Boolean(
     selectedCustom && customActive !== "" && customActive === selectedCustom.id,
   );
+  const knownModels = discovery?.models ?? info?.models;
   const activeModelError =
     activeCustomSelected && !providerDraft.model.trim()
       ? "Model is required for the active custom provider — enter a model name, or deactivate/remove it."
-      : null;
+      : activeCustomSelected &&
+          !endpointChanged &&
+          !providerDraft.apiKey &&
+          !clearProviderKey &&
+          knownModels?.length &&
+          providerDraft.model.trim() !== selectedCustom?.model &&
+          !knownModels.includes(providerDraft.model.trim())
+        ? "Model unavailable. Choose an offered model or refresh discovery."
+        : null;
   const needsEndpointKeyDecision =
     endpointChanged && hasStoredCustomKey && !providerDraft.apiKey.trim() && !clearProviderKey;
 
@@ -291,20 +303,17 @@ export function useProviderSettings() {
         name: res.provider.name,
         model: res.model,
         token: res.confirmationToken ?? "",
-        error: res.error,
       });
       setCpMsg({
         kind: "warn",
-        msg: `${res.provider.name} needs manual confirmation: ${
-          res.error || "endpoint does not support /models discovery"
-        }`,
+        msg: "Manual activation requires confirmation.",
       });
       return;
     }
     setPendingConfirmation(null);
     setCpMsg({
       kind: "error",
-      msg: providerErrorText(res.failureKind, res.error),
+      msg: providerErrorText(res.failureKind, null),
     });
   };
 
@@ -325,6 +334,7 @@ export function useProviderSettings() {
     setCpMsg(null);
     const start = performance.now();
     const before = useProviderStore.getState();
+    setTestResult(null);
     setDiscovery({ loading: true });
     try {
       const ids = inactiveId ? await customProviderModels(inactiveId) : await before.loadModels();
@@ -375,14 +385,7 @@ export function useProviderSettings() {
     });
   };
 
-  const canActivateManaged =
-    !busy &&
-    apiKey.trim().length > 0 &&
-    !activating &&
-    !testing &&
-    !savingProvider &&
-    cpBusy === "" &&
-    !storeMutating;
+  const canActivateManaged = !busy && apiKey.trim().length > 0;
 
   const activateManagedFromForm = async () => {
     if (!canActivateManaged || actionRef.current) return;
@@ -506,10 +509,6 @@ export function useProviderSettings() {
     });
   };
 
-  const openCustom = (id: string) => {
-    requestViewChange({ kind: "custom", id });
-  };
-
   const saveProviderDraft = async () => {
     if (providerView.kind !== "custom" || actionRef.current) return;
     if (draftStale) return;
@@ -547,6 +546,7 @@ export function useProviderSettings() {
         });
         if (currentDraft.current !== providerDraft) return;
         setDraftRevision(view.revision ?? "");
+        setTestResult(null);
         setDiscovery(null);
         setEditing(false);
         setProviderDraft((d) => ({ ...d, apiKey: "" }));
@@ -635,7 +635,7 @@ export function useProviderSettings() {
         setSaved({ kind: "ok", msg: `Activated — model: ${next.model || "?"}` });
       } catch (err) {
         // Failed activation leaves the previous route/model untouched.
-        setSaved({ kind: "error", msg: errText(err) });
+        setSaved({ kind: "error", msg: discoveryFailure(err) });
       } finally {
         setActivating(false);
       }
@@ -653,10 +653,10 @@ export function useProviderSettings() {
         setTestResult(
           res.ok
             ? `Endpoint reachable · ${res.latencyMs} ms`
-            : `Failed: ${providerErrorText(res.failureKind, res.error ?? "unknown")}`,
+            : `Failed: ${providerErrorText(res.failureKind, null)}`,
         );
       } catch (err) {
-        setTestResult(`Failed: ${errText(err)}`);
+        setTestResult(`Failed: ${discoveryFailure(err)}`);
       } finally {
         setTesting(false);
       }
@@ -695,7 +695,6 @@ export function useProviderSettings() {
     customs,
     customActive,
     providerView,
-    setProviderView: applyProviderView,
     draftStale,
     discardAndReloadDraft: () => applyProviderView(selectedCustom ? providerView : { kind: "builtin" }),
     requestViewChange,
@@ -740,12 +739,10 @@ export function useProviderSettings() {
     storeMutating,
     refreshBalance,
     startAddProvider,
-    openCustom,
     saveProviderDraft,
     removeCustom,
     activateCustom,
     deactivateCustom,
-    activate,
     test,
     loadIdentity,
     loadCatalog,

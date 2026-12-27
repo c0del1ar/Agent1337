@@ -569,7 +569,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
       pendingActivate.reject(new Error("authentication failed"));
       await Promise.resolve();
     });
-    await screen.findByText("authentication failed");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Authentication failed");
     expect(await screen.findByText(/Inactive — active provider is/)).toBeTruthy();
     expect(useProviderStore.getState().info?.custom).toBe(true);
     expect(input.value).toBe("sk-new");

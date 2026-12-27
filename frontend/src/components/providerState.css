@@ -1,0 +1,23 @@
+.route-state {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+}
+.route-state[data-tone="ok"] {
+  color: var(--ok);
+}
+.route-state[data-tone="warn"] {
+  color: var(--warn);
+}
+.route-state[data-tone="error"] {
+  color: var(--error);
+}
+.route-state::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: currentColor;
+}

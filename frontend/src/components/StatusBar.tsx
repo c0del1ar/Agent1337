@@ -66,7 +66,7 @@ export function StatusBar({
     ? "Scope guard enforced: only targets inside the loaded Authorized Scope are allowed"
     : bh.enabled
     ? "Bug Hunting mode is ON but no Authorized Scope is loaded yet — load it in the project Overview"
-    : "Neutral toolkit: scope guard is inactive (enable Bug Hunting Platform mode in Settings to enforce scope)";
+    : "Neutral toolkit: scope guard is inactive (enable Bug Hunting mode in Settings → Platforms to enforce scope)";
   const wsLabel =
     activeWorkspace === 1
       ? "WS 1: CHAT"
@@ -82,7 +82,7 @@ export function StatusBar({
       : providerView.tone === "error"
         ? "provider-dot--error"
         : "";
-  const providerTooltip = providerView.detail;
+  const providerTooltip = providerView.label + " · " + providerView.detail;
 
   useEffect(() => {
     if (!detailsOpen) return;

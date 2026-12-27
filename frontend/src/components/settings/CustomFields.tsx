@@ -37,9 +37,14 @@ export function CustomFields({ provider }: { provider: ProviderSettingsControlle
           value={providerDraft.baseUrl}
           aria-label="Provider base URL"
           aria-invalid={!!endpointError(providerDraft.baseUrl)}
-          onChange={(e) => setProviderDraft({ ...providerDraft, baseUrl: e.target.value })}
+          onChange={(e) => {
+            setProviderDraft({ ...providerDraft, baseUrl: e.target.value, apiKey: "" });
+            setClearProviderKey(false);
+            setShowProviderKey(false);
+          }}
         />
       </label>
+      <span className="settings-note">Changing the URL clears any draft key and removal choice.</span>
       {endpointError(providerDraft.baseUrl) && <p role="alert">{endpointError(providerDraft.baseUrl)}</p>}
       {endpointChanged && hasStoredCustomKey && (
         <div className="provider-endpoint-warning" role="alert">

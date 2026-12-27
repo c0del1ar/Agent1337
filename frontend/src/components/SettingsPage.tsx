@@ -58,13 +58,11 @@ export function SettingsPage({
   const [activeTab, setActiveTab] = useState(() => resolveCategory(initialTab));
   const [pendingClose, setPendingClose] = useState(false);
   useEffect(() => {
-    if (!open) return;
-    if (initialTab === "playbooks") {
-      setActiveTab("general");
-      onOpenLibraryPlaybooks?.();
-      return;
-    }
-    setActiveTab(resolveCategory(initialTab));
+    if (open) setActiveTab(resolveCategory(initialTab));
+  }, [open, initialTab]);
+
+  useEffect(() => {
+    if (open && initialTab === "playbooks") onOpenLibraryPlaybooks?.();
   }, [open, initialTab, onOpenLibraryPlaybooks]);
 
   const provider = useProviderSettings();

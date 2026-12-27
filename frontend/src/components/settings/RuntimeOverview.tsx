@@ -1,3 +1,4 @@
+import { ProviderState } from "../ProviderState";
 import type { ProviderSettingsController, ProviderView } from "./hooks/useProviderSettings";
 import { providerStatusView } from "../../lib/providerStatus";
 
@@ -6,26 +7,8 @@ const managed = "Agent1337 Developer API";
 
 export function ConnectionStatus({ provider: p, id }: Props & { id?: string }) {
   const { info, customActive } = p;
-  const active = id ? id === customActive && info?.custom : info && !info.custom;
-  const status = providerStatusView(
-    null,
-    info && (info.custom || info.hasKey),
-    info?.verification || "not_checked",
-  );
-  const label = !info
-    ? "Status unknown"
-    : !active
-      ? "Inactive"
-      : !info.custom && !info.hasKey
-        ? "Not configured"
-        : status.label.startsWith("Active")
-          ? status.label
-          : "Active · " + status.label.replace("Configured · ", "");
-  return (
-    <span className="route-state" data-tone={active ? status.tone : "idle"}>
-      {label}
-    </span>
-  );
+  const active = !info || (id ? id === customActive && !!info.custom : !info.custom);
+  return <ProviderState info={info} active={active} />;
 }
 
 export function RuntimeOverview({ provider: p }: Props) {
@@ -36,14 +19,20 @@ export function RuntimeOverview({ provider: p }: Props) {
   const target: ProviderView = info.custom ? { kind: "custom", id: customActive } : { kind: "builtin" };
   const showModel = () => {
     p.requestViewChange(target);
-    requestAnimationFrame(() => document.getElementById("runtime-models")?.focus());
+    if (p.isDirty) return;
+    requestAnimationFrame(() =>
+      (
+        document.getElementById("runtime-models") ??
+        document.querySelector<HTMLElement>('[aria-label="Developer API key"]')
+      )?.focus(),
+    );
   };
   return (
     <section className="settings-section current-route" aria-label="Current route">
       <div>
         <h2>Current route</h2>
         <strong>{info.custom ? info.customName || "Custom provider" : managed}</strong>
-        <ConnectionStatus provider={p} id={info.custom ? customActive : undefined} />
+        <ProviderState info={info} />
         <p className="mono">
           {info.baseUrl} · {info.model || "No model selected"}
         </p>
@@ -62,7 +51,7 @@ export function RuntimeOverview({ provider: p }: Props) {
         </button>
         <button
           className="btn btn--ghost"
-          disabled={p.busy || (!!info.custom && !customActive)}
+          disabled={p.busy || (!!info.custom && !customActive) || (p.editing && p.activeCustomSelected)}
           onClick={showModel}
         >
           {configured ? "Change model" : "Connect Developer API"}
@@ -73,7 +62,7 @@ export function RuntimeOverview({ provider: p }: Props) {
 }
 
 export function ConnectionList({ provider: p }: Props) {
-  const { customs, providerView, info, catalogLoading, catalogLoaded, catalogError } = p;
+  const { customs, providerView, catalogLoading, catalogLoaded, catalogError } = p;
   function row(name: string, context: string, id?: string) {
     const selected = id
       ? providerView.kind === "custom" && providerView.id === id

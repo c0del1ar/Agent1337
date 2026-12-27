@@ -13,7 +13,11 @@ export function ModelChoices({ provider: p }: { provider: ProviderSettingsContro
       <div className="runtime-actions">
         <strong>Model</strong>
         <code>{selected || "No model selected"}</code>
-        <button className="btn btn--ghost" disabled={p.busy || p.draftStale} onClick={discover}>
+        <button
+          className="btn btn--ghost"
+          disabled={p.busy || p.draftStale || (!custom && !!p.apiKey)}
+          onClick={discover}
+        >
           {discovery?.loading ? "Discovering…" : discovery ? "Retry discovery" : "Discover models"}
         </button>
       </div>
@@ -47,7 +51,7 @@ export function ModelChoices({ provider: p }: { provider: ProviderSettingsContro
                   type="radio"
                   name="runtime-model"
                   value={id}
-                  disabled={p.busy || p.draftStale}
+                  disabled={p.busy || p.draftStale || (!custom && !!p.apiKey)}
                   checked={selected === id}
                   onChange={() =>
                     custom ? setProviderDraft({ ...providerDraft, model: id }) : void p.selectManagedModel(id)

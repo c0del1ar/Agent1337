@@ -1,3 +1,5 @@
+import { connectionStatus } from "../../lib/providerStatus";
+import { ProviderState } from "../ProviderState";
 import {
   useEffect,
   useRef,
@@ -472,13 +474,14 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
             configured === false
               ? "Developer API key not configured — click to configure or switch provider"
               : model
-              ? "Model: " + model
+              ? "Model: " + model + " · " + connectionStatus(info).label
               : "Choose a model"
           }
           aria-label={
             "Model: " +
             (model || (configured === false ? "not configured" : "choose"))
           }
+          aria-description={connectionStatus(info).label}
           aria-haspopup="menu"
           aria-expanded={modelMenuOpen}
           aria-busy={switching || modelsLoading}
@@ -579,13 +582,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                   {configured === false && activeCustomId === "" && (
                     <span className="badge badge--warning text-xs">No key</span>
                   )}
-                  {info && !info.custom && info.verification && info.verification !== "endpoint_verified" && (
-                    <span className="badge badge--warning text-xs" title={`Verification: ${info.verification}`}>
-                      {info.verification === "not_checked"
-                        ? "not checked"
-                        : info.verification.replace(/_/g, " ")}
-                    </span>
-                  )}
+                  {info && !info.custom && configured && <ProviderState info={info} />}
                   <ChevronRightIcon size={13} className="provider-flyout-chevron" />
                 </button>
               </div>
@@ -617,6 +614,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                         </span>
                       )}
                       <span className="model-item-label">{c.name}</span>
+                      {activeCustomId === c.id && <ProviderState info={info} />}
                       <ChevronRightIcon size={13} className="provider-flyout-chevron" />
                     </button>
                   </div>

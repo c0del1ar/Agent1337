@@ -266,7 +266,7 @@ describe("SettingsPage provider domain", () => {
     activate.mockRejectedValueOnce(new Error("bad key"));
     fireEvent.change(screen.getByLabelText("Developer API key"), { target: { value: "sk-bad" } });
     fireEvent.click(screen.getByRole("button", { name: "Validate & activate" }));
-    await screen.findByText("bad key");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Authentication failed");
   });
 
   it("adds, edits, and removes a custom provider", async () => {
@@ -774,6 +774,13 @@ describe("Settings destinations", () => {
     renderSettings({ initialTab: tab as SettingsPageProps["initialTab"] });
     expect(screen.getByRole("heading", { level: 1, name: label })).toBeTruthy();
     expect(screen.getByRole("button", { current: "page" })).toHaveTextContent(label);
+  });
+
+  it("keeps the selected category across parent renders with new callbacks", () => {
+    const { rerender, props } = renderSettings({ onOpenLibraryPlaybooks: vi.fn() });
+    fireEvent.click(screen.getByRole("button", { name: "Execution" }));
+    rerender(<SettingsPage {...props} theme="light" onOpenLibraryPlaybooks={vi.fn()} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Execution");
   });
 
   it("reveals desktop preferences inside General", () => {

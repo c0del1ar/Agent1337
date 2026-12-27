@@ -75,7 +75,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 
 - Branded New Mission hero with logo, badge, subtitle, and status.
 - **Getting started** panel only when setup is incomplete:
-  - LLM provider status: Configured / Needs setup / Not checked.
+  - LLM provider status follows the shared session verification state.
   - Project setup status and quick project creation.
   - Scope status linked to recent/first project.
 - **Assessment Target** input:
@@ -345,7 +345,7 @@ Interactions:
 - Focus-trapped search modal.
 - Categories: All, Actions, Chats, Projects, Tasks.
 - Fuzzy scoring: exact > prefix > word-boundary/substring > subsequence.
-- Actions include Home, Operations, Create project, New chat, New private session, focus composer, workspace modes, tile focus/solo, approval inbox, task toggle, sidebar toggle, Settings, shortcuts, attack matrix, export report, cancel active task.
+- Actions include Home, Operations, Create project, New chat, New private session, focus composer, workspace modes, tile focus/solo, approval inbox, task toggle, sidebar toggle, Settings, AI Runtime, Connections, shortcuts, attack matrix, export report, cancel active task.
 - Keyboard: type to filter, arrows navigate, Enter runs, Esc closes; background dims.
 
 ### Create Project modal

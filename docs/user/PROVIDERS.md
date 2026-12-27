@@ -95,8 +95,8 @@ succeeds. States are separate from configuration/active state:
 - **Active · not checked** — configured route with no session evidence yet
 - **Endpoint verified** — `/models` succeeded and the selected model is offered
 - **Active · not verified** — manual-model activation after explicit confirmation
-- **Auth failed / Connection failed / Model unavailable / Redirect blocked /
-  Timed out / Verification unavailable** — classified failures that block
+- **Authentication failed / Connection failed / Model unavailable / Redirect blocked /
+  Request timed out / Verification unavailable** — classified failures that block
   activation and preserve the previously active provider where applicable
 
 Use **Test endpoint** after activating a provider. The composer model picker

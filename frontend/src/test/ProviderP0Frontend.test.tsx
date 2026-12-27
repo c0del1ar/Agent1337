@@ -92,9 +92,11 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     await waitFor(() => expect((screen.getByLabelText("Provider base URL") as HTMLInputElement).value).toBe(local.baseUrl));
 
+    fireEvent.change(screen.getByLabelText("Provider API key"), { target: { value: "draft-key" } });
     fireEvent.change(screen.getByLabelText("Provider base URL"), {
       target: { value: "http://localhost:11434/v2" },
     });
+    expect(screen.getByLabelText("Provider API key")).toHaveValue("");
     expect(screen.getByText(/Endpoint changed\. The saved API key belongs to the previous endpoint/)).toBeTruthy();
     const saveBtn = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(true);
@@ -223,7 +225,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remove provider" });
     expect(dialog.textContent).toContain("Remove Local?");
-    expect(dialog.textContent).toContain("switches new conversations to the Agent1337 Developer API route");
+    expect(dialog.textContent).toContain("switches new turns to the Agent1337 Developer API route");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog", { name: "Remove provider" })).toBeNull();
     expect(screen.getByRole("button", { name: "Edit configuration" })).toBeTruthy();
@@ -568,7 +570,7 @@ describe("P0.4 shared provider store synchronization", () => {
 
   it("maps verification states and structured failures consistently", () => {
     expect(providerStatusView(null, true, "not_checked")).toMatchObject({
-      label: "Configured · not checked",
+      label: "Active · not checked",
       tone: "idle",
     });
     expect(providerStatusView(null, true, "active_unverified")).toMatchObject({
@@ -576,12 +578,36 @@ describe("P0.4 shared provider store synchronization", () => {
       tone: "warn",
     });
     expect(providerStatusView(null, true, "auth_failed")).toMatchObject({
-      label: "Auth failed",
+      label: "Authentication failed",
       tone: "error",
     });
     expect(providerStatusView(null, true, "redirect_blocked").detail).toMatch(/Redirects blocked|redirected/i);
     expect(providerErrorText("model_unavailable", "model x missing")).toContain("Model unavailable");
     expect(providerErrorText("model_unavailable", "model x missing")).toContain("Choose a model");
     expect(providerErrorText(undefined, "backend message")).toBe("backend message");
+  });
+});
+
+describe("Current route evidence", () => {
+  it("keeps heartbeat evidence on a refresh but clears it when switching providers", () => {
+    const store = useProviderStore.getState();
+    store.applyInfo(managedInfo);
+    useChatStore.getState().applyProviderStatus({ ok: true, latencyMs: 25 });
+    store.applyInfo({ ...managedInfo });
+    expect(useChatStore.getState().providerStatus?.latencyMs).toBe(25);
+    store.applyInfo(localInfo);
+    expect(useChatStore.getState().providerStatus).toBeNull();
+    expect(providerStatusView({ok:true, latencyMs:25}, true, "auth_failed").label).toBe("Authentication failed");
+  });
+
+  it("blocks a known unavailable model on the active endpoint", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue(localInfo);
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({list:[local], active:local.id});
+    render(<SettingsPage {...settingsProps({ initialTab:"runtime" })}/>);
+    fireEvent.click(await screen.findByRole("button",{name:"Local"}));
+    fireEvent.click(screen.getByRole("button",{name:"Edit configuration"}));
+    fireEvent.change(screen.getByLabelText("Provider model"), { target: {value:"missing"} });
+    expect(screen.getByRole("alert")).toHaveTextContent("Model unavailable");
+    expect(screen.getByRole("button",{name:"Save changes"})).toBeDisabled();
   });
 });

@@ -1,3 +1,4 @@
+import { ProviderState } from "../ProviderState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   mcpServerDiag,
@@ -512,17 +513,9 @@ export function IntegrationsLibrary({
                   <div className="integration-row-title-line">
                     <span className="integration-icon" aria-hidden="true"><PlugIcon size={15} /></span>
                     <strong>{providerName}</strong>
-                    {provider.custom ? (
-                      <span className="pill pill--info">custom active</span>
-                    ) : (
-                      <span className="pill pill--muted">built-in active</span>
-                    )}
-                    <span className={`pill ${provider.hasKey || provider.custom ? "pill--ok" : "pill--warn"}`}>
-                      <span className="pill-dot" />
-                      {provider.hasKey || provider.custom ? "Configured" : "Not configured"}
-                    </span>
+                    <ProviderState info={provider} />
                     {providerTestState && (
-                      <span className={`pill ${providerTestState.ok ? "pill--ok" : "pill--error"}`}>
+                      <span role="status">
                         <span className="pill-dot" />
                         {providerTestState.ok
                           ? `Reachable · ${providerTestState.latencyMs ?? 0} ms`
@@ -533,18 +526,6 @@ export function IntegrationsLibrary({
                   <dl className="integration-facts">
                     <div><dt>Endpoint</dt><dd className="mono">{provider.baseUrl || "—"}</dd></div>
                     <div><dt>Model</dt><dd className="mono">{provider.model || "—"}</dd></div>
-                    <div>
-                      <dt>Verification</dt>
-                      <dd>
-                        {provider.verification === "endpoint_verified"
-                          ? "Endpoint verified"
-                          : provider.verification === "active_unverified"
-                            ? "Active · not verified"
-                            : provider.verification === "not_checked"
-                              ? "Active · not checked"
-                              : providerErrorText(provider.verification, provider.verification)}
-                      </dd>
-                    </div>
                     <div>
                       <dt>Credential</dt>
                       <dd className="mono">
@@ -608,7 +589,7 @@ export function IntegrationsLibrary({
               <div className="integration-sublist" aria-label="Custom providers">
                 <div className="integration-sublist-title">Configured custom endpoints ({customs.length})</div>
                 {customs.map((c) => {
-                  const active = c.id === activeCustom || (provider?.custom && provider.customName === c.name);
+                  const active = c.id === activeCustom;
                   return (
                     <div key={c.id} className="integration-compact-row">
                       <div className="integration-compact-main">
@@ -621,7 +602,7 @@ export function IntegrationsLibrary({
                       </div>
                       <div className="integration-row-actions">
                         {active ? (
-                          <span className="pill pill--ok">Active</span>
+                          <ProviderState info={provider} />
                         ) : (
                           <button
                             type="button"

@@ -128,6 +128,11 @@ const INITIAL = {
 
 export const useProviderStore = create<ProviderStoreState>((set, get) => {
   const applyInfo = (info: ProviderInfo | null) => {
+    const previous = get().info;
+    if (previous?.baseUrl !== info?.baseUrl || previous?.model !== info?.model ||
+        previous?.customName !== info?.customName || previous?.keyMask !== info?.keyMask) {
+      useChatStore.setState({ providerStatus: null });
+    }
     set({ info });
     // One-way derived state for chat status surfaces. Runtime provider:status
     // events continue to live in chatStore; this flag is only configuration.
@@ -203,6 +208,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
   const refreshIdentityAfterMutation = async (
     seq: number,
     providedInfo?: ProviderInfo | null,
+    refreshAccount = true,
   ): Promise<void> => {
     const req = ++identitySeq;
     if (providedInfo !== undefined) {
@@ -232,7 +238,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
         identityLoading: false,
         identityError: null,
       });
-      await loadBalanceFor(info);
+      if (refreshAccount || info?.custom || !info?.hasKey) await loadBalanceFor(info);
     } catch (err) {
       if (seq !== mutationSeq || req !== identitySeq) return;
       // Preserve last-known-good info; expose a recoverable refresh error.
@@ -548,9 +554,9 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
         if (seq === mutationSeq) {
           catalogSeq += 1;
           applyCatalogView(view);
-          if (refresh) {
-            await refreshIdentityAfterMutation(seq);
-          }
+          // Even an inactive save invalidates backend session evidence.
+          // Refresh the route without an unrelated managed billing request.
+          await refreshIdentityAfterMutation(seq, undefined, refresh);
         }
         return view;
       } catch (err) {

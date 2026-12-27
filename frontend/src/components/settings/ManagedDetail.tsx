@@ -120,7 +120,7 @@ export function ManagedDetail({ provider }: { provider: ProviderSettingsControll
                     <>
                       {info.fromEnv
                         ? "From environment (AGENT1337_API_KEY). Saving a key overrides it."
-                        : "Stored " + info.keyMask}
+                        : "Stored " + (info.keyMask ?? "key")}
                     </>
                   ) : (
                     "Paste your key to activate the built-in Developer API."
@@ -211,7 +211,7 @@ export function ManagedDetail({ provider }: { provider: ProviderSettingsControll
                   type="button"
                   className="btn btn--ghost btn--sm"
                   onClick={() => void refreshBalance()}
-                  disabled={Boolean(info.custom) || !info.hasKey || balanceLoading}
+                  disabled={provider.busy || Boolean(info.custom) || !info.hasKey || balanceLoading}
                   title={
                     info.custom
                       ? "Managed balance is unavailable while a custom provider is active"

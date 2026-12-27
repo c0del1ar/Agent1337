@@ -23,7 +23,6 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     catalogIssues,
     catalogActiveError,
     presetsError,
-    saved,
     customs,
     customActive,
     providerView,
@@ -39,7 +38,6 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     activeModelError,
     repairInvalidCatalog,
     cpMsg,
-    presets,
     cpBusy,
     pendingConfirmation,
     confirmManualActivation,
@@ -48,7 +46,6 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     removeCustom,
     activateCustom,
     deactivateCustom,
-    activate,
     loadIdentity,
     loadCatalog,
   } = provider;
@@ -165,7 +162,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
           <button
             type="button"
             className="btn btn--ghost btn--sm"
-            disabled={cpBusy === "repair"}
+            disabled={provider.busy}
             onClick={() => setRepairConfirmOpen(true)}
           >
             Repair catalog
@@ -178,7 +175,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
           <button
             type="button"
             className="btn btn--ghost btn--sm"
-            disabled={cpBusy === "off"}
+            disabled={provider.busy}
             onClick={() => void deactivateCustom()}
           >
             {cpBusy === "off" ? "…" : "Deactivate custom provider"}
@@ -201,14 +198,14 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                 attached to them will be removed.
               </>
             )}{" "}
-            If the active provider is invalid, the active setting is cleared so new conversations use the
+            If the active provider is invalid, the active setting is cleared so new turns use the
             Agent1337 Developer API route.
           </p>
           <div className="provider-confirm-actions">
             <button
               type="button"
               className="btn btn--danger btn--sm"
-              disabled={cpBusy === "repair"}
+              disabled={provider.busy}
               onClick={() => {
                 setRepairConfirmOpen(false);
                 void repairInvalidCatalog();
@@ -219,7 +216,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
             <button
               type="button"
               className="btn btn--ghost btn--sm"
-              disabled={cpBusy === "repair"}
+              disabled={provider.busy}
               onClick={() => setRepairConfirmOpen(false)}
             >
               Cancel
@@ -340,7 +337,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                             <button
                               type="button"
                               className="btn btn--ghost"
-                              disabled={cpBusy === "off"}
+                              disabled={provider.busy}
                               onClick={() => void deactivateCustom()}
                             >
                               {cpBusy === "off" ? "…" : "Use managed API"}
@@ -393,7 +390,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                   <div className="provider-confirm-title">Remove {removeConfirmName}?</div>
                   <p className="provider-confirm-text">
                     {activeCustom
-                      ? "This is the active provider. Removing it switches new conversations to the Agent1337 Developer API route; if no Developer API key is configured, chats will remain unconfigured until you activate one."
+                      ? "This is the active provider. Removing it switches new turns to the Agent1337 Developer API route; if no Developer API key is configured, chats will remain unconfigured until you activate one."
                       : "This removes the saved endpoint and its stored API key. Existing conversations are not deleted."}
                   </p>
                   <div className="provider-confirm-actions">
