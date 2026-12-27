@@ -146,7 +146,9 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                       <>
                         <div className="provider-detail-head">
                           <span className="provider-detail-name">Agent1337 Developer API</span>
-                          {info?.hasKey ? (
+                          {info?.custom ? (
+                            <span className="pill pill--muted mono">inactive</span>
+                          ) : info?.hasKey ? (
                             <span className="pill pill--ok mono">Active</span>
                           ) : (
                             <span className="pill pill--muted mono">not set</span>
@@ -159,17 +161,17 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                               <div className="settings-row-desc">
                                 {info?.custom ? (
                                   <>
-            Custom — <span className="mono">{info.customName}</span>{" "}
-            <span className="mono">{info.baseUrl}</span>
+                                    Inactive — active provider is{" "}
+                                    <span className="mono">{info.customName || "a custom provider"}</span>.
                                   </>
                                 ) : (
                                   <>
-            Agent1337 — <span className="mono">{info?.baseUrl || "…"}</span>
+                                    Agent1337 — <span className="mono">{info?.baseUrl || "…"}</span>
+                                    {info?.model ? (
+                                      <> · model <span className="mono">{info.model}</span></>
+                                    ) : null}
                                   </>
                                 )}
-                                {info?.model ? (
-                                  <> · model <span className="mono">{info.model}</span></>
-                                ) : null}
                               </div>
                             </div>
                           </div>
@@ -178,9 +180,11 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                             <div className="settings-row-text">
                               <div className="settings-row-title">API key</div>
                               <div className="settings-row-desc">
-                                {info?.hasKey ? (
+                                {info?.custom ? (
+                                  "Managed credential status is hidden while a custom provider is active. Paste a managed key to switch back to the built-in Developer API."
+                                ) : info?.hasKey ? (
                                   <>
-            Stored <span className="mono">{info.keyMask}</span>
+                                    Stored <span className="mono">{info.keyMask}</span>
                                     {info.fromEnv ? " · from env" : ""} — paste a new key to re-activate.
                                   </>
                                 ) : (

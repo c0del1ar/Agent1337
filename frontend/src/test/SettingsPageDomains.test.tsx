@@ -3,7 +3,7 @@ import React from "react";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { SettingsPage, type SettingsPageProps } from "../components/SettingsPage";
 import * as wails from "../lib/wails";
-import type { ProviderInfo } from "../lib/wails";
+import type { ProviderAccount, ProviderInfo } from "../lib/wails";
 
 function baseProps(overrides: Partial<SettingsPageProps> = {}): SettingsPageProps {
   return {
@@ -132,6 +132,37 @@ describe("SettingsPage lifecycle and navigation", () => {
 
     renderSettings({ initialTab: "api" });
     await screen.findByText(/Not activated yet — paste your developer API key above/);
+    expect(balance).not.toHaveBeenCalled();
+  });
+
+  it("marks built-in detail inactive and hides custom metadata while a keyed custom provider is active", async () => {
+    const custom = {
+      id: "cp1",
+      name: "Local",
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "cus-…9999",
+      model: "llama",
+    };
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: custom.baseUrl,
+      model: custom.model,
+      hasKey: true,
+      keyMask: custom.apiKey,
+      custom: true,
+      customName: custom.name,
+    });
+    const balance = vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [custom], active: custom.id });
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
+
+    renderSettings({ initialTab: "api" });
+    await screen.findByText(/Inactive — active provider is/);
+    expect(screen.getByText("inactive")).toBeTruthy();
+    expect(screen.queryByText("Active")).toBeNull();
+    expect(screen.queryByText(/cus-…9999/)).toBeNull();
+    expect(screen.getByText(/Managed credential status is hidden while a custom provider is active/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Test" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
     expect(balance).not.toHaveBeenCalled();
   });
 
@@ -295,6 +326,173 @@ describe("SettingsPage provider domain", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(save).toHaveBeenLastCalledWith([]));
     expect(list).toHaveBeenCalled();
+  });
+
+  it("refreshes identity, customActive, and managed controls after removing the active custom provider", async () => {
+    const custom = {
+      id: "cp1",
+      name: "Local",
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "cus-…9999",
+      model: "llama",
+    };
+    const customInfo: ProviderInfo = {
+      baseUrl: custom.baseUrl,
+      model: custom.model,
+      hasKey: true,
+      keyMask: custom.apiKey,
+      custom: true,
+      customName: custom.name,
+    };
+    const managedInfo: ProviderInfo = {
+      baseUrl: "https://api.test/v1",
+      model: "m1",
+      hasKey: true,
+      keyMask: "sk-…1234",
+    };
+    const providerGet = vi
+      .spyOn(wails, "providerGet")
+      .mockResolvedValueOnce(customInfo)
+      .mockResolvedValue(managedInfo);
+    const list = vi
+      .spyOn(wails, "customProvidersList")
+      .mockResolvedValueOnce({ list: [custom], active: custom.id })
+      .mockResolvedValue({ list: [], active: "" });
+    const save = vi.spyOn(wails, "customProvidersSave").mockResolvedValue({ list: [], active: "" });
+    const balance = vi.spyOn(wails, "providerBalance").mockResolvedValue({ creditBalance: 9.5 });
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
+
+    renderSettings({ initialTab: "api" });
+    fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith([]));
+    await screen.findByText(/9\.5 credits/);
+    expect(providerGet).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(balance).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /^Local$/ })).toBeNull();
+    expect(screen.getByText("Active")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Test" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh" })).not.toBeDisabled();
+    expect(screen.queryByText(/cus-…9999/)).toBeNull();
+  });
+
+  it("ignores delayed balance responses after switching providers", async () => {
+    const preset = {
+      id: "local-ai",
+      name: "Local AI",
+      baseUrl: "http://localhost:11434/v1",
+      description: "Local endpoint",
+      defaultModel: "llama3",
+      keyOptional: true,
+    };
+    const added = {
+      id: "cp_new",
+      name: "Local AI",
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "k",
+      model: "llama3",
+    };
+    let resolveBalance!: (value: ProviderAccount | null) => void;
+    const pendingBalance = new Promise<ProviderAccount | null>((resolve) => {
+      resolveBalance = resolve;
+    });
+    vi.spyOn(wails, "providerGet")
+      .mockResolvedValueOnce({ baseUrl: "https://api.test/v1", model: "m1", hasKey: true })
+      .mockResolvedValue({
+        baseUrl: added.baseUrl,
+        model: added.model,
+        hasKey: true,
+        custom: true,
+        customName: added.name,
+      });
+    const balance = vi.spyOn(wails, "providerBalance").mockReturnValue(pendingBalance);
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([preset]);
+    vi.spyOn(wails, "customProvidersList")
+      .mockResolvedValueOnce({ list: [], active: "" })
+      .mockResolvedValue({ list: [added], active: added.id });
+    vi.spyOn(wails, "customProvidersSave").mockResolvedValue({ list: [added], active: "" });
+    vi.spyOn(wails, "customProviderActivate").mockResolvedValue(added);
+
+    renderSettings({ initialTab: "api" });
+    await waitFor(() => expect(balance).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Local AI/ }));
+    fireEvent.change(screen.getByLabelText("Local AI API key"), { target: { value: "k" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add & Activate" }));
+    await screen.findByText("Active — Local AI (model: llama3)");
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent1337 Developer API/i }));
+    await screen.findByText(/Credits & usage are available only while the Agent1337 Developer API is active/);
+
+    await act(async () => {
+      resolveBalance({ creditBalance: 777 });
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/777 credits/)).toBeNull();
+    expect(screen.getByText(/Credits & usage are available only while the Agent1337 Developer API is active/)).toBeTruthy();
+    expect(balance).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a delayed initial identity response after a provider switch", async () => {
+    const preset = {
+      id: "local-ai",
+      name: "Local AI",
+      baseUrl: "http://localhost:11434/v1",
+      description: "Local endpoint",
+      defaultModel: "llama3",
+      keyOptional: true,
+    };
+    const added = {
+      id: "cp_new",
+      name: "Local AI",
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: "k",
+      model: "llama3",
+    };
+    let resolveOld!: (value: ProviderInfo | null) => void;
+    const oldIdentity = new Promise<ProviderInfo | null>((resolve) => {
+      resolveOld = resolve;
+    });
+    vi.spyOn(wails, "providerGet")
+      .mockImplementationOnce(() => oldIdentity)
+      .mockResolvedValue({
+        baseUrl: added.baseUrl,
+        model: added.model,
+        hasKey: true,
+        custom: true,
+        customName: added.name,
+      });
+    const balance = vi.spyOn(wails, "providerBalance").mockResolvedValue({ creditBalance: 555 });
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([preset]);
+    vi.spyOn(wails, "customProvidersList")
+      .mockResolvedValueOnce({ list: [], active: "" })
+      .mockResolvedValue({ list: [added], active: added.id });
+    vi.spyOn(wails, "customProvidersSave").mockResolvedValue({ list: [added], active: "" });
+    vi.spyOn(wails, "customProviderActivate").mockResolvedValue(added);
+
+    renderSettings({ initialTab: "api" });
+    fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Local AI/ }));
+    fireEvent.change(screen.getByLabelText("Local AI API key"), { target: { value: "k" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add & Activate" }));
+    await screen.findByText("Active — Local AI (model: llama3)");
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent1337 Developer API/i }));
+    await screen.findByText(/Credits & usage are available only while the Agent1337 Developer API is active/);
+
+    await act(async () => {
+      resolveOld({ baseUrl: "https://api.test/v1", model: "old-model", hasKey: true });
+      await Promise.resolve();
+    });
+
+    await screen.findByText(/Credits & usage are available only while the Agent1337 Developer API is active/);
+    expect(screen.queryByText(/old-model/)).toBeNull();
+    expect(screen.queryByText(/555 credits/)).toBeNull();
+    expect(balance).not.toHaveBeenCalled();
   });
 
   it("clears stale managed balance and blocks refresh after activating a custom provider", async () => {

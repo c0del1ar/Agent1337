@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   customProviderActivate,
   customProviderDeactivate,
@@ -63,22 +63,31 @@ export function useProviderSettings() {
   const [presetBusy, setPresetBusy] = useState(false);
   const [cpBusy, setCpBusy] = useState("");
 
-  const reloadCustoms = async () => {
+  // Generation guards: provider switches bump identityVersion so older
+  // in-flight identity/balance reads cannot overwrite newer route state;
+  // balanceRequest invalidates older balance responses independently.
+  const identityVersion = useRef(0);
+  const balanceRequest = useRef(0);
+
+  const reloadCustoms = async (version?: number) => {
     const r = await customProvidersList();
+    if (version !== undefined && version !== identityVersion.current) return;
     setCustoms(r.list ?? []);
     setCustomActive(r.active);
   };
 
   const clearBalanceState = () => {
+    balanceRequest.current += 1;
     setAccount(null);
     setBalanceMsg(null);
   };
 
   const loadBalance = (alive: () => boolean) => {
+    const req = ++balanceRequest.current;
     setBalanceMsg(null);
     providerBalance()
       .then((a) => {
-        if (!alive()) return;
+        if (!alive() || req !== balanceRequest.current) return;
         if (a) {
           setAccount(a);
         } else {
@@ -86,7 +95,7 @@ export function useProviderSettings() {
         }
       })
       .catch((err) => {
-        if (!alive()) return;
+        if (!alive() || req !== balanceRequest.current) return;
         setAccount(null);
         setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
       });
@@ -103,25 +112,29 @@ export function useProviderSettings() {
   };
 
   const refreshBalance = async () => {
+    const version = identityVersion.current;
     try {
       const p = await providerGet();
+      if (version !== identityVersion.current) return;
       if (p) setInfo(p);
       loadBalanceFor(p, () => true);
     } catch (err) {
+      if (version !== identityVersion.current) return;
       clearBalanceState();
       setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
     }
   };
 
   const loadIdentity = (alive: () => boolean) => {
+    const version = identityVersion.current;
     providerGet()
       .then((p) => {
-        if (!alive()) return;
+        if (!alive() || version !== identityVersion.current) return;
         if (p) setInfo(p);
         loadBalanceFor(p, alive);
       })
       .catch((err) => {
-        if (!alive()) return;
+        if (!alive() || version !== identityVersion.current) return;
         setInfo(null);
         clearBalanceState();
         setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
@@ -151,6 +164,7 @@ export function useProviderSettings() {
   // Sudah pernah ditambahkan → langsung aktifkan.
   const addPresetAndActivate = async () => {
     if (!pickedPreset || presetBusy) return;
+    const version = ++identityVersion.current;
     setPresetBusy(true);
     setCpMsg(null);
     try {
@@ -162,15 +176,15 @@ export function useProviderSettings() {
         // Sudah ada: aktifkan apa adanya — key/model tersimpan menang,
         // jangan ditimpa field form yang kosong.
         const cp = await customProviderActivate(id);
+        await reloadCustoms(version);
         const next = await providerGet();
+        if (version !== identityVersion.current) return;
         if (next) setInfo(next);
-        await reloadCustoms();
         loadBalanceFor(next, () => true);
         setPickedPreset(null);
         setPresetKey("");
         setPresetModel("");
         setCpMsg({ kind: "ok", msg: "Active — " + cp.name + " (model: " + (cp.model || "?") + ")" });
-        setPresetBusy(false);
         return;
       }
       if (!id) {
@@ -191,16 +205,19 @@ export function useProviderSettings() {
       }
       if (!id) throw new Error("provider not saved");
       const cp = await customProviderActivate(id);
+      await reloadCustoms(version);
       const next = await providerGet();
+      if (version !== identityVersion.current) return;
       if (next) setInfo(next);
-      await reloadCustoms();
       loadBalanceFor(next, () => true);
       setPickedPreset(null);
       setPresetKey("");
       setPresetModel("");
       setCpMsg({ kind: "ok", msg: `Active — ${cp.name} (model: ${cp.model || "?"})` });
     } catch (err) {
-      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      if (version === identityVersion.current) {
+        setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      }
     } finally {
       setPresetBusy(false);
     }
@@ -253,6 +270,7 @@ export function useProviderSettings() {
   const saveProviderDraft = async () => {
     if (providerView.kind !== "custom") return;
     const id = providerView.id;
+    const version = ++identityVersion.current;
     setSavingProvider(true);
     try {
       const next = customs.map((c) =>
@@ -268,74 +286,99 @@ export function useProviderSettings() {
       );
       await customProvidersSave(next);
       const r = await customProvidersList();
+      if (version !== identityVersion.current) return;
       setCustoms(r.list ?? []);
       setCustomActive(r.active);
       const p = await providerGet();
+      if (version !== identityVersion.current) return;
       if (p) setInfo(p);
       setSaved({ kind: "ok", msg: "Provider saved." });
     } catch (err) {
-      setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      if (version === identityVersion.current) {
+        setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      }
     } finally {
       setSavingProvider(false);
     }
   };
 
   const removeCustom = async (id: string) => {
+    const version = ++identityVersion.current;
     setCpMsg(null);
     try {
       await customProvidersSave(customs.filter((c) => c.id !== id));
-      if (customActive === id) setCustomActive("");
-      await reloadCustoms();
+      const r = await customProvidersList();
+      if (version !== identityVersion.current) return;
+      setCustoms(r.list ?? []);
+      setCustomActive(r.active === id ? "" : r.active);
+      const next = await providerGet();
+      if (version !== identityVersion.current) return;
+      setInfo(next);
+      loadBalanceFor(next, () => true);
     } catch (err) {
-      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      if (version === identityVersion.current) {
+        setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      }
     }
   };
 
   const activateCustom = async (id: string) => {
+    const version = ++identityVersion.current;
     setCpMsg(null);
     setCpBusy(id);
     try {
       const cp = await customProviderActivate(id);
-      await reloadCustoms();
+      await reloadCustoms(version);
       const next = await providerGet();
+      if (version !== identityVersion.current) return;
       if (next) setInfo(next);
       loadBalanceFor(next, () => true);
       setCpMsg({ kind: "ok", msg: `Active — ${cp.name} (model: ${cp.model || "?"})` });
     } catch (err) {
-      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      if (version === identityVersion.current) {
+        setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      }
     } finally {
       setCpBusy("");
     }
   };
 
   const deactivateCustom = async () => {
+    const version = ++identityVersion.current;
     setCpMsg(null);
     setCpBusy("off");
     try {
       await customProviderDeactivate();
-      await reloadCustoms();
+      await reloadCustoms(version);
       const next = await providerGet();
+      if (version !== identityVersion.current) return;
       if (next) setInfo(next);
       loadBalanceFor(next, () => true);
       setCpMsg({ kind: "ok", msg: "Back to the Agent1337 API." });
     } catch (err) {
-      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      if (version === identityVersion.current) {
+        setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      }
     } finally {
       setCpBusy("");
     }
   };
 
   const activate = async () => {
+    const version = ++identityVersion.current;
     setActivating(true);
     setSaved(null);
     try {
       const next = await providerActivate(apiKey.trim());
+      if (version !== identityVersion.current) return;
       setInfo(next);
       setApiKey("");
       setSaved({ kind: "ok", msg: `Activated — model: ${next.model || "?"}` });
       loadBalanceFor(next, () => true);
     } catch (err) {
-      setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      if (version === identityVersion.current) {
+        setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      }
     } finally {
       setActivating(false);
     }
