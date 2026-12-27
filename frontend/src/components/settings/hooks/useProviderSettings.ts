@@ -69,12 +69,21 @@ export function useProviderSettings() {
     setCustomActive(r.active);
   };
 
+  const clearBalanceState = () => {
+    setAccount(null);
+    setBalanceMsg(null);
+  };
+
   const loadBalance = (alive: () => boolean) => {
     setBalanceMsg(null);
     providerBalance()
       .then((a) => {
         if (!alive()) return;
-        if (a) setAccount(a);
+        if (a) {
+          setAccount(a);
+        } else {
+          setAccount(null);
+        }
       })
       .catch((err) => {
         if (!alive()) return;
@@ -83,13 +92,40 @@ export function useProviderSettings() {
       });
   };
 
-  const refreshBalance = () => loadBalance(() => true);
+  // Managed balance hanya milik route Developer API yang aktif dan punya
+  // key. Custom aktif atau key kosong tidak boleh memicu request managed.
+  const loadBalanceFor = (p: ProviderInfo | null, alive: () => boolean) => {
+    if (p && !p.custom && p.hasKey) {
+      loadBalance(alive);
+    } else {
+      clearBalanceState();
+    }
+  };
+
+  const refreshBalance = async () => {
+    try {
+      const p = await providerGet();
+      if (p) setInfo(p);
+      loadBalanceFor(p, () => true);
+    } catch (err) {
+      clearBalanceState();
+      setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
+    }
+  };
 
   const loadIdentity = (alive: () => boolean) => {
-    providerGet().then((p) => {
-      if (alive() && p) setInfo(p);
-    });
-    loadBalance(alive);
+    providerGet()
+      .then((p) => {
+        if (!alive()) return;
+        if (p) setInfo(p);
+        loadBalanceFor(p, alive);
+      })
+      .catch((err) => {
+        if (!alive()) return;
+        setInfo(null);
+        clearBalanceState();
+        setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
+      });
   };
 
   const loadCatalog = (alive: () => boolean) => {
@@ -129,6 +165,7 @@ export function useProviderSettings() {
         const next = await providerGet();
         if (next) setInfo(next);
         await reloadCustoms();
+        loadBalanceFor(next, () => true);
         setPickedPreset(null);
         setPresetKey("");
         setPresetModel("");
@@ -157,6 +194,7 @@ export function useProviderSettings() {
       const next = await providerGet();
       if (next) setInfo(next);
       await reloadCustoms();
+      loadBalanceFor(next, () => true);
       setPickedPreset(null);
       setPresetKey("");
       setPresetModel("");
@@ -261,6 +299,7 @@ export function useProviderSettings() {
       await reloadCustoms();
       const next = await providerGet();
       if (next) setInfo(next);
+      loadBalanceFor(next, () => true);
       setCpMsg({ kind: "ok", msg: `Active — ${cp.name} (model: ${cp.model || "?"})` });
     } catch (err) {
       setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
@@ -277,6 +316,7 @@ export function useProviderSettings() {
       await reloadCustoms();
       const next = await providerGet();
       if (next) setInfo(next);
+      loadBalanceFor(next, () => true);
       setCpMsg({ kind: "ok", msg: "Back to the Agent1337 API." });
     } catch (err) {
       setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
@@ -293,7 +333,7 @@ export function useProviderSettings() {
       setInfo(next);
       setApiKey("");
       setSaved({ kind: "ok", msg: `Activated — model: ${next.model || "?"}` });
-      refreshBalance();
+      loadBalanceFor(next, () => true);
     } catch (err) {
       setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
     } finally {

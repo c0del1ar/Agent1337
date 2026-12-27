@@ -100,3 +100,46 @@ func TestListModelsAt(t *testing.T) {
 		t.Error("401 harus error")
 	}
 }
+
+func TestEffectiveChatEndpointInfoCredentialOwnership(t *testing.T) {
+	settings := map[string]string{
+		SettingCustomProviders: `[{"id":"cp_1","name":"Local","baseUrl":"http://127.0.0.1:11434/v1","apiKey":""}]`,
+		SettingCustomActive:    `"cp_1"`,
+	}
+
+	t.Run("custom active keyless keeps empty key and custom ownership", func(t *testing.T) {
+		t.Setenv("AGENT1337_API_BASE_URL", "")
+		base, key, custom := EffectiveChatEndpointInfo(settings)
+		if base != "http://127.0.0.1:11434/v1" || key != "" || !custom {
+			t.Fatalf("custom endpoint ownership/precedence mismatch")
+		}
+	})
+
+	t.Run("custom active keyed", func(t *testing.T) {
+		t.Setenv("AGENT1337_API_BASE_URL", "")
+		keyed := map[string]string{
+			SettingCustomProviders: `[{"id":"cp_1","name":"Local","baseUrl":"http://127.0.0.1:11434/v1","apiKey":"custom-k"}]`,
+			SettingCustomActive:    `"cp_1"`,
+		}
+		base, key, custom := EffectiveChatEndpointInfo(keyed)
+		if base != "http://127.0.0.1:11434/v1" || key != "custom-k" || !custom {
+			t.Fatalf("keyed custom endpoint ownership mismatch")
+		}
+	})
+
+	t.Run("explicit override keeps precedence and managed ownership", func(t *testing.T) {
+		t.Setenv("AGENT1337_API_BASE_URL", "https://override.example/v1")
+		base, key, custom := EffectiveChatEndpointInfo(settings)
+		if base != "https://override.example/v1" || key != "" || custom {
+			t.Fatalf("override precedence/ownership mismatch")
+		}
+	})
+
+	t.Run("managed default", func(t *testing.T) {
+		t.Setenv("AGENT1337_API_BASE_URL", "")
+		base, key, custom := EffectiveChatEndpointInfo(map[string]string{})
+		if base != BaseURL || key != "" || custom {
+			t.Fatalf("managed default ownership mismatch")
+		}
+	})
+}

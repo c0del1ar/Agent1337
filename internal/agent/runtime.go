@@ -855,11 +855,13 @@ func marshalJSON(v any) json.RawMessage {
 	return b
 }
 
-// ProviderFromSettings membangun ClientFunc produksi (PLAN/09): base URL
-// adalah KONSTANTA Developer API (tidak pernah dari user), model dibaca
-// dari settings (dipilih gateway saat aktivasi), key dari settings/env.
-// Bila app belum diaktifkan (model kosong dan tidak ada fallback), giliran
-// gagal dengan pesan yang mengarahkan ke Settings.
+// ProviderFromSettings membangun ClientFunc produksi: endpoint, model,
+// dan credential mengikuti route aktif — override dev/test
+// AGENT1337_API_BASE_URL menang dengan managed credential, lalu custom
+// provider aktif (BaseURL + APIKey miliknya apa adanya), lalu Developer
+// API (base konstan + key dari settings/env lewat keyFunc). Bila app
+// belum diaktifkan (model kosong dan tidak ada fallback), giliran gagal
+// dengan pesan yang mengarahkan ke Settings.
 func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallbackModel string) ClientFunc {
 	return func(ctx context.Context) (*llm.Client, error) {
 		settings, err := db.AllSettings(ctx)
@@ -868,7 +870,7 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		}
 		// Custom provider aktif (BYO endpoint) menang atas Developer
 		// API; keduanya kalah dari override env dev/test.
-		base, customKey := providerapi.EffectiveChatEndpoint(settings)
+		base, customKey, customEndpoint := providerapi.EffectiveChatEndpointInfo(settings)
 		model := unquote(settings["provider.model"])
 		if cp, ok := providerapi.ActiveCustom(settings); ok && cp.Model != "" {
 			model = cp.Model
@@ -879,8 +881,12 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		if model == "" {
 			return nil, errors.New("belum ada model — aktifkan Developer API atau tambahkan custom provider di Settings")
 		}
+		// Credential mengikuti kepemilikan endpoint, bukan sekadar ada/tidaknya
+		// string key: custom aktif selalu memakai APIKey-nya sendiri (kosong
+		// berarti tanpa auth), tidak pernah fallback ke keyFunc managed. Override
+		// dev/test dan route managed tetap memakai managed credential via keyFunc.
 		var key string
-		if customKey != "" {
+		if customEndpoint {
 			key = customKey
 		} else if keyFunc != nil {
 			key, _ = keyFunc()

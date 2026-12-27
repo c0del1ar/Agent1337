@@ -212,8 +212,12 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                                 type="button"
                                 className="btn btn--ghost btn--sm"
                                 onClick={test}
-                                disabled={testing}
-                                title="Test the active provider connection"
+                                disabled={testing || Boolean(info?.custom)}
+                                title={
+                                  info?.custom
+                                    ? "Managed endpoint test is unavailable while a custom provider is active"
+                                    : "Test the active provider connection"
+                                }
                               >
                                 {testing ? "…" : "Test"}
                               </button>
@@ -224,7 +228,9 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                             <div className="settings-row-text">
                               <div className="settings-row-title">Credits &amp; usage</div>
                               <div className="settings-row-desc">
-                                {balanceLine ? (
+                                {info?.custom ? (
+                                  "Credits & usage are available only while the Agent1337 Developer API is active."
+                                ) : balanceLine ? (
                                   <>
                                     Balance: <strong>{balanceLine}</strong>
                                     {usageLine ? <> — {usageLine}</> : null}
@@ -243,8 +249,13 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                               <button
                                 type="button"
                                 className="btn btn--ghost btn--sm"
-                                onClick={refreshBalance}
-                                title="Refresh balance and usage"
+                                onClick={() => void refreshBalance()}
+                                disabled={Boolean(info?.custom)}
+                                title={
+                                  info?.custom
+                                    ? "Managed balance is unavailable while a custom provider is active"
+                                    : "Refresh balance and usage"
+                                }
                               >
                                 Refresh
                               </button>

@@ -111,6 +111,9 @@ func interpretStatus(status int, body []byte) error {
 
 // ListModels memanggil GET /v1/models dengan key — sekaligus berfungsi
 // sebagai validasi aktivasi: 401 di sini berarti key salah/dicabut.
+// Target selalu endpoint managed Developer API; pemanggil hanya boleh
+// mengirim managed credential. Request ke endpoint custom memakai
+// ListModelsAt dengan BaseURL+key milik provider custom itu.
 func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
 	if key == "" {
 		return nil, errors.New("api key kosong")
@@ -138,6 +141,8 @@ func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
 }
 
 // GetAccount memanggil GET /api/me — saldo kredit + usage bila disediakan.
+// Target selalu endpoint managed Developer API; pemanggil hanya boleh
+// mengirim managed credential.
 func GetAccount(ctx context.Context, key string) (*Account, error) {
 	if key == "" {
 		return nil, errors.New("api key kosong")
