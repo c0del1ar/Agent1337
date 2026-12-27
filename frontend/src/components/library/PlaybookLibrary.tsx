@@ -205,6 +205,11 @@ export function PlaybookLibrary({
   const [inspectionStale, setInspectionStale] = useState(false);
   const [busy, setBusy] = useState<"save" | "validate" | "run" | "delete" | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "warn"; msg: string } | null>(null);
+  const [pendingDiscard, setPendingDiscard] = useState<
+    | { kind: "select"; pb: Playbook }
+    | { kind: "new"; toolName?: string }
+    | null
+  >(null);
   const [inventoryState, setInventoryState] = useState<
     Record<string, "loading" | "valid" | "attention" | "unavailable" | "error">
   >({});
@@ -213,10 +218,21 @@ export function PlaybookLibrary({
   const [seedNonce, setSeedNonce] = useState(-1);
   const inspectReq = useRef(0);
   const listReq = useRef(0);
+  const draftRef = useRef<Playbook | null>(null);
+  draftRef.current = draft;
 
-  const dirty = draft ? JSON.stringify(draft) !== baseline : false;
+  const rawParamTextsDirty =
+    draft != null &&
+    (paramTexts.length !== draft.steps.length ||
+      draft.steps.some(
+        (step, i) =>
+          (paramTexts[i] ?? "") !== JSON.stringify(step.params ?? {}, null, 2),
+      ));
+  const dirty = draft
+    ? JSON.stringify(draft) !== baseline || rawParamTextsDirty
+    : false;
 
-  const selectPlaybook = useCallback(async (pb: Playbook) => {
+  const performSelectPlaybook = useCallback(async (pb: Playbook) => {
     const copy = clonePlaybook(pb);
     setSelectedId(pb.id);
     setDraft(copy);
@@ -298,9 +314,9 @@ export function PlaybookLibrary({
     if (!playbooks || selectedId === "__new__" || !selectedId) return;
     const pb = playbooks.find((p) => p.id === selectedId);
     if (pb && (!draft || draft.id !== selectedId)) {
-      void selectPlaybook(pb);
+      void performSelectPlaybook(pb);
     }
-  }, [playbooks, selectedId, draft, selectPlaybook]);
+  }, [playbooks, selectedId, draft, performSelectPlaybook]);
 
   useEffect(() => {
     if (projects.length === 0) {
@@ -341,7 +357,7 @@ export function PlaybookLibrary({
     }
   }, []);
 
-  const startNew = useCallback((toolName?: string) => {
+  const performStartNew = useCallback((toolName?: string) => {
     const firstTool = toolName || tools[0]?.name || "";
     const pb: Playbook = {
       id: "",
@@ -360,11 +376,49 @@ export function PlaybookLibrary({
     if (firstTool) void validateNow(pb, true);
   }, [tools, validateNow]);
 
+  const requestSelectPlaybook = useCallback(
+    (pb: Playbook) => {
+      if (selectedId === pb.id && draft?.id === pb.id) return;
+      if (dirty) {
+        setPendingDiscard({ kind: "select", pb });
+        return;
+      }
+      setPendingDiscard(null);
+      void performSelectPlaybook(pb);
+    },
+    [selectedId, draft, dirty, performSelectPlaybook],
+  );
+
+  const requestStartNew = useCallback(
+    (toolName?: string) => {
+      if (dirty) {
+        setPendingDiscard({ kind: "new", toolName });
+        return;
+      }
+      setPendingDiscard(null);
+      performStartNew(toolName);
+    },
+    [dirty, performStartNew],
+  );
+
+  const confirmDiscard = useCallback(() => {
+    const pending = pendingDiscard;
+    if (!pending) return;
+    setPendingDiscard(null);
+    if (pending.kind === "select") {
+      void performSelectPlaybook(pending.pb);
+    } else {
+      performStartNew(pending.toolName);
+    }
+  }, [pendingDiscard, performSelectPlaybook, performStartNew]);
+
+  const cancelDiscard = useCallback(() => setPendingDiscard(null), []);
+
   useEffect(() => {
     if (!seedTool || seedTool.nonce === seedNonce) return;
     setSeedNonce(seedTool.nonce);
-    startNew(seedTool.tool);
-  }, [seedNonce, seedTool, startNew]);
+    requestStartNew(seedTool.tool);
+  }, [seedNonce, seedTool, requestStartNew]);
 
   const patchDraft = (updater: (pb: Playbook) => Playbook) => {
     setDraft((prev) => {
@@ -389,12 +443,11 @@ export function PlaybookLibrary({
     setInspectionStale(true);
     setNotice(null);
     // Refresh schema fields through backend validation; debounce not needed
-    // for discrete tool changes.
+    // for discrete tool changes. Read the latest draft from a ref instead of
+    // causing side effects inside a state updater.
     window.setTimeout(() => {
-      setDraft((cur) => {
-        if (cur) void validateNow(cur, true);
-        return cur;
-      });
+      const cur = draftRef.current;
+      if (cur) void validateNow(cur, true);
     }, 0);
   };
 
@@ -445,21 +498,22 @@ export function PlaybookLibrary({
   };
 
   const changeGraphSteps = (nextSteps: PlaybookStep[]) => {
-    setDraft((prev) => {
-      if (!prev) return prev;
-      const old = prev.steps;
-      setParamTexts((texts) => {
-        const oldIndex = new Map<PlaybookStep, number>();
-        old.forEach((s, i) => oldIndex.set(s, i));
-        return nextSteps.map((step, i) => {
-          const mapped = oldIndex.get(step);
-          if (mapped !== undefined) return texts[mapped] ?? JSON.stringify(step.params ?? {}, null, 2);
-          if (nextSteps.length === old.length && i < texts.length) return texts[i];
-          return JSON.stringify(step.params ?? {}, null, 2);
-        });
-      });
-      return { ...prev, steps: nextSteps };
+    if (!draft) return;
+    const old = draft.steps;
+    const oldIndex = new Map<PlaybookStep, number>();
+    old.forEach((s, i) => oldIndex.set(s, i));
+    const nextTexts = nextSteps.map((step, i) => {
+      const mapped = oldIndex.get(step);
+      if (mapped !== undefined) {
+        return paramTexts[mapped] ?? JSON.stringify(step.params ?? {}, null, 2);
+      }
+      if (nextSteps.length === old.length && i < paramTexts.length) {
+        return paramTexts[i];
+      }
+      return JSON.stringify(step.params ?? {}, null, 2);
     });
+    setDraft({ ...draft, steps: nextSteps });
+    setParamTexts(nextTexts);
     setInspectionStale(true);
     setNotice(null);
   };
@@ -612,6 +666,7 @@ export function PlaybookLibrary({
       setPlaybooks(remaining);
       setDraft(null);
       setParamTexts([]);
+      setPendingDiscard(null);
       setInspection(null);
       setBaseline("");
       setNotice({ kind: "ok", msg: `Deleted "${draft.name}".` });
@@ -658,7 +713,7 @@ export function PlaybookLibrary({
             />
           </div>
           <div className="library-sort-row">
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => startNew()}>
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => requestStartNew()}>
               + New playbook
             </button>
             <button
@@ -697,7 +752,7 @@ export function PlaybookLibrary({
                 : "Adjust the search to inspect other saved workflows."}
             </p>
             {playbooks.length === 0 && (
-              <button type="button" className="btn btn--primary btn--sm" onClick={() => startNew()}>
+              <button type="button" className="btn btn--primary btn--sm" onClick={() => requestStartNew()}>
                 + New playbook
               </button>
             )}
@@ -711,7 +766,7 @@ export function PlaybookLibrary({
                 <button
                   type="button"
                   className={`library-row ${selectedId === pb.id ? "is-selected" : ""}`}
-                  onClick={() => void selectPlaybook(pb)}
+                  onClick={() => requestSelectPlaybook(pb)}
                   aria-pressed={selectedId === pb.id}
                 >
                   <span className="library-row-main">
@@ -759,7 +814,7 @@ export function PlaybookLibrary({
             <span className="runs-empty-icon" aria-hidden="true"><ListIcon size={18} /></span>
             <strong>Select a playbook</strong>
             <p>Inspect its workflow, prerequisites, required inputs, validation state, and launch it in a project.</p>
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => startNew()}>
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => requestStartNew()}>
               + New playbook
             </button>
           </div>
@@ -793,6 +848,25 @@ export function PlaybookLibrary({
               </div>
             </header>
 
+            {pendingDiscard && (
+              <div className="provider-confirm" role="alertdialog" aria-label="Discard unsaved playbook changes">
+                <div className="provider-confirm-title">Discard unsaved playbook changes?</div>
+                <p className="provider-confirm-text">
+                  This draft has unsaved structured or raw parameter edits
+                  {pendingDiscard.kind === "select" ? " and another playbook was selected" : ""}.
+                  Discarding replaces the whole draft, including invalid JSON edits; the saved
+                  playbook remains unchanged.
+                </p>
+                <div className="provider-confirm-actions">
+                  <button type="button" className="btn btn--danger btn--sm" onClick={confirmDiscard}>
+                    Discard changes
+                  </button>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={cancelDiscard}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
             {notice && (
               <div
                 className={`banner ${notice.kind === "ok" ? "banner--ok" : notice.kind === "warn" ? "banner--warn" : "banner--error"}`}

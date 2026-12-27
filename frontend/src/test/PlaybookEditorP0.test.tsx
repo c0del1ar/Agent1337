@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PlaybookLibrary } from "../components/library/PlaybookLibrary";
 import { SettingsPage } from "../components/SettingsPage";
 import { useChatStore } from "../stores/chatStore";
@@ -30,6 +30,21 @@ const saved: Playbook = {
   ],
   createdAt: 1700000000,
 };
+
+const other: Playbook = {
+  id: "pb_2",
+  name: "Other Flow",
+  description: "other",
+  steps: [{ tool: "tool_c", params: { v: 3 } }],
+  createdAt: 1700000100,
+};
+
+function useTwoPlaybooks() {
+  vi.mocked(wails.playbookList).mockResolvedValue([saved, other]);
+  vi.mocked(wails.playbookInspect).mockImplementation(async (id) =>
+    inspection(id === other.id ? other : saved),
+  );
+}
 
 function inspection(pb: Playbook): PlaybookInspection {
   return {
@@ -172,5 +187,140 @@ describe("P0.7 canonical Library Playbook editor", () => {
     );
     await waitFor(() => expect(onOpenLibraryPlaybooks).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: /Basic Settings/i }).classList.contains("is-active")).toBe(true);
+  });
+});
+
+
+describe("R-09 Playbook unsaved edit protection", () => {
+  it("prompts before replacing a dirty structured draft and cancel preserves it", async () => {
+    useTwoPlaybooks();
+    render(<PlaybookLibrary projects={[project]} onOpenRun={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText("Playbook name")).toHaveValue("Saved Flow"));
+    fireEvent.change(screen.getByLabelText("Playbook name"), { target: { value: "Unsaved Name" } });
+    expect(screen.getByText("unsaved changes")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Other Flow/ }));
+    expect(await screen.findByRole("alertdialog", { name: "Discard unsaved playbook changes" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog", { name: "Discard unsaved playbook changes" })).toBeNull();
+    expect(screen.getByLabelText("Playbook name")).toHaveValue("Unsaved Name");
+
+    fireEvent.click(screen.getByRole("button", { name: /Other Flow/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.getByLabelText("Playbook name")).toHaveValue("Other Flow"));
+    expect(screen.queryByText("unsaved changes")).toBeNull();
+  });
+
+  it("treats invalid raw JSON edits as dirty and preserves them on cancel", async () => {
+    useTwoPlaybooks();
+    const { container } = render(<PlaybookLibrary projects={[project]} onOpenRun={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText("Playbook name")).toHaveValue("Saved Flow"));
+    fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+    const nodeTools = container.querySelectorAll<HTMLButtonElement>(".pb-node-tool");
+    fireEvent.click(nodeTools[0]);
+    const params = screen.getByLabelText(/^Parameters \(JSON/) as HTMLTextAreaElement;
+    fireEvent.change(params, { target: { value: "{invalid-json" } });
+    // Structured draft is unchanged, but raw JSON dirty state must still warn.
+    expect(screen.getByText("unsaved changes")).toBeTruthy();
+    expect(screen.getByRole("alert")).toHaveTextContent(/not valid JSON/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Other Flow/ }));
+    expect(await screen.findByRole("alertdialog", { name: "Discard unsaved playbook changes" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText(/^Parameters \(JSON/)).toHaveValue("{invalid-json");
+
+    fireEvent.click(screen.getByRole("button", { name: /Other Flow/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.getByLabelText("Playbook name")).toHaveValue("Other Flow"));
+  });
+
+  it("warns before a dirty draft is replaced by New, while cancel preserves the draft", async () => {
+    render(<PlaybookLibrary projects={[project]} onOpenRun={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText("Playbook name")).toHaveValue("Saved Flow"));
+    fireEvent.change(screen.getByLabelText("Playbook name"), { target: { value: "Dirty Draft" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /\+ New playbook/ }));
+    expect(await screen.findByRole("alertdialog", { name: "Discard unsaved playbook changes" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText("Playbook name")).toHaveValue("Dirty Draft");
+
+    fireEvent.click(screen.getByRole("button", { name: /\+ New playbook/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.getByLabelText("Playbook name")).toHaveValue(""));
+    expect(screen.getByText("New playbook")).toBeTruthy();
+  });
+
+  it("round-trips raw graph params to Fields and preserves each step's raw text through graph reorder", async () => {
+    render(<PlaybookLibrary projects={[project]} onOpenRun={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText("Playbook name")).toHaveValue("Saved Flow"));
+    fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+    const canvas = document.querySelector(".pb-graph-canvas") as HTMLElement;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 400,
+      width: 1000,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const nodes = () => document.querySelectorAll<HTMLButtonElement>(".pb-node-tool");
+    fireEvent.click(nodes()[0]);
+    const params1 = screen.getByLabelText(/^Parameters \(JSON/) as HTMLTextAreaElement;
+    fireEvent.change(params1, { target: { value: '{"v":1}' } });
+    fireEvent.click(nodes()[1]);
+    const params2 = screen.getByLabelText(/^Parameters \(JSON/) as HTMLTextAreaElement;
+    fireEvent.change(params2, { target: { value: '{"v":2}' } });
+
+    // Graph -> Fields round trip preserves raw parameter text.
+    fireEvent.click(screen.getByRole("tab", { name: "Fields" }));
+    expect((screen.getByLabelText("Step 1 parameters JSON") as HTMLTextAreaElement).value).toBe('{"v":1}');
+    expect((screen.getByLabelText("Step 2 parameters JSON") as HTMLTextAreaElement).value).toBe('{"v":2}');
+    fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+    const canvas2 = document.querySelector(".pb-graph-canvas") as HTMLElement;
+    vi.spyOn(canvas2, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 400,
+      width: 1000,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    // Drag node 0 after node 1 (centers: node0 x=88, node1 x=336).
+    const nodeEls = document.querySelectorAll<HTMLElement>(".pb-node");
+    const firePointer = (
+      el: Element,
+      type: "pointerDown" | "pointerMove" | "pointerUp",
+      x: number,
+      y: number,
+    ) => {
+      const ev = createEvent[type](el, { bubbles: true, clientX: x, clientY: y });
+      Object.defineProperty(ev, "clientX", { value: x });
+      Object.defineProperty(ev, "clientY", { value: y });
+      fireEvent(el, ev);
+    };
+    firePointer(nodeEls[0], "pointerDown", 30, 10);
+    firePointer(canvas2, "pointerMove", 350, 32);
+    firePointer(canvas2, "pointerUp", 350, 32);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Fields" }));
+    const selects = screen.getAllByLabelText(/Step \d tool/) as HTMLSelectElement[];
+    expect(selects.map((s) => s.value)).toEqual(["tool_b", "tool_a"]);
+    expect((screen.getByLabelText("Step 1 parameters JSON") as HTMLTextAreaElement).value).toBe('{"v":2}');
+    expect((screen.getByLabelText("Step 2 parameters JSON") as HTMLTextAreaElement).value).toBe('{"v":1}');
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(wails.playbookSave).toHaveBeenCalled());
+    const savedArg = vi.mocked(wails.playbookSave).mock.calls.at(-1)![0];
+    expect(savedArg.steps.map((s) => s.tool)).toEqual(["tool_b", "tool_a"]);
+    expect(savedArg.steps[0].params).toEqual({ v: 2 });
+    expect(savedArg.steps[1].params).toEqual({ v: 1 });
   });
 });
