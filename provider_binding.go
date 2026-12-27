@@ -151,7 +151,7 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 	a.setModelsCache(newCfg, providerapi.ModelIDs(models))
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys":  []string{settingProviderAPIKey, settingProviderModel},
-		"model": model,
+		"model": redactSecretText(model, key),
 	}, audit.OutcomeOk)
 	info, err := a.ProviderGet()
 	if err != nil {
@@ -171,7 +171,7 @@ func (a *App) ProviderModels() ([]string, error) {
 	}
 	cfg, err := providerRouteFromSettings(settings)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s", providerErrorGuidance(err))
 	}
 	if !cfg.Configured {
 		return nil, &providerapi.FailureError{
@@ -179,21 +179,22 @@ func (a *App) ProviderModels() ([]string, error) {
 			Message: "no Developer API key configured — activate it in Settings",
 		}
 	}
+	verifySeq := a.beginProviderVerification()
 	models, err := a.listActiveModels(settings)
 	if err != nil {
 		kind, _ := providerapi.ClassifyFailure(err)
-		a.recordProviderVerification(cfg, verificationForFailure(kind))
+		a.recordProviderVerificationAt(verifySeq, cfg, verificationForFailure(kind))
 		return nil, fmt.Errorf("%s", providerErrorGuidance(err, cfg.APIKey))
 	}
 	ids := providerapi.ModelIDs(models)
 	a.setModelsCache(cfg, ids)
 	switch {
-	case cfg.Model == "":
-		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+	case strings.TrimSpace(cfg.Model) == "":
+		a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)
 	case !providerapi.ContainsModel(models, cfg.Model):
-		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+		a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)
 	default:
-		a.recordProviderVerification(cfg, providerapi.VerificationEndpointVerified)
+		a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationEndpointVerified)
 	}
 	return ids, nil
 }
@@ -211,7 +212,7 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	}
 	cfg, err := providerRouteFromSettings(settings)
 	if err != nil {
-		return ProviderInfo{}, err
+		return ProviderInfo{}, fmt.Errorf("%s", providerErrorGuidance(err))
 	}
 	if !cfg.Configured {
 		return ProviderInfo{}, &providerapi.FailureError{
@@ -222,17 +223,19 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	if model == "" {
 		return ProviderInfo{}, &providerapi.FailureError{
 			Kind:    providerapi.FailureModelUnavailable,
-			Message: "model cannot be empty",
+			Message: "model cannot be empty — choose a model offered by the active provider",
 		}
 	}
+	verifySeq := a.beginProviderVerification()
 	models, err := a.listActiveModels(settings)
 	if err != nil {
 		kind, _ := providerapi.ClassifyFailure(err)
-		a.recordProviderVerification(cfg, verificationForFailure(kind))
+		a.recordProviderVerificationAt(verifySeq, cfg, verificationForFailure(kind))
 		return ProviderInfo{}, fmt.Errorf("%s", providerErrorGuidance(err, cfg.APIKey))
 	}
 	if !providerapi.ContainsModel(models, model) {
-		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+		// A rejected alternate selection must never mark the currently active
+		// valid model unavailable; preserve previous verification state.
 		return ProviderInfo{}, &providerapi.FailureError{
 			Kind:    providerapi.FailureModelUnavailable,
 			Message: fmt.Sprintf("model %q is not offered by the active provider", model),
@@ -245,29 +248,24 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	set := map[string]string{}
 	auditKey := settingProviderModel
 	if cfg.Custom {
-		list, lerr := providerapi.LoadCustomProviders(settings)
-		if lerr != nil {
-			return ProviderInfo{}, lerr
-		}
-		found := false
-		for i := range list {
-			if list[i].ID == cfg.CustomID {
-				list[i].Model = model
-				found = true
-				break
+		rawUpdated, uerr := providerapi.UpdateCustomProviderRaw(
+			settings[providerapi.SettingCustomProviders], cfg.CustomID,
+			func(p *providerapi.CustomProvider) error {
+				p.Model = model
+				return nil
+			})
+		if uerr != nil {
+			if strings.Contains(strings.ToLower(uerr.Error()), "not found") {
+				return ProviderInfo{}, &providerapi.FailureError{
+					Kind:    providerapi.FailureNotConfigured,
+					Message: "the active custom provider no longer exists",
+				}
 			}
+			return ProviderInfo{}, fmt.Errorf("%s", providerErrorGuidance(&providerapi.FailureError{
+				Kind: providerapi.FailureConfiguration, Message: uerr.Error(), Cause: uerr,
+			}))
 		}
-		if !found {
-			return ProviderInfo{}, &providerapi.FailureError{
-				Kind:    providerapi.FailureNotConfigured,
-				Message: "the active custom provider no longer exists",
-			}
-		}
-		value, verr := customProvidersSettingValue(list)
-		if verr != nil {
-			return ProviderInfo{}, verr
-		}
-		set[providerapi.SettingCustomProviders] = value
+		set[providerapi.SettingCustomProviders] = marshalSetting(rawUpdated)
 		auditKey = providerapi.SettingCustomProviders
 	} else {
 		set[settingProviderModel] = marshalSetting(model)
@@ -293,7 +291,7 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	a.setModelsCache(newCfg, providerapi.ModelIDs(models))
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys":  []string{auditKey},
-		"model": model,
+		"model": redactSecretText(model, newCfg.APIKey),
 	}, audit.OutcomeOk)
 	return a.ProviderGet()
 }
@@ -323,8 +321,16 @@ func (a *App) ProviderBalance() (*ProviderAccount, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider settings could not be read: %w", err)
 	}
-	if _, ok := providerapi.ActiveCustom(settings); ok {
+	res := providerapi.ResolveCustomRoute(settings)
+	switch res.State {
+	case providerapi.CustomRouteValid:
 		return nil, fmt.Errorf("custom provider is active — Developer API balance is unavailable")
+	case providerapi.CustomRouteNone:
+		// managed route below
+	default:
+		return nil, fmt.Errorf("%s", providerErrorGuidance(&providerapi.FailureError{
+			Kind: providerapi.FailureConfiguration, Message: res.Error,
+		}))
 	}
 	key, _ := managedProviderKeyFromSettings(settings)
 	if key == "" {
@@ -379,11 +385,13 @@ func (a *App) ProviderTest() ProviderTestResult {
 	}
 	cfg, cfgErr := providerRouteFromSettings(settings)
 	if cfgErr != nil {
+		kind, _ := providerapi.ClassifyFailure(cfgErr)
+		state := verificationForFailure(kind)
 		return ProviderTestResult{
 			Ok:           false,
-			Error:        cfgErr.Error(),
-			FailureKind:  string(providerapi.FailureVerificationUnavailable),
-			Verification: providerapi.VerificationVerificationUnavailable,
+			Error:        providerErrorGuidance(cfgErr),
+			FailureKind:  string(kind),
+			Verification: state,
 		}
 	}
 	if !cfg.Configured {
@@ -400,6 +408,7 @@ func (a *App) ProviderTest() ProviderTestResult {
 	if cfg.Custom {
 		auditTarget = "custom_provider"
 	}
+	verifySeq := a.beginProviderVerification()
 	started := time.Now()
 	var models []providerapi.ModelInfo
 	if cfg.Custom {
@@ -413,10 +422,10 @@ func (a *App) ProviderTest() ProviderTestResult {
 		if detail == nil {
 			detail = audit.Detail{}
 		}
-		detail["base_url"] = baseLabel
-		detail["model"] = cfg.Model
+		detail["base_url"] = redactSecretText(baseLabel, cfg.APIKey)
+		detail["model"] = redactSecretText(cfg.Model, cfg.APIKey)
 		if cfg.Custom {
-			detail["name"] = cfg.CustomName
+			detail["name"] = redactSecretText(cfg.CustomName, cfg.APIKey)
 		}
 		if out.FailureKind != "" {
 			detail["failure_kind"] = out.FailureKind
@@ -425,7 +434,7 @@ func (a *App) ProviderTest() ProviderTestResult {
 			detail["verification"] = out.Verification
 		}
 		if out.Error != "" {
-			detail["err"] = out.Error
+			detail["err"] = redactSecretText(out.Error, cfg.APIKey)
 		}
 		if aerr := a.audit.Record(audit.EventProviderTest, auditTarget, "", detail, outcome); aerr != nil {
 			a.logger.Error("app: audit provider test", "err", aerr)
@@ -437,7 +446,7 @@ func (a *App) ProviderTest() ProviderTestResult {
 		msg := redactSecretText(err.Error(), cfg.APIKey)
 		kind, status := providerapi.ClassifyFailure(err)
 		state := verificationForFailure(kind)
-		a.recordProviderVerification(cfg, state)
+		a.recordProviderVerificationAt(verifySeq, cfg, state)
 		return finish(ProviderTestResult{
 			Ok:           false,
 			LatencyMs:    latency.Milliseconds(),
@@ -447,9 +456,9 @@ func (a *App) ProviderTest() ProviderTestResult {
 			Verification: state,
 		}, audit.OutcomeError, audit.Detail{})
 	}
-	if cfg.Model != "" && !providerapi.ContainsModel(models, cfg.Model) {
-		msg := fmt.Sprintf("model %q is not offered by the active provider", cfg.Model)
-		a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+	if strings.TrimSpace(cfg.Model) == "" {
+		msg := "no model selected for the active provider — choose a model in Settings"
+		a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)
 		return finish(ProviderTestResult{
 			Ok:           false,
 			LatencyMs:    latency.Milliseconds(),
@@ -458,7 +467,18 @@ func (a *App) ProviderTest() ProviderTestResult {
 			Verification: providerapi.VerificationModelUnavailable,
 		}, audit.OutcomeError, audit.Detail{})
 	}
-	a.recordProviderVerification(cfg, providerapi.VerificationEndpointVerified)
+	if !providerapi.ContainsModel(models, cfg.Model) {
+		msg := fmt.Sprintf("model %q is not offered by the active provider", cfg.Model)
+		a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)
+		return finish(ProviderTestResult{
+			Ok:           false,
+			LatencyMs:    latency.Milliseconds(),
+			Error:        msg,
+			FailureKind:  string(providerapi.FailureModelUnavailable),
+			Verification: providerapi.VerificationModelUnavailable,
+		}, audit.OutcomeError, audit.Detail{})
+	}
+	a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationEndpointVerified)
 	return finish(ProviderTestResult{
 		Ok:           true,
 		LatencyMs:    latency.Milliseconds(),

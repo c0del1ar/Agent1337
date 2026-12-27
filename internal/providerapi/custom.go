@@ -124,8 +124,10 @@ func ValidateCustomProviderEndpoint(raw string) (string, error) {
 	return canonical, nil
 }
 
-// ParseCustomProviders membaca + memvalidasi daftar dari nilai settings.
-// Config rusak/kosong = daftar kosong (provider hilang ≠ app rusak).
+// ParseCustomProviders membaca + memvalidasi daftar request/impor.
+// Config rusak/kosong = daftar kosong / error (provider hilang ≠ app rusak).
+// Persisted catalogs are inspected tolerantly by InspectCustomProviders so
+// one invalid legacy entry does not destroy recovery of the valid entries.
 func ParseCustomProviders(raw string) ([]CustomProvider, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -150,7 +152,7 @@ func ParseCustomProviders(raw string) ([]CustomProvider, error) {
 		if p.ClearAPIKey && strings.TrimSpace(p.APIKey) != "" {
 			return nil, fmt.Errorf("custom provider %q: cannot both clear and replace the API key", p.Name)
 		}
-		canonical, err := CanonicalEndpoint(p.BaseURL)
+		canonical, err := ValidateCustomProviderEndpoint(p.BaseURL)
 		if err != nil {
 			return nil, fmt.Errorf("custom provider %q: %s", p.Name, err.Error())
 		}
@@ -167,27 +169,299 @@ func ParseCustomProviders(raw string) ([]CustomProvider, error) {
 	return list, nil
 }
 
-// LoadCustomProviders membaca daftar dari settings DB.
+// LoadCustomProviders parses settings strictly. Used by legacy/import
+// validation paths; persisted catalog recovery uses InspectCustomProviders.
 func LoadCustomProviders(settings map[string]string) ([]CustomProvider, error) {
 	return ParseCustomProviders(settings[SettingCustomProviders])
 }
 
-// ActiveCustom mengembalikan provider custom yang aktif (bila ada).
-func ActiveCustom(settings map[string]string) (CustomProvider, bool) {
-	id := unquoteRaw(settings[SettingCustomActive])
-	if id == "" {
-		return CustomProvider{}, false
+// CustomProviderIssue describes one persisted entry that cannot be used.
+// Metadata is sanitized (no raw credentials or URL userinfo/query/fragment)
+// so it can be shown safely in the recovery UI.
+type CustomProviderIssue struct {
+	Index   int    `json:"index"`
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	BaseURL string `json:"baseUrl,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Error   string `json:"error"`
+}
+
+// CustomCatalogInspection is a tolerant view of persisted custom providers.
+type CustomCatalogInspection struct {
+	Providers []CustomProvider
+	Issues    []CustomProviderIssue
+	Malformed bool
+}
+
+// DecodeCustomProviderEntries decodes the persisted settings wrapper and
+// returns the raw JSON array entries without validating individual entries.
+func DecodeCustomProviderEntries(raw string) (entries []json.RawMessage, malformed bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, false
 	}
-	list, err := ParseCustomProviders(settings[SettingCustomProviders])
-	if err != nil {
-		return CustomProvider{}, false
-	}
-	for _, p := range list {
-		if p.ID == id {
-			return p, true
+	var s string
+	if err := json.Unmarshal([]byte(raw), &s); err == nil {
+		raw = strings.TrimSpace(s)
+		if raw == "" {
+			return nil, false
 		}
 	}
-	return CustomProvider{}, false
+	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
+		return nil, true
+	}
+	return entries, false
+}
+
+// DecodedCustomProviders returns every decodable persisted entry, including
+// invalid ones, for credential-preservation comparison without mutating or
+// exposing stored data.
+func DecodedCustomProviders(raw string) []CustomProvider {
+	entries, malformed := DecodeCustomProviderEntries(raw)
+	if malformed {
+		return nil
+	}
+	out := make([]CustomProvider, 0, len(entries))
+	for _, entry := range entries {
+		var p CustomProvider
+		if err := json.Unmarshal(entry, &p); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// InspectCustomProviders parses persisted entries tolerantly: valid entries
+// are returned canonicalized, while invalid entries are isolated as issues
+// with their original positions preserved. A malformed JSON document is
+// reported as Malformed rather than silently treated as an empty catalog.
+func InspectCustomProviders(raw string) CustomCatalogInspection {
+	entries, malformed := DecodeCustomProviderEntries(raw)
+	if malformed {
+		return CustomCatalogInspection{
+			Malformed: true,
+			Issues: []CustomProviderIssue{{
+				Index: -1,
+				Error: "saved custom provider configuration is malformed JSON",
+			}},
+		}
+	}
+	out := CustomCatalogInspection{Providers: []CustomProvider{}}
+	seen := map[string]bool{}
+	for i, entry := range entries {
+		var p CustomProvider
+		if err := json.Unmarshal(entry, &p); err != nil {
+			out.Issues = append(out.Issues, CustomProviderIssue{
+				Index: i,
+				Error: "custom provider entry is not a valid object",
+			})
+			continue
+		}
+		id := strings.TrimSpace(p.ID)
+		name := strings.TrimSpace(p.Name)
+		model := strings.TrimSpace(p.Model)
+		issue := CustomProviderIssue{
+			Index:   i,
+			ID:      id,
+			Name:    name,
+			BaseURL: SanitizedURL(p.BaseURL),
+			Model:   model,
+		}
+		if id == "" {
+			issue.Error = "custom provider is missing an id"
+			out.Issues = append(out.Issues, issue)
+			continue
+		}
+		if seen[id] {
+			issue.Error = fmt.Sprintf("custom provider id %q is duplicated", id)
+			out.Issues = append(out.Issues, issue)
+			continue
+		}
+		seen[id] = true
+		p.Name = name
+		p.Model = model
+		p.ClearAPIKey = false
+		if name == "" {
+			issue.Error = "custom provider: name is required"
+			out.Issues = append(out.Issues, issue)
+			continue
+		}
+		canonical, err := ValidateCustomProviderEndpoint(p.BaseURL)
+		if err != nil {
+			issue.Error = err.Error()
+			out.Issues = append(out.Issues, issue)
+			continue
+		}
+		p.BaseURL = canonical
+		out.Providers = append(out.Providers, p)
+	}
+	return out
+}
+
+// UpdateCustomProviderRaw updates one provider entry in persisted raw JSON
+// while preserving every other entry byte-for-byte as far as encoding/json
+// preserves RawMessage. Used for model writes so invalid inactive entries
+// are not accidentally dropped.
+func UpdateCustomProviderRaw(raw, id string, mutate func(*CustomProvider) error) (string, error) {
+	entries, malformed := DecodeCustomProviderEntries(raw)
+	if malformed {
+		return "", errors.New("saved custom provider configuration is malformed")
+	}
+	id = strings.TrimSpace(id)
+	for i, entry := range entries {
+		var p CustomProvider
+		if err := json.Unmarshal(entry, &p); err != nil {
+			continue
+		}
+		if strings.TrimSpace(p.ID) != id {
+			continue
+		}
+		if err := mutate(&p); err != nil {
+			return "", err
+		}
+		p.ID = id
+		p.Name = strings.TrimSpace(p.Name)
+		p.Model = strings.TrimSpace(p.Model)
+		p.ClearAPIKey = false
+		encoded, err := json.Marshal(p)
+		if err != nil {
+			return "", err
+		}
+		entries[i] = encoded
+		out, err := json.Marshal(entries)
+		if err != nil {
+			return "", err
+		}
+		return string(out), nil
+	}
+	return "", fmt.Errorf("custom provider %q not found", id)
+}
+
+// MergeCustomCatalog merges valid updated providers with retained invalid
+// persisted entries. Unless dropInvalid is explicitly requested, invalid raw
+// entries whose IDs are not replaced by a valid entry are preserved so edits
+// to unaffected providers never delete malformed/legacy data.
+func MergeCustomCatalog(providers []CustomProvider, storedRaw string, dropInvalid bool) (string, error) {
+	entryOut := make([]json.RawMessage, 0, len(providers))
+	newIDs := make(map[string]bool, len(providers))
+	for _, p := range providers {
+		encoded, err := json.Marshal(p)
+		if err != nil {
+			return "", err
+		}
+		entryOut = append(entryOut, encoded)
+		newIDs[p.ID] = true
+	}
+	if dropInvalid {
+		out, err := json.Marshal(entryOut)
+		return string(out), err
+	}
+	inspection := InspectCustomProviders(storedRaw)
+	if inspection.Malformed || len(inspection.Issues) == 0 {
+		out, err := json.Marshal(entryOut)
+		return string(out), err
+	}
+	entries, malformed := DecodeCustomProviderEntries(storedRaw)
+	if malformed {
+		out, err := json.Marshal(entryOut)
+		return string(out), err
+	}
+	invalid := map[int]bool{}
+	for _, issue := range inspection.Issues {
+		if issue.Index >= 0 {
+			invalid[issue.Index] = true
+		}
+	}
+	for i, entry := range entries {
+		if !invalid[i] {
+			continue
+		}
+		var p CustomProvider
+		id := ""
+		if err := json.Unmarshal(entry, &p); err == nil {
+			id = strings.TrimSpace(p.ID)
+		}
+		if id != "" && newIDs[id] {
+			continue
+		}
+		entryOut = append(entryOut, entry)
+	}
+	out, err := json.Marshal(entryOut)
+	return string(out), err
+}
+
+// CustomRouteState distinguishes absence of an explicit custom route from
+// malformed/missing/invalid explicitly selected routes.
+type CustomRouteState string
+
+const (
+	CustomRouteNone           CustomRouteState = "none"
+	CustomRouteValid          CustomRouteState = "valid"
+	CustomRouteInvalidCatalog CustomRouteState = "invalid_catalog"
+	CustomRouteActiveMissing  CustomRouteState = "active_missing"
+	CustomRouteActiveInvalid  CustomRouteState = "active_invalid"
+)
+
+// CustomRouteResolution is the fail-closed result of resolving the explicit
+// custom-active setting against persisted catalog state.
+type CustomRouteResolution struct {
+	State    CustomRouteState
+	Provider CustomProvider
+	Error    string
+}
+
+func activeDisplayName(name, id string) string {
+	if strings.TrimSpace(name) != "" {
+		return strings.TrimSpace(name)
+	}
+	return id
+}
+
+// ResolveCustomRoute resolves the explicit provider.custom_active setting.
+// It never falls back to the managed route when an explicit active ID is
+// present but malformed, invalid, or missing.
+func ResolveCustomRoute(settings map[string]string) CustomRouteResolution {
+	activeID := unquoteRaw(settings[SettingCustomActive])
+	if activeID == "" {
+		return CustomRouteResolution{State: CustomRouteNone}
+	}
+	inspection := InspectCustomProviders(settings[SettingCustomProviders])
+	if inspection.Malformed {
+		return CustomRouteResolution{
+			State: CustomRouteInvalidCatalog,
+			Error: "saved custom provider configuration is malformed — repair or deactivate the active provider in Settings",
+		}
+	}
+	for _, p := range inspection.Providers {
+		if p.ID == activeID {
+			return CustomRouteResolution{State: CustomRouteValid, Provider: p}
+		}
+	}
+	for _, issue := range inspection.Issues {
+		if issue.ID == activeID {
+			return CustomRouteResolution{
+				State: CustomRouteActiveInvalid,
+				Error: fmt.Sprintf("active custom provider %q is invalid: %s — repair or deactivate it in Settings",
+					activeDisplayName(issue.Name, activeID), issue.Error),
+			}
+		}
+	}
+	return CustomRouteResolution{
+		State: CustomRouteActiveMissing,
+		Error: fmt.Sprintf("active custom provider %q is missing from the saved catalog — repair or deactivate it in Settings", activeID),
+	}
+}
+
+// ActiveCustom returns the valid explicitly active custom provider, if any.
+// Callers that need to distinguish no-custom-route from an invalid/missing
+// active route must use ResolveCustomRoute.
+func ActiveCustom(settings map[string]string) (CustomProvider, bool) {
+	res := ResolveCustomRoute(settings)
+	if res.State != CustomRouteValid {
+		return CustomProvider{}, false
+	}
+	return res.Provider, true
 }
 
 func unquoteRaw(raw string) string {
@@ -248,25 +522,40 @@ func ListModelsAt(ctx context.Context, baseURL, key string) ([]ModelInfo, error)
 	return parsed.Data, nil
 }
 
-// EffectiveChatEndpoint memutuskan endpoint chat: provider custom aktif
-// menang atas Developer API (dan override env tetap tertinggi untuk
-// dev/test — jalur AGENT1337_API_BASE_URL eksplisit menang semuanya).
-func EffectiveChatEndpoint(settings map[string]string) (baseURL, apiKey string) {
-	base, key, _ := EffectiveChatEndpointInfo(settings)
-	return base, key
+// EffectiveChatEndpoint returns the resolved endpoint and credential for
+// the active route, returning a safe configuration error for invalid or
+// missing explicitly active custom routes.
+func EffectiveChatEndpoint(settings map[string]string) (baseURL, apiKey string, err error) {
+	base, key, _, err := EffectiveChatEndpointInfo(settings)
+	return base, key, err
 }
 
-// EffectiveChatEndpointInfo seperti EffectiveChatEndpoint, ditambah
-// penanda apakah endpoint milik custom provider aktif. Pemanggil wajib
-// memakai penanda ini untuk memilih sumber credential: custom memakai
-// APIKey-nya apa adanya (kosong = tanpa auth, jangan fallback ke managed),
-// sedangkan override/managed memakai managed credential.
-func EffectiveChatEndpointInfo(settings map[string]string) (baseURL, apiKey string, custom bool) {
+// EffectiveChatEndpointInfo resolves the runtime chat route:
+//   - explicit dev/test AGENT1337_API_BASE_URL override wins;
+//   - no explicit custom active setting -> managed Developer API;
+//   - valid active custom -> its canonical endpoint + own credential;
+//   - invalid/missing/malformed explicit active custom -> error (never a
+//     silent managed fallback and never an unintended outbound request).
+func EffectiveChatEndpointInfo(settings map[string]string) (baseURL, apiKey string, custom bool, err error) {
 	if v := os.Getenv("AGENT1337_API_BASE_URL"); v != "" {
-		return v, "", false
+		return v, "", false, nil
 	}
-	if p, ok := ActiveCustom(settings); ok {
-		return p.BaseURL, p.APIKey, true
+	res := ResolveCustomRoute(settings)
+	switch res.State {
+	case CustomRouteNone:
+		return EffectiveBaseURL(), "", false, nil
+	case CustomRouteValid:
+		if IsManagedEndpoint(res.Provider.BaseURL) {
+			return "", "", true, &FailureError{
+				Kind:    FailureConfiguration,
+				Message: "custom provider endpoint collides with the managed Agent1337 Developer API endpoint — repair or deactivate it in Settings",
+			}
+		}
+		return res.Provider.BaseURL, res.Provider.APIKey, true, nil
+	default:
+		return "", "", true, &FailureError{
+			Kind:    FailureConfiguration,
+			Message: res.Error,
+		}
 	}
-	return EffectiveBaseURL(), "", false
 }

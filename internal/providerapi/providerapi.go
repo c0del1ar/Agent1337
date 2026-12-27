@@ -192,34 +192,45 @@ func GetAccount(ctx context.Context, key string) (*Account, error) {
 	return &acct, nil
 }
 
-// PickModel memilih model dari daftar gateway. Developer API menentukan
-// model — klien mengambil entri pertama sebagai default awal (sebelum
-// user memilih lewat UI); bila gateway kosong, error.
-func PickModel(models []ModelInfo) (string, error) {
-	if len(models) == 0 {
-		return "", errors.New("the gateway offers no models")
-	}
-	return models[0].ID, nil
+// usableModelID normalizes a model identifier and rejects empty or
+// whitespace-only IDs returned by misbehaving endpoints.
+func usableModelID(raw string) (string, bool) {
+	id := strings.TrimSpace(raw)
+	return id, id != ""
 }
 
-// ModelIDs mengembalikan semua ID model dari daftar gateway, urut sesuai
-// respons server. Dipakai UI untuk menampilkan pilihan model.
+// PickModel selects the first usable model deterministically, skipping
+// empty/whitespace-only identifiers. An endpoint that returns no usable
+// models yields an error.
+func PickModel(models []ModelInfo) (string, error) {
+	for _, m := range models {
+		if id, ok := usableModelID(m.ID); ok {
+			return id, nil
+		}
+	}
+	return "", errors.New("the gateway offers no usable models")
+}
+
+// ModelIDs mengembalikan semua ID model yang usable dari daftar gateway,
+// urut sesuai respons server. Dipakai UI untuk menampilkan pilihan model.
 func ModelIDs(models []ModelInfo) []string {
 	ids := make([]string, 0, len(models))
 	for _, m := range models {
-		if m.ID != "" {
-			ids = append(ids, m.ID)
+		if id, ok := usableModelID(m.ID); ok {
+			ids = append(ids, id)
 		}
 	}
 	return ids
 }
 
-// ContainsModel memeriksa apakah id ada dalam daftar gateway. Dipakai
-// untuk validasi pilihan user — model yang dipilih harus ditawarkan
-// oleh gateway, bukan bebas dimasukkan.
+// ContainsModel memeriksa apakah id usable ada dalam daftar gateway.
 func ContainsModel(models []ModelInfo, id string) bool {
+	target, ok := usableModelID(id)
+	if !ok {
+		return false
+	}
 	for _, m := range models {
-		if m.ID == id {
+		if candidate, ok := usableModelID(m.ID); ok && candidate == target {
 			return true
 		}
 	}

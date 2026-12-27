@@ -109,7 +109,10 @@ func TestEffectiveChatEndpointInfoCredentialOwnership(t *testing.T) {
 
 	t.Run("custom active keyless keeps empty key and custom ownership", func(t *testing.T) {
 		t.Setenv("AGENT1337_API_BASE_URL", "")
-		base, key, custom := EffectiveChatEndpointInfo(settings)
+		base, key, custom, err := EffectiveChatEndpointInfo(settings)
+		if err != nil {
+			t.Fatalf("unexpected config error: %v", err)
+		}
 		if base != "http://127.0.0.1:11434/v1" || key != "" || !custom {
 			t.Fatalf("custom endpoint ownership/precedence mismatch")
 		}
@@ -121,7 +124,10 @@ func TestEffectiveChatEndpointInfoCredentialOwnership(t *testing.T) {
 			SettingCustomProviders: `[{"id":"cp_1","name":"Local","baseUrl":"http://127.0.0.1:11434/v1","apiKey":"custom-k"}]`,
 			SettingCustomActive:    `"cp_1"`,
 		}
-		base, key, custom := EffectiveChatEndpointInfo(keyed)
+		base, key, custom, err := EffectiveChatEndpointInfo(keyed)
+		if err != nil {
+			t.Fatalf("unexpected config error: %v", err)
+		}
 		if base != "http://127.0.0.1:11434/v1" || key != "custom-k" || !custom {
 			t.Fatalf("keyed custom endpoint ownership mismatch")
 		}
@@ -129,7 +135,10 @@ func TestEffectiveChatEndpointInfoCredentialOwnership(t *testing.T) {
 
 	t.Run("explicit override keeps precedence and managed ownership", func(t *testing.T) {
 		t.Setenv("AGENT1337_API_BASE_URL", "https://override.example/v1")
-		base, key, custom := EffectiveChatEndpointInfo(settings)
+		base, key, custom, err := EffectiveChatEndpointInfo(settings)
+		if err != nil {
+			t.Fatalf("unexpected config error: %v", err)
+		}
 		if base != "https://override.example/v1" || key != "" || custom {
 			t.Fatalf("override precedence/ownership mismatch")
 		}
@@ -137,7 +146,10 @@ func TestEffectiveChatEndpointInfoCredentialOwnership(t *testing.T) {
 
 	t.Run("managed default", func(t *testing.T) {
 		t.Setenv("AGENT1337_API_BASE_URL", "")
-		base, key, custom := EffectiveChatEndpointInfo(map[string]string{})
+		base, key, custom, err := EffectiveChatEndpointInfo(map[string]string{})
+		if err != nil {
+			t.Fatalf("unexpected config error: %v", err)
+		}
 		if base != BaseURL || key != "" || custom {
 			t.Fatalf("managed default ownership mismatch")
 		}

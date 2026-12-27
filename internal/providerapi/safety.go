@@ -30,6 +30,7 @@ const (
 	FailureTimeout                 FailureKind = "timeout"
 	FailureSaveFailed              FailureKind = "save_failed"
 	FailureRedirectBlocked         FailureKind = "redirect_blocked"
+	FailureConfiguration           FailureKind = "configuration_error"
 	FailureProvider                FailureKind = "provider_error"
 )
 
@@ -46,6 +47,7 @@ const (
 	VerificationRedirectBlocked         = "redirect_blocked"
 	VerificationTimeout                 = "timeout"
 	VerificationVerificationUnavailable = "verification_unavailable"
+	VerificationConfigurationError      = "configuration_error"
 )
 
 // FailureError carries a stable kind/status plus a safe user-facing

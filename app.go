@@ -58,14 +58,19 @@ type App struct {
 	// gateway, diisi saat aktivasi dan di-refresh lewat ProviderModels.
 	// Dipakai UI untuk menampilkan picker pilihan model (bukan lagi
 	// dipilih otomatis gateway saja).
-	modelsMu       sync.RWMutex
-	modelsCache    []string
-	modelsCacheKey string
+	modelsMu    sync.RWMutex
+	modelsCache map[string][]string
 	// providerVerifyMu guards the session-only verification evidence for the
 	// active provider route. Evidence is never persisted and is bound to a
 	// fingerprint of endpoint + credential + model + active role.
-	providerVerifyMu sync.Mutex
-	providerVerify   providerVerificationRecord
+	providerVerifyMu    sync.Mutex
+	providerVerify      map[string]providerVerificationRecord
+	providerVerifySeq   uint64
+	providerVerifyFloor uint64
+	// providerRevMu guards the per-process random key used to derive opaque
+	// provider catalog revisions (never persisted, never exposes raw settings).
+	providerRevMu  sync.Mutex
+	providerRevKey []byte
 	// providerConfirmMu guards short-lived one-time confirmation tokens for
 	// manual model activation when /models discovery is unsupported. Records
 	// contain only opaque token -> config fingerprint/expiry, never credentials.

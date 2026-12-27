@@ -6,11 +6,13 @@ package main
 // fingerprints never contain raw credentials.
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ type providerVerificationRecord struct {
 	Fingerprint string
 	State       string
 	CheckedAt   time.Time
+	Seq         uint64
 }
 
 type providerConfirmationRecord struct {
@@ -48,11 +51,15 @@ const (
 )
 
 // providerRouteFromSettings derives the active provider route and a
-// non-reversible fingerprint from a settings snapshot. It fails closed on
-// malformed custom provider config.
+// non-reversible fingerprint from a settings snapshot. Explicit active custom
+// routes that are malformed, invalid, or missing fail closed instead of
+// silently falling back to the managed provider.
 func providerRouteFromSettings(settings map[string]string) (providerRouteConfig, error) {
 	cfg := providerRouteConfig{}
-	if cp, ok := providerapi.ActiveCustom(settings); ok {
+	res := providerapi.ResolveCustomRoute(settings)
+	switch res.State {
+	case providerapi.CustomRouteValid:
+		cp := res.Provider
 		cfg.Custom = true
 		cfg.CustomID = cp.ID
 		cfg.CustomName = cp.Name
@@ -62,10 +69,17 @@ func providerRouteFromSettings(settings map[string]string) (providerRouteConfig,
 		cfg.Configured = true
 		cfg.Fingerprint = providerRouteFingerprint(cfg)
 		return cfg, nil
+	case providerapi.CustomRouteNone:
+		// fall through to managed route
+	default:
+		return providerRouteConfig{}, &providerapi.FailureError{
+			Kind:    providerapi.FailureConfiguration,
+			Message: res.Error,
+		}
 	}
 	key, fromEnv := managedProviderKeyFromSettings(settings)
 	cfg.BaseURL = providerapi.EffectiveBaseURL()
-	cfg.Model = unquoteSetting(settings[settingProviderModel])
+	cfg.Model = strings.TrimSpace(unquoteSetting(settings[settingProviderModel]))
 	cfg.APIKey = key
 	cfg.FromEnv = fromEnv
 	cfg.Configured = key != ""
@@ -101,32 +115,76 @@ func (c providerRouteConfig) FromEnvString() string {
 	return "stored"
 }
 
+// beginProviderVerification allocates a monotonic generation for a
+// verification operation. Results from older generations cannot overwrite
+// newer route evidence or resurrect evidence after invalidation.
+func (a *App) beginProviderVerification() uint64 {
+	a.providerVerifyMu.Lock()
+	defer a.providerVerifyMu.Unlock()
+	a.providerVerifySeq++
+	return a.providerVerifySeq
+}
+
 // providerVerification returns the truthful verification state for a route
-// snapshot. Without matching session evidence the route is "not_checked"
-// (or "not_configured" when there is no credential/active provider).
+// snapshot. Matching session evidence wins; without it a missing selected
+// model is model_unavailable and a configured route is not_checked.
 func (a *App) providerVerification(cfg providerRouteConfig) string {
 	if !cfg.Configured {
 		return providerapi.VerificationNotConfigured
 	}
-	if cfg.Custom && cfg.Model == "" {
-		return providerapi.VerificationModelUnavailable
-	}
 	a.providerVerifyMu.Lock()
-	defer a.providerVerifyMu.Unlock()
-	if a.providerVerify.Fingerprint == cfg.Fingerprint && a.providerVerify.State != "" {
-		return a.providerVerify.State
+	state := ""
+	if rec, ok := a.providerVerify[cfg.Fingerprint]; ok && rec.State != "" {
+		state = rec.State
+	}
+	a.providerVerifyMu.Unlock()
+	if state != "" {
+		return state
+	}
+	if cfg.Model == "" {
+		return providerapi.VerificationModelUnavailable
 	}
 	return providerapi.VerificationNotChecked
 }
 
-func (a *App) recordProviderVerification(cfg providerRouteConfig, state string) {
+func (a *App) recordProviderVerificationAt(seq uint64, cfg providerRouteConfig, state string) {
 	a.providerVerifyMu.Lock()
-	a.providerVerify = providerVerificationRecord{
+	defer a.providerVerifyMu.Unlock()
+	if seq < a.providerVerifyFloor {
+		return
+	}
+	if a.providerVerify == nil {
+		a.providerVerify = make(map[string]providerVerificationRecord)
+	}
+	if existing, ok := a.providerVerify[cfg.Fingerprint]; ok && existing.Seq > seq {
+		return
+	}
+	a.providerVerify[cfg.Fingerprint] = providerVerificationRecord{
 		Fingerprint: cfg.Fingerprint,
 		State:       state,
 		CheckedAt:   time.Now(),
+		Seq:         seq,
 	}
-	a.providerVerifyMu.Unlock()
+	// Bound session-only evidence; drop oldest generations first.
+	for len(a.providerVerify) > 64 {
+		var oldestKey string
+		var oldestSeq uint64
+		for key, rec := range a.providerVerify {
+			if oldestKey == "" || rec.Seq < oldestSeq {
+				oldestKey, oldestSeq = key, rec.Seq
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(a.providerVerify, oldestKey)
+	}
+}
+
+// recordProviderVerification records state for an operation that completed
+// synchronously (mutation/activation), using a fresh generation.
+func (a *App) recordProviderVerification(cfg providerRouteConfig, state string) {
+	a.recordProviderVerificationAt(a.beginProviderVerification(), cfg, state)
 }
 
 // providerErrorGuidance appends consistent English recovery guidance to a
@@ -157,6 +215,8 @@ func providerErrorGuidance(err error, secrets ...string) string {
 		suffix = "review the fields and retry; the previous configuration is unchanged"
 	case providerapi.FailureRedirectBlocked:
 		suffix = "use the final provider Base URL directly"
+	case providerapi.FailureConfiguration:
+		suffix = "review or repair the saved provider configuration in Settings → API & Provider"
 	case providerapi.FailureProvider:
 		suffix = "review the provider account, quota/rate limits, and endpoint configuration, then retry"
 	}
@@ -168,34 +228,63 @@ func providerErrorGuidance(err error, secrets ...string) string {
 
 func (a *App) clearProviderVerification() {
 	a.providerVerifyMu.Lock()
-	a.providerVerify = providerVerificationRecord{}
+	a.providerVerify = nil
+	a.providerVerifySeq++
+	a.providerVerifyFloor = a.providerVerifySeq
 	a.providerVerifyMu.Unlock()
 }
 
-// setModelsCache stores discovered model IDs only for the route fingerprint
-// that fetched them, preventing a custom provider's list from leaking into
-// the managed picker (and vice versa).
+// setModelsCache stores discovered model IDs by route fingerprint so a late
+// response for an older route cannot overwrite or leak into the active route.
 func (a *App) setModelsCache(cfg providerRouteConfig, ids []string) {
 	a.modelsMu.Lock()
-	a.modelsCache = append([]string(nil), ids...)
-	a.modelsCacheKey = cfg.Fingerprint
+	if a.modelsCache == nil {
+		a.modelsCache = make(map[string][]string)
+	}
+	a.modelsCache[cfg.Fingerprint] = append([]string(nil), ids...)
+	for len(a.modelsCache) > 64 {
+		for key := range a.modelsCache {
+			if key != cfg.Fingerprint {
+				delete(a.modelsCache, key)
+				break
+			}
+		}
+	}
 	a.modelsMu.Unlock()
 }
 
 func (a *App) cachedModels(cfg providerRouteConfig) []string {
 	a.modelsMu.RLock()
 	defer a.modelsMu.RUnlock()
-	if a.modelsCacheKey != cfg.Fingerprint {
-		return nil
-	}
-	return append([]string(nil), a.modelsCache...)
+	return append([]string(nil), a.modelsCache[cfg.Fingerprint]...)
 }
 
 func (a *App) clearModelsCache() {
 	a.modelsMu.Lock()
 	a.modelsCache = nil
-	a.modelsCacheKey = ""
 	a.modelsMu.Unlock()
+}
+
+// customCatalogRevision derives an opaque per-process HMAC revision from the
+// raw persisted custom catalog + active setting. It changes on any stored
+// catalog mutation (including legacy invalid entries) and is safe to expose.
+func (a *App) customCatalogRevision(settings map[string]string) string {
+	a.providerRevMu.Lock()
+	if len(a.providerRevKey) != 32 {
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			sum := sha256.Sum256([]byte(fmt.Sprintf("fallback-%d", time.Now().UnixNano())))
+			key = sum[:]
+		}
+		a.providerRevKey = key
+	}
+	key := append([]byte(nil), a.providerRevKey...)
+	a.providerRevMu.Unlock()
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(settings[providerapi.SettingCustomProviders]))
+	mac.Write([]byte{0})
+	mac.Write([]byte(settings[providerapi.SettingCustomActive]))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // customProviderFingerprint binds a manual-model confirmation token to the
@@ -264,6 +353,8 @@ func verificationForFailure(kind providerapi.FailureKind) string {
 		return providerapi.VerificationTimeout
 	case providerapi.FailureVerificationUnavailable:
 		return providerapi.VerificationVerificationUnavailable
+	case providerapi.FailureConfiguration:
+		return providerapi.VerificationConfigurationError
 	default:
 		return providerapi.VerificationConnectionFailed
 	}

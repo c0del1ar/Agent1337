@@ -21,8 +21,17 @@ import (
 // sudah diredaksi dengan credential endpoint yang benar dan membawa
 // klasifikasi kegagalan.
 func (a *App) listActiveModels(settings map[string]string) ([]providerapi.ModelInfo, error) {
-	if cp, ok := providerapi.ActiveCustom(settings); ok {
-		return providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
+	res := providerapi.ResolveCustomRoute(settings)
+	switch res.State {
+	case providerapi.CustomRouteValid:
+		return providerapi.ListModelsAt(a.ctx, res.Provider.BaseURL, res.Provider.APIKey)
+	case providerapi.CustomRouteNone:
+		// managed route below
+	default:
+		return nil, &providerapi.FailureError{
+			Kind:    providerapi.FailureConfiguration,
+			Message: res.Error,
+		}
 	}
 	key, _ := managedProviderKeyFromSettings(settings)
 	if key == "" {
@@ -42,10 +51,53 @@ func customProvidersSettingValue(list []providerapi.CustomProvider) (string, err
 	return marshalSetting(string(b)), nil
 }
 
-// CustomProvidersView payload daftar provider custom + id aktif.
+// CustomProvidersView payload daftar provider custom + id aktif + revision.
+// Issues isolates invalid persisted entries so recovery can preserve valid
+// providers without silently deleting malformed legacy data.
 type CustomProvidersView struct {
-	List   []providerapi.CustomProvider `json:"list"`
-	Active string                       `json:"active"`
+	List        []providerapi.CustomProvider      `json:"list"`
+	Active      string                            `json:"active"`
+	Revision    string                            `json:"revision"`
+	Issues      []providerapi.CustomProviderIssue `json:"issues,omitempty"`
+	ActiveError string                            `json:"activeError,omitempty"`
+}
+
+// CustomProvidersSaveRequest is the revision-aware full-catalog save contract.
+// ExpectedRevision must match the revision returned by CustomProvidersList.
+// DropInvalid is an explicit recovery action that discards invalid retained
+// entries; normal saves preserve them.
+type CustomProvidersSaveRequest struct {
+	Providers        []providerapi.CustomProvider `json:"providers"`
+	ExpectedRevision string                       `json:"expectedRevision"`
+	DropInvalid      bool                         `json:"dropInvalid,omitempty"`
+}
+
+func customActiveIDFromSettings(settings map[string]string) string {
+	return strings.TrimSpace(unquoteSetting(settings[providerapi.SettingCustomActive]))
+}
+
+func customProviderListOrEmpty(list []providerapi.CustomProvider) []providerapi.CustomProvider {
+	if list == nil {
+		return []providerapi.CustomProvider{}
+	}
+	return list
+}
+
+func customProviderViewFromSettings(a *App, settings map[string]string) CustomProvidersView {
+	inspection := providerapi.InspectCustomProviders(settings[providerapi.SettingCustomProviders])
+	activeID := customActiveIDFromSettings(settings)
+	activeErr := ""
+	res := providerapi.ResolveCustomRoute(settings)
+	if res.State != providerapi.CustomRouteNone && res.State != providerapi.CustomRouteValid {
+		activeErr = res.Error
+	}
+	return CustomProvidersView{
+		List:        maskCustomProviders(customProviderListOrEmpty(inspection.Providers)),
+		Active:      activeID,
+		Revision:    a.customCatalogRevision(settings),
+		Issues:      inspection.Issues,
+		ActiveError: activeErr,
+	}
 }
 
 // maskCustomProviders menyalin daftar dengan API key tersamar dan base URL
@@ -141,39 +193,42 @@ func (a *App) CustomProvidersList() (CustomProvidersView, error) {
 	if err != nil {
 		return CustomProvidersView{}, fmt.Errorf("provider settings could not be read: %w", err)
 	}
-	list, err := providerapi.LoadCustomProviders(settings)
-	if err != nil {
-		return CustomProvidersView{}, err
-	}
-	if list == nil {
-		list = []providerapi.CustomProvider{}
-	}
-	active := ""
-	if cp, ok := providerapi.ActiveCustom(settings); ok {
-		active = cp.ID
-	}
-	return CustomProvidersView{List: maskCustomProviders(list), Active: active}, nil
+	return customProviderViewFromSettings(a, settings), nil
 }
 
-// CustomProvidersSave menyimpan daftar provider custom. Reads fail closed,
-// endpoint-bound credential preservation is enforced, managed-endpoint
-// collisions are rejected, and removing the active provider clears
-// provider.custom_active atomically in the same transaction. Audit only
-// records provider names — never keys or tokens.
-func (a *App) CustomProvidersSave(list []providerapi.CustomProvider) (CustomProvidersView, error) {
+// CustomProvidersSaveWithRevision menyimpan daftar provider custom dengan
+// kontrak revision-aware: expectedRevision harus cocok dengan revision yang
+// diterima UI, sehingga snapshot frontend yang basi tidak dapat menghapus
+// atau menghidupkan kembali provider lain. Reads fail closed, endpoint-bound
+// credential preservation is enforced, active custom models cannot be cleared,
+// invalid legacy entries are retained unless DropInvalid is explicit, and
+// removing the active provider clears provider.custom_active atomically.
+func (a *App) CustomProvidersSaveWithRevision(req CustomProvidersSaveRequest) (CustomProvidersView, error) {
 	settings, err := a.db.AllSettings(a.ctx)
 	if err != nil {
 		return CustomProvidersView{}, fmt.Errorf("provider settings could not be read: %w", err)
 	}
-	stored, err := providerapi.LoadCustomProviders(settings)
-	if err != nil {
-		return CustomProvidersView{}, err
+	currentRev := a.customCatalogRevision(settings)
+	expectedRev := strings.TrimSpace(req.ExpectedRevision)
+	if expectedRev == "" {
+		return CustomProvidersView{}, &providerapi.FailureError{
+			Kind:    providerapi.FailureSaveFailed,
+			Message: "provider catalog revision is required — reload provider settings and retry",
+		}
 	}
-	clearFlags := make([]bool, len(list))
-	for i := range list {
-		clearFlags[i] = list[i].ClearAPIKey
+	if expectedRev != currentRev {
+		return CustomProvidersView{}, &providerapi.FailureError{
+			Kind:    providerapi.FailureSaveFailed,
+			Message: "provider catalog changed since it was loaded — reload and retry; nothing was saved",
+		}
 	}
-	validated, err := providerapi.ParseCustomProviders(mustJSON(list))
+
+	storedEntries := providerapi.DecodedCustomProviders(settings[providerapi.SettingCustomProviders])
+	clearFlags := make([]bool, len(req.Providers))
+	for i := range req.Providers {
+		clearFlags[i] = req.Providers[i].ClearAPIKey
+	}
+	validated, err := providerapi.ParseCustomProviders(mustJSON(req.Providers))
 	if err != nil {
 		return CustomProvidersView{}, &providerapi.FailureError{
 			Kind:    providerapi.FailureSaveFailed,
@@ -190,35 +245,64 @@ func (a *App) CustomProvidersSave(list []providerapi.CustomProvider) (CustomProv
 		}
 		validated[i].BaseURL = canonical
 	}
-	merged, err := preserveCustomKeys(validated, stored, clearFlags)
+	merged, err := preserveCustomKeys(validated, storedEntries, clearFlags)
 	if err != nil {
 		return CustomProvidersView{}, err
 	}
-	value, err := customProvidersSettingValue(merged)
+
+	activeID := customActiveIDFromSettings(settings)
+	if activeID != "" {
+		for _, p := range merged {
+			if p.ID != activeID {
+				continue
+			}
+			if strings.TrimSpace(p.Model) == "" {
+				return CustomProvidersView{}, &providerapi.FailureError{
+					Kind:    providerapi.FailureSaveFailed,
+					Message: fmt.Sprintf("active custom provider %q requires a model — enter a model name before saving, or deactivate/remove it", p.Name),
+				}
+			}
+		}
+	}
+
+	rawCatalog, err := providerapi.MergeCustomCatalog(
+		merged, settings[providerapi.SettingCustomProviders], req.DropInvalid)
 	if err != nil {
 		return CustomProvidersView{}, err
 	}
-	expected := settingsWatched(settings,
-		providerapi.SettingCustomProviders, providerapi.SettingCustomActive)
-	activeID := ""
-	if cp, ok := providerapi.ActiveCustom(settings); ok {
-		activeID = cp.ID
+	set := map[string]string{
+		providerapi.SettingCustomProviders: marshalSetting(rawCatalog),
 	}
-	set := map[string]string{providerapi.SettingCustomProviders: value}
 	var del []string
 	if activeID != "" {
-		stillExists := false
+		activeStillValid := false
 		for _, p := range merged {
 			if p.ID == activeID {
-				stillExists = true
+				activeStillValid = true
 				break
 			}
 		}
-		if !stillExists {
-			del = append(del, providerapi.SettingCustomActive)
-			activeID = ""
+		if !activeStillValid {
+			storedInspection := providerapi.InspectCustomProviders(settings[providerapi.SettingCustomProviders])
+			storedActiveValid := false
+			for _, p := range storedInspection.Providers {
+				if p.ID == activeID {
+					storedActiveValid = true
+					break
+				}
+			}
+			// Clear the active setting only for an intentional removal of a
+			// previously valid active provider or an explicit repair that
+			// drops invalid entries. A pre-existing missing/invalid active ID
+			// is preserved so the route remains truthfully in error until the
+			// user repairs or deactivates it explicitly.
+			if storedActiveValid || req.DropInvalid {
+				del = append(del, providerapi.SettingCustomActive)
+			}
 		}
 	}
+	expected := settingsWatched(settings,
+		providerapi.SettingCustomProviders, providerapi.SettingCustomActive)
 	if err := a.db.ApplySettingsIfUnchanged(a.ctx, expected, set, del); err != nil {
 		if isSettingsConflict(err) {
 			return CustomProvidersView{}, &providerapi.FailureError{
@@ -233,12 +317,13 @@ func (a *App) CustomProvidersSave(list []providerapi.CustomProvider) (CustomProv
 	a.clearModelsCache()
 	names := make([]string, 0, len(merged))
 	for _, p := range merged {
-		names = append(names, p.Name)
+		names = append(names, redactSecretText(p.Name, p.APIKey))
 	}
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"custom_providers": names,
 	}, audit.OutcomeOk)
-	return CustomProvidersView{List: maskCustomProviders(merged), Active: activeID}, nil
+	newSettings := cloneSettingsWith(settings, set, del)
+	return customProviderViewFromSettings(a, newSettings), nil
 }
 
 // ProviderActivationOptions carries explicit user confirmation for manual
@@ -263,11 +348,18 @@ type ProviderActivationResult struct {
 	Models            []string                   `json:"models,omitempty"`
 }
 
+func activeDisplayNameForBinding(name, id string) string {
+	if strings.TrimSpace(name) != "" {
+		return strings.TrimSpace(name)
+	}
+	return id
+}
+
 func (a *App) auditCustomActivation(cp providerapi.CustomProvider, model string, modelCount int, verified bool, verification, failureKind, errMsg, outcome string) {
 	detail := audit.Detail{
-		"name":         cp.Name,
-		"model":        model,
-		"base_url":     providerapi.SanitizedURL(cp.BaseURL),
+		"name":         redactSecretText(cp.Name, cp.APIKey),
+		"model":        redactSecretText(model, cp.APIKey),
+		"base_url":     redactSecretText(providerapi.SanitizedURL(cp.BaseURL), cp.APIKey),
 		"models":       modelCount,
 		"verified":     verified,
 		"verification": verification,
@@ -276,7 +368,7 @@ func (a *App) auditCustomActivation(cp providerapi.CustomProvider, model string,
 		detail["failure_kind"] = failureKind
 	}
 	if errMsg != "" {
-		detail["err"] = errMsg
+		detail["err"] = redactSecretText(errMsg, cp.APIKey)
 	}
 	if aerr := a.audit.Record(audit.EventProviderTest, "custom_provider", "", detail, outcome); aerr != nil {
 		a.logger.Error("app: audit custom activation", "err", aerr)
@@ -293,14 +385,14 @@ func maskedCustomResult(cp providerapi.CustomProvider) providerapi.CustomProvide
 // recordCustomTargetFailureIfActive updates session verification when a
 // failed recheck targets the currently active custom route, keeping the
 // active route's health honest without persisting anything.
-func (a *App) recordCustomTargetFailureIfActive(settings map[string]string, cp providerapi.CustomProvider, state string) {
+func (a *App) recordCustomTargetFailureIfActive(settings map[string]string, cp providerapi.CustomProvider, state string, seq uint64) {
 	cfg, err := providerRouteFromSettings(settings)
 	if err != nil || !cfg.Custom {
 		return
 	}
 	if cfg.CustomID == cp.ID && providerapi.EquivalentEndpoint(cfg.BaseURL, cp.BaseURL) &&
 		cfg.Model == cp.Model && cfg.APIKey == cp.APIKey {
-		a.recordProviderVerification(cfg, state)
+		a.recordProviderVerificationAt(seq, cfg, state)
 	}
 }
 
@@ -321,19 +413,36 @@ func (a *App) CustomProviderActivate(id string, options ProviderActivationOption
 	if err != nil {
 		return ProviderActivationResult{}, fmt.Errorf("provider settings could not be read: %w", err)
 	}
-	list, err := providerapi.LoadCustomProviders(settings)
-	if err != nil {
-		return ProviderActivationResult{}, err
+	inspection := providerapi.InspectCustomProviders(settings[providerapi.SettingCustomProviders])
+	if inspection.Malformed {
+		msg := "saved custom provider configuration is malformed — repair or deactivate the active provider in Settings"
+		return ProviderActivationResult{
+			Outcome:      "blocked",
+			FailureKind:  string(providerapi.FailureConfiguration),
+			Error:        msg,
+			Verification: providerapi.VerificationConfigurationError,
+		}, nil
 	}
 	var cp providerapi.CustomProvider
 	found := false
-	for _, p := range list {
+	for _, p := range inspection.Providers {
 		if p.ID == id {
 			cp, found = p, true
 			break
 		}
 	}
 	if !found {
+		for _, issue := range inspection.Issues {
+			if issue.ID == id {
+				msg := fmt.Sprintf("custom provider %q is invalid: %s — repair or remove it in Settings", activeDisplayNameForBinding(issue.Name, id), issue.Error)
+				return ProviderActivationResult{
+					Outcome:      "blocked",
+					FailureKind:  string(providerapi.FailureConfiguration),
+					Error:        msg,
+					Verification: providerapi.VerificationConfigurationError,
+				}, nil
+			}
+		}
 		return ProviderActivationResult{
 			Outcome:      "blocked",
 			FailureKind:  string(providerapi.FailureNotConfigured),
@@ -360,6 +469,7 @@ func (a *App) CustomProviderActivate(id string, options ProviderActivationOption
 	targetFingerprint := customProviderFingerprint(CustomProviderForFingerprint{
 		ID: cp.ID, BaseURL: cp.BaseURL, Model: cp.Model, APIKey: cp.APIKey,
 	})
+	verifySeq := a.beginProviderVerification()
 
 	models, probeErr := providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
 	model := cp.Model
@@ -371,7 +481,7 @@ func (a *App) CustomProviderActivate(id string, options ProviderActivationOption
 	updatedModelInList := false
 
 	block := func(kind providerapi.FailureKind, verifyState, msg string) (ProviderActivationResult, error) {
-		a.recordCustomTargetFailureIfActive(settings, cp, verifyState)
+		a.recordCustomTargetFailureIfActive(settings, cp, verifyState, verifySeq)
 		a.auditCustomActivation(cp, model, 0, false, verifyState, string(kind), msg, audit.OutcomeError)
 		return ProviderActivationResult{
 			Outcome:      "blocked",
@@ -436,7 +546,7 @@ func (a *App) CustomProviderActivate(id string, options ProviderActivationOption
 			// malformed responses block without offering manual fallback.
 			failureKind = kind
 			activationErr = safeErr
-			a.recordCustomTargetFailureIfActive(settings, cp, verifyState)
+			a.recordCustomTargetFailureIfActive(settings, cp, verifyState, verifySeq)
 			a.auditCustomActivation(cp, model, 0, false, verifyState, string(kind), activationErr, audit.OutcomeError)
 			return ProviderActivationResult{
 				Outcome:      "blocked",
@@ -476,17 +586,18 @@ func (a *App) CustomProviderActivate(id string, options ProviderActivationOption
 		providerapi.SettingCustomActive: marshalSetting(cp.ID),
 	}
 	if updatedModelInList {
-		updated := append([]providerapi.CustomProvider(nil), list...)
-		for i := range updated {
-			if updated[i].ID == cp.ID {
-				updated[i].Model = model
-			}
-		}
-		value, verr := customProvidersSettingValue(updated)
+		// Update only the target entry in the raw catalog, preserving invalid
+		// inactive entries byte-for-byte instead of dropping them.
+		rawUpdated, verr := providerapi.UpdateCustomProviderRaw(
+			settings[providerapi.SettingCustomProviders], cp.ID,
+			func(p *providerapi.CustomProvider) error {
+				p.Model = strings.TrimSpace(model)
+				return nil
+			})
 		if verr != nil {
 			return ProviderActivationResult{}, verr
 		}
-		set[providerapi.SettingCustomProviders] = value
+		set[providerapi.SettingCustomProviders] = marshalSetting(rawUpdated)
 	}
 	expected := settingsWatched(settings,
 		providerapi.SettingCustomProviders, providerapi.SettingCustomActive)
@@ -561,14 +672,27 @@ func (a *App) CustomProviderModels(id string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider settings could not be read: %w", err)
 	}
-	list, err := providerapi.LoadCustomProviders(settings)
-	if err != nil {
-		return nil, err
+	inspection := providerapi.InspectCustomProviders(settings[providerapi.SettingCustomProviders])
+	if inspection.Malformed {
+		return nil, &providerapi.FailureError{
+			Kind:    providerapi.FailureConfiguration,
+			Message: "saved custom provider configuration is malformed — repair it in Settings",
+		}
 	}
-	for _, p := range list {
+	for _, issue := range inspection.Issues {
+		if issue.ID == id {
+			return nil, &providerapi.FailureError{
+				Kind: providerapi.FailureConfiguration,
+				Message: fmt.Sprintf("custom provider %q is invalid: %s — repair or remove it in Settings",
+					activeDisplayNameForBinding(issue.Name, id), issue.Error),
+			}
+		}
+	}
+	for _, p := range inspection.Providers {
 		if p.ID != id {
 			continue
 		}
+		verifySeq := a.beginProviderVerification()
 		models, err := providerapi.ListModelsAt(a.ctx, p.BaseURL, p.APIKey)
 		cfg, cfgErr := providerRouteFromSettings(settings)
 		isActive := cfgErr == nil && cfg.Custom && cfg.CustomID == p.ID &&
@@ -577,16 +701,16 @@ func (a *App) CustomProviderModels(id string) ([]string, error) {
 		if err != nil {
 			if isActive {
 				kind, _ := providerapi.ClassifyFailure(err)
-				a.recordProviderVerification(cfg, verificationForFailure(kind))
+				a.recordProviderVerificationAt(verifySeq, cfg, verificationForFailure(kind))
 			}
 			return nil, fmt.Errorf("%s", providerErrorGuidance(err, p.APIKey))
 		}
 		ids := providerapi.ModelIDs(models)
 		if isActive {
 			if cfg.Model == "" || !providerapi.ContainsModel(models, cfg.Model) {
-				a.recordProviderVerification(cfg, providerapi.VerificationModelUnavailable)
+				a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)
 			} else {
-				a.recordProviderVerification(cfg, providerapi.VerificationEndpointVerified)
+				a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationEndpointVerified)
 			}
 		}
 		return ids, nil

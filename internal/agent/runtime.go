@@ -868,19 +868,24 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		if err != nil {
 			return nil, err
 		}
-		// Custom provider aktif (BYO endpoint) menang atas Developer
-		// API; keduanya kalah dari override env dev/test.
-		base, customKey, customEndpoint := providerapi.EffectiveChatEndpointInfo(settings)
+		// Resolve the active route fail-closed: explicit dev/test override wins;
+		// otherwise a valid active custom provider uses its own endpoint/model/
+		// credential; an invalid/missing explicit custom route returns a safe
+		// configuration error without any outbound request or managed fallback.
+		base, customKey, customEndpoint, endpointErr := providerapi.EffectiveChatEndpointInfo(settings)
+		if endpointErr != nil {
+			return nil, endpointErr
+		}
 		// Model ownership follows endpoint ownership: only the active custom
 		// endpoint uses the custom provider's model. Managed/override routes
 		// use the managed model preference and never inherit a custom model.
 		model := unquote(settings["provider.model"])
 		if customEndpoint {
 			cp, ok := providerapi.ActiveCustom(settings)
-			if !ok || cp.Model == "" {
+			if !ok || strings.TrimSpace(cp.Model) == "" {
 				return nil, errors.New("custom provider has no model — choose a model in Settings")
 			}
-			model = cp.Model
+			model = strings.TrimSpace(cp.Model)
 		}
 		if model == "" {
 			model = fallbackModel

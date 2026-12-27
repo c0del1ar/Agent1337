@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -340,9 +342,14 @@ func TestProviderGetManagedKeySourceMetadata(t *testing.T) {
 		if info.HasKey != true || info.FromEnv != true || info.KeyMask != maskKey(envKey) {
 			t.Fatalf("ProviderGet must report environment managed key as fromEnv")
 		}
+		if err := app.db.ApplySettings(app.ctx, map[string]string{
+			settingProviderModel: marshalSetting("managed-model-1"),
+		}, nil); err != nil {
+			t.Fatalf("set managed model: %v", err)
+		}
 		managedRec.reset()
 		if res := app.ProviderTest(); !res.Ok {
-			t.Fatalf("ProviderTest with environment key failed")
+			t.Fatalf("ProviderTest with environment key failed: %+v", res)
 		}
 		assertRecordedRequests(t, "managed server", managedRec.snapshot(), http.MethodGet, "/v1/models", "Bearer "+envKey, 1)
 	})
@@ -377,7 +384,7 @@ func TestProviderGetManagedKeySourceMetadata(t *testing.T) {
 }
 
 func TestProviderCredentialRedactionCustomActive(t *testing.T) {
-	app, logBuf, _ := newLeakTestApp(t)
+	app, logBuf, workspace := newLeakTestApp(t)
 	managedRec, customRec := &providerRequestRecorder{}, &providerRequestRecorder{}
 	managed := newManagedProviderTestServer(t, managedRec)
 	t.Setenv("AGENT1337_API_BASE_URL", managed.URL+"/v1")
@@ -465,6 +472,22 @@ func TestProviderCredentialRedactionCustomActive(t *testing.T) {
 		assertRedacted("audit detail", detail)
 	}
 	assertRedacted("app log", logBuf.String())
+
+	// Audit JSONL files must also never contain the raw custom key.
+	entries, err := os.ReadDir(filepath.Join(workspace, "audit"))
+	if err != nil {
+		t.Fatalf("readdir audit: %v", err)
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(workspace, "audit", e.Name()))
+		if err != nil {
+			t.Fatalf("read audit JSONL: %v", err)
+		}
+		assertRedacted("audit JSONL", string(raw))
+	}
 }
 
 func TestProviderActivateWhileCustomActiveUsesSubmittedKeyOnly(t *testing.T) {
