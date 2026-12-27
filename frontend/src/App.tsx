@@ -748,6 +748,7 @@ export default function App() {
       goHome,
       newChat,
       newChatInProject,
+      newPrivateChat,
       handleOpenConversation,
       notifyExportUnavailable,
       openOperations,

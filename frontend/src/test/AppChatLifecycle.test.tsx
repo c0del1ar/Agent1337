@@ -191,6 +191,72 @@ describe("App chat async lifecycle ownership", () => {
     expect(useChatStore.getState().activeConvId).toBe("c2");
   });
 
+  it("restores the Chat surface when New private session runs after soloing Tasks from the palette", async () => {
+    installBaseMocks([]);
+    const privateConv: Conversation = {
+      id: "c_private",
+      title: "Private",
+      createdAt: 5,
+      updatedAt: 5,
+      workspaceId: "",
+      ephemeral: true,
+    };
+    let created = false;
+    const createSpy = vi
+      .spyOn(wails, "conversationCreatePrivate")
+      .mockImplementation(async () => {
+        created = true;
+        return privateConv;
+      });
+    vi.spyOn(wails, "conversationList").mockImplementation(async () =>
+      created ? [privateConv] : [],
+    );
+
+    await renderApp();
+    const tasksTile = document.querySelector<HTMLElement>(
+      '.compositor-tile[data-tile-id="tasks"]',
+    );
+    expect(tasksTile).toBeTruthy();
+    fireEvent.click(tasksTile!);
+    await waitFor(() =>
+      expect(
+        document
+          .querySelector('.compositor-tile[data-tile-id="tasks"]')
+          ?.classList.contains("compositor-tile--focused"),
+      ).toBe(true),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Command Palette" }));
+    let search = await screen.findByLabelText("Search launcher");
+    fireEvent.change(search, { target: { value: "Solo / restore focused tile" } });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Solo \/ restore focused tile/ }),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('.compositor-tile[data-tile-id="chat"]')).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Restore split layout" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Command Palette" }));
+    search = await screen.findByLabelText("Search launcher");
+    fireEvent.change(search, { target: { value: "New private session" } });
+    fireEvent.click(await screen.findByRole("option", { name: /New private session/ }));
+
+    await waitFor(() =>
+      expect(useChatStore.getState().activeConvId).toBe("c_private"),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('.compositor-tile[data-tile-id="chat"]')).toBeTruthy(),
+    );
+    expect(screen.getByLabelText("Message")).toBeTruthy();
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(
+        useChatStore.getState().conversations.filter((c) => c.id === "c_private"),
+      ).toHaveLength(1),
+    );
+  });
+
   it("does not hijack navigation when async playbook conversation creation completes", async () => {
     installBaseMocks();
     vi.spyOn(wails, "workspaceList").mockResolvedValue([
