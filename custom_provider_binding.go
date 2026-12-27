@@ -43,14 +43,6 @@ func (a *App) listActiveModels(settings map[string]string) ([]providerapi.ModelI
 	return providerapi.ListModels(a.ctx, key)
 }
 
-func customProvidersSettingValue(list []providerapi.CustomProvider) (string, error) {
-	b, err := json.Marshal(list)
-	if err != nil {
-		return "", err
-	}
-	return marshalSetting(string(b)), nil
-}
-
 // CustomProvidersView payload daftar provider custom + id aktif + revision.
 // Issues isolates invalid persisted entries so recovery can preserve valid
 // providers without silently deleting malformed legacy data.
