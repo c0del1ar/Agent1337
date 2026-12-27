@@ -1,49 +1,36 @@
-import type { ReactNode, RefObject } from "react";
-import {
-  BoxIcon,
-  FileTextIcon,
-  GaugeIcon,
-  GlobeIcon,
-  PlugIcon,
-  ShieldIcon,
-  SlidersIcon,
-  TerminalIcon,
-} from "../icons";
-import type { SettingsTab } from "./types";
+import type { RefObject } from "react";
+import { BoxIcon, FileTextIcon, GaugeIcon, GlobeIcon, PlugIcon, ShieldIcon, SlidersIcon } from "../icons";
+import { categories, type Category } from "./categories";
 
-const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
-  { id: "basic", label: "Basic Settings", icon: <SlidersIcon size={14} /> },
-  { id: "performance", label: "Performance", icon: <GaugeIcon size={14} /> },
-  { id: "api", label: "API & Provider", icon: <PlugIcon size={14} /> },
-  { id: "shell", label: "Shell & Security", icon: <TerminalIcon size={14} /> },
-  { id: "mcp", label: "MCP Servers", icon: <BoxIcon size={14} /> },
-  { id: "platforms", label: "Bug Hunting Platform", icon: <GlobeIcon size={14} /> },
-  { id: "skills", label: "Skills", icon: <FileTextIcon size={14} /> },
-  { id: "privacy", label: "Privacy & Audit", icon: <ShieldIcon size={14} /> },
-  { id: "desktop", label: "Desktop", icon: <SlidersIcon size={14} /> },
-];
+const groups = [
+  ["Application", [["general", SlidersIcon], ["skills", FileTextIcon]]],
+  ["AI & connections", [["runtime", PlugIcon], ["connections", BoxIcon]]],
+  ["Execution & safety", [["execution", GaugeIcon], ["security", ShieldIcon]]],
+  ["Platforms", [["platforms", GlobeIcon]]],
+] as const;
 
-export interface SettingsSidebarProps {
-  activeTab: SettingsTab;
-  onSelectTab: (tab: SettingsTab) => void;
+interface SettingsSidebarProps {
+  activeTab: Category;
+  onSelectTab: (tab: Category) => void;
   navRef: RefObject<HTMLElement | null>;
 }
 
 export function SettingsSidebar({ activeTab, onSelectTab, navRef }: SettingsSidebarProps) {
   return (
     <nav className="settings-nav-sidebar" aria-label="Settings categories" ref={navRef}>
-      <div className="settings-nav-section-title">Categories</div>
-      {TABS.map((tab) => (
-        <button
-          key={tab.id}
-          type="button"
-          className={`settings-nav-item ${activeTab === tab.id ? "is-active" : ""}`}
-          aria-current={activeTab === tab.id ? "page" : undefined}
-          onClick={() => onSelectTab(tab.id)}
-        >
-          {tab.icon}
-          <span>{tab.label}</span>
-        </button>
+      {groups.map(([title, items]) => (
+        <div key={title} role="group" aria-label={title}>
+          <div className="settings-nav-section-title">{title}</div>
+          {items.map(([id, Icon]) => (
+            <button key={id} type="button"
+              className={`settings-nav-item ${activeTab === id ? "is-active" : ""}`}
+              aria-current={activeTab === id ? "page" : undefined}
+              onClick={() => onSelectTab(id)}>
+              <Icon size={14} />
+              <span>{categories[id][0]}</span>
+            </button>
+          ))}
+        </div>
       ))}
     </nav>
   );

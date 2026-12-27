@@ -206,7 +206,7 @@ func providerErrorGuidance(err error, secrets ...string) string {
 	case providerapi.FailureModelUnavailable:
 		suffix = "choose a model offered by the active provider"
 	case providerapi.FailureNotConfigured:
-		suffix = "configure it in Settings → API & Provider"
+		suffix = "configure it in Settings → AI Runtime"
 	case providerapi.FailureVerificationUnavailable:
 		suffix = "review the endpoint; manual model activation requires explicit confirmation"
 	case providerapi.FailureTimeout:
@@ -216,7 +216,7 @@ func providerErrorGuidance(err error, secrets ...string) string {
 	case providerapi.FailureRedirectBlocked:
 		suffix = "use the final provider Base URL directly"
 	case providerapi.FailureConfiguration:
-		suffix = "review or repair the saved provider configuration in Settings → API & Provider"
+		suffix = "review or repair the saved provider configuration in Settings → AI Runtime"
 	case providerapi.FailureProvider:
 		suffix = "review the provider account, quota/rate limits, and endpoint configuration, then retry"
 	}

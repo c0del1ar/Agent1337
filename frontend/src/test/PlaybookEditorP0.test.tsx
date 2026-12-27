@@ -186,7 +186,7 @@ describe("P0.7 canonical Library Playbook editor", () => {
       />,
     );
     await waitFor(() => expect(onOpenLibraryPlaybooks).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: /Basic Settings/i }).classList.contains("is-active")).toBe(true);
+    expect(screen.getByRole("button", { name: /General/i }).classList.contains("is-active")).toBe(true);
   });
 });
 

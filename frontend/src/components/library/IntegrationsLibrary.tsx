@@ -488,7 +488,7 @@ export function IntegrationsLibrary({
                   className="btn btn--ghost btn--sm"
                   onClick={() => onOpenSettingsTab("api")}
                 >
-                  Manage providers <ChevronRightIcon size={12} />
+                  Open AI Runtime <ChevronRightIcon size={12} />
                 </button>
               )}
             </div>
@@ -659,7 +659,7 @@ export function IntegrationsLibrary({
                   className="btn btn--ghost btn--sm"
                   onClick={() => onOpenSettingsTab("mcp")}
                 >
-                  Manage MCP <ChevronRightIcon size={12} />
+                  Open Connections <ChevronRightIcon size={12} />
                 </button>
               )}
             </div>
@@ -682,7 +682,7 @@ export function IntegrationsLibrary({
                 <span className="runs-empty-icon" aria-hidden="true"><BoxIcon size={18} /></span>
                 <strong>No MCP servers configured</strong>
                 <p>
-                  Add supported MCP servers in Settings → MCP. Configured servers appear here with
+                  Add supported MCP servers in Settings → Connections. Configured servers appear here with
                   live status, tools, diagnostics, and enable/disable controls.
                 </p>
                 {onOpenSettingsTab && (

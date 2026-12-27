@@ -251,7 +251,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 	// computer.enabled. Ditolak sebelum gate/mode — user harus menyalakan
 	// setting dulu (bukan sekadar prod approval sekali jalan).
 	if strings.HasPrefix(toolName, "computer_") && !g.computerControlEnabled(ctx) {
-		reason := "computer control is disabled — enable \"Allow computer control\" in Settings → Shell & Security first"
+		reason := "computer control is disabled — enable \"Allow computer control\" in Settings → Execution first"
 		g.record(audit.EventPolicyDeny, toolName, "", audit.Detail{
 			"args": auditArgs(toolName, args)["args"], "reason": "computer control disabled",
 		}, audit.OutcomeRejected)

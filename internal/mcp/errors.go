@@ -70,7 +70,7 @@ func (e *MCPError) ModelMessage() string {
 	switch e.Kind {
 	case ErrServerDown:
 		fmt.Fprintf(&b, "MCP server %q is not running (failed to start, answer its handshake, or died).", e.Server)
-		e.hintDefault(&b, "Check Settings → MCP servers (command, args, enabled) — do not retry until the user confirms it is fixed.")
+		e.hintDefault(&b, "Check Settings → Connections (command, args, enabled) — do not retry until the user confirms it is fixed.")
 	case ErrServerDisabled:
 		fmt.Fprintf(&b, "MCP server %q is disabled or not configured.", e.Server)
 		e.hintDefault(&b, "Tell the user; there is nothing to retry.")

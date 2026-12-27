@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ProviderSettingsController } from "../hooks/useProviderSettings";
-import { EyeIcon, EyeOffIcon, PlusIcon } from "../../icons";
+import { EyeIcon, EyeOffIcon } from "../../icons";
 
 function formatCredits(n: number): string {
   if (Number.isInteger(n)) return n.toLocaleString();
@@ -212,20 +212,6 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
 
   return (
     <>
-      <div className="settings-page-head">
-        <div>
-          <div className="settings-page-title">Providers</div>
-          <p className="settings-page-desc">
-            Registered API forms and custom OpenAI-compatible endpoints — the active provider routes
-            every new conversation.
-          </p>
-        </div>
-        <button type="button" className="btn btn--primary" onClick={startAddProvider}>
-          <PlusIcon size={14} />
-          <span>Add provider</span>
-        </button>
-      </div>
-
       {identityLoading && info && (
         <p className="text-muted settings-note" role="status">
           Refreshing provider status…

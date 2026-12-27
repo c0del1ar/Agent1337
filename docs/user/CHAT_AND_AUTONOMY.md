@@ -44,7 +44,7 @@ by the gateway per call.
 
 Independent policy layers that apply in every mode:
 
-- **Global per-tool deny list** (`Settings → Shell & Security`): matching
+- **Global per-tool deny list** (`Settings → Security & Privacy`): matching
   tools are rejected even in Full Access.
 - **Path deny list**: protects sensitive paths for file operations.
 - **Offensive tool class** (ADR 0001): requires a loaded program scope and

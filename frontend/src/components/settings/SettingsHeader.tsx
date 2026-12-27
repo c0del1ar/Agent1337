@@ -19,12 +19,12 @@ export function SettingsHeader({ theme, onClose, onToggleTheme }: SettingsHeader
           aria-label="Back to workspace"
         >
           <ArrowLeftIcon size={16} />
-          <span>Back to Workspace</span>
+          <span>Back to workspace</span>
           <kbd className="settings-back-kbd mono">Esc</kbd>
         </button>
         <div className="settings-page-title-group">
           <SlidersIcon size={16} />
-          <span className="settings-page-title">Settings &amp; Configuration</span>
+          <span className="settings-page-title">Settings</span>
         </div>
       </div>
 

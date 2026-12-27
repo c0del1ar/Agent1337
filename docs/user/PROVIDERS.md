@@ -1,14 +1,14 @@
 # Provider configuration and connection testing
 
 Agent1337 talks to an OpenAI-compatible model provider. Configure it in
-**Settings → API & Provider**. Saved Playbooks are edited in the Library's
+**Settings → AI Runtime**. Saved Playbooks are edited in the Library's
 **Playbooks** tab; the old Settings → Playbooks link redirects there.
 
 ## 1. Built-in Developer API
 
 The built-in provider uses the app's Developer API endpoint.
 
-1. Open **Settings → API & Provider**.
+1. Open **Settings → AI Runtime**.
 2. Paste your API key and activate it.
 3. Activation calls the provider's `GET /v1/models` endpoint to validate the
    key and discover available models, then stores the selected model.
@@ -45,7 +45,7 @@ the sanitized endpoint/model and failure classification, never the key.
 Custom providers let you point at your own OpenAI-compatible endpoint
 (Ollama, LM Studio, OpenRouter, vLLM, hosted gateways, and similar).
 
-In **Settings → API & Provider** you can:
+In **Settings → AI Runtime** you can:
 
 - Add a provider from a preset catalog (one click fills a provider form; you
   supply your own key) or configure a custom endpoint manually.

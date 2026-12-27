@@ -1,5 +1,4 @@
 import { PlatformSessionsPanel } from "../../PlatformSessionsPanel";
-import { GlobeIcon } from "../../icons";
 import type { SettingsMessage } from "../types";
 
 export interface PlatformsSettingsTabProps {
@@ -14,12 +13,9 @@ export function PlatformsSettingsTab({
   toggleBugHuntingMode,
 }: PlatformsSettingsTabProps) {
   return (
-              <section className="settings-card" id="settings-platforms">
+              <section className="settings-section" id="settings-platforms">
                 <div className="settings-card-head">
                   <div className="settings-card-title" role="heading" aria-level={2}>
-                    <span className="settings-card-icon">
-                      <GlobeIcon size={16} />
-                    </span>
                     <span>Bug Hunting Platform</span>
                   </div>
                 </div>

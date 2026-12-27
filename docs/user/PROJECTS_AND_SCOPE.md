@@ -78,7 +78,7 @@ synced from HackerOne.
 
 ### HackerOne scope sync
 
-- Enter your HackerOne API token in **Settings → Bug Hunting Platform**
+- Enter your HackerOne API token in **Settings → Platforms**
   (global token, stored in local settings, never pre-filled/displayed, never
   audited or shown to the model).
 - Scope sync fetches structured program scopes and stores program metadata and

@@ -1,4 +1,3 @@
-import { SlidersIcon } from "../../icons";
 import type { DesktopPreferences, DesktopStatus } from "../../../lib/wails";
 
 export interface DesktopSettingsTabProps {
@@ -15,9 +14,9 @@ export function DesktopSettingsTab({
   onToggleDesktopPref,
 }: DesktopSettingsTabProps) {
   return (
-              <section className="settings-card" id="settings-desktop">
+              <section className="settings-section" id="settings-desktop" tabIndex={-1}>
                 <div className="settings-card-head">
-                  <div className="settings-card-title" role="heading" aria-level={2}><SlidersIcon size={16} /><span>Desktop behavior</span></div>
+                  <div className="settings-card-title" role="heading" aria-level={2}><span>Desktop &amp; notifications</span></div>
                 </div>
                 {desktopStatus?.devMode && <p className="settings-note text-muted">Native desktop features are unavailable in browser development mode.</p>}
                 {!desktopStatus?.devMode && <p className="settings-note text-muted">Platform: {desktopStatus?.platform ?? "checking"} · Notifications: {desktopStatus?.permission ?? "checking"}</p>}

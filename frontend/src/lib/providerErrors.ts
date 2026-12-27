@@ -44,7 +44,7 @@ const GUIDANCE: Record<string, ProviderFailureGuidance> = {
   },
   configuration_error: {
     title: "Provider configuration error",
-    recovery: "Review or repair the saved provider configuration in Settings → API & Provider.",
+    recovery: "Review or repair the saved provider configuration in Settings → AI Runtime.",
   },
   provider_error: {
     title: "Provider rejected the request",

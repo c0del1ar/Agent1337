@@ -35,7 +35,7 @@ copy.
 ## First-run checklist
 
 1. **Configure a model provider.**
-   Open **Settings → API & Provider**. Enter your provider API key (or add a
+   Open **Settings → AI Runtime**. Enter your provider API key (or add a
    custom OpenAI-compatible provider), activate/test it, and pick a model. See
    [PROVIDERS.md](PROVIDERS.md) for details and storage behavior.
 2. **Create or open a project (optional but recommended).**
@@ -69,8 +69,7 @@ copy.
 - **Library** — Tools, Playbooks, Integrations (providers/MCP).
 - **Project Workspace** — Overview, Chats, Runs, Assets, Findings, Reports,
   Authorized Scope, Workbench entry.
-- **Settings** — Basic, Performance, API & Provider, Shell & Security, MCP
-  Servers, Bug Hunting Platform, Playbooks, Skills, Privacy & Audit, Desktop.
+- **Settings** — General, AI Runtime, Connections, Execution, Security & Privacy, Platforms and Skills.
 
 For exact UI behavior and shortcuts, see
 [../UI_UX_BEHAVIOR_MAP.md](../UI_UX_BEHAVIOR_MAP.md).

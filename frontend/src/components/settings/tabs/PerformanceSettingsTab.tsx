@@ -1,4 +1,3 @@
-import { GaugeIcon, SlidersIcon } from "../../icons";
 
 export interface PerformanceSettingsTabProps {
   smartAgent: boolean;
@@ -11,12 +10,9 @@ export function PerformanceSettingsTab({
 }: PerformanceSettingsTabProps) {
   return (
     <>
-                <section className="settings-card" id="settings-performance">
+                <section className="settings-section" id="settings-performance">
                   <div className="settings-card-head">
                     <div className="settings-card-title" role="heading" aria-level={2}>
-                      <span className="settings-card-icon">
-                        <GaugeIcon size={16} />
-                      </span>
                       <span>Resource Usage</span>
                     </div>
                     {smartAgent && (
@@ -62,12 +58,9 @@ export function PerformanceSettingsTab({
                   </div>
                 </section>
 
-                <section className="settings-card" id="settings-performance-detail">
+                <section className="settings-section" id="settings-performance-detail">
                   <div className="settings-card-head">
                     <div className="settings-card-title" role="heading" aria-level={2}>
-                      <span className="settings-card-icon">
-                        <SlidersIcon size={16} />
-                      </span>
                       <span>What changes</span>
                     </div>
                   </div>

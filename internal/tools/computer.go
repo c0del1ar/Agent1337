@@ -64,7 +64,7 @@ func ComputerScreenshot() *registry.Tool {
 		RiskLevel: registry.RiskHigh,
 		InputKind: registry.InputNone,
 		Description: "Capture the primary screen to a PNG file for the user (Attachments/computer/<conversation>/). " +
-			"Requires computer control to be enabled in Settings → Shell & Security and user approval. " +
+			"Requires computer control to be enabled in Settings → Execution and user approval. " +
 			"The PNG is not sent to the model.",
 		Params: []registry.Param{},
 		Run:    runComputerScreenshot,

@@ -18,7 +18,7 @@ export function providerStatusView(
   if (configured === false) {
     return {
       label: "Not configured",
-      detail: "No API key configured — open Settings → API & Provider",
+      detail: "No API key configured — open Settings → AI Runtime",
       tone: "warn",
     };
   }
@@ -37,7 +37,7 @@ export function providerStatusView(
     case "auth_failed":
       return {
         label: "Auth failed",
-        detail: "Provider key rejected — update the API key in Settings → API & Provider",
+        detail: "Provider key rejected — update the API key in Settings → AI Runtime",
         tone: "error",
       };
     case "connection_failed":
@@ -73,7 +73,7 @@ export function providerStatusView(
     case "configuration_error":
       return {
         label: "Configuration error",
-        detail: "Saved provider configuration is invalid — repair or deactivate it in Settings → API & Provider",
+        detail: "Saved provider configuration is invalid — repair or deactivate it in Settings → AI Runtime",
         tone: "error",
       };
     case "active_unverified":

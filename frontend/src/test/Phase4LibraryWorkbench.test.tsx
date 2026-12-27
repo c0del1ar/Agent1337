@@ -559,9 +559,9 @@ describe("Phase 4 Integrations Library", () => {
     expect(await screen.findByText(/Provider endpoint check failed: 401 unauthorized/)).toBeTruthy();
 
     // Provider and MCP management stay separated.
-    fireEvent.click(screen.getByRole("button", { name: /Manage providers/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Open AI Runtime/ }));
     expect(onOpenSettings).toHaveBeenCalledWith("api");
-    fireEvent.click(screen.getByRole("button", { name: /Manage MCP/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Open Connections/ }));
     expect(onOpenSettings).toHaveBeenCalledWith("mcp");
   });
 

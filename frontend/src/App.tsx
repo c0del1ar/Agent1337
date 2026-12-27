@@ -558,14 +558,14 @@ export default function App() {
     [ensureChatSurface, triggerCanvasSwitch],
   );
 
-  const openSettings = useCallback((tab: SettingsTab | "playbooks" = "basic") => {
+  const openSettings = useCallback((tab: SettingsTab = "basic") => {
     // Legacy Settings → Playbooks deep link now resolves to the canonical
     // Library editor; Settings no longer hosts a competing editor.
-    if ((tab as string) === "playbooks") {
+    if (tab === "playbooks") {
       openLibrary("playbooks");
       return;
     }
-    setSettingsInitialTab(tab as SettingsTab);
+    setSettingsInitialTab(tab);
     setSettingsOpen(true);
   }, [openLibrary]);
 

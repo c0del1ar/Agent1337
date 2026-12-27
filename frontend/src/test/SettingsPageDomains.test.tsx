@@ -83,21 +83,14 @@ describe("SettingsPage lifecycle and navigation", () => {
     });
 
     renderSettings();
+    expect(calls).toEqual(["getWorkspaceInfo", "desktopGet"]);
+    fireEvent.click(screen.getByRole("button", { name: "AI Runtime" }));
     await waitFor(() => expect(calls).toContain("providerBalance"));
-    expect(calls[0]).toBe("providerGet");
-    expect(calls.indexOf("providerBalance")).toBeGreaterThan(calls.indexOf("providerGet"));
-    expect(calls).toEqual([
-      "providerGet",
-      "toolDenyGet",
-      "pathDenyGet",
-      "getWorkspaceInfo",
-      "customProvidersList",
-      "providerPresets",
-      "skillsList",
-      "desktopGet",
-      "getSettings",
-      "providerBalance",
-    ]);
+    expect(calls.slice(2)).toEqual(["providerGet", "customProvidersList", "providerPresets", "providerBalance"]);
+    for (const name of ["Skills", "Security & Privacy", "Execution", "AI Runtime"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+    }
+    expect(calls.slice(6)).toEqual(["skillsList", "toolDenyGet", "pathDenyGet", "getSettings"]);
   });
 
   it("does not request managed balance while a custom provider is active", async () => {
@@ -179,16 +172,16 @@ describe("SettingsPage lifecycle and navigation", () => {
     vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
 
     renderSettings({ initialTab: "api" });
-    expect(screen.getByRole("button", { name: /API & Provider/i }).classList.contains("is-active")).toBe(true);
+    expect(screen.getByRole("button", { name: /AI Runtime/i }).classList.contains("is-active")).toBe(true);
     await screen.findByText("m1");
 
     const keyInput = screen.getByLabelText("Developer API key") as HTMLInputElement;
     fireEvent.change(keyInput, { target: { value: "sk-draft" } });
 
-    fireEvent.click(screen.getByRole("button", { name: /Privacy & Audit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Security & Privacy/i }));
     expect(screen.queryByLabelText("Developer API key")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /AI Runtime/i }));
     expect((screen.getByLabelText("Developer API key") as HTMLInputElement).value).toBe("sk-draft");
   });
 
@@ -256,7 +249,7 @@ describe("SettingsPage provider domain", () => {
     const test = vi.spyOn(wails, "providerTest").mockResolvedValue({ ok: true, latencyMs: 12 });
 
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /AI Runtime/i }));
     await screen.findByText(/12\.5 credits/);
     expect(screen.getByText(/Used: 3 requests/)).toBeTruthy();
 
@@ -290,7 +283,7 @@ describe("SettingsPage provider domain", () => {
     });
 
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /AI Runtime/i }));
     await waitFor(() => expect(useProviderStore.getState().catalogStatus).toBe("ready"));
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
     fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: " Local " } });
@@ -604,7 +597,7 @@ describe("SettingsPage provider domain", () => {
       });
 
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /API & Provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /AI Runtime/i }));
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Local AI/ }));
     fireEvent.change(screen.getByLabelText("Local AI API key"), { target: { value: "k" } });
@@ -629,7 +622,7 @@ describe("SettingsPage security and policy domains", () => {
     const savePaths = vi.spyOn(wails, "pathDenySet").mockResolvedValue(["~/.ssh"]);
 
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Security & Privacy/i }));
     await screen.findByDisplayValue("http_.*");
     await screen.findByDisplayValue("~/.ssh");
 
@@ -653,7 +646,7 @@ describe("SettingsPage security and policy domains", () => {
     vi.spyOn(wails, "saveSettings").mockRejectedValue(new Error("disk full"));
 
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
     const computerToggle = await screen.findByRole("switch", { name: /Allow computer control/i });
     fireEvent.click(computerToggle);
     await waitFor(() =>
@@ -663,7 +656,7 @@ describe("SettingsPage security and policy domains", () => {
     );
     expect(computerToggle.getAttribute("aria-checked")).toBe("false");
 
-    fireEvent.click(screen.getByRole("button", { name: /Bug Hunting Platform/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Platforms/i }));
     const bugToggle = await screen.findByRole("switch", {
       name: /Toggle Bug Hunting Platform mode globally/i,
     });
@@ -725,7 +718,7 @@ describe("SettingsPage skills, desktop, and privacy domains", () => {
     });
 
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /^Desktop$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^General$/i }));
     const notifications = await screen.findByRole("switch", { name: "Desktop notifications" });
     await waitFor(() => expect(notifications.getAttribute("aria-checked")).toBe("true"));
     expect(screen.getByRole("switch", { name: "Start at login" }).getAttribute("aria-checked")).toBe("true");
@@ -744,7 +737,7 @@ describe("SettingsPage skills, desktop, and privacy domains", () => {
   it("exports the audit log and shows the result", async () => {
     const exportAudit = vi.spyOn(wails, "auditExport").mockResolvedValue("/tmp/audit.jsonl");
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /Privacy & Audit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Security & Privacy/i }));
     fireEvent.click(screen.getByRole("button", { name: "Export audit log (JSONL)" }));
     await screen.findByText("Exported to /tmp/audit.jsonl");
     expect(exportAudit).toHaveBeenCalledTimes(1);
@@ -753,8 +746,27 @@ describe("SettingsPage skills, desktop, and privacy domains", () => {
   it("shows audit export failures", async () => {
     vi.spyOn(wails, "auditExport").mockRejectedValue(new Error("disk full"));
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /Privacy & Audit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Security & Privacy/i }));
     fireEvent.click(screen.getByRole("button", { name: "Export audit log (JSONL)" }));
     await screen.findByText("Error: disk full");
+  });
+});
+
+describe("Settings destinations", () => {
+  it.each([
+    ["basic", "General"], ["performance", "Execution"], ["shell", "Execution"],
+    ["privacy", "Security & Privacy"], ["mcp", "Connections"], ["api", "AI Runtime"],
+    ["skills", "Skills"], ["platforms", "Platforms"], ["unknown", "General"],
+    ["constructor", "General"],
+  ])("resolves %s to %s", (tab, label) => {
+    renderSettings({ initialTab: tab as SettingsPageProps["initialTab"] });
+    expect(screen.getByRole("heading", { level: 1, name: label })).toBeTruthy();
+    expect(screen.getByRole("button", { current: "page" })).toHaveTextContent(label);
+  });
+
+  it("reveals desktop preferences inside General", () => {
+    renderSettings({ initialTab: "desktop" });
+    expect(document.activeElement?.id).toBe("settings-desktop");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("General");
   });
 });

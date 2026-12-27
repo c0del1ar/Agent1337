@@ -1,20 +1,9 @@
 import { DynamicListField } from "../../DynamicFieldList";
-import { TerminalIcon } from "../../icons";
 import type { SettingsMessage } from "../types";
 
 export interface ShellSecurityTabProps {
   nativeBypass: boolean;
   onToggleNativeBypass: () => void;
-  denyList: string[];
-  setDenyList: (next: string[]) => void;
-  denyMsg: SettingsMessage | null;
-  savingDeny: boolean;
-  saveDenyList: () => Promise<void>;
-  pathDenyList: string[];
-  setPathDenyList: (next: string[]) => void;
-  pathDenyMsg: SettingsMessage | null;
-  savingPathDeny: boolean;
-  savePathDenyList: () => Promise<void>;
   computerEnabled: boolean;
   computerMsg: SettingsMessage | null;
   toggleComputerControl: () => Promise<void>;
@@ -23,27 +12,14 @@ export interface ShellSecurityTabProps {
 export function ShellSecurityTab({
   nativeBypass,
   onToggleNativeBypass,
-  denyList,
-  setDenyList,
-  denyMsg,
-  savingDeny,
-  saveDenyList,
-  pathDenyList,
-  setPathDenyList,
-  pathDenyMsg,
-  savingPathDeny,
-  savePathDenyList,
   computerEnabled,
   computerMsg,
   toggleComputerControl,
 }: ShellSecurityTabProps) {
   return (
-              <section className="settings-card" id="settings-shell">
+              <section className="settings-section" id="settings-shell">
                 <div className="settings-card-head">
                   <div className="settings-card-title" role="heading" aria-level={2}>
-                    <span className="settings-card-icon">
-                      <TerminalIcon size={16} />
-                    </span>
                     <span>Shell Execution &amp; Native-First Guard</span>
                   </div>
                 </div>
@@ -131,6 +107,38 @@ export function ShellSecurityTab({
                   </p>
                 </details>
 
+              </section>
+  );
+}
+
+interface AccessPoliciesProps {
+  denyList: string[];
+  setDenyList: (next: string[]) => void;
+  denyMsg: SettingsMessage | null;
+  savingDeny: boolean;
+  saveDenyList: () => Promise<void>;
+  pathDenyList: string[];
+  setPathDenyList: (next: string[]) => void;
+  pathDenyMsg: SettingsMessage | null;
+  savingPathDeny: boolean;
+  savePathDenyList: () => Promise<void>;
+}
+
+export function AccessPolicies({
+  denyList,
+  setDenyList,
+  denyMsg,
+  savingDeny,
+  saveDenyList,
+  pathDenyList,
+  setPathDenyList,
+  pathDenyMsg,
+  savingPathDeny,
+  savePathDenyList,
+}: AccessPoliciesProps) {
+  return (
+              <section className="settings-section">
+                <h2 className="settings-card-title">Access policies</h2>
                 <div className="settings-sublabel">Tool Deny List</div>
                 <p className="text-muted settings-note">
                   One regex pattern per row. Tools matching these patterns are never offered to the

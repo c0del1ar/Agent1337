@@ -29,7 +29,7 @@ Curated screenshots live in [`docs/screenshots/showcase/`](./screenshots/showcas
 | Operations | Rail Operations | Global Runs, Tasks, Agents, and Approvals inventory/detail | `showcase/06-operations-runs.png` |
 | Library | Rail Library | Tools, Playbooks, Integrations catalogs and actions | `showcase/12-tools-inventory-detail.png`, `showcase/14-integrations-connected-error.png` |
 | Contextual Workbench | Project header / Task drawer / Run detail | Project-contained Files, Output, Artifacts, Terminal disposition | — |
-| Settings | Rail Settings / palette / header | Ten configuration categories in full-screen settings page | — |
+| Settings | Rail Settings / palette / header | Six categories plus temporary Skills in full-screen settings page | — |
 
 ### Workspace modes
 
@@ -307,7 +307,7 @@ One catalog over backend contracts.
   - Empty/loading/error/dirty states; stale request guards; no competing Settings editor and no circular Library ↔ Settings navigation.
 - **Integrations**:
   - Provider summary and Custom providers list (masked credentials) plus MCP server status/tool counts.
-  - Links into Settings API/MCP tabs; copy/reference actions; no secret values exposed.
+  - Links into Settings → AI Runtime and Connections; copy/reference actions; no secret values exposed.
 
 ---
 
@@ -319,15 +319,15 @@ Full-screen overlay with header (Back to Workspace, title, theme switcher), left
 
 | Tab | Primary behaviors |
 |---|---|
-| Basic | Workspace info/path/DB size, theme/appearance, general preferences |
-| Performance | Smart Agent/performance controls and explanatory copy |
-| API & Provider | Built-in provider and custom provider master-detail; activation/verification states, Test endpoint discovery (GET /models), separate balance refresh, model ownership; custom provider add/edit (stored key never prefilled), endpoint-change key decision, in-app removal confirm, preset quick-add; encrypted-storage disclosure |
-| Shell & Security | Deny list tools, path deny list, shell/native bypass, computer-control opt-in/confirmation, dangerous-action posture |
-| MCP Servers | Server config editor, env/headers masked, add/remove, presets, import parser, test connection, restart, diagnostics, OAuth connect/disconnect/status, enable/risk/allowlist |
-| Bug Hunting Platform | Global/project mode controls, HackerOne token (never pre-filled/displayed), platform login/status |
-| Skills | Discovered skills, enable/disable toggles, usage counts, open folder |
-| Privacy & Audit | Audit export, workspace/private-session data posture, local-only messaging |
-| Desktop | Notifications, close-to-tray, start-at-login, platform availability status |
+| General | Appearance, zoom, thinking output, storage and desktop notifications, tray and startup |
+| AI Runtime | Current route, credentials, models, endpoint discovery and managed credits |
+| Connections | MCP servers, presets, import, OAuth, tools, diagnostics and configuration |
+| Execution | Smart Agent budget, native-first guard and computer control |
+| Security & Privacy | Tool deny list, protected paths, audit export and privacy |
+| Platforms | Bug Hunting mode, platform sessions and login |
+| Skills | Temporary access to usage, toggles and folder |
+
+Legacy basic and desktop links open General (desktop reveals its section). API and MCP open AI Runtime and Connections. Performance and shell open Execution. Privacy opens Security & Privacy. Unknown destinations open General.
 
 Interactions:
 
