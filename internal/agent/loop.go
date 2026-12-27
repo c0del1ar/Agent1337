@@ -126,7 +126,8 @@ func transientLLMErr(err error) bool {
 	if errors.As(err, &st) {
 		return st.Status == 429
 	}
-	return true
+	var redirect *llm.ErrRedirect
+	return !errors.As(err, &redirect)
 }
 
 // Ambang coalescing fragmen stream (chat:delta / chat:thought).

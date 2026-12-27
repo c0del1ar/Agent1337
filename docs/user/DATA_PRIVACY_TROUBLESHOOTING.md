@@ -23,17 +23,24 @@ the main workspace; projects are data roots, not separate databases.
 
 ## Storage and privacy expectations
 
-- **No global encryption-at-rest claim.** The SQLite database and settings are
-  stored locally in plaintext form. Sensitive values stored there include the
-  provider API key, custom-provider keys, HackerOne token, and MCP server
-  env/header values. Protect the workspace directory with OS file permissions
-  and backups.
-- **Provider API keys** are masked in the UI, stored locally in settings, and
+- **No global encryption-at-rest claim.** The SQLite database is not encrypted
+  as a whole: conversations, tasks, artifacts metadata, and non-secret
+  settings remain normal local data. Secret settings (`provider.api_key`,
+  `provider.custom` including custom-provider keys, `mcp.servers`,
+  `programs.hackerone.token`, `mcp.oauth.*`, `programs.auth.*`) use
+  AES-256-GCM encryption at rest. The encryption key is stored in the
+  operating system's keyring when available, with a local key-file fallback
+  (`<workspace>/.agent1337.key`, mode `0600`); legacy plaintext secret values
+  are sealed when the workspace opens. Protect the workspace directory, key
+  file, and backups with OS file permissions.
+- **Provider API keys** are masked in the UI, encrypted in local settings, and
   sent to the configured provider endpoint as an HTTP `Authorization: Bearer`
-  header. The active key is not part of the model prompt or JSON message body,
-  is never logged, and is never written to the audit trail.
-- **HackerOne token / MCP env/headers** are stored in local settings, masked
-  in UI, and excluded from audit. MCP server env/header values are
+  header. Provider HTTP requests reject redirects so credentials are not
+  forwarded to another location. The active key is not part of the model
+  prompt or JSON message body, is never logged, and is never written to the
+  audit trail or error text.
+- **HackerOne token / MCP env/headers** are encrypted in local settings,
+  masked in UI, and excluded from audit. MCP server env/header values are
   configuration, not model context: they are not included in model prompts or
   tool manifests, and MCP subprocesses receive only the env allowlist named in
   their config; provider keys do not leak to MCP servers. MCP tool output can
@@ -99,8 +106,8 @@ containing the assembled conversation context and tool definitions:
 Not sent in the model prompt or JSON message body: the active provider API key
 (sent only in the HTTP `Authorization` header to the configured endpoint), MCP
 server env/header secret values, HackerOne token values, and browser cookie
-values. Locally stored settings remain plaintext in SQLite as described above;
-the lack of a global encryption-at-rest guarantee still applies.
+values. Secret settings remain encrypted in SQLite as described above; the
+database as a whole still lacks a global encryption-at-rest guarantee.
 
 ## Private / ephemeral sessions
 
@@ -121,9 +128,12 @@ the lack of a global encryption-at-rest guarantee still applies.
   `libwebkit2gtk-4.1-dev`, use the `webkit2_41` build tag, and ensure
   `frontend/dist/index.html` exists (placeholder is enough for Go static
   checks).
-- **Provider activation / connection test fails:** verify the key, endpoint
-  reachability, and model name. Custom providers may need an explicit model
-  when `/models` is unavailable. Errors are shown with secrets redacted.
+- **Provider activation / Test endpoint fails:** verify the key, endpoint
+  reachability, and model name. `401`/`403`, HTTP redirects, timeouts, server
+  errors, and malformed responses block activation. Only an endpoint that
+  genuinely does not implement `/models` (`404`/`405`/`501`) offers manual
+  model confirmation; the resulting route is marked **Active · not verified**.
+  Errors are shown with secrets redacted and classified recovery guidance.
 - **No supported browser found:** install a supported Chromium-family or
   Firefox-family browser. The app never downloads one. For `web_crawl`, set
   `AGENT1337_CHROMIUM` (see [../BUILDING.md](../BUILDING.md) §6) and remember

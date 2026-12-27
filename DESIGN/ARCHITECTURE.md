@@ -142,5 +142,5 @@ Evidence is isolated per project; DB rows and audit are central.
 - `useAgentStore` — multi-agent tree.
 - Layout: left Sidebar (New chat, Projects, Tasks, search, approvals
   inbox), center ChatArea+Composer, right TaskSidebar, modals
-  (Settings with MCP/Playbooks/deny list, command palette,
+  (Settings with MCP/deny list and Library Playbooks, command palette,
   shortcuts).

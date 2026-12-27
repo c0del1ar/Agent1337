@@ -42,18 +42,20 @@ func EffectiveBaseURL() string {
 type ErrAuth struct{ Status int }
 
 func (e *ErrAuth) Error() string {
-	return fmt.Sprintf("api key tidak valid atau dicabut (HTTP %d)", e.Status)
+	return fmt.Sprintf("authentication failed — API key is invalid or revoked (HTTP %d)", e.Status)
 }
 
 // ErrPayment = kredit habis (402).
 type ErrPayment struct{ Body string }
 
-func (e *ErrPayment) Error() string { return "kredit habis — isi ulang di panel developer" }
+func (e *ErrPayment) Error() string {
+	return "payment required — Developer API credits are exhausted; top up in the developer panel"
+}
 
 // ErrRateLimited = throttle (429).
 type ErrRateLimited struct{ Body string }
 
-func (e *ErrRateLimited) Error() string { return "terlalu banyak permintaan — coba lagi sebentar" }
+func (e *ErrRateLimited) Error() string { return "rate limit exceeded — wait a moment and try again" }
 
 // ModelInfo satu entri /v1/models (subset OpenAI-compatible).
 type ModelInfo struct {
@@ -93,19 +95,32 @@ func newRequest(ctx context.Context, method, url, key string) (*http.Request, er
 	return req, nil
 }
 
-// interpretStatus memetakan kode HTTP gateway → error yang tepat.
-func interpretStatus(status int, body []byte) error {
+// interpretStatus maps gateway HTTP codes to typed errors. Error bodies are
+// redacted BEFORE truncation so a credential crossing the cut boundary never
+// leaks even partially.
+func interpretStatus(status int, body []byte, secrets ...string) error {
 	switch status {
-	case 200:
+	case 200, 201, 204:
 		return nil
 	case 401, 403:
 		return &ErrAuth{Status: status}
 	case 402:
-		return &ErrPayment{Body: truncate(string(body), 300)}
+		return &ErrPayment{Body: RedactAndTruncate(string(body), 300, secrets...)}
 	case 429:
-		return &ErrRateLimited{Body: truncate(string(body), 300)}
+		return &ErrRateLimited{Body: RedactAndTruncate(string(body), 300, secrets...)}
+	case 404, 405, 501:
+		return &FailureError{
+			Kind:    FailureVerificationUnavailable,
+			Status:  status,
+			Message: fmt.Sprintf("endpoint /models discovery is unavailable (HTTP %d)", status),
+		}
 	default:
-		return fmt.Errorf("gateway HTTP %d: %s", status, truncate(string(body), 300))
+		detail := RedactAndTruncate(string(body), 300, secrets...)
+		msg := fmt.Sprintf("provider HTTP %d", status)
+		if detail != "" {
+			msg += ": " + detail
+		}
+		return &FailureError{Kind: FailureConnection, Status: status, Message: msg}
 	}
 }
 
@@ -116,7 +131,7 @@ func interpretStatus(status int, body []byte) error {
 // ListModelsAt dengan BaseURL+key milik provider custom itu.
 func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
 	if key == "" {
-		return nil, errors.New("api key kosong")
+		return nil, errors.New("API key is empty")
 	}
 	ctx, cancel := context.WithTimeout(ctx, TimeoutHTTP)
 	defer cancel()
@@ -124,18 +139,22 @@ func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := HTTPClient().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("gateway tidak terjangkau: %w", err)
+		return nil, safeTransportError("provider gateway unreachable", err, key)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err := interpretStatus(resp.StatusCode, body); err != nil {
+	if err := interpretStatus(resp.StatusCode, body, key); err != nil {
 		return nil, err
 	}
 	var parsed modelsResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("jawaban /models tidak valid: %w", err)
+		return nil, &FailureError{
+			Kind:    FailureVerificationUnavailable,
+			Message: "invalid /models response from provider gateway",
+			Cause:   err,
+		}
 	}
 	return parsed.Data, nil
 }
@@ -145,7 +164,7 @@ func ListModels(ctx context.Context, key string) ([]ModelInfo, error) {
 // mengirim managed credential.
 func GetAccount(ctx context.Context, key string) (*Account, error) {
 	if key == "" {
-		return nil, errors.New("api key kosong")
+		return nil, errors.New("API key is empty")
 	}
 	ctx, cancel := context.WithTimeout(ctx, TimeoutHTTP)
 	defer cancel()
@@ -153,50 +172,65 @@ func GetAccount(ctx context.Context, key string) (*Account, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := HTTPClient().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("gateway tidak terjangkau: %w", err)
+		return nil, safeTransportError("provider gateway unreachable", err, key)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err := interpretStatus(resp.StatusCode, body); err != nil {
+	if err := interpretStatus(resp.StatusCode, body, key); err != nil {
 		return nil, err
 	}
 	var acct Account
 	if err := json.Unmarshal(body, &acct); err != nil {
-		return nil, fmt.Errorf("jawaban /api/me tidak valid: %w", err)
+		return nil, &FailureError{
+			Kind:    FailureVerificationUnavailable,
+			Message: "invalid /api/me response from provider gateway",
+			Cause:   err,
+		}
 	}
 	return &acct, nil
 }
 
-// PickModel memilih model dari daftar gateway. Developer API menentukan
-// model — klien mengambil entri pertama sebagai default awal (sebelum
-// user memilih lewat UI); bila gateway kosong, error.
-func PickModel(models []ModelInfo) (string, error) {
-	if len(models) == 0 {
-		return "", errors.New("gateway tidak menawarkan model apa pun")
-	}
-	return models[0].ID, nil
+// usableModelID normalizes a model identifier and rejects empty or
+// whitespace-only IDs returned by misbehaving endpoints.
+func usableModelID(raw string) (string, bool) {
+	id := strings.TrimSpace(raw)
+	return id, id != ""
 }
 
-// ModelIDs mengembalikan semua ID model dari daftar gateway, urut sesuai
-// respons server. Dipakai UI untuk menampilkan pilihan model.
+// PickModel selects the first usable model deterministically, skipping
+// empty/whitespace-only identifiers. An endpoint that returns no usable
+// models yields an error.
+func PickModel(models []ModelInfo) (string, error) {
+	for _, m := range models {
+		if id, ok := usableModelID(m.ID); ok {
+			return id, nil
+		}
+	}
+	return "", errors.New("the gateway offers no usable models")
+}
+
+// ModelIDs mengembalikan semua ID model yang usable dari daftar gateway,
+// urut sesuai respons server. Dipakai UI untuk menampilkan pilihan model.
 func ModelIDs(models []ModelInfo) []string {
 	ids := make([]string, 0, len(models))
 	for _, m := range models {
-		if m.ID != "" {
-			ids = append(ids, m.ID)
+		if id, ok := usableModelID(m.ID); ok {
+			ids = append(ids, id)
 		}
 	}
 	return ids
 }
 
-// ContainsModel memeriksa apakah id ada dalam daftar gateway. Dipakai
-// untuk validasi pilihan user — model yang dipilih harus ditawarkan
-// oleh gateway, bukan bebas dimasukkan.
+// ContainsModel memeriksa apakah id usable ada dalam daftar gateway.
 func ContainsModel(models []ModelInfo, id string) bool {
+	target, ok := usableModelID(id)
+	if !ok {
+		return false
+	}
 	for _, m := range models {
-		if m.ID == id {
+		if candidate, ok := usableModelID(m.ID); ok && candidate == target {
 			return true
 		}
 	}

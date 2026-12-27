@@ -3,8 +3,11 @@
 import { asArray, callBinding, hasBackend } from "./core";
 import type {
   CustomProvider,
+  CustomProvidersSaveRequest,
   CustomProvidersView,
   ProviderAccount,
+  ProviderActivationOptions,
+  ProviderActivationResult,
   ProviderInfo,
   ProviderPreset,
   ProviderTestResult,
@@ -15,33 +18,57 @@ export async function providerPresets(): Promise<ProviderPreset[]> {
   return asArray(await callBinding<ProviderPreset[] | null>("ProviderPresets"));
 }
 
+function normalizeCustomProvidersView(res: CustomProvidersView | null | undefined): CustomProvidersView {
+  return {
+    list: asArray(res?.list),
+    active: res?.active ?? "",
+    revision: res?.revision ?? "",
+    issues: asArray(res?.issues),
+    activeError: res?.activeError ?? "",
+  };
+}
+
 export async function customProvidersList(): Promise<CustomProvidersView> {
-  if (!hasBackend()) return { list: [], active: "" };
-  try {
-    const res = await callBinding<CustomProvidersView | null>(
-      "CustomProvidersList",
-    );
-    return { list: asArray(res?.list), active: res?.active ?? "" };
-  } catch {
-    return { list: [], active: "" };
-  }
+  if (!hasBackend()) return normalizeCustomProvidersView(null);
+  const res = await callBinding<CustomProvidersView | null>("CustomProvidersList");
+  return normalizeCustomProvidersView(res);
 }
 
 export async function customProvidersSave(
   list: CustomProvider[],
+  expectedRevision: string,
+  options: { dropInvalid?: boolean } = {},
 ): Promise<CustomProvidersView> {
+  const request: CustomProvidersSaveRequest = {
+    providers: list,
+    expectedRevision,
+    dropInvalid: options.dropInvalid || undefined,
+  };
   const res = await callBinding<CustomProvidersView>(
-    "CustomProvidersSave",
-    list,
+    "CustomProvidersSaveWithRevision",
+    request,
   );
-  return { list: asArray(res.list), active: res.active };
+  return normalizeCustomProvidersView(res);
 }
 
-/** Uji endpoint (GET /models) lalu aktifkan. */
+/**
+ * Probe /models and activate a custom provider. The structured result may be
+ * confirmation_required (manual model, short-lived token) or blocked; callers
+ * must handle all outcomes and never assume activation succeeded.
+ */
 export async function customProviderActivate(
   id: string,
-): Promise<CustomProvider> {
-  return callBinding<CustomProvider>("CustomProviderActivate", id);
+  options: ProviderActivationOptions = {},
+): Promise<ProviderActivationResult> {
+  return callBinding<ProviderActivationResult>("CustomProviderActivate", id, options);
+}
+
+/** Extract the masked provider from an activated result or throw its error. */
+export function requireActivatedProvider(
+  result: ProviderActivationResult,
+): CustomProvider {
+  if (result.outcome === "activated") return result.provider;
+  throw new Error(result.error || `Provider activation ${result.outcome}`);
 }
 
 export async function customProviderDeactivate(): Promise<void> {

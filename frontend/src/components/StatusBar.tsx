@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AgentMode, BugHuntingStatus, ProviderStatusEvent } from "../lib/wails";
 import { providerStatusView } from "../lib/providerStatus";
+import { useProviderStore } from "../stores/providerStore";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -73,7 +74,8 @@ export function StatusBar({
       ? "WS 2: SPLIT"
       : "WS 3: TASKS";
 
-  const providerView = providerStatusView(providerStatus, providerConfigured);
+  const providerVerification = useProviderStore((s) => s.info?.verification ?? null);
+  const providerView = providerStatusView(providerStatus, providerConfigured, providerVerification);
   const dotClass =
     providerView.tone === "ok"
       ? "provider-dot--ok"

@@ -5,12 +5,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
 	"strings"
 	"time"
+
+	"agent1337/internal/providerapi"
 )
 
 // Config client provider.
@@ -37,10 +40,17 @@ func New(cfg Config) *Client {
 		cfg.Timeout = 120 * time.Second
 	}
 	return &Client{
-		cfg:  cfg,
-		http: &http.Client{Timeout: cfg.Timeout},
+		cfg: cfg,
+		http: &http.Client{
+			Timeout: cfg.Timeout,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return errRedirectBlocked
+			},
+		},
 	}
 }
+
+var errRedirectBlocked = errors.New("llm: provider request redirect blocked")
 
 const maxRetries = 2
 
@@ -98,7 +108,7 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 		}
 		lastErr = err
 		switch err.(type) {
-		case *ErrAuth, *ErrStatus:
+		case *ErrAuth, *ErrStatus, *ErrRedirect:
 			return nil, err // tidak di-retry
 		}
 		if ctx.Err() != nil {
@@ -142,6 +152,9 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
+		if errors.Is(err, errRedirectBlocked) || errors.Is(err, providerapi.ErrRedirectBlocked) {
+			return nil, &ErrRedirect{}
+		}
 		return nil, err // transport — di-retry pemanggil
 	}
 	defer resp.Body.Close()
@@ -149,20 +162,21 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 	switch {
 	case resp.StatusCode == 401 || resp.StatusCode == 403:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, &ErrAuth{Status: resp.StatusCode, Body: truncate(string(b), 300)}
+		return nil, &ErrAuth{Status: resp.StatusCode, Body: providerapi.RedactAndTruncate(string(b), 300, c.cfg.APIKey)}
 	case resp.StatusCode >= 400:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		body := providerapi.RedactAndTruncate(string(b), 300, c.cfg.APIKey)
 		if resp.StatusCode >= 500 {
-			return nil, fmt.Errorf("llm: server error HTTP %d: %s", resp.StatusCode, truncate(string(b), 300))
+			return nil, fmt.Errorf("llm: server error HTTP %d: %s", resp.StatusCode, body)
 		}
-		return nil, &ErrStatus{Status: resp.StatusCode, Body: truncate(string(b), 300)}
+		return nil, &ErrStatus{Status: resp.StatusCode, Body: body}
 	}
 
-	return readSSE(resp.Body, onEvent)
+	return readSSE(resp.Body, onEvent, c.cfg.APIKey)
 }
 
 // readSSE mem-parse Server-Sent Events dan mengembalikan pesan final.
-func readSSE(r io.Reader, onEvent func(StreamEvent) error) (*StreamResult, error) {
+func readSSE(r io.Reader, onEvent func(StreamEvent) error, secrets ...string) (*StreamResult, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	acc := newAccumulator()
@@ -193,7 +207,7 @@ func readSSE(r io.Reader, onEvent func(StreamEvent) error) (*StreamResult, error
 			continue // chunk rusak provider: lewati, jangan bunuh stream
 		}
 		if chunk.Error != nil {
-			return nil, fmt.Errorf("llm: provider error: %s", chunk.Error.Message)
+			return nil, fmt.Errorf("llm: provider error: %s", providerapi.RedactAndTruncate(chunk.Error.Message, 300, secrets...))
 		}
 		if len(chunk.Choices) == 0 {
 			continue
@@ -237,14 +251,6 @@ func readSSE(r io.Reader, onEvent func(StreamEvent) error) (*StreamResult, error
 	}, nil
 }
 
-// truncate membatasi panjang string (body error dsb).
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}
-
 // Ping memverifikasi endpoint + key dengan GET /models (cepat, tanpa
 // biaya token). Dipakai tombol Test di Settings.
 func (c *Client) Ping(ctx context.Context) (time.Duration, error) {
@@ -259,6 +265,9 @@ func (c *Client) Ping(ctx context.Context) (time.Duration, error) {
 	start := time.Now()
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if errors.Is(err, errRedirectBlocked) || errors.Is(err, providerapi.ErrRedirectBlocked) {
+			return 0, &ErrRedirect{}
+		}
 		return 0, err
 	}
 	defer resp.Body.Close()

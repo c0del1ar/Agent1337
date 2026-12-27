@@ -4057,3 +4057,91 @@ select.settings-input {
   line-height: 1.5;
   color: var(--text-secondary);
 }
+
+/* Provider confirmation/error surfaces (P0.2/P0.5): inline warnings and
+   in-app alert dialogs instead of browser confirm/prompt. */
+.provider-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--warning, var(--border-subtle));
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+}
+.provider-confirm-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.provider-confirm-text {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+.provider-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.provider-endpoint-warning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--warning, var(--border-subtle));
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+}
+.provider-endpoint-warning .settings-note {
+  margin: 0;
+}
+.provider-clear-key {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.model-menu-error {
+  margin: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--error, var(--border-subtle));
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text-error, var(--text-primary));
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+.settings-confirm-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgba(0, 0, 0, 0.45);
+}
+.settings-confirm-layer .provider-confirm {
+  width: min(460px, 100%);
+  margin: 0;
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg, 0 12px 40px rgba(0, 0, 0, 0.35));
+}
+
+/* Library Playbook editor: shared Graph/Fields heading row (P0.7). */
+.pb-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.pb-editor-head .library-section-title {
+  margin: 0;
+}

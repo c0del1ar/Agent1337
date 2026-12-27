@@ -5,7 +5,6 @@ export type SettingsTab =
   | "shell"
   | "mcp"
   | "platforms"
-  | "playbooks"
   | "skills"
   | "privacy"
   | "desktop";

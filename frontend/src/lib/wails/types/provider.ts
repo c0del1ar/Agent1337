@@ -13,12 +13,45 @@ export interface ProviderInfo {
   models?: string[];
   custom?: boolean;
   customName?: string;
+  /** Session-only verification evidence for the active route. */
+  verification?: string;
 }
 
 export interface ProviderTestResult {
   ok: boolean;
   latencyMs: number;
   error?: string;
+  failureKind?: string;
+  httpStatus?: number;
+  verification?: string;
+}
+
+export type ProviderFailureKind =
+  | "auth_failed"
+  | "connection_failed"
+  | "model_unavailable"
+  | "not_configured"
+  | "verification_unavailable"
+  | "timeout"
+  | "save_failed"
+  | "redirect_blocked"
+  | "configuration_error"
+  | "provider_error";
+
+export interface ProviderActivationOptions {
+  confirmationToken?: string;
+}
+
+export interface ProviderActivationResult {
+  outcome: "activated" | "confirmation_required" | "blocked";
+  provider: CustomProvider;
+  model: string;
+  verified: boolean;
+  verification: string;
+  failureKind?: ProviderFailureKind | string;
+  error?: string;
+  confirmationToken?: string;
+  models?: string[];
 }
 
 /** Saldo + usage dari GET /api/me — metering ada di sisi server (PLAN/09). */
@@ -53,6 +86,8 @@ export interface CustomProvider {
   baseUrl: string;
   apiKey: string; // boleh kosong (server lokal)
   model?: string;
+  /** Request-only: explicitly clear the stored key when switching endpoints. */
+  clearApiKey?: boolean;
 }
 
 /** Preset endpoint populer — satu klik mengisi form tambah. */
@@ -66,8 +101,27 @@ export interface ProviderPreset {
   keyOptional?: boolean;
 }
 
+/** Intake issue for a malformed/invalid persisted custom-provider entry. */
+export interface CustomProviderIssue {
+  index: number;
+  id?: string;
+  name?: string;
+  baseUrl?: string;
+  model?: string;
+  error: string;
+}
+
 /** Daftar provider custom + id yang aktif ("" = Developer API). */
 export interface CustomProvidersView {
   list: CustomProvider[] | null;
   active: string;
+  revision?: string;
+  issues?: CustomProviderIssue[];
+  activeError?: string;
+}
+
+export interface CustomProvidersSaveRequest {
+  providers: CustomProvider[];
+  expectedRevision: string;
+  dropInvalid?: boolean;
 }

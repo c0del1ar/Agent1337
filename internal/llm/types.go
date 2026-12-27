@@ -143,6 +143,15 @@ func (e *ErrStatus) Error() string {
 	return msg
 }
 
+// ErrRedirect menandakan provider mencoba mengalihkan request. Redirect
+// tidak pernah diikuti untuk request LLM karena Go mempertahankan header
+// Authorization pada same-host dan downgrade scheme/port.
+type ErrRedirect struct{}
+
+func (e *ErrRedirect) Error() string {
+	return "llm: redirect blocked — provider redirected the request; redirects are disabled to protect credentials"
+}
+
 // assistantAccumulator mengakumulasi delta tool_calls lintas chunk:
 // OpenAI-style mengirim id/name di chunk pertama lalu fragmentasi
 // function.arguments di chunk berikutnya, di-index.

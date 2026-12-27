@@ -11,6 +11,7 @@ import (
 
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
+	"agent1337/internal/providerapi"
 	"agent1337/internal/store"
 )
 
@@ -33,6 +34,15 @@ func (a *App) SettingsGet() (map[string]string, error) {
 
 // SettingsSave menerapkan patch pada settings, mem-persist, merekam
 // audit settings.change, lalu mengembalikan settings hasil merge.
+func isManagedProviderSetting(key string) bool {
+	switch key {
+	case providerapi.SettingCustomProviders, providerapi.SettingCustomActive,
+		settingProviderAPIKey, settingProviderModel, settingProviderBaseURL:
+		return true
+	}
+	return false
+}
+
 func (a *App) SettingsSave(patch map[string]string) (map[string]string, error) {
 	if len(patch) == 0 {
 		all, err := a.db.AllSettings(a.ctx)
@@ -45,9 +55,12 @@ func (a *App) SettingsSave(patch map[string]string) (map[string]string, error) {
 		if !json.Valid([]byte(v)) {
 			return nil, fmt.Errorf("settings: value for %q must be a JSON string", k)
 		}
-		if err := a.db.SetSetting(a.ctx, k, v); err != nil {
-			return nil, err
+		if isManagedProviderSetting(k) {
+			return nil, fmt.Errorf("settings: %q is managed by provider APIs; use the provider settings controls", k)
 		}
+	}
+	if err := a.db.ApplySettings(a.ctx, patch, nil); err != nil {
+		return nil, err
 	}
 	if err := a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys": keysOf(patch),

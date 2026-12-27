@@ -11,7 +11,7 @@ export interface LibraryWorkspaceProps {
   initialTab?: LibraryTab;
   onOpenRun: (runId: string) => void;
   onOpenProjects?: () => void;
-  onOpenSettingsTab?: (tab: "api" | "mcp" | "playbooks") => void;
+  onOpenSettingsTab?: (tab: "api" | "mcp") => void;
   onUseInConversation: (text: string) => void;
 }
 
@@ -89,7 +89,6 @@ export function LibraryWorkspace({
             projects={projects}
             onOpenRun={onOpenRun}
             onOpenProjects={onOpenProjects}
-            onOpenSettingsTab={onOpenSettingsTab ? (t) => onOpenSettingsTab(t) : undefined}
             seedTool={seedTool}
           />
         </div>

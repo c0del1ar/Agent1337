@@ -868,18 +868,30 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		if err != nil {
 			return nil, err
 		}
-		// Custom provider aktif (BYO endpoint) menang atas Developer
-		// API; keduanya kalah dari override env dev/test.
-		base, customKey, customEndpoint := providerapi.EffectiveChatEndpointInfo(settings)
+		// Resolve the active route fail-closed: explicit dev/test override wins;
+		// otherwise a valid active custom provider uses its own endpoint/model/
+		// credential; an invalid/missing explicit custom route returns a safe
+		// configuration error without any outbound request or managed fallback.
+		base, customKey, customEndpoint, endpointErr := providerapi.EffectiveChatEndpointInfo(settings)
+		if endpointErr != nil {
+			return nil, endpointErr
+		}
+		// Model ownership follows endpoint ownership: only the active custom
+		// endpoint uses the custom provider's model. Managed/override routes
+		// use the managed model preference and never inherit a custom model.
 		model := unquote(settings["provider.model"])
-		if cp, ok := providerapi.ActiveCustom(settings); ok && cp.Model != "" {
-			model = cp.Model
+		if customEndpoint {
+			cp, ok := providerapi.ActiveCustom(settings)
+			if !ok || strings.TrimSpace(cp.Model) == "" {
+				return nil, errors.New("custom provider has no model — choose a model in Settings")
+			}
+			model = strings.TrimSpace(cp.Model)
 		}
 		if model == "" {
 			model = fallbackModel
 		}
 		if model == "" {
-			return nil, errors.New("belum ada model — aktifkan Developer API atau tambahkan custom provider di Settings")
+			return nil, errors.New("no model configured — activate the Developer API or add a custom provider in Settings")
 		}
 		// Credential mengikuti kepemilikan endpoint, bukan sekadar ada/tidaknya
 		// string key: custom aktif selalu memakai APIKey-nya sendiri (kosong
@@ -889,7 +901,10 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		if customEndpoint {
 			key = customKey
 		} else if keyFunc != nil {
-			key, _ = keyFunc()
+			key, err = keyFunc()
+			if err != nil {
+				return nil, fmt.Errorf("provider credential unavailable: %w", err)
+			}
 		}
 		// Thinking effort (pilihan user, "" = auto): dikirim apa adanya;
 		// hanya model reasoning yang menerimanya.
@@ -914,6 +929,10 @@ func friendlyTurnError(err error) string {
 		case 429:
 			return "Developer API sedang membatasi laju (429) — tunggu sebentar lalu coba lagi."
 		}
+	}
+	var redirect *llm.ErrRedirect
+	if errors.As(err, &redirect) {
+		return "Provider redirected the request. Redirects are blocked to protect credentials — check the provider Base URL in Settings."
 	}
 	// Sisa error setelah seluruh lapisan retry: hampir selalu koneksi
 	// ke provider yang tumbang lebih lama dari kesabaran loop. Pesannya

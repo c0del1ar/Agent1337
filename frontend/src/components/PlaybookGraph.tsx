@@ -306,8 +306,9 @@ export function PlaybookGraph({
               value={steps[selected].tool}
               onChange={(e) => {
                 const next = steps.slice();
-                next[selected] = { ...next[selected], tool: e.target.value };
+                next[selected] = { ...next[selected], tool: e.target.value, params: {} };
                 onChange(next);
+                onParamsChange(selected, "{}");
               }}
             >
               {tools.map((t) => (

@@ -29,7 +29,7 @@ import (
 
 // SettingMCPOAuthPrefix + nama server = key settings tempat token
 // disimpan. Plaintext di DB lokal — konsisten dengan posture
-// provider.api_key (S11); DB hanya ada di workspace user.
+// provider.api_key (AES-256-GCM at rest); DB hanya ada di workspace user.
 const SettingMCPOAuthPrefix = "mcp.oauth."
 
 // OAuthTokens adalah kredensial tersimpan satu server remote.

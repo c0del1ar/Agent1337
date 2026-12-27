@@ -1,19 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  customProviderActivate,
-  customProviderDeactivate,
-  customProvidersList,
-  customProvidersSave,
-  providerActivate,
-  providerBalance,
-  providerGet,
-  providerPresets,
-  providerTest,
   type CustomProvider,
-  type ProviderAccount,
+  type ProviderActivationResult,
   type ProviderInfo,
-  type ProviderPreset,
 } from "../../../lib/wails";
+import { providerErrorText } from "../../../lib/providerErrors";
+import { useProviderStore } from "../../../stores/providerStore";
 import type { SettingsMessage } from "../types";
 
 export type ProviderView =
@@ -28,20 +20,72 @@ export interface ProviderDraft {
   model: string;
 }
 
+interface PendingConfirmation {
+  id: string;
+  name: string;
+  model: string;
+  token: string;
+  error?: string;
+  origin: "custom" | "preset";
+}
+
+function errText(err: unknown): string {
+  return String(err instanceof Error ? err.message : err).replace(/^Error:\s*/, "");
+}
+
+function normalizeEndpointForUi(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    const u = new URL(trimmed);
+    const protocol = u.protocol.toLowerCase();
+    const scheme = protocol === "https:" || protocol === "http:" ? protocol : `${protocol}`;
+    const port = u.port;
+    const pathname = u.pathname.replace(/\/+$/, "");
+    return `${scheme}//${u.hostname.toLowerCase()}${port ? `:${port}` : ""}${pathname}`;
+  } catch {
+    return trimmed.replace(/\/+$/, "");
+  }
+}
+
+function activationMessage(res: ProviderActivationResult): string {
+  const base = `Active — ${res.provider.name} (model: ${res.model || "?"})`;
+  return res.verification === "active_unverified"
+    ? `${base} · endpoint not verified`
+    : base;
+}
+
 export function useProviderSettings() {
-  const [info, setInfo] = useState<ProviderInfo | null>(null);
-  const [account, setAccount] = useState<ProviderAccount | null>(null);
-  const [balanceMsg, setBalanceMsg] = useState<string | null>(null);
+  // Shared authoritative provider state (P0.4). Raw keys never live here.
+  const info = useProviderStore((s) => s.info);
+  const account = useProviderStore((s) => s.account);
+  const balanceMsg = useProviderStore((s) => s.balanceMsg);
+  const customs = useProviderStore((s) => s.customs);
+  const customActive = useProviderStore((s) => s.customActive);
+  const presets = useProviderStore((s) => s.presets);
+  const identityStatus = useProviderStore((s) => s.identityStatus);
+  const identityLoading = useProviderStore((s) => s.identityLoading);
+  const identityError = useProviderStore((s) => s.identityError);
+  const catalogStatus = useProviderStore((s) => s.catalogStatus);
+  const catalogLoaded = useProviderStore((s) => s.catalogLoaded);
+  const catalogLoading = useProviderStore((s) => s.catalogLoading);
+  const catalogError = useProviderStore((s) => s.catalogError);
+  const catalogRevision = useProviderStore((s) => s.catalogRevision);
+  const catalogIssues = useProviderStore((s) => s.catalogIssues);
+  const catalogActiveError = useProviderStore((s) => s.catalogActiveError);
+  const presetsLoading = useProviderStore((s) => s.presetsLoading);
+  const presetsError = useProviderStore((s) => s.presetsError);
+  const balanceLoading = useProviderStore((s) => s.balanceLoading);
+  const storeMutating = useProviderStore((s) => s.mutating);
+
+  // Local form drafts and per-action UI feedback.
   const [apiKey, setApiKey] = useState("");
   const [activating, setActivating] = useState(false);
   const [saved, setSaved] = useState<SettingsMessage | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
-  /** Custom providers (BYO endpoint). */
-  const [customs, setCustoms] = useState<CustomProvider[]>([]);
-  const [customActive, setCustomActive] = useState("");
-  /** Master-detail provider views (ZCode-style). */
-  const [providerView, setProviderView] = useState<ProviderView>({ kind: "builtin" });
+  const [draftRevision, setDraftRevision] = useState("");
+  const [providerView, setProviderViewState] = useState<ProviderView>({ kind: "builtin" });
   const [providerDraft, setProviderDraft] = useState<ProviderDraft>({
     name: "",
     baseUrl: "",
@@ -50,184 +94,382 @@ export function useProviderSettings() {
   });
   const [showProviderKey, setShowProviderKey] = useState(false);
   const [savingProvider, setSavingProvider] = useState(false);
+  const [clearProviderKey, setClearProviderKey] = useState(false);
+  const currentDraft = useRef(providerDraft);
+  useEffect(() => {
+    currentDraft.current = providerDraft;
+  }, [providerDraft]);
   const [cpName, setCpName] = useState("");
   const [cpUrl, setCpUrl] = useState("");
   const [cpKey, setCpKey] = useState("");
   const [cpMsg, setCpMsg] = useState<SettingsMessage | null>(null);
-  const [presets, setPresets] = useState<ProviderPreset[]>([]);
   const [cpModel, setCpModel] = useState("");
-  /** Opt-in: preset terpilih + form inline-nya. */
-  const [pickedPreset, setPickedPreset] = useState<ProviderPreset | null>(null);
+  const [pickedPreset, setPickedPreset] = useState<(typeof presets)[number] | null>(null);
   const [presetKey, setPresetKey] = useState("");
   const [presetModel, setPresetModel] = useState("");
   const [presetBusy, setPresetBusy] = useState(false);
   const [cpBusy, setCpBusy] = useState("");
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
+  const [pendingViewChange, setPendingViewChange] = useState<ProviderView | null>(null);
+  const actionRef = useRef(false);
 
-  // Generation guards: provider switches bump identityVersion so older
-  // in-flight identity/balance reads cannot overwrite newer route state;
-  // balanceRequest invalidates older balance responses independently.
-  const identityVersion = useRef(0);
-  const balanceRequest = useRef(0);
+  const selectedCustom = useMemo(
+    () =>
+      providerView.kind === "custom"
+        ? customs.find((c) => c.id === providerView.id)
+        : undefined,
+    [providerView, customs],
+  );
 
-  const reloadCustoms = async (version?: number) => {
-    const r = await customProvidersList();
-    if (version !== undefined && version !== identityVersion.current) return;
-    setCustoms(r.list ?? []);
-    setCustomActive(r.active);
-  };
+  const endpointChanged = Boolean(
+    selectedCustom &&
+      normalizeEndpointForUi(selectedCustom.baseUrl) !==
+        normalizeEndpointForUi(providerDraft.baseUrl),
+  );
+  const hasStoredCustomKey = Boolean(selectedCustom?.apiKey);
+  const activeCustomSelected = Boolean(
+    selectedCustom && customActive !== "" && customActive === selectedCustom.id,
+  );
+  const activeModelError =
+    activeCustomSelected && !providerDraft.model.trim()
+      ? "Model is required for the active custom provider — enter a model name, or deactivate/remove it."
+      : null;
+  const needsEndpointKeyDecision =
+    endpointChanged && hasStoredCustomKey && !providerDraft.apiKey.trim() && !clearProviderKey;
 
-  const clearBalanceState = () => {
-    balanceRequest.current += 1;
-    setAccount(null);
-    setBalanceMsg(null);
-  };
+  const draftStale = providerView.kind === "custom" &&
+    (!selectedCustom || draftRevision !== catalogRevision);
 
-  const loadBalance = (alive: () => boolean) => {
-    const req = ++balanceRequest.current;
-    setBalanceMsg(null);
-    providerBalance()
-      .then((a) => {
-        if (!alive() || req !== balanceRequest.current) return;
-        if (a) {
-          setAccount(a);
-        } else {
-          setAccount(null);
-        }
-      })
-      .catch((err) => {
-        if (!alive() || req !== balanceRequest.current) return;
-        setAccount(null);
-        setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
-      });
-  };
-
-  // Managed balance hanya milik route Developer API yang aktif dan punya
-  // key. Custom aktif atau key kosong tidak boleh memicu request managed.
-  const loadBalanceFor = (p: ProviderInfo | null, alive: () => boolean) => {
-    if (p && !p.custom && p.hasKey) {
-      loadBalance(alive);
-    } else {
-      clearBalanceState();
+  const isDirty = useMemo(() => {
+    if (providerView.kind === "builtin") return apiKey.trim().length > 0;
+    if (providerView.kind === "custom") {
+      if (!selectedCustom) return true;
+      return (
+        providerDraft.name.trim() !== (selectedCustom.name ?? "") ||
+        normalizeEndpointForUi(providerDraft.baseUrl) !==
+          normalizeEndpointForUi(selectedCustom.baseUrl ?? "") ||
+        providerDraft.model.trim() !== (selectedCustom.model ?? "") ||
+        providerDraft.apiKey.trim().length > 0 ||
+        clearProviderKey
+      );
     }
-  };
+    return Boolean(
+      cpName.trim() ||
+        cpUrl.trim() ||
+        cpKey.trim() ||
+        cpModel.trim() ||
+        pickedPreset ||
+        presetKey.trim() ||
+        presetModel.trim(),
+    );
+  }, [
+    providerView,
+    apiKey,
+    selectedCustom,
+    providerDraft,
+    clearProviderKey,
+    cpName,
+    cpUrl,
+    cpKey,
+    cpModel,
+    pickedPreset,
+    presetKey,
+    presetModel,
+  ]);
 
-  const refreshBalance = async () => {
-    const version = identityVersion.current;
-    try {
-      const p = await providerGet();
-      if (version !== identityVersion.current) return;
-      if (p) setInfo(p);
-      loadBalanceFor(p, () => true);
-    } catch (err) {
-      if (version !== identityVersion.current) return;
-      clearBalanceState();
-      setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
-    }
-  };
-
-  const loadIdentity = (alive: () => boolean) => {
-    const version = identityVersion.current;
-    providerGet()
-      .then((p) => {
-        if (!alive() || version !== identityVersion.current) return;
-        if (p) setInfo(p);
-        loadBalanceFor(p, alive);
-      })
-      .catch((err) => {
-        if (!alive() || version !== identityVersion.current) return;
-        setInfo(null);
-        clearBalanceState();
-        setBalanceMsg(String(err).replace(/^Error:\s*/, ""));
-      });
-  };
-
-  const loadCatalog = (alive: () => boolean) => {
-    customProvidersList().then((r) => {
-      if (!alive()) return;
-      setCustoms(r.list ?? []);
-      setCustomActive(r.active);
-    });
-    providerPresets().then((p) => {
-      if (alive()) setPresets(p);
-    });
-  };
-
-  const startAddProvider = () => {
-    setProviderView({ kind: "add" });
+  const clearCustomForm = () => {
     setCpName("");
     setCpUrl("");
     setCpKey("");
     setCpModel("");
+    setPickedPreset(null);
+    setPresetKey("");
+    setPresetModel("");
+    setPendingConfirmation(null);
   };
 
-  // Opt-in satu langkah: tambah provider dari preset lalu aktifkan.
-  // Sudah pernah ditambahkan → langsung aktifkan.
-  const addPresetAndActivate = async () => {
-    if (!pickedPreset || presetBusy) return;
-    const version = ++identityVersion.current;
-    setPresetBusy(true);
+  const resetCustomDraft = () => {
+    setProviderDraft({ name: "", baseUrl: "", apiKey: "", model: "" });
+    setShowProviderKey(false);
+    setClearProviderKey(false);
+  };
+
+  const discardDraft = () => {
+    if (providerView.kind === "builtin") {
+      setApiKey("");
+    } else if (providerView.kind === "custom") {
+      resetCustomDraft();
+      setCpMsg(null);
+    } else {
+      clearCustomForm();
+      setCpMsg(null);
+    }
+    setSaved(null);
+    setTestResult(null);
+  };
+
+  const applyProviderView = (next: ProviderView) => {
+    setProviderViewState(next);
+    setPendingViewChange(null);
+    setPendingConfirmation(null);
+    // Clear feedback from the previous pane so a message never appears in
+    // the wrong provider detail.
+    setSaved(null);
+    setCpMsg(null);
+    setTestResult(null);
+    if (next.kind === "builtin") {
+      resetCustomDraft();
+    } else if (next.kind === "custom") {
+      setDraftRevision(catalogRevision);
+      const c = customs.find((x) => x.id === next.id);
+      setProviderDraft({
+        name: c?.name ?? "",
+        baseUrl: c?.baseUrl ?? "",
+        // Never prefill stored credential: blank preserves same-endpoint key,
+        // or accepts a replacement. Masked values are never sent back as keys.
+        apiKey: "",
+        model: c?.model ?? "",
+      });
+      setShowProviderKey(false);
+      setClearProviderKey(false);
+    }
+  };
+
+  const requestViewChange = (next: ProviderView) => {
+    const same =
+      providerView.kind === next.kind &&
+      (next.kind !== "custom" ||
+        (providerView.kind === "custom" && providerView.id === next.id));
+    if (same) return;
+    if (isDirty) {
+      setPendingViewChange(next);
+      return;
+    }
+    applyProviderView(next);
+  };
+
+  const confirmViewChange = () => {
+    if (!pendingViewChange) return;
+    if (pendingViewChange.kind === "add") {
+      discardDraft();
+      beginAddProvider();
+      return;
+    }
+    discardDraft();
+    applyProviderView(pendingViewChange);
+  };
+
+  const cancelViewChange = () => setPendingViewChange(null);
+
+  // Existing SettingsPage calls these lifecycle hooks on open; store sequence
+  // guards make unmounted/stale responses harmless.
+  const loadIdentity = (_alive?: () => boolean) => {
+    void useProviderStore.getState().loadIdentity();
+  };
+
+  const loadCatalog = (_alive?: () => boolean) => {
+    void useProviderStore.getState().loadCatalog();
+  };
+
+  const refreshBalance = async () => {
+    setSaved(null);
+    await useProviderStore.getState().refreshBalance();
+  };
+
+  const beginAddProvider = () => {
+    // Reset every add-provider field, including quick-add preset state.
+    clearCustomForm();
+    setCpMsg(null);
+    setSaved(null);
+    setTestResult(null);
+    setPendingViewChange(null);
+    setProviderViewState({ kind: "add" });
+  };
+
+  const startAddProvider = () => {
+    if (providerView.kind === "add" && isDirty) {
+      setPendingViewChange({ kind: "add" });
+      return;
+    }
+    if (providerView.kind !== "add" && isDirty) {
+      setPendingViewChange({ kind: "add" });
+      return;
+    }
+    beginAddProvider();
+  };
+
+  // A route switch changes the catalog revision. Advance a pristine form
+  // only when it still represents the saved fields. Never rebase typed keys.
+  const refreshCleanDraft = () => {
+    if (providerView.kind !== "custom" || isDirty || draftStale || currentDraft.current !== providerDraft) return;
+    const latest = useProviderStore.getState();
+    const saved = latest.customs.find((c) => c.id === providerView.id);
+    if (latest.catalogStatus !== "ready" || !saved ||
+        saved.name !== providerDraft.name || saved.baseUrl !== providerDraft.baseUrl) return;
+    setProviderDraft({ ...providerDraft, model: saved.model ?? "" });
+    setDraftRevision(latest.catalogRevision);
+  };
+
+  const handleActivationOutcome = (
+    res: ProviderActivationResult,
+    origin: "custom" | "preset",
+  ) => {
+    if (res.outcome === "activated") {
+      setPendingConfirmation(null);
+      if (origin === "preset") {
+        clearCustomForm();
+        setCpName("");
+        setCpUrl("");
+        setCpKey("");
+        setCpModel("");
+      }
+      setCpMsg({ kind: "ok", msg: activationMessage(res) });
+      refreshCleanDraft();
+      return;
+    }
+    if (res.outcome === "confirmation_required") {
+      setPendingConfirmation({
+        id: res.provider.id,
+        name: res.provider.name,
+        model: res.model,
+        token: res.confirmationToken ?? "",
+        error: res.error,
+        origin,
+      });
+      setCpMsg({
+        kind: "warn",
+        msg: `${res.provider.name} needs manual confirmation: ${
+          res.error || "endpoint does not support /models discovery"
+        }`,
+      });
+      return;
+    }
+    setPendingConfirmation(null);
+    setCpMsg({
+      kind: "error",
+      msg: providerErrorText(res.failureKind, res.error),
+    });
+  };
+
+  const runAction = async (fn: () => Promise<void>) => {
+    if (actionRef.current) return;
+    actionRef.current = true;
+    try {
+      await fn();
+    } finally {
+      actionRef.current = false;
+    }
+  };
+
+  const canActivateManaged =
+    apiKey.trim().length > 0 &&
+    !activating &&
+    !testing &&
+    !savingProvider &&
+    !presetBusy &&
+    cpBusy === "" &&
+    !storeMutating;
+
+  const activateManagedFromForm = async () => {
+    if (!canActivateManaged || actionRef.current) return;
+    await activate();
+  };
+
+  const activateCustom = async (id: string) => {
+    if (actionRef.current) return;
+    await runAction(async () => {
+    setCpMsg(null);
+    setCpBusy(id);
+    try {
+      const res = await useProviderStore
+        .getState()
+        .activateCustom(id, {});
+      handleActivationOutcome(res, "custom");
+    } catch (err) {
+      setCpMsg({ kind: "error", msg: errText(err) });
+    } finally {
+      setCpBusy("");
+    }
+    });
+  };
+
+  const confirmManualActivation = async () => {
+    if (!pendingConfirmation || actionRef.current) return;
+    const pending = pendingConfirmation;
+    await runAction(async () => {
+    setCpBusy(pending.id);
     setCpMsg(null);
     try {
+      const res = await useProviderStore
+        .getState()
+        .activateCustom(pending.id, { confirmationToken: pending.token });
+      handleActivationOutcome(res, pending.origin);
+    } catch (err) {
+      setCpMsg({ kind: "error", msg: errText(err) });
+    } finally {
+      setCpBusy("");
+    }
+    });
+  };
+
+  const cancelManualConfirmation = () => {
+    setPendingConfirmation(null);
+    setCpMsg({ kind: "warn", msg: "Manual activation cancelled — active provider unchanged." });
+  };
+
+  const addPresetAndActivate = async () => {
+    if (!pickedPreset || presetBusy || actionRef.current) return;
+    await runAction(async () => {
+    setPresetBusy(true);
+    setCpMsg(null);
+    setSaved(null);
+    try {
       const existing = customs.find(
-        (c) => c.baseUrl === pickedPreset.baseUrl && c.name === pickedPreset.name,
+        (c) =>
+          normalizeEndpointForUi(c.baseUrl) === normalizeEndpointForUi(pickedPreset.baseUrl) &&
+          c.name === pickedPreset.name,
       );
       let id = existing?.id ?? "";
-      if (id) {
-        // Sudah ada: aktifkan apa adanya — key/model tersimpan menang,
-        // jangan ditimpa field form yang kosong.
-        const cp = await customProviderActivate(id);
-        await reloadCustoms(version);
-        const next = await providerGet();
-        if (version !== identityVersion.current) return;
-        if (next) setInfo(next);
-        loadBalanceFor(next, () => true);
-        setPickedPreset(null);
-        setPresetKey("");
-        setPresetModel("");
-        setCpMsg({ kind: "ok", msg: "Active — " + cp.name + " (model: " + (cp.model || "?") + ")" });
-        return;
-      }
       if (!id) {
-        const saved = await customProvidersSave([
-          ...customs,
-          {
-            id: "",
-            name: pickedPreset.name,
-            baseUrl: pickedPreset.baseUrl,
-            apiKey: presetKey.trim(),
-            model: (presetModel.trim() || pickedPreset.defaultModel || "").trim(),
-          },
-        ]);
-        const added = (saved.list ?? []).find(
-          (c) => c.baseUrl === pickedPreset.baseUrl && c.name === pickedPreset.name,
+        const view = await useProviderStore.getState().saveCustomProviders(
+          [
+            ...customs,
+            {
+              id: "",
+              name: pickedPreset.name,
+              baseUrl: pickedPreset.baseUrl,
+              apiKey: presetKey,
+              model: (presetModel.trim() || pickedPreset.defaultModel || "").trim(),
+            },
+          ],
+          { refresh: false, expectedRevision: catalogRevision },
+        );
+        const added = (view.list ?? []).find(
+          (c) =>
+            normalizeEndpointForUi(c.baseUrl) === normalizeEndpointForUi(pickedPreset.baseUrl) &&
+            c.name === pickedPreset.name,
         );
         id = added?.id ?? "";
       }
       if (!id) throw new Error("provider not saved");
-      const cp = await customProviderActivate(id);
-      await reloadCustoms(version);
-      const next = await providerGet();
-      if (version !== identityVersion.current) return;
-      if (next) setInfo(next);
-      loadBalanceFor(next, () => true);
-      setPickedPreset(null);
-      setPresetKey("");
-      setPresetModel("");
-      setCpMsg({ kind: "ok", msg: `Active — ${cp.name} (model: ${cp.model || "?"})` });
+      const res = await useProviderStore.getState().activateCustom(id, {});
+      handleActivationOutcome(res, "preset");
     } catch (err) {
-      if (version === identityVersion.current) {
-        setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
-      }
+      setPendingConfirmation(null);
+      setCpMsg({ kind: "error", msg: errText(err) });
     } finally {
       setPresetBusy(false);
     }
+    });
   };
 
   const addCustom = async () => {
+    if (actionRef.current) return;
+    await runAction(async () => {
     setCpMsg(null);
     setCpBusy("add");
     try {
-      await customProvidersSave([
+      await useProviderStore.getState().saveCustomProviders([
         ...customs,
         {
           id: "",
@@ -236,173 +478,189 @@ export function useProviderSettings() {
           apiKey: cpKey.trim(),
           model: cpModel.trim(),
         },
-      ]);
+      ], { expectedRevision: catalogRevision });
       setCpName("");
       setCpUrl("");
       setCpKey("");
       setCpModel("");
-      await reloadCustoms();
+      setClearProviderKey(false);
       setCpMsg({ kind: "ok", msg: "Provider saved — activate it below." });
     } catch (err) {
-      setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      setCpMsg({ kind: "error", msg: errText(err) });
     } finally {
       setCpBusy("");
     }
-  };
-
-  /** Buka detail provider custom: view + draft dari data tersimpan. */
-  const openCustom = (id: string) => {
-    const c = customs.find((x) => x.id === id);
-    setProviderView({ kind: "custom", id });
-    setProviderDraft({
-      name: c?.name ?? "",
-      baseUrl: c?.baseUrl ?? "",
-      // Never prefill a stored credential: leave blank to keep the existing
-      // key, or type a replacement. The backend preserves empty/masked values.
-      apiKey: "",
-      model: c?.model ?? "",
     });
-    setShowProviderKey(false);
   };
 
-  /** Simpan hasil edit detail ke list custom (id tetap — status aktif
-      ikut terjaga), lalu refresh daftar + info provider aktif. */
+  const repairInvalidCatalog = async () => {
+    if (actionRef.current) return;
+    await runAction(async () => {
+      setCpMsg(null);
+      setCpBusy("repair");
+      try {
+        await useProviderStore.getState().saveCustomProviders(customs, { dropInvalid: true, expectedRevision: catalogRevision });
+        setCpMsg({ kind: "ok", msg: "Provider catalog repaired — invalid entries were removed." });
+      } catch (err) {
+        setCpMsg({ kind: "error", msg: errText(err) });
+      } finally {
+        setCpBusy("");
+      }
+    });
+  };
+
+  const openCustom = (id: string) => {
+    requestViewChange({ kind: "custom", id });
+  };
+
   const saveProviderDraft = async () => {
-    if (providerView.kind !== "custom") return;
+    if (providerView.kind !== "custom" || actionRef.current) return;
+    if (draftStale) return;
     const id = providerView.id;
-    const version = ++identityVersion.current;
+    if (needsEndpointKeyDecision) {
+      setCpMsg({
+        kind: "error",
+        msg: "Endpoint changed: the saved API key belongs to the previous endpoint. Enter a new key or explicitly choose to continue without a key.",
+      });
+      return;
+    }
+    if (activeModelError) {
+      setCpMsg({ kind: "error", msg: activeModelError });
+      return;
+    }
+    await runAction(async () => {
     setSavingProvider(true);
+    setCpMsg(null);
     try {
+      const explicitClear = clearProviderKey && !providerDraft.apiKey.trim();
       const next = customs.map((c) =>
         c.id === id
           ? {
               ...c,
               name: providerDraft.name.trim(),
               baseUrl: providerDraft.baseUrl.trim(),
-              apiKey: providerDraft.apiKey,
-              model: providerDraft.model.trim() || undefined,
+              apiKey: explicitClear ? "" : providerDraft.apiKey,
+              model: providerDraft.model.trim(),
+              clearApiKey: explicitClear || undefined,
             }
           : c,
       );
-      await customProvidersSave(next);
-      const r = await customProvidersList();
-      if (version !== identityVersion.current) return;
-      setCustoms(r.list ?? []);
-      setCustomActive(r.active);
-      const p = await providerGet();
-      if (version !== identityVersion.current) return;
-      if (p) setInfo(p);
-      setSaved({ kind: "ok", msg: "Provider saved." });
+      const view = await useProviderStore.getState().saveCustomProviders(next, {
+        expectedRevision: draftRevision,
+      });
+      if (currentDraft.current !== providerDraft) return;
+      setDraftRevision(view.revision ?? "");
+      setProviderDraft((d) => ({ ...d, apiKey: "" }));
+      setClearProviderKey(false);
+      setShowProviderKey(false);
+      setCpMsg({ kind: "ok", msg: "Provider saved." });
     } catch (err) {
-      if (version === identityVersion.current) {
-        setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
-      }
+      // Preserve the draft and detail pane on failure; show inline error.
+      setCpMsg({ kind: "error", msg: errText(err) });
     } finally {
       setSavingProvider(false);
     }
+    });
   };
 
   const removeCustom = async (id: string) => {
-    const version = ++identityVersion.current;
+    if (actionRef.current) return;
+    await runAction(async () => {
     setCpMsg(null);
+    setCpBusy("remove");
     try {
-      await customProvidersSave(customs.filter((c) => c.id !== id));
-      const r = await customProvidersList();
-      if (version !== identityVersion.current) return;
-      setCustoms(r.list ?? []);
-      setCustomActive(r.active === id ? "" : r.active);
-      const next = await providerGet();
-      if (version !== identityVersion.current) return;
-      setInfo(next);
-      loadBalanceFor(next, () => true);
-    } catch (err) {
-      if (version === identityVersion.current) {
-        setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      if (draftStale || draftRevision !== useProviderStore.getState().catalogRevision) {
+        throw new Error("Provider catalog changed — review the latest entry before removing it.");
       }
-    }
-  };
-
-  const activateCustom = async (id: string) => {
-    const version = ++identityVersion.current;
-    setCpMsg(null);
-    setCpBusy(id);
-    try {
-      const cp = await customProviderActivate(id);
-      await reloadCustoms(version);
-      const next = await providerGet();
-      if (version !== identityVersion.current) return;
-      if (next) setInfo(next);
-      loadBalanceFor(next, () => true);
-      setCpMsg({ kind: "ok", msg: `Active — ${cp.name} (model: ${cp.model || "?"})` });
+      await useProviderStore.getState().removeCustom(id);
+      applyProviderView({ kind: "builtin" });
+      setSaved({ kind: "ok", msg: "Provider removed." });
     } catch (err) {
-      if (version === identityVersion.current) {
-        setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
-      }
+      // Keep the detail view + draft intact so the user can retry.
+      setCpMsg({ kind: "error", msg: errText(err) });
     } finally {
       setCpBusy("");
     }
+    });
   };
 
   const deactivateCustom = async () => {
-    const version = ++identityVersion.current;
+    if (actionRef.current) return;
+    await runAction(async () => {
     setCpMsg(null);
     setCpBusy("off");
     try {
-      await customProviderDeactivate();
-      await reloadCustoms(version);
-      const next = await providerGet();
-      if (version !== identityVersion.current) return;
-      if (next) setInfo(next);
-      loadBalanceFor(next, () => true);
+      await useProviderStore.getState().deactivateCustom();
+      refreshCleanDraft();
+      setPendingConfirmation(null);
       setCpMsg({ kind: "ok", msg: "Back to the Agent1337 API." });
     } catch (err) {
-      if (version === identityVersion.current) {
-        setCpMsg({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
-      }
+      setCpMsg({ kind: "error", msg: errText(err) });
     } finally {
       setCpBusy("");
     }
+    });
   };
 
   const activate = async () => {
-    const version = ++identityVersion.current;
+    if (actionRef.current || activating) return;
+    const trimmed = apiKey.trim();
+    if (!trimmed) return;
+    await runAction(async () => {
     setActivating(true);
     setSaved(null);
     try {
-      const next = await providerActivate(apiKey.trim());
-      if (version !== identityVersion.current) return;
-      setInfo(next);
+      const next = await useProviderStore.getState().activateManaged(trimmed);
       setApiKey("");
+      setPendingConfirmation(null);
       setSaved({ kind: "ok", msg: `Activated — model: ${next.model || "?"}` });
-      loadBalanceFor(next, () => true);
     } catch (err) {
-      if (version === identityVersion.current) {
-        setSaved({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
-      }
+      // Failed activation leaves the previous route/model untouched.
+      setSaved({ kind: "error", msg: errText(err) });
     } finally {
       setActivating(false);
     }
+    });
   };
 
   const test = async () => {
+    if (actionRef.current) return;
+    await runAction(async () => {
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await providerTest();
+      const res = await useProviderStore.getState().testProvider();
+      if (!res) return;
       setTestResult(
         res.ok
           ? `OK — ${res.latencyMs} ms`
-          : `Failed: ${res.error ?? "unknown"}`,
+          : `Failed: ${providerErrorText(res.failureKind, res.error ?? "unknown")}`,
       );
+    } catch (err) {
+      setTestResult(`Failed: ${errText(err)}`);
     } finally {
       setTesting(false);
     }
+    });
   };
 
   return {
     info,
     account,
     balanceMsg,
+    balanceLoading,
+    identityStatus,
+    identityLoading,
+    identityError,
+    catalogStatus,
+    catalogLoaded,
+    catalogLoading,
+    catalogError,
+    catalogRevision,
+    catalogIssues,
+    catalogActiveError,
+    presetsLoading,
+    presetsError,
     apiKey,
     setApiKey,
     activating,
@@ -412,12 +670,30 @@ export function useProviderSettings() {
     customs,
     customActive,
     providerView,
-    setProviderView,
+    setProviderView: applyProviderView,
+    draftStale,
+    discardAndReloadDraft: () => applyProviderView(selectedCustom ? providerView : { kind: "builtin" }),
+    requestViewChange,
+    pendingViewChange,
+    confirmViewChange,
+    cancelViewChange,
+    discardDraft,
+    isDirty,
     providerDraft,
     setProviderDraft,
     showProviderKey,
     setShowProviderKey,
+    clearProviderKey,
+    setClearProviderKey,
+    endpointChanged,
+    hasStoredCustomKey,
+    needsEndpointKeyDecision,
     savingProvider,
+    activeCustomSelected,
+    activeModelError,
+    canActivateManaged,
+    activateManagedFromForm,
+    repairInvalidCatalog,
     cpName,
     setCpName,
     cpUrl,
@@ -436,6 +712,10 @@ export function useProviderSettings() {
     setPresetModel,
     presetBusy,
     cpBusy,
+    pendingConfirmation,
+    confirmManualActivation,
+    cancelManualConfirmation,
+    storeMutating,
     refreshBalance,
     startAddProvider,
     addPresetAndActivate,

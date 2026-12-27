@@ -59,7 +59,24 @@ type App struct {
 	// Dipakai UI untuk menampilkan picker pilihan model (bukan lagi
 	// dipilih otomatis gateway saja).
 	modelsMu    sync.RWMutex
-	modelsCache []string
+	modelsCache map[string]modelsCacheEntry
+	modelsFloor uint64
+	// providerVerifyMu guards the session-only verification evidence for the
+	// active provider route. Evidence is never persisted and is bound to a
+	// fingerprint of endpoint + credential + model + active role.
+	providerVerifyMu    sync.Mutex
+	providerVerify      map[string]providerVerificationRecord
+	providerVerifySeq   uint64
+	providerVerifyFloor uint64
+	// providerRevMu guards the per-process random key used to derive opaque
+	// provider catalog revisions (never persisted, never exposes raw settings).
+	providerRevMu  sync.Mutex
+	providerRevKey []byte
+	// providerConfirmMu guards short-lived one-time confirmation tokens for
+	// manual model activation when /models discovery is unsupported. Records
+	// contain only opaque token -> config fingerprint/expiry, never credentials.
+	providerConfirmMu sync.Mutex
+	providerConfirms  map[string]providerConfirmationRecord
 	// modeMu melindungi peta serialisasi AgentModeSet per conversation.
 	// modeSeq mencatat urutan kedatangan call; modeLatestSeq menyimpan
 	// urutan terbaru yang pernah terdaftar per conversation. Call yang

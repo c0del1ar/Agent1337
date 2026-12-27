@@ -1,23 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  customProviderActivate,
-  customProviderDeactivate,
-  customProvidersList,
   mcpServerDiag,
   mcpServerRestart,
   mcpServerTest,
   mcpServerTools,
   mcpSettings,
   mcpSettingsSave,
-  providerGet,
-  providerTest,
-  type CustomProvider,
   type MCPServerDiag,
   type MCPServerStatus,
   type MCPServerToolInfo,
   type MCPSettingsView,
-  type ProviderInfo,
+  type ProviderActivationResult,
 } from "../../lib/wails";
+import { providerErrorText } from "../../lib/providerErrors";
+import { useProviderStore } from "../../stores/providerStore";
 import { errorText } from "../../stores/toastStore";
 import {
   AlertTriangleIcon,
@@ -139,17 +135,30 @@ export function IntegrationsLibrary({
   onReferenceInConversation,
 }: IntegrationsLibraryProps) {
   const [query, setQuery] = useState("");
-  const [provider, setProvider] = useState<ProviderInfo | null>(null);
-  const [customs, setCustoms] = useState<CustomProvider[]>([]);
-  const [activeCustom, setActiveCustom] = useState("");
-  const [providerLoading, setProviderLoading] = useState(true);
-  const [providerError, setProviderError] = useState("");
+  const provider = useProviderStore((s) => s.info);
+  const customs = useProviderStore((s) => s.customs);
+  const activeCustom = useProviderStore((s) => s.customActive);
+  const providerIdentityLoading = useProviderStore((s) => s.identityLoading);
+  const providerCatalogLoading = useProviderStore((s) => s.catalogLoading);
+  const providerLoaded = useProviderStore((s) => s.identityLoaded);
+  const providerError = useProviderStore(
+    (s) => s.identityError || s.catalogError || "",
+  );
+  const storeMutating = useProviderStore((s) => s.mutating);
   const [providerBusy, setProviderBusy] = useState<"test" | "activate" | "deactivate" | null>(null);
   const [providerTestState, setProviderTestState] = useState<{
     ok: boolean;
     latencyMs?: number;
     error?: string;
+    failureKind?: string;
   } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    id: string;
+    name: string;
+    model: string;
+    token: string;
+  } | null>(null);
+  const providerLoading = providerIdentityLoading || providerCatalogLoading || !providerLoaded;
 
   const [mcpView, setMcpView] = useState<MCPSettingsView | null>(null);
   const [mcpLoading, setMcpLoading] = useState(true);
@@ -163,21 +172,8 @@ export function IntegrationsLibrary({
   const [notice, setNotice] = useState<Notice | null>(null);
 
   const loadProviders = useCallback(async () => {
-    setProviderLoading(true);
-    setProviderError("");
-    try {
-      const [info, cp] = await Promise.all([
-        providerGet(),
-        customProvidersList().catch(() => ({ list: [] as CustomProvider[], active: "" })),
-      ]);
-      setProvider(info);
-      setCustoms(cp.list ?? []);
-      setActiveCustom(cp.active ?? "");
-    } catch (err) {
-      setProviderError(errorText(err));
-    } finally {
-      setProviderLoading(false);
-    }
+    const st = useProviderStore.getState();
+    await Promise.all([st.loadIdentity(), st.loadCatalog()]);
   }, []);
 
   const loadMcp = useCallback(async () => {
@@ -201,10 +197,17 @@ export function IntegrationsLibrary({
 
   const testProvider = async () => {
     setProviderBusy("test");
+    setProviderTestState(null);
     setNotice(null);
     try {
-      const res = await providerTest();
-      setProviderTestState({ ok: res.ok, latencyMs: res.latencyMs, error: res.error });
+      const res = await useProviderStore.getState().testProvider();
+      if (!res) return;
+      setProviderTestState({
+        ok: res.ok,
+        latencyMs: res.latencyMs,
+        error: res.error,
+        failureKind: res.failureKind,
+      });
     } catch (err) {
       setProviderTestState({ ok: false, error: errorText(err) });
     } finally {
@@ -212,17 +215,64 @@ export function IntegrationsLibrary({
     }
   };
 
+  const handleActivationResult = (res: ProviderActivationResult) => {
+    if (res.outcome === "activated") {
+      setPendingConfirm(null);
+      setProviderTestState(null);
+      setNotice({
+        kind: "ok",
+        msg: `Activated ${res.provider.name}${res.model ? ` (model: ${res.model})` : ""}.${
+          res.verification === "active_unverified" ? " Endpoint not verified." : ""
+        }`,
+      });
+      return;
+    }
+    if (res.outcome === "confirmation_required") {
+      setPendingConfirm({
+        id: res.provider.id,
+        name: res.provider.name,
+        model: res.model,
+        token: res.confirmationToken ?? "",
+      });
+      setNotice({
+        kind: "warn",
+        msg: `${res.provider.name} requires manual confirmation: ${res.error || "/models discovery is unavailable"}`,
+      });
+      return;
+    }
+    setPendingConfirm(null);
+    setNotice({
+      kind: "error",
+      msg: `Could not activate provider: ${providerErrorText(res.failureKind, res.error)}`,
+    });
+  };
+
   const activateProvider = async (id: string) => {
     setProviderBusy("activate");
     setNotice(null);
     try {
-      const cp = await customProviderActivate(id);
-      await loadProviders();
-      setProviderTestState(null);
+      const res = await useProviderStore.getState().activateCustom(id, {});
+      handleActivationResult(res);
+    } catch (err) {
+      setPendingConfirm(null);
       setNotice({
-        kind: "ok",
-        msg: `Activated ${cp.name}${cp.model ? ` (model: ${cp.model})` : ""}.`,
+        kind: "error",
+        msg: `Could not activate provider: ${errorText(err)}`,
       });
+    } finally {
+      setProviderBusy(null);
+    }
+  };
+
+  const confirmManualActivation = async () => {
+    if (!pendingConfirm) return;
+    setProviderBusy("activate");
+    setNotice(null);
+    try {
+      const res = await useProviderStore
+        .getState()
+        .activateCustom(pendingConfirm.id, { confirmationToken: pendingConfirm.token });
+      handleActivationResult(res);
     } catch (err) {
       setNotice({
         kind: "error",
@@ -237,9 +287,9 @@ export function IntegrationsLibrary({
     setProviderBusy("deactivate");
     setNotice(null);
     try {
-      await customProviderDeactivate();
-      await loadProviders();
+      await useProviderStore.getState().deactivateCustom();
       setProviderTestState(null);
+      setPendingConfirm(null);
       setNotice({ kind: "ok", msg: "Returned to the built-in Agent1337 API." });
     } catch (err) {
       setNotice({ kind: "error", msg: `Could not deactivate provider: ${errorText(err)}` });
@@ -388,6 +438,37 @@ export function IntegrationsLibrary({
           {notice.msg}
         </div>
       )}
+      {pendingConfirm && (
+        <div className="provider-confirm" role="alertdialog" aria-label="Confirm manual model activation">
+          <div className="provider-confirm-title">Confirm activation without endpoint verification</div>
+          <p className="provider-confirm-text">
+            {pendingConfirm.name} does not support <span className="mono">/models</span> discovery.
+            Activate with manual model <span className="mono">{pendingConfirm.model}</span>? The route
+            will be marked <strong>Active · not verified</strong>.
+          </p>
+          <div className="provider-confirm-actions">
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              disabled={providerBusy !== null || storeMutating !== null}
+              onClick={() => void confirmManualActivation()}
+            >
+              Activate without verification
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              disabled={providerBusy !== null}
+              onClick={() => {
+                setPendingConfirm(null);
+                setNotice({ kind: "warn", msg: "Manual activation cancelled — active provider unchanged." });
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="integrations-scroll">
         {showProviders && (
@@ -453,6 +534,18 @@ export function IntegrationsLibrary({
                     <div><dt>Endpoint</dt><dd className="mono">{provider.baseUrl || "—"}</dd></div>
                     <div><dt>Model</dt><dd className="mono">{provider.model || "—"}</dd></div>
                     <div>
+                      <dt>Verification</dt>
+                      <dd>
+                        {provider.verification === "endpoint_verified"
+                          ? "Endpoint verified"
+                          : provider.verification === "active_unverified"
+                            ? "Active · not verified"
+                            : provider.verification === "not_checked"
+                              ? "Active · not checked"
+                              : providerErrorText(provider.verification, provider.verification)}
+                      </dd>
+                    </div>
+                    <div>
                       <dt>Credential</dt>
                       <dd className="mono">
                         {provider.hasKey
@@ -473,8 +566,7 @@ export function IntegrationsLibrary({
                   </dl>
                   {providerTestState?.error && (
                     <p className="integration-error" role="alert">
-                      Provider test failed: {providerTestState.error}. Check endpoint availability and
-                      credentials in Settings, then test again.
+                      Provider endpoint check failed: {providerErrorText(providerTestState.failureKind, providerTestState.error)}.
                     </p>
                   )}
                   {provider.models && provider.models.length > 0 && (
@@ -494,8 +586,9 @@ export function IntegrationsLibrary({
                     className="btn btn--ghost btn--sm"
                     onClick={() => void testProvider()}
                     disabled={providerBusy !== null}
+                    title="Tests GET /models discovery only — does not test chat inference or billing"
                   >
-                    {providerBusy === "test" ? "Testing…" : "Test connection"}
+                    {providerBusy === "test" ? "Checking…" : "Test endpoint"}
                   </button>
                   {provider.custom && (
                     <button
@@ -515,7 +608,7 @@ export function IntegrationsLibrary({
               <div className="integration-sublist" aria-label="Custom providers">
                 <div className="integration-sublist-title">Configured custom endpoints ({customs.length})</div>
                 {customs.map((c) => {
-                  const active = c.id === activeCustom || (provider?.custom && activeCustom === c.id);
+                  const active = c.id === activeCustom || (provider?.custom && provider.customName === c.name);
                   return (
                     <div key={c.id} className="integration-compact-row">
                       <div className="integration-compact-main">

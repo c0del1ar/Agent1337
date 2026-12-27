@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"agent1337/internal/providerapi"
@@ -82,17 +85,6 @@ func newCustomProviderTestServer(t *testing.T, rec *providerRequestRecorder) *ht
 	return srv
 }
 
-func newCustomProviderErrorEchoServer(t *testing.T, rec *providerRequestRecorder) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rec.add(r)
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = fmt.Fprint(w, "upstream echo "+r.Header.Get("Authorization"))
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func assertRecordedRequests(t *testing.T, label string, got []recordedProviderRequest, wantMethod, wantPath, wantAuth string, wantCount int) {
 	t.Helper()
 	if len(got) != wantCount {
@@ -123,10 +115,12 @@ func assertNoCredentialInRequests(t *testing.T, label string, got []recordedProv
 
 func saveManagedCredentialsForTest(t *testing.T, app *App, key, model string) {
 	t.Helper()
-	if _, err := app.SettingsSave(map[string]string{
+	// Test setup writes the persisted managed pair directly; production writes
+	// go through ProviderActivate/ProviderSetModel validation and CAS.
+	if err := app.db.ApplySettings(app.ctx, map[string]string{
 		settingProviderAPIKey: marshalSetting(key),
 		settingProviderModel:  marshalSetting(model),
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("save managed credentials: %v", err)
 	}
 }
@@ -145,8 +139,9 @@ func saveAndActivateCustomProviderForTest(t *testing.T, app *App, name, baseURL,
 	if len(saved.List) != 1 || saved.List[0].ID == "" {
 		t.Fatalf("save custom provider returned invalid list")
 	}
-	if _, err := app.CustomProviderActivate(saved.List[0].ID); err != nil {
-		t.Fatalf("activate custom provider: %v", err)
+	res, err := app.CustomProviderActivate(saved.List[0].ID, ProviderActivationOptions{})
+	if err != nil || res.Outcome != "activated" {
+		t.Fatalf("activate custom provider: outcome=%q err=%v", res.Outcome, err)
 	}
 	return saved.List[0].ID
 }
@@ -167,7 +162,7 @@ func TestProviderCredentialIsolationCustomActiveKeyed(t *testing.T) {
 	managedRec.reset()
 	customRec.reset()
 
-	info := app.ProviderGet()
+	info, _ := app.ProviderGet()
 	if !info.Custom || !info.HasKey || info.FromEnv || info.KeyMask != maskKey(customKey) {
 		t.Fatalf("ProviderGet custom metadata did not reflect only the active custom credential")
 	}
@@ -236,7 +231,7 @@ func TestProviderCredentialIsolationCustomActiveEmptyKey(t *testing.T) {
 			managedRec.reset()
 			customRec.reset()
 
-			info := app.ProviderGet()
+			info, _ := app.ProviderGet()
 			if !info.Custom || info.HasKey || info.FromEnv || info.KeyMask != "" {
 				t.Fatalf("ProviderGet keyless custom metadata must not inherit managed credential")
 			}
@@ -295,7 +290,7 @@ func TestProviderCredentialIsolationManagedActive(t *testing.T) {
 	managedRec.reset()
 	customRec.reset()
 
-	info := app.ProviderGet()
+	info, _ := app.ProviderGet()
 	if info.Custom || !info.HasKey || info.FromEnv || info.KeyMask != maskKey(managedKey) {
 		t.Fatalf("ProviderGet managed metadata mismatch")
 	}
@@ -343,13 +338,18 @@ func TestProviderGetManagedKeySourceMetadata(t *testing.T) {
 		t.Setenv("AGENT1337_API_BASE_URL", managed.URL+"/v1")
 		t.Setenv("AGENT1337_API_KEY", envKey)
 
-		info := app.ProviderGet()
+		info, _ := app.ProviderGet()
 		if info.HasKey != true || info.FromEnv != true || info.KeyMask != maskKey(envKey) {
 			t.Fatalf("ProviderGet must report environment managed key as fromEnv")
 		}
+		if err := app.db.ApplySettings(app.ctx, map[string]string{
+			settingProviderModel: marshalSetting("managed-model-1"),
+		}, nil); err != nil {
+			t.Fatalf("set managed model: %v", err)
+		}
 		managedRec.reset()
 		if res := app.ProviderTest(); !res.Ok {
-			t.Fatalf("ProviderTest with environment key failed")
+			t.Fatalf("ProviderTest with environment key failed: %+v", res)
 		}
 		assertRecordedRequests(t, "managed server", managedRec.snapshot(), http.MethodGet, "/v1/models", "Bearer "+envKey, 1)
 	})
@@ -357,7 +357,7 @@ func TestProviderGetManagedKeySourceMetadata(t *testing.T) {
 	t.Run("not configured", func(t *testing.T) {
 		app, _, _ := newLeakTestApp(t)
 		t.Setenv("AGENT1337_API_KEY", "")
-		info := app.ProviderGet()
+		info, _ := app.ProviderGet()
 		if info.HasKey || info.FromEnv || info.KeyMask != "" {
 			t.Fatalf("ProviderGet must not report a missing credential as present/fromEnv")
 		}
@@ -372,7 +372,7 @@ func TestProviderGetManagedKeySourceMetadata(t *testing.T) {
 		saveManagedCredentialsForTest(t, app, storedKey, "managed-model-1")
 		managedRec.reset()
 
-		info := app.ProviderGet()
+		info, _ := app.ProviderGet()
 		if !info.HasKey || info.FromEnv || info.KeyMask != maskKey(storedKey) {
 			t.Fatalf("ProviderGet must prefer stored managed key and report fromEnv=false")
 		}
@@ -384,16 +384,28 @@ func TestProviderGetManagedKeySourceMetadata(t *testing.T) {
 }
 
 func TestProviderCredentialRedactionCustomActive(t *testing.T) {
-	app, logBuf, _ := newLeakTestApp(t)
+	app, logBuf, workspace := newLeakTestApp(t)
 	managedRec, customRec := &providerRequestRecorder{}, &providerRequestRecorder{}
 	managed := newManagedProviderTestServer(t, managedRec)
-	custom := newCustomProviderErrorEchoServer(t, customRec)
 	t.Setenv("AGENT1337_API_BASE_URL", managed.URL+"/v1")
 
 	const customKey = "CANARY-CUSTOM-REDACT-7777"
-	// Server echoes Authorization on 500; a stored manual model allows
-	// custom activation even when /models fails.
+	var failCustom atomic.Bool
+	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		customRec.add(r)
+		if failCustom.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = fmt.Fprint(w, "upstream echo "+r.Header.Get("Authorization"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"custom-model-1"},{"id":"custom-model-2"}]}`))
+	}))
+	t.Cleanup(custom.Close)
+	// Activate against a healthy discovery endpoint, then make the endpoint
+	// echo the Authorization header on 500 for error-path assertions.
 	saveAndActivateCustomProviderForTest(t, app, "Echo", custom.URL+"/v1", customKey, "custom-model-1")
+	failCustom.Store(true)
 	managedRec.reset()
 	customRec.reset()
 
@@ -460,6 +472,22 @@ func TestProviderCredentialRedactionCustomActive(t *testing.T) {
 		assertRedacted("audit detail", detail)
 	}
 	assertRedacted("app log", logBuf.String())
+
+	// Audit JSONL files must also never contain the raw custom key.
+	entries, err := os.ReadDir(filepath.Join(workspace, "audit"))
+	if err != nil {
+		t.Fatalf("readdir audit: %v", err)
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(workspace, "audit", e.Name()))
+		if err != nil {
+			t.Fatalf("read audit JSONL: %v", err)
+		}
+		assertRedacted("audit JSONL", string(raw))
+	}
 }
 
 func TestProviderActivateWhileCustomActiveUsesSubmittedKeyOnly(t *testing.T) {

@@ -162,8 +162,8 @@ export function CoverageList(arg1) {
   return window['go']['main']['App']['CoverageList'](arg1);
 }
 
-export function CustomProviderActivate(arg1) {
-  return window['go']['main']['App']['CustomProviderActivate'](arg1);
+export function CustomProviderActivate(arg1, arg2) {
+  return window['go']['main']['App']['CustomProviderActivate'](arg1, arg2);
 }
 
 export function CustomProviderDeactivate() {
@@ -178,8 +178,8 @@ export function CustomProvidersList() {
   return window['go']['main']['App']['CustomProvidersList']();
 }
 
-export function CustomProvidersSave(arg1) {
-  return window['go']['main']['App']['CustomProvidersSave'](arg1);
+export function CustomProvidersSaveWithRevision(arg1) {
+  return window['go']['main']['App']['CustomProvidersSaveWithRevision'](arg1);
 }
 
 export function DesktopAction(arg1, arg2) {
