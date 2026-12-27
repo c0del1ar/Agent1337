@@ -92,8 +92,8 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
   // Ensure shared provider state is hydrated if App hasn't done it yet.
   useEffect(() => {
     const st = useProviderStore.getState();
-    if (!st.identityLoaded && !st.identityLoading) void st.loadIdentity();
-    if (!st.catalogLoaded && !st.catalogLoading) void st.loadCatalog();
+    if (st.identityStatus === "uninitialized") void st.loadIdentity();
+    if (st.catalogStatus === "uninitialized") void st.loadCatalog();
     getSettings()
       .then((settings) =>
         setEffort((settings["provider.reasoning_effort"] ?? "").replace(/^"|"$/g, "")),

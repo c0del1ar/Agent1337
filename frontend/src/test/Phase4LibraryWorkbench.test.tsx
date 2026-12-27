@@ -554,7 +554,7 @@ describe("Phase 4 Integrations Library", () => {
     expect(screen.getByText("API key stored")).toBeTruthy();
 
     // Explicit backend provider test surfaces real failure; no fabricated health.
-    fireEvent.click(screen.getByRole("button", { name: "Check /models" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test endpoint" }));
     await waitFor(() => expect(wails.providerTest).toHaveBeenCalled());
     expect(await screen.findByText(/Provider endpoint check failed: 401 unauthorized/)).toBeTruthy();
 

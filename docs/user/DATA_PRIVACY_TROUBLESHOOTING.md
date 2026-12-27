@@ -128,7 +128,7 @@ database as a whole still lacks a global encryption-at-rest guarantee.
   `libwebkit2gtk-4.1-dev`, use the `webkit2_41` build tag, and ensure
   `frontend/dist/index.html` exists (placeholder is enough for Go static
   checks).
-- **Provider activation / Check /models fails:** verify the key, endpoint
+- **Provider activation / Test endpoint fails:** verify the key, endpoint
   reachability, and model name. `401`/`403`, HTTP redirects, timeouts, server
   errors, and malformed responses block activation. Only an endpoint that
   genuinely does not implement `/models` (`404`/`405`/`501`) offers manual

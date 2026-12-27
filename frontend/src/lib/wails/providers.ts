@@ -3,6 +3,7 @@
 import { asArray, callBinding, hasBackend } from "./core";
 import type {
   CustomProvider,
+  CustomProvidersSaveRequest,
   CustomProvidersView,
   ProviderAccount,
   ProviderActivationOptions,
@@ -17,22 +18,37 @@ export async function providerPresets(): Promise<ProviderPreset[]> {
   return asArray(await callBinding<ProviderPreset[] | null>("ProviderPresets"));
 }
 
+function normalizeCustomProvidersView(res: CustomProvidersView | null | undefined): CustomProvidersView {
+  return {
+    list: asArray(res?.list),
+    active: res?.active ?? "",
+    revision: res?.revision ?? "",
+    issues: asArray(res?.issues),
+    activeError: res?.activeError ?? "",
+  };
+}
+
 export async function customProvidersList(): Promise<CustomProvidersView> {
-  if (!hasBackend()) return { list: [], active: "" };
-  const res = await callBinding<CustomProvidersView | null>(
-    "CustomProvidersList",
-  );
-  return { list: asArray(res?.list), active: res?.active ?? "" };
+  if (!hasBackend()) return normalizeCustomProvidersView(null);
+  const res = await callBinding<CustomProvidersView | null>("CustomProvidersList");
+  return normalizeCustomProvidersView(res);
 }
 
 export async function customProvidersSave(
   list: CustomProvider[],
+  expectedRevision: string,
+  options: { dropInvalid?: boolean } = {},
 ): Promise<CustomProvidersView> {
+  const request: CustomProvidersSaveRequest = {
+    providers: list,
+    expectedRevision,
+    dropInvalid: options.dropInvalid || undefined,
+  };
   const res = await callBinding<CustomProvidersView>(
-    "CustomProvidersSave",
-    list,
+    "CustomProvidersSaveWithRevision",
+    request,
   );
-  return { list: asArray(res.list), active: res.active };
+  return normalizeCustomProvidersView(res);
 }
 
 /**

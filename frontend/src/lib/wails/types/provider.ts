@@ -35,6 +35,7 @@ export type ProviderFailureKind =
   | "timeout"
   | "save_failed"
   | "redirect_blocked"
+  | "configuration_error"
   | "provider_error";
 
 export interface ProviderActivationOptions {
@@ -100,8 +101,27 @@ export interface ProviderPreset {
   keyOptional?: boolean;
 }
 
+/** Intake issue for a malformed/invalid persisted custom-provider entry. */
+export interface CustomProviderIssue {
+  index: number;
+  id?: string;
+  name?: string;
+  baseUrl?: string;
+  model?: string;
+  error: string;
+}
+
 /** Daftar provider custom + id yang aktif ("" = Developer API). */
 export interface CustomProvidersView {
   list: CustomProvider[] | null;
   active: string;
+  revision?: string;
+  issues?: CustomProviderIssue[];
+  activeError?: string;
+}
+
+export interface CustomProvidersSaveRequest {
+  providers: CustomProvider[];
+  expectedRevision: string;
+  dropInvalid?: boolean;
 }

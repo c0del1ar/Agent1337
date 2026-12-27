@@ -42,6 +42,10 @@ const GUIDANCE: Record<string, ProviderFailureGuidance> = {
     title: "Redirect blocked",
     recovery: "The endpoint redirected the request. Redirects are blocked to protect credentials — use the final provider Base URL directly.",
   },
+  configuration_error: {
+    title: "Provider configuration error",
+    recovery: "Review or repair the saved provider configuration in Settings → API & Provider.",
+  },
   provider_error: {
     title: "Provider rejected the request",
     recovery: "Review the provider account, quota/rate limits, and endpoint configuration, then retry.",

@@ -50,6 +50,7 @@ const localInfo: ProviderInfo = {
   keyMask: local.apiKey,
   custom: true,
   customName: local.name,
+  models: ["llama"],
   verification: "endpoint_verified",
 };
 
@@ -278,7 +279,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     await screen.findByText(/3 credits/);
-    const check = screen.getByRole("button", { name: "Check /models" });
+    const check = screen.getByRole("button", { name: "Test endpoint" });
     expect(check).toBeTruthy();
     expect(check.getAttribute("title")).toContain("GET /models");
     expect(check.getAttribute("title")).toContain("Balance is refreshed separately");

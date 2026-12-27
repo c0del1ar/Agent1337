@@ -584,8 +584,9 @@ export function IntegrationsLibrary({
                     className="btn btn--ghost btn--sm"
                     onClick={() => void testProvider()}
                     disabled={providerBusy !== null}
+                    title="Tests GET /models discovery only — does not test chat inference or billing"
                   >
-                    {providerBusy === "test" ? "Checking…" : "Check /models"}
+                    {providerBusy === "test" ? "Checking…" : "Test endpoint"}
                   </button>
                   {provider.custom && (
                     <button

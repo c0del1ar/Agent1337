@@ -47,10 +47,17 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     account,
     balanceMsg,
     balanceLoading,
+    identityStatus,
     identityLoading,
     identityError,
+    catalogStatus,
+    catalogLoaded,
     catalogLoading,
     catalogError,
+    catalogIssues,
+    catalogActiveError,
+    presetsLoading,
+    presetsError,
     apiKey,
     setApiKey,
     activating,
@@ -74,6 +81,11 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     hasStoredCustomKey,
     needsEndpointKeyDecision,
     savingProvider,
+    activeCustomSelected,
+    activeModelError,
+    canActivateManaged,
+    activateManagedFromForm,
+    repairInvalidCatalog,
     cpName,
     setCpName,
     cpUrl,
@@ -112,6 +124,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
 
   const [removeConfirmId, setRemoveConfirmId] = useState<string | null>(null);
   const [removeConfirmName, setRemoveConfirmName] = useState("");
+  const [repairConfirmOpen, setRepairConfirmOpen] = useState(false);
 
   // Close a stale remove confirmation if the selected provider/view changes.
   useEffect(() => {
@@ -206,10 +219,16 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
         </button>
       </div>
 
+      {identityLoading && info && (
+        <p className="text-muted settings-note" role="status">
+          Refreshing provider status…
+        </p>
+      )}
       {identityError && (
         <div className="project-inline-error project-inline-error--action" role="alert">
           <span className="project-inline-error-text">
-            Could not load provider status: {identityError}
+            Could not {info ? "refresh" : "load"} provider status: {identityError}
+            {info ? ". Showing last loaded status." : ""}
           </span>
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => loadIdentity()}>
             Retry
@@ -220,16 +239,88 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
         <div className="project-inline-error project-inline-error--action" role="alert">
           <span className="project-inline-error-text">
             Could not load provider catalog: {catalogError}
+            {catalogLoaded ? " — showing last loaded data; reload before changing providers." : ""}
           </span>
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => loadCatalog()}>
             Retry
           </button>
         </div>
       )}
-      {identityLoading && !info && (
-        <p className="text-muted settings-note" role="status">
-          Loading provider status…
-        </p>
+      {presetsError && (
+        <div className="project-inline-error project-inline-error--action" role="alert">
+          <span className="project-inline-error-text">
+            Could not load provider presets: {presetsError}
+          </span>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => loadCatalog()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {catalogIssues.length > 0 && (
+        <div className="project-inline-error project-inline-error--action" role="alert">
+          <span className="project-inline-error-text">
+            <strong>Saved custom provider catalog has invalid entries.</strong>{" "}
+            {catalogIssues.map((issue, i) => (
+              <span key={`${issue.index}-${i}`}>
+                {i > 0 ? " · " : ""}
+                {issue.name || issue.id || "entry"} — {issue.error}
+              </span>
+            ))}
+          </span>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            disabled={cpBusy === "repair"}
+            onClick={() => setRepairConfirmOpen(true)}
+          >
+            Repair catalog
+          </button>
+        </div>
+      )}
+      {catalogActiveError && (
+        <div className="project-inline-error project-inline-error--action" role="alert">
+          <span className="project-inline-error-text">{catalogActiveError}</span>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            disabled={cpBusy === "off"}
+            onClick={() => void deactivateCustom()}
+          >
+            {cpBusy === "off" ? "…" : "Deactivate custom provider"}
+          </button>
+        </div>
+      )}
+      {repairConfirmOpen && (
+        <div className="provider-confirm" role="alertdialog" aria-label="Repair provider catalog">
+          <div className="provider-confirm-title">Remove invalid saved entries?</div>
+          <p className="provider-confirm-text">
+            Valid providers are preserved. Invalid entries
+            {catalogIssues.length > 0 ? ` (${catalogIssues.length})` : ""} and any stored credentials
+            attached to them will be removed. If the active provider is invalid, the active setting is
+            cleared so new conversations use the Agent1337 Developer API route.
+          </p>
+          <div className="provider-confirm-actions">
+            <button
+              type="button"
+              className="btn btn--danger btn--sm"
+              disabled={cpBusy === "repair"}
+              onClick={() => {
+                setRepairConfirmOpen(false);
+                void repairInvalidCatalog();
+              }}
+            >
+              {cpBusy === "repair" ? "Repairing…" : "Remove invalid entries"}
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              disabled={cpBusy === "repair"}
+              onClick={() => setRepairConfirmOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       )}
       {viewChangePanel}
 
@@ -279,14 +370,22 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
             <>
               <div className="provider-detail-head">
                 <span className="provider-detail-name">Agent1337 Developer API</span>
-                {info?.custom ? (
-                  <span className="pill pill--muted mono">inactive</span>
-                ) : info?.hasKey ? (
-                  <span className="pill pill--ok mono">Active</span>
+                {info ? (
+                  info.custom ? (
+                    <span className="pill pill--muted mono">inactive</span>
+                  ) : info.hasKey ? (
+                    <span className="pill pill--ok mono">Active</span>
+                  ) : (
+                    <span className="pill pill--muted mono">not set</span>
+                  )
+                ) : identityLoading || identityStatus === "loading" ? (
+                  <span className="pill pill--muted mono">loading</span>
+                ) : identityError || identityStatus === "error" ? (
+                  <span className="pill pill--error mono">status unavailable</span>
                 ) : (
-                  <span className="pill pill--muted mono">not set</span>
+                  <span className="pill pill--muted mono">unknown</span>
                 )}
-                {!info?.custom && info?.hasKey && (
+                {info && !info.custom && info.hasKey && (
                   <span
                     className={`pill pill--${managedVerification.tone === "ok" ? "ok" : managedVerification.tone === "error" ? "error" : managedVerification.tone === "warn" ? "warn" : "muted"} mono`}
                     title="Session verification state for the active route"
@@ -295,145 +394,167 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                   </span>
                 )}
               </div>
-              <div className="settings-rows">
-                <div className="settings-row">
-                  <div className="settings-row-text">
-                    <div className="settings-row-title">Endpoint</div>
-                    <div className="settings-row-desc">
-                      {info?.custom ? (
-                        <>
-                          Inactive — active provider is{" "}
-                          <span className="mono">{info.customName || "a custom provider"}</span>.
-                        </>
-                      ) : (
-                        <>
-                          Agent1337 — <span className="mono">{info?.baseUrl || "…"}</span>
-                          {info?.model ? (
-                            <> · model <span className="mono">{info.model}</span></>
-                          ) : null}
-                        </>
-                      )}
-                    </div>
-                  </div>
+              {!info && (identityLoading || identityStatus === "loading") && (
+                <div className="provider-status-state" role="status">
+                  Loading provider status…
                 </div>
-
-                <div className="settings-row">
-                  <div className="settings-row-text">
-                    <div className="settings-row-title">API key</div>
-                    <div className="settings-row-desc">
-                      {info?.custom ? (
-                        "Managed credential status is hidden while a custom provider is active. Paste a managed key to switch back to the built-in Developer API."
-                      ) : info?.hasKey ? (
-                        <>
-                          Stored <span className="mono">{info.keyMask}</span>
-                          {info.fromEnv ? " · from env" : ""} — paste a new key to re-activate.
-                        </>
-                      ) : (
-                        "Paste your key to activate the built-in Developer API."
-                      )}
-                    </div>
-                  </div>
-                  <div className="settings-row-control">
-                    <input
-                      className="input settings-input mono"
-                      type="password"
-                      placeholder="sk-…"
-                      aria-label="Developer API key"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && apiKey.trim()) void activate();
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn--primary btn--sm"
-                      onClick={activate}
-                      disabled={activating || !apiKey.trim() || Boolean(info?.custom)}
-                    >
-                      {activating ? "…" : "Activate"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={test}
-                      disabled={testing || Boolean(info?.custom) || !info?.hasKey}
-                      title={
-                        info?.custom
-                          ? "Managed endpoint check is unavailable while a custom provider is active"
-                          : "Verify endpoint discovery with GET /models; does not test chat responses or billing. Balance is refreshed separately."
-                      }
-                    >
-                      {testing ? "…" : "Check /models"}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="settings-row">
-                  <div className="settings-row-text">
-                    <div className="settings-row-title">Credits &amp; usage</div>
-                    <div className="settings-row-desc">
-                      {info?.custom ? (
-                        "Credits & usage are available only while the Agent1337 Developer API is active."
-                      ) : balanceLoading && !account ? (
-                        "Loading balance…"
-                      ) : balanceLine ? (
-                        <>
-                          Balance: <strong>{balanceLine}</strong>
-                          {usageLine ? <> — {usageLine}</> : null}
-                        </>
-                      ) : (
-                        <>
-                          {balanceMsg ??
-                            (info?.hasKey
-                              ? "Balance not loaded — use Refresh."
-                              : "Not activated yet — paste your developer API key above.")}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <div className="settings-row-control">
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => void refreshBalance()}
-                      disabled={Boolean(info?.custom) || !info?.hasKey || balanceLoading}
-                      title={
-                        info?.custom
-                          ? "Managed balance is unavailable while a custom provider is active"
-                          : "Refresh balance and usage from /api/me"
-                      }
-                    >
-                      {balanceLoading ? "…" : "Refresh"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {saved && (
-                <p
-                  className={`settings-feedback ${
-                    saved.kind === "ok" ? "text-ok" : saved.kind === "warn" ? "text-warn" : "text-error"
-                  }`}
-                  role={saved.kind === "error" ? "alert" : "status"}
-                >
-                  {saved.msg}
+              )}
+              {!info && !(identityLoading || identityStatus === "loading") && (identityError || identityStatus === "error") && (
+                <p className="text-muted settings-note" role="status">
+                  Provider status unavailable — use Retry above.
                 </p>
               )}
-              {testResult && (
-                <p
-                  className={`settings-feedback ${
-                    testResult.startsWith("OK") ? "text-ok" : "text-error"
-                  }`}
-                  role={testResult.startsWith("OK") ? "status" : "alert"}
-                >
-                  {testResult}
+              {!info && !(identityLoading || identityStatus === "loading") && !identityError && identityStatus !== "error" && (
+                <p className="text-muted settings-note" role="status">
+                  Provider status is not available in this environment.
                 </p>
               )}
-              <p className="text-muted settings-note">
-                {ENCRYPTION_COPY} Keys are sent only to the active endpoint and are never written to the
-                audit trail or logs.
-              </p>
+              {info && (
+                <>
+                  <div className="settings-rows">
+                    <div className="settings-row">
+                      <div className="settings-row-text">
+                        <div className="settings-row-title">Endpoint</div>
+                        <div className="settings-row-desc">
+                          {info.custom ? (
+                            <>
+                              Inactive — active provider is{" "}
+                              <span className="mono">{info.customName || "a custom provider"}</span>.
+                            </>
+                          ) : (
+                            <>
+                              Agent1337 — <span className="mono">{info.baseUrl || "…"}</span>
+                              {info.model ? (
+                                <> · model <span className="mono">{info.model}</span></>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="settings-row">
+                      <div className="settings-row-text">
+                        <div className="settings-row-title">API key</div>
+                        <div className="settings-row-desc">
+                          {info.custom ? (
+                            "Managed credential status is hidden while a custom provider is active. Paste a managed key to switch back to the built-in Developer API."
+                          ) : info.hasKey ? (
+                            <>
+                              Stored <span className="mono">{info.keyMask}</span>
+                              {info.fromEnv ? " · from env" : ""} — paste a new key to re-activate.
+                            </>
+                          ) : (
+                            "Paste your key to activate the built-in Developer API."
+                          )}
+                        </div>
+                      </div>
+                      <div className="settings-row-control">
+                        <input
+                          className="input settings-input mono"
+                          type="password"
+                          placeholder="sk-…"
+                          aria-label="Developer API key"
+                          value={apiKey}
+                          onChange={(e) => setApiKey(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && canActivateManaged) {
+                              e.preventDefault();
+                              void activateManagedFromForm();
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn--primary btn--sm"
+                          onClick={() => void activateManagedFromForm()}
+                          disabled={!canActivateManaged}
+                        >
+                          {activating ? "…" : "Activate"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          onClick={test}
+                          disabled={testing || Boolean(info.custom) || !info.hasKey}
+                          title={
+                            info.custom
+                              ? "Managed endpoint test is unavailable while a custom provider is active"
+                              : "Tests GET /models discovery only — does not test chat inference or billing. Balance is refreshed separately."
+                          }
+                        >
+                          {testing ? "…" : "Test endpoint"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="settings-row">
+                      <div className="settings-row-text">
+                        <div className="settings-row-title">Credits &amp; usage</div>
+                        <div className="settings-row-desc">
+                          {info.custom ? (
+                            "Credits & usage are available only while the Agent1337 Developer API is active."
+                          ) : balanceLoading && !account ? (
+                            "Loading balance…"
+                          ) : balanceLine ? (
+                            <>
+                              Balance: <strong>{balanceLine}</strong>
+                              {usageLine ? <> — {usageLine}</> : null}
+                            </>
+                          ) : (
+                            <>
+                              {balanceMsg ??
+                                (info.hasKey
+                                  ? "Balance not loaded — use Refresh."
+                                  : "Not activated yet — paste your developer API key above.")}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="settings-row-control">
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          onClick={() => void refreshBalance()}
+                          disabled={Boolean(info.custom) || !info.hasKey || balanceLoading}
+                          title={
+                            info.custom
+                              ? "Managed balance is unavailable while a custom provider is active"
+                              : "Refresh balance and usage from /api/me"
+                          }
+                        >
+                          {balanceLoading ? "…" : "Refresh"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {saved && (
+                    <p
+                      className={`settings-feedback ${
+                        saved.kind === "ok" ? "text-ok" : saved.kind === "warn" ? "text-warn" : "text-error"
+                      }`}
+                      role={saved.kind === "error" ? "alert" : "status"}
+                    >
+                      {saved.msg}
+                    </p>
+                  )}
+                  {testResult && (
+                    <p
+                      className={`settings-feedback ${
+                        testResult.startsWith("OK") ? "text-ok" : "text-error"
+                      }`}
+                      role={testResult.startsWith("OK") ? "status" : "alert"}
+                    >
+                      {testResult}
+                    </p>
+                  )}
+                  <p className="text-muted settings-note">
+                    {ENCRYPTION_COPY} Keys are sent only to the active endpoint and are never written to the
+                    audit trail or logs.
+                  </p>
+                </>
+              )}
             </>
           )}
 
@@ -486,9 +607,32 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                         type="checkbox"
                         checked={clearProviderKey}
                         aria-label="Clear saved API key and continue without a key"
+                        disabled={providerDraft.apiKey.trim().length > 0}
                         onChange={(e) => setClearProviderKey(e.target.checked)}
                       />
                       <span>Clear saved key and continue without a key</span>
+                    </label>
+                  </div>
+                )}
+                {!endpointChanged && hasStoredCustomKey && (
+                  <div className="provider-endpoint-warning">
+                    <p className="settings-note">
+                      Leave the API key field blank to keep the stored key. Removing it makes this endpoint
+                      unauthenticated{activeCustomSelected ? " for the active connection" : ""}; this takes
+                      effect only after you save.{" "}
+                      {activeCustomSelected
+                        ? "The active route stays unchanged until Save succeeds."
+                        : ""}
+                    </p>
+                    <label className="provider-clear-key">
+                      <input
+                        type="checkbox"
+                        checked={clearProviderKey}
+                        aria-label="Remove stored API key and continue without a key"
+                        disabled={providerDraft.apiKey.trim().length > 0}
+                        onChange={(e) => setClearProviderKey(e.target.checked)}
+                      />
+                      <span>Remove stored API key and continue without a key</span>
                     </label>
                   </div>
                 )}
@@ -501,11 +645,13 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                       value={providerDraft.apiKey}
                       aria-label="Provider API key"
                       placeholder={
-                        hasStoredCustomKey
-                          ? endpointChanged
-                            ? "Enter a replacement key for the new endpoint"
-                            : "Stored key present — leave blank to keep, or type a new key"
-                          : "Optional for local endpoints"
+                        clearProviderKey && !providerDraft.apiKey.trim()
+                          ? "Stored key will be removed on save"
+                          : hasStoredCustomKey
+                            ? endpointChanged
+                              ? "Enter a replacement key for the new endpoint"
+                              : "Stored key present — leave blank to keep, or type a new key"
+                            : "Optional for local endpoints"
                       }
                       onChange={(e) => {
                         setProviderDraft({ ...providerDraft, apiKey: e.target.value });
@@ -523,15 +669,25 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                   </div>
                 </label>
                 <label className="field">
-                  <span>Model (optional — manual model)</span>
+                  <span>
+                    {activeCustomSelected
+                      ? "Model (required for the active provider)"
+                      : "Model (optional — manual model)"}
+                  </span>
                   <input
-                    className="input settings-input mono"
+                    className={`input settings-input mono${activeModelError ? " is-invalid" : ""}`}
                     value={providerDraft.model}
                     aria-label="Provider model"
+                    aria-invalid={activeModelError ? true : undefined}
                     title="Used when /models discovery is unsupported; manual activation requires explicit confirmation"
                     onChange={(e) => setProviderDraft({ ...providerDraft, model: e.target.value })}
                   />
                 </label>
+                {activeModelError && (
+                  <p className="settings-feedback text-error" role="alert">
+                    {activeModelError}
+                  </p>
+                )}
                 <p className="text-muted settings-note">
                   {ENCRYPTION_COPY} Endpoint changes require an explicit key decision; credentials are
                   never reused across different endpoints.
@@ -545,13 +701,16 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                   disabled={
                     savingProvider ||
                     needsEndpointKeyDecision ||
+                    Boolean(activeModelError) ||
                     !providerDraft.name.trim() ||
                     !providerDraft.baseUrl.trim().startsWith("http")
                   }
                   title={
-                    needsEndpointKeyDecision
-                      ? "Enter a replacement key or explicitly choose to continue without a key"
-                      : undefined
+                    activeModelError
+                      ? activeModelError
+                      : needsEndpointKeyDecision
+                        ? "Enter a replacement key or explicitly choose to continue without a key"
+                        : undefined
                   }
                   onClick={() => void saveProviderDraft()}
                 >
@@ -639,6 +798,9 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
               </div>
               {confirmationPanel}
               <div className="settings-sublabel">Quick add — known providers</div>
+              {presetsLoading && presets.length === 0 && (
+                <p className="settings-feedback text-muted" role="status">Loading provider presets…</p>
+              )}
               {presets.length > 0 && (
                 <div className="provider-cards" role="group" aria-label="Choose a provider">
                   {presets.map((p) => {

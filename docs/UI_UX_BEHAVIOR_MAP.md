@@ -321,7 +321,7 @@ Full-screen overlay with header (Back to Workspace, title, theme switcher), left
 |---|---|
 | Basic | Workspace info/path/DB size, theme/appearance, general preferences |
 | Performance | Smart Agent/performance controls and explanatory copy |
-| API & Provider | Built-in provider and custom provider master-detail; activation/verification states, Check /models discovery, separate balance refresh, model ownership; custom provider add/edit (stored key never prefilled), endpoint-change key decision, in-app removal confirm, preset quick-add; encrypted-storage disclosure |
+| API & Provider | Built-in provider and custom provider master-detail; activation/verification states, Test endpoint discovery (GET /models), separate balance refresh, model ownership; custom provider add/edit (stored key never prefilled), endpoint-change key decision, in-app removal confirm, preset quick-add; encrypted-storage disclosure |
 | Shell & Security | Deny list tools, path deny list, shell/native bypass, computer-control opt-in/confirmation, dangerous-action posture |
 | MCP Servers | Server config editor, env/headers masked, add/remove, presets, import parser, test connection, restart, diagnostics, OAuth connect/disconnect/status, enable/risk/allowlist |
 | Bug Hunting Platform | Global/project mode controls, HackerOne token (never pre-filled/displayed), platform login/status |

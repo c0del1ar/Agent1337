@@ -63,10 +63,18 @@ export function useProviderSettings() {
   const customs = useProviderStore((s) => s.customs);
   const customActive = useProviderStore((s) => s.customActive);
   const presets = useProviderStore((s) => s.presets);
+  const identityStatus = useProviderStore((s) => s.identityStatus);
   const identityLoading = useProviderStore((s) => s.identityLoading);
   const identityError = useProviderStore((s) => s.identityError);
+  const catalogStatus = useProviderStore((s) => s.catalogStatus);
+  const catalogLoaded = useProviderStore((s) => s.catalogLoaded);
   const catalogLoading = useProviderStore((s) => s.catalogLoading);
   const catalogError = useProviderStore((s) => s.catalogError);
+  const catalogRevision = useProviderStore((s) => s.catalogRevision);
+  const catalogIssues = useProviderStore((s) => s.catalogIssues);
+  const catalogActiveError = useProviderStore((s) => s.catalogActiveError);
+  const presetsLoading = useProviderStore((s) => s.presetsLoading);
+  const presetsError = useProviderStore((s) => s.presetsError);
   const balanceLoading = useProviderStore((s) => s.balanceLoading);
   const storeMutating = useProviderStore((s) => s.mutating);
 
@@ -114,6 +122,13 @@ export function useProviderSettings() {
         normalizeEndpointForUi(providerDraft.baseUrl),
   );
   const hasStoredCustomKey = Boolean(selectedCustom?.apiKey);
+  const activeCustomSelected = Boolean(
+    selectedCustom && customActive !== "" && customActive === selectedCustom.id,
+  );
+  const activeModelError =
+    activeCustomSelected && !providerDraft.model.trim()
+      ? "Model is required for the active custom provider — enter a model name, or deactivate/remove it."
+      : null;
   const needsEndpointKeyDecision =
     endpointChanged && hasStoredCustomKey && !providerDraft.apiKey.trim() && !clearProviderKey;
 
@@ -327,6 +342,20 @@ export function useProviderSettings() {
     }
   };
 
+  const canActivateManaged =
+    apiKey.trim().length > 0 &&
+    !activating &&
+    !testing &&
+    !savingProvider &&
+    !presetBusy &&
+    cpBusy === "" &&
+    !storeMutating;
+
+  const activateManagedFromForm = async () => {
+    if (!canActivateManaged || actionRef.current) return;
+    await activate();
+  };
+
   const activateCustom = async (id: string) => {
     if (actionRef.current) return;
     await runAction(async () => {
@@ -445,6 +474,22 @@ export function useProviderSettings() {
     });
   };
 
+  const repairInvalidCatalog = async () => {
+    if (actionRef.current) return;
+    await runAction(async () => {
+      setCpMsg(null);
+      setCpBusy("repair");
+      try {
+        await useProviderStore.getState().saveCustomProviders(customs, { dropInvalid: true });
+        setCpMsg({ kind: "ok", msg: "Provider catalog repaired — invalid entries were removed." });
+      } catch (err) {
+        setCpMsg({ kind: "error", msg: errText(err) });
+      } finally {
+        setCpBusy("");
+      }
+    });
+  };
+
   const openCustom = (id: string) => {
     requestViewChange({ kind: "custom", id });
   };
@@ -459,11 +504,15 @@ export function useProviderSettings() {
       });
       return;
     }
+    if (activeModelError) {
+      setCpMsg({ kind: "error", msg: activeModelError });
+      return;
+    }
     await runAction(async () => {
     setSavingProvider(true);
     setCpMsg(null);
     try {
-      const explicitClear = endpointChanged && clearProviderKey && !providerDraft.apiKey.trim();
+      const explicitClear = clearProviderKey && !providerDraft.apiKey.trim();
       const next = customs.map((c) =>
         c.id === id
           ? {
@@ -471,7 +520,7 @@ export function useProviderSettings() {
               name: providerDraft.name.trim(),
               baseUrl: providerDraft.baseUrl.trim(),
               apiKey: explicitClear ? "" : providerDraft.apiKey,
-              model: providerDraft.model.trim() || undefined,
+              model: providerDraft.model.trim(),
               clearApiKey: explicitClear || undefined,
             }
           : c,
@@ -526,15 +575,19 @@ export function useProviderSettings() {
   };
 
   const activate = async () => {
-    if (actionRef.current) return;
+    if (actionRef.current || activating) return;
+    const trimmed = apiKey.trim();
+    if (!trimmed) return;
     await runAction(async () => {
     setActivating(true);
     setSaved(null);
     try {
-      const next = await useProviderStore.getState().activateManaged(apiKey.trim());
+      const next = await useProviderStore.getState().activateManaged(trimmed);
       setApiKey("");
+      setPendingConfirmation(null);
       setSaved({ kind: "ok", msg: `Activated — model: ${next.model || "?"}` });
     } catch (err) {
+      // Failed activation leaves the previous route/model untouched.
       setSaved({ kind: "error", msg: errText(err) });
     } finally {
       setActivating(false);
@@ -567,10 +620,18 @@ export function useProviderSettings() {
     account,
     balanceMsg,
     balanceLoading,
+    identityStatus,
     identityLoading,
     identityError,
+    catalogStatus,
+    catalogLoaded,
     catalogLoading,
     catalogError,
+    catalogRevision,
+    catalogIssues,
+    catalogActiveError,
+    presetsLoading,
+    presetsError,
     apiKey,
     setApiKey,
     activating,
@@ -597,6 +658,11 @@ export function useProviderSettings() {
     hasStoredCustomKey,
     needsEndpointKeyDecision,
     savingProvider,
+    activeCustomSelected,
+    activeModelError,
+    canActivateManaged,
+    activateManagedFromForm,
+    repairInvalidCatalog,
     cpName,
     setCpName,
     cpUrl,

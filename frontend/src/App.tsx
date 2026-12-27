@@ -453,8 +453,8 @@ export default function App() {
   // ModelFlyout, Settings, and Library read one synchronized source.
   useEffect(() => {
     const provider = useProviderStore.getState();
-    if (!provider.identityLoaded && !provider.identityLoading) void provider.loadIdentity();
-    if (!provider.catalogLoaded && !provider.catalogLoading) void provider.loadCatalog();
+    if (provider.identityStatus === "uninitialized") void provider.loadIdentity();
+    if (provider.catalogStatus === "uninitialized") void provider.loadCatalog();
   }, []);
 
   useEffect(() => {

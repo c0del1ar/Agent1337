@@ -70,6 +70,12 @@ export function providerStatusView(
         detail: "Endpoint discovery is unavailable or invalid — review the endpoint and manual model",
         tone: "warn",
       };
+    case "configuration_error":
+      return {
+        label: "Configuration error",
+        detail: "Saved provider configuration is invalid — repair or deactivate it in Settings → API & Provider",
+        tone: "error",
+      };
     case "active_unverified":
       return {
         label: "Active · not verified",
@@ -79,7 +85,7 @@ export function providerStatusView(
     case "not_checked":
       return {
         label: "Configured · not checked",
-        detail: "Provider configured — run Check /models in Settings to verify the endpoint",
+        detail: "Provider configured — run Test endpoint in Settings to verify the endpoint",
         tone: "idle",
       };
     case "endpoint_verified":

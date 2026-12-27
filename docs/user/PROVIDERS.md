@@ -14,10 +14,10 @@ The built-in provider uses the app's Developer API endpoint.
    key and discover available models, then stores the selected model.
 4. Pick or switch the active model from the composer's model flyout.
 
-The **Check /models** action verifies endpoint discovery with
-`GET /models` and reports latency/success. It does not test a chat completion
-or billing; **Credits & usage** is fetched separately from `GET /api/me` by
-the Refresh control. Each check records an audit `provider.test` event with
+The **Test endpoint** action verifies endpoint discovery with `GET /models`
+and reports latency/success. It does not test a chat completion or billing;
+**Credits & usage** is fetched separately from `GET /api/me` by the Refresh
+control. Each check records an audit `provider.test` event with
 the sanitized endpoint/model and failure classification, never the key.
 
 ### Key handling
@@ -93,7 +93,7 @@ succeeds. States are separate from configuration/active state:
   Timed out / Verification unavailable** — classified failures that block
   activation and preserve the previously active provider where applicable
 
-Use **Check /models** after activating a provider. The composer model picker
+Use **Test endpoint** after activating a provider. The composer model picker
 shares the active route, cached model list, and verification state with
 Settings and Library Integrations without a reload. Errors in UI copy use
 consistent English recovery guidance and never include raw credentials or

@@ -2,8 +2,8 @@
  * providerStore — single shared source of truth for the active provider
  * route, custom provider catalog, presets, balance, and session verification
  * evidence. Backend remains authoritative; components read from this store
- * and send mutations through its actions so Settings, ModelFlyout, Library
- * Integrations, and status surfaces stay synchronized without reload.
+ * and send mutations through revision-aware actions so Settings, ModelFlyout,
+ * Library Integrations, and status surfaces stay synchronized without reload.
  *
  * Raw API keys are never stored here: forms keep drafts locally, mutations
  * forward typed replacement keys, and catalog entries contain only masks.
@@ -23,6 +23,7 @@ import {
   providerSetModel,
   providerTest,
   type CustomProvider,
+  type CustomProviderIssue,
   type CustomProvidersView,
   type ProviderAccount,
   type ProviderActivationOptions,
@@ -42,16 +43,26 @@ function configuredFromInfo(info: ProviderInfo | null): boolean | null {
   return Boolean(info.custom || info.hasKey);
 }
 
+type LoadStatus = "uninitialized" | "loading" | "ready" | "error";
+
 interface ProviderStoreState {
   info: ProviderInfo | null;
   account: ProviderAccount | null;
   balanceMsg: string | null;
   customs: CustomProvider[];
   customActive: string;
+  catalogRevision: string;
+  catalogIssues: CustomProviderIssue[];
+  catalogActiveError: string;
   presets: ProviderPreset[];
 
+  identityStatus: LoadStatus;
   identityLoaded: boolean;
+  catalogStatus: LoadStatus;
   catalogLoaded: boolean;
+  presetsStatus: LoadStatus;
+  presetsLoading: boolean;
+  presetsError: string | null;
   identityLoading: boolean;
   identityError: string | null;
   catalogLoading: boolean;
@@ -75,7 +86,7 @@ interface ProviderStoreState {
   deactivateCustom: () => Promise<void>;
   saveCustomProviders: (
     list: CustomProvider[],
-    options?: { refresh?: boolean },
+    options?: { refresh?: boolean; dropInvalid?: boolean },
   ) => Promise<CustomProvidersView>;
   removeCustom: (id: string) => Promise<void>;
   testProvider: () => Promise<ProviderTestResult>;
@@ -85,6 +96,7 @@ interface ProviderStoreState {
 let identitySeq = 0;
 let balanceSeq = 0;
 let catalogSeq = 0;
+let presetsSeq = 0;
 let mutationSeq = 0;
 let modelsSeq = 0;
 
@@ -94,9 +106,17 @@ const INITIAL = {
   balanceMsg: null as string | null,
   customs: [] as CustomProvider[],
   customActive: "",
+  catalogRevision: "",
+  catalogIssues: [] as CustomProviderIssue[],
+  catalogActiveError: "",
   presets: [] as ProviderPreset[],
+  identityStatus: "uninitialized" as LoadStatus,
   identityLoaded: false,
+  catalogStatus: "uninitialized" as LoadStatus,
   catalogLoaded: false,
+  presetsStatus: "uninitialized" as LoadStatus,
+  presetsLoading: false,
+  presetsError: null as string | null,
   identityLoading: false,
   identityError: null as string | null,
   catalogLoading: false,
@@ -114,9 +134,18 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
     useChatStore.getState().setProviderConfigured(configuredFromInfo(info));
   };
 
-  const clearBalance = () => {
-    balanceSeq += 1;
-    set({ account: null, balanceMsg: null, balanceLoading: false });
+  const applyCatalogView = (view: CustomProvidersView) => {
+    set({
+      customs: view.list ?? [],
+      customActive: view.active ?? "",
+      catalogRevision: view.revision ?? "",
+      catalogIssues: view.issues ?? [],
+      catalogActiveError: view.activeError ?? "",
+      catalogStatus: "ready",
+      catalogLoaded: true,
+      catalogLoading: false,
+      catalogError: null,
+    });
   };
 
   const loadBalanceFor = (info: ProviderInfo | null): Promise<void> => {
@@ -143,11 +172,13 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
 
   const beginMutation = (name: string): number => {
     const seq = ++mutationSeq;
-    // Invalidate every in-flight read so an older response cannot overwrite
-    // a newer mutation or pending state.
+    // Invalidate in-flight reads so an older response cannot overwrite a
+    // newer mutation/reconciliation. Read-only endpoint tests use separate
+    // probe guards and never call this.
     identitySeq += 1;
     balanceSeq += 1;
     catalogSeq += 1;
+    presetsSeq += 1;
     modelsSeq += 1;
     set({
       mutating: name,
@@ -160,61 +191,87 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
   };
 
   const finishMutation = (seq: number) => {
+    // Never clear a newer operation's busy indicator.
     if (seq === mutationSeq) set({ mutating: null });
   };
 
-  // Fetch backend truth after a mutation: catalog -> identity -> balance.
-  // All stages are guarded by the mutation generation.
-  const syncAfterMutation = async (seq: number): Promise<void> => {
-    const reqIdentity = ++identitySeq;
-    const reqCatalog = ++catalogSeq;
+  const requireTrustworthyCatalog = (): string | null => {
+    const st = get();
+    if (st.catalogStatus === "ready" && st.catalogLoaded) return null;
+    if (st.catalogStatus === "loading" || st.catalogLoading) {
+      return "provider catalog is still loading — wait for it to finish before changing providers";
+    }
+    if (st.catalogStatus === "error" || st.catalogError) {
+      return "provider catalog could not be loaded — reload it before changing providers";
+    }
+    return "provider catalog is not loaded yet — reload it before changing providers";
+  };
+
+  const refreshIdentityAfterMutation = async (
+    seq: number,
+    providedInfo?: ProviderInfo | null,
+  ): Promise<void> => {
+    const req = ++identitySeq;
+    if (providedInfo !== undefined) {
+      if (seq !== mutationSeq || req !== identitySeq) return;
+      applyInfo(providedInfo);
+      set({
+        identityStatus: "ready",
+        identityLoaded: true,
+        identityLoading: false,
+        identityError: null,
+      });
+      await loadBalanceFor(providedInfo);
+      return;
+    }
     set({
+      identityStatus: "loading",
       identityLoading: true,
-      catalogLoading: true,
       identityError: null,
-      catalogError: null,
     });
     try {
-      const view = await customProvidersList();
-      if (seq !== mutationSeq) return;
-      if (reqCatalog === catalogSeq) {
-        set({
-          customs: view.list ?? [],
-          customActive: view.active ?? "",
-          catalogLoading: false,
-          catalogError: null,
-        });
-      }
-    } catch (err) {
-      if (seq !== mutationSeq) return;
-      set({
-        catalogLoading: false,
-        identityLoading: false,
-        catalogError: errText(err),
-        identityError: errText(err),
-        catalogLoaded: true,
-        identityLoaded: true,
-        mutating: null,
-      });
-      return;
-    }
-    try {
       const info = await providerGet();
-      if (seq !== mutationSeq || reqIdentity !== identitySeq) return;
+      if (seq !== mutationSeq || req !== identitySeq) return;
       applyInfo(info);
-      set({ identityLoading: false, identityError: null, identityLoaded: true });
+      set({
+        identityStatus: "ready",
+        identityLoaded: true,
+        identityLoading: false,
+        identityError: null,
+      });
       await loadBalanceFor(info);
     } catch (err) {
-      if (seq !== mutationSeq) return;
+      if (seq !== mutationSeq || req !== identitySeq) return;
+      // Preserve last-known-good info; expose a recoverable refresh error.
       set({
+        identityStatus: "error",
+        identityLoaded: true,
         identityLoading: false,
         identityError: errText(err),
-        identityLoaded: true,
-        mutating: null,
+        account: get().info ? get().account : null,
+        balanceMsg: null,
+        balanceLoading: false,
       });
-      return;
     }
-    finishMutation(seq);
+  };
+
+  const refreshCatalogAfterMutation = async (seq: number): Promise<void> => {
+    const req = ++catalogSeq;
+    set({ catalogStatus: "loading", catalogLoading: true, catalogError: null });
+    try {
+      const view = await customProvidersList();
+      if (seq !== mutationSeq || req !== catalogSeq) return;
+      applyCatalogView(view);
+    } catch (err) {
+      if (seq !== mutationSeq || req !== catalogSeq) return;
+      // Preserve last-known-good catalog data and revision; mark it
+      // untrustworthy so catalog-dependent mutations require a reload.
+      set({
+        catalogStatus: "error",
+        catalogLoading: false,
+        catalogError: errText(err),
+      });
+    }
   };
 
   return {
@@ -224,23 +281,33 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
 
     loadIdentity: () => {
       const req = ++identitySeq;
-      set({ identityLoading: true, identityError: null });
+      set({
+        identityStatus: "loading",
+        identityLoading: true,
+        identityError: null,
+      });
       return providerGet()
         .then((info) => {
           if (req !== identitySeq) return;
           applyInfo(info);
-          set({ identityLoading: false, identityError: null, identityLoaded: true });
+          set({
+            identityStatus: "ready",
+            identityLoaded: true,
+            identityLoading: false,
+            identityError: null,
+          });
           return loadBalanceFor(info);
         })
         .catch((err) => {
           if (req !== identitySeq) return;
-          applyInfo(null);
-          balanceSeq += 1;
+          // Do not turn an unknown/failed identity into a false empty state.
+          const hadInfo = get().info !== null;
           set({
-            identityLoading: false,
+            identityStatus: "error",
             identityLoaded: true,
+            identityLoading: false,
             identityError: errText(err),
-            account: null,
+            account: hadInfo ? get().account : null,
             balanceMsg: null,
             balanceLoading: false,
           });
@@ -248,33 +315,52 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
     },
 
     loadCatalog: () => {
-      const req = ++catalogSeq;
-      set({ catalogLoading: true, catalogError: null });
-      const listPromise = customProvidersList();
-      const presetsPromise = providerPresets();
-      return Promise.all([listPromise, presetsPromise])
-        .then(([view, presets]) => {
-          if (req !== catalogSeq) return;
-          set({
-            customs: view.list ?? [],
-            customActive: view.active ?? "",
-            presets: presets ?? [],
-            catalogLoaded: true,
-            catalogLoading: false,
-            catalogError: null,
-          });
+      const reqCatalog = ++catalogSeq;
+      const reqPresets = ++presetsSeq;
+      set({
+        catalogStatus: "loading",
+        catalogLoading: true,
+        catalogError: null,
+        presetsStatus: "loading",
+        presetsLoading: true,
+        presetsError: null,
+      });
+      const listPromise = customProvidersList()
+        .then((view) => {
+          if (reqCatalog !== catalogSeq) return;
+          applyCatalogView(view);
         })
         .catch((err) => {
-          if (req !== catalogSeq) return;
+          if (reqCatalog !== catalogSeq) return;
+          // Preserve last-known-good catalog; never treat failure as a
+          // successfully loaded empty list.
           set({
-            customs: [],
-            customActive: "",
-            presets: [],
-            catalogLoaded: true,
+            catalogStatus: "error",
             catalogLoading: false,
             catalogError: errText(err),
           });
         });
+      const presetsPromise = providerPresets()
+        .then((presets) => {
+          if (reqPresets !== presetsSeq) return;
+          set({
+            presets: presets ?? [],
+            presetsStatus: "ready",
+            presetsLoading: false,
+            presetsError: null,
+          });
+        })
+        .catch((err) => {
+          if (reqPresets !== presetsSeq) return;
+          // Preset failure is isolated from the custom-provider catalog and
+          // preserves the last-known-good presets list.
+          set({
+            presetsStatus: "error",
+            presetsLoading: false,
+            presetsError: errText(err),
+          });
+        });
+      return Promise.all([listPromise, presetsPromise]).then(() => undefined);
     },
 
     refreshBalance: () => {
@@ -283,13 +369,17 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
         .then((info) => {
           if (reqIdentity !== identitySeq) return;
           applyInfo(info);
-          set({ identityError: null, identityLoading: false, identityLoaded: true });
+          set({
+            identityStatus: "ready",
+            identityLoaded: true,
+            identityError: null,
+            identityLoading: false,
+          });
           return loadBalanceFor(info);
         })
         .catch((err) => {
           if (reqIdentity !== identitySeq) return;
           set({
-            account: null,
             balanceMsg: errText(err),
             balanceLoading: false,
           });
@@ -297,34 +387,65 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
     },
 
     loadModels: () => {
-      const info = get().info;
-      if (!info || (!info.custom && !info.hasKey)) {
-        return Promise.resolve(info?.models ?? []);
+      const infoBefore = get().info;
+      if (!infoBefore || (!infoBefore.custom && !infoBefore.hasKey)) {
+        return Promise.resolve(infoBefore?.models ?? []);
       }
+      const startIdentity = identitySeq;
       const req = ++modelsSeq;
       set({ modelsLoading: true });
       return providerModels()
         .then((ids) => {
           if (req !== modelsSeq) return ids;
           const current = get().info;
-          if (current) {
-            const verification =
-              current.model && ids.length > 0
-                ? ids.includes(current.model)
-                  ? "endpoint_verified"
-                  : "model_unavailable"
-                : current.verification;
-            applyInfo({ ...current, models: ids, verification });
+          if (
+            startIdentity !== identitySeq ||
+            !current ||
+            current.custom !== infoBefore.custom ||
+            current.baseUrl !== infoBefore.baseUrl ||
+            current.model !== infoBefore.model
+          ) {
+            set({ modelsLoading: false });
+            return ids;
           }
+          const selected = (current.model ?? "").trim();
+          const verification =
+            selected && ids.includes(selected)
+              ? "endpoint_verified"
+              : "model_unavailable";
+          applyInfo({ ...current, models: ids, verification });
           set({ modelsLoading: false });
           return ids;
         })
-        .catch((err) => {
-          if (req === modelsSeq) {
-            set({ modelsLoading: false });
-            // The backend updates session verification on discovery failure;
-            // refresh identity so status surfaces reflect the failure honestly.
-            void get().loadIdentity();
+        .catch(async (err) => {
+          if (req !== modelsSeq) throw err;
+          set({ modelsLoading: false });
+          if (startIdentity === identitySeq) {
+            // Backend discovery failure updates session verification; fetch
+            // identity directly with the same probe guard (never clobber a
+            // newer route/mutation).
+            try {
+              const info = await providerGet();
+              if (req === modelsSeq && startIdentity === identitySeq) {
+                const current = get().info;
+                if (
+                  current &&
+                  current.custom === infoBefore.custom &&
+                  current.baseUrl === infoBefore.baseUrl &&
+                  current.model === infoBefore.model
+                ) {
+                  applyInfo(info);
+                  set({
+                    identityStatus: "ready",
+                    identityLoaded: true,
+                    identityError: null,
+                    identityLoading: false,
+                  });
+                }
+              }
+            } catch {
+              // Keep the original discovery error for the caller.
+            }
           }
           throw err;
         });
@@ -335,38 +456,38 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
       try {
         const info = await providerActivate(key.trim());
         if (seq === mutationSeq) {
-          applyInfo(info);
-          set({
-            customActive: "",
-            identityLoading: false,
-            identityError: null,
-            identityLoaded: true,
-            catalogLoading: false,
-            catalogError: null,
-          });
-          void loadBalanceFor(info);
-          finishMutation(seq);
+          // Backend clears custom_active atomically; keep catalog truthful
+          // and refresh revision even if the follow-up catalog read fails.
+          set({ customActive: "" });
+          await Promise.all([
+            refreshIdentityAfterMutation(seq, info),
+            refreshCatalogAfterMutation(seq),
+          ]);
         }
         return info;
       } catch (err) {
-        finishMutation(seq);
         throw err;
+      } finally {
+        finishMutation(seq);
       }
     },
 
     setModel: async (model: string) => {
       const seq = beginMutation("set-model");
+      const wasCustom = Boolean(get().info?.custom);
       try {
         const info = await providerSetModel(model);
         if (seq === mutationSeq) {
-          applyInfo(info);
-          set({ identityLoading: false, identityError: null, identityLoaded: true });
-          finishMutation(seq);
+          await Promise.all([
+            refreshIdentityAfterMutation(seq, info),
+            wasCustom ? refreshCatalogAfterMutation(seq) : Promise.resolve(),
+          ]);
         }
         return info;
       } catch (err) {
-        finishMutation(seq);
         throw err;
+      } finally {
+        finishMutation(seq);
       }
     },
 
@@ -376,7 +497,10 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
         const res = await customProviderActivate(id, options);
         if (seq === mutationSeq) {
           if (res.outcome === "activated") {
-            await syncAfterMutation(seq);
+            await Promise.all([
+              refreshCatalogAfterMutation(seq),
+              refreshIdentityAfterMutation(seq),
+            ]);
           } else {
             const wasActive = get().customActive === id;
             finishMutation(seq);
@@ -389,8 +513,9 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
         }
         return res;
       } catch (err) {
-        finishMutation(seq);
         throw err;
+      } finally {
+        finishMutation(seq);
       }
     },
 
@@ -399,85 +524,86 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
       try {
         await customProviderDeactivate();
         if (seq === mutationSeq) {
-          await syncAfterMutation(seq);
+          await Promise.all([
+            refreshCatalogAfterMutation(seq),
+            refreshIdentityAfterMutation(seq),
+          ]);
         }
       } catch (err) {
-        finishMutation(seq);
         throw err;
+      } finally {
+        finishMutation(seq);
       }
     },
 
     saveCustomProviders: async (
       list: CustomProvider[],
-      options: { refresh?: boolean } = {},
+      options: { refresh?: boolean; dropInvalid?: boolean } = {},
     ) => {
+      const guard = requireTrustworthyCatalog();
+      if (guard) throw new Error(guard);
       const seq = beginMutation("save-custom-provider");
+      const expectedRevision = get().catalogRevision;
       const refresh = options.refresh !== false;
       try {
-        const view = await customProvidersSave(list);
+        const view = await customProvidersSave(list, expectedRevision, {
+          dropInvalid: options.dropInvalid,
+        });
         if (seq === mutationSeq) {
+          applyCatalogView(view);
           if (refresh) {
-            await syncAfterMutation(seq);
-          } else {
-            set({
-              customs: view.list ?? [],
-              customActive: view.active ?? "",
-              catalogLoaded: true,
-              catalogLoading: false,
-              catalogError: null,
-            });
-            finishMutation(seq);
+            await refreshIdentityAfterMutation(seq);
           }
         }
         return view;
       } catch (err) {
-        finishMutation(seq);
         throw err;
+      } finally {
+        finishMutation(seq);
       }
     },
 
     removeCustom: async (id: string) => {
+      const guard = requireTrustworthyCatalog();
+      if (guard) throw new Error(guard);
+      const current = get();
+      if (!current.customs.some((c) => c.id === id)) {
+        throw new Error("provider is no longer in the loaded catalog — reload provider settings first");
+      }
       const seq = beginMutation("remove-custom-provider");
       try {
         const remaining = get().customs.filter((c) => c.id !== id);
-        const view = await customProvidersSave(remaining);
+        const view = await customProvidersSave(remaining, current.catalogRevision);
         if (seq === mutationSeq) {
-          // Use the authoritative saved view immediately, then refresh
-          // identity/catalog/balance via the same guarded path.
-          set({
-            customs: view.list ?? [],
-            customActive: view.active ?? "",
-          });
-          await syncAfterMutation(seq);
+          applyCatalogView(view);
+          await refreshIdentityAfterMutation(seq);
         }
       } catch (err) {
-        finishMutation(seq);
         throw err;
+      } finally {
+        finishMutation(seq);
       }
     },
 
     testProvider: async () => {
-      const seq = beginMutation("test-provider");
-      try {
-        const res = await providerTest();
-        if (seq === mutationSeq) {
-          const current = get().info;
-          if (current && res.verification) {
-            applyInfo({ ...current, verification: res.verification });
-          }
-          finishMutation(seq);
+      // Endpoint test is a read-only probe: it must not invalidate or
+      // suppress an in-flight persistent configuration reconciliation.
+      const startIdentity = identitySeq;
+      const res = await providerTest();
+      if (startIdentity === identitySeq) {
+        const current = get().info;
+        if (current && res.verification) {
+          applyInfo({ ...current, verification: res.verification });
         }
-        return res;
-      } catch (err) {
-        finishMutation(seq);
-        throw err;
       }
+      return res;
     },
 
     reset: () => {
       identitySeq += 1;
       balanceSeq += 1;
       catalogSeq += 1;
+      presetsSeq += 1;
       mutationSeq += 1;
       modelsSeq += 1;
       set({ ...INITIAL });
