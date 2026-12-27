@@ -71,13 +71,21 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
     };
   }, [modeMenuOpen]);
 
+  useEffect(() => {
+    if (!disabled) return;
+    setModeMenuOpen(false);
+    setConfirmFull(false);
+  }, [disabled]);
+
   const applyMode = (next: AgentMode) => {
+    if (disabled) return;
     setModeMenuOpen(false);
     setConfirmFull(false);
     onSelectMode(next);
   };
 
   const chooseMode = (m: AgentMode) => {
+    if (disabled) return;
     if (m === "full" && !confirmFull) {
       setConfirmFull(true);
       return;
@@ -123,7 +131,7 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
         <span className="mode-trigger-label">{MODE_LABELS[mode]}</span>
         <ChevronDownIcon size={13} className="mode-trigger-chevron" />
       </button>
-      {modeMenuOpen && (
+      {modeMenuOpen && !disabled && (
         <div
           className="mode-menu"
           role="menu"

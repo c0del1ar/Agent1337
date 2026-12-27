@@ -36,6 +36,12 @@ function renderComposer(onEnsureConversation: () => Promise<string | null>) {
   );
 }
 
+async function waitForModeReady(name: RegExp = /Agent mode: Standard/i) {
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name })).toBeEnabled();
+  });
+}
+
 beforeEach(() => {
   vi.restoreAllMocks();
   useChatStore.getState().reset();
@@ -76,6 +82,7 @@ describe("chat conversation ownership", () => {
     const chatSend = vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
     const ensure = vi.fn(async () => "c1");
     renderComposer(ensure);
+    await waitForModeReady();
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(wails.agentModeSet).toHaveBeenCalledWith("c1", "standard"));
@@ -162,6 +169,7 @@ describe("chat conversation ownership", () => {
     const setMode = deferred<"cautious">();
     vi.spyOn(wails, "agentModeSet").mockReturnValue(setMode.promise);
     renderComposer(async () => "c2");
+    await waitForModeReady();
 
     fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Cautious/i }));
@@ -284,6 +292,7 @@ describe("chat conversation ownership", () => {
       .mockImplementationOnce(() => full.promise)
       .mockImplementationOnce(() => cautious.promise);
     renderComposer(async () => "c1");
+    await waitForModeReady();
 
     fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
@@ -316,6 +325,7 @@ describe("chat conversation ownership", () => {
     const full = deferred<"full">();
     vi.spyOn(wails, "agentModeSet").mockReturnValue(full.promise);
     renderComposer(async () => "c1");
+    await waitForModeReady();
 
     fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
@@ -354,6 +364,7 @@ describe("chat conversation ownership", () => {
       initial.resolve("standard");
       await Promise.resolve();
     });
+    await waitForModeReady();
 
     fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
@@ -393,6 +404,7 @@ describe("chat conversation ownership", () => {
     const getSpy = vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
     renderComposer(async () => "c1");
     await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await waitForModeReady();
 
     const first = deferred<"cautious" | "plan">();
     const second = deferred<"cautious" | "plan">();
@@ -543,6 +555,7 @@ describe("chat conversation ownership", () => {
       initialC1.resolve("standard");
       await Promise.resolve();
     });
+    await waitForModeReady();
 
     fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
@@ -602,6 +615,7 @@ describe("chat conversation ownership", () => {
       await Promise.resolve();
     });
     await waitFor(() => expect(useChatStore.getState().autonomyMode).toBe("cautious"));
+    await waitForModeReady(/Agent mode: Cautious/i);
 
     fireEvent.click(screen.getByRole("button", { name: /Agent mode: Cautious/i }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
@@ -633,6 +647,7 @@ describe("chat conversation ownership", () => {
     const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
     renderComposer(async () => "c1");
     await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await waitForModeReady();
 
     fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
@@ -656,6 +671,231 @@ describe("chat conversation ownership", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(useToastStore.getState().toasts).toEqual([]);
     expect(getSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads and displays the persisted Full Access mode on initial read", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const read = deferred<"full">();
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockReturnValue(read.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+
+    expect(screen.getByText(/Checking approval mode/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Agent mode: Standard/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Agent mode: Full Access/i })).toBeNull();
+
+    await act(async () => {
+      read.resolve("full");
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Agent mode: Full Access/i })).toBeEnabled(),
+    );
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+    expect(screen.queryByText(/Checking approval mode/i)).toBeNull();
+  });
+
+  it("does not present Standard as confirmed when the initial mode read fails", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockRejectedValue(new Error("backend offline"));
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not verify approval mode");
+    expect(alert.textContent).toContain("backend offline");
+    expect(alert.textContent).toContain("disabled");
+    expect(screen.queryByRole("button", { name: /Agent mode: Standard/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Agent mode: Full Access/i })).toBeNull();
+    expect(screen.queryByText(/^Standard$/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Agent mode unavailable" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
+  it("restores the persisted mode when retrying a failed initial read", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockRejectedValueOnce(new Error("temporary failure"))
+      .mockResolvedValueOnce("full");
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await screen.findByRole("alert");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Agent mode: Full Access/i })).toBeEnabled(),
+    );
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+    expect(screen.queryByText(/Could not verify approval mode/i)).toBeNull();
+  });
+
+  it("does not let a stale initial read from A affect B after navigation", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const c1Read = deferred<"full">();
+    const c2Read = deferred<"cautious">();
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockImplementation((id) =>
+      id === "c1" ? c1Read.promise : c2Read.promise,
+    );
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+
+    act(() => {
+      useChatStore.getState().setActive(conv("c2"));
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c2"));
+    await act(async () => {
+      c2Read.resolve("cautious");
+      await Promise.resolve();
+    });
+    await waitForModeReady(/Agent mode: Cautious/i);
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+
+    await act(async () => {
+      c1Read.resolve("full");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().activeConvId).toBe("c2");
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+    expect(screen.getByRole("button", { name: /Agent mode: Cautious/i })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Agent mode: Full Access/i })).toBeNull();
+  });
+
+  it("does not let a stale initial read overwrite a newer mode selection", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const initial = deferred<"standard" | "full" | "plan">();
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockReturnValue(initial.promise);
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockResolvedValue("plan");
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    expect(screen.getByRole("button", { name: "Checking agent mode" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "/mode plan" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "plan"));
+    await waitForModeReady(/Agent mode: Plan/i);
+
+    await act(async () => {
+      initial.resolve("full");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().autonomyMode).toBe("plan");
+    expect(screen.getByRole("button", { name: /Agent mode: Plan/i })).toBeEnabled();
+    expect(screen.queryByText(/Could not verify approval mode/i)).toBeNull();
+  });
+
+  it("keeps mode changes functional after successful initialization", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
+    const write = deferred<"cautious">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await waitForModeReady();
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Cautious/i }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "cautious"));
+    await act(async () => {
+      write.resolve("cautious");
+      await Promise.resolve();
+    });
+    await waitForModeReady(/Agent mode: Cautious/i);
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+    expect(screen.queryByText(/Could not verify approval mode/i)).toBeNull();
+  });
+
+  it("does not write the default mode while the persisted mode is unverified", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("send while mode read failed");
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockRejectedValue(new Error("backend offline"));
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockResolvedValue("standard");
+    const send = deferred<void>();
+    const chatSend = vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    await screen.findByRole("alert");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() =>
+      expect(chatSend).toHaveBeenCalledWith("c1", "send while mode read failed", []),
+    );
+    expect(setSpy).not.toHaveBeenCalled();
+    await act(async () => {
+      send.resolve(undefined);
+      await Promise.resolve();
+    });
+  });
+
+  it("preserves the last confirmed mode as stale when a refresh read fails", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const firstC1 = deferred<"full">();
+    const c2Read = deferred<"cautious">();
+    const refreshC1 = deferred<"standard" | "full" | "cautious">();
+    const retryC1 = deferred<"standard" | "full" | "cautious">();
+    let c1Reads = 0;
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockImplementation((id) => {
+      if (id === "c2") return c2Read.promise;
+      const call = c1Reads++;
+      if (call === 0) return firstC1.promise;
+      if (call === 1) return refreshC1.promise;
+      return retryC1.promise;
+    });
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    await act(async () => {
+      firstC1.resolve("full");
+      await Promise.resolve();
+    });
+    await waitForModeReady(/Agent mode: Full Access/i);
+
+    act(() => {
+      useChatStore.getState().setActive(conv("c2"));
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c2"));
+    await act(async () => {
+      c2Read.resolve("cautious");
+      await Promise.resolve();
+    });
+    await waitForModeReady(/Agent mode: Cautious/i);
+
+    act(() => {
+      useChatStore.getState().setActive(conv("c1"));
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(3));
+    expect(screen.getByRole("button", { name: /Agent mode: Full Access/i })).toBeDisabled();
+    expect(screen.getByText(/Checking approval mode/i)).toBeTruthy();
+
+    await act(async () => {
+      refreshC1.reject(new Error("network down"));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Could not verify approval mode"),
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("network down");
+    expect(alert.textContent).toContain("last confirmed mode");
+    expect(alert.textContent).toContain("stale");
+    expect(screen.getByRole("button", { name: /Agent mode: Full Access/i })).toBeDisabled();
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(4));
+    await act(async () => {
+      retryC1.resolve("cautious");
+      await Promise.resolve();
+    });
+    await waitForModeReady(/Agent mode: Cautious/i);
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+    expect(screen.queryByText(/Could not verify approval mode/i)).toBeNull();
   });
 
   it("reports a picker failure only while its originating conversation is still active", async () => {

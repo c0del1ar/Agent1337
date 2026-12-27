@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BoxIcon,
   ChevronRightIcon,
@@ -60,6 +60,13 @@ export interface ComposerProps {
   disabled: boolean;
   onEnsureConversation: () => Promise<string | null>;
   onOpenSettings?: () => void;
+}
+
+type ModeReadStatus = "loading" | "ready" | "error";
+interface ModeReadView {
+  convId: string | null;
+  status: ModeReadStatus;
+  error: string | null;
 }
 
 export function Composer({ disabled, onEnsureConversation, onOpenSettings }: ComposerProps) {
@@ -144,6 +151,20 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   // juga gagal, tanpa menganggap nilai optimis sudah tersimpan.
   const modePersistedRef = useRef<Map<string, AgentMode>>(new Map());
   const modeErrorRef = useRef<Map<string, string>>(new Map());
+  // Status baca awal per conversation. Store default "standard" bukan
+  // mode terkonfirmasi sampai AgentModeGet berhasil; status ini mencegah
+  // UI menyajikan default sebagai mode tersimpan atau membuka selector
+  // saat mode sebenarnya masih unknown.
+  const modeReadStateRef = useRef<Map<string, { status: ModeReadStatus; error: string | null }>>(
+    new Map(),
+  );
+  const modeReadGenRef = useRef<Map<string, number>>(new Map());
+  const modeMountedRef = useRef(true);
+  const [modeView, setModeView] = useState<ModeReadView>(() => ({
+    convId: activeConvId,
+    status: activeConvId ? "loading" : "ready",
+    error: null,
+  }));
 
   useEffect(() => {
     setSlashIndex(0);
@@ -207,6 +228,54 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   }, [setQueue]);
 
   useEffect(() => {
+    modeMountedRef.current = true;
+    return () => {
+      modeMountedRef.current = false;
+    };
+  }, []);
+
+  const startModeRead = useCallback(
+    (convId: string) => {
+      const gen = (modeReadGenRef.current.get(convId) ?? 0) + 1;
+      modeReadGenRef.current.set(convId, gen);
+      const seqAtStart = modeReqSeqRef.current.get(convId) ?? 0;
+      const persisted = modePersistedRef.current.get(convId);
+      modeReadStateRef.current.set(convId, { status: "loading", error: null });
+      if (useChatStore.getState().activeConvId === convId) {
+        if (persisted) setMode(persisted);
+        setModeView({ convId, status: "loading", error: null });
+      }
+      agentModeGet(convId)
+        .then((next) => {
+          if (!modeMountedRef.current) return;
+          if (modeReadGenRef.current.get(convId) !== gen) return;
+          if (useChatStore.getState().activeConvId !== convId) return;
+          if ((modeReqSeqRef.current.get(convId) ?? 0) !== seqAtStart) return;
+          if (modeIntentRef.current.get(convId)?.pending) return;
+          modePersistedRef.current.set(convId, next);
+          modeReadStateRef.current.set(convId, { status: "ready", error: null });
+          const intent = modeIntentRef.current.get(convId);
+          if (intent?.seq === seqAtStart) {
+            modeIntentRef.current.set(convId, { ...intent, mode: next, pending: false });
+          }
+          setMode(next);
+          setModeView({ convId, status: "ready", error: null });
+        })
+        .catch((err: unknown) => {
+          if (!modeMountedRef.current) return;
+          if (modeReadGenRef.current.get(convId) !== gen) return;
+          if (useChatStore.getState().activeConvId !== convId) return;
+          if ((modeReqSeqRef.current.get(convId) ?? 0) !== seqAtStart) return;
+          if (modeIntentRef.current.get(convId)?.pending) return;
+          const message = `Could not verify approval mode: ${errorText(err)}`;
+          modeReadStateRef.current.set(convId, { status: "error", error: message });
+          setModeView({ convId, status: "error", error: message });
+        });
+    },
+    [setMode],
+  );
+
+  useEffect(() => {
     if (!activeConvId) {
       return;
     }
@@ -214,29 +283,34 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     if (intent?.pending) {
       // Mode write untuk conversation ini masih in-flight; tampilkan intent
       // terbaru dan jangan biarkan modeGet lama menimpanya.
+      const readState = modeReadStateRef.current.get(activeConvId) ?? {
+        status: "ready" as const,
+        error: null,
+      };
       setMode(intent.mode);
+      setModeView({ convId: activeConvId, status: readState.status, error: readState.error });
       return;
     }
-    let cancelled = false;
-    const seqAtStart = modeReqSeqRef.current.get(activeConvId) ?? 0;
-    agentModeGet(activeConvId)
-      .then((next) => {
-        if (!cancelled && useChatStore.getState().activeConvId === activeConvId) {
-          if ((modeReqSeqRef.current.get(activeConvId) ?? 0) !== seqAtStart) return;
-          if (modeIntentRef.current.get(activeConvId)?.pending) return;
-          modePersistedRef.current.set(activeConvId, next);
-          const intent = modeIntentRef.current.get(activeConvId);
-          if (intent?.seq === seqAtStart) {
-            modeIntentRef.current.set(activeConvId, { ...intent, mode: next, pending: false });
-          }
-          setMode(next);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [activeConvId]);
+    const persisted = modePersistedRef.current.get(activeConvId);
+    if (persisted) setMode(persisted);
+    startModeRead(activeConvId);
+  }, [activeConvId, setMode, startModeRead]);
+
+  const retryModeRead = () => {
+    const convId = useChatStore.getState().activeConvId;
+    if (!convId) return;
+    if (modeIntentRef.current.get(convId)?.pending) return;
+    startModeRead(convId);
+  };
+
+  const markModeReadReady = (convId: string) => {
+    const state = modeReadStateRef.current.get(convId);
+    if (state?.status === "ready" && !state.error) return;
+    modeReadStateRef.current.set(convId, { status: "ready", error: null });
+    if (useChatStore.getState().activeConvId === convId) {
+      setModeView({ convId, status: "ready", error: null });
+    }
+  };
 
   useEffect(() => {
     setPreview(null);
@@ -259,6 +333,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     const seq = (modeReqSeqRef.current.get(convId) ?? 0) + 1;
     modeReqSeqRef.current.set(convId, seq);
     modeIntentRef.current.set(convId, { seq, mode: next, pending: true });
+    markModeReadReady(convId);
     setModeErrorFor(convId, null);
     setMode(next);
     agentModeSet(convId, next)
@@ -414,7 +489,10 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     if (startingConvId === null && useChatStore.getState().activeConvId === convId) {
       draftKey = convId;
     }
-    if (mode) {
+    const modeVerified =
+      startingConvId === null ||
+      modeReadStateRef.current.get(convId)?.status === "ready";
+    if (mode && modeVerified) {
       await agentModeSet(convId, mode).catch(() => undefined);
     }
     const stillActive = () => useChatStore.getState().activeConvId === convId;
@@ -477,8 +555,23 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     }
   };
 
+  const activeConfirmedMode = activeConvId
+    ? modePersistedRef.current.get(activeConvId)
+    : undefined;
+  const activeModeView: ModeReadView = activeConvId
+    ? modeView.convId === activeConvId
+      ? modeView
+      : { convId: activeConvId, status: "loading", error: null }
+    : { convId: null, status: "ready", error: null };
+  const modeReadStatus = activeModeView.status;
+  const modeReadError = activeModeView.error;
+  const modeSelectionReady = !activeConvId || modeReadStatus === "ready";
+  const displayedMode: AgentMode | null = !activeConvId
+    ? mode
+    : activeConfirmedMode ?? (modeReadStatus === "ready" ? mode : null);
+
   return (
-    <div className={`composer-bar ${mode === "full" ? "composer-bar--full-access" : ""}`}>
+    <div className={`composer-bar ${displayedMode === "full" ? "composer-bar--full-access" : ""}`}>
       {queuedHere.length > 0 && (
         <div className="composer-queue">
           <span className="section-label">Queue ({queuedHere.length})</span>
@@ -536,6 +629,30 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           ))}
         </div>
       )}
+      {activeConvId && modeReadStatus === "loading" && (
+        <div className="composer-attachments">
+          <span className="attach-chip" role="status">
+            Checking approval mode…
+          </span>
+        </div>
+      )}
+      {activeConvId && modeReadStatus === "error" && modeReadError && (
+        <div className="composer-attachments">
+          <span className="attach-chip text-error" role="alert">
+            {modeReadError}
+            {activeConfirmedMode
+              ? " Showing the last confirmed mode; it may be stale."
+              : " Approval mode selection is disabled until the saved mode can be read."}
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={retryModeRead}
+            >
+              Retry
+            </button>
+          </span>
+        </div>
+      )}
       {attachError && (
         <div className="composer-attachments">
           <span className="attach-chip text-error" role="alert">
@@ -590,7 +707,10 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           ))}
         </div>
       )}
-      <div className={`composer ${mode === "full" ? "composer--full-access" : ""}`} data-mode={mode}>
+      <div
+        className={`composer ${displayedMode === "full" ? "composer--full-access" : ""}`}
+        data-mode={displayedMode ?? "unknown"}
+      >
         <div className="composer-input-wrap">
           {slashOpen && (
             <div className="slash-menu" role="listbox" aria-label="Slash commands">
@@ -734,7 +854,35 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         </div>
         <div className="composer-controls">
           <div className="composer-controls-left">
-            <AutonomySelector mode={mode} onSelectMode={applyMode} disabled={disabled} />
+            {modeSelectionReady ? (
+              <AutonomySelector mode={mode} onSelectMode={applyMode} disabled={disabled} />
+            ) : activeConfirmedMode !== undefined ? (
+              <AutonomySelector
+                mode={activeConfirmedMode}
+                onSelectMode={applyMode}
+                disabled
+              />
+            ) : (
+              <button
+                type="button"
+                className="mode-trigger"
+                disabled
+                aria-label={
+                  modeReadStatus === "loading"
+                    ? "Checking agent mode"
+                    : "Agent mode unavailable"
+                }
+                title={
+                  modeReadStatus === "loading"
+                    ? "Checking saved approval mode…"
+                    : "Approval mode could not be verified"
+                }
+              >
+                <span className="mode-trigger-label">
+                  {modeReadStatus === "loading" ? "Checking mode…" : "Mode unavailable"}
+                </span>
+              </button>
+            )}
             <button
               className="icon-btn"
               onClick={() => void pick("auto")}
