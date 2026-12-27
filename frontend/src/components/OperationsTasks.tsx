@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { taskList, workspaceList, type TaskDTO, type WorkspaceEntry } from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
-import { useTaskStore } from "../stores/taskStore";
+import {
+  applyTaskHydration,
+  beginTaskHydration,
+  useTaskStore,
+} from "../stores/taskStore";
 import { errorText } from "../stores/toastStore";
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import { AlertTriangleIcon, ChevronDownIcon, RotateCcwIcon, SearchIcon } from "./icons";
@@ -34,8 +38,9 @@ function fmtDate(ts?: number): string {
 export function OperationsTasks({ onOpenTask, onOpenRun }: OperationsTasksProps) {
   const tasks = useTaskStore((s) => s.tasks);
   const order = useTaskStore((s) => s.order);
-  const hydrate = useTaskStore((s) => s.hydrate);
   const conversations = useChatStore((s) => s.conversations);
+  const mountedRef = useRef(true);
+  const refreshReqRef = useRef(0);
   const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -45,6 +50,7 @@ export function OperationsTasks({ onOpenTask, onOpenRun }: OperationsTasksProps)
 
   useEffect(() => {
     let alive = true;
+    mountedRef.current = true;
     workspaceList()
       .then((list) => {
         if (alive) setProjects(list);
@@ -52,6 +58,8 @@ export function OperationsTasks({ onOpenTask, onOpenRun }: OperationsTasksProps)
       .catch(() => undefined);
     return () => {
       alive = false;
+      mountedRef.current = false;
+      refreshReqRef.current += 1;
     };
   }, []);
 
@@ -67,17 +75,23 @@ export function OperationsTasks({ onOpenTask, onOpenRun }: OperationsTasksProps)
   }, [projects]);
 
   const refresh = useCallback(async () => {
+    const reqId = ++refreshReqRef.current;
+    const checkpoint = beginTaskHydration();
     setLoading(true);
     setError("");
     try {
       const list = await taskList();
-      hydrate(list);
+      if (!mountedRef.current || refreshReqRef.current !== reqId) return;
+      applyTaskHydration(list, checkpoint);
     } catch (err) {
+      if (!mountedRef.current || refreshReqRef.current !== reqId) return;
       setError(errorText(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && refreshReqRef.current === reqId) {
+        setLoading(false);
+      }
     }
-  }, [hydrate]);
+  }, []);
 
   const allTasks = useMemo(() => {
     const seen = new Set<string>();
