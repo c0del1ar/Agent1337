@@ -306,6 +306,56 @@ export const useTaskStore = create<TaskState>((set) => ({
   markAllRead: () => set({ unread: {} }),
 }));
 
+let taskHydrationRequestId = 0;
+
+export interface TaskHydrationCheckpoint {
+  requestId: number;
+  revisions: Map<string, number>;
+}
+
+/**
+ * Mulai snapshot hydration manual (mis. refresh OperationsTasks). Checkpoint
+ * menangkap revisi semua task yang sudah ada saat request dimulai; ID yang
+ * belum ada tercatat implicit sebagai absent.
+ */
+export function beginTaskHydration(): TaskHydrationCheckpoint {
+  taskHydrationRequestId += 1;
+  const tasks = useTaskStore.getState().tasks;
+  const revisions = new Map<string, number>();
+  for (const id of Object.keys(tasks)) {
+    revisions.set(id, getTaskRevision(id));
+  }
+  return { requestId: taskHydrationRequestId, revisions };
+}
+
+/**
+ * Terapkan snapshot task hanya untuk task yang masih berada pada revisi
+ * checkpoint (atau masih absent sejak request mulai). Task yang berubah
+ * karena event live, atau muncul setelah request mulai, dipertahankan.
+ * Request yang sudah disusul request baru diabaikan seluruhnya.
+ */
+export function applyTaskHydration(
+  tasks: TaskDTO[],
+  checkpoint: TaskHydrationCheckpoint,
+): boolean {
+  if (checkpoint.requestId !== taskHydrationRequestId) return false;
+  useTaskStore.setState((state) => {
+    let next: TaskState = { ...state, hydrated: true };
+    for (const t of tasks) {
+      const revisionAtStart = checkpoint.revisions.get(t.id);
+      if (revisionAtStart !== undefined) {
+        if (getTaskRevision(t.id) !== revisionAtStart) continue;
+      } else if (Object.prototype.hasOwnProperty.call(state.tasks, t.id)) {
+        // Task absent saat request mulai tetapi sudah muncul lewat event.
+        continue;
+      }
+      next = touchTask(next, t);
+    }
+    return next;
+  });
+  return true;
+}
+
 /**
  * rollbackOptimisticGateDecision memulihkan optimistic gate hanya kalau belum
  * ada update otoritatif yang lebih baru. Kalau event keputusan sudah masuk,

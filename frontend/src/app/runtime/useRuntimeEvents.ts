@@ -1,5 +1,10 @@
 import { useEffect } from "react";
 import { createStreamBatcher } from "../../lib/streamBatch";
+import {
+  beginConversationListRequest,
+  invalidateConversationListRequests,
+  isConversationListRequestCurrent,
+} from "../../stores/chatStore";
 import type {
   AgentRun,
   AgentUpdateEvent,
@@ -67,6 +72,60 @@ export interface UseRuntimeEventsDeps {
   onPlaybookStep: (e: PlaybookStepEvent) => void;
 }
 
+type BufferedTaskEvent =
+  | { kind: "created"; payload: TaskCreatedEvent }
+  | { kind: "status"; payload: TaskStatusEvent }
+  | { kind: "progress"; payload: TaskProgressEvent }
+  | { kind: "counters"; payload: TaskCountersEvent }
+  | { kind: "log"; payload: TaskLogEvent }
+  | { kind: "results"; payload: TaskResultsEvent }
+  | { kind: "gate_decision"; payload: TaskGateDecisionEvent }
+  | { kind: "recovered"; payload: WorkspaceRecoveredEvent };
+
+type TaskEventHandlers = Pick<
+  UseRuntimeEventsDeps,
+  | "applyCreated"
+  | "applyStatus"
+  | "applyProgress"
+  | "applyCounters"
+  | "applyLog"
+  | "applyResults"
+  | "applyGateDecision"
+  | "applyRecovered"
+>;
+
+function applyBufferedTaskEvent(
+  event: BufferedTaskEvent,
+  handlers: TaskEventHandlers,
+): void {
+  switch (event.kind) {
+    case "created":
+      handlers.applyCreated(event.payload);
+      return;
+    case "status":
+      handlers.applyStatus(event.payload);
+      return;
+    case "progress":
+      handlers.applyProgress(event.payload);
+      return;
+    case "counters":
+      handlers.applyCounters(event.payload);
+      return;
+    case "log":
+      handlers.applyLog(event.payload);
+      return;
+    case "results":
+      handlers.applyResults(event.payload);
+      return;
+    case "gate_decision":
+      handlers.applyGateDecision(event.payload);
+      return;
+    case "recovered":
+      handlers.applyRecovered(event.payload);
+      return;
+  }
+}
+
 export function useRuntimeEvents({
   showThinkingRef,
   onEvent,
@@ -101,6 +160,36 @@ export function useRuntimeEvents({
   onPlaybookStep,
 }: UseRuntimeEventsDeps): void {
   useEffect(() => {
+    let disposed = false;
+    let taskHydrationPending = true;
+    const bufferedTaskEvents: BufferedTaskEvent[] = [];
+    const taskHandlers: TaskEventHandlers = {
+      applyCreated,
+      applyStatus,
+      applyProgress,
+      applyCounters,
+      applyLog,
+      applyResults,
+      applyGateDecision,
+      applyRecovered,
+    };
+    const dispatchTaskEvent = (event: BufferedTaskEvent) => {
+      if (disposed) return;
+      if (taskHydrationPending) {
+        bufferedTaskEvents.push(event);
+        return;
+      }
+      applyBufferedTaskEvent(event, taskHandlers);
+    };
+    const replayBufferedTaskEvents = () => {
+      while (bufferedTaskEvents.length > 0) {
+        const batch = bufferedTaskEvents.splice(0);
+        for (const event of batch) {
+          applyBufferedTaskEvent(event, taskHandlers);
+        }
+      }
+      taskHydrationPending = false;
+    };
     // Streaming digabung per frame: provider mengirim delta per token, dan
     // satu render per token membuat tombol tidak responsif. Event non-stream
     // (tool/done/reset) selalu mendahului flush supaya urutan timeline
@@ -111,58 +200,100 @@ export function useRuntimeEvents({
         if (showThinkingRef.current) applyThought(e);
       },
     });
+    const subscribe = <T,>(name: string, cb: (payload: T) => void) =>
+      onEvent<T>(name, (payload) => {
+        if (!disposed) cb(payload);
+      });
     const offs = [
-      onEvent<TaskCreatedEvent>("task:created", applyCreated),
-      onEvent<TaskStatusEvent>("task:status", applyStatus),
-      onEvent<TaskProgressEvent>("task:progress", applyProgress),
-      onEvent<TaskCountersEvent>("task:counters", applyCounters),
-      onEvent<TaskLogEvent>("task:log", applyLog),
-      onEvent<TaskResultsEvent>("task:results", applyResults),
-      onEvent<TaskGateDecisionEvent>("task:gate_decision", applyGateDecision),
-      onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
-      onEvent<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
-      onEvent<ChatDeltaEvent>("chat:delta", batcher.pushDelta),
-      onEvent<ChatThoughtEvent>("chat:thought", batcher.pushThought),
-      onEvent<ChatDoneEvent>("chat:done", (e) => {
+      subscribe<TaskCreatedEvent>("task:created", (e) =>
+        dispatchTaskEvent({ kind: "created", payload: e }),
+      ),
+      subscribe<TaskStatusEvent>("task:status", (e) =>
+        dispatchTaskEvent({ kind: "status", payload: e }),
+      ),
+      subscribe<TaskProgressEvent>("task:progress", (e) =>
+        dispatchTaskEvent({ kind: "progress", payload: e }),
+      ),
+      subscribe<TaskCountersEvent>("task:counters", (e) =>
+        dispatchTaskEvent({ kind: "counters", payload: e }),
+      ),
+      subscribe<TaskLogEvent>("task:log", (e) =>
+        dispatchTaskEvent({ kind: "log", payload: e }),
+      ),
+      subscribe<TaskResultsEvent>("task:results", (e) =>
+        dispatchTaskEvent({ kind: "results", payload: e }),
+      ),
+      subscribe<TaskGateDecisionEvent>("task:gate_decision", (e) =>
+        dispatchTaskEvent({ kind: "gate_decision", payload: e }),
+      ),
+      subscribe<WorkspaceRecoveredEvent>("workspace:recovered", (e) =>
+        dispatchTaskEvent({ kind: "recovered", payload: e }),
+      ),
+      subscribe<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
+      subscribe<ChatDeltaEvent>("chat:delta", batcher.pushDelta),
+      subscribe<ChatThoughtEvent>("chat:thought", batcher.pushThought),
+      subscribe<ChatDoneEvent>("chat:done", (e) => {
         batcher.flush();
         void applyDone(e);
       }),
-      onEvent<ChatToolEvent>("chat:tool", (e) => {
+      subscribe<ChatToolEvent>("chat:tool", (e) => {
         batcher.flush();
         applyToolEvent(e);
       }),
-      onEvent<ChatResetEvent>("chat:reset", (e) => {
+      subscribe<ChatResetEvent>("chat:reset", (e) => {
         // Attempt baru meregenerasi dari awal: fragmen attempt yang putus
         // dibuang, bukan dikirim lalu ditimpa.
         batcher.drop(e.convId);
         applyReset(e);
       }),
-      onEvent<ChatRetryEvent>("chat:retry", (e) => {
+      subscribe<ChatRetryEvent>("chat:retry", (e) => {
         batcher.flush();
         applyRetry(e);
       }),
-      onEvent<MCPElicitEvent>("mcp:elicit", (e) => {
+      subscribe<MCPElicitEvent>("mcp:elicit", (e) => {
         batcher.flush();
         applyElicit(e);
       }),
-      onEvent<{ id: string }>("mcp:elicit_closed", applyElicitClosed),
-      onEvent<AskUserEvent>("chat:ask", (e) => {
+      subscribe<{ id: string }>("mcp:elicit_closed", applyElicitClosed),
+      subscribe<AskUserEvent>("chat:ask", (e) => {
         batcher.flush();
         applyAsk(e);
       }),
-      onEvent<{ id: string }>("chat:ask_closed", applyAskClosed),
-      onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
-      onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
-      onEvent<AgentUpdateEvent>("agent:update", onAgentUpdate),
-      onEvent<AgentRun>("run:update", onRunUpdate),
-      onEvent<RunEventPayload>("run:event", onRunEvent),
-      onEvent<PlaybookStepEvent>("playbook:step", onPlaybookStep),
+      subscribe<{ id: string }>("chat:ask_closed", applyAskClosed),
+      subscribe<ProviderStatusEvent>("provider:status", applyProviderStatus),
+      subscribe<QueuedMessage>("chat:queue", applyQueueEvent),
+      subscribe<AgentUpdateEvent>("agent:update", onAgentUpdate),
+      subscribe<AgentRun>("run:update", onRunUpdate),
+      subscribe<RunEventPayload>("run:event", onRunEvent),
+      subscribe<PlaybookStepEvent>("playbook:step", onPlaybookStep),
     ];
-    taskList().then(hydrateTasks).catch(() => undefined);
+    taskList()
+      .then((tasks) => {
+        if (disposed) return;
+        hydrateTasks(tasks);
+        replayBufferedTaskEvents();
+      })
+      .catch(() => {
+        if (disposed) return;
+        // Snapshot gagal: event yang tertunda tetap direplay berurutan
+        // tanpa snapshot, lalu alur kembali ke pemrosesan langsung.
+        replayBufferedTaskEvents();
+      });
+    const conversationListToken = beginConversationListRequest();
     conversationList()
-      .then(setConversations)
+      .then((list) => {
+        if (disposed) return;
+        if (!isConversationListRequestCurrent(conversationListToken)) return;
+        setConversations(list);
+      })
       .catch(() => undefined);
     return () => {
+      disposed = true;
+      taskHydrationPending = false;
+      bufferedTaskEvents.length = 0;
+      if (isConversationListRequestCurrent(conversationListToken)) {
+        invalidateConversationListRequests();
+      }
       batcher.flush();
       offs.forEach((off) => off());
     };
