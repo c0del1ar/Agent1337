@@ -158,6 +158,7 @@ func ParseCustomProviders(raw string) ([]CustomProvider, error) {
 		}
 		p.BaseURL = canonical
 		p.ClearAPIKey = false
+		p.ID = strings.TrimSpace(p.ID)
 		if p.ID == "" {
 			p.ID = "cp_" + ulid.Make().String()
 		}
@@ -214,22 +215,14 @@ func DecodeCustomProviderEntries(raw string) (entries []json.RawMessage, malform
 	return entries, false
 }
 
-// DecodedCustomProviders returns every decodable persisted entry, including
-// invalid ones, for credential-preservation comparison without mutating or
-// exposing stored data.
-func DecodedCustomProviders(raw string) []CustomProvider {
-	entries, malformed := DecodeCustomProviderEntries(raw)
-	if malformed {
-		return nil
+// Count IDs independently of other fields so a malformed sibling cannot
+// silently share a provider's credential identity.
+func customEntryID(entry json.RawMessage) string {
+	var identity struct {
+		ID string `json:"id"`
 	}
-	out := make([]CustomProvider, 0, len(entries))
-	for _, entry := range entries {
-		var p CustomProvider
-		if err := json.Unmarshal(entry, &p); err == nil {
-			out = append(out, p)
-		}
-	}
-	return out
+	_ = json.Unmarshal(entry, &identity)
+	return strings.TrimSpace(identity.ID)
 }
 
 // InspectCustomProviders parses persisted entries tolerantly: valid entries
@@ -248,7 +241,10 @@ func InspectCustomProviders(raw string) CustomCatalogInspection {
 		}
 	}
 	out := CustomCatalogInspection{Providers: []CustomProvider{}}
-	seen := map[string]bool{}
+	counts := make(map[string]int, len(entries))
+	for _, entry := range entries {
+		counts[customEntryID(entry)]++
+	}
 	for i, entry := range entries {
 		var p CustomProvider
 		if err := json.Unmarshal(entry, &p); err != nil {
@@ -273,12 +269,12 @@ func InspectCustomProviders(raw string) CustomCatalogInspection {
 			out.Issues = append(out.Issues, issue)
 			continue
 		}
-		if seen[id] {
+		if counts[id] > 1 {
 			issue.Error = fmt.Sprintf("custom provider id %q is duplicated", id)
 			out.Issues = append(out.Issues, issue)
 			continue
 		}
-		seen[id] = true
+		p.ID = id
 		p.Name = name
 		p.Model = model
 		p.ClearAPIKey = false
@@ -309,6 +305,15 @@ func UpdateCustomProviderRaw(raw, id string, mutate func(*CustomProvider) error)
 		return "", errors.New("saved custom provider configuration is malformed")
 	}
 	id = strings.TrimSpace(id)
+	matches := 0
+	for _, entry := range entries {
+		if customEntryID(entry) == id {
+			matches++
+		}
+	}
+	if matches > 1 {
+		return "", fmt.Errorf("custom provider id %q is duplicated", id)
+	}
 	for i, entry := range entries {
 		var p CustomProvider
 		if err := json.Unmarshal(entry, &p); err != nil {
@@ -340,7 +345,7 @@ func UpdateCustomProviderRaw(raw, id string, mutate func(*CustomProvider) error)
 
 // MergeCustomCatalog merges valid updated providers with retained invalid
 // persisted entries. Unless dropInvalid is explicitly requested, invalid raw
-// entries whose IDs are not replaced by a valid entry are preserved so edits
+// entries are preserved and their IDs remain reserved so edits
 // to unaffected providers never delete malformed/legacy data.
 func MergeCustomCatalog(providers []CustomProvider, storedRaw string, dropInvalid bool) (string, error) {
 	entryOut := make([]json.RawMessage, 0, len(providers))
@@ -358,14 +363,16 @@ func MergeCustomCatalog(providers []CustomProvider, storedRaw string, dropInvali
 		return string(out), err
 	}
 	inspection := InspectCustomProviders(storedRaw)
-	if inspection.Malformed || len(inspection.Issues) == 0 {
+	if inspection.Malformed {
+		return "", errors.New("saved custom provider configuration is malformed — explicitly repair it before saving")
+	}
+	if len(inspection.Issues) == 0 {
 		out, err := json.Marshal(entryOut)
 		return string(out), err
 	}
 	entries, malformed := DecodeCustomProviderEntries(storedRaw)
 	if malformed {
-		out, err := json.Marshal(entryOut)
-		return string(out), err
+		return "", errors.New("saved custom provider configuration is malformed")
 	}
 	invalid := map[int]bool{}
 	for _, issue := range inspection.Issues {
@@ -377,13 +384,8 @@ func MergeCustomCatalog(providers []CustomProvider, storedRaw string, dropInvali
 		if !invalid[i] {
 			continue
 		}
-		var p CustomProvider
-		id := ""
-		if err := json.Unmarshal(entry, &p); err == nil {
-			id = strings.TrimSpace(p.ID)
-		}
-		if id != "" && newIDs[id] {
-			continue
+		if id := customEntryID(entry); id != "" && newIDs[id] {
+			return "", fmt.Errorf("custom provider id %q conflicts with an invalid entry — repair the catalog first", id)
 		}
 		entryOut = append(entryOut, entry)
 	}

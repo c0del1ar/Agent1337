@@ -234,14 +234,27 @@ func (a *App) clearProviderVerification() {
 	a.providerVerifyMu.Unlock()
 }
 
+type modelsCacheEntry struct {
+	seq uint64
+	ids []string
+}
+
 // setModelsCache stores discovered model IDs by route fingerprint so a late
 // response for an older route cannot overwrite or leak into the active route.
 func (a *App) setModelsCache(cfg providerRouteConfig, ids []string) {
+	a.setModelsCacheAt(a.beginProviderVerification(), cfg, ids)
+}
+
+func (a *App) setModelsCacheAt(seq uint64, cfg providerRouteConfig, ids []string) {
 	a.modelsMu.Lock()
-	if a.modelsCache == nil {
-		a.modelsCache = make(map[string][]string)
+	defer a.modelsMu.Unlock()
+	if seq <= a.modelsFloor || seq <= a.modelsCache[cfg.Fingerprint].seq {
+		return
 	}
-	a.modelsCache[cfg.Fingerprint] = append([]string(nil), ids...)
+	if a.modelsCache == nil {
+		a.modelsCache = make(map[string]modelsCacheEntry)
+	}
+	a.modelsCache[cfg.Fingerprint] = modelsCacheEntry{seq: seq, ids: append([]string(nil), ids...)}
 	for len(a.modelsCache) > 64 {
 		for key := range a.modelsCache {
 			if key != cfg.Fingerprint {
@@ -250,17 +263,17 @@ func (a *App) setModelsCache(cfg providerRouteConfig, ids []string) {
 			}
 		}
 	}
-	a.modelsMu.Unlock()
 }
 
 func (a *App) cachedModels(cfg providerRouteConfig) []string {
 	a.modelsMu.RLock()
 	defer a.modelsMu.RUnlock()
-	return append([]string(nil), a.modelsCache[cfg.Fingerprint]...)
+	return append([]string(nil), a.modelsCache[cfg.Fingerprint].ids...)
 }
 
 func (a *App) clearModelsCache() {
 	a.modelsMu.Lock()
+	a.modelsFloor = a.beginProviderVerification()
 	a.modelsCache = nil
 	a.modelsMu.Unlock()
 }

@@ -215,7 +215,7 @@ func (a *App) CustomProvidersSaveWithRevision(req CustomProvidersSaveRequest) (C
 		}
 	}
 
-	storedEntries := providerapi.DecodedCustomProviders(settings[providerapi.SettingCustomProviders])
+	storedInspection := providerapi.InspectCustomProviders(settings[providerapi.SettingCustomProviders])
 	clearFlags := make([]bool, len(req.Providers))
 	for i := range req.Providers {
 		clearFlags[i] = req.Providers[i].ClearAPIKey
@@ -237,7 +237,7 @@ func (a *App) CustomProvidersSaveWithRevision(req CustomProvidersSaveRequest) (C
 		}
 		validated[i].BaseURL = canonical
 	}
-	merged, err := preserveCustomKeys(validated, storedEntries, clearFlags)
+	merged, err := preserveCustomKeys(validated, storedInspection.Providers, clearFlags)
 	if err != nil {
 		return CustomProvidersView{}, err
 	}
@@ -275,7 +275,6 @@ func (a *App) CustomProvidersSaveWithRevision(req CustomProvidersSaveRequest) (C
 			}
 		}
 		if !activeStillValid {
-			storedInspection := providerapi.InspectCustomProviders(settings[providerapi.SettingCustomProviders])
 			storedActiveValid := false
 			for _, p := range storedInspection.Providers {
 				if p.ID == activeID {

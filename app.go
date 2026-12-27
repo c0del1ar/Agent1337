@@ -59,7 +59,8 @@ type App struct {
 	// Dipakai UI untuk menampilkan picker pilihan model (bukan lagi
 	// dipilih otomatis gateway saja).
 	modelsMu    sync.RWMutex
-	modelsCache map[string][]string
+	modelsCache map[string]modelsCacheEntry
+	modelsFloor uint64
 	// providerVerifyMu guards the session-only verification evidence for the
 	// active provider route. Evidence is never persisted and is bound to a
 	// fingerprint of endpoint + credential + model + active role.

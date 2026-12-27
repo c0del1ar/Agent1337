@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type CustomProvider,
   type ProviderActivationResult,
@@ -84,6 +84,7 @@ export function useProviderSettings() {
   const [saved, setSaved] = useState<SettingsMessage | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [draftRevision, setDraftRevision] = useState("");
   const [providerView, setProviderViewState] = useState<ProviderView>({ kind: "builtin" });
   const [providerDraft, setProviderDraft] = useState<ProviderDraft>({
     name: "",
@@ -94,6 +95,10 @@ export function useProviderSettings() {
   const [showProviderKey, setShowProviderKey] = useState(false);
   const [savingProvider, setSavingProvider] = useState(false);
   const [clearProviderKey, setClearProviderKey] = useState(false);
+  const currentDraft = useRef(providerDraft);
+  useEffect(() => {
+    currentDraft.current = providerDraft;
+  }, [providerDraft]);
   const [cpName, setCpName] = useState("");
   const [cpUrl, setCpUrl] = useState("");
   const [cpKey, setCpKey] = useState("");
@@ -132,10 +137,13 @@ export function useProviderSettings() {
   const needsEndpointKeyDecision =
     endpointChanged && hasStoredCustomKey && !providerDraft.apiKey.trim() && !clearProviderKey;
 
+  const draftStale = providerView.kind === "custom" &&
+    (!selectedCustom || draftRevision !== catalogRevision);
+
   const isDirty = useMemo(() => {
     if (providerView.kind === "builtin") return apiKey.trim().length > 0;
     if (providerView.kind === "custom") {
-      if (!selectedCustom) return false;
+      if (!selectedCustom) return true;
       return (
         providerDraft.name.trim() !== (selectedCustom.name ?? "") ||
         normalizeEndpointForUi(providerDraft.baseUrl) !==
@@ -212,6 +220,7 @@ export function useProviderSettings() {
     if (next.kind === "builtin") {
       resetCustomDraft();
     } else if (next.kind === "custom") {
+      setDraftRevision(catalogRevision);
       const c = customs.find((x) => x.id === next.id);
       setProviderDraft({
         name: c?.name ?? "",
@@ -289,6 +298,18 @@ export function useProviderSettings() {
     beginAddProvider();
   };
 
+  // A route switch changes the catalog revision. Advance a pristine form
+  // only when it still represents the saved fields. Never rebase typed keys.
+  const refreshCleanDraft = () => {
+    if (providerView.kind !== "custom" || isDirty || draftStale || currentDraft.current !== providerDraft) return;
+    const latest = useProviderStore.getState();
+    const saved = latest.customs.find((c) => c.id === providerView.id);
+    if (latest.catalogStatus !== "ready" || !saved ||
+        saved.name !== providerDraft.name || saved.baseUrl !== providerDraft.baseUrl) return;
+    setProviderDraft({ ...providerDraft, model: saved.model ?? "" });
+    setDraftRevision(latest.catalogRevision);
+  };
+
   const handleActivationOutcome = (
     res: ProviderActivationResult,
     origin: "custom" | "preset",
@@ -303,9 +324,7 @@ export function useProviderSettings() {
         setCpModel("");
       }
       setCpMsg({ kind: "ok", msg: activationMessage(res) });
-      if (providerView.kind === "custom" && res.model) {
-        setProviderDraft((d) => ({ ...d, model: res.model }));
-      }
+      refreshCleanDraft();
       return;
     }
     if (res.outcome === "confirmation_required") {
@@ -423,7 +442,7 @@ export function useProviderSettings() {
               model: (presetModel.trim() || pickedPreset.defaultModel || "").trim(),
             },
           ],
-          { refresh: false },
+          { refresh: false, expectedRevision: catalogRevision },
         );
         const added = (view.list ?? []).find(
           (c) =>
@@ -459,7 +478,7 @@ export function useProviderSettings() {
           apiKey: cpKey.trim(),
           model: cpModel.trim(),
         },
-      ]);
+      ], { expectedRevision: catalogRevision });
       setCpName("");
       setCpUrl("");
       setCpKey("");
@@ -480,7 +499,7 @@ export function useProviderSettings() {
       setCpMsg(null);
       setCpBusy("repair");
       try {
-        await useProviderStore.getState().saveCustomProviders(customs, { dropInvalid: true });
+        await useProviderStore.getState().saveCustomProviders(customs, { dropInvalid: true, expectedRevision: catalogRevision });
         setCpMsg({ kind: "ok", msg: "Provider catalog repaired — invalid entries were removed." });
       } catch (err) {
         setCpMsg({ kind: "error", msg: errText(err) });
@@ -496,6 +515,7 @@ export function useProviderSettings() {
 
   const saveProviderDraft = async () => {
     if (providerView.kind !== "custom" || actionRef.current) return;
+    if (draftStale) return;
     const id = providerView.id;
     if (needsEndpointKeyDecision) {
       setCpMsg({
@@ -525,7 +545,11 @@ export function useProviderSettings() {
             }
           : c,
       );
-      await useProviderStore.getState().saveCustomProviders(next);
+      const view = await useProviderStore.getState().saveCustomProviders(next, {
+        expectedRevision: draftRevision,
+      });
+      if (currentDraft.current !== providerDraft) return;
+      setDraftRevision(view.revision ?? "");
       setProviderDraft((d) => ({ ...d, apiKey: "" }));
       setClearProviderKey(false);
       setShowProviderKey(false);
@@ -545,6 +569,9 @@ export function useProviderSettings() {
     setCpMsg(null);
     setCpBusy("remove");
     try {
+      if (draftStale || draftRevision !== useProviderStore.getState().catalogRevision) {
+        throw new Error("Provider catalog changed — review the latest entry before removing it.");
+      }
       await useProviderStore.getState().removeCustom(id);
       applyProviderView({ kind: "builtin" });
       setSaved({ kind: "ok", msg: "Provider removed." });
@@ -564,6 +591,7 @@ export function useProviderSettings() {
     setCpBusy("off");
     try {
       await useProviderStore.getState().deactivateCustom();
+      refreshCleanDraft();
       setPendingConfirmation(null);
       setCpMsg({ kind: "ok", msg: "Back to the Agent1337 API." });
     } catch (err) {
@@ -602,6 +630,7 @@ export function useProviderSettings() {
     setTestResult(null);
     try {
       const res = await useProviderStore.getState().testProvider();
+      if (!res) return;
       setTestResult(
         res.ok
           ? `OK — ${res.latencyMs} ms`
@@ -642,6 +671,8 @@ export function useProviderSettings() {
     customActive,
     providerView,
     setProviderView: applyProviderView,
+    draftStale,
+    discardAndReloadDraft: () => applyProviderView(selectedCustom ? providerView : { kind: "builtin" }),
     requestViewChange,
     pendingViewChange,
     confirmViewChange,

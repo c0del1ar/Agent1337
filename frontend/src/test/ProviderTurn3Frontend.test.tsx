@@ -293,7 +293,7 @@ describe("R-01 catalog consistency and recovery", () => {
     expect(useProviderStore.getState().customs).toEqual([local]);
     expect(useProviderStore.getState().catalogRevision).toBe("rev-1");
 
-    // Reload gets the newer revision, then retry succeeds with it.
+    // Loading a newer revision must never silently rebase an old draft.
     list.mockResolvedValue(
       view({ list: [{ ...local, name: "Local elsewhere" }], active: local.id, revision: "rev-2" }),
     );
@@ -301,6 +301,14 @@ describe("R-01 catalog consistency and recovery", () => {
       await useProviderStore.getState().loadCatalog();
     });
     await waitFor(() => expect(useProviderStore.getState().catalogRevision).toBe("rev-2"));
+    const staleSave = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+    expect(staleSave.disabled).toBe(true);
+    fireEvent.click(staleSave);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Renamed");
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft and review latest" }));
+    expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Local elsewhere");
+    fireEvent.change(screen.getByLabelText("Provider name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save).toHaveBeenLastCalledWith(
@@ -728,7 +736,7 @@ describe("R-05 shared store mutation and refresh races", () => {
     expect(useProviderStore.getState().balanceMsg).toBeNull();
   });
 
-  it("ignores an older model-selection result after a newer route activation", async () => {
+  it("rejects overlapping activation until model selection reconciles", async () => {
     const oldModel = deferred<ProviderInfo>();
     vi.spyOn(wails, "providerGet")
       .mockResolvedValueOnce(localInfo)
@@ -757,9 +765,12 @@ describe("R-05 shared store mutation and refresh races", () => {
     vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
 
     const selecting = useProviderStore.getState().setModel("m-old");
-    await useProviderStore.getState().activateCustom("cp2", {});
+    await expect(useProviderStore.getState().activateCustom("cp2", {})).rejects.toThrow(/in progress/);
+    expect(wails.customProviderActivate).not.toHaveBeenCalled();
     oldModel.resolve({ ...localInfo, model: "m-old" });
     await selecting;
+    expect(useProviderStore.getState().info?.model).toBe("m-old");
+    await useProviderStore.getState().activateCustom("cp2", {});
     const st = useProviderStore.getState();
     expect(st.info?.customName).toBe("Second");
     expect(st.info?.model).toBe("other");
@@ -790,7 +801,7 @@ describe("R-05 shared store mutation and refresh races", () => {
     expect(useProviderStore.getState().mutating).toBeNull();
   });
 
-  it("does not let an older mutation finish clear a newer mutation's busy indicator", async () => {
+  it("keeps activation busy when a competing model write is rejected", async () => {
     const activate = deferred<ProviderInfo>();
     const setModel = deferred<ProviderInfo>();
     vi.spyOn(wails, "providerActivate").mockReturnValue(activate.promise);
@@ -802,16 +813,15 @@ describe("R-05 shared store mutation and refresh races", () => {
 
     const older = useProviderStore.getState().activateManaged("sk-new");
     expect(useProviderStore.getState().mutating).toBe("activate-managed");
+    await expect(useProviderStore.getState().setModel("m2")).rejects.toThrow(/in progress/);
+    expect(wails.providerSetModel).not.toHaveBeenCalled();
+    expect(useProviderStore.getState().mutating).toBe("activate-managed");
+    activate.resolve(managedInfo);
+    await older;
     const newer = useProviderStore.getState().setModel("m2");
     expect(useProviderStore.getState().mutating).toBe("set-model");
-    await act(async () => {
-      activate.resolve(managedInfo);
-      await Promise.resolve();
-    });
-    // Older mutation settles while newer is still pending.
-    expect(useProviderStore.getState().mutating).toBe("set-model");
     setModel.resolve({ ...managedInfo, model: "m2" });
-    await Promise.all([older, newer]);
+    await newer;
     expect(useProviderStore.getState().mutating).toBeNull();
   });
 
@@ -860,3 +870,49 @@ describe("R-10 remaining acceptance coverage", () => {
 function mask(k: string): string {
   return k.length > 8 ? `${k.slice(0, 4)}…${k.slice(-4)}` : k;
 }
+
+describe("Provider catalog and probe ordering", () => {
+  it("only permits explicit repair of malformed data and keeps pending presets alive", async () => {
+    const pending = deferred<wails.ProviderPreset[]>();
+    vi.spyOn(wails, "providerPresets").mockReturnValue(pending.promise);
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue(
+      view({ issues: [{ index: -1, error: "malformed JSON" }] }),
+    );
+    const save = vi.spyOn(wails, "customProvidersSave").mockResolvedValue(view({ revision: "rev-1" }));
+    const store = useProviderStore.getState();
+    const loading = store.loadCatalog();
+    await waitFor(() => expect(useProviderStore.getState().catalogLoaded).toBe(true));
+    await expect(store.saveCustomProviders([local])).rejects.toThrow(/malformed/);
+    await expect(store.removeCustom(local.id)).rejects.toThrow(/malformed/);
+    expect(save).not.toHaveBeenCalled();
+    await store.saveCustomProviders([], { dropInvalid: true, refresh: false });
+    await expect(store.saveCustomProviders([local], { expectedRevision: "rev-0" })).rejects.toThrow(/changed/);
+    expect(save).toHaveBeenCalledTimes(1);
+    pending.resolve([]);
+    await loading;
+    expect(useProviderStore.getState().presetsStatus).toBe("ready");
+    expect(useProviderStore.getState().presetsLoading).toBe(false);
+  });
+
+  it("ignores older endpoint results and errors after newer tests or model discovery", async () => {
+    const first = deferred<wails.ProviderTestResult>();
+    const late = deferred<wails.ProviderTestResult>();
+    vi.spyOn(wails, "providerTest")
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ok: false, latencyMs: 1, verification: "auth_failed" })
+      .mockReturnValueOnce(late.promise);
+    vi.spyOn(wails, "providerModels").mockResolvedValue(["m1"]);
+    const store = useProviderStore.getState();
+    store.applyInfo(managedInfo);
+    const old = store.testProvider();
+    await store.testProvider();
+    first.resolve({ ok: true, latencyMs: 4, verification: "endpoint_verified" });
+    expect(await old).toBeNull();
+    expect(useProviderStore.getState().info?.verification).toBe("auth_failed");
+    const oldFailure = store.testProvider();
+    await store.loadModels();
+    late.reject(new Error("late failure"));
+    expect(await oldFailure).toBeNull();
+    expect(useProviderStore.getState().info?.verification).toBe("endpoint_verified");
+  });
+});

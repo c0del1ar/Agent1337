@@ -50,7 +50,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     identityStatus,
     identityLoading,
     identityError,
-    catalogStatus,
+    catalogRevision,
     catalogLoaded,
     catalogLoading,
     catalogError,
@@ -67,6 +67,8 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
     customs,
     customActive,
     providerView,
+    draftStale,
+    discardAndReloadDraft,
     requestViewChange,
     pendingViewChange,
     confirmViewChange,
@@ -125,6 +127,11 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
   const [removeConfirmId, setRemoveConfirmId] = useState<string | null>(null);
   const [removeConfirmName, setRemoveConfirmName] = useState("");
   const [repairConfirmOpen, setRepairConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    setRepairConfirmOpen(false);
+    setRemoveConfirmId(null);
+  }, [catalogRevision]);
 
   // Close a stale remove confirmation if the selected provider/view changes.
   useEffect(() => {
@@ -294,9 +301,14 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
         <div className="provider-confirm" role="alertdialog" aria-label="Repair provider catalog">
           <div className="provider-confirm-title">Remove invalid saved entries?</div>
           <p className="provider-confirm-text">
-            Valid providers are preserved. Invalid entries
+            {catalogIssues.some((issue) => issue.index < 0) ? (
+              <>The saved catalog cannot be read. Repair permanently deletes the entire catalog, including all stored provider keys.</>
+            ) : (
+              <>Valid providers are preserved. Invalid entries
             {catalogIssues.length > 0 ? ` (${catalogIssues.length})` : ""} and any stored credentials
-            attached to them will be removed. If the active provider is invalid, the active setting is
+            attached to them will be removed.</>
+            )}{" "}
+            If the active provider is invalid, the active setting is
             cleared so new conversations use the Agent1337 Developer API route.
           </p>
           <div className="provider-confirm-actions">
@@ -560,6 +572,18 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
 
           {providerView.kind === "custom" && (
             <>
+              {draftStale ? (
+                <div className="provider-confirm" role="status">
+                  The catalog changed. Review the latest provider before saving or removing it.
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={discardAndReloadDraft}>
+                    Discard draft and review latest
+                  </button>
+                </div>
+              ) : cpMsg?.kind === "error" && (
+                <button type="button" className="btn btn--ghost btn--sm" disabled={catalogLoading} onClick={() => loadCatalog()}>
+                  Reload provider catalog
+                </button>
+              )}
               <div className="provider-detail-head">
                 <span className="provider-detail-name">{providerDraft.name || "Provider"}</span>
                 {activeCustom ? (
@@ -699,6 +723,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                   type="button"
                   className="btn btn--primary"
                   disabled={
+                    draftStale ||
                     savingProvider ||
                     needsEndpointKeyDecision ||
                     Boolean(activeModelError) ||
@@ -729,7 +754,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                   <button
                     type="button"
                     className="btn btn--ghost"
-                    disabled={cpBusy === providerView.id || savingProvider}
+                    disabled={draftStale || cpBusy === providerView.id || savingProvider}
                     title="Probe GET /models and route chats through this provider; manual confirmation is required if discovery is unsupported"
                     onClick={() => void activateCustom(providerView.id)}
                   >
@@ -739,7 +764,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                 <button
                   type="button"
                   className="btn btn--danger btn--sm provider-remove"
-                  disabled={cpBusy === "remove" || savingProvider}
+                  disabled={draftStale || cpBusy === "remove" || savingProvider}
                   onClick={() => {
                     setRemoveConfirmId(providerView.id);
                     setRemoveConfirmName(providerDraft.name || "this provider");

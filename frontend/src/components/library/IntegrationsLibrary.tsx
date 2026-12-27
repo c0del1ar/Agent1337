@@ -197,9 +197,11 @@ export function IntegrationsLibrary({
 
   const testProvider = async () => {
     setProviderBusy("test");
+    setProviderTestState(null);
     setNotice(null);
     try {
       const res = await useProviderStore.getState().testProvider();
+      if (!res) return;
       setProviderTestState({
         ok: res.ok,
         latencyMs: res.latencyMs,

@@ -524,6 +524,15 @@ func TestMalformedCatalogRepairAndKeylessLegacyProvider(t *testing.T) {
 		t.Fatal("malformed active catalog must fail closed")
 	}
 	if _, err := app.CustomProvidersSaveWithRevision(CustomProvidersSaveRequest{
+		ExpectedRevision: view.Revision,
+	}); err == nil {
+		t.Fatal("ordinary save must not replace malformed data")
+	}
+	after, err := app.CustomProvidersList()
+	if err != nil || after.Revision != view.Revision || len(after.Issues) == 0 {
+		t.Fatalf("rejected save changed malformed catalog: %+v err=%v", after, err)
+	}
+	if _, err := app.CustomProvidersSaveWithRevision(CustomProvidersSaveRequest{
 		Providers:        []providerapi.CustomProvider{},
 		ExpectedRevision: view.Revision,
 		DropInvalid:      true,
@@ -1009,5 +1018,59 @@ func TestProviderSettingsDatabaseFailureRecovery(t *testing.T) {
 	}
 	if _, err := restarted.CustomProvidersList(); err != nil {
 		t.Fatalf("catalog read after settings DB recovery: %v", err)
+	}
+}
+
+func TestDuplicateCatalogIDsRemainQuarantined(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	raw := `[{"id":"dup","name":"A","baseUrl":"http://localhost:1/v1","apiKey":"first","model":"m"},
+		{"id":" dup ","name":"B","baseUrl":"http://localhost:1/v1","apiKey":"second","model":"m"},
+		{"id":"ok","name":"C","baseUrl":"http://localhost:2/v1","model":"m"}]`
+	rawCatalogSettings(t, app, raw, "dup")
+	view, err := app.CustomProvidersList()
+	if err != nil || len(view.List) != 1 || view.List[0].ID != "ok" || len(view.Issues) != 2 || view.ActiveError == "" {
+		t.Fatalf("expected both duplicates to be isolated: %+v err=%v", view, err)
+	}
+	if _, err := app.ProviderGet(); err == nil {
+		t.Fatal("ambiguous active provider must fail closed")
+	}
+	if _, err := providerapi.UpdateCustomProviderRaw(raw, "dup", func(*providerapi.CustomProvider) error {
+		t.Fatal("ambiguous provider reached mutation")
+		return nil
+	}); err == nil {
+		t.Fatal("ambiguous update succeeded")
+	}
+	conflict := providerapi.CustomProvider{ID: "dup", Name: "A", BaseURL: "http://localhost:1/v1", Model: "m"}
+	if _, err := app.CustomProvidersSaveWithRevision(CustomProvidersSaveRequest{
+		Providers:        []providerapi.CustomProvider{conflict},
+		ExpectedRevision: view.Revision,
+	}); err == nil {
+		t.Fatal("invalid ID was silently reclaimed")
+	}
+	view.List[0].Name = "Updated"
+	saved, err := app.CustomProvidersSaveWithRevision(CustomProvidersSaveRequest{
+		Providers:        view.List,
+		ExpectedRevision: view.Revision,
+	})
+	if err != nil || len(saved.Issues) != 2 || len(saved.List) != 1 || saved.List[0].APIKey != "" {
+		t.Fatalf("unrelated edit must retain duplicate issues without inheriting keys: %+v err=%v", saved, err)
+	}
+}
+
+func TestSameRouteModelCacheRejectsLateWrites(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	cfg := providerRouteConfig{Fingerprint: "same"}
+	old := app.beginProviderVerification()
+	newer := app.beginProviderVerification()
+	app.setModelsCacheAt(newer, cfg, []string{"new"})
+	app.setModelsCacheAt(old, cfg, []string{"old"})
+	if got := app.cachedModels(cfg); len(got) != 1 || got[0] != "new" {
+		t.Fatalf("late result replaced newer models: %v", got)
+	}
+	pending := app.beginProviderVerification()
+	app.clearModelsCache()
+	app.setModelsCacheAt(pending, cfg, []string{"stale"})
+	if got := app.cachedModels(cfg); len(got) != 0 {
+		t.Fatalf("late result repopulated cleared cache: %v", got)
 	}
 }

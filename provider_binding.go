@@ -187,7 +187,7 @@ func (a *App) ProviderModels() ([]string, error) {
 		return nil, fmt.Errorf("%s", providerErrorGuidance(err, cfg.APIKey))
 	}
 	ids := providerapi.ModelIDs(models)
-	a.setModelsCache(cfg, ids)
+	a.setModelsCacheAt(verifySeq, cfg, ids)
 	switch {
 	case strings.TrimSpace(cfg.Model) == "":
 		a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)
