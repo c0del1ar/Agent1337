@@ -228,7 +228,7 @@ export function SettingsPage({
                 <p>{categories[activeTab][1]}</p>
               </div>
               {activeTab === "runtime" && (
-                <button className="btn btn--primary" onClick={provider.startAddProvider}>Add provider</button>
+                <button className="btn btn--primary" disabled={provider.busy} onClick={provider.startAddProvider}>Add provider</button>
               )}
             </header>
             {activeTab === "general" && (

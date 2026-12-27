@@ -152,7 +152,7 @@ describe("SettingsPage lifecycle and navigation", () => {
 
     renderSettings({ initialTab: "api" });
     await screen.findByText(/Inactive — active provider is/);
-    expect(screen.getByText("inactive")).toBeTruthy();
+    expect(screen.getAllByText("Inactive")[0]).toBeTruthy();
     expect(screen.queryByText("Active")).toBeNull();
     expect(screen.queryByText(/cus-…9999/)).toBeNull();
     expect(screen.getByText(/Managed credential status is hidden while a custom provider is active/)).toBeTruthy();
@@ -254,18 +254,18 @@ describe("SettingsPage provider domain", () => {
     expect(screen.getByText(/Used: 3 requests/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Developer API key"), { target: { value: "  sk-new  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Validate & activate" }));
     await waitFor(() => expect(activate).toHaveBeenCalledWith("sk-new"));
     await screen.findByText("Activated — model: m2");
     expect((screen.getByLabelText("Developer API key") as HTMLInputElement).value).toBe("");
 
     fireEvent.click(screen.getByRole("button", { name: "Test endpoint" }));
-    await screen.findByText("OK — 12 ms");
+    await screen.findByText("Endpoint reachable · 12 ms");
     expect(test).toHaveBeenCalledTimes(1);
 
     activate.mockRejectedValueOnce(new Error("bad key"));
     fireEvent.change(screen.getByLabelText("Developer API key"), { target: { value: "sk-bad" } });
-    fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Validate & activate" }));
     await screen.findByText("bad key");
   });
 
@@ -302,6 +302,7 @@ describe("SettingsPage provider domain", () => {
 
     await screen.findByRole("button", { name: /Local/ });
     fireEvent.click(screen.getByRole("button", { name: /Local/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     fireEvent.change(screen.getByLabelText("Provider name"), { target: { value: "Local 2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
@@ -365,7 +366,7 @@ describe("SettingsPage provider domain", () => {
     expect(list).toHaveBeenCalledTimes(1);
     expect(balance).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: /^Local$/ })).toBeNull();
-    expect(screen.getByText("Active")).toBeTruthy();
+    expect(screen.getAllByText(/Active ·/)[0]).toBeTruthy();
     expect(screen.getByRole("button", { name: "Test endpoint" })).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh" })).not.toBeDisabled();
     expect(screen.queryByText(/cus-…9999/)).toBeNull();
@@ -768,5 +769,43 @@ describe("Settings destinations", () => {
     renderSettings({ initialTab: "desktop" });
     expect(document.activeElement?.id).toBe("settings-desktop");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("General");
+  });
+});
+
+describe("Runtime model selection", () => {
+  const managed = { hasKey: true, baseUrl: "https://example.test/v1", model: "alpha" };
+  it("preserves the active model on failure and publishes a validated retry", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue(managed);
+    vi.spyOn(wails, "providerModels").mockResolvedValue(["alpha", "beta"]);
+    const save = vi.spyOn(wails, "providerSetModel")
+      .mockRejectedValueOnce(new Error("model unavailable"))
+      .mockResolvedValue({ ...managed, model: "beta" });
+    renderSettings({ initialTab: "runtime" });
+    fireEvent.click(await screen.findByRole("button", { name: "Discover models" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "beta" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Model unavailable");
+    expect(screen.getByRole("radio", { name: "alpha" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "beta" }));
+    await screen.findByText("Model saved for new turns.");
+    expect(save).toHaveBeenLastCalledWith("beta");
+    expect(useProviderStore.getState().info?.model).toBe("beta");
+  });
+
+  it("discovers on the selected inactive endpoint and saves only its model at the reviewed revision", async () => {
+    const item = { id: "local", name: "Local", apiKey: "", baseUrl: "http://localhost/v1" };
+    vi.spyOn(wails, "providerGet").mockResolvedValue(managed);
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [item], active: "", revision: "one" });
+    const discover = vi.spyOn(wails, "customProviderModels").mockResolvedValue(["gamma"]);
+    const save = vi.spyOn(wails, "customProvidersSave").mockImplementation(async list => ({ list, active: "", revision: "two" }));
+    renderSettings({ initialTab: "runtime" });
+    fireEvent.click(await screen.findByRole("button", { name: "Local" }));
+    expect(screen.getByRole("region", { name: "Current route" })).toHaveTextContent("alpha");
+    fireEvent.click(screen.getByRole("button", { name: "Discover models" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "gamma" }));
+    expect(discover).toHaveBeenCalledWith("local");
+    fireEvent.click(screen.getByRole("button", { name: "Save model" }));
+    await screen.findByText("Provider saved.");
+    expect(save).toHaveBeenCalledWith([{ ...item, model: "gamma" }], "one", expect.anything());
+    expect(useProviderStore.getState().info).toMatchObject(managed);
   });
 });

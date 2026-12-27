@@ -72,3 +72,15 @@ export function providerErrorText(
 }
 
 export type { ProviderFailureKind };
+
+// Wails rejects discovery calls with a string. This classification is
+// display-only. Activation eligibility always comes from the backend.
+export function discoveryFailure(error: unknown): string {
+  const text = String(error);
+  if (/authenticat|401|403|check the API key|bad key/i.test(text)) return providerErrorText("auth_failed", null);
+  if (/redirect/i.test(text)) return providerErrorText("redirect_blocked", null);
+  if (/timeout|timed out|deadline/i.test(text)) return providerErrorText("timeout", null);
+  if (/model unavailable|not offered|choose a model/i.test(text)) return providerErrorText("model_unavailable", null);
+  if (/404|405|501|unsupported|verification unavailable/i.test(text)) return providerErrorText("verification_unavailable", null);
+  return providerErrorText("connection_failed", null);
+}

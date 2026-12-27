@@ -77,6 +77,7 @@ afterEach(() => {
 
 describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
   it("requires an explicit endpoint-change key decision and sends request-only clearApiKey", async () => {
+    const check = vi.spyOn(wails, "providerTest").mockResolvedValue({ ok: true, latencyMs: 7 });
     vi.spyOn(wails, "providerGet").mockResolvedValue(localInfo);
     vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
     vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
@@ -88,6 +89,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     await waitFor(() => expect((screen.getByLabelText("Provider base URL") as HTMLInputElement).value).toBe(local.baseUrl));
 
     fireEvent.change(screen.getByLabelText("Provider base URL"), {
@@ -111,6 +113,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
       clearApiKey: true,
     });
     expect(await screen.findByText("Provider saved.")).toBeTruthy();
+    expect(check).toHaveBeenCalledOnce();
   });
 
   it("shows custom save feedback in the custom pane and preserves the draft on failure", async () => {
@@ -129,6 +132,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     fireEvent.change(screen.getByLabelText("Provider name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -182,7 +186,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use this provider" }));
 
     expect(await screen.findByRole("alertdialog", { name: "Confirm manual model activation" })).toBeTruthy();
     expect(screen.getByText(/Active · not verified/)).toBeTruthy();
@@ -192,7 +196,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Activate without verification" }));
     await screen.findByText(/Active — Local \(model: llama\) · endpoint not verified/);
     expect(activate).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Active · not verified")).toBeTruthy();
+    expect(screen.getAllByText("Active · not verified")[0]).toBeTruthy();
   });
 
   it("confirms custom removal in-app, preserves detail on failure, and updates fallback on success", async () => {
@@ -222,13 +226,13 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     expect(dialog.textContent).toContain("switches new conversations to the Agent1337 Developer API route");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog", { name: "Remove provider" })).toBeNull();
-    expect(screen.getByLabelText("Provider name")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit configuration" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove provider" }));
     const err = await screen.findByRole("alert");
     expect(err.textContent).toContain("cannot write");
-    expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Local");
+    expect(screen.getByRole("button", { name: "Local", current: true })).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -252,7 +256,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load provider status: db locked");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(getProvider).toHaveBeenCalledTimes(2));
-    await screen.findByText(/api\.test/);
+    await screen.findAllByText(/api\.test/);
 
     fireEvent.change(screen.getByLabelText("Developer API key"), { target: { value: "sk-draft" } });
     act(() => {
@@ -287,7 +291,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
       screen.getByText(/Provider API keys are encrypted in local settings\. The encryption key is stored in your operating system's keyring when available, with a local key-file fallback\./),
     ).toBeTruthy();
     expect(screen.queryByText(/plaintext/i)).toBeNull();
-    expect(screen.getByText("Active · not checked")).toBeTruthy();
+    expect(screen.getAllByText("Active · not checked")[0]).toBeTruthy();
   });
 
   it("resets all add-provider fields when reopening Add provider", async () => {

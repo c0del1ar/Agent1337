@@ -285,6 +285,7 @@ describe("R-01 catalog consistency and recovery", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     fireEvent.change(screen.getByLabelText("Provider name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     const alert = await screen.findByRole("alert");
@@ -307,6 +308,7 @@ describe("R-01 catalog consistency and recovery", () => {
     expect(save).toHaveBeenCalledTimes(1);
     expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Renamed");
     fireEvent.click(screen.getByRole("button", { name: "Discard draft and review latest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Local elsewhere");
     fireEvent.change(screen.getByLabelText("Provider name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -378,6 +380,7 @@ describe("R-02/R-04/R-08 catalog and model validation UI", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     const modelInput = screen.getByLabelText("Provider model") as HTMLInputElement;
     expect(modelInput.value).toBe("llama");
     expect(screen.getByText(/Model \(required for the active provider\)/)).toBeTruthy();
@@ -411,10 +414,12 @@ describe("R-02/R-04/R-08 catalog and model validation UI", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     expect(screen.getByText(/for the active connection/)).toBeTruthy();
     const clearBox = screen.getByLabelText(
       "Remove stored API key and continue without a key",
     ) as HTMLInputElement;
+    vi.spyOn(wails, "providerTest").mockResolvedValue({ ok: true, latencyMs: 8 });
     const keyInput = screen.getByLabelText("Provider API key") as HTMLInputElement;
     expect(keyInput.placeholder).toContain("leave blank to keep");
 
@@ -511,9 +516,9 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     expect(screen.queryByText(/Not activated yet — paste/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await screen.findByText(/api\.test/);
+    await screen.findAllByText(/api\.test/);
     expect(screen.queryByText("not set")).toBeNull();
-    expect(screen.getByText("Active")).toBeTruthy();
+    expect(screen.getAllByText(/Active ·/)[0]).toBeTruthy();
   });
 
   it("uses one eligibility predicate for button and Enter, supports switching from custom active, and preserves the route on failure", async () => {
@@ -541,7 +546,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     const input = (await screen.findByLabelText("Developer API key")) as HTMLInputElement;
-    const button = screen.getByRole("button", { name: "Activate" }) as HTMLButtonElement;
+    const button = screen.getByRole("button", { name: "Validate & activate" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
 
     fireEvent.change(input, { target: { value: "   " } });
@@ -582,7 +587,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
     vi.spyOn(wails, "customProvidersList").mockResolvedValue(view({ revision: "rev-1" }));
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
-    await screen.findByText(/api\.test/);
+    await screen.findAllByText(/api\.test/);
     await act(async () => {
       await useProviderStore.getState().loadIdentity();
     });
@@ -590,7 +595,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     expect(useProviderStore.getState().info?.verification).toBe(managedInfo.verification);
     expect(await screen.findByText(/Could not refresh provider status: temporary read failure/)).toBeTruthy();
     expect(screen.getByText(/Showing last loaded status/)).toBeTruthy();
-    expect(screen.getByText(/api\.test/)).toBeTruthy();
+    expect(screen.getAllByText(/api\.test/)).toBeTruthy();
   });
 
   it("deactivates an invalid active custom route from the recovery banner", async () => {
@@ -616,7 +621,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     fireEvent.click(btn);
     await waitFor(() => expect(deactivate).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(useProviderStore.getState().customActive).toBe(""));
-    await screen.findByText(/api\.test/);
+    await screen.findAllByText(/api\.test/);
   });
 });
 
