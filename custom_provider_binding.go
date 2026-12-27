@@ -15,17 +15,28 @@ import (
 	"agent1337/internal/providerapi"
 )
 
-// listActiveModels mengambil daftar model dari provider AKTIF: custom
-// (BYO endpoint) bila dipilih, atau Developer API.
-func (a *App) listActiveModels(key string) ([]providerapi.ModelInfo, error) {
-	settings, err := a.db.AllSettings(a.ctx)
-	if err != nil {
-		return nil, err
-	}
+// listActiveModels mengambil daftar model dari provider AKTIF memakai
+// snapshot settings yang sudah dibaca pemanggil: custom (BYO endpoint)
+// bila dipilih — dengan BaseURL/APIKey miliknya sendiri — atau Developer
+// API dengan managed credential. Error diredaksi memakai credential yang
+// benar-benar dikirim ke endpoint tersebut.
+func (a *App) listActiveModels(settings map[string]string) ([]providerapi.ModelInfo, error) {
 	if cp, ok := providerapi.ActiveCustom(settings); ok {
-		return providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
+		models, err := providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
+		if err != nil {
+			return nil, fmt.Errorf("%s", redactSecretText(err.Error(), cp.APIKey))
+		}
+		return models, nil
 	}
-	return providerapi.ListModels(a.ctx, key)
+	key, _ := managedProviderKeyFromSettings(settings)
+	if key == "" {
+		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
+	}
+	models, err := providerapi.ListModels(a.ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("%s", redactSecretText(err.Error(), key))
+	}
+	return models, nil
 }
 
 // saveCustomModelChoice menyimpan pilihan model ke entry custom aktif

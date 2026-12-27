@@ -157,11 +157,21 @@ func ListModelsAt(ctx context.Context, baseURL, key string) ([]ModelInfo, error)
 // menang atas Developer API (dan override env tetap tertinggi untuk
 // dev/test — jalur AGENT1337_API_BASE_URL eksplisit menang semuanya).
 func EffectiveChatEndpoint(settings map[string]string) (baseURL, apiKey string) {
+	base, key, _ := EffectiveChatEndpointInfo(settings)
+	return base, key
+}
+
+// EffectiveChatEndpointInfo seperti EffectiveChatEndpoint, ditambah
+// penanda apakah endpoint milik custom provider aktif. Pemanggil wajib
+// memakai penanda ini untuk memilih sumber credential: custom memakai
+// APIKey-nya apa adanya (kosong = tanpa auth, jangan fallback ke managed),
+// sedangkan override/managed memakai managed credential.
+func EffectiveChatEndpointInfo(settings map[string]string) (baseURL, apiKey string, custom bool) {
 	if v := os.Getenv("AGENT1337_API_BASE_URL"); v != "" {
-		return v, ""
+		return v, "", false
 	}
 	if p, ok := ActiveCustom(settings); ok {
-		return p.BaseURL, p.APIKey
+		return p.BaseURL, p.APIKey, true
 	}
-	return EffectiveBaseURL(), ""
+	return EffectiveBaseURL(), "", false
 }

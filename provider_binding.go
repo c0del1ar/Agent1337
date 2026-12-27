@@ -39,23 +39,20 @@ type ProviderInfo struct {
 	CustomName string `json:"customName,omitempty"`
 }
 
-// providerKey mengambil API key: settings DB → env AGENT1337_API_KEY.
-// Penyimpanan lokal plaintext adalah keputusan S11 (keyring dihapus);
-// di produksi nanti key LLM tidak pernah disentuh user — lewat API
-// developer dengan sistem kredit (login/token), bukan BYO key.
-func (a *App) providerKey() (string, error) {
-	settings, err := a.db.AllSettings(a.ctx)
-	if err != nil {
-		return "", err
-	}
-	// Custom provider aktif: key miliknya (boleh kosong — server lokal).
-	if cp, ok := providerapi.ActiveCustom(settings); ok {
-		return cp.APIKey, nil
-	}
+// managedProviderKeyFromSettings mengembalikan HANYA credential
+// Agent1337 Developer API: setting provider.api_key, lalu fallback env
+// AGENT1337_API_KEY. fromEnv true hanya bila stored key kosong dan env
+// benar-benar berisi nilai. Key provider custom tidak pernah dibaca di
+// sini — request ke endpoint lain wajib memakai credential milik endpoint
+// tersebut.
+func managedProviderKeyFromSettings(settings map[string]string) (key string, fromEnv bool) {
 	if k := unquoteSetting(settings[settingProviderAPIKey]); k != "" {
-		return k, nil
+		return k, false
 	}
-	return os.Getenv("AGENT1337_API_KEY"), nil
+	if k := os.Getenv("AGENT1337_API_KEY"); k != "" {
+		return k, true
+	}
+	return "", false
 }
 
 func maskKey(k string) string {
@@ -68,27 +65,19 @@ func maskKey(k string) string {
 	return k[:4] + "…" + k[len(k)-4:]
 }
 
-// ProviderGet mengembalikan status provider aktif: endpoint tetap
-// Developer API (konstanta, PLAN/09), model yang dipilih gateway saat
-// aktivasi, dan mask key (key tidak pernah keluar utuh).
+// ProviderGet mengembalikan status provider aktif: endpoint yang
+// menangani giliran berikutnya, model aktif, dan mask key (key tidak
+// pernah keluar utuh). Metadata key/env selalu berasal dari provider
+// aktif yang sama — key managed tidak boleh bocor ke metadata custom
+// (dan sebaliknya).
 func (a *App) ProviderGet() ProviderInfo {
 	settings, _ := a.db.AllSettings(a.ctx)
-	key, _ := a.providerKey()
-	fromEnv := false
-	if stored := unquoteSetting(settings[settingProviderAPIKey]); stored == "" &&
-		os.Getenv("AGENT1337_API_KEY") != "" {
-		fromEnv = true
-	}
 	a.modelsMu.RLock()
 	cached := append([]string(nil), a.modelsCache...)
 	a.modelsMu.RUnlock()
 	base := providerapi.EffectiveBaseURL()
 	model := unquoteSetting(settings[settingProviderModel])
-	info := ProviderInfo{
-		BaseURL: base, Model: model,
-		HasKey: key != "", KeyMask: maskKey(key), FromEnv: fromEnv,
-		Models: cached,
-	}
+	info := ProviderInfo{BaseURL: base, Model: model, Models: cached}
 	if cp, ok := providerapi.ActiveCustom(settings); ok {
 		info.BaseURL = providerapi.SanitizedURL(cp.BaseURL)
 		info.Custom = true
@@ -96,11 +85,15 @@ func (a *App) ProviderGet() ProviderInfo {
 		if cp.Model != "" {
 			info.Model = cp.Model
 		}
-		if cp.APIKey == "" {
-			info.HasKey = false
-			info.KeyMask = ""
-		}
+		info.HasKey = cp.APIKey != ""
+		info.KeyMask = maskKey(cp.APIKey)
+		info.FromEnv = false
+		return info
 	}
+	key, fromEnv := managedProviderKeyFromSettings(settings)
+	info.HasKey = key != ""
+	info.KeyMask = maskKey(key)
+	info.FromEnv = fromEnv
 	return info
 }
 
@@ -155,16 +148,13 @@ func (a *App) ProviderModels() ([]string, error) {
 		return nil, err
 	}
 	_, isCustom := providerapi.ActiveCustom(settings)
-	key, err := a.providerKey()
+	key, _ := managedProviderKeyFromSettings(settings)
 	if key == "" && !isCustom {
 		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
 	}
+	models, err := a.listActiveModels(settings)
 	if err != nil {
 		return nil, err
-	}
-	models, err := a.listActiveModels(key)
-	if err != nil {
-		return nil, fmt.Errorf("%s", redactSecretText(err.Error(), key))
 	}
 	ids := providerapi.ModelIDs(models)
 	a.modelsMu.Lock()
@@ -207,19 +197,16 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 		return ProviderInfo{}, err
 	}
 	_, isCustom := providerapi.ActiveCustom(settings)
-	key, err := a.providerKey()
+	key, _ := managedProviderKeyFromSettings(settings)
 	if key == "" && !isCustom {
 		return ProviderInfo{}, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
-	}
-	if err != nil {
-		return ProviderInfo{}, err
 	}
 	if model == "" {
 		return ProviderInfo{}, fmt.Errorf("model kosong")
 	}
-	models, err := a.listActiveModels(key)
+	models, err := a.listActiveModels(settings)
 	if err != nil {
-		return ProviderInfo{}, fmt.Errorf("%s", redactSecretText(err.Error(), key))
+		return ProviderInfo{}, err
 	}
 	if !providerapi.ContainsModel(models, model) {
 		return ProviderInfo{}, fmt.Errorf("model %q tidak ditawarkan provider aktif", model)
@@ -260,10 +247,20 @@ type ProviderAccount struct {
 	Usage         *ProviderUsage `json:"usage,omitempty"`
 }
 
-// ProviderBalance mengambil saldo kredit + usage dari GET /api/me —
-// metering ada di sisi server; klien hanya menampilkan (PLAN/09 §1).
+// ProviderBalance mengambil saldo kredit + usage managed Developer API
+// dari GET /api/me — hanya berlaku saat route managed aktif. Saat custom
+// provider aktif, saldo bukan milik provider tersebut sehingga request
+// ditolak tanpa HTTP apa pun (credential custom tidak boleh menyentuh
+// gateway managed).
 func (a *App) ProviderBalance() (*ProviderAccount, error) {
-	key, _ := a.providerKey()
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := providerapi.ActiveCustom(settings); ok {
+		return nil, fmt.Errorf("custom provider aktif — saldo Developer API tidak tersedia")
+	}
+	key, _ := managedProviderKeyFromSettings(settings)
 	if key == "" {
 		return nil, fmt.Errorf("belum ada API key — aktifkan dulu di Settings")
 	}
@@ -283,23 +280,52 @@ func (a *App) ProviderBalance() (*ProviderAccount, error) {
 	return out, nil
 }
 
-// ProviderTest menguji koneksi ke Developer API (GET /models dengan key
-// tersimpan) — memvalidasi key + keterjangkauan gateway.
+// ProviderTest menguji provider AKTIF lewat GET /models:
+//   - custom aktif: endpoint custom + credential custom (key kosong tetap
+//     tanpa header Authorization; tidak pernah fallback ke key managed);
+//   - managed aktif: gateway Developer API + credential managed saja.
+//
+// Error selalu diredaksi dengan credential yang benar-benar dikirim ke
+// request tersebut.
 func (a *App) ProviderTest() ProviderTestResult {
-	info := a.ProviderGet()
-	key, _ := a.providerKey()
+	settings, err := a.db.AllSettings(a.ctx)
+	if err != nil {
+		return ProviderTestResult{Ok: false, Error: "provider settings tidak terbaca"}
+	}
+
+	if cp, ok := providerapi.ActiveCustom(settings); ok {
+		started := time.Now()
+		_, err := providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
+		latency := time.Since(started)
+		outcome, errMsg := audit.OutcomeOk, ""
+		if err != nil {
+			outcome, errMsg = audit.OutcomeError, redactSecretText(err.Error(), cp.APIKey)
+		}
+		if aerr := a.audit.Record(audit.EventProviderTest, "custom_provider", "", audit.Detail{
+			"name":     cp.Name,
+			"base_url": providerapi.SanitizedURL(cp.BaseURL),
+			"model":    cp.Model,
+		}, outcome); aerr != nil {
+			a.logger.Error("app: audit provider test", "err", aerr)
+		}
+		return ProviderTestResult{Ok: err == nil, LatencyMs: latency.Milliseconds(), Error: errMsg}
+	}
+
+	key, _ := managedProviderKeyFromSettings(settings)
 	if key == "" {
 		return ProviderTestResult{Ok: false, Error: "belum ada API key — aktifkan dulu"}
 	}
 	started := time.Now()
-	_, err := providerapi.ListModels(a.ctx, key)
+	_, err = providerapi.ListModels(a.ctx, key)
 	latency := time.Since(started)
 	outcome, errMsg := audit.OutcomeOk, ""
 	if err != nil {
 		outcome, errMsg = audit.OutcomeError, redactSecretText(err.Error(), key)
 	}
+	baseURL := providerapi.EffectiveBaseURL()
+	model := unquoteSetting(settings[settingProviderModel])
 	if err := a.audit.Record(audit.EventProviderTest, "", "", audit.Detail{
-		"base_url": info.BaseURL, "model": info.Model,
+		"base_url": baseURL, "model": model,
 	}, outcome); err != nil {
 		a.logger.Error("app: audit provider test", "err", err)
 	}
