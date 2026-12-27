@@ -5,11 +5,7 @@ import type { AgentInfo, AgentMode } from "./types/agents";
 
 export async function agentModeGet(convId: string): Promise<AgentMode> {
   if (!hasBackend()) return "standard";
-  try {
-    return (await callBinding<AgentMode>("AgentModeGet", convId)) || "standard";
-  } catch {
-    return "standard";
-  }
+  return (await callBinding<AgentMode>("AgentModeGet", convId)) || "standard";
 }
 
 export async function agentModeSet(convId: string, mode: AgentMode): Promise<AgentMode> {

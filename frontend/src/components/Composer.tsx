@@ -54,6 +54,7 @@ import { OffensiveScopeHintChip } from "./OffensiveScopeHintChip";
 import { AutonomySelector } from "./composer/AutonomySelector";
 import { ModelFlyout } from "./composer/ModelFlyout";
 import { modKeyLabel } from "../lib/platform";
+import { errorText, toast } from "../stores/toastStore";
 
 export interface ComposerProps {
   disabled: boolean;
@@ -86,6 +87,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   // attachError: kegagalan attachment yang BUKAN user-cancel (mis. gambar
   // oversize) — tanpa ini, error backend menghilang diam-diam di catch.
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [modeError, setModeError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   // Mode otonomi (PLAN/13): per-conversation, default standard.
@@ -137,6 +139,11 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   const modeIntentRef = useRef<
     Map<string, { seq: number; mode: AgentMode; pending: boolean }>
   >(new Map());
+  // Mode terakhir yang diketahui tersimpan/otoritatif per conversation.
+  // Dipakai untuk rollback lokal bila write gagal dan rekonsiliasi baca
+  // juga gagal, tanpa menganggap nilai optimis sudah tersimpan.
+  const modePersistedRef = useRef<Map<string, AgentMode>>(new Map());
+  const modeErrorRef = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     setSlashIndex(0);
@@ -217,6 +224,11 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         if (!cancelled && useChatStore.getState().activeConvId === activeConvId) {
           if ((modeReqSeqRef.current.get(activeConvId) ?? 0) !== seqAtStart) return;
           if (modeIntentRef.current.get(activeConvId)?.pending) return;
+          modePersistedRef.current.set(activeConvId, next);
+          const intent = modeIntentRef.current.get(activeConvId);
+          if (intent?.seq === seqAtStart) {
+            modeIntentRef.current.set(activeConvId, { ...intent, mode: next, pending: false });
+          }
           setMode(next);
         }
       })
@@ -229,7 +241,14 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   useEffect(() => {
     setPreview(null);
     setAttachError(null);
+    setModeError(activeConvId ? modeErrorRef.current.get(activeConvId) ?? null : null);
   }, [activeConvId]);
+
+  const setModeErrorFor = (convId: string, message: string | null) => {
+    if (message) modeErrorRef.current.set(convId, message);
+    else modeErrorRef.current.delete(convId);
+    if (useChatStore.getState().activeConvId === convId) setModeError(message);
+  };
 
   const applyMode = (next: AgentMode) => {
     const convId = activeConvId;
@@ -240,23 +259,62 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     const seq = (modeReqSeqRef.current.get(convId) ?? 0) + 1;
     modeReqSeqRef.current.set(convId, seq);
     modeIntentRef.current.set(convId, { seq, mode: next, pending: true });
+    setModeErrorFor(convId, null);
     setMode(next);
     agentModeSet(convId, next)
       .then((saved) => {
         if (modeReqSeqRef.current.get(convId) !== seq) return;
+        modePersistedRef.current.set(convId, saved);
         const intent = modeIntentRef.current.get(convId);
         if (intent?.seq === seq) {
           modeIntentRef.current.set(convId, { seq, mode: saved, pending: false });
         }
         if (useChatStore.getState().activeConvId === convId) setMode(saved);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        // Failure dari request lama diabaikan total: request yang lebih
+        // baru sudah memiliki intent, dan rekonsiliasi lama tidak boleh
+        // menimpanya.
         if (modeReqSeqRef.current.get(convId) !== seq) return;
-        const intent = modeIntentRef.current.get(convId);
-        if (intent?.seq === seq) {
-          modeIntentRef.current.set(convId, { ...intent, pending: false });
+        if (modeIntentRef.current.get(convId)?.seq !== seq) return;
+        const failedIntent = modeIntentRef.current.get(convId);
+        if (failedIntent?.seq === seq) {
+          modeIntentRef.current.set(convId, { ...failedIntent, pending: false });
         }
+        const writeDetail = errorText(err);
+        setModeErrorFor(convId, `Could not change approval mode: ${writeDetail}`);
+        toast.error("Could not change approval mode", writeDetail);
+
+        // Rekonsiliasi: ambil mode yang benar-benar tersimpan. Hasilnya
+        // hanya boleh diterapkan bila request gagal ini masih pemilik
+        // intent terbaru DAN conversation-nya masih aktif.
+        agentModeGet(convId)
+          .then((persisted) => {
+            if (modeReqSeqRef.current.get(convId) !== seq) return;
+            if (modeIntentRef.current.get(convId)?.seq !== seq) return;
+            modePersistedRef.current.set(convId, persisted);
+            modeIntentRef.current.set(convId, { seq, mode: persisted, pending: false });
+            if (useChatStore.getState().activeConvId === convId) setMode(persisted);
+          })
+          .catch((readErr: unknown) => {
+            if (modeReqSeqRef.current.get(convId) !== seq) return;
+            if (modeIntentRef.current.get(convId)?.seq !== seq) return;
+            const fallback = modePersistedRef.current.get(convId) ?? "standard";
+            modeIntentRef.current.set(convId, { seq, mode: fallback, pending: false });
+            if (useChatStore.getState().activeConvId === convId) setMode(fallback);
+            const readDetail = errorText(readErr);
+            setModeErrorFor(
+              convId,
+              `Could not change approval mode (${writeDetail}); saved mode could not be confirmed: ${readDetail}`,
+            );
+          });
       });
+  };
+
+  const dismissModeError = () => {
+    const convId = useChatStore.getState().activeConvId;
+    if (convId) modeErrorRef.current.delete(convId);
+    setModeError(null);
   };
 
   const openPreview = async (id: string) => {
@@ -486,6 +544,20 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
               className="attach-remove"
               onClick={() => setAttachError(null)}
               aria-label="Dismiss attachment error"
+            >
+              <XIcon size={11} />
+            </button>
+          </span>
+        </div>
+      )}
+      {modeError && (
+        <div className="composer-attachments">
+          <span className="attach-chip text-error" role="alert">
+            {modeError}
+            <button
+              className="attach-remove"
+              onClick={dismissModeError}
+              aria-label="Dismiss mode error"
             >
               <XIcon size={11} />
             </button>

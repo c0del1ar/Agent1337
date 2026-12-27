@@ -3,6 +3,7 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Composer } from "../components/Composer";
 import { useChatStore } from "../stores/chatStore";
+import { useToastStore } from "../stores/toastStore";
 import * as wails from "../lib/wails";
 import type { ConversationDetail } from "../lib/wails";
 
@@ -39,6 +40,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   useChatStore.getState().reset();
   useChatStore.setState({ drafts: {} });
+  useToastStore.getState().clear();
   vi.spyOn(wails, "chatQueueList").mockResolvedValue([]);
   vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
   vi.spyOn(wails, "agentModeSet").mockImplementation(async (_id, mode) => mode);
@@ -334,6 +336,326 @@ describe("chat conversation ownership", () => {
     });
     expect(useChatStore.getState().activeConvId).toBe("c1");
     expect(useChatStore.getState().autonomyMode).toBe("full");
+  });
+
+  it("reconciles the authoritative mode and reports failure when the latest mode write fails", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const initial = deferred<"standard">();
+    const reconcile = deferred<"cautious" | "full" | "standard">();
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockImplementationOnce(() => initial.promise)
+      .mockImplementationOnce(() => reconcile.promise);
+    const full = deferred<"full">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(full.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      initial.resolve("standard");
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Full Access" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "full"));
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+
+    await act(async () => {
+      full.reject(new Error("disk full"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Could not change approval mode");
+    expect(alert.textContent).toContain("disk full");
+    expect(
+      useToastStore
+        .getState()
+        .toasts.some(
+          (t) =>
+            t.kind === "error" &&
+            t.message === "Could not change approval mode" &&
+            t.detail === "disk full",
+        ),
+    ).toBe(true);
+
+    await act(async () => {
+      reconcile.resolve("cautious");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+    expect(screen.getByRole("alert").textContent).toContain("Could not change approval mode");
+  });
+
+  it("ignores an older mode failure after a newer write already succeeded", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+
+    const first = deferred<"cautious" | "plan">();
+    const second = deferred<"cautious" | "plan">();
+    const setSpy = vi
+      .spyOn(wails, "agentModeSet")
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Cautious/i }));
+    await waitFor(() => expect(setSpy).toHaveBeenNthCalledWith(1, "c1", "cautious"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Cautious/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Plan/i }));
+    await waitFor(() => expect(setSpy).toHaveBeenNthCalledWith(2, "c1", "plan"));
+
+    await act(async () => {
+      second.resolve("plan");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().autonomyMode).toBe("plan");
+
+    await act(async () => {
+      first.reject(new Error("older failure"));
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().autonomyMode).toBe("plan");
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(useToastStore.getState().toasts).toEqual([]);
+  });
+
+  it("does not let a reconciliation response overwrite a newer mode selection", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const initial = deferred<"standard">();
+    const reconcile = deferred<"full" | "standard">();
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockImplementationOnce(() => initial.promise)
+      .mockImplementationOnce(() => reconcile.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      initial.resolve("standard");
+      await Promise.resolve();
+    });
+
+    const first = deferred<"cautious">();
+    const second = deferred<"plan">();
+    const setSpy = vi
+      .spyOn(wails, "agentModeSet")
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Cautious/i }));
+    await waitFor(() => expect(setSpy).toHaveBeenNthCalledWith(1, "c1", "cautious"));
+    await act(async () => {
+      first.reject(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+
+    // Pilihan baru terjadi selagi rekonsiliasi request lama masih in-flight.
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Cautious/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Plan/i }));
+    await waitFor(() => expect(setSpy).toHaveBeenNthCalledWith(2, "c1", "plan"));
+    await act(async () => {
+      second.resolve("plan");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().autonomyMode).toBe("plan");
+
+    await act(async () => {
+      reconcile.resolve("full");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().autonomyMode).toBe("plan");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not let a failed reconciliation overwrite a newer mode selection", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const initial = deferred<"standard">();
+    const reconcile = deferred<"full" | "standard">();
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockImplementationOnce(() => initial.promise)
+      .mockImplementationOnce(() => reconcile.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      initial.resolve("standard");
+      await Promise.resolve();
+    });
+
+    const first = deferred<"cautious">();
+    const second = deferred<"plan">();
+    const setSpy = vi
+      .spyOn(wails, "agentModeSet")
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Cautious/i }));
+    await waitFor(() => expect(setSpy).toHaveBeenNthCalledWith(1, "c1", "cautious"));
+    await act(async () => {
+      first.reject(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Cautious/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Plan/i }));
+    await waitFor(() => expect(setSpy).toHaveBeenNthCalledWith(2, "c1", "plan"));
+    await act(async () => {
+      second.resolve("plan");
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      reconcile.reject(new Error("reconciliation read failed"));
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().autonomyMode).toBe("plan");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps another conversation's mode when a failed write reconciles across A -> B -> A", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const initialC1 = deferred<"standard">();
+    const reconcileC1 = deferred<"full" | "standard">();
+    const c2Mode = deferred<"cautious">();
+    const returnC1 = deferred<"full" | "standard">();
+    let c1Gets = 0;
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockImplementation((id) => {
+      if (id === "c2") return c2Mode.promise;
+      const call = c1Gets++;
+      if (call === 0) return initialC1.promise;
+      if (call === 1) return reconcileC1.promise;
+      return returnC1.promise;
+    });
+    const write = deferred<"full">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
+    await act(async () => {
+      initialC1.resolve("standard");
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Full Access" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "full"));
+    await act(async () => {
+      write.reject(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+
+    act(() => {
+      useChatStore.getState().setActive(conv("c2"));
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c2"));
+    await act(async () => {
+      c2Mode.resolve("cautious");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().activeConvId).toBe("c2");
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+
+    // Rekonsiliasi c1 selesai saat c2 aktif — mode c2 tidak boleh tertimpa.
+    await act(async () => {
+      reconcileC1.resolve("full");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().activeConvId).toBe("c2");
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+
+    act(() => {
+      useChatStore.getState().setActive(conv("c1"));
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(4));
+    await act(async () => {
+      returnC1.resolve("full");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().activeConvId).toBe("c1");
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+  });
+
+  it("reverts to the last known persisted mode when reconciliation also fails", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const initial = deferred<"cautious">();
+    const reconcile = deferred<"standard" | "full" | "cautious">();
+    const getSpy = vi
+      .spyOn(wails, "agentModeGet")
+      .mockImplementationOnce(() => initial.promise)
+      .mockImplementationOnce(() => reconcile.promise);
+    const write = deferred<"full">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      initial.resolve("cautious");
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(useChatStore.getState().autonomyMode).toBe("cautious"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Cautious/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Full Access" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "full"));
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+
+    await act(async () => {
+      write.reject(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      reconcile.reject(new Error("read failed"));
+      await Promise.resolve();
+    });
+
+    expect(useChatStore.getState().autonomyMode).toBe("cautious");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Could not change approval mode");
+    expect(alert.textContent).toContain("could not be confirmed");
+    expect(alert.textContent).toContain("read failed");
+  });
+
+  it("keeps the normal Full Access confirmation and success flow", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const getSpy = vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
+    const write = deferred<"full">();
+    const setSpy = vi.spyOn(wails, "agentModeSet").mockReturnValue(write.promise);
+    renderComposer(async () => "c1");
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /Agent mode: Standard/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Full Access/i }));
+    expect(
+      screen.getByRole("alertdialog", { name: "Confirm full access" }),
+    ).toBeTruthy();
+    expect(setSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Full Access" }));
+    await waitFor(() => expect(setSpy).toHaveBeenCalledWith("c1", "full"));
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+
+    await act(async () => {
+      write.resolve("full");
+      await Promise.resolve();
+    });
+    expect(useChatStore.getState().autonomyMode).toBe("full");
+    expect(
+      screen.getByRole("button", { name: /Agent mode: Full Access/i }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(useToastStore.getState().toasts).toEqual([]);
+    expect(getSpy).toHaveBeenCalledTimes(1);
   });
 
   it("reports a picker failure only while its originating conversation is still active", async () => {
