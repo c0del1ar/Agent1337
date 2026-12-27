@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import App from "../App";
 import { ToolsLibrary } from "../components/library/ToolsLibrary";
 import { PlaybookLibrary } from "../components/library/PlaybookLibrary";
@@ -20,6 +20,7 @@ import type {
   Playbook,
   PlaybookInspection,
   ProviderInfo,
+  ResultRow,
   RunDetailView,
   RunSummary,
   TaskDTO,
@@ -31,6 +32,60 @@ import type {
 } from "../lib/wails";
 
 const project: WorkspaceEntry = { id: "ws_1", name: "Acme", path: "/w/Projects/acme" };
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function renderArtifactReports() {
+  vi.spyOn(wails, "workbenchArtifacts").mockResolvedValue([]);
+  vi.spyOn(wails, "projectReports").mockResolvedValue([
+    {
+      id: "r_a",
+      projectId: "ws_1",
+      path: "/w/Reports/a.html",
+      file: "a.html",
+      createdAt: 100,
+      taskCount: 1,
+    },
+    {
+      id: "r_b",
+      projectId: "ws_1",
+      path: "/w/Reports/b.html",
+      file: "b.html",
+      createdAt: 200,
+      taskCount: 2,
+    },
+  ]);
+  vi.spyOn(wails, "findingsList").mockResolvedValue([]);
+  render(
+    <WorkbenchPanel
+      request={{
+        projectId: "ws_1",
+        projectName: "Acme",
+        section: "artifacts",
+        origin: { kind: "artifact", label: "Artifact · Project", artifactId: "f_1" },
+      }}
+      onClose={vi.fn()}
+      onOpenTask={vi.fn()}
+      onOpenRun={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText("a.html")).toBeTruthy();
+  expect(screen.getByText("b.html")).toBeTruthy();
+}
 
 const portScan: ToolInfo = {
   name: "port_scan",
@@ -555,6 +610,40 @@ describe("Phase 4 Contextual Workbench", () => {
     vi.restoreAllMocks();
   });
 
+  type WorkbenchResultPage = { rows: ResultRow[]; total: number };
+
+  async function renderOutputTaskResults() {
+    vi.spyOn(wails, "workbenchTasks").mockResolvedValue([
+      { id: "t1", tool: "port_scan", status: "completed", createdAt: 100 },
+    ]);
+    vi.spyOn(wails, "workbenchTask").mockResolvedValue({
+      id: "t1",
+      tool: "port_scan",
+      status: "completed",
+      createdAt: 100,
+      projectId: "ws_1",
+      params: { targets: "127.0.0.1" },
+    });
+    vi.spyOn(wails, "workbenchTaskLogs").mockResolvedValue([
+      { seq: 1, ts: 10, level: "info", msg: "scan started" },
+    ]);
+    render(
+      <WorkbenchPanel
+        request={{
+          projectId: "ws_1",
+          projectName: "Acme",
+          section: "output",
+          origin: { kind: "task", label: "Task t1 · port_scan", taskId: "t1" },
+        }}
+        onClose={vi.fn()}
+        onOpenTask={vi.fn()}
+        onOpenRun={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("scan started")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Results/ }));
+  }
+
   it("browses project files, previews bounded content, preserves origin, and defers Terminal", async () => {
     vi.spyOn(wails, "workbenchFiles").mockImplementation(async (_pid, path = "") => ({
       projectId: "ws_1",
@@ -698,6 +787,159 @@ describe("Phase 4 Contextual Workbench", () => {
     await waitFor(() => expect(wails.workbenchTask).toHaveBeenCalledWith("ws_1", "t2"));
   });
 
+  it("ignores a stale result response when filters change during debounce", async () => {
+    const first = deferred<WorkbenchResultPage>();
+    const results = vi
+      .spyOn(wails, "workbenchTaskResults")
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce({
+        rows: [
+          { seq: 2, target: "current-host", port: 443, state: "open", detail: "fresh" },
+        ],
+        total: 1,
+      });
+
+    await renderOutputTaskResults();
+    await waitFor(() => expect(results).toHaveBeenCalledTimes(1));
+    expect(results).toHaveBeenLastCalledWith("ws_1", "t1", "", "", "seq", "asc", 0, 100);
+
+    fireEvent.change(screen.getByLabelText("Search task results"), {
+      target: { value: "current" },
+    });
+    fireEvent.change(screen.getByLabelText("Filter task results by state"), {
+      target: { value: "open" },
+    });
+
+    // Resolve the old request before the replacement's 180 ms debounce fires.
+    await act(async () => {
+      first.resolve({
+        rows: [
+          { seq: 101, target: "stale-host", port: 22, state: "closed", detail: "stale" },
+        ],
+        total: 9,
+      });
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("stale-host")).toBeNull();
+    expect(results).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(results).toHaveBeenCalledTimes(2));
+    expect(results).toHaveBeenLastCalledWith("ws_1", "t1", "open", "current", "seq", "asc", 0, 100);
+    expect(await screen.findByText("current-host")).toBeTruthy();
+    expect(screen.queryByText("stale-host")).toBeNull();
+    expect(screen.getByText(/1 of 1 row/)).toBeTruthy();
+  });
+
+  it("invalidates a pending result request when leaving Results for Logs", async () => {
+    const first = deferred<WorkbenchResultPage>();
+    const second = deferred<WorkbenchResultPage>();
+    const results = vi
+      .spyOn(wails, "workbenchTaskResults")
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+
+    await renderOutputTaskResults();
+    await waitFor(() => expect(results).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("tab", { name: /Logs/ }));
+    expect(screen.getByText("scan started")).toBeTruthy();
+
+    await act(async () => {
+      first.resolve({
+        rows: [
+          { seq: 101, target: "stale-host", port: 22, state: "closed", detail: "stale" },
+        ],
+        total: 9,
+      });
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("stale-host")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Results/ }));
+    await waitFor(() => expect(results).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("stale-host")).toBeNull();
+
+    await act(async () => {
+      second.resolve({
+        rows: [
+          { seq: 2, target: "fresh-host", port: 443, state: "open", detail: "fresh" },
+        ],
+        total: 1,
+      });
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("fresh-host")).toBeTruthy();
+    expect(screen.queryByText("stale-host")).toBeNull();
+    expect(screen.getByText(/1 of 1 row/)).toBeTruthy();
+  });
+
+  it("keeps rows, totals, errors, loading, and Load More pagination for current queries", async () => {
+    const first = deferred<WorkbenchResultPage>();
+    const more = deferred<WorkbenchResultPage>();
+    const failed = deferred<WorkbenchResultPage>();
+    const results = vi
+      .spyOn(wails, "workbenchTaskResults")
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => more.promise)
+      .mockImplementationOnce(() => failed.promise);
+
+    await renderOutputTaskResults();
+    await waitFor(() => expect(results).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Loading results…")).toBeTruthy();
+
+    await act(async () => {
+      first.resolve({
+        rows: [
+          { seq: 1, target: "row-one-host", port: 80, state: "open", detail: "one" },
+        ],
+        total: 2,
+      });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("row-one-host")).toBeTruthy();
+    expect(screen.getByText(/1 of 2 rows/)).toBeTruthy();
+    expect(screen.queryByText("Loading results…")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(results).toHaveBeenCalledTimes(2));
+    expect(results).toHaveBeenLastCalledWith("ws_1", "t1", "", "", "seq", "asc", 1, 100);
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+
+    await act(async () => {
+      more.resolve({
+        rows: [
+          { seq: 2, target: "row-two-host", port: 443, state: "open", detail: "two" },
+        ],
+        total: 2,
+      });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("row-two-host")).toBeTruthy();
+    expect(screen.getByText("row-one-host")).toBeTruthy();
+    expect(screen.getByText(/2 of 2 rows/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Filter task results by state"), {
+      target: { value: "closed" },
+    });
+    await waitFor(() => expect(results).toHaveBeenCalledTimes(3));
+    expect(results).toHaveBeenLastCalledWith("ws_1", "t1", "closed", "", "seq", "asc", 0, 100);
+
+    await act(async () => {
+      failed.reject(new Error("result query failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("result query failed"),
+    );
+    expect(screen.queryByText("row-one-host")).toBeNull();
+    expect(screen.queryByText("row-two-host")).toBeNull();
+    expect(screen.queryByText("Loading results…")).toBeNull();
+    expect(screen.getByText(/0 of 0 rows/)).toBeTruthy();
+  });
+
   it("shows artifact provenance, previews readable artifacts, and links related reports/findings", async () => {
     const artifacts: WorkbenchArtifact[] = [
       {
@@ -766,6 +1008,104 @@ describe("Phase 4 Contextual Workbench", () => {
     expect(onOpenFinding).toHaveBeenCalledWith("fnd1");
     fireEvent.click(screen.getByRole("button", { name: "Project reports" }));
     expect(onOpenProjectTab).toHaveBeenCalledWith("reports");
+  });
+});
+
+describe("Phase 4 Artifact report notifications", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function clickOpenReport(index: number) {
+    fireEvent.click(screen.getAllByRole("button", { name: "Open report" })[index]);
+  }
+
+  it("keeps the newer success notice when an older success resolves later", async () => {
+    const reportA = deferred<void>();
+    const reportB = deferred<void>();
+    const open = vi
+      .spyOn(wails, "projectReportOpen")
+      .mockImplementationOnce(() => reportA.promise)
+      .mockImplementationOnce(() => reportB.promise);
+
+    await renderArtifactReports();
+    clickOpenReport(0);
+    clickOpenReport(1);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      reportB.resolve(undefined);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Opened report b.html.")).toBeTruthy();
+
+    await act(async () => {
+      reportA.resolve(undefined);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Opened report b.html.")).toBeTruthy();
+    expect(screen.queryByText("Opened report a.html.")).toBeNull();
+    expect(open).toHaveBeenNthCalledWith(1, "ws_1", "r_a");
+    expect(open).toHaveBeenNthCalledWith(2, "ws_1", "r_b");
+  });
+
+  it("keeps the newer success notice when an older failure resolves later", async () => {
+    const reportA = deferred<void>();
+    const reportB = deferred<void>();
+    const open = vi
+      .spyOn(wails, "projectReportOpen")
+      .mockImplementationOnce(() => reportA.promise)
+      .mockImplementationOnce(() => reportB.promise);
+
+    await renderArtifactReports();
+    clickOpenReport(0);
+    clickOpenReport(1);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      reportB.resolve(undefined);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Opened report b.html.")).toBeTruthy();
+
+    await act(async () => {
+      reportA.reject(new Error("disk full"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Opened report b.html.")).toBeTruthy();
+    expect(screen.queryByText(/Could not open report a\.html/)).toBeNull();
+  });
+
+  it("keeps the latest failure notice and ignores an older success", async () => {
+    const reportA = deferred<void>();
+    const reportB = deferred<void>();
+    const open = vi
+      .spyOn(wails, "projectReportOpen")
+      .mockImplementationOnce(() => reportA.promise)
+      .mockImplementationOnce(() => reportB.promise);
+
+    await renderArtifactReports();
+    clickOpenReport(0);
+    clickOpenReport(1);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      reportA.resolve(undefined);
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Opened report a.html.")).toBeNull();
+    expect(screen.queryByText(/Opened report/)).toBeNull();
+
+    await act(async () => {
+      reportB.reject(new Error("permission denied"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Could not open report b.html: permission denied")).toBeTruthy();
+    expect(screen.queryByText("Opened report a.html.")).toBeNull();
+    expect(screen.queryByText("Opened report b.html.")).toBeNull();
   });
 });
 

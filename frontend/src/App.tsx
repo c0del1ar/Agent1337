@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ChatArea } from "./components/ChatArea";
 import { Composer } from "./components/Composer";
-import { CommandPalette, type Command } from "./components/CommandPalette";
+import { CommandPalette } from "./components/CommandPalette";
 import { NavigationRail } from "./components/NavigationRail";
 import { StatusBar } from "./components/StatusBar";
 import { WhichKeyBar } from "./components/WhichKeyBar";
@@ -14,27 +14,24 @@ import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ToastHost } from "./components/ToastHost";
 import { errorText, toast } from "./stores/toastStore";
 import { ContextMenu } from "./components/ContextMenu";
-import { statusLabel, statusPillClass, toolDisplayName } from "./components/TaskCard";
 import { PlaybookStepper } from "./components/PlaybookStepper";
 import { CreateProjectModal } from "./components/CreateProjectModal";
-import { ProjectWorkspace, type ProjectWorkspaceTab } from "./components/ProjectWorkspace";
+import { ProjectWorkspace } from "./components/ProjectWorkspace";
 import { OperationsWorkspace } from "./components/OperationsWorkspace";
 import { LibraryWorkspace, type LibraryTab } from "./components/LibraryWorkspace";
-import {
-  WorkbenchPanel,
-  type WorkbenchOrigin,
-  type WorkbenchRequest,
-} from "./components/WorkbenchPanel";
+import { WorkbenchPanel, type WorkbenchRequest } from "./components/WorkbenchPanel";
 import type { SettingsTab } from "./components/SettingsPage";
 import { usePlaybookStore } from "./stores/playbookStore";
 import { useRunStore } from "./stores/runStore";
-import {
-  FONT_SCALE_DEFAULT,
-  stepFontScale,
-  useSettings,
-} from "./features/settings/useSettings";
-import { createStreamBatcher } from "./lib/streamBatch";
-import { PROJECTS_CHANGED_EVENT } from "./lib/projectEvents";
+import { useSettings } from "./features/settings/useSettings";
+import { buildPaletteCommands } from "./app/palette/buildPaletteCommands";
+import { useWorkbenchNavigation } from "./app/workbench/useWorkbenchNavigation";
+import { useRuntimeEvents } from "./app/runtime/useRuntimeEvents";
+import { useKeyboardShortcuts } from "./app/keyboard/useKeyboardShortcuts";
+import { useAppSidebar } from "./app/sidebar/useAppSidebar";
+import { useCompositorControls } from "./app/compositor/useCompositorControls";
+import { useSecurityGateActions } from "./app/security/useSecurityGateActions";
+import { useProjectNavigation } from "./app/projects/useProjectNavigation";
 
 /**
  * Panel besar dimuat saat pertama dibutuhkan. Settings (yang menarik
@@ -66,7 +63,6 @@ import {
   XIcon,
 } from "./components/icons";
 import { useBugHuntingStatus } from "./lib/bugHuntingStatus";
-import { modKeyLabel } from "./lib/platform";
 import {
   chatSend,
   chatContinue,
@@ -80,41 +76,23 @@ import {
   getWorkspaceInfo,
   onEvent,
   runGet,
-  taskApprove,
   taskCancel,
-  taskDeny,
   taskGet,
   taskList,
   workspaceList,
   type WorkspaceEntry,
   type AgentUpdateEvent,
-  type ChatDeltaEvent,
-  type ChatDoneEvent,
-  type ChatResetEvent,
-  type ChatRetryEvent,
-  type MCPElicitEvent,
-  type AskUserEvent,
-  type ChatThoughtEvent,
-  type ChatToolEvent,
-  type ChatTurnStartEvent,
-  type ProviderStatusEvent,
-  type QueuedMessage,
-  type TaskCountersEvent,
-  type TaskCreatedEvent,
   type PlaybookStepEvent,
-  type TaskGateDecisionEvent,
-  type TaskLogEvent,
-  type TaskProgressEvent,
-  type TaskResultsEvent,
-  type TaskStatusEvent,
-  type TaskDTO,
   type WorkspaceInfo,
-  type WorkspaceRecoveredEvent,
   type AgentRun,
   type RunEventPayload,
 } from "./lib/wails";
 import { useAgentStore } from "./stores/agentStore";
-import { useChatStore } from "./stores/chatStore";
+import {
+  getChatNavigationToken,
+  getChatTurnToken,
+  useChatStore,
+} from "./stores/chatStore";
 import { useTaskStore } from "./stores/taskStore";
 
 export default function App() {
@@ -135,7 +113,6 @@ export default function App() {
     void import("./components/MarkdownBody");
   }, []);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
-  const [projects, setProjects] = useState<WorkspaceEntry[]>([]);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("basic");
@@ -145,7 +122,6 @@ export default function App() {
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [whichKeyVisible, setWhichKeyVisible] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
-  const [projectWorkspaceId, setProjectWorkspaceId] = useState<string | null>(null);
   const [operationsOpen, setOperationsOpen] = useState(false);
   const [operationsFocusRunId, setOperationsFocusRunId] = useState<string | null>(null);
   const [operationsSession, setOperationsSession] = useState(0);
@@ -153,149 +129,113 @@ export default function App() {
   const [libraryInitialTab, setLibraryInitialTab] = useState<LibraryTab>("tools");
   const [librarySession, setLibrarySession] = useState(0);
   const [workbench, setWorkbench] = useState<WorkbenchRequest | null>(null);
-  const workbenchSeq = useRef(0);
-  const taskWorkbenchReq = useRef(0);
   const workbenchReturnTask = useRef<string | null>(null);
-  const [projectDestination, setProjectDestination] = useState<{
-    tab: ProjectWorkspaceTab;
-    findingId?: string;
-    assetId?: string;
-    assetValue?: string;
-  } | null>(null);
-  const projectReloadSeq = useRef(0);
-  const reloadProjects = useCallback(() => {
-    const seq = ++projectReloadSeq.current;
-    return workspaceList()
-      .then((list) => {
-        if (seq !== projectReloadSeq.current) return;
-        setProjects(list);
-        setProjectWorkspaceId((cur) => (cur && list.some((p) => p.id === cur) ? cur : null));
-        setWorkbench((cur) => (cur && list.some((p) => p.id === cur.projectId) ? cur : null));
-      })
-      .catch(() => undefined);
+
+  const {
+    activeWorkspace,
+    focusedTile,
+    soloTile,
+    tasksOpen,
+    canvasSwitching,
+    setActiveWorkspace,
+    setFocusedTile,
+    setSoloTile,
+    setTasksOpen,
+    triggerCanvasSwitch,
+    selectWorkspace,
+    cycleWorkspace,
+    switchTileFocus,
+    toggleSolo,
+    toggleTasks,
+  } = useCompositorControls();
+
+  const getStoredTask = useCallback(
+    (taskId: string) => useTaskStore.getState().tasks[taskId] ?? null,
+    [],
+  );
+  const findConversation = useCallback(
+    (id: string) => useChatStore.getState().conversations.find((c) => c.id === id),
+    [],
+  );
+  const notifyWorkbenchError = useCallback((message: string, detail?: string) => {
+    toast.error(message, detail);
   }, []);
-
-  // Compositor & Tile state (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §1 & §3)
-  const [activeWorkspace, setActiveWorkspace] = useState<1 | 2 | 3>(2);
-  const [focusedTile, setFocusedTile] = useState<"chat" | "tasks">("chat");
-  const [soloTile, setSoloTile] = useState<"chat" | "tasks" | null>(null);
-  const [tasksOpen, setTasksOpen] = useState(true);
-
-  // Sidebar state (overlay / pinned, resizable width)
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    try {
-      const stored = localStorage.getItem("agent1337_sidebar_open");
-      if (stored !== null) return stored === "true";
-      return true;
-    } catch {
-      return true;
-    }
-  });
-  const [sidebarPinned, setSidebarPinned] = useState(() => {
-    try {
-      const stored = localStorage.getItem("agent1337_sidebar_pinned");
-      if (stored !== null) return stored === "true";
-      return true;
-    } catch {
-      return true;
-    }
-  });
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    try {
-      const stored = localStorage.getItem("agent1337_sidebar_width");
-      if (stored) {
-        const val = Number(stored);
-        if (!isNaN(val) && val >= 200 && val <= 600) return val;
-      }
-    } catch {}
-    return 280;
-  });
-
-  // Viewport breakpoint detection for responsive compositor canvas (< 860px)
-  const [isNarrow, setIsNarrow] = useState<boolean>(() => {
-    try {
-      return typeof window !== "undefined" && window.matchMedia
-        ? window.matchMedia("(max-width: 860px)").matches
-        : false;
-    } catch {
-      return false;
-    }
-  });
-
-  // Viewport breakpoint detection for standard laptop width (< 1360px)
-  const [isMediumViewport, setIsMediumViewport] = useState<boolean>(() => {
-    try {
-      return typeof window !== "undefined" && window.matchMedia
-        ? window.matchMedia("(max-width: 1360px)").matches
-        : false;
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mql = window.matchMedia("(max-width: 860px)");
-    setIsNarrow(mql.matches);
-    const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mql = window.matchMedia("(max-width: 1360px)");
-    setIsMediumViewport(mql.matches);
-    const onChange = (e: MediaQueryListEvent) => setIsMediumViewport(e.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
-
-  const [sidebarClosing, setSidebarClosing] = useState(false);
-
-  const toggleSidebar = useCallback(() => {
-    if (sidebarOpen) {
-      setSidebarClosing(true);
-      setTimeout(() => {
-        setSidebarOpen(false);
-        setSidebarClosing(false);
-        try {
-          localStorage.setItem("agent1337_sidebar_open", "false");
-        } catch {}
-      }, 180);
-    } else {
-      setSidebarClosing(false);
-      setSidebarOpen(true);
-      try {
-        localStorage.setItem("agent1337_sidebar_open", "true");
-      } catch {}
-    }
-  }, [sidebarOpen]);
-
-  const handleResizeSidebarWidth = useCallback((w: number) => {
-    const clamped = Math.max(220, Math.min(560, w));
-    setSidebarWidth(clamped);
-    try {
-      localStorage.setItem("agent1337_sidebar_width", String(clamped));
-    } catch {}
-  }, []);
-
-  const toggleSidebarPin = useCallback(() => {
-    setSidebarPinned((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("agent1337_sidebar_pinned", String(next));
-      } catch {}
-      return next;
-    });
-  }, []);
-
   const tasks = useTaskStore((s) => s.tasks);
   const activeConvId = useChatStore((s) => s.activeConvId);
   const autonomyMode = useChatStore((s) => s.autonomyMode);
   const conversations = useChatStore((s) => s.conversations);
   const pendingWorkspaceId = useChatStore((s) => s.pendingWorkspaceId);
   const setPendingWorkspace = useChatStore((s) => s.setPendingWorkspace);
+
+  const ensureChatSurfaceRef = useRef<() => void>(() => {});
+  const requestCreateProject = useCallback(() => setCreateProjectOpen(true), []);
+  const onProjectRegistryCommitted = useCallback((list: WorkspaceEntry[]) => {
+    setWorkbench((cur) => (cur && list.some((p) => p.id === cur.projectId) ? cur : null));
+  }, []);
+  const ensureChatSurfaceForProject = useCallback(
+    () => ensureChatSurfaceRef.current(),
+    [],
+  );
+  const {
+    projects,
+    projectsRef,
+    projectReloadSeq,
+    projectWriteSeq,
+    commitProjects,
+    reloadProjects,
+    projectWorkspaceId,
+    projectDestination,
+    projectWorkspace,
+    openProjectWorkspace,
+    openProjectDestination,
+    openProjectsDestination,
+    handleProjectCreated,
+    resetProjectSurface,
+  } = useProjectNavigation({
+    triggerCanvasSwitch,
+    ensureChatSurface: ensureChatSurfaceForProject,
+    activeConvId,
+    conversations,
+    pendingWorkspaceId,
+    onRequestCreateProject: requestCreateProject,
+    onProjectRegistryCommitted,
+  });
+
+  const {
+    openWorkbenchProject,
+    openWorkbenchForTask,
+    invalidatePendingTaskWorkbench,
+  } = useWorkbenchNavigation({
+    projectsRef,
+    projectReloadSeq,
+    projectWriteSeq,
+    workbenchReturnTask,
+    commitProjects,
+    setWorkbench,
+    setDrawerTaskId,
+    setFocusedTile,
+    getStoredTask,
+    findConversation,
+    taskGet,
+    conversationGet,
+    runGet,
+    workspaceList,
+    notifyError: notifyWorkbenchError,
+  });
+
+  const {
+    sidebarOpen,
+    sidebarPinned,
+    sidebarWidth,
+    sidebarClosing,
+    isNarrow,
+    isMediumViewport,
+    setSidebarOpen,
+    toggleSidebar,
+    handleResizeSidebarWidth,
+    toggleSidebarPin,
+  } = useAppSidebar();
+
   const activeConvWorkspaceId = useMemo(
     () =>
       activeConvId
@@ -348,35 +288,15 @@ export default function App() {
     [agents],
   );
 
-  // Security gate pending confirmation tasks
-  const pendingGates = useMemo(
-    () => Object.values(tasks).filter((t) => t.status === "pending_confirmation" && !t.gateDecision),
-    [tasks],
-  );
-
-  const handleApprove = useCallback((id: string) => {
-    useTaskStore.getState().applyGateDecision({ taskId: id, decision: "approved" });
-    taskApprove(id).catch(() => undefined);
-  }, []);
-
-  const handleDeny = useCallback((id: string) => {
-    useTaskStore.getState().applyGateDecision({ taskId: id, decision: "denied", reason: "denied_by_user" });
-    taskDeny(id, "denied_by_user").catch(() => undefined);
-  }, []);
-
-  const handleApproveAll = useCallback(() => {
-    pendingGates.forEach((t) => {
-      useTaskStore.getState().applyGateDecision({ taskId: t.id, decision: "approved" });
-      taskApprove(t.id).catch(() => undefined);
-    });
-  }, [pendingGates]);
-
-  const handleDenyAll = useCallback(() => {
-    pendingGates.forEach((t) => {
-      useTaskStore.getState().applyGateDecision({ taskId: t.id, decision: "denied", reason: "denied_by_user" });
-      taskDeny(t.id, "denied_by_user").catch(() => undefined);
-    });
-  }, [pendingGates]);
+  const {
+    pendingGates,
+    handleApprove,
+    handleDeny,
+    handleApproveAll,
+    handleDenyAll,
+    handleApproveMany,
+    handleDenyMany,
+  } = useSecurityGateActions(tasks);
 
   const applyCreated = useTaskStore((s) => s.applyCreated);
   const applyStatus = useTaskStore((s) => s.applyStatus);
@@ -413,87 +333,57 @@ export default function App() {
   const applyAgentUpdate = useAgentStore((s) => s.applyUpdate);
   const clearAgents = useAgentStore((s) => s.clear);
 
+  const onAgentUpdate = useCallback(
+    (e: AgentUpdateEvent) => {
+      applyAgentUpdate(e);
+      useRunStore.getState().bumpAgents();
+    },
+    [applyAgentUpdate],
+  );
+  const onRunUpdate = useCallback((e: AgentRun) => {
+    useRunStore.getState().applyUpdate(e);
+  }, []);
+  const onRunEvent = useCallback((e: RunEventPayload) => {
+    useRunStore.getState().applyEvent(e);
+  }, []);
+  const onPlaybookStep = useCallback((e: PlaybookStepEvent) => {
+    usePlaybookStore.getState().applyStepEvent(e);
+  }, []);
+
   // Event bus + hydrate awal (PLAN/01 §6).
-  useEffect(() => {
-    // Streaming digabung per frame: provider mengirim delta per token, dan
-    // satu render per token membuat tombol tidak responsif. Event non-stream
-    // (tool/done/reset) selalu mendahului flush supaya urutan timeline
-    // tetap benar.
-    const batcher = createStreamBatcher({
-      onDelta: applyDelta,
-      onThought: (e) => {
-        if (showThinkingRef.current) applyThought(e);
-      },
-    });
-    const offs = [
-      onEvent<TaskCreatedEvent>("task:created", applyCreated),
-      onEvent<TaskStatusEvent>("task:status", applyStatus),
-      onEvent<TaskProgressEvent>("task:progress", applyProgress),
-      onEvent<TaskCountersEvent>("task:counters", applyCounters),
-      onEvent<TaskLogEvent>("task:log", applyLog),
-      onEvent<TaskResultsEvent>("task:results", applyResults),
-      onEvent<TaskGateDecisionEvent>("task:gate_decision", applyGateDecision),
-      onEvent<WorkspaceRecoveredEvent>("workspace:recovered", applyRecovered),
-      onEvent<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
-      onEvent<ChatDeltaEvent>("chat:delta", batcher.pushDelta),
-      onEvent<ChatThoughtEvent>("chat:thought", batcher.pushThought),
-      onEvent<ChatDoneEvent>("chat:done", (e) => {
-        batcher.flush();
-        void applyDone(e);
-      }),
-      onEvent<ChatToolEvent>("chat:tool", (e) => {
-        batcher.flush();
-        applyToolEvent(e);
-      }),
-      onEvent<ChatResetEvent>("chat:reset", (e) => {
-        // Attempt baru meregenerasi dari awal: fragmen attempt yang putus
-        // dibuang, bukan dikirim lalu ditimpa.
-        batcher.drop(e.convId);
-        applyReset(e);
-      }),
-      onEvent<ChatRetryEvent>("chat:retry", applyRetry),
-      onEvent<MCPElicitEvent>("mcp:elicit", (e) => {
-        batcher.flush();
-        applyElicit(e);
-      }),
-      onEvent<{ id: string }>("mcp:elicit_closed", applyElicitClosed),
-      onEvent<AskUserEvent>("chat:ask", (e) => {
-        batcher.flush();
-        applyAsk(e);
-      }),
-      onEvent<{ id: string }>("chat:ask_closed", applyAskClosed),
-      onEvent<ProviderStatusEvent>("provider:status", applyProviderStatus),
-      onEvent<QueuedMessage>("chat:queue", applyQueueEvent),
-      onEvent<AgentUpdateEvent>("agent:update", (e) => {
-        applyAgentUpdate(e);
-        useRunStore.getState().bumpAgents();
-      }),
-      onEvent<AgentRun>("run:update", (e) => {
-        useRunStore.getState().applyUpdate(e);
-      }),
-      onEvent<RunEventPayload>("run:event", (e) => {
-        useRunStore.getState().applyEvent(e);
-      }),
-      onEvent<PlaybookStepEvent>("playbook:step", (e) => {
-        usePlaybookStore.getState().applyStepEvent(e);
-      }),
-    ];
-    taskList().then(hydrateTasks).catch(() => undefined);
-    conversationList()
-      .then(setConversations)
-      .catch(() => undefined);
-    return () => {
-      batcher.flush();
-      offs.forEach((off) => off());
-    };
-  }, [
-    applyCreated, applyStatus, applyProgress, applyCounters, applyLog,
+  useRuntimeEvents({
+    showThinkingRef,
+    onEvent,
+    taskList,
+    hydrateTasks,
+    conversationList,
+    setConversations,
+    applyCreated,
+    applyStatus,
+    applyProgress,
+    applyCounters,
+    applyLog,
     applyResults,
     applyGateDecision,
-    applyRecovered, applyDelta, applyThought, applyDone, applyToolEvent, applyReset, applyTurnStart, applyRetry, applyElicit, applyElicitClosed, applyAsk, applyAskClosed, applyProviderStatus,
-    setConversations, hydrateTasks,
-    applyAgentUpdate,
-  ]);
+    applyRecovered,
+    applyTurnStart,
+    applyDelta,
+    applyThought,
+    applyDone,
+    applyToolEvent,
+    applyReset,
+    applyRetry,
+    applyElicit,
+    applyElicitClosed,
+    applyAsk,
+    applyAskClosed,
+    applyProviderStatus,
+    applyQueueEvent,
+    onAgentUpdate,
+    onRunUpdate,
+    onRunEvent,
+    onPlaybookStep,
+  });
 
   // Pohon agen mengikuti conversation aktif
   useEffect(() => {
@@ -564,17 +454,10 @@ export default function App() {
         if (alive) setWorkspace(info);
       })
       .catch(() => undefined);
-    void reloadProjects();
-    const onChange = () => {
-      void reloadProjects();
-    };
-    window.addEventListener(PROJECTS_CHANGED_EVENT, onChange);
     return () => {
       alive = false;
-      projectReloadSeq.current++;
-      window.removeEventListener(PROJECTS_CHANGED_EVENT, onChange);
     };
-  }, [reloadProjects]);
+  }, []);
 
   useEffect(() => {
     if (paletteOpen) void reloadProjects();
@@ -589,36 +472,9 @@ export default function App() {
     input?.focus();
   }, []);
 
-  // Switch tile focus helper with DOM focus shifting (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-  const switchTileFocus = useCallback((target?: "chat" | "tasks", focusElement = false) => {
-    setFocusedTile((prev) => {
-      const next = target ?? (prev === "chat" ? "tasks" : "chat");
-      if (focusElement) {
-        requestAnimationFrame(() => {
-          // Never steal focus or clear selection if user highlighted text
-          const selection = window.getSelection()?.toString() || "";
-          if (selection.trim().length > 0) return;
-
-          if (next === "chat") {
-            const input =
-              document.getElementById("chat-composer-input") ??
-              document.querySelector<HTMLTextAreaElement>(".composer-input");
-            input?.focus();
-          } else {
-            const taskList =
-              document.getElementById("tasks-tile-list") ??
-              document.querySelector<HTMLElement>(".task-sidebar-list");
-            taskList?.focus();
-          }
-        });
-      }
-      return next;
-    });
-  }, []);
-
   const ensureChatSurface = useCallback(() => {
-    setProjectWorkspaceId(null);
-    setProjectDestination(null);
+    invalidatePendingTaskWorkbench();
+    resetProjectSurface();
     setOperationsOpen(false);
     setLibraryOpen(false);
     workbenchReturnTask.current = null;
@@ -629,7 +485,8 @@ export default function App() {
       setTasksOpen(true);
     }
     setFocusedTile("chat");
-  }, [activeWorkspace, soloTile]);
+  }, [activeWorkspace, invalidatePendingTaskWorkbench, resetProjectSurface, soloTile]);
+  ensureChatSurfaceRef.current = ensureChatSurface;
 
   const newChat = useCallback(() => {
     ensureChatSurface();
@@ -640,8 +497,10 @@ export default function App() {
   const newPrivateChat = useCallback(async () => {
     try {
       ensureChatSurface();
+      const navToken = getChatNavigationToken();
       const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
       const conv = await conversationCreatePrivate(wsId);
+      if (getChatNavigationToken() !== navToken) return;
       useChatStore.getState().setPendingWorkspace(null);
       useChatStore.getState().setActive({
         id: conv.id,
@@ -660,59 +519,6 @@ export default function App() {
       toast.error("Could not start private session", errorText(err));
     }
   }, [ensureChatSurface, setConversations, switchTileFocus]);
-
-  // Canvas crossfade on workspace switch or tile solo (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §2)
-  const [canvasSwitching, setCanvasSwitching] = useState(false);
-
-  const triggerCanvasSwitch = useCallback(() => {
-    setCanvasSwitching(true);
-    setTimeout(() => setCanvasSwitching(false), 160);
-  }, []);
-
-  // Workspaces selection (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-  const selectWorkspace = useCallback((ws: 1 | 2 | 3) => {
-    triggerCanvasSwitch();
-    setActiveWorkspace(ws);
-    if (ws === 1) {
-      setSoloTile("chat");
-      setTasksOpen(false);
-      switchTileFocus("chat");
-    } else if (ws === 2) {
-      setSoloTile(null);
-      setTasksOpen(true);
-    } else if (ws === 3) {
-      setSoloTile("tasks");
-      setTasksOpen(true);
-      switchTileFocus("tasks");
-    }
-  }, [switchTileFocus, triggerCanvasSwitch]);
-
-  const cycleWorkspace = useCallback(() => {
-    setActiveWorkspace((current) => {
-      const next = (current === 1 ? 2 : current === 2 ? 3 : 1) as 1 | 2 | 3;
-      selectWorkspace(next);
-      return next;
-    });
-  }, [selectWorkspace]);
-
-  const openProjectWorkspace = useCallback((project: WorkspaceEntry) => {
-    triggerCanvasSwitch();
-    ensureChatSurface();
-    setProjectWorkspaceId(project.id);
-    setProjectDestination({ tab: "overview" });
-  }, [ensureChatSurface, triggerCanvasSwitch]);
-
-  const openProjectDestination = useCallback(
-    (projectId: string, tab: ProjectWorkspaceTab, findingId?: string) => {
-      const project = projects.find((p) => p.id === projectId);
-      if (!project) return;
-      triggerCanvasSwitch();
-      ensureChatSurface();
-      setProjectWorkspaceId(project.id);
-      setProjectDestination({ tab, findingId });
-    },
-    [ensureChatSurface, projects, triggerCanvasSwitch],
-  );
 
   const openOperations = useCallback(
     (runId: string | null = null) => {
@@ -769,98 +575,13 @@ export default function App() {
     [ensureChatSurface, switchTileFocus],
   );
 
-  const openWorkbenchProject = useCallback(
-    (
-      projectId: string,
-      projectName: string,
-      req: { section: "files" | "output" | "artifacts"; origin: WorkbenchOrigin },
-      returnDrawerTaskId?: string,
-    ) => {
-      taskWorkbenchReq.current += 1;
-      workbenchSeq.current += 1;
-      workbenchReturnTask.current = returnDrawerTaskId ?? null;
-      setWorkbench({
-        projectId,
-        projectName,
-        section: req.section,
-        origin: req.origin,
-        nonce: workbenchSeq.current,
-      });
-      setFocusedTile("chat");
-    },
-    [],
-  );
-
   const closeWorkbench = useCallback(() => {
+    invalidatePendingTaskWorkbench();
     const restoreTaskId = workbenchReturnTask.current;
     workbenchReturnTask.current = null;
     setWorkbench(null);
     if (restoreTaskId) setDrawerTaskId(restoreTaskId);
-  }, []);
-
-  const openWorkbenchForTask = useCallback(
-    async (taskId: string, artifactId?: string) => {
-      const req = ++taskWorkbenchReq.current;
-      let task: TaskDTO | null = useTaskStore.getState().tasks[taskId] ?? null;
-      if (!task) task = await taskGet(taskId).catch(() => null);
-      if (req !== taskWorkbenchReq.current) return;
-      if (!task) {
-        toast.error("Workbench unavailable", "Task not found.");
-        return;
-      }
-      let projectId = task.projectId ?? "";
-      if (!projectId && task.conversationId) {
-        const conv = useChatStore
-          .getState()
-          .conversations.find((c) => c.id === task.conversationId);
-        if (conv?.workspaceId) projectId = conv.workspaceId;
-        if (!projectId) {
-          const fresh = await conversationGet(task.conversationId).catch(() => null);
-          if (req !== taskWorkbenchReq.current) return;
-          if (fresh?.workspaceId) projectId = fresh.workspaceId;
-        }
-      }
-      if (!projectId && task.runId) {
-        const run = await runGet(task.runId).catch(() => null);
-        if (req !== taskWorkbenchReq.current) return;
-        if (run?.projectId) projectId = run.projectId;
-      }
-      if (!projectId) {
-        toast.error("Workbench unavailable", "This task is not linked to a registered project.");
-        return;
-      }
-      let project = projects.find((p) => p.id === projectId) ?? null;
-      if (!project) {
-        const list = await workspaceList().catch(() => [] as WorkspaceEntry[]);
-        if (req !== taskWorkbenchReq.current) return;
-        setProjects(list);
-        project = list.find((p) => p.id === projectId) ?? null;
-      }
-      if (!project) {
-        toast.error("Workbench unavailable", "Project is no longer registered.");
-        return;
-      }
-      setDrawerTaskId(null);
-      openWorkbenchProject(
-        project.id,
-        project.name,
-        {
-          section: artifactId ? "artifacts" : "output",
-          origin: {
-            kind: artifactId ? "artifact" : "task",
-            label: artifactId
-              ? `Artifact ${artifactId} · Task ${taskId}`
-              : `Task ${taskId} · ${task.tool}`,
-            taskId,
-            artifactId,
-            runId: task.runId,
-          },
-        },
-        taskId,
-      );
-    },
-    [openWorkbenchProject, projects],
-  );
+  }, [invalidatePendingTaskWorkbench]);
 
   const handleOpenConversation = useCallback(
     async (id: string) => {
@@ -892,297 +613,43 @@ export default function App() {
     });
   }, [ensureChatSurface, resetChat, setPendingWorkspace]);
 
-  const openProjectsDestination = useCallback(() => {
-    if (projects.length === 0) {
-      setCreateProjectOpen(true);
-      return;
-    }
-    const currentWsId = activeConvId
-      ? conversations.find((c) => c.id === activeConvId)?.workspaceId
-      : pendingWorkspaceId;
-    const preferred =
-      (currentWsId && projects.find((p) => p.id === currentWsId)) || projects[0];
-    openProjectWorkspace(preferred);
-  }, [activeConvId, conversations, openProjectWorkspace, pendingWorkspaceId, projects]);
-
-  const handleProjectCreated = useCallback(
-    (entry: WorkspaceEntry) => {
-      setProjects((prev) => (prev.some((p) => p.id === entry.id) ? prev : [...prev, entry]));
-      void reloadProjects();
-      openProjectWorkspace(entry);
-    },
-    [openProjectWorkspace, reloadProjects],
-  );
-
-  const toggleSolo = useCallback((tile: "chat" | "tasks") => {
-    triggerCanvasSwitch();
-    setSoloTile((prev) => {
-      if (prev === tile) return null;
-      switchTileFocus(tile);
-      return tile;
-    });
-  }, [switchTileFocus, triggerCanvasSwitch]);
-
-  const toggleTasks = useCallback(() => {
-    setTasksOpen((prev) => {
-      const next = !prev;
-      if (next && soloTile === "chat") {
-        setSoloTile(null);
-      }
-      return next;
-    });
-  }, [soloTile]);
+  const getTasks = useCallback(() => useTaskStore.getState().tasks, []);
 
   // Global Keyboard Shortcuts (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement;
-      const isInput =
-        activeEl instanceof HTMLInputElement ||
-        activeEl instanceof HTMLTextAreaElement ||
-        activeEl?.getAttribute("contenteditable") === "true";
-
-      // Which-key hints bar on Ctrl held
-      if ((e.key === "Control" || e.key === "Meta") && !isInput) {
-        setWhichKeyVisible(true);
-      }
-
-      // Escape: Hierarchical dismissal
-      if (e.key === "Escape") {
-        if (paletteOpen) {
-          e.preventDefault();
-          setPaletteOpen(false);
-          return;
-        }
-        if (approvalsOpen) {
-          e.preventDefault();
-          setApprovalsOpen(false);
-          return;
-        }
-        if (shortcutsOpen) {
-          e.preventDefault();
-          setShortcutsOpen(false);
-          return;
-        }
-        if (attackOpen) {
-          e.preventDefault();
-          setAttackOpen(false);
-          return;
-        }
-        if (drawerTaskId) {
-          e.preventDefault();
-          setDrawerTaskId(null);
-          return;
-        }
-        if (settingsOpen) {
-          e.preventDefault();
-          closeSettings();
-          return;
-        }
-        if (workbench) {
-          e.preventDefault();
-          closeWorkbench();
-          return;
-        }
-        if (sidebarOpen && !sidebarPinned) {
-          e.preventDefault();
-          setSidebarOpen(false);
-          return;
-        }
-        // Dismiss typing focus before touching the canvas arrangement, so
-        // Escape in the composer never jumps workspaces.
-        if (isInput) {
-          (activeEl as HTMLElement)?.blur();
-          return;
-        }
-        // Canvas unwind: fixed solo workspaces (1/3) step back to the split,
-        // transient solos collapse — Escape must never land as a no-op.
-        if (activeWorkspace === 1 || activeWorkspace === 3) {
-          e.preventDefault();
-          selectWorkspace(2);
-          return;
-        }
-        if (soloTile) {
-          e.preventDefault();
-          setSoloTile(null);
-          return;
-        }
-      }
-
-      const ctrlOrMeta = e.ctrlKey || e.metaKey;
-
-      // Ctrl/Cmd + '+' / '-' / '0': zoom UI 50%–200%, seperti browser.
-      // '=' dan '_' ikut ditangani karena layout US mengirim karakter
-      // bergeser itu untuk Ctrl+Shift+= dan Ctrl+Shift+-. Berlaku juga saat
-      // fokus di input: mengubah ukuran teks tidak boleh menuntut klik dulu.
-      if (ctrlOrMeta && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_" || e.key === "0")) {
-        e.preventDefault();
-        if (e.key === "0") {
-          settings.setFontScale(FONT_SCALE_DEFAULT);
-        } else {
-          // Baca skala yang sedang terpasang, bukan dari closure: menahan
-          // tombol mengirim keydown lebih cepat daripada React me-render
-          // ulang, dan nilai basi akan membuat sebagian langkah hilang.
-          const attr = document.documentElement.getAttribute("data-font-scale");
-          const current = Number(attr);
-          const up = e.key === "+" || e.key === "=";
-          settings.setFontScale(
-            stepFontScale(Number.isFinite(current) ? current : FONT_SCALE_DEFAULT, up ? 1 : -1),
-          );
-        }
-        return;
-      }
-
-      // Ctrl/Cmd + P or K: Command palette (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-      if (ctrlOrMeta && (e.key.toLowerCase() === "p" || e.key.toLowerCase() === "k")) {
-        e.preventDefault();
-        setPaletteOpen((prev) => !prev);
-        return;
-      }
-
-      // Ctrl/Cmd + 1..3: Workspaces (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-      if (ctrlOrMeta && !e.shiftKey && (e.key === "1" || e.key === "2" || e.key === "3")) {
-        e.preventDefault();
-        const ws = Number(e.key) as 1 | 2 | 3;
-        selectWorkspace(ws);
-        return;
-      }
-
-      // Ctrl/Cmd + ; or ': Move focus between tiles (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-      if (ctrlOrMeta && (e.key === ";" || e.key === "'")) {
-        e.preventDefault();
-        switchTileFocus(undefined, true);
-        return;
-      }
-
-      // Ctrl/Cmd + \: Solo / un-solo focused tile (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-      if (ctrlOrMeta && !e.shiftKey && (e.key === "\\" || e.code === "Backslash")) {
-        e.preventDefault();
-        setSoloTile((prev) => (prev ? null : focusedTile));
-        return;
-      }
-
-      // Ctrl/Cmd + G: Approvals inbox (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-      if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "g") {
-        e.preventDefault();
-        setApprovalsOpen((prev) => !prev);
-        return;
-      }
-
-      // Ctrl/Cmd + I: Jump to composer from any tile (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
-      if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "i") {
-        e.preventDefault();
-        focusComposer();
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + N: New private (ephemeral) conversation
-      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "n") {
-        e.preventDefault();
-        void newPrivateChat();
-        return;
-      }
-
-      // Ctrl/Cmd + N: New conversation
-      if (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "n") {
-        e.preventDefault();
-        newChat();
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + T: Toggle task tile
-      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "t") {
-        e.preventDefault();
-        toggleTasks();
-        return;
-      }
-
-      // Ctrl/Cmd + B or Ctrl/Cmd + Shift + S: Toggle navigation sidebar
-      if (
-        (ctrlOrMeta && !e.shiftKey && e.key.toLowerCase() === "b") ||
-        (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "s")
-      ) {
-        e.preventDefault();
-        toggleSidebar();
-        return;
-      }
-
-      // Ctrl/Cmd + / or ? (when not typing): Toggle shortcuts cheatsheet
-      if ((ctrlOrMeta && e.key === "/") || (!isInput && e.key === "?")) {
-        e.preventDefault();
-        setShortcutsOpen((prev) => !prev);
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + A: ATT&CK coverage matrix
-      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        setAttackOpen((prev) => !prev);
-        return;
-      }
-
-      // Ctrl/Cmd + Shift + C: Cancel focused/active running task
-      if (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === "c") {
-        e.preventDefault();
-        const currentTasks = useTaskStore.getState().tasks;
-        if (drawerTaskId && currentTasks[drawerTaskId]) {
-          const t = currentTasks[drawerTaskId];
-          if (t.status === "running" || t.status === "queued" || t.status === "canceling") {
-            taskCancel(t.id).catch(() => undefined);
-            return;
-          }
-        }
-        const active = Object.values(currentTasks).find(
-          (t) => t.status === "running" || t.status === "queued",
-        );
-        if (active) {
-          taskCancel(active.id).catch(() => undefined);
-        }
-      }
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "Control" || e.key === "Meta") {
-        setWhichKeyVisible(false);
-      }
-    };
-
-    const onBlur = () => {
-      setWhichKeyVisible(false);
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, [
+  useKeyboardShortcuts({
     activeWorkspace,
+    soloTile,
+    focusedTile,
+    paletteOpen,
     approvalsOpen,
+    shortcutsOpen,
     attackOpen,
     drawerTaskId,
-    focusComposer,
-    focusedTile,
-    newChat,
-    newPrivateChat,
-    paletteOpen,
-    selectWorkspace,
     settingsOpen,
-    closeSettings,
-    closeWorkbench,
     workbench,
-    shortcutsOpen,
     sidebarOpen,
     sidebarPinned,
-    settings.setFontScale,
-    soloTile,
+    setWhichKeyVisible,
+    setPaletteOpen,
+    setApprovalsOpen,
+    setShortcutsOpen,
+    setAttackOpen,
+    setDrawerTaskId,
+    setSidebarOpen,
+    setSoloTile,
+    setFontScale: settings.setFontScale,
+    closeSettings,
+    closeWorkbench,
+    selectWorkspace,
     switchTileFocus,
+    focusComposer,
+    newChat,
+    newPrivateChat,
     toggleSidebar,
     toggleTasks,
-  ]);
+    getTasks,
+    cancelTask: taskCancel,
+  });
 
   // Melanjutkan giliran yang berhenti karena iteration cap.
   //
@@ -1194,7 +661,14 @@ export default function App() {
     const convId = useChatStore.getState().activeConvId;
     if (!convId) return;
     useChatStore.getState().beginTurn(convId);
+    const turnToken = getChatTurnToken();
     chatContinue(convId).catch((err) => {
+      if (
+        useChatStore.getState().activeConvId !== convId ||
+        getChatTurnToken() !== turnToken
+      ) {
+        return;
+      }
       useChatStore.getState().cancelPendingTurn();
       useChatStore.getState().setChatError(String(err));
     });
@@ -1219,137 +693,76 @@ export default function App() {
   }, []);
 
   // Perintah palette
-  const paletteCommands = useMemo<Command[]>(() => {
-    const cancelActiveTask = () => {
-      const currentTasks = useTaskStore.getState().tasks;
-      const active = Object.values(currentTasks).find(
-        (t) => t.status === "running" || t.status === "queued",
-      );
-      if (active) void taskCancel(active.id).catch(() => undefined);
-    };
+  const cancelActiveTask = useCallback(() => {
+    const currentTasks = useTaskStore.getState().tasks;
+    const active = Object.values(currentTasks).find(
+      (t) => t.status === "running" || t.status === "queued",
+    );
+    if (active) void taskCancel(active.id).catch(() => undefined);
+  }, []);
 
-    const actions: Command[] = [
-      { id: "home", label: "Home / Command Center", section: "Actions", run: goHome },
-      { id: "operations", label: "Operations workspace", section: "Actions", run: () => openOperations(null) },
-      { id: "create-project", label: "Create project", section: "Actions", run: () => setCreateProjectOpen(true) },
-      { id: "new-chat", label: "New chat", hint: modKeyLabel("N"), section: "Actions", run: newChat },
-      {
-        id: "new-private-chat",
-        label: "New private session",
-        hint: `${modKeyLabel("Shift+N")}`,
-        section: "Actions",
-        run: () => void newPrivateChat(),
-      },
-      { id: "focus-composer", label: "Focus composer prompt", hint: "Ctrl+I", section: "Actions", run: focusComposer },
-      { id: "ws-1", label: "Workspace 1: Chat Solo", hint: "Ctrl+1", section: "Actions", run: () => selectWorkspace(1) },
-      { id: "ws-2", label: "Workspace 2: Split View", hint: "Ctrl+2", section: "Actions", run: () => selectWorkspace(2) },
-      { id: "ws-3", label: "Workspace 3: Tasks Solo", hint: "Ctrl+3", section: "Actions", run: () => selectWorkspace(3) },
-      { id: "toggle-tile-focus", label: "Move focus between tiles", hint: "Ctrl+;", section: "Actions", run: () => switchTileFocus(undefined, true) },
-      { id: "solo-tile", label: "Solo / restore focused tile", hint: "Ctrl+\\", section: "Actions", run: () => toggleSolo(focusedTile) },
-      { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G", section: "Actions", run: () => setApprovalsOpen(true) },
-      { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T", section: "Actions", run: toggleTasks },
-      { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: toggleSidebar },
-      { id: "open-settings", label: "Open settings", section: "Actions", run: () => openSettings() },
-      { id: "shortcuts", label: "Keyboard shortcuts & cheatsheet", hint: "Ctrl+/", section: "Actions", run: () => setShortcutsOpen(true) },
-      { id: "attack-matrix", label: "ATT&CK coverage matrix", hint: "Ctrl+Shift+A", section: "Actions", run: () => setAttackOpen(true) },
-      {
-        id: "export-report",
-        label: "Export conversation report (HTML)",
-        section: "Actions",
-        run: () => {
-          const convId = useChatStore.getState().activeConvId;
-          if (!convId) return;
-          const conv = conversations.find((c) => c.id === convId);
-          if (conv?.ephemeral) {
-            toast.error("Export unavailable", "Private sessions are discarded on close and cannot be exported.");
-            return;
-          }
-          exportConversationReport(convId);
+  const notifyExportUnavailable = useCallback(() => {
+    toast.error("Export unavailable", "Private sessions are discarded on close and cannot be exported.");
+  }, []);
+
+  const paletteCommands = useMemo(
+    () =>
+      buildPaletteCommands({
+        conversations,
+        projects,
+        tasks,
+        activeConvId,
+        focusedTile,
+        actions: {
+          goHome,
+          openOperations,
+          openCreateProject: () => setCreateProjectOpen(true),
+          newChat,
+          newPrivateChat,
+          focusComposer,
+          selectWorkspace,
+          switchTileFocus,
+          toggleSolo,
+          openApprovals: () => setApprovalsOpen(true),
+          toggleTasks,
+          toggleSidebar,
+          openSettings,
+          openShortcuts: () => setShortcutsOpen(true),
+          openAttackMatrix: () => setAttackOpen(true),
+          exportConversationReport,
+          notifyExportUnavailable,
+          cancelActiveTask,
+          openConversation: handleOpenConversation,
+          openProjectWorkspace,
+          newChatInProject,
+          openTaskDrawer: setDrawerTaskId,
         },
-      },
-      { id: "cancel-task", label: "Cancel active task", hint: "Ctrl+Shift+C", section: "Actions", run: cancelActiveTask },
-    ];
-
-    const convCommands: Command[] = conversations
-      .slice()
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 20)
-      .map((c) => ({
-        id: `conv-${c.id}`,
-        label: c.title || "Untitled chat",
-        sublabel: c.id,
-        section: "Conversations" as const,
-        run: () => {
-          switchTileFocus("chat");
-          void openConversation(c.id);
-        },
-      }));
-
-    const projectCommands: Command[] = projects.flatMap((ws) => [
-      {
-        id: `project-${ws.id}`,
-        label: ws.name,
-        sublabel: ws.path,
-        hint: "Open workspace",
-        section: "Projects" as const,
-        run: () => openProjectWorkspace(ws),
-      },
-      {
-        id: `project-new-chat-${ws.id}`,
-        label: `New chat in ${ws.name}`,
-        sublabel: ws.path,
-        section: "Projects" as const,
-        run: () => newChatInProject(ws.id),
-      },
-    ]);
-
-    const taskCommands: Command[] = Object.values(tasks)
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-      .slice(0, 30)
-      .map((t) => {
-        let sub = "";
-        if (typeof t.params?.["command"] === "string") sub = t.params["command"];
-        else if (Array.isArray(t.params?.["targets"]))
-          sub = `${t.params["targets"].length} targets: ${t.params["targets"].slice(0, 3).join(", ")}`;
-        else if (typeof t.params?.["targets"] === "string") sub = t.params["targets"];
-        else if (typeof t.params?.["domain"] === "string") sub = t.params["domain"];
-        else sub = t.id;
-
-        return {
-          id: `task-${t.id}`,
-          label: toolDisplayName(t.tool),
-          sublabel: sub,
-          badge: statusLabel(t.status),
-          badgeClass: statusPillClass(t.status),
-          section: "Tasks" as const,
-          run: () => {
-            setDrawerTaskId(t.id);
-          },
-        };
-      });
-
-    return [...actions, ...convCommands, ...projectCommands, ...taskCommands];
-  }, [
-    conversations,
-    exportConversationReport,
-    focusComposer,
-    focusedTile,
-    goHome,
-    newChat,
-    newChatInProject,
-    openOperations,
-    newPrivateChat,
-    openConversation,
-    openProjectWorkspace,
-    projects,
-    selectWorkspace,
-    setPendingWorkspace,
-    switchTileFocus,
-    tasks,
-    toggleSidebar,
-    toggleSolo,
-    toggleTasks,
-  ]);
+      }),
+    [
+      activeConvId,
+      cancelActiveTask,
+      conversations,
+      exportConversationReport,
+      focusComposer,
+      focusedTile,
+      goHome,
+      newChat,
+      newChatInProject,
+      newPrivateChat,
+      handleOpenConversation,
+      notifyExportUnavailable,
+      openOperations,
+      openProjectWorkspace,
+      openSettings,
+      projects,
+      selectWorkspace,
+      switchTileFocus,
+      tasks,
+      toggleSidebar,
+      toggleSolo,
+      toggleTasks,
+    ],
+  );
 
   // Kirim ulang pesan user terakhir
   const resendLast = useCallback(async (text: string) => {
@@ -1359,9 +772,16 @@ export default function App() {
     // menunggu token pertama dari provider. Retry creates a new Run linked
     // to the previous Run via backend trigger + parent_run_id.
     useChatStore.getState().beginTurn(convId);
+    const turnToken = getChatTurnToken();
     try {
       await chatRetry(convId, text, []);
     } catch (err) {
+      if (
+        useChatStore.getState().activeConvId !== convId ||
+        getChatTurnToken() !== turnToken
+      ) {
+        return;
+      }
       useChatStore.getState().cancelPendingTurn();
       useChatStore.getState().setChatError(String(err));
     }
@@ -1374,17 +794,28 @@ export default function App() {
     const active = useChatStore.getState().activeConvId;
     if (active) return active;
     try {
+      const navToken = getChatNavigationToken();
       const wsId = useChatStore.getState().pendingWorkspaceId ?? "";
       const conv = await conversationCreate(wsId);
+      // Jangan bajak percakapan baru bila user sudah bernavigasi selama
+      // pembuatan masih berjalan.
+      if (getChatNavigationToken() !== navToken) {
+        conversationList()
+          .then(setConversations)
+          .catch(() => undefined);
+        return conv.id;
+      }
       useChatStore.getState().setPendingWorkspace(null);
-      // Percakapan baru pasti kosong: aktifkan secara lokal SEKETIKA agar
-      // bubble user tidak menunggu dua round-trip DB lagi (list + detail).
+      // Percakapan baru pasti kosong; aktifkan secara lokal SEKETIKA agar
+      // bubble user dan indikator "thinking" muncul tanpa menunggu round-trip
+      // provider.
       useChatStore.getState().setActive({
         id: conv.id,
         title: conv.title,
         createdAt: conv.createdAt,
         updatedAt: conv.updatedAt,
         workspaceId: conv.workspaceId,
+        ephemeral: conv.ephemeral,
         messages: [],
       });
       conversationList()
@@ -1405,10 +836,6 @@ export default function App() {
   }, [conversations, activeConvId]);
 
   const activeConvTitle = activeConv?.title || (activeConvId ? "Chat" : "Agent1337");
-  const projectWorkspace = useMemo(
-    () => (projectWorkspaceId ? projects.find((p) => p.id === projectWorkspaceId) ?? null : null),
-    [projects, projectWorkspaceId],
-  );
   const tileTitle = libraryOpen
     ? "Library"
     : operationsOpen
@@ -1811,6 +1238,8 @@ export default function App() {
         onDeny={handleDeny}
         onApproveAll={handleApproveAll}
         onDenyAll={handleDenyAll}
+        onApproveMany={handleApproveMany}
+        onDenyMany={handleDenyMany}
         onOpenDetails={(id) => {
           setApprovalsOpen(false);
           setDrawerTaskId(id);

@@ -60,6 +60,15 @@ type App struct {
 	// dipilih otomatis gateway saja).
 	modelsMu    sync.RWMutex
 	modelsCache []string
+	// modeMu melindungi peta serialisasi AgentModeSet per conversation.
+	// modeSeq mencatat urutan kedatangan call; modeLatestSeq menyimpan
+	// urutan terbaru yang pernah terdaftar per conversation. Call yang
+	// lebih lama dari latest dilewati meski call terbaru gagal, sehingga
+	// respons lama yang berjalan belakangan tidak menimpa pilihan user.
+	modeMu        sync.Mutex
+	modeSeq       uint64
+	modeLocks     map[string]*sync.Mutex
+	modeLatestSeq map[string]uint64
 }
 
 // Deps menyimpan layanan yang disiapkan main.go sebelum Wails berjalan,

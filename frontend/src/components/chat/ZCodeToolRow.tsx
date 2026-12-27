@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon } from "../icons";
 import {
-  taskApprove,
-  taskDeny,
   taskGet,
   taskLogTail,
   type ToolCallRecord,
   type ToolResultRecord,
 } from "../../lib/wails";
+import {
+  decideTaskGate,
+  getPendingGateDecision,
+  isGateDecisionFailure,
+  isGateDecisionPending,
+  type GateDecision,
+} from "../../app/security/gateDecisionCoordinator";
 import { resetLiveLogs, useTaskStore } from "../../stores/taskStore";
 import { toolDisplayName } from "../TaskCard";
 import { ElapsedTimer } from "../ElapsedTimer";
@@ -33,7 +38,7 @@ export function ZCodeToolRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [copiedInfo, setCopiedInfo] = useState(false);
-  const [gateBusy, setGateBusy] = useState<"approved" | "denied" | null>(null);
+  const [gateBusy, setGateBusy] = useState<GateDecision | null>(null);
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateFailed, setGateFailed] = useState<"approved" | "denied" | null>(null);
 
@@ -140,37 +145,21 @@ export function ZCodeToolRow({
   const isBackgroundTask = Boolean(taskId);
 
   const handleGateDecision = useCallback(
-    async (decision: "approved" | "denied") => {
-      if (!taskId || gateBusy) return;
-      const prevTask = useTaskStore.getState().tasks[taskId];
+    async (decision: GateDecision) => {
+      if (!taskId || gateBusy || isGateDecisionPending(taskId)) return;
       setGateBusy(decision);
       setGateError(null);
       setGateFailed(null);
-      useTaskStore.getState().applyGateDecision({
-        taskId,
-        decision,
-        reason: decision === "denied" ? "denied_by_user" : undefined,
-      });
       try {
-        if (decision === "approved") {
-          await taskApprove(taskId);
-        } else {
-          await taskDeny(taskId, "denied_by_user");
+        const outcome = await decideTaskGate(taskId, decision);
+        if (isGateDecisionFailure(outcome)) {
+          // Coordinator sudah rollback/reconcile; jangan pernah mengklaim
+          // Approved/Denied saat backend menolak permintaan.
+          setGateFailed(decision);
+          setGateError(
+            `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(call.name)} — ${outcome.error || "the backend did not respond"}.`,
+          );
         }
-      } catch (err) {
-        // Roll back the optimistic decision — a security gate must never
-        // claim Approved/Denied when the backend did not acknowledge it.
-        if (prevTask) {
-          useTaskStore.getState().applyCreated(prevTask);
-        } else {
-          const fresh = await taskGet(taskId).catch(() => null);
-          if (fresh) useTaskStore.getState().applyCreated(fresh);
-        }
-        setGateFailed(decision);
-        const detail = String(err).replace(/^Error:\s*/, "");
-        setGateError(
-          `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(call.name)} — ${detail || "the backend did not respond"}.`,
-        );
       } finally {
         setGateBusy(null);
       }
@@ -235,6 +224,9 @@ export function ZCodeToolRow({
                 (result?.status && result.status !== "pending_confirmation"
                   ? result.status
                   : "running…");
+
+  const pendingDecision = taskId ? getPendingGateDecision(taskId) : null;
+  const busyDecision = gateBusy ?? pendingDecision;
 
   return (
     <div
@@ -317,17 +309,17 @@ export function ZCodeToolRow({
                 type="button"
                 className="btn btn--primary zcode-btn-sm"
                 onClick={handleAllow}
-                disabled={gateBusy !== null}
+                disabled={busyDecision !== null}
               >
-                {gateBusy === "approved" ? "Approving…" : "Allow"}
+                {busyDecision === "approved" ? "Approving…" : "Allow"}
               </button>
               <button
                 type="button"
                 className="btn btn--danger zcode-btn-sm"
                 onClick={handleDeny}
-                disabled={gateBusy !== null}
+                disabled={busyDecision !== null}
               >
-                {gateBusy === "denied" ? "Denying…" : "Deny"}
+                {busyDecision === "denied" ? "Denying…" : "Deny"}
               </button>
             </div>
           )}

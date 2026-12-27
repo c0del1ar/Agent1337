@@ -23,6 +23,29 @@ import type {
 const ACTIVITY_MAX = 3;
 const LIVE_LOG_MAX = 2000;
 
+// Revisi per task dipakai untuk compare-and-set saat rollback keputusan gate.
+// Setiap perubahan pada map `tasks` (termasuk event otoritatif) menaikkan
+// taskRevisions; applyGateDecision juga menaikkan gateRevisions supaya
+// rollback tahu kalau event keputusan baru sudah menggantikan optimistic state.
+const taskRevisions = new Map<string, number>();
+const gateRevisions = new Map<string, number>();
+
+export function getTaskRevision(taskId: string): number {
+  return taskRevisions.get(taskId) ?? 0;
+}
+
+export function getTaskGateRevision(taskId: string): number {
+  return gateRevisions.get(taskId) ?? 0;
+}
+
+function bumpTaskRevision(taskId: string): void {
+  taskRevisions.set(taskId, getTaskRevision(taskId) + 1);
+}
+
+function bumpGateRevision(taskId: string): void {
+  gateRevisions.set(taskId, getTaskGateRevision(taskId) + 1);
+}
+
 /**
  * LIVE_RESULT_MAX membatasi baris hasil live yang disimpan per task.
  * Drawer menampilkan ekor terbaru saja selama run berjalan; angka total
@@ -98,6 +121,7 @@ interface TaskState {
 }
 
 function touchTask(state: TaskState, t: TaskDTO): TaskState {
+  bumpTaskRevision(t.id);
   const prev = state.tasks[t.id];
   const tasks = { ...state.tasks, [t.id]: t };
   // Urutan hanya bergantung pada createdAt. Task yang sudah dikenal dengan
@@ -141,9 +165,23 @@ export const useTaskStore = create<TaskState>((set) => ({
     set((state) => {
       const cur = state.tasks[e.taskId];
       if (!cur) return state;
+      // Backend mengirim task:gate_decision sebelum task:status. Kalau
+      // keputusan sudah ada, status pending_confirmation yang terlambat
+      // adalah event lama dan tidak boleh mengembalikan gate ke UI.
+      if (cur.gateDecision === "approved" && e.status === "pending_confirmation") return state;
+      // Task yang sudah ditolak tidak mungkin kembali queued/running. Event
+      // status yang bertentangan datang dari urutan lama; tunggu event
+      // keputusan otoritatif berikutnya.
+      if (cur.gateDecision === "denied" && e.status !== "canceled") return state;
+      const failReason =
+        e.failReason && e.failReason.length > 0
+          ? e.failReason
+          : cur.gateDecision === "denied" && e.status === "canceled"
+            ? cur.failReason || "denied_by_user"
+            : e.failReason;
       const attention = e.status === "failed" || e.status === "completed_with_errors";
       return {
-        ...touchTask(state, { ...cur, status: e.status, failReason: e.failReason }),
+        ...touchTask(state, { ...cur, status: e.status, failReason }),
         unread: attention ? { ...state.unread, [e.taskId]: true } : state.unread,
       };
     }),
@@ -153,6 +191,7 @@ export const useTaskStore = create<TaskState>((set) => ({
   // karena status ikut berubah — tapi decision-nya tampil lebih cepat.
   applyGateDecision: (e) =>
     set((state) => {
+      bumpGateRevision(e.taskId);
       const cur = state.tasks[e.taskId];
       if (!cur) {
         const placeholder: TaskDTO = {
@@ -165,20 +204,30 @@ export const useTaskStore = create<TaskState>((set) => ({
           counters: {},
           params: {},
           gateDecision: e.decision,
-          failReason: e.decision === "denied" ? e.reason ?? "denied_by_user" : undefined,
+          failReason: e.decision === "denied" ? e.reason || "denied_by_user" : undefined,
         };
         return touchTask(state, placeholder);
       }
+      if (e.decision === "approved") {
+        const status =
+          cur.status === "pending_confirmation" ||
+          (cur.status === "canceled" && cur.gateDecision === "denied")
+            ? "queued"
+            : cur.status;
+        return touchTask(state, {
+          ...cur,
+          gateDecision: "approved",
+          status,
+          failReason: status === "queued" && cur.gateDecision === "denied" ? undefined : cur.failReason,
+        });
+      }
+      const status =
+        cur.status === "pending_confirmation" || cur.status === "queued" ? "canceled" : cur.status;
       return touchTask(state, {
         ...cur,
-        gateDecision: e.decision,
-        status:
-          e.decision === "approved" && cur.status === "pending_confirmation"
-            ? "queued"
-            : e.decision === "denied" && cur.status === "pending_confirmation"
-            ? "canceled"
-            : cur.status,
-        failReason: e.decision === "denied" ? e.reason ?? "denied_by_user" : cur.failReason,
+        gateDecision: "denied",
+        status,
+        failReason: e.reason || "denied_by_user",
       });
     }),
 
@@ -256,6 +305,92 @@ export const useTaskStore = create<TaskState>((set) => ({
 
   markAllRead: () => set({ unread: {} }),
 }));
+
+/**
+ * rollbackOptimisticGateDecision memulihkan optimistic gate hanya kalau belum
+ * ada update otoritatif yang lebih baru. Kalau event keputusan sudah masuk,
+ * state itu dipertahankan. Kalau hanya progress/status non-keputusan yang
+ * lebih baru, field gate dikembalikan sambil mempertahankan field baru itu.
+ */
+export function rollbackOptimisticGateDecision(input: {
+  taskId: string;
+  previousTask: TaskDTO | null;
+  optimisticTask: TaskDTO | null;
+  optimisticTaskRevision: number;
+  optimisticGateRevision: number;
+}): "restored" | "preserved" {
+  const { taskId, previousTask, optimisticTask, optimisticTaskRevision, optimisticGateRevision } =
+    input;
+  if (getTaskGateRevision(taskId) !== optimisticGateRevision) return "preserved";
+  const current = useTaskStore.getState().tasks[taskId];
+  if (!current) return "restored";
+
+  if (getTaskRevision(taskId) === optimisticTaskRevision) {
+    if (previousTask) {
+      useTaskStore.setState((state) => touchTask(state, previousTask));
+    } else {
+      useTaskStore.setState((state) => {
+        if (!(taskId in state.tasks)) return state;
+        const tasks = { ...state.tasks };
+        delete tasks[taskId];
+        bumpTaskRevision(taskId);
+        return {
+          ...state,
+          tasks,
+          order: state.order.filter((id) => id !== taskId),
+        };
+      });
+    }
+    return "restored";
+  }
+
+  if (!optimisticTask) return "preserved";
+  const next: TaskDTO = { ...current };
+  let changed = false;
+  if (current.gateDecision === optimisticTask.gateDecision) {
+    next.gateDecision = previousTask?.gateDecision;
+    changed = true;
+  }
+  if (current.status === optimisticTask.status && previousTask) {
+    next.status = previousTask.status;
+    changed = true;
+  }
+  if (current.failReason === optimisticTask.failReason) {
+    next.failReason = previousTask?.failReason;
+    changed = true;
+  }
+  if (!changed) return "preserved";
+  useTaskStore.setState((state) => {
+    if (!state.tasks[taskId]) return state;
+    return touchTask(state, next);
+  });
+  return "restored";
+}
+
+/**
+ * applyTaskIfRevision mengganti snapshot task hanya kalau belum ada update
+ * lain sejak revision yang dicek. Dipakai untuk menerapkan hasil taskGet
+ * otoritatif tanpa menimpa event live yang datang selama fetch.
+ */
+export function applyTaskIfRevision(
+  taskId: string,
+  expectedRevision: number,
+  nextTask: TaskDTO | null,
+): boolean {
+  if (getTaskRevision(taskId) !== expectedRevision) return false;
+  useTaskStore.setState((state) => {
+    if (nextTask) {
+      if (nextTask.id !== taskId) return state;
+      return touchTask(state, nextTask);
+    }
+    if (!(taskId in state.tasks)) return state;
+    const tasks = { ...state.tasks };
+    delete tasks[taskId];
+    bumpTaskRevision(taskId);
+    return { ...state, tasks, order: state.order.filter((id) => id !== taskId) };
+  });
+  return true;
+}
 
 /** Reset buffer log live suatu task (dipakai drawer saat memuat DB). */
 export function resetLiveLogs(taskId: string, initial: LogRow[]): void {

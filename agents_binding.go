@@ -4,25 +4,74 @@ package main
 // daftar/pembatalan baris agen, dan jawaban ask_user.
 
 import (
+	"sync"
+
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
 	"agent1337/internal/store"
 )
 
+// conversationModeLock mengembalikan lock serial per conversation. Peta
+// dilindungi modeMu; lock-nya sendiri tidak pernah dipegang saat modeMu
+// dipegang.
+func (a *App) conversationModeLock(convID string) *sync.Mutex {
+	a.modeMu.Lock()
+	defer a.modeMu.Unlock()
+	if a.modeLocks == nil {
+		a.modeLocks = make(map[string]*sync.Mutex)
+	}
+	if a.modeLatestSeq == nil {
+		a.modeLatestSeq = make(map[string]uint64)
+	}
+	lock := a.modeLocks[convID]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		a.modeLocks[convID] = lock
+	}
+	return lock
+}
+
 // AgentModeGet mengembalikan mode otonomi aktif untuk satu conversation
 // (PLAN/13): override per-conversation → default global → standard.
 func (a *App) AgentModeGet(convID string) (string, error) {
+	lock := a.conversationModeLock(convID)
+	lock.Lock()
+	defer lock.Unlock()
 	return string(gateway.ModeFor(a.ctx, a.db, convID)), nil
 }
 
 // AgentModeSet mengganti mode otonomi conversation (plan | cautious |
 // standard | full). Setiap perubahan masuk audit dengan mode sebelum/
 // sesudah — "kapan full access dinyalakan" harus bisa direkonstruksi.
+//
+// Penulisan diserialkan per conversation. Nomor urut dan latest submitted
+// sequence dicatat saat call masuk; call lama yang masih mengantre lock
+// dilewati begitu ada call lebih baru terdaftar, bahkan bila call baru itu
+// kemudian gagal. Call yang sudah menulis sebelum call baru datang boleh
+// selesai; call baru tetap otoritatif setelahnya.
 func (a *App) AgentModeSet(convID, mode string) (string, error) {
 	parsed, err := gateway.ParseMode(mode)
 	if err != nil {
 		return "", err
 	}
+	lock := a.conversationModeLock(convID)
+	a.modeMu.Lock()
+	a.modeSeq++
+	seq := a.modeSeq
+	a.modeLatestSeq[convID] = seq
+	a.modeMu.Unlock()
+
+	lock.Lock()
+	defer lock.Unlock()
+
+	a.modeMu.Lock()
+	latest := a.modeLatestSeq[convID]
+	a.modeMu.Unlock()
+	if seq < latest {
+		// Call lama kalah oleh call yang lebih baru; jangan timpa setting.
+		return string(gateway.ModeFor(a.ctx, a.db, convID)), nil
+	}
+
 	prev := string(gateway.ModeFor(a.ctx, a.db, convID))
 	if _, err := a.SettingsSave(map[string]string{
 		"agent.mode." + convID: marshalSetting(string(parsed)),

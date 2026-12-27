@@ -18,6 +18,22 @@ const setActiveConv = () =>
     messages: [],
   });
 
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("turn flow — optimistic start, tool trail, cleanup", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
@@ -160,6 +176,104 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
     expect(useChatStore.getState().turnThoughts).toBe("");
     // Riwayat membaca kolom reasoning baris pesan, bukan buffer live.
     expect(useChatStore.getState().messages[0]?.reasoning).toBe("pikir keras");
+  });
+
+  it("does not let a stale applyDone history reload overwrite a newer turn", async () => {
+    const pending = deferred<Awaited<ReturnType<typeof wails.conversationGet>>>();
+    vi.spyOn(wails, "conversationGet").mockReturnValueOnce(pending.promise);
+
+    const done = useChatStore.getState().applyDone({ convId: "conv-1", reason: "complete" });
+    useChatStore.getState().beginTurn("conv-1");
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-new", delta: "new live answer" });
+
+    pending.resolve({
+      id: "conv-1",
+      title: "T",
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [
+        { id: "m-old", conversationId: "conv-1", role: "assistant", content: "old answer", createdAt: 1 },
+      ],
+    });
+    await done;
+
+    const state = useChatStore.getState();
+    expect(state.messages).toEqual([]);
+    expect(state.turnSegments).toEqual([{ kind: "text", text: "new live answer" }]);
+    expect(state.streaming).toBe(true);
+    expect(state.finalizing).toBe(false);
+  });
+
+  it("keeps a newer turn when a stale applyDone reload resolves without detail", async () => {
+    const pending = deferred<Awaited<ReturnType<typeof wails.conversationGet>>>();
+    vi.spyOn(wails, "conversationGet").mockReturnValueOnce(pending.promise);
+
+    const done = useChatStore.getState().applyDone({ convId: "conv-1", reason: "complete" });
+    useChatStore.getState().beginTurn("conv-1");
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-new", delta: "survives null" });
+
+    pending.resolve(null);
+    await done;
+
+    const state = useChatStore.getState();
+    expect(state.turnSegments).toEqual([{ kind: "text", text: "survives null" }]);
+    expect(state.streaming).toBe(true);
+    expect(state.finalizing).toBe(false);
+  });
+
+  it("keeps a newer turn when a stale applyDone reload rejects", async () => {
+    const pending = deferred<Awaited<ReturnType<typeof wails.conversationGet>>>();
+    vi.spyOn(wails, "conversationGet").mockReturnValueOnce(pending.promise);
+
+    const done = useChatStore.getState().applyDone({ convId: "conv-1", reason: "complete" });
+    useChatStore.getState().beginTurn("conv-1");
+    useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-new", delta: "survives rejection" });
+
+    pending.reject(new Error("network lost"));
+    await done;
+
+    const state = useChatStore.getState();
+    expect(state.turnSegments).toEqual([{ kind: "text", text: "survives rejection" }]);
+    expect(state.streaming).toBe(true);
+    expect(state.finalizing).toBe(false);
+  });
+
+  it("ignores a pending applyDone history reload after switching away and back", async () => {
+    const oldHistory = deferred<Awaited<ReturnType<typeof wails.conversationGet>>>();
+    let conv1Calls = 0;
+    vi.spyOn(wails, "conversationGet").mockImplementation((id: string) => {
+      if (id === "conv-1" && conv1Calls++ === 0) return oldHistory.promise;
+      return Promise.resolve({
+        id,
+        title: id,
+        createdAt: 1,
+        updatedAt: 1,
+        messages: [
+          { id: `m-${id}`, conversationId: id, role: "assistant", content: `current ${id}`, createdAt: 5 },
+        ],
+      });
+    });
+
+    const done = useChatStore.getState().applyDone({ convId: "conv-1", reason: "complete" });
+    await useChatStore.getState().openConversation("conv-2");
+    await useChatStore.getState().openConversation("conv-1");
+    expect(useChatStore.getState().messages[0].id).toBe("m-conv-1");
+
+    oldHistory.resolve({
+      id: "conv-1",
+      title: "T",
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [
+        { id: "m-old", conversationId: "conv-1", role: "assistant", content: "stale", createdAt: 1 },
+      ],
+    });
+    await done;
+
+    const state = useChatStore.getState();
+    expect(state.activeConvId).toBe("conv-1");
+    expect(state.messages[0].id).toBe("m-conv-1");
+    expect(state.messages[0].content).toBe("current conv-1");
   });
 
   it("chat:reset drops the in-flight text; chat:retry shows reconnecting and a delta clears it", () => {

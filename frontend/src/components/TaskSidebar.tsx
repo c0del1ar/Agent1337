@@ -17,13 +17,17 @@ import { statusLabel, toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
 import {
   findingsList,
-  taskApprove,
   taskCancel,
-  taskDeny,
-  taskGet,
   type Finding,
   type TaskDTO,
 } from "../lib/wails";
+import {
+  decideTaskGate,
+  getPendingGateDecision,
+  isGateDecisionFailure,
+  isGateDecisionPending,
+  type GateDecision,
+} from "../app/security/gateDecisionCoordinator";
 import { useBugHuntingStatus } from "../lib/bugHuntingStatus";
 import { providerStatusView } from "../lib/providerStatus";
 
@@ -173,7 +177,7 @@ export function TaskSidebar({
   const [activeTab, setActiveTab] = useState<"tasks" | "surface" | "findings">("tasks");
   const [panelFindings, setPanelFindings] = useState<Finding[] | null>(null);
   const [panelFindingsError, setPanelFindingsError] = useState(false);
-  const [gateBusy, setGateBusy] = useState<{ taskId: string; decision: "approved" | "denied" } | null>(null);
+  const [gateBusy, setGateBusy] = useState<Record<string, GateDecision>>({});
   const [gateError, setGateError] = useState<{
     taskId: string;
     decision: "approved" | "denied";
@@ -267,37 +271,25 @@ export function TaskSidebar({
   );
 
   const decideGate = useCallback(
-    async (task: TaskDTO, decision: "approved" | "denied") => {
-      if (gateBusy) return;
-      const prevTask = useTaskStore.getState().tasks[task.id];
-      setGateBusy({ taskId: task.id, decision });
+    async (task: TaskDTO, decision: GateDecision) => {
+      if (gateBusy[task.id] || isGateDecisionPending(task.id)) return;
+      setGateBusy((m) => ({ ...m, [task.id]: decision }));
       setGateError(null);
-      useTaskStore.getState().applyGateDecision({
-        taskId: task.id,
-        decision,
-        reason: decision === "denied" ? "denied_by_user" : undefined,
-      });
       try {
-        if (decision === "approved") {
-          await taskApprove(task.id);
-        } else {
-          await taskDeny(task.id, "denied_by_user");
+        const outcome = await decideTaskGate(task.id, decision);
+        if (isGateDecisionFailure(outcome)) {
+          setGateError({
+            taskId: task.id,
+            decision,
+            message: `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(task.tool)} — ${outcome.error || "the backend did not respond"}.`,
+          });
         }
-      } catch (err) {
-        if (prevTask) {
-          useTaskStore.getState().applyCreated(prevTask);
-        } else {
-          const fresh = await taskGet(task.id).catch(() => null);
-          if (fresh) useTaskStore.getState().applyCreated(fresh);
-        }
-        const detail = String(err).replace(/^Error:\s*/, "");
-        setGateError({
-          taskId: task.id,
-          decision,
-          message: `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(task.tool)} — ${detail || "the backend did not respond"}.`,
-        });
       } finally {
-        setGateBusy(null);
+        setGateBusy((m) => {
+          const next = { ...m };
+          delete next[task.id];
+          return next;
+        });
       }
     },
     [gateBusy],
@@ -486,7 +478,9 @@ export function TaskSidebar({
                   const summary = taskInputSummary(t);
                   const pendingGate = t.status === "pending_confirmation" && !t.gateDecision;
                   const tone = taskStatusTone(t.status);
-                  const busyDecision = gateBusy?.taskId === t.id ? gateBusy.decision : null;
+                  const busyDecision =
+                    gateBusy[t.id] ??
+                    (isGateDecisionPending(t.id) ? getPendingGateDecision(t.id) : null);
                   const rowError = gateError?.taskId === t.id ? gateError : null;
 
                   if (pendingGate) {
@@ -543,7 +537,7 @@ export function TaskSidebar({
                             <button
                               type="button"
                               className="btn btn--primary pp-task-gate-btn"
-                              disabled={gateBusy !== null}
+                              disabled={busyDecision !== null}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void decideGate(t, "approved");
@@ -554,7 +548,7 @@ export function TaskSidebar({
                             <button
                               type="button"
                               className="btn btn--danger pp-task-gate-btn"
-                              disabled={gateBusy !== null}
+                              disabled={busyDecision !== null}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void decideGate(t, "denied");

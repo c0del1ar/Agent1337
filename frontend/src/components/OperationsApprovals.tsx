@@ -1,7 +1,12 @@
 import { useCallback, useMemo, useState } from "react";
-import { taskApprove, taskDeny, taskGet, type TaskDTO } from "../lib/wails";
+import type { TaskDTO } from "../lib/wails";
 import { useTaskStore } from "../stores/taskStore";
-import { errorText } from "../stores/toastStore";
+import {
+  decideTaskGate,
+  isGateDecisionFailure,
+  isGateDecisionPending,
+  type GateDecision,
+} from "../app/security/gateDecisionCoordinator";
 import { toolDisplayName } from "./TaskCard";
 import { ShieldIcon } from "./icons";
 
@@ -12,8 +17,6 @@ export interface OperationsApprovalsProps {
 
 export function OperationsApprovals({ onOpenTask, onOpenRun }: OperationsApprovalsProps) {
   const tasks = useTaskStore((s) => s.tasks);
-  const applyGateDecision = useTaskStore((s) => s.applyGateDecision);
-  const hydrate = useTaskStore((s) => s.hydrate);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -26,32 +29,19 @@ export function OperationsApprovals({ onOpenTask, onOpenRun }: OperationsApprova
   );
 
   const decide = useCallback(
-    async (task: TaskDTO, decision: "approved" | "denied") => {
-      if (busy[task.id]) return;
+    async (task: TaskDTO, decision: GateDecision) => {
+      if (busy[task.id] || isGateDecisionPending(task.id)) return;
       setBusy((m) => ({ ...m, [task.id]: true }));
       setErrors((m) => {
         const next = { ...m };
         delete next[task.id];
         return next;
       });
-      // Optimistic card resolution mirrors the existing approval flow; the
-      // backend compare-and-set remains authoritative for duplicate clicks.
-      applyGateDecision({
-        taskId: task.id,
-        decision,
-        reason: decision === "denied" ? "denied_by_user" : undefined,
-      });
       try {
-        if (decision === "approved") {
-          await taskApprove(task.id);
-        } else {
-          await taskDeny(task.id, "denied_by_user");
+        const outcome = await decideTaskGate(task.id, decision);
+        if (isGateDecisionFailure(outcome)) {
+          setErrors((m) => ({ ...m, [task.id]: outcome.error }));
         }
-      } catch (err) {
-        const msg = errorText(err);
-        setErrors((m) => ({ ...m, [task.id]: msg }));
-        const fresh = await taskGet(task.id).catch(() => null);
-        if (fresh) hydrate([fresh]);
       } finally {
         setBusy((m) => {
           const next = { ...m };
@@ -60,7 +50,7 @@ export function OperationsApprovals({ onOpenTask, onOpenRun }: OperationsApprova
         });
       }
     },
-    [applyGateDecision, busy, hydrate],
+    [busy],
   );
 
   return (

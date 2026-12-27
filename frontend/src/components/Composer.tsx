@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BoxIcon,
   ChevronRightIcon,
@@ -40,7 +40,11 @@ import {
   type SlashCommand,
 } from "../lib/slashCommands";
 import { useAgentStore } from "../stores/agentStore";
-import { useChatStore } from "../stores/chatStore";
+import {
+  getChatNavigationToken,
+  getChatTurnToken,
+  useChatStore,
+} from "../stores/chatStore";
 import {
   useOffensiveScopeHint,
   useOffensiveScopeBannerVisible,
@@ -50,11 +54,19 @@ import { OffensiveScopeHintChip } from "./OffensiveScopeHintChip";
 import { AutonomySelector } from "./composer/AutonomySelector";
 import { ModelFlyout } from "./composer/ModelFlyout";
 import { modKeyLabel } from "../lib/platform";
+import { errorText, toast } from "../stores/toastStore";
 
 export interface ComposerProps {
   disabled: boolean;
   onEnsureConversation: () => Promise<string | null>;
   onOpenSettings?: () => void;
+}
+
+type ModeReadStatus = "loading" | "ready" | "error";
+interface ModeReadView {
+  convId: string | null;
+  status: ModeReadStatus;
+  error: string | null;
 }
 
 export function Composer({ disabled, onEnsureConversation, onOpenSettings }: ComposerProps) {
@@ -82,6 +94,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   // attachError: kegagalan attachment yang BUKAN user-cancel (mis. gambar
   // oversize) — tanpa ini, error backend menghilang diam-diam di catch.
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [modeError, setModeError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   // Mode otonomi (PLAN/13): per-conversation, default standard.
@@ -129,6 +142,29 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   // Satu fetch per root: generasi menaik membatalkan respons basi dan
   // mencegah request dobel selagi in-flight.
   const mentionFetchGen = useRef(0);
+  const modeReqSeqRef = useRef<Map<string, number>>(new Map());
+  const modeIntentRef = useRef<
+    Map<string, { seq: number; mode: AgentMode; pending: boolean }>
+  >(new Map());
+  // Mode terakhir yang diketahui tersimpan/otoritatif per conversation.
+  // Dipakai untuk rollback lokal bila write gagal dan rekonsiliasi baca
+  // juga gagal, tanpa menganggap nilai optimis sudah tersimpan.
+  const modePersistedRef = useRef<Map<string, AgentMode>>(new Map());
+  const modeErrorRef = useRef<Map<string, string>>(new Map());
+  // Status baca awal per conversation. Store default "standard" bukan
+  // mode terkonfirmasi sampai AgentModeGet berhasil; status ini mencegah
+  // UI menyajikan default sebagai mode tersimpan atau membuka selector
+  // saat mode sebenarnya masih unknown.
+  const modeReadStateRef = useRef<Map<string, { status: ModeReadStatus; error: string | null }>>(
+    new Map(),
+  );
+  const modeReadGenRef = useRef<Map<string, number>>(new Map());
+  const modeMountedRef = useRef(true);
+  const [modeView, setModeView] = useState<ModeReadView>(() => ({
+    convId: activeConvId,
+    status: activeConvId ? "loading" : "ready",
+    error: null,
+  }));
 
   useEffect(() => {
     setSlashIndex(0);
@@ -192,17 +228,198 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   }, [setQueue]);
 
   useEffect(() => {
+    modeMountedRef.current = true;
+    return () => {
+      modeMountedRef.current = false;
+    };
+  }, []);
+
+  const startModeRead = useCallback(
+    (convId: string) => {
+      const gen = (modeReadGenRef.current.get(convId) ?? 0) + 1;
+      modeReadGenRef.current.set(convId, gen);
+      const seqAtStart = modeReqSeqRef.current.get(convId) ?? 0;
+      const persisted = modePersistedRef.current.get(convId);
+      modeReadStateRef.current.set(convId, { status: "loading", error: null });
+      if (useChatStore.getState().activeConvId === convId) {
+        if (persisted) setMode(persisted);
+        setModeView({ convId, status: "loading", error: null });
+      }
+      agentModeGet(convId)
+        .then((next) => {
+          if (!modeMountedRef.current) return;
+          if (modeReadGenRef.current.get(convId) !== gen) return;
+          if (useChatStore.getState().activeConvId !== convId) return;
+          if ((modeReqSeqRef.current.get(convId) ?? 0) !== seqAtStart) return;
+          if (modeIntentRef.current.get(convId)?.pending) return;
+          modePersistedRef.current.set(convId, next);
+          modeReadStateRef.current.set(convId, { status: "ready", error: null });
+          const intent = modeIntentRef.current.get(convId);
+          if (intent?.seq === seqAtStart) {
+            modeIntentRef.current.set(convId, { ...intent, mode: next, pending: false });
+          }
+          setMode(next);
+          setModeView({ convId, status: "ready", error: null });
+        })
+        .catch((err: unknown) => {
+          if (!modeMountedRef.current) return;
+          if (modeReadGenRef.current.get(convId) !== gen) return;
+          if (useChatStore.getState().activeConvId !== convId) return;
+          if ((modeReqSeqRef.current.get(convId) ?? 0) !== seqAtStart) return;
+          if (modeIntentRef.current.get(convId)?.pending) return;
+          const message = `Could not verify approval mode: ${errorText(err)}`;
+          modeReadStateRef.current.set(convId, { status: "error", error: message });
+          setModeView({ convId, status: "error", error: message });
+        });
+    },
+    [setMode],
+  );
+
+  useEffect(() => {
     if (!activeConvId) {
       return;
     }
-    agentModeGet(activeConvId).then(setMode).catch(() => undefined);
+    const intent = modeIntentRef.current.get(activeConvId);
+    if (intent?.pending) {
+      // Mode write untuk conversation ini masih in-flight; tampilkan intent
+      // terbaru dan jangan biarkan modeGet lama menimpanya.
+      const readState = modeReadStateRef.current.get(activeConvId) ?? {
+        status: "ready" as const,
+        error: null,
+      };
+      setMode(intent.mode);
+      setModeView({ convId: activeConvId, status: readState.status, error: readState.error });
+      return;
+    }
+    const persisted = modePersistedRef.current.get(activeConvId);
+    if (persisted) setMode(persisted);
+    startModeRead(activeConvId);
+  }, [activeConvId, setMode, startModeRead]);
+
+  const retryModeRead = () => {
+    const convId = useChatStore.getState().activeConvId;
+    if (!convId) return;
+    if (modeIntentRef.current.get(convId)?.pending) return;
+    startModeRead(convId);
+  };
+
+  const markModeVerified = (convId: string) => {
+    const state = modeReadStateRef.current.get(convId);
+    if (state?.status === "ready" && !state.error) return;
+    modeReadStateRef.current.set(convId, { status: "ready", error: null });
+    if (useChatStore.getState().activeConvId === convId) {
+      setModeView({ convId, status: "ready", error: null });
+    }
+  };
+
+  useEffect(() => {
+    setPreview(null);
+    setAttachError(null);
+    setModeError(activeConvId ? modeErrorRef.current.get(activeConvId) ?? null : null);
   }, [activeConvId]);
 
+  const setModeErrorFor = (convId: string, message: string | null) => {
+    if (message) modeErrorRef.current.set(convId, message);
+    else modeErrorRef.current.delete(convId);
+    if (useChatStore.getState().activeConvId === convId) setModeError(message);
+  };
+
   const applyMode = (next: AgentMode) => {
-    setMode(next);
-    if (activeConvId) {
-      agentModeSet(activeConvId, next).then(setMode).catch(() => undefined);
+    const convId = activeConvId;
+    if (!convId) {
+      setMode(next);
+      return;
     }
+    const verifiedAtStart = modeReadStateRef.current.get(convId)?.status === "ready";
+    const seq = (modeReqSeqRef.current.get(convId) ?? 0) + 1;
+    modeReqSeqRef.current.set(convId, seq);
+    modeIntentRef.current.set(convId, { seq, mode: next, pending: true });
+    setModeErrorFor(convId, null);
+    if (verifiedAtStart) {
+      // Conversation ini sudah punya mode terkonfirmasi: pertahankan
+      // perilaku optimis + rollback/rekonsiliasi yang lama.
+      setMode(next);
+    } else {
+      // Mode tersimpan belum diketahui. Jangan promosikan status ke
+      // ready sebelum write benar-benar sukses; selector tetap unavailable
+      // selama write pending.
+      const persisted = modePersistedRef.current.get(convId);
+      if (persisted) setMode(persisted);
+      else setMode(next);
+      // Batalkan pembacaan lama yang masih in-flight; status read baru
+      // ditentukan oleh hasil write/rekonsiliasi eksplisit ini.
+      modeReadGenRef.current.set(convId, (modeReadGenRef.current.get(convId) ?? 0) + 1);
+      modeReadStateRef.current.set(convId, { status: "loading", error: null });
+      if (useChatStore.getState().activeConvId === convId) {
+        setModeView({ convId, status: "loading", error: null });
+      }
+    }
+    agentModeSet(convId, next)
+      .then((saved) => {
+        if (modeReqSeqRef.current.get(convId) !== seq) return;
+        modePersistedRef.current.set(convId, saved);
+        const intent = modeIntentRef.current.get(convId);
+        if (intent?.seq === seq) {
+          modeIntentRef.current.set(convId, { seq, mode: saved, pending: false });
+        }
+        markModeVerified(convId);
+        if (useChatStore.getState().activeConvId === convId) setMode(saved);
+      })
+      .catch((err: unknown) => {
+        // Failure dari request lama diabaikan total: request yang lebih
+        // baru sudah memiliki intent, dan rekonsiliasi lama tidak boleh
+        // menimpanya.
+        if (modeReqSeqRef.current.get(convId) !== seq) return;
+        if (modeIntentRef.current.get(convId)?.seq !== seq) return;
+        const failedIntent = modeIntentRef.current.get(convId);
+        if (failedIntent?.seq === seq) {
+          modeIntentRef.current.set(convId, { ...failedIntent, pending: false });
+        }
+        const writeDetail = errorText(err);
+        setModeErrorFor(convId, `Could not change approval mode: ${writeDetail}`);
+        toast.error("Could not change approval mode", writeDetail);
+
+        // Rekonsiliasi: ambil mode yang benar-benar tersimpan. Hasilnya
+        // hanya boleh diterapkan bila request gagal ini masih pemilik
+        // intent terbaru DAN conversation-nya masih aktif.
+        agentModeGet(convId)
+          .then((persisted) => {
+            if (modeReqSeqRef.current.get(convId) !== seq) return;
+            if (modeIntentRef.current.get(convId)?.seq !== seq) return;
+            modePersistedRef.current.set(convId, persisted);
+            modeIntentRef.current.set(convId, { seq, mode: persisted, pending: false });
+            markModeVerified(convId);
+            if (useChatStore.getState().activeConvId === convId) setMode(persisted);
+          })
+          .catch((readErr: unknown) => {
+            if (modeReqSeqRef.current.get(convId) !== seq) return;
+            if (modeIntentRef.current.get(convId)?.seq !== seq) return;
+            const fallback = modePersistedRef.current.get(convId) ?? "standard";
+            modeIntentRef.current.set(convId, { seq, mode: fallback, pending: false });
+            if (useChatStore.getState().activeConvId === convId) setMode(fallback);
+            const readDetail = errorText(readErr);
+            if (verifiedAtStart) {
+              setModeErrorFor(
+                convId,
+                `Could not change approval mode (${writeDetail}); saved mode could not be confirmed: ${readDetail}`,
+              );
+            } else {
+              const message = `Could not verify approval mode (${writeDetail}); saved mode could not be confirmed: ${readDetail}`;
+              modeReadStateRef.current.set(convId, { status: "error", error: message });
+              if (useChatStore.getState().activeConvId === convId) {
+                setModeView({ convId, status: "error", error: message });
+              }
+              // Satu alert error dengan Retry; detail write sudah tercakup.
+              setModeErrorFor(convId, null);
+            }
+          });
+      });
+  };
+
+  const dismissModeError = () => {
+    const convId = useChatStore.getState().activeConvId;
+    if (convId) modeErrorRef.current.delete(convId);
+    setModeError(null);
   };
 
   const openPreview = async (id: string) => {
@@ -210,11 +427,13 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
       setPreview(null);
       return;
     }
+    const convId = activeConvId;
     try {
       const lines = await attachmentPreview(id);
+      if (useChatStore.getState().activeConvId !== convId) return;
       setPreview({ id, lines });
     } catch {
-      setPreview(null);
+      if (useChatStore.getState().activeConvId === convId) setPreview(null);
     }
   };
 
@@ -286,30 +505,51 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
       text = outcome.text;
     }
 
+    const startingConvId = useChatStore.getState().activeConvId;
+    const submittedDraftText = value;
+    const submittedAttachmentIds = attachments.map((a) => a.id);
     const convId = await onEnsureConversation();
     if (!convId) {
-      setChatError("Failed to create conversation");
+      if (useChatStore.getState().activeConvId === startingConvId) {
+        setChatError("Failed to create conversation");
+      }
       return;
     }
-    if (mode) {
+    let draftKey = startingConvId ?? "__new__";
+    if (startingConvId === null && useChatStore.getState().activeConvId === convId) {
+      draftKey = convId;
+    }
+    const modeVerified =
+      startingConvId === null ||
+      modeReadStateRef.current.get(convId)?.status === "ready";
+    if (mode && modeVerified) {
       await agentModeSet(convId, mode).catch(() => undefined);
     }
-    const ids = attachments.map((a) => a.id);
+    const stillActive = () => useChatStore.getState().activeConvId === convId;
+    let turnToken = getChatTurnToken();
     // Optimis seketika: bubble user + indikator giliran tampil tanpa
-    // menunggu round-trip chatSend atau delta pertama provider.
-    useChatStore.getState().applyLocalUser(convId, text);
-    useChatStore.getState().beginTurn(convId);
-    setValue("");
+    // menunggu round-trip chatSend atau delta pertama provider. Draft asli
+    // tetap disimpan sampai backend mengonfirmasi send sukses.
+    if (stillActive()) {
+      useChatStore.getState().applyLocalUser(convId, text);
+      useChatStore.getState().beginTurn(convId);
+      turnToken = getChatTurnToken();
+    }
     try {
       // Saat giliran lain berjalan backend mengantre, bukan menolak —
       // jadi bubble di sini akan cocok dengan riwayat setelah giliran
       // berjalan.
-      await chatSend(convId, text, ids);
-      // Attachment dikonsumsi giliran ini.
-      attachments.forEach((a) => removeAttachment(a.id));
+      await chatSend(convId, text, submittedAttachmentIds);
+      // Konsumsi hanya snapshot draft yang dikirim, untuk percakapan asal.
+      useChatStore.getState().consumeSubmittedDraft(draftKey, {
+        text: submittedDraftText,
+        attachmentIds: submittedAttachmentIds,
+      });
     } catch (err) {
-      useChatStore.getState().cancelPendingTurn();
-      setChatError(String(err));
+      if (stillActive() && getChatTurnToken() === turnToken) {
+        useChatStore.getState().cancelPendingTurn();
+        setChatError(String(err));
+      }
     }
   };
 
@@ -324,24 +564,44 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   };
 
   const pick = async (kind: "auto" | "folder") => {
+    const convId = useChatStore.getState().activeConvId ?? "";
+    const navToken = getChatNavigationToken();
+    const ownsPicker = () =>
+      (useChatStore.getState().activeConvId ?? "") === convId &&
+      getChatNavigationToken() === navToken;
     try {
       // convID aktif disimpan untuk simetri binding; lampiran live-reference
       // menunjuk file/folder di path aslinya (tidak ada salinan).
-      const convId = useChatStore.getState().activeConvId ?? "";
       const a =
         kind === "folder"
           ? await attachmentPickFolder(convId)
           : await attachmentPick(kind, convId);
-      if (a) addAttachment(a);
+      if (a && ownsPicker()) addAttachment(a);
     } catch (err) {
-      // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan.
+      // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan
+      // hanya bila picker masih milik percakapan/sesi yang sama.
       const msg = String(err).replace(/^Error:\s*/, "");
-      if (msg) setAttachError(msg);
+      if (msg && ownsPicker()) setAttachError(msg);
     }
   };
 
+  const activeConfirmedMode = activeConvId
+    ? modePersistedRef.current.get(activeConvId)
+    : undefined;
+  const activeModeView: ModeReadView = activeConvId
+    ? modeView.convId === activeConvId
+      ? modeView
+      : { convId: activeConvId, status: "loading", error: null }
+    : { convId: null, status: "ready", error: null };
+  const modeReadStatus = activeModeView.status;
+  const modeReadError = activeModeView.error;
+  const modeSelectionReady = !activeConvId || modeReadStatus === "ready";
+  const displayedMode: AgentMode | null = !activeConvId
+    ? mode
+    : activeConfirmedMode ?? (modeReadStatus === "ready" ? mode : null);
+
   return (
-    <div className={`composer-bar ${mode === "full" ? "composer-bar--full-access" : ""}`}>
+    <div className={`composer-bar ${displayedMode === "full" ? "composer-bar--full-access" : ""}`}>
       {queuedHere.length > 0 && (
         <div className="composer-queue">
           <span className="section-label">Queue ({queuedHere.length})</span>
@@ -399,6 +659,30 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           ))}
         </div>
       )}
+      {activeConvId && modeReadStatus === "loading" && (
+        <div className="composer-attachments">
+          <span className="attach-chip" role="status">
+            Checking approval mode…
+          </span>
+        </div>
+      )}
+      {activeConvId && modeReadStatus === "error" && modeReadError && (
+        <div className="composer-attachments">
+          <span className="attach-chip text-error" role="alert">
+            {modeReadError}
+            {activeConfirmedMode
+              ? " Showing the last confirmed mode; it may be stale."
+              : " Approval mode selection is disabled until the saved mode can be read."}
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={retryModeRead}
+            >
+              Retry
+            </button>
+          </span>
+        </div>
+      )}
       {attachError && (
         <div className="composer-attachments">
           <span className="attach-chip text-error" role="alert">
@@ -407,6 +691,20 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
               className="attach-remove"
               onClick={() => setAttachError(null)}
               aria-label="Dismiss attachment error"
+            >
+              <XIcon size={11} />
+            </button>
+          </span>
+        </div>
+      )}
+      {modeError && (
+        <div className="composer-attachments">
+          <span className="attach-chip text-error" role="alert">
+            {modeError}
+            <button
+              className="attach-remove"
+              onClick={dismissModeError}
+              aria-label="Dismiss mode error"
             >
               <XIcon size={11} />
             </button>
@@ -439,7 +737,10 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           ))}
         </div>
       )}
-      <div className={`composer ${mode === "full" ? "composer--full-access" : ""}`} data-mode={mode}>
+      <div
+        className={`composer ${displayedMode === "full" ? "composer--full-access" : ""}`}
+        data-mode={displayedMode ?? "unknown"}
+      >
         <div className="composer-input-wrap">
           {slashOpen && (
             <div className="slash-menu" role="listbox" aria-label="Slash commands">
@@ -583,7 +884,35 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         </div>
         <div className="composer-controls">
           <div className="composer-controls-left">
-            <AutonomySelector mode={mode} onSelectMode={applyMode} disabled={disabled} />
+            {modeSelectionReady ? (
+              <AutonomySelector mode={mode} onSelectMode={applyMode} disabled={disabled} />
+            ) : activeConfirmedMode !== undefined ? (
+              <AutonomySelector
+                mode={activeConfirmedMode}
+                onSelectMode={applyMode}
+                disabled
+              />
+            ) : (
+              <button
+                type="button"
+                className="mode-trigger"
+                disabled
+                aria-label={
+                  modeReadStatus === "loading"
+                    ? "Checking agent mode"
+                    : "Agent mode unavailable"
+                }
+                title={
+                  modeReadStatus === "loading"
+                    ? "Checking saved approval mode…"
+                    : "Approval mode could not be verified"
+                }
+              >
+                <span className="mode-trigger-label">
+                  {modeReadStatus === "loading" ? "Checking mode…" : "Mode unavailable"}
+                </span>
+              </button>
+            )}
             <button
               className="icon-btn"
               onClick={() => void pick("auto")}

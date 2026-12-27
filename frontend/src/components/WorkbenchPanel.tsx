@@ -694,7 +694,12 @@ function TaskOutputDetail({
     const timer = window.setTimeout(() => {
       void loadResults(0, false);
     }, 180);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      // Perubahan filter/view membatalkan request yang sudah berjalan; tanpa
+      // ini respons lama bisa masuk selama jendela debounce 180 ms.
+      resultReq.current++;
+    };
   }, [detail, loadResults, view]);
 
   const levels = useMemo(() => [...new Set(logs.map((l) => l.level))].sort(), [logs]);
@@ -1143,6 +1148,14 @@ function ArtifactsPane({
   const [refreshTick, setRefreshTick] = useState(0);
   const req = useRef(0);
   const previewReq = useRef(0);
+  const reportOpenReq = useRef(0);
+
+  useEffect(
+    () => () => {
+      reportOpenReq.current++;
+    },
+    [],
+  );
 
   useEffect(() => {
     const r = ++req.current;
@@ -1221,11 +1234,14 @@ function ArtifactsPane({
   }, [artifacts, query]);
 
   const openReport = async (r: ReportListItem) => {
+    const reqSeq = ++reportOpenReq.current;
     setNotice(null);
     try {
       await projectReportOpen(projectId, r.id);
+      if (reqSeq !== reportOpenReq.current) return;
       setNotice(`Opened report ${r.file}.`);
     } catch (err) {
+      if (reqSeq !== reportOpenReq.current) return;
       setNotice(`Could not open report ${r.file}: ${errorText(err)}`);
     }
   };

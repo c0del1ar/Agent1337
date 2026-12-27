@@ -11,13 +11,17 @@ import {
 import { statusLabel, statusPillClass, toolDisplayName } from "./TaskCard";
 import { ElapsedTimer } from "./ElapsedTimer";
 import {
-  taskApprove,
   taskCancel,
-  taskDeny,
   taskGet,
   taskRetry,
   type TaskDTO,
 } from "../lib/wails";
+import {
+  decideTaskGate,
+  isGateDecisionFailure,
+  isGateDecisionPending,
+  type GateDecision,
+} from "../app/security/gateDecisionCoordinator";
 import { useAgentStore } from "../stores/agentStore";
 import { useTaskStore } from "../stores/taskStore";
 import { useFocusTrap } from "../lib/focusTrap";
@@ -43,13 +47,37 @@ export interface TaskDetailDrawerProps {
 export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }: TaskDetailDrawerProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const [runNote, setRunNote] = useState<string | null>(null);
+  const [gateBusy, setGateBusy] = useState<GateDecision | null>(null);
+  const [gateError, setGateError] = useState<string | null>(null);
   const [dbTask, setDbTask] = useState<TaskDTO | null>(null);
   const liveTask = useTaskStore((s) => s.tasks[taskId]);
-  const task = liveTask ?? dbTask;
+  const task = liveTask ?? (dbTask?.id === taskId ? dbTask : null);
   const active = task ? ["queued", "running", "canceling"].includes(task.status) : false;
+  const taskIdRef = useRef(taskId);
+  taskIdRef.current = taskId;
+  const lastSessionTaskIdRef = useRef(taskId);
+  const viewSessionRef = useRef(0);
+  if (lastSessionTaskIdRef.current !== taskId) {
+    lastSessionTaskIdRef.current = taskId;
+    viewSessionRef.current += 1;
+  }
+  const retryNoteSeqRef = useRef(0);
+  const aliveRef = useRef(true);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
+    setDbTask(null);
+    setRunNote(null);
+    setGateBusy(null);
+    setGateError(null);
     taskGet(taskId).then((t) => {
       if (!cancelled) setDbTask(t);
     });
@@ -58,16 +86,42 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
     };
   }, [taskId]);
 
+  const reloadTask = useCallback(async () => {
+    const requestedTaskId = taskId;
+    const requestedSession = viewSessionRef.current;
+    const next = await taskGet(requestedTaskId);
+    if (
+      !next ||
+      !aliveRef.current ||
+      taskIdRef.current !== requestedTaskId ||
+      viewSessionRef.current !== requestedSession
+    ) {
+      return;
+    }
+    setDbTask(next);
+  }, [taskId]);
+
   const [closing, setClosing] = useState(false);
   const drawerRef = useRef<HTMLElement | null>(null);
   // Drawer punya tombol Close sendiri dan menutupi sisi kanan workspace;
   // tanpa trap, Tab dari dalam drawer berjalan ke UI yang tertutup.
   useFocusTrap(drawerRef, !closing);
 
+  useEffect(() => {
+    setClosing(false);
+    return () => {
+      if (closeTimerRef.current !== null) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, [taskId]);
+
   const handleClose = useCallback(() => {
     if (closing) return;
     setClosing(true);
-    setTimeout(() => {
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
       onClose();
     }, 180);
   }, [closing, onClose]);
@@ -155,7 +209,26 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
       : "") +
     (task.status === "failed" && task.failReason ? ` (${task.failReason})` : "");
 
-  const reloadTask = () => taskGet(taskId).then((t) => t && setDbTask(t));
+  const decideGate = async (decision: GateDecision) => {
+    if (gateBusy || isGateDecisionPending(taskId)) return;
+    const targetTaskId = taskId;
+    const targetTool = task.tool;
+    setGateBusy(decision);
+    setGateError(null);
+    try {
+      const outcome = await decideTaskGate(targetTaskId, decision);
+      if (!aliveRef.current || taskIdRef.current !== targetTaskId) return;
+      if (outcome.status === "accepted") {
+        void reloadTask().catch(() => undefined);
+      } else if (isGateDecisionFailure(outcome)) {
+        setGateError(
+          `Could not ${decision === "approved" ? "approve" : "deny"} ${toolDisplayName(targetTool)} — ${outcome.error || "the backend did not respond"}.`,
+        );
+      }
+    } finally {
+      if (aliveRef.current && taskIdRef.current === targetTaskId) setGateBusy(null);
+    }
+  };
 
   return (
     <div className={`drawer-overlay pp-drawer-overlay ${closing ? "is-closing" : ""}`} onClick={handleClose}>
@@ -195,17 +268,38 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
                 className="btn btn--ghost"
                 title="Run this tool again with the same parameters"
                 onClick={() => {
-                  taskRetry(task.id)
-                    .then((r) =>
+                  const retryTaskId = task.id;
+                  const retrySession = viewSessionRef.current;
+                  const retrySeq = ++retryNoteSeqRef.current;
+                  taskRetry(retryTaskId)
+                    .then((r) => {
+                      if (
+                        !aliveRef.current ||
+                        taskIdRef.current !== retryTaskId ||
+                        viewSessionRef.current !== retrySession ||
+                        retryNoteSeqRef.current !== retrySeq
+                      ) {
+                        return;
+                      }
                       setRunNote(
                         r.status === "ok"
                           ? `Re-run submitted: ${r.taskId}`
                           : r.status === "pending_confirmation"
                             ? `Re-run waiting for approval: ${r.taskId}`
                             : `${r.status}: ${r.error ?? "rejected"}`,
-                      ),
-                    )
-                    .catch((err) => setRunNote(String(err)));
+                      );
+                    })
+                    .catch((err) => {
+                      if (
+                        !aliveRef.current ||
+                        taskIdRef.current !== retryTaskId ||
+                        viewSessionRef.current !== retrySession ||
+                        retryNoteSeqRef.current !== retrySeq
+                      ) {
+                        return;
+                      }
+                      setRunNote(String(err));
+                    });
                 }}
               >
                 Run again
@@ -292,37 +386,26 @@ export function TaskDetailDrawer({ taskId, onClose, onOpenRun, onOpenWorkbench }
               task={task}
               onOpenTab={setTab}
               onOpenRun={onOpenRun}
-              onApprove={() => {
-                useTaskStore
-                  .getState()
-                  .applyGateDecision({ taskId: task.id, decision: "approved" });
-                taskApprove(task.id)
-                  .then(reloadTask)
-                  .catch(() => undefined);
-              }}
-              onDeny={() => {
-                useTaskStore
-                  .getState()
-                  .applyGateDecision({ taskId: task.id, decision: "denied", reason: "denied_by_user" });
-                taskDeny(task.id, "denied_by_user")
-                  .then(reloadTask)
-                  .catch(() => undefined);
-              }}
+              gateBusy={gateBusy}
+              gateError={gateError}
+              onApprove={() => void decideGate("approved")}
+              onDeny={() => void decideGate("denied")}
             />
           )}
-          {tab === "results" && <ResultsTab taskId={taskId} active={active} />}
-          {tab === "map" && <MapTab taskId={taskId} active={active} />}
-          {tab === "logs" && <LogsTab taskId={taskId} active={active} />}
+          {tab === "results" && <ResultsTab key={taskId} taskId={taskId} active={active} />}
+          {tab === "map" && <MapTab key={taskId} taskId={taskId} active={active} />}
+          {tab === "logs" && <LogsTab key={taskId} taskId={taskId} active={active} />}
           {tab === "files" && (
             <FilesTab
+              key={taskId}
               taskId={taskId}
               onOpenWorkbench={
                 onOpenWorkbench ? (artifactId) => onOpenWorkbench(task.id, artifactId) : undefined
               }
             />
           )}
-          {tab === "detection" && <DetectionTab task={task} onSaved={reloadTask} />}
-          {tab === "workers" && <WorkersTab conversationId={task.conversationId} />}
+          {tab === "detection" && <DetectionTab key={taskId} task={task} onSaved={reloadTask} />}
+          {tab === "workers" && <WorkersTab key={taskId} conversationId={task.conversationId} />}
         </div>
       </aside>
     </div>

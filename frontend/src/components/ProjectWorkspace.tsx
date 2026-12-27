@@ -129,6 +129,8 @@ export function ProjectWorkspace({
   const reportReqRef = useRef(0);
   const targetReqRef = useRef(0);
   const compareReqRef = useRef(0);
+  const exportReqRef = useRef(0);
+  const exportStixReqRef = useRef(0);
   useEffect(() => {
     return () => {
       // Invalidate any in-flight responses if this component unmounts.
@@ -137,6 +139,8 @@ export function ProjectWorkspace({
       reportReqRef.current++;
       targetReqRef.current++;
       compareReqRef.current++;
+      exportReqRef.current++;
+      exportStixReqRef.current++;
     };
   }, []);
 
@@ -189,6 +193,8 @@ export function ProjectWorkspace({
     reportReqRef.current++;
     targetReqRef.current++;
     compareReqRef.current++;
+    exportReqRef.current++;
+    exportStixReqRef.current++;
     setTab(initialTab ?? "overview");
     setFindingFocus(initialFindingId ?? null);
     setAssetFocus(initialAssetFocus ?? null);
@@ -225,6 +231,9 @@ export function ProjectWorkspace({
 
   useEffect(() => {
     const onChange = () => {
+      targetReqRef.current++;
+      setCheckingTarget(false);
+      setTargetError("");
       refreshScope();
       setTargetResult(null);
     };
@@ -307,21 +316,23 @@ export function ProjectWorkspace({
 
   const exportHtml = async () => {
     const pid = project.id;
+    const req = ++exportReqRef.current;
     setExporting(true);
     try {
       const path = await projectExportReport(pid);
       toast.success("Project report exported", path);
-      if (projectIdRef.current !== pid) return;
+      if (projectIdRef.current !== pid || exportReqRef.current !== req) return;
       await loadReports();
     } catch (err) {
       toast.error("Could not export project report", errorText(err));
     } finally {
-      if (projectIdRef.current === pid) setExporting(false);
+      if (projectIdRef.current === pid && exportReqRef.current === req) setExporting(false);
     }
   };
 
   const exportStix = async () => {
     const pid = project.id;
+    const req = ++exportStixReqRef.current;
     setExportingStix(true);
     try {
       const path = await projectExportStix(pid);
@@ -329,7 +340,9 @@ export function ProjectWorkspace({
     } catch (err) {
       toast.error("Could not export STIX bundle", errorText(err));
     } finally {
-      if (projectIdRef.current === pid) setExportingStix(false);
+      if (projectIdRef.current === pid && exportStixReqRef.current === req) {
+        setExportingStix(false);
+      }
     }
   };
 

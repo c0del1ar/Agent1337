@@ -1,13 +1,30 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ProjectWorkspace } from "../components/ProjectWorkspace";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
+import { notifyBugHuntingChanged } from "../lib/bugHuntingStatus";
 import * as wails from "../lib/wails";
 import type { ReportComparison, ReportListItem, TaskDTO, WorkspaceEntry } from "../lib/wails";
 
 const project: WorkspaceEntry = { id: "ws_1", name: "Acme", path: "/w/Projects/acme" };
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function task(partial: Partial<TaskDTO>): TaskDTO {
   return {
@@ -244,6 +261,28 @@ describe("ProjectWorkspace", () => {
     await waitFor(() => expect(exportReport).toHaveBeenCalledWith(project.id));
   });
 
+  it("exports a STIX bundle and clears its loading state", async () => {
+    const exportStix = vi
+      .spyOn(wails, "projectExportStix")
+      .mockResolvedValue("/w/Projects/acme/Reports/stix.json");
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText("report-old.html")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Export STIX 2\.1/ }));
+    await waitFor(() => expect(exportStix).toHaveBeenCalledWith(project.id));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Export STIX 2\.1/ })).not.toBeDisabled(),
+    );
+  });
+
   it("renders the project-scoped Runs destination with shared RunsPanel", async () => {
     const search = vi.spyOn(wails, "runSearch").mockResolvedValue([]);
     render(
@@ -365,6 +404,171 @@ describe("ProjectWorkspace stale async protection", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
     await waitFor(() => expect(screen.getByText("beta-report.html")).toBeTruthy());
     expect(screen.queryByText("alpha-report.html")).toBeNull();
+  });
+
+  it("invalidates an in-flight target check when scope settings change", async () => {
+    vi.spyOn(wails, "authorizedScopeStatus").mockResolvedValue({
+      projectId: project.id,
+      definition: { configured: true, loaded: true, included: 1, excluded: 0 },
+      enforcement: { modeEnabled: true, active: true, reason: "active" },
+    });
+    vi.spyOn(wails, "projectReports").mockResolvedValue([]);
+    const targetEval = deferred<Awaited<ReturnType<typeof wails.scopeEvaluate>>>();
+    const evalScope = vi.spyOn(wails, "scopeEvaluate").mockReturnValue(targetEval.promise);
+
+    render(
+      <ProjectWorkspace
+        project={project}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Assessment Target"), {
+      target: { value: "old.example" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check scope" }));
+    await waitFor(() =>
+      expect(evalScope).toHaveBeenCalledWith(project.id, ["old.example"]),
+    );
+    expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
+
+    act(() => {
+      notifyBugHuntingChanged();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Check scope" })).not.toBeDisabled(),
+    );
+
+    await act(async () => {
+      targetEval.resolve({
+        projectId: project.id,
+        scopeLoaded: true,
+        targets: [{ target: "old.example", status: "excluded", inScope: false, excluded: true }],
+      });
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("Excluded from authorized scope")).toBeNull();
+    expect(screen.queryByText(/Backend matched this target/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Check scope" })).not.toBeDisabled();
+  });
+
+  it("keeps a newer export loading state when an old project's export settles after A → B → A", async () => {
+    const projectB: WorkspaceEntry = { id: "ws_2", name: "Beta", path: "/w/Projects/beta" };
+    const first = deferred<string>();
+    const second = deferred<string>();
+    const exportReport = vi
+      .spyOn(wails, "projectExportReport")
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    vi.spyOn(wails, "authorizedScopeStatus").mockImplementation(async (id = "") => ({
+      projectId: id,
+      definition: { configured: true, loaded: true, included: 1, excluded: 0 },
+      enforcement: { modeEnabled: true, active: true, reason: "active" },
+    }));
+    vi.spyOn(wails, "projectReports").mockImplementation(async (id) => [
+      report({ id: `r_${id}`, projectId: id, file: `${id}-report.html` }),
+    ]);
+
+    const renderWorkspace = (p: WorkspaceEntry) => (
+      <ProjectWorkspace
+        project={p}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />
+    );
+    const { rerender } = render(renderWorkspace(project));
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText("ws_1-report.html")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Export report \(HTML\)/ }));
+    await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: /Exporting…/ })).toBeDisabled();
+
+    rerender(renderWorkspace(projectB));
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    rerender(renderWorkspace(project));
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText("ws_1-report.html")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Export report \(HTML\)/ }));
+    await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: /Exporting…/ })).toBeDisabled();
+
+    await act(async () => {
+      first.resolve("/w/Reports/old.html");
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: /Exporting…/ })).toBeDisabled();
+
+    await act(async () => {
+      second.resolve("/w/Reports/new.html");
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Export report \(HTML\)/ })).not.toBeDisabled(),
+    );
+  });
+
+  it("keeps a newer STIX export loading state when an old project's export settles after A → B → A", async () => {
+    const projectB: WorkspaceEntry = { id: "ws_2", name: "Beta", path: "/w/Projects/beta" };
+    const first = deferred<string>();
+    const second = deferred<string>();
+    const exportStix = vi
+      .spyOn(wails, "projectExportStix")
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    vi.spyOn(wails, "authorizedScopeStatus").mockImplementation(async (id = "") => ({
+      projectId: id,
+      definition: { configured: true, loaded: true, included: 1, excluded: 0 },
+      enforcement: { modeEnabled: true, active: true, reason: "active" },
+    }));
+    vi.spyOn(wails, "projectReports").mockImplementation(async (id) => [
+      report({ id: `r_${id}`, projectId: id, file: `${id}-report.html` }),
+    ]);
+
+    const renderWorkspace = (p: WorkspaceEntry) => (
+      <ProjectWorkspace
+        project={p}
+        onBack={vi.fn()}
+        onOpenConversation={vi.fn()}
+        onNewChatInProject={vi.fn()}
+      />
+    );
+    const { rerender } = render(renderWorkspace(project));
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText("ws_1-report.html")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Export STIX 2\.1/ }));
+    await waitFor(() => expect(exportStix).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Exporting STIX…" })).toBeDisabled();
+
+    rerender(renderWorkspace(projectB));
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    rerender(renderWorkspace(project));
+    await waitFor(() => expect(screen.getByText("Active scope")).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: /Reports/ }));
+    await waitFor(() => expect(screen.getByText("ws_1-report.html")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Export STIX 2\.1/ }));
+    await waitFor(() => expect(exportStix).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Exporting STIX…" })).toBeDisabled();
+
+    await act(async () => {
+      first.resolve("/w/Reports/old-stix.json");
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Exporting STIX…" })).toBeDisabled();
+
+    await act(async () => {
+      second.resolve("/w/Reports/new-stix.json");
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Export STIX 2\.1/ })).not.toBeDisabled(),
+    );
   });
 });
 
