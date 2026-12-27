@@ -91,6 +91,7 @@ import { useAgentStore } from "./stores/agentStore";
 import {
   getChatNavigationToken,
   getChatTurnToken,
+  refreshConversationList,
   useChatStore,
 } from "./stores/chatStore";
 import { useTaskStore } from "./stores/taskStore";
@@ -511,14 +512,12 @@ export default function App() {
         ephemeral: conv.ephemeral,
         messages: [],
       });
-      conversationList()
-        .then(setConversations)
-        .catch(() => undefined);
+      void refreshConversationList(conversationList).catch(() => undefined);
       switchTileFocus("chat", true);
     } catch (err) {
       toast.error("Could not start private session", errorText(err));
     }
-  }, [ensureChatSurface, setConversations, switchTileFocus]);
+  }, [ensureChatSurface, switchTileFocus]);
 
   const openOperations = useCallback(
     (runId: string | null = null) => {
@@ -800,9 +799,7 @@ export default function App() {
       // Jangan bajak percakapan baru bila user sudah bernavigasi selama
       // pembuatan masih berjalan.
       if (getChatNavigationToken() !== navToken) {
-        conversationList()
-          .then(setConversations)
-          .catch(() => undefined);
+        void refreshConversationList(conversationList).catch(() => undefined);
         return conv.id;
       }
       useChatStore.getState().setPendingWorkspace(null);
@@ -818,14 +815,12 @@ export default function App() {
         ephemeral: conv.ephemeral,
         messages: [],
       });
-      conversationList()
-        .then(setConversations)
-        .catch(() => undefined);
+      void refreshConversationList(conversationList).catch(() => undefined);
       return conv.id;
     } catch {
       return null;
     }
-  }, [setConversations]);
+  }, []);
 
   const recovered = useTaskStore((s) => s.recovered);
   const dismissRecovered = useTaskStore((s) => s.dismissRecovered);

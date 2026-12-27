@@ -157,9 +157,12 @@ describe("useRuntimeEvents", () => {
     expect(new Set(h.subscriptions.map((s) => s.name)).size).toBe(25);
   });
 
-  it("routes every direct event payload to the matching bound callback", () => {
+  it("routes every direct event payload to the matching bound callback", async () => {
     const h = createHarness();
     renderHook(() => useRuntimeEvents(h.deps));
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     const cases: Array<[string, keyof UseRuntimeEventsDeps, unknown]> = [
       ["task:created", "applyCreated", { id: "t-created" }],
@@ -337,7 +340,7 @@ describe("useRuntimeEvents", () => {
     expect(h.subscriptions.every((s) => !s.active && s.offCalls === 1)).toBe(true);
   });
 
-  it("stays clean under StrictMode setup, cleanup, and remount without duplicate handlers", () => {
+  it("stays clean under StrictMode setup, cleanup, and remount without duplicate handlers", async () => {
     const h = createHarness();
     const wrapper = ({ children }: { children: React.ReactNode }) =>
       React.createElement(React.StrictMode, null, children);
@@ -347,6 +350,9 @@ describe("useRuntimeEvents", () => {
     expect(h.active()).toHaveLength(25);
     expect(h.active().map((s) => s.name)).toEqual(EXPECTED_EVENTS);
     expect(h.subscriptions.every((s) => (s.active ? s.offCalls === 0 : s.offCalls === 1))).toBe(true);
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     h.fire("task:created", { id: "t-strict" });
     expect(h.deps.applyCreated).toHaveBeenCalledTimes(1);
@@ -360,6 +366,9 @@ describe("useRuntimeEvents", () => {
     expect(h.active()).toHaveLength(25);
     expect(h.active().map((s) => s.name)).toEqual(EXPECTED_EVENTS);
     expect(h.subscriptions.every((s) => (s.active ? s.offCalls === 0 : s.offCalls === 1))).toBe(true);
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     h.fire("task:created", { id: "t-remount" });
     expect(h.deps.applyCreated).toHaveBeenCalledTimes(2);

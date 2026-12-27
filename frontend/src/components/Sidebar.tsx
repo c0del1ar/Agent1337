@@ -12,7 +12,11 @@ import {
   ShieldIcon,
   XIcon,
 } from "./icons";
-import { getChatNavigationToken, useChatStore } from "../stores/chatStore";
+import {
+  getChatNavigationToken,
+  refreshConversationList,
+  useChatStore,
+} from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
 import { toolDisplayName } from "./TaskCard";
 import { errorText, toast } from "../stores/toastStore";
@@ -193,7 +197,6 @@ export function Sidebar({
     [onResizeWidth, width],
   );
 
-  const setConversationsOuter = setConversations;
   const projectReloadSeq = useRef(0);
   const reloadProjects = useCallback(() => {
     const seq = ++projectReloadSeq.current;
@@ -248,8 +251,9 @@ export function Sidebar({
     if (!window.confirm(message)) return;
     await conversationDelete(id);
     dropDraft(id);
-    setConversations(conversations.filter((c) => c.id !== id));
-    if (activeConvId === id) reset();
+    const latest = useChatStore.getState().conversations;
+    setConversations(latest.filter((c) => c.id !== id));
+    if (useChatStore.getState().activeConvId === id) reset();
   };
 
   const newChatIn = (wsId: string | null) => {
@@ -263,8 +267,7 @@ export function Sidebar({
     try {
       const navToken = getChatNavigationToken();
       const conv = await conversationCreatePrivate(wsId ?? "");
-      const list = await conversationList();
-      setConversationsOuter(list);
+      await refreshConversationList(conversationList);
       if (getChatNavigationToken() !== navToken) return;
       await openConversation(conv.id);
     } catch (err) {
@@ -280,8 +283,7 @@ export function Sidebar({
     try {
       const navToken = getChatNavigationToken();
       const conv = await conversationCreate(ws.id);
-      const list = await conversationList();
-      setConversationsOuter(list);
+      await refreshConversationList(conversationList);
       if (getChatNavigationToken() === navToken) {
         await openConversation(conv.id);
       }

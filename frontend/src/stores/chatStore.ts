@@ -210,6 +210,25 @@ interface ChatState {
 
 let loadToken = 0;
 let turnCompletionToken = 0;
+// Request generation untuk daftar percakapan. Setiap request baru dan
+// setiap mutasi lokal (create/delete/setConversations langsung) menaikkan
+// token ini, sehingga respons list lama tidak bisa menimpa state lebih baru.
+let conversationListRequestToken = 0;
+
+/** Mulai request conversationList baru; hanya token terbaru yang boleh apply. */
+export function beginConversationListRequest(): number {
+  conversationListRequestToken += 1;
+  return conversationListRequestToken;
+}
+
+export function isConversationListRequestCurrent(token: number): boolean {
+  return token === conversationListRequestToken;
+}
+
+/** Batalkan semua request list yang masih in-flight (mutasi lokal). */
+export function invalidateConversationListRequests(): void {
+  conversationListRequestToken += 1;
+}
 
 /** Current conversation navigation generation; used by async create flows. */
 export function getChatNavigationToken(): number {
@@ -272,7 +291,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   queue: [],
   onOpenTask: null,
 
-  setConversations: (list) => set({ conversations: list }),
+  setConversations: (list) => {
+    invalidateConversationListRequests();
+    set({ conversations: list });
+  },
 
   // Bubble user muncul seketika saat dikirim; DB reload menyusul di done.
   applyLocalUser: (convId, text) =>
@@ -742,6 +764,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return { drafts };
     }),
 }));
+
+/**
+ * Ambil daftar percakapan dari backend dengan ownership request.
+ * Respons hanya diterapkan bila tidak ada request/mutasi yang lebih baru;
+ * error tetap dilempar ke pemanggil agar bisa ditangani/diobservasi.
+ */
+export async function refreshConversationList(
+  fetchList: () => Promise<Conversation[]>,
+): Promise<void> {
+  const token = beginConversationListRequest();
+  const list = await fetchList();
+  if (!isConversationListRequestCurrent(token)) return;
+  useChatStore.getState().setConversations(list);
+}
 
 // Debug handle khusus build dev (inspeksi state dari devtools/e2e).
 if (import.meta.env.DEV) {

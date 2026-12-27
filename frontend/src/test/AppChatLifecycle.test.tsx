@@ -191,6 +191,46 @@ describe("App chat async lifecycle ownership", () => {
     expect(useChatStore.getState().activeConvId).toBe("c2");
   });
 
+  it("keeps a private conversation created while initial conversation hydration is pending", async () => {
+    installBaseMocks([]);
+    const privateConv: Conversation = {
+      id: "c_private",
+      title: "Private",
+      createdAt: 5,
+      updatedAt: 5,
+      workspaceId: "",
+      ephemeral: true,
+    };
+    const initialList = deferred<Conversation[]>();
+    const postCreateList = deferred<Conversation[]>();
+    const listSpy = vi
+      .spyOn(wails, "conversationList")
+      .mockReturnValueOnce(initialList.promise)
+      .mockReturnValueOnce(postCreateList.promise);
+    vi.spyOn(wails, "conversationCreatePrivate").mockResolvedValue(privateConv);
+    vi.spyOn(wails, "conversationGet").mockResolvedValue({
+      ...privateConv,
+      messages: [],
+    });
+
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "New private session" }));
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      postCreateList.resolve([privateConv]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(useChatStore.getState().activeConvId).toBe("c_private"));
+
+    await act(async () => {
+      initialList.resolve([]);
+      await Promise.resolve();
+    });
+
+    expect(useChatStore.getState().conversations).toEqual([privateConv]);
+    expect(useChatStore.getState().activeConvId).toBe("c_private");
+  });
+
   it("restores the Chat surface when New private session runs after soloing Tasks from the palette", async () => {
     installBaseMocks([]);
     const privateConv: Conversation = {
