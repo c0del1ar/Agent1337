@@ -301,10 +301,10 @@ One catalog over backend contracts.
 - **Tools**:
   - Catalog/search/category filters; tool detail with risk, binaries/availability requirements, params manifest, tactic/MITRE metadata.
   - Availability derives from external binary checks only; Copy/use in conversation action; Add to workflow seeds Playbook editor.
-- **Playbooks**:
-  - Saved playbooks list/search; create/edit/delete; per-step tool and param editor with required/missing badges, enum/bool/json inputs, chained slot display.
+- **Playbooks** (canonical editor; legacy Settings → Playbooks redirects here):
+  - Saved playbooks list/search; create/edit/delete; shared `PlaybookGraph` and Fields editors for new and saved playbooks; structural add/remove/reorder tool steps and raw JSON parameter editing alongside required/missing badges, enum/bool/json inputs, and chained slot display.
   - Validation/inspection via backend (`PlaybookInspect`/`PlaybookValidate`), project/conversation selection, explicit Run in new conversation/Runs, linked Run navigation.
-  - Empty/loading/error/dirty states; stale request guards.
+  - Empty/loading/error/dirty states; stale request guards; no competing Settings editor and no circular Library ↔ Settings navigation.
 - **Integrations**:
   - Provider summary and Custom providers list (masked credentials) plus MCP server status/tool counts.
   - Links into Settings API/MCP tabs; copy/reference actions; no secret values exposed.
@@ -321,19 +321,19 @@ Full-screen overlay with header (Back to Workspace, title, theme switcher), left
 |---|---|
 | Basic | Workspace info/path/DB size, theme/appearance, general preferences |
 | Performance | Smart Agent/performance controls and explanatory copy |
-| API & Provider | Built-in provider and custom provider master-detail; provider activation/test/balance/models; custom provider add/edit (stored key never prefilled); preset quick-add |
+| API & Provider | Built-in provider and custom provider master-detail; activation/verification states, Check /models discovery, separate balance refresh, model ownership; custom provider add/edit (stored key never prefilled), endpoint-change key decision, in-app removal confirm, preset quick-add; encrypted-storage disclosure |
 | Shell & Security | Deny list tools, path deny list, shell/native bypass, computer-control opt-in/confirmation, dangerous-action posture |
 | MCP Servers | Server config editor, env/headers masked, add/remove, presets, import parser, test connection, restart, diagnostics, OAuth connect/disconnect/status, enable/risk/allowlist |
 | Bug Hunting Platform | Global/project mode controls, HackerOne token (never pre-filled/displayed), platform login/status |
-| Playbooks | Playbook management shortcut/embedded panel |
 | Skills | Discovered skills, enable/disable toggles, usage counts, open folder |
 | Privacy & Audit | Audit export, workspace/private-session data posture, local-only messaging |
 | Desktop | Notifications, close-to-tray, start-at-login, platform availability status |
 
 Interactions:
 
-- Esc closes settings; focus trapped inside; category switch resets content scroll.
-- Secret fields are never pre-filled; masked/empty saves preserve stored credentials; new values explicitly replace.
+- Esc closes settings; focus trapped inside; unsaved provider drafts prompt for in-app discard confirmation; category switch resets content scroll while preserving provider drafts intentionally.
+- Secret fields are never pre-filled; masked/empty saves preserve stored credentials only for the same equivalent endpoint; endpoint changes require a replacement key or explicit clear; new values explicitly replace.
+- Playbooks are no longer in Settings; old Settings → Playbooks deep links open Library → Playbooks.
 - Nav supports wheel forwarding to content pane when nav cannot scroll.
 
 ---

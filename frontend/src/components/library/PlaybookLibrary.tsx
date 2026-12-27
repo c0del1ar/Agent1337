@@ -16,6 +16,7 @@ import {
 } from "../../lib/wails";
 import { useChatStore } from "../../stores/chatStore";
 import { errorText } from "../../stores/toastStore";
+import { PlaybookGraph } from "../PlaybookGraph";
 import { toolDisplayName } from "../TaskCard";
 import {
   AlertTriangleIcon,
@@ -29,7 +30,6 @@ export interface PlaybookLibraryProps {
   projects: WorkspaceEntry[];
   onOpenRun: (runId: string) => void;
   onOpenProjects?: () => void;
-  onOpenSettingsTab?: (tab: "playbooks") => void;
   seedTool?: { tool: string; nonce: number } | null;
 }
 
@@ -45,6 +45,27 @@ function clonePlaybook(pb: Playbook): Playbook {
     ...pb,
     steps: pb.steps.map((s) => ({ tool: s.tool, params: { ...(s.params ?? {}) } })),
   };
+}
+
+function paramsTextsFor(pb: Playbook): string[] {
+  return pb.steps.map((s) => JSON.stringify(s.params ?? {}, null, 2));
+}
+
+function parseParamObject(raw: string, stepIndex: number): { ok: true; params: Record<string, unknown> } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, params: {} };
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: `Step ${stepIndex + 1}: parameters must be a JSON object` };
+    }
+    return { ok: true, params: parsed as Record<string, unknown> };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Step ${stepIndex + 1}: parameters are not valid JSON (${err instanceof Error ? err.message : String(err)})`,
+    };
+  }
 }
 
 function valueText(value: unknown): string {
@@ -167,7 +188,6 @@ export function PlaybookLibrary({
   projects,
   onOpenRun,
   onOpenProjects,
-  onOpenSettingsTab,
   seedTool,
 }: PlaybookLibraryProps) {
   const conversations = useChatStore((s) => s.conversations);
@@ -178,6 +198,8 @@ export function PlaybookLibrary({
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Playbook | null>(null);
+  const [paramTexts, setParamTexts] = useState<string[]>([]);
+  const [editorView, setEditorView] = useState<"fields" | "graph">("fields");
   const [baseline, setBaseline] = useState("");
   const [inspection, setInspection] = useState<PlaybookInspection | null>(null);
   const [inspectionStale, setInspectionStale] = useState(false);
@@ -198,6 +220,7 @@ export function PlaybookLibrary({
     const copy = clonePlaybook(pb);
     setSelectedId(pb.id);
     setDraft(copy);
+    setParamTexts(paramsTextsFor(copy));
     setBaseline(JSON.stringify(copy));
     setInspection(null);
     setInspectionStale(false);
@@ -329,6 +352,7 @@ export function PlaybookLibrary({
     };
     setSelectedId("__new__");
     setDraft(pb);
+    setParamTexts(paramsTextsFor(pb));
     setBaseline(JSON.stringify(pb));
     setInspection(null);
     setInspectionStale(false);
@@ -353,10 +377,17 @@ export function PlaybookLibrary({
   };
 
   const changeTool = (stepIndex: number, tool: string) => {
-    patchDraft((pb) => ({
-      ...pb,
-      steps: pb.steps.map((s, i) => (i === stepIndex ? { tool, params: {} } : s)),
-    }));
+    const next = draft
+      ? {
+          ...draft,
+          steps: draft.steps.map((s, i) => (i === stepIndex ? { tool, params: {} } : s)),
+        }
+      : null;
+    if (!next) return;
+    setDraft(next);
+    setParamTexts((prev) => prev.map((v, i) => (i === stepIndex ? "{}" : v)));
+    setInspectionStale(true);
+    setNotice(null);
     // Refresh schema fields through backend validation; debounce not needed
     // for discrete tool changes.
     window.setTimeout(() => {
@@ -368,27 +399,123 @@ export function PlaybookLibrary({
   };
 
   const addStep = () => {
-    patchDraft((pb) => ({
-      ...pb,
-      steps: [...pb.steps, { tool: tools[0]?.name ?? "", params: {} }],
-    }));
+    setDraft((prev) => (prev ? { ...prev, steps: [...prev.steps, { tool: tools[0]?.name ?? "", params: {} }] } : prev));
+    setParamTexts((prev) => [...prev, "{}"]);
+    setInspectionStale(true);
+    setNotice(null);
   };
 
   const removeStep = (stepIndex: number) => {
-    patchDraft((pb) => ({
-      ...pb,
-      steps: pb.steps.filter((_, i) => i !== stepIndex),
-    }));
+    setDraft((prev) => (prev ? { ...prev, steps: prev.steps.filter((_, i) => i !== stepIndex) } : prev));
+    setParamTexts((prev) => prev.filter((_, i) => i !== stepIndex));
+    setInspectionStale(true);
+    setNotice(null);
   };
+
+  const moveStep = (stepIndex: number, delta: -1 | 1) => {
+    const target = stepIndex + delta;
+    setDraft((prev) => {
+      if (!prev) return prev;
+      if (target < 0 || target >= prev.steps.length) return prev;
+      const steps = prev.steps.slice();
+      const [moved] = steps.splice(stepIndex, 1);
+      steps.splice(target, 0, moved);
+      return { ...prev, steps };
+    });
+    setParamTexts((prev) => {
+      if (target < 0 || target >= prev.length) return prev;
+      const next = prev.slice();
+      const [moved] = next.splice(stepIndex, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+    setInspectionStale(true);
+    setNotice(null);
+  };
+
+  const updateFieldParam = (stepIndex: number, name: string, raw: string) => {
+    if (!draft) return;
+    const next = setParamValue(draft, stepIndex, name, raw);
+    setDraft(next);
+    setParamTexts((prev) =>
+      prev.map((v, i) => (i === stepIndex ? JSON.stringify(next.steps[stepIndex]?.params ?? {}, null, 2) : v)),
+    );
+    setInspectionStale(true);
+    setNotice(null);
+  };
+
+  const changeGraphSteps = (nextSteps: PlaybookStep[]) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const old = prev.steps;
+      setParamTexts((texts) => {
+        const oldIndex = new Map<PlaybookStep, number>();
+        old.forEach((s, i) => oldIndex.set(s, i));
+        return nextSteps.map((step, i) => {
+          const mapped = oldIndex.get(step);
+          if (mapped !== undefined) return texts[mapped] ?? JSON.stringify(step.params ?? {}, null, 2);
+          if (nextSteps.length === old.length && i < texts.length) return texts[i];
+          return JSON.stringify(step.params ?? {}, null, 2);
+        });
+      });
+      return { ...prev, steps: nextSteps };
+    });
+    setInspectionStale(true);
+    setNotice(null);
+  };
+
+  const changeGraphParams = (index: number, json: string) => {
+    setParamTexts((prev) => {
+      const next = prev.slice();
+      while (next.length < (draft?.steps.length ?? 0)) next.push("{}");
+      next[index] = json;
+      return next;
+    });
+    const parsed = parseParamObject(json, index);
+    if (parsed.ok) {
+      setDraft((prev) => {
+        if (!prev) return prev;
+        const steps = prev.steps.map((s, i) => (i === index ? { ...s, params: parsed.params } : s));
+        return { ...prev, steps };
+      });
+      setInspectionStale(true);
+      setNotice(null);
+    } else {
+      setNotice({ kind: "error", msg: parsed.error });
+    }
+  };
+
+  const buildDraftFromParamTexts = useCallback((): Playbook | null => {
+    if (!draft) return null;
+    const steps: PlaybookStep[] = [];
+    for (let i = 0; i < draft.steps.length; i++) {
+      const parsed = parseParamObject(paramTexts[i] ?? JSON.stringify(draft.steps[i].params ?? {}, null, 2), i);
+      if (!parsed.ok) {
+        setNotice({ kind: "error", msg: parsed.error });
+        return null;
+      }
+      steps.push({ ...draft.steps[i], params: parsed.params });
+    }
+    return { ...draft, steps };
+  }, [draft, paramTexts]);
+
+  const validateCurrent = useCallback(async () => {
+    const pb = buildDraftFromParamTexts();
+    if (!pb) return null;
+    return validateNow(pb);
+  }, [buildDraftFromParamTexts, validateNow]);
 
   const saveDraft = async (): Promise<Playbook | null> => {
     if (!draft) return null;
+    const pb = buildDraftFromParamTexts();
+    if (!pb) return null;
     setBusy("save");
     setNotice(null);
     try {
-      const saved = await playbookSave(draft);
+      const saved = await playbookSave(pb);
       const copy = clonePlaybook(saved);
       setDraft(copy);
+      setParamTexts(paramsTextsFor(copy));
       setBaseline(JSON.stringify(copy));
       setSelectedId(saved.id);
       setPlaybooks((prev) => {
@@ -416,6 +543,8 @@ export function PlaybookLibrary({
 
   const runDraft = async () => {
     if (!draft) return;
+    const pb = buildDraftFromParamTexts();
+    if (!pb) return;
     if (!projectId) {
       setNotice({ kind: "error", msg: "A project is required to run a Playbook." });
       return;
@@ -423,7 +552,7 @@ export function PlaybookLibrary({
     setBusy("run");
     setNotice(null);
     try {
-      const insp = await playbookValidate(draft);
+      const insp = await playbookValidate(pb);
       setInspection(insp);
       setInspectionStale(false);
       if (!insp.valid) {
@@ -441,12 +570,13 @@ export function PlaybookLibrary({
         });
         return;
       }
-      let savedId = draft.id;
+      let savedId = pb.id;
       if (!savedId || dirty) {
-        const saved = await playbookSave(draft);
+        const saved = await playbookSave(pb);
         savedId = saved.id;
         const copy = clonePlaybook(saved);
         setDraft(copy);
+        setParamTexts(paramsTextsFor(copy));
         setBaseline(JSON.stringify(copy));
         setSelectedId(saved.id);
         setPlaybooks((prev) => {
@@ -481,6 +611,7 @@ export function PlaybookLibrary({
       const remaining = (playbooks ?? []).filter((p) => p.id !== draft.id);
       setPlaybooks(remaining);
       setDraft(null);
+      setParamTexts([]);
       setInspection(null);
       setBaseline("");
       setNotice({ kind: "ok", msg: `Deleted "${draft.name}".` });
@@ -684,7 +815,7 @@ export function PlaybookLibrary({
               <button
                 type="button"
                 className="btn btn--ghost btn--sm"
-                onClick={() => void validateNow(draft)}
+                onClick={() => void validateCurrent()}
                 disabled={busy !== null}
               >
                 {busy === "validate" ? "Validating…" : "Validate inputs"}
@@ -705,16 +836,6 @@ export function PlaybookLibrary({
                   disabled={busy !== null}
                 >
                   Delete
-                </button>
-              )}
-              {onOpenSettingsTab && draft.id && (
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => onOpenSettingsTab("playbooks")}
-                  title="Open the raw JSON step editor in Settings"
-                >
-                  Advanced editor
                 </button>
               )}
             </div>
@@ -866,77 +987,138 @@ export function PlaybookLibrary({
             )}
 
             <section className="library-section" aria-label="Workflow steps">
-              <h4 className="library-section-title">Workflow ({draft.steps.length} step{draft.steps.length === 1 ? "" : "s"})</h4>
-              <ol className="pb-workflow-list">
-                {draft.steps.map((step, i) => {
-                  const si = inspectionSteps.find((s) => s.step === i + 1);
-                  return (
-                    <li key={i} className="pb-workflow-step">
-                      <div className="pb-workflow-head">
-                        <span className="pb-step-num mono">{i + 1}</span>
-                        {draft.id ? (
-                          <code className="mono">{step.tool}</code>
-                        ) : (
-                          <select
-                            className="input mono"
-                            aria-label={`Step ${i + 1} tool`}
-                            value={step.tool}
-                            onChange={(e) => changeTool(i, e.target.value)}
-                          >
-                            {!availableTools.has(step.tool) && (
-                              <option value={step.tool}>{step.tool || "Select tool"}</option>
+              <div className="pb-editor-head">
+                <h4 className="library-section-title">Workflow ({draft.steps.length} step{draft.steps.length === 1 ? "" : "s"})</h4>
+                <div className="pb-view-toggle" role="tablist" aria-label="Playbook editor view">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={editorView === "fields"}
+                    className={"btn btn--ghost btn--sm" + (editorView === "fields" ? " is-selected" : "")}
+                    onClick={() => setEditorView("fields")}
+                  >
+                    Fields
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={editorView === "graph"}
+                    className={"btn btn--ghost btn--sm" + (editorView === "graph" ? " is-selected" : "")}
+                    onClick={() => setEditorView("graph")}
+                  >
+                    Graph
+                  </button>
+                </div>
+              </div>
+              {editorView === "graph" ? (
+                <PlaybookGraph
+                  steps={draft.steps}
+                  tools={tools}
+                  stepParams={paramTexts}
+                  onChange={changeGraphSteps}
+                  onParamsChange={changeGraphParams}
+                  onAddStep={addStep}
+                  onRemoveStep={removeStep}
+                />
+              ) : (
+                <>
+                  <ol className="pb-workflow-list">
+                    {draft.steps.map((step, i) => {
+                      const si = inspectionSteps.find((s) => s.step === i + 1);
+                      return (
+                        <li key={i} className="pb-workflow-step">
+                          <div className="pb-workflow-head">
+                            <span className="pb-step-num mono">{i + 1}</span>
+                            <select
+                              className="input mono"
+                              aria-label={`Step ${i + 1} tool`}
+                              value={step.tool}
+                              onChange={(e) => changeTool(i, e.target.value)}
+                            >
+                              {!availableTools.has(step.tool) && (
+                                <option value={step.tool}>{step.tool || "Select tool"}</option>
+                              )}
+                              {tools.map((t) => (
+                                <option key={t.name} value={t.name}>{t.name} — {toolDisplayName(t.name)}</option>
+                              ))}
+                            </select>
+                            {si?.riskLevel && <span className="pill pill--muted mono">{si.riskLevel} risk</span>}
+                            {si?.availability && (
+                              <span className={`pill ${si.availability.available ? "pill--ok" : "pill--warn"}`}>
+                                {si.availability.available ? "Available" : "Unavailable"}
+                              </span>
                             )}
-                            {tools.map((t) => (
-                              <option key={t.name} value={t.name}>{t.name} — {toolDisplayName(t.name)}</option>
-                            ))}
-                          </select>
-                        )}
-                        {si?.riskLevel && <span className="pill pill--muted mono">{si.riskLevel} risk</span>}
-                        {si?.availability && (
-                          <span className={`pill ${si.availability.available ? "pill--ok" : "pill--warn"}`}>
-                            {si.availability.available ? "Available" : "Unavailable"}
-                          </span>
-                        )}
-                        {!draft.id && draft.steps.length > 1 && (
-                          <button
-                            type="button"
-                            className="btn btn--ghost btn--sm"
-                            onClick={() => removeStep(i)}
-                            aria-label={`Remove step ${i + 1}`}
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                      {si?.description && <p className="pb-workflow-desc">{si.description}</p>}
-                      {si?.validationError && (
-                        <p className="pb-step-error" role="alert">{si.validationError}</p>
-                      )}
-                      {si && si.fields.length > 0 && (
-                        <div className="pb-fields-grid">
-                          {si.fields.map((f) => {
-                            const current = step.params?.[f.name];
-                            return (
-                              <PlaybookField
-                                key={`${i}-${f.name}`}
-                                field={f}
-                                current={current}
-                                onChange={(raw) => {
-                                  patchDraft((pb) => setParamValue(pb, i, f.name, raw));
-                                }}
+                            <button
+                              type="button"
+                              className="btn btn--ghost btn--sm"
+                              onClick={() => moveStep(i, -1)}
+                              disabled={i === 0}
+                              aria-label={`Move step ${i + 1} up`}
+                            >
+                              Up
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn--ghost btn--sm"
+                              onClick={() => moveStep(i, 1)}
+                              disabled={i === draft.steps.length - 1}
+                              aria-label={`Move step ${i + 1} down`}
+                            >
+                              Down
+                            </button>
+                            {draft.steps.length > 1 && (
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--sm"
+                                onClick={() => removeStep(i)}
+                                aria-label={`Remove step ${i + 1}`}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                          {si?.description && <p className="pb-workflow-desc">{si.description}</p>}
+                          {si?.validationError && (
+                            <p className="pb-step-error" role="alert">{si.validationError}</p>
+                          )}
+                          {si && si.fields.length > 0 && (
+                            <div className="pb-fields-grid">
+                              {si.fields.map((f) => {
+                                const current = step.params?.[f.name];
+                                return (
+                                  <PlaybookField
+                                    key={`${i}-${f.name}`}
+                                    field={f}
+                                    current={current}
+                                    onChange={(raw) => updateFieldParam(i, f.name, raw)}
+                                  />
+                                );
+                              })}
+                            </div>
+                          )}
+                          {(!si || si.fields.length === 0) && (
+                            <label className="field">
+                              <span>
+                                Parameters (JSON object; <span className="mono">{"{{N}}"}</span> = task of step N)
+                              </span>
+                              <textarea
+                                className="input mono"
+                                rows={3}
+                                aria-label={`Step ${i + 1} parameters JSON`}
+                                value={paramTexts[i] ?? "{}"}
+                                spellCheck={false}
+                                onChange={(e) => changeGraphParams(i, e.target.value)}
                               />
-                            );
-                          })}
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-              {!draft.id && (
-                <button type="button" className="btn btn--ghost btn--sm" onClick={addStep}>
-                  + Add step
-                </button>
+                            </label>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={addStep}>
+                    + Add step
+                  </button>
+                </>
               )}
             </section>
           </div>
