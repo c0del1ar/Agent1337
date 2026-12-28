@@ -7,6 +7,7 @@ import type { SettingsMessage } from "../types";
 export type ProviderView = { kind: "builtin" } | { kind: "custom"; id: string } | { kind: "add" };
 
 export interface ProviderDraft {
+  protocol?: "anthropic";
   name: string;
   baseUrl: string;
   apiKey: string;
@@ -83,7 +84,7 @@ export function useProviderSettings() {
   useEffect(() => {
     setTestResult(null);
     if (providerView.kind === "builtin") setDiscovery(null);
-  }, [info?.baseUrl, info?.customName, info?.keyMask]);
+  }, [info?.protocol, info?.baseUrl, info?.customName, info?.keyMask]);
   const [draftRevision, setDraftRevision] = useState("");
   const [providerView, setProviderViewState] = useState<ProviderView>({ kind: "builtin" });
   const [providerDraft, setProviderDraft] = useState<ProviderDraft>({
@@ -194,6 +195,7 @@ export function useProviderSettings() {
       setDraftRevision(latest.catalogRevision);
       const c = latest.customs.find((x) => x.id === next.id);
       setProviderDraft({
+        protocol: c?.protocol,
         name: c?.name ?? "",
         baseUrl: c?.baseUrl ?? "",
         // Never prefill stored credential: blank preserves same-endpoint key,
@@ -264,10 +266,16 @@ export function useProviderSettings() {
     else beginAddProvider();
   };
 
-  const chooseType = (choice?: typeof preset) => {
+  const chooseType = (choice?: typeof preset, protocol?: ProviderDraft["protocol"]) => {
     setPreset(choice);
     setCpMsg(null);
-    setProviderDraft({ name: choice?.name ?? "", baseUrl: choice?.baseUrl ?? "", apiKey: "", model: "" });
+    setProviderDraft({
+      protocol,
+      name: choice?.name ?? "",
+      baseUrl: choice?.baseUrl ?? "",
+      apiKey: "",
+      model: "",
+    });
     setShowProviderKey(false);
     setSetup(2);
   };
@@ -282,6 +290,7 @@ export function useProviderSettings() {
     if (
       latest.catalogStatus !== "ready" ||
       !saved ||
+      saved.protocol !== providerDraft.protocol ||
       saved.name !== providerDraft.name ||
       saved.baseUrl !== providerDraft.baseUrl
     )
@@ -343,7 +352,9 @@ export function useProviderSettings() {
         before.catalogRevision !== latest.catalogRevision ||
         before.customActive !== latest.customActive ||
         (!inactiveId &&
-          (before.info?.baseUrl !== latest.info?.baseUrl || before.info?.model !== latest.info?.model)) ||
+          (before.info?.protocol !== latest.info?.protocol ||
+            before.info?.baseUrl !== latest.info?.baseUrl ||
+            before.info?.model !== latest.info?.model)) ||
         latest.mutating
       ) {
         setDiscovery({ error: "Connection changed. Retry discovery." });
@@ -439,6 +450,7 @@ export function useProviderSettings() {
       try {
         const entry = {
           id: "",
+          ...(providerDraft.protocol && { protocol: providerDraft.protocol }),
           name: providerDraft.name.trim(),
           baseUrl: providerDraft.baseUrl.trim(),
           apiKey: providerDraft.apiKey.trim(),

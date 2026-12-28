@@ -279,7 +279,7 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                         needsEndpointKeyDecision ||
                         Boolean(activeModelError) ||
                         !providerDraft.name.trim() ||
-                        !!endpointError(providerDraft.baseUrl)
+                        !!endpointError(providerDraft.baseUrl, providerDraft.protocol)
                       }
                       title={
                         activeModelError
@@ -305,7 +305,12 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
               ) : (
                 <>
                   <p className="mono">{selectedCustom?.baseUrl}</p>
-                  <p>OpenAI-compatible · {hasStoredCustomKey ? "Stored key" : "No key"}</p>
+                  <p>
+                    {selectedCustom?.protocol === "anthropic"
+                      ? "Anthropic Messages · x-api-key"
+                      : "OpenAI-compatible"}{" "}
+                    · {hasStoredCustomKey ? "Stored key" : "No key"}
+                  </p>
                   <p className="settings-note">{ENCRYPTION_COPY}</p>
                   {!pendingConfirmation && <ModelChoices key={providerView.id} provider={provider} />}
                   {confirmationPanel}

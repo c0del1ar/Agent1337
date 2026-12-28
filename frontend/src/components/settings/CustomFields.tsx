@@ -17,10 +17,12 @@ export function CustomFields({ provider }: { provider: ProviderSettingsControlle
     customs,
     providerView,
   } = provider;
+  const urlError = endpointError(providerDraft.baseUrl, providerDraft.protocol);
   const selectedCustom =
     providerView.kind === "custom" ? customs.find((c) => c.id === providerView.id) : undefined;
   return (
     <div className="provider-form">
+      {providerDraft.protocol === "anthropic" && <p>Anthropic Messages · x-api-key</p>}
       <label className="field">
         <span>Name</span>
         <input
@@ -36,7 +38,8 @@ export function CustomFields({ provider }: { provider: ProviderSettingsControlle
           className="input settings-input mono"
           value={providerDraft.baseUrl}
           aria-label="Provider base URL"
-          aria-invalid={!!endpointError(providerDraft.baseUrl)}
+          aria-invalid={!!urlError}
+          aria-describedby={urlError ? "edit-url-error" : undefined}
           onChange={(e) => {
             setProviderDraft({ ...providerDraft, baseUrl: e.target.value, apiKey: "" });
             setClearProviderKey(false);
@@ -45,7 +48,7 @@ export function CustomFields({ provider }: { provider: ProviderSettingsControlle
         />
       </label>
       <span className="settings-note">Changing the URL clears any draft key and removal choice.</span>
-      {endpointError(providerDraft.baseUrl) && <p role="alert">{endpointError(providerDraft.baseUrl)}</p>}
+      {urlError && <p id="edit-url-error" role="alert">{urlError}</p>}
       {endpointChanged && hasStoredCustomKey && (
         <div className="provider-endpoint-warning" role="alert">
           <p className="settings-note">

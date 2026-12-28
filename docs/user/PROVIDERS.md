@@ -1,6 +1,6 @@
 # Provider configuration and connection testing
 
-Agent1337 talks to an OpenAI-compatible model provider. Configure it in
+Agent1337 supports OpenAI-compatible and Anthropic Messages endpoints. Configure them in
 **Settings → AI Runtime**. Saved Playbooks are edited in the Library's
 **Playbooks** tab; the old Settings → Playbooks link redirects there.
 
@@ -40,14 +40,27 @@ the sanitized endpoint/model and failure classification, never the key.
 - `AGENT1337_API_BASE_URL` is a development/test endpoint override; treat it
   as an advanced/testing control.
 
-## 2. Custom OpenAI-compatible providers
+## 2. Custom providers
 
-Custom providers let you point at your own OpenAI-compatible endpoint
-(Ollama, LM Studio, OpenRouter, vLLM, hosted gateways, and similar).
+Choose **Custom Anthropic-compatible endpoint** for servers that implement
+the [Messages API](https://platform.claude.com/docs/en/api/messages/create).
+For example, enter `https://api.anthropic.com/v1` for Anthropic or your
+server’s equivalent API prefix. Omit the final `/messages` and `/models`.
+The app sends `anthropic-version: 2023-06-01` and, when supplied, `x-api-key`
+for both model discovery and chat. Use HTTPS for remote credentials.
+
+The existing **Anthropic** hosted preset and **Custom OpenAI-compatible
+endpoint** use Chat Completions and Bearer authentication. Select the format
+your server expects. To change protocols, create a separate connection with
+a unique name and enter its own key. The app never retries using another protocol.
+
+Native Messages streams text and tool calls, accepts image inputs, and sends
+tool results on follow-up turns. It requests up to 4,096 output tokens per
+response. The OpenAI thinking effort preference does not apply to Messages.
 
 In **Settings → AI Runtime**, choose **Add provider**.
 
-1. Choose a hosted service, local preset or custom OpenAI-compatible endpoint.
+1. Choose a hosted service, local preset or one of the two custom formats.
 2. Enter the name and base URL including the API version prefix. Hosted presets
    require a key. Choose **Save & continue** to store the inactive connection
    and request its model list. Leaving setup now keeps the saved entry.

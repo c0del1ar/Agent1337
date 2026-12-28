@@ -3,6 +3,7 @@
 // ---- provider ----
 
 export interface ProviderInfo {
+  protocol?: "anthropic";
   baseUrl: string;
   model: string;
   hasKey: boolean;
@@ -79,8 +80,9 @@ export interface ProviderStatusEvent {
 
 // ---- custom providers ----
 
-/** Provider custom (BYO endpoint) milik user — OpenAI-compatible. */
+/** An omitted protocol preserves the original OpenAI-compatible route. */
 export interface CustomProvider {
+  protocol?: "anthropic";
   id: string;
   name: string;
   baseUrl: string;

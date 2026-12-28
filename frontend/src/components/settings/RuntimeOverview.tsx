@@ -34,6 +34,7 @@ export function RuntimeOverview({ provider: p }: Props) {
         <strong>{info.custom ? info.customName || "Custom provider" : managed}</strong>
         <ProviderState info={info} />
         <p className="mono">
+          {info.protocol === "anthropic" && "Anthropic Messages · "}
           {info.baseUrl} · {info.model || "No model selected"}
         </p>
         {status.tone !== "ok" && <p>{status.detail}</p>}
@@ -90,7 +91,15 @@ export function ConnectionList({ provider: p }: Props) {
       {row(managed, "Managed gateway")}
       <h3>Your endpoints {catalogLoaded && "(" + customs.length + ")"}</h3>
       {catalogLoading && <p role="status">Loading custom providers…</p>}
-      {customs.map((c) => row(c.name, [c.baseUrl, c.model].filter(Boolean).join(" · "), c.id))}
+      {customs.map((c) =>
+        row(
+          c.name,
+          [c.protocol === "anthropic" && "Anthropic Messages", c.baseUrl, c.model]
+            .filter(Boolean)
+            .join(" · "),
+          c.id,
+        ),
+      )}
       {catalogLoaded && !catalogLoading && !catalogError && !customs.length && (
         <p>No custom providers yet — use Add provider.</p>
       )}

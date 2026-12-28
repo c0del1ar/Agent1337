@@ -830,9 +830,9 @@ describe("Runtime model selection", () => {
 
 describe("Guided connection setup", () => {
   const local = { id: "local", name: "Local", baseUrl: "http://localhost:11434/v1", apiKey: "" };
-  function setup() {
+  function setup(list: wails.CustomProvider[] = []) {
     vi.spyOn(wails, "providerGet").mockResolvedValue({ baseUrl: "https://example.test", hasKey: true, model: "old" });
-    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "", revision: "r1" });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list, active: "", revision: "r1" });
     vi.spyOn(wails, "providerPresets").mockResolvedValue([{ ...local, keyOptional: true }]);
     const save = vi.spyOn(wails, "customProvidersSave").mockImplementation(async (list, rev) => ({
       list: list.map(c => ({...c,id:local.id,apiKey:""})), active:"", revision: rev+"x",
@@ -841,6 +841,52 @@ describe("Guided connection setup", () => {
     fireEvent.click(screen.getByRole("button", {name: "Add provider"}));
     return save;
   }
+
+  it("allows separate protocols at one gateway while rejecting duplicates within a protocol", async () => {
+    const save = setup([{ ...local, name: "Existing Messages", protocol: "anthropic" }]);
+    fireEvent.click(await screen.findByRole("button", { name: /Custom Anthropic-compatible/ }));
+    fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: "Other" } });
+    fireEvent.change(screen.getByLabelText("Custom provider base URL"), { target: { value: local.baseUrl } });
+    expect(await screen.findByText(/Already saved as Existing Messages/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save & continue" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Local/ }));
+    expect(screen.getByRole("button", { name: "Save & continue" })).toBeEnabled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves an Anthropic Messages connection and retains its protocol without resending the key", async () => {
+    const save = setup();
+    const discover = vi.spyOn(wails, "customProviderModels").mockResolvedValue(["first", "second"]);
+    fireEvent.click(await screen.findByRole("button", { name: /Custom Anthropic-compatible/ }));
+    expect(screen.getByText(/x-api-key header/)).toBeVisible();
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change("Custom provider name", "Messages");
+    const baseUrl = "https://proxy.test/v1";
+    change("Custom provider base URL", baseUrl + "/messages/");
+    const next = screen.getByRole("button", { name: "Save & continue" });
+    expect(next).toBeDisabled();
+    change("Custom provider base URL", baseUrl);
+    change("Custom provider API key", "temporary-input");
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    fireEvent.click(await screen.findByRole("radio", { name: "second" }));
+    const entry = { name: "Messages", baseUrl, protocol: "anthropic" };
+    expect(save).toHaveBeenCalledWith(
+      [{ ...entry, id: "", model: "", apiKey: "temporary-input" }], "r1", expect.anything(),
+    );
+    expect(discover).toHaveBeenCalledWith(local.id);
+    expect(JSON.stringify(useProviderStore.getState())).not.toContain("temporary-input");
+    fireEvent.click(screen.getByRole("button", { name: "Save only" }));
+    expect(await screen.findByText(/Model saved. Connection remains inactive/)).toBeVisible();
+    expect(save).toHaveBeenLastCalledWith(
+      [{ ...entry, id: local.id, apiKey: "", model: "second" }], "r1x", expect.anything(),
+    );
+    expect(screen.getByText(/Anthropic Messages · x-api-key/)).toBeVisible();
+    expect(useProviderStore.getState().info?.model).toBe("old");
+  });
 
   it("rejects unsafe endpoints and clears a key typed for a different URL", async () => {
     const save = setup();

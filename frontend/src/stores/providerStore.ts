@@ -129,7 +129,7 @@ const INITIAL = {
 export const useProviderStore = create<ProviderStoreState>((set, get) => {
   const applyInfo = (info: ProviderInfo | null) => {
     const previous = get().info;
-    if (previous?.baseUrl !== info?.baseUrl || previous?.model !== info?.model ||
+    if (previous?.protocol !== info?.protocol || previous?.baseUrl !== info?.baseUrl || previous?.model !== info?.model ||
         previous?.customName !== info?.customName || previous?.keyMask !== info?.keyMask) {
       useChatStore.setState({ providerStatus: null });
     }
@@ -401,6 +401,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
             startIdentity !== identitySeq ||
             !current ||
             current.custom !== infoBefore.custom ||
+            current.protocol !== infoBefore.protocol ||
             current.baseUrl !== infoBefore.baseUrl ||
             current.model !== infoBefore.model
           ) {
@@ -430,6 +431,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
                 if (
                   current &&
                   current.custom === infoBefore.custom &&
+                  current.protocol === infoBefore.protocol &&
                   current.baseUrl === infoBefore.baseUrl &&
                   current.model === infoBefore.model
                 ) {

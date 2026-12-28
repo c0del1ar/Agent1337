@@ -9,11 +9,12 @@ export function AddConnection({ provider: p }: Props) {
   const [search, setSearch] = useState("");
   const { providerDraft: draft, setProviderDraft, preset, cpMsg } = p;
   const required = preset && !preset.keyOptional;
-  const urlError = endpointError(draft.baseUrl);
+  const urlError = endpointError(draft.baseUrl, draft.protocol);
   const duplicate = p.customs.find(
     (c) =>
       c.name.toLowerCase() === draft.name.trim().toLowerCase() ||
-      normalizeEndpointForUi(c.baseUrl) === normalizeEndpointForUi(draft.baseUrl),
+      (c.protocol === draft.protocol &&
+        normalizeEndpointForUi(c.baseUrl) === normalizeEndpointForUi(draft.baseUrl)),
   );
   const matches = p.presets.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
   return (
@@ -28,6 +29,15 @@ export function AddConnection({ provider: p }: Props) {
       </div>
       {p.setup === 1 ? (
         <>
+          <section>
+            <strong>Custom</strong>
+            <button className="connection-entry" onClick={() => p.chooseType()}>
+              Custom OpenAI-compatible endpoint<span>Chat Completions API · Bearer token</span>
+            </button>
+            <button className="connection-entry" onClick={() => p.chooseType(undefined, "anthropic")}>
+              Custom Anthropic-compatible endpoint<span>Messages API · x-api-key</span>
+            </button>
+          </section>
           {p.presetsLoading && <p role="status">Loading provider presets…</p>}
           {p.presets.length > 5 && (
             <input
@@ -71,12 +81,15 @@ export function AddConnection({ provider: p }: Props) {
               )
             );
           })}
-          <button className="connection-entry" onClick={() => p.chooseType()}>
-            Custom OpenAI-compatible endpoint<span>Use your own hosted or local server.</span>
-          </button>
         </>
       ) : (
         <>
+          {draft.protocol === "anthropic" && (
+            <p>
+              Anthropic Messages · Checks /models and sends new turns to /messages. Keys use the x-api-key
+              header.
+            </p>
+          )}
           <label className="field">
             Name
             <input

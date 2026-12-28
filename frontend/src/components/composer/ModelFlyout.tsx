@@ -82,7 +82,9 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
   const hasKey = configured !== false;
   const activeCustomId = info?.custom
     ? customActive ||
-      customs.find((c) => c.name === info.customName || c.baseUrl === info.baseUrl)?.id ||
+      customs.find((c) =>
+        c.protocol === info.protocol && (c.name === info.customName || c.baseUrl === info.baseUrl)
+      )?.id ||
       ""
     : "";
   const activeCustom = customs.find((c) => c.id === activeCustomId);
@@ -673,7 +675,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
         )}
       </div>
 
-      {models.length > 0 && (
+      {models.length > 0 && info?.protocol !== "anthropic" && (
         <div className="model-select effort-select" ref={effortSelectRef}>
           <button
             type="button"
