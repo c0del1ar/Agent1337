@@ -581,7 +581,8 @@ describe("Phase 4 Integrations Library", () => {
     expect(screen.getByText("https://api.agent1337.example")).toBeTruthy();
     expect(screen.getAllByText("agent-1").length).toBeGreaterThan(0);
     expect(screen.getByText(/Stored · sk-…1234/)).toBeTruthy();
-    expect(await screen.findByText("Connected")).toBeTruthy();
+    expect(await screen.findByText("Enabled")).toBeTruthy();
+    expect(screen.queryByText("Connected")).toBeNull();
     expect(screen.getByText("Error")).toBeTruthy();
     expect(screen.getAllByText("Disabled").length).toBeGreaterThan(0);
     expect(screen.getByText("Connection failed")).toBeTruthy();

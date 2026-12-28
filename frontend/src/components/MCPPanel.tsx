@@ -414,8 +414,34 @@ export function MCPPanel({
     setNotice(null);
     try {
       await mcpServerRestart(name);
+      // Restart can resolve even if its subsequent probe failed. Discard the old
+      // session's facts and check diagnostics before reporting a connection.
+      setTestOut((prev) => ({ ...prev, [name]: "" }));
+      setToolsOpen((prev) => ({ ...prev, [name]: false }));
+      setToolInfos((prev) => ({ ...prev, [name]: undefined }));
+      loadExtras();
       const d = await mcpServerDiag(name);
-      if (d) setDiag((prev) => ({ ...prev, [name]: d }));
+      setDiag((prev) => ({ ...prev, [name]: d ?? undefined }));
+      setView((prev) => {
+        if (!prev) return prev;
+        const status = prev.status.filter((item) => item.name !== name);
+        const server = prev.servers.find((item) => item.name === name);
+        if (d && server)
+          status.push({ name, enabled: server.enabled, tool_count: d.toolCount, error: d.lastError });
+        return { ...prev, status };
+      });
+      if (!d) {
+        setDiagOpen((prev) => ({ ...prev, [name]: false }));
+        setNotice({ kind: "warn", msg: "Restart requested. Check Diagnostics to confirm the session." });
+        return;
+      }
+      if (!d.connected || d.lastError) {
+        setNotice({
+          kind: "error",
+          msg: `${name} is offline after restart. ${mcpErrorSummary(d.lastError, "Check the saved configuration and retry.")}`,
+        });
+        return;
+      }
       setNotice({ kind: "ok", msg: `${name}: session restarted.` });
     } catch (err) {
       setNotice({
@@ -518,7 +544,7 @@ export function MCPPanel({
   });
 
   return (
-    <fieldset className="mcp-workspace" disabled={busy || !!oauthBusy}>
+    <fieldset className="mcp-workspace" disabled={busy || !!oauthBusy || !!manageBusy || !!testing}>
       <h2>MCP servers</h2>
       <p className="settings-note">
         Local servers run as subprocesses. Remote servers use HTTP or SSE. Save edits before testing,
@@ -711,7 +737,7 @@ export function MCPPanel({
                 </span>
               )}
             </div>
-            {testOut[s.name] && (
+            {canInspect && testOut[s.name] && (
               <span className={testOut[s.name].startsWith("OK") ? "text-ok" : "text-error"}>
                 {testOut[s.name]}
               </span>
@@ -720,7 +746,7 @@ export function MCPPanel({
             <div className="settings-actions">
               <button
                 className="btn btn--ghost"
-                disabled={!canInspect && !toolsOpen[s.name]}
+                disabled={!canInspect && !toolInfos[s.name] && !toolsOpen[s.name]}
                 aria-expanded={!!toolsOpen[s.name]}
                 onClick={() => toggleTools(s.name)}
               >
@@ -729,15 +755,15 @@ export function MCPPanel({
               <button
                 className="btn btn--ghost"
                 disabled={!canInspect}
-                aria-expanded={!!diagOpen[s.name]}
+                aria-expanded={canInspect && !!diagOpen[s.name]}
                 onClick={() => toggleDiag(s.name)}
               >
-                {diagOpen[s.name] ? "Hide diagnostics" : "Diagnostics"}
+                {canInspect && diagOpen[s.name] ? "Hide diagnostics" : "Diagnostics"}
               </button>
               <button
                 className="btn btn--ghost"
                 onClick={() => restartServer(s.name)}
-                disabled={!canInspect || manageBusy !== null}
+                disabled={!canInspect || !s.enabled || manageBusy !== null}
               >
                 {manageBusy === s.name ? "Restarting…" : "Restart"}
               </button>
@@ -794,7 +820,7 @@ export function MCPPanel({
               </div>
             )}
 
-            {diagOpen[s.name] && (
+            {canInspect && diagOpen[s.name] && (
               <div className="mcp-stack">
                 {(() => {
                   const d = diag[s.name];

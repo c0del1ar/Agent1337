@@ -372,7 +372,7 @@ export function IntegrationsLibrary({
                               : st?.error
                                 ? "Error"
                                 : st?.enabled
-                                  ? "Connected"
+                                  ? "Enabled"
                                   : "Not checked"}
                           </span>
                           {st && !st.error && (
@@ -429,7 +429,7 @@ export function IntegrationsLibrary({
                                   {!ti.allowed && (
                                     <span className="pill pill--warn">blocked by allowlist</span>
                                   )}
-                                  {onReferenceInConversation && ti.allowed && (
+                                  {onReferenceInConversation && s.enabled && !st?.error && ti.allowed && (
                                     <button
                                       type="button"
                                       className="btn btn--ghost btn--sm"

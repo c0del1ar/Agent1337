@@ -95,6 +95,23 @@ describe("MCPPanel presets", () => {
     expect(screen.getByText("Test")).toBeDisabled();
   });
 
+  it("uses the post-restart probe even when the restart binding resolves", async () => {
+    const app = installFakeBackend([]);
+    app.MCPSettings.mockResolvedValue({
+      servers: [{name: "remote", transport: "http", enabled: true}],
+      status: [{name: "remote", enabled: true, tool_count: 4}],
+    });
+    Object.assign(app, {
+      MCPServerRestart: vi.fn().mockResolvedValue(undefined),
+      MCPServerDiag: vi.fn().mockResolvedValue({connected: false, toolCount: 0, lastError: "401 private-value"}),
+    });
+    render(<MCPPanel />);
+    expect(await screen.findByText("4 tools available")).toBeVisible();
+    fireEvent.click(screen.getByText("Restart"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline after restart");
+    expect(screen.queryByText(/session restarted|private-value|4 tools available/)).toBeNull();
+  });
+
   it("keeps import failures private, invalidates previews and never saves on parse", async () => {
     const app = installFakeBackend([]);
     Object.assign(app, { MCPImportParse: vi.fn()
