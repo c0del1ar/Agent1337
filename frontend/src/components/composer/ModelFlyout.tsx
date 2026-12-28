@@ -3,7 +3,7 @@ import { connectionStatus } from "../../lib/providerStatus";
 import { ProviderState } from "../ProviderState";
 import { CheckIcon, ChevronDownIcon, PlugIcon, SlidersIcon } from "../icons";
 import { getSettings, saveSettings } from "../../lib/wails";
-import { discoveryFailure } from "../../lib/providerErrors";
+import { discoveryFailure, providerChangeError } from "../../lib/providerErrors";
 import { useProviderStore } from "../../stores/providerStore";
 
 export interface ModelFlyoutProps {
@@ -125,10 +125,10 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
   async function discover() {
     const state = useProviderStore.getState();
     if (state.modelsLoading || state.mutating) return;
-    const seq = ++request.current;
     setFailure("");
+    if (!state.info || state.identityError) await state.loadIdentity();
+    const seq = ++request.current;
     try {
-      if (!state.info || state.identityError) await state.loadIdentity();
       const latest = useProviderStore.getState();
       if (!latest.identityError && latest.info && (latest.info.custom || latest.info.hasKey))
         await latest.loadModels();
@@ -159,7 +159,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       await store.setModel(next);
       if (modelSelectRef.current?.querySelector('[role="menu"]')) close();
     } catch (error) {
-      if (seq === request.current) setFailure(discoveryFailure(error));
+      if (seq === request.current) setFailure(providerChangeError(error));
     }
   }
 

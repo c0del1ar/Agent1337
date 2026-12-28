@@ -139,7 +139,8 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     const err = await screen.findByRole("alert");
-    expect(err.textContent).toContain("disk full");
+    expect(err.textContent).toContain("Could not save the provider change");
+    expect(err.textContent).not.toContain("disk full");
     expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Renamed");
     expect(screen.queryByText("Provider saved.")).toBeNull();
 
@@ -233,7 +234,8 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove provider" }));
     const err = await screen.findByRole("alert");
-    expect(err.textContent).toContain("cannot write");
+    expect(err.textContent).toContain("Could not save the provider change");
+    expect(err.textContent).not.toContain("cannot write");
     expect(screen.getByRole("button", { name: "Local", current: true })).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
 
@@ -255,7 +257,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     const onClose = vi.fn();
 
     render(<SettingsPage {...settingsProps({ initialTab: "api", onClose })} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load provider status: db locked");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load provider status: Storage is busy");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(getProvider).toHaveBeenCalledTimes(2));
     await screen.findAllByText(/api\.test/);
@@ -595,7 +597,8 @@ describe("P0.4 shared provider store synchronization", () => {
     expect(providerStatusView(null, true, "redirect_blocked").detail).toMatch(/Redirects blocked|redirected/i);
     expect(providerErrorText("model_unavailable", "model x missing")).toContain("Model unavailable");
     expect(providerErrorText("model_unavailable", "model x missing")).toContain("Choose a model");
-    expect(providerErrorText(undefined, "backend message")).toBe("backend message");
+    expect(providerErrorText(undefined, "private-value")).not.toContain("private-value");
+    expect(providerErrorText("auth_failed", "401 private-value")).not.toContain("private-value");
   });
 });
 

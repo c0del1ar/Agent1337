@@ -34,9 +34,7 @@ import {
 } from "../lib/wails";
 import { useChatStore } from "./chatStore";
 
-function errText(err: unknown): string {
-  return String(err instanceof Error ? err.message : err).replace(/^Error:\s*/, "");
-}
+import { discoveryFailure, providerReadError, ProviderGuardError } from "../lib/providerErrors";
 
 function configuredFromInfo(info: ProviderInfo | null): boolean | null {
   if (!info) return null;
@@ -170,7 +168,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
         set({
           account: null,
           balanceLoading: false,
-          balanceMsg: errText(err),
+          balanceMsg: discoveryFailure(err),
         });
       });
   };
@@ -246,7 +244,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
         identityStatus: "error",
         identityLoaded: true,
         identityLoading: false,
-        identityError: errText(err),
+        identityError: providerReadError(err),
         account: get().info ? get().account : null,
         balanceMsg: null,
         balanceLoading: false,
@@ -268,7 +266,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
       set({
         catalogStatus: "error",
         catalogLoading: false,
-        catalogError: errText(err),
+        catalogError: providerReadError(err),
       });
     }
   };
@@ -305,7 +303,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
             identityStatus: "error",
             identityLoaded: true,
             identityLoading: false,
-            identityError: errText(err),
+            identityError: providerReadError(err),
             account: hadInfo ? get().account : null,
             balanceMsg: null,
             balanceLoading: false,
@@ -336,7 +334,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
           set({
             catalogStatus: "error",
             catalogLoading: false,
-            catalogError: errText(err),
+            catalogError: providerReadError(err),
           });
         });
       const presetsPromise = providerPresets()
@@ -356,7 +354,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
           set({
             presetsStatus: "error",
             presetsLoading: false,
-            presetsError: errText(err),
+            presetsError: providerReadError(err),
           });
         });
       return Promise.all([listPromise, presetsPromise]).then(() => undefined);
@@ -379,7 +377,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
         .catch((err) => {
           if (reqIdentity !== identitySeq) return;
           set({
-            balanceMsg: errText(err),
+            balanceMsg: discoveryFailure(err),
             balanceLoading: false,
           });
         });
@@ -542,7 +540,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
       options: { refresh?: boolean; dropInvalid?: boolean; expectedRevision?: string } = {},
     ) => {
       const guard = requireTrustworthyCatalog(options.dropInvalid);
-      if (guard) throw new Error(guard);
+      if (guard) throw new ProviderGuardError(guard);
       const expectedRevision = options.expectedRevision ?? get().catalogRevision;
       if (expectedRevision !== get().catalogRevision) {
         throw new Error("Provider catalog changed — reload and review your changes before saving.");
@@ -570,7 +568,7 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
 
     removeCustom: async (id: string) => {
       const guard = requireTrustworthyCatalog();
-      if (guard) throw new Error(guard);
+      if (guard) throw new ProviderGuardError(guard);
       const current = get();
       if (!current.customs.some((c) => c.id === id)) {
         throw new Error("provider is no longer in the loaded catalog — reload provider settings first");

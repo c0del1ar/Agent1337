@@ -84,7 +84,8 @@ export async function mcpPresets(): Promise<MCPPreset[]> {
  */
 export async function mcpImportParse(raw: string): Promise<MCPImportResult | null> {
   if (!hasBackend()) return null;
-  return callBinding<MCPImportResult>("MCPImportParse", raw);
+  const result = await callBinding<MCPImportResult>("MCPImportParse", raw);
+  return result && { ...result, candidates: asArray(result.candidates), skipped: asArray(result.skipped) };
 }
 
 /** Kirim jawaban form elicitation (accept + content | decline | cancel). */

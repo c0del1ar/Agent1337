@@ -95,6 +95,29 @@ describe("MCPPanel presets", () => {
     expect(screen.getByText("Test")).toBeDisabled();
   });
 
+  it("keeps import failures private, invalidates previews and never saves on parse", async () => {
+    const app = installFakeBackend([]);
+    Object.assign(app, { MCPImportParse: vi.fn()
+      .mockRejectedValueOnce(new Error("invalid JSON private-value"))
+      .mockResolvedValueOnce({ candidates:null, skipped:["private-value"] })
+      .mockResolvedValue({candidates:[{ name:"remote", transport:"http", url:"https://example.test/private-value" }], skipped:null}) });
+    render(<MCPPanel />);
+    fireEvent.click(await screen.findByText("Import JSON"));
+    const input=screen.getByLabelText("Import MCP config JSON");
+    fireEvent.change(input, {target:{value:"{}"}});
+    fireEvent.click(screen.getByText("Parse"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check the JSON format");
+    fireEvent.click(screen.getByText("Parse"));
+    await screen.findByText(/No importable servers/);
+    expect(screen.queryByText(/private-value/)).toBeNull();
+    fireEvent.click(screen.getByText("Parse"));
+    await screen.findByText("Add 1 server to draft");
+    expect(screen.queryByText(/private-value/)).toBeNull();
+    fireEvent.change(input, {target:{value:"{ }"}});
+    expect(screen.queryByText("Add 1 server to draft")).toBeNull();
+    expect(app.MCPSettingsSave).not.toHaveBeenCalled();
+  });
+
   it("renders catalog rows with install button and requirements", async () => {
     installFakeBackend([]);
     render(<MCPPanel />);

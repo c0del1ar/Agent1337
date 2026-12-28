@@ -219,7 +219,7 @@ export function PlatformSessionsPanel() {
             </div>
             <div className="settings-row-desc">
               <span className="mono">{p.platform.baseUrl}</span>
-              {p.status === "unknown" && p.detail ? ` — ${p.detail}` : ""}
+              {p.status === "unknown" && p.detail ? " — Refresh or sign in to check this session." : ""}
             </div>
           </div>
           <div className="settings-row-control">

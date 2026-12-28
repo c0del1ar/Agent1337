@@ -986,7 +986,7 @@ export default function App() {
         homeProjects={projects}
         onOpenProject={openProjectWorkspace}
         onCreateProject={() => setCreateProjectOpen(true)}
-        onOpenSettings={() => openSettings()}
+        onOpenSettings={() => openSettings("runtime")}
         onOpenConversation={(id) => void handleOpenConversation(id)}
         onOpenTask={setDrawerTaskId}
       />

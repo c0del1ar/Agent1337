@@ -27,9 +27,9 @@ Curated screenshots live in [`docs/screenshots/showcase/`](./screenshots/showcas
 | Chat workspace | Home/New chat/conversation | Empty-state mission screen or active conversation with composer, messages, task tile, queued turns, gate prompts | — |
 | Project Workspace | Rail Projects or project row | Project overview, chats, runs, assets, findings, reports, scope, Workbench entry | `showcase/08-project-overview.png` |
 | Operations | Rail Operations | Global Runs, Tasks, Agents, and Approvals inventory/detail | `showcase/06-operations-runs.png` |
-| Library | Rail Library | Tools, Playbooks, Integrations catalogs and actions | `showcase/12-tools-inventory-detail.png`, `showcase/14-integrations-connected-error.png` |
+| Library | Rail Library | Tools, Playbooks, Skills, Integrations catalogs and actions | `showcase/12-tools-inventory-detail.png`, `showcase/14-integrations-connected-error.png` |
 | Contextual Workbench | Project header / Task drawer / Run detail | Project-contained Files, Output, Artifacts, Terminal disposition | — |
-| Settings | Rail Settings / palette / header | Six categories plus temporary Skills in full-screen settings page | — |
+| Settings | Rail Settings / palette / header | Six categories in full-screen settings page | — |
 
 ### Workspace modes
 
@@ -155,7 +155,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Attach button opens OS picker; auto-detects folder/image/text target/sample; attachment errors surface.
 - Controls:
   - Autonomy mode selector (plan / cautious / standard / full) with mode-specific styling.
-  - Model flyout lets user pick/switch active model.
+  - The model menu changes only the active connection’s saved model for future turns across conversations. Manage providers opens AI Runtime. Thinking effort is available on supported routes.
   - Send/Stop button; Stop cancels active work.
   - Queue UI shows pending turns, allows remove/requeue.
 - Chat/private banner and shortcut hints reflect current context.
@@ -305,9 +305,10 @@ One catalog over backend contracts.
   - Saved playbooks list/search; create/edit/delete; shared `PlaybookGraph` and Fields editors for new and saved playbooks; structural add/remove/reorder tool steps and raw JSON parameter editing alongside required/missing badges, enum/bool/json inputs, and chained slot display.
   - Validation/inspection via backend (`PlaybookInspect`/`PlaybookValidate`), project/conversation selection, explicit Run in new conversation/Runs, linked Run navigation.
   - Empty/loading/error/dirty states; stale request guards; no competing Settings editor and no circular Library ↔ Settings navigation.
-- **Integrations**:
+- **Skills** lists usage, enablement, Reveal and Open skills folder. Legacy Settings → Skills opens this tab.
+- **Integrations** is read-only for provider and MCP configuration.
   - Provider summary and Custom providers list (masked credentials) plus MCP server status/tool counts.
-  - Links into Settings → AI Runtime and Connections; copy/reference actions; no secret values exposed.
+  - Open AI Runtime and Open Connections lead to Settings. Inspect diagnostics or reference allowed tools in chat.
 
 ---
 
@@ -325,13 +326,12 @@ Full-screen overlay with header (Back to Workspace, title, theme switcher), left
 | Execution | Smart Agent budget, native-first guard and computer control |
 | Security & Privacy | Tool deny list, protected paths, audit export and privacy |
 | Platforms | Bug Hunting mode, platform sessions and login |
-| Skills | Temporary access to usage, toggles and folder |
 
 Legacy basic and desktop links open General (desktop reveals its section). API and MCP open AI Runtime and Connections. Performance and shell open Execution. Privacy opens Security & Privacy. Unknown destinations open General.
 
 Interactions:
 
-- Esc closes settings; focus trapped inside; unsaved provider drafts prompt for in-app discard confirmation; category switch resets content scroll while preserving provider drafts intentionally.
+- Esc closes settings; focus trapped inside; unsaved provider, security list and MCP drafts prompt for discard confirmation on close. A category switch resets content scroll while preserving provider drafts intentionally.
 - Secret fields are never pre-filled; masked/empty saves preserve stored credentials only for the same equivalent endpoint; endpoint changes require a replacement key or explicit clear; new values explicitly replace.
 - Playbooks are no longer in Settings; old Settings → Playbooks deep links open Library → Playbooks.
 - Nav supports wheel forwarding to content pane when nav cannot scroll.
@@ -345,7 +345,7 @@ Interactions:
 - Focus-trapped search modal.
 - Categories: All, Actions, Chats, Projects, Tasks.
 - Fuzzy scoring: exact > prefix > word-boundary/substring > subsequence.
-- Actions include Home, Operations, Create project, New chat, New private session, focus composer, workspace modes, tile focus/solo, approval inbox, task toggle, sidebar toggle, Settings, AI Runtime, Connections, shortcuts, attack matrix, export report, cancel active task.
+- Actions include Home, Operations, Create project, New chat, New private session, focus composer, workspace modes, tile focus/solo, approval inbox, task toggle, sidebar toggle, Settings, AI Runtime, Connections, Skills, Playbooks, shortcuts, attack matrix, export report, cancel active task.
 - Keyboard: type to filter, arrows navigate, Enter runs, Esc closes; background dims.
 
 ### Create Project modal
@@ -425,7 +425,7 @@ Accessibility/focus conventions:
 | Workbench | pane loading states | empty directory/task/artifact copy | unavailable/safety notices | origin context, bounded preview, task/result filter requests | preview/provenance/related links |
 | Chat | turn start/streaming/retrying | EmptyState | ChatErrorCard with Retry/Continue | coalesced deltas/thoughts, tool rail, queue, gate/elicitation cards, capped banner, Continue | final message, task/agent summaries |
 | Task drawer | loading skeleton | tab empty states | inline failure + Retry where applicable | live logs/results, gate status, Workbench/Run links | complete metadata/artifacts/detection |
-| Settings | per-tab async data | empty provider/MCP/skills states | inline saved/test/error feedback | dirty/saving/busy states | status messages/current values |
+| Settings | per-tab async data | empty provider/MCP states | inline saved/test/error feedback | dirty/saving/busy states | status messages/current values |
 
 ---
 

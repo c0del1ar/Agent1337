@@ -423,7 +423,7 @@ export function EmptyState({
               </p>
               {providerConfigured !== true && onOpenSettings && (
                 <button type="button" className="btn btn--ghost btn--sm" onClick={onOpenSettings}>
-                  <SlidersIcon size={12} /> Open settings
+                  <SlidersIcon size={12} /> Open AI Runtime
                 </button>
               )}
             </div>

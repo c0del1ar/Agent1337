@@ -1,3 +1,4 @@
+import { mcpErrorSummary } from "../lib/mcpErrors";
 /**
  * MCPPanel — bagian Settings untuk server MCP (PLAN/12 slice 3 + 6).
  * Satu layar menampilkan config yang bisa diedit DAN status hasil probe
@@ -211,10 +212,13 @@ export function MCPPanel({
         [name]:
           res && !res.error
             ? `OK — ${(res.tools ?? []).length} tool${(res.tools ?? []).length === 1 ? "" : "s"}: ${(res.tools ?? []).join(", ")}`
-            : (res?.error ?? "unknown error"),
+            : mcpErrorSummary(res?.error),
       }));
     } catch (err) {
-      setTestOut((t) => ({ ...t, [name]: String(err).replace(/^Error:\s*/, "") }));
+      setTestOut((t) => ({
+        ...t,
+        [name]: mcpErrorSummary(err, "Test failed. Check the saved configuration and retry."),
+      }));
     } finally {
       setTesting(null);
     }
@@ -245,7 +249,7 @@ export function MCPPanel({
       if (st?.error) {
         setNotice({
           kind: "warn",
-          msg: `${p.title} installed but unreachable: ${st.error} Install the prerequisite, then press Test — the agent gets nothing from it until it connects.`,
+          msg: `${p.title} installed but unreachable: ${mcpErrorSummary(st.error)} Check prerequisites and test the server before enabling it.`,
         });
         return;
       }
@@ -265,7 +269,7 @@ export function MCPPanel({
     } catch (err) {
       setNotice({
         kind: "error",
-        msg: String(err).replace(/^Error:\s*/, ""),
+        msg: mcpErrorSummary(err, "Could not finish installing the preset. Review saved servers and retry."),
       });
     } finally {
       setBusy(false);
@@ -290,7 +294,7 @@ export function MCPPanel({
     } catch (err) {
       setNotice({
         kind: "error",
-        msg: `${name}: ${String(err).replace(/^Error:\s*/, "")}`,
+        msg: `${name}: ${mcpErrorSummary(err, "OAuth sign-in failed. Check your browser and retry.")}`,
       });
     } finally {
       setOauthBusy(null);
@@ -308,7 +312,10 @@ export function MCPPanel({
       if (st) setOauthStatus((prev) => ({ ...prev, [name]: st }));
       setNotice({ kind: "ok", msg: `${name}: OAuth token removed.` });
     } catch (err) {
-      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      setNotice({
+        kind: "error",
+        msg: mcpErrorSummary(err, "Could not disconnect OAuth. Refresh and retry."),
+      });
     } finally {
       setOauthBusy(null);
     }
@@ -408,7 +415,10 @@ export function MCPPanel({
       if (d) setDiag((prev) => ({ ...prev, [name]: d }));
       setNotice({ kind: "ok", msg: `${name}: session restarted.` });
     } catch (err) {
-      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      setNotice({
+        kind: "error",
+        msg: mcpErrorSummary(err, "Restart failed. Review Diagnostics and retry."),
+      });
     } finally {
       setManageBusy(null);
     }
@@ -420,19 +430,20 @@ export function MCPPanel({
     try {
       const res = await mcpImportParse(importText);
       if (!res) throw new Error();
-      if (res) {
-        setImportResult(res);
-        if (res.candidates.length === 0) {
-          setNotice({
-            kind: "warn",
-            msg: res.skipped?.length
-              ? `No importable servers — ${res.skipped.join("; ")}`
-              : "No servers found in that JSON.",
-          });
-        }
+      setImportResult(res);
+      if (res.candidates.length === 0) {
+        setNotice({
+          kind: "warn",
+          msg: res.skipped?.length
+            ? `No importable servers — ${res.skipped.length} invalid entries. Check server names and transport settings.`
+            : "No servers found in that JSON.",
+        });
       }
     } catch (err) {
-      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      setNotice({
+        kind: "error",
+        msg: mcpErrorSummary(err, "Could not import servers. Check the JSON format and retry."),
+      });
     } finally {
       setBusy(false);
     }
@@ -450,7 +461,7 @@ export function MCPPanel({
     setNotice({
       kind: "ok",
       msg:
-        `Added ${fresh.length} server${fresh.length === 1 ? "" : "s"} (disabled — test, then enable).` +
+        `Added ${fresh.length} server${fresh.length === 1 ? "" : "s"} (disabled — save, test, then enable).` +
         (dupes ? ` ${dupes} duplicate name${dupes === 1 ? "" : "s"} skipped.` : ""),
     });
   };
@@ -469,7 +480,10 @@ export function MCPPanel({
         });
       }
     } catch (err) {
-      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      setNotice({
+        kind: "error",
+        msg: mcpErrorSummary(err, "Could not attach the resource. Check server access and retry."),
+      });
     } finally {
       setWorking(null);
     }
@@ -486,7 +500,10 @@ export function MCPPanel({
       setNotice({ kind: "ok", msg: `Prompt "${p.name}" inserted into the composer.` });
       onDismiss?.();
     } catch (err) {
-      setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
+      setNotice({
+        kind: "error",
+        msg: mcpErrorSummary(err, "Could not insert the prompt. Check its arguments and retry."),
+      });
     } finally {
       setWorking(null);
     }
@@ -686,7 +703,7 @@ export function MCPPanel({
               {st && (st.tool_count > 0 || st.error) && (
                 <span className={st.error ? "text-error" : "text-ok"}>
                   {st.error
-                    ? `connect failed: ${st.error}`
+                    ? `${mcpErrorSummary(st.error)}`
                     : `${st.tool_count} tool${st.tool_count === 1 ? "" : "s"} available`}
                 </span>
               )}
@@ -843,6 +860,7 @@ export function MCPPanel({
                           <input
                             key={a.name}
                             className="input mono"
+                            aria-label={a.name}
                             placeholder={`${a.name}${a.description ? " — " + a.description : ""}`}
                             value={promptArgs[key]?.[a.name] ?? ""}
                             onChange={(e) =>
@@ -883,14 +901,15 @@ export function MCPPanel({
             <div className="mcp-stack">
               {importResult.candidates.map((c) => (
                 <span className="mono" key={c.name}>
-                  {c.name} · {c.transport ?? "stdio"} · {c.command || c.url || "?"}
+                  {c.name} · {c.transport ?? "stdio"}
                 </span>
               ))}
-              {(importResult.skipped ?? []).map((sk) => (
-                <span className="text-warn" key={sk}>
-                  skipped: {sk}
+              {!!importResult.skipped?.length && importResult.candidates.length > 0 && (
+                <span className="text-warn">
+                  Skipped {importResult.skipped.length} invalid entries. Check server names and transport
+                  settings.
                 </span>
-              ))}
+              )}
               {importResult.candidates.length > 0 && (
                 <button className="btn btn--primary" onClick={addImported} disabled={busy}>
                   Add {importResult.candidates.length} server
