@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useEffect, type RefObject } from "react";
 import { BoxIcon, GaugeIcon, GlobeIcon, PlugIcon, ShieldIcon, SlidersIcon } from "../icons";
 import { categories, type Category } from "./categories";
 
@@ -16,6 +16,19 @@ interface SettingsSidebarProps {
 }
 
 export function SettingsSidebar({ activeTab, onSelectTab, navRef }: SettingsSidebarProps) {
+  // Keep a deep-linked category visible in the compact navigation strip.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const reveal = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return;
+      nav.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    };
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [activeTab, navRef]);
+
   return (
     <nav className="settings-nav-sidebar" aria-label="Settings categories" ref={navRef}>
       {groups.map(([title, items]) => (

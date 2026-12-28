@@ -230,6 +230,16 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
       <div className="runtime-split">
         <ConnectionList provider={provider} />
         <div className="provider-detail">
+          <a
+            className="runtime-list-return"
+            href="#runtime-connections"
+            onClick={(event) => {
+              event.preventDefault();
+              document.getElementById("runtime-connections")?.focus();
+            }}
+          >
+            Back to connections
+          </a>
           {providerView.kind === "builtin" && <ManagedDetail provider={provider} />}
           {providerView.kind === "custom" && (
             <>

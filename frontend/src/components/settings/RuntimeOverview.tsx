@@ -87,7 +87,7 @@ export function ConnectionList({ provider: p }: Props) {
     );
   }
   return (
-    <aside className="runtime-list" aria-label="Provider connections">
+    <aside className="runtime-list" id="runtime-connections" aria-label="Provider connections" tabIndex={-1}>
       {row(managed, "Managed gateway")}
       <h3>Your endpoints {catalogLoaded && "(" + customs.length + ")"}</h3>
       {catalogLoading && <p role="status">Loading custom providers…</p>}

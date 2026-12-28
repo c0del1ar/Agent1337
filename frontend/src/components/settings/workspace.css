@@ -260,3 +260,90 @@
   background: var(--bg-inset);
 }
 .mcp-presets, .mcp-import { margin-top: var(--space-5); }
+
+/* Keep long endpoint and model values inside their own column. */
+.settings-content-container,
+.runtime-list,
+.provider-detail,
+.provider-detail-head > *,
+.provider-key-wrap .input,
+.setup-choice > .connection-entry,
+.mcp-workspace .field {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-content-pane {
+  min-height: 0;
+  padding: var(--space-5);
+}
+.provider-detail-head,
+.provider-key-wrap,
+.settings-page .project-inline-error--action {
+  flex-wrap: wrap;
+}
+.provider-key-wrap > .input { flex-basis: 10rem; }
+.provider-detail { padding-inline-end: 0; }
+.runtime-list-return { display: none; }
+.settings-confirm-layer .provider-confirm {
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.settings-content-container input,
+.settings-content-container textarea,
+.settings-content-container select {
+  min-width: 0;
+  max-width: 100%;
+}
+.settings-content-container .settings-row-control { max-width: 100%; }
+
+@media (max-width: 900px) {
+  .settings-page-body { flex-direction: column; }
+  .settings-nav-sidebar {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2) 20px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
+    scroll-padding-inline: 20px;
+  }
+  .settings-nav-sidebar > [role="group"] { display: contents; }
+  .settings-nav-section-title { display: none; }
+  .settings-nav-item { width: auto; flex: none; }
+  .settings-content-pane,
+  .settings-page-header { padding-inline: 20px; }
+  .runtime-list { padding-inline-end: 0; padding-block-end: var(--space-3); }
+  .provider-detail { padding-inline: 0; }
+  .runtime-list-return {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    margin-block-end: var(--space-2);
+    color: var(--text-secondary);
+  }
+}
+
+@media (max-width: 640px) {
+  .settings-page-header,
+  .settings-nav-sidebar,
+  .settings-content-pane { padding-inline: var(--space-4); }
+  .settings-page-header-left { gap: var(--space-2); }
+  .settings-page-title-group svg,
+  .settings-back-kbd { display: none; }
+  .settings-section .settings-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .settings-section .settings-row:has(.settings-switch-group) {
+    flex-direction: row;
+    align-items: center;
+  }
+  .mcp-editor .field-row > .field { flex-basis: 100%; }
+  .setup-choice { flex-wrap: wrap; }
+  .setup-choice a { padding: var(--space-2) var(--space-3); }
+}

@@ -185,6 +185,33 @@ describe("SettingsPage lifecycle and navigation", () => {
     expect((screen.getByLabelText("Developer API key") as HTMLInputElement).value).toBe("sk-draft");
   });
 
+  it("forwards vertical navigation wheel events without intercepting horizontal scrolling or zoom", () => {
+    renderSettings();
+    const nav = screen.getByRole("navigation", { name: "Settings categories" });
+    const pane = screen.getByRole("main");
+    Object.defineProperty(pane, "scrollTop", { value: 0, writable: true });
+    Object.defineProperties(nav, {
+      scrollTop: { value: 0, writable: true },
+      scrollHeight: { value: 200, writable: true },
+      clientHeight: { value: 200 },
+    });
+
+    const wheel = (init: WheelEventInit) => nav.dispatchEvent(new WheelEvent("wheel", { cancelable: true, ...init }));
+    expect(wheel({ deltaY: 48 })).toBe(false);
+    expect(pane.scrollTop).toBe(48);
+    wheel({ deltaX: 60, deltaY: 2 });
+    wheel({ deltaY: 48, ctrlKey: true });
+    wheel({ deltaY: 48, shiftKey: true });
+    expect(pane.scrollTop).toBe(48);
+
+    Object.defineProperty(nav, "scrollHeight", { value: 400 });
+    wheel({ deltaY: 30 });
+    expect(pane.scrollTop).toBe(48);
+    nav.scrollTop = 200;
+    wheel({ deltaY: 30 });
+    expect(pane.scrollTop).toBe(78);
+  });
+
   it("ignores stale initial-load responses after close and reopen", async () => {
     let resolveFirst!: (value: ProviderInfo | null) => void;
     let resolveSecond!: (value: ProviderInfo | null) => void;

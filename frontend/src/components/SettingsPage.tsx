@@ -159,6 +159,7 @@ export function SettingsPage({
     const pane = paneRef.current;
     if (!open || !nav || !pane) return;
     const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       const dy =
         e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * pane.clientHeight : e.deltaY;
       const canScroll = nav.scrollHeight > nav.clientHeight + 1;
