@@ -362,7 +362,7 @@ describe("P0.3/P0.5 ModelFlyout inline failures and confirmation", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "m2" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("model m2 is not offered");
+    expect(alert.textContent).toContain("Model unavailable");
     expect(screen.getByRole("menu", { name: "Provider and model" })).toBeTruthy();
     expect(trigger.textContent).toContain("m1");
     expect(setModel).toHaveBeenCalledWith("m2");
@@ -428,7 +428,11 @@ describe("P0.3/P0.5 ModelFlyout inline failures and confirmation", () => {
     const trigger = await screen.findByRole("button", { name: /Model:/i });
     await waitFor(() => expect(trigger.textContent).toContain("Agent1337"));
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Local/ }));
+    expect(screen.queryByRole("menuitemradio", { name: /Local/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", {name:"Manage providers"}));
+    render(<SettingsPage {...settingsProps({ initialTab:"runtime" })} />);
+    fireEvent.click(await screen.findByRole("button", {name:"Local"}));
+    fireEvent.click(screen.getByRole("button", {name:"Use this provider"}));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Authentication failed/i);
@@ -436,7 +440,7 @@ describe("P0.3/P0.5 ModelFlyout inline failures and confirmation", () => {
     expect(active).toBe("");
 
     // Second attempt requests explicit confirmation and still does not switch.
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Local/ }));
+    fireEvent.click(screen.getByRole("button", {name:"Use this provider"}));
     expect(await screen.findByRole("alertdialog", { name: "Confirm manual model activation" })).toBeTruthy();
     expect(trigger.textContent).toContain("Agent1337");
     expect(active).toBe("");

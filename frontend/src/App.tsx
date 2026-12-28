@@ -993,7 +993,7 @@ export default function App() {
       <Composer
         disabled={false}
         onEnsureConversation={ensureConversation}
-        onOpenSettings={() => openSettings()}
+        onOpenSettings={() => openSettings("runtime")}
       />
     </>
   );
