@@ -11,6 +11,25 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     useProviderStore.getState().reset();
   });
 
+  it("preserves the saved OpenAI effort but hides it on native Messages routes", async () => {
+    const connection = { name: "Messages", baseUrl: "https://example.test/v1", model: "native" };
+    const info = {
+      ...connection, custom: true, customName: connection.name, hasKey: false, models: ["native"],
+    };
+    vi.spyOn(wails, "providerGet").mockResolvedValue({ ...info, protocol: "anthropic" });
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({
+      active: "native", list: [{ ...connection, id: "native", apiKey: "", protocol: "anthropic" }],
+    });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({ "provider.reasoning_effort": "high" });
+    await act(async () => {
+      render(<Composer disabled={false} onEnsureConversation={vi.fn()} onOpenSettings={vi.fn()} />);
+    });
+    expect(screen.getByRole("button", { name: /Model: native/i })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Thinking effort/i })).toBeNull();
+    act(() => useProviderStore.setState({ info: { ...info, custom: false, hasKey: true } }));
+    expect(screen.getByRole("button", { name: /Thinking effort: high/i })).toBeVisible();
+  });
+
   it("renders model trigger button even when Developer API has no key and empty models", async () => {
     vi.spyOn(wails, "providerGet").mockResolvedValue({
       baseUrl: "https://api.agent1337.internal",

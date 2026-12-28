@@ -1,18 +1,18 @@
 # Provider configuration and connection testing
 
-Agent1337 talks to an OpenAI-compatible model provider. Configure it in
-**Settings → API & Provider**. Saved Playbooks are edited in the Library's
+Agent1337 supports OpenAI-compatible and Anthropic Messages endpoints. Configure them in
+**Settings → AI Runtime**. Saved Playbooks are edited in the Library's
 **Playbooks** tab; the old Settings → Playbooks link redirects there.
 
 ## 1. Built-in Developer API
 
 The built-in provider uses the app's Developer API endpoint.
 
-1. Open **Settings → API & Provider**.
-2. Paste your API key and activate it.
+1. Open **Settings → AI Runtime**.
+2. Paste your API key and choose **Validate & activate**.
 3. Activation calls the provider's `GET /v1/models` endpoint to validate the
    key and discover available models, then stores the selected model.
-4. Pick or switch the active model from the composer's model flyout.
+4. Use **Discover models** and select a model. Changes apply to subsequent turns across conversations.
 
 The **Test endpoint** action verifies endpoint discovery with `GET /models`
 and reports latency/success. It does not test a chat completion or billing;
@@ -40,18 +40,37 @@ the sanitized endpoint/model and failure classification, never the key.
 - `AGENT1337_API_BASE_URL` is a development/test endpoint override; treat it
   as an advanced/testing control.
 
-## 2. Custom OpenAI-compatible providers
+## 2. Custom providers
 
-Custom providers let you point at your own OpenAI-compatible endpoint
-(Ollama, LM Studio, OpenRouter, vLLM, hosted gateways, and similar).
+Choose **Custom Anthropic-compatible endpoint** for servers that implement
+the [Messages API](https://platform.claude.com/docs/en/api/messages/create).
+For example, enter `https://api.anthropic.com/v1` for Anthropic or your
+server’s equivalent API prefix. Omit the final `/messages` and `/models`.
+The app sends `anthropic-version: 2023-06-01` and, when supplied, `x-api-key`
+for both model discovery and chat. Use HTTPS for remote credentials.
 
-In **Settings → API & Provider** you can:
+The existing **Anthropic** hosted preset and **Custom OpenAI-compatible
+endpoint** use Chat Completions and Bearer authentication. Select the format
+your server expects. To change protocols, create a separate connection with
+a unique name and enter its own key. The app never retries using another protocol.
 
-- Add a provider from a preset catalog (one click fills a provider form; you
-  supply your own key) or configure a custom endpoint manually.
-- Set a display name, base URL (`http(s)://host[:port]/...`, without
-  `/chat/completions`), optional API key, and optional manual model.
-- Activate the provider. Activation calls `<baseUrl>/models`:
+Native Messages streams text and tool calls, accepts image inputs, and sends
+tool results on follow-up turns. It requests up to 4,096 output tokens per
+response. The OpenAI thinking effort preference does not apply to Messages.
+
+In **Settings → AI Runtime**, choose **Add provider**.
+
+1. Choose a hosted service, local preset or one of the two custom formats.
+2. Enter the name and base URL including the API version prefix. Hosted presets
+   require a key. Choose **Save & continue** to store the inactive connection
+   and request its model list. Leaving setup now keeps the saved entry.
+3. Select an offered model. **Save only** leaves this connection inactive.
+   **Save & use for new turns** saves the model and checks the endpoint before
+   switching. If discovery fails, you can save a manual ID and retry activation.
+   A failed switch leaves the previous route in place.
+
+Activation calls `<baseUrl>/models` with the saved endpoint's credential.
+
   - a successful discovery must include the selected model (or selects the
     first offered model) before activation is `Endpoint verified`;
   - `401`/`403` always blocks as `Auth failed`;
@@ -89,8 +108,8 @@ succeeds. States are separate from configuration/active state:
 - **Active · not checked** — configured route with no session evidence yet
 - **Endpoint verified** — `/models` succeeded and the selected model is offered
 - **Active · not verified** — manual-model activation after explicit confirmation
-- **Auth failed / Connection failed / Model unavailable / Redirect blocked /
-  Timed out / Verification unavailable** — classified failures that block
+- **Authentication failed / Connection failed / Model unavailable / Redirect blocked /
+  Request timed out / Verification unavailable** — classified failures that block
   activation and preserve the previously active provider where applicable
 
 Use **Test endpoint** after activating a provider. The composer model picker

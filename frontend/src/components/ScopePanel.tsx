@@ -298,7 +298,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   <li>
                     <strong>Auth profiles</strong> — scanner sessions replayed via{" "}
                     <code>auth_profile</code>, and cookies for the agent browser via{" "}
-                    <code>browser_open</code>. Platform logins live in Settings → Bug Hunting Platform.
+                    <code>browser_open</code>. Platform logins live in Settings → Platforms.
                   </li>
                 </ul>
               </details>
@@ -452,7 +452,7 @@ export function ScopePanel({ open, project, onClose }: ScopePanelProps) {
                   profiles are scanner-only (a browser cannot replay raw headers).
                   <br />
                   <strong>Platform logins</strong> (Bugcrowd / HackerOne) are separate — log in
-                  once via Settings → Bug Hunting Platform; auth profiles never touch the platform.
+                  once via Settings → Platforms; auth profiles never touch the platform.
                   Values never reach the model, logs, or reports, and every replay requires your
                   approval.
                 </p>

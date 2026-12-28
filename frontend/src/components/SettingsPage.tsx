@@ -6,7 +6,7 @@ import { SettingsSidebar } from "./settings/SettingsSidebar";
 import { BasicSettingsTab } from "./settings/tabs/BasicSettingsTab";
 import { PerformanceSettingsTab } from "./settings/tabs/PerformanceSettingsTab";
 import { ProviderSettingsTab } from "./settings/tabs/ProviderSettingsTab";
-import { ShellSecurityTab } from "./settings/tabs/ShellSecurityTab";
+import { AccessPolicies, ShellSecurityTab } from "./settings/tabs/ShellSecurityTab";
 import { PlatformsSettingsTab } from "./settings/tabs/PlatformsSettingsTab";
 import { SkillsSettingsTab } from "./settings/tabs/SkillsSettingsTab";
 import { DesktopSettingsTab } from "./settings/tabs/DesktopSettingsTab";
@@ -19,7 +19,8 @@ import { useSkillsSettings } from "./settings/hooks/useSkillsSettings";
 import { useDesktopSettings } from "./settings/hooks/useDesktopSettings";
 import { usePrivacySettings } from "./settings/hooks/usePrivacySettings";
 import { MCPPanel } from "./MCPPanel";
-import { BoxIcon } from "./icons";
+import { categories, resolveCategory } from "./settings/categories";
+import "./settings/workspace.css";
 import type { SettingsTab } from "./settings/types";
 
 export type { SettingsTab } from "./settings/types";
@@ -54,16 +55,14 @@ export function SettingsPage({
   onToggleShowThinking,
   onToggleSmartAgent,
 }: SettingsPageProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "basic");
+  const [activeTab, setActiveTab] = useState(() => resolveCategory(initialTab));
   const [pendingClose, setPendingClose] = useState(false);
   useEffect(() => {
-    if (!open) return;
-    if ((initialTab as string | undefined) === "playbooks") {
-      setActiveTab("basic");
-      onOpenLibraryPlaybooks?.();
-      return;
-    }
-    if (initialTab) setActiveTab(initialTab);
+    if (open) setActiveTab(resolveCategory(initialTab));
+  }, [open, initialTab]);
+
+  useEffect(() => {
+    if (open && initialTab === "playbooks") onOpenLibraryPlaybooks?.();
   }, [open, initialTab, onOpenLibraryPlaybooks]);
 
   const provider = useProviderSettings();
@@ -74,21 +73,30 @@ export function SettingsPage({
   const policy = usePolicyToggles();
   const privacy = usePrivacySettings();
 
+  // Load each domain once per open session. Switching categories must
+  // neither discard unsaved fields nor fetch unrelated account data.
+  const visited = useRef(new Set<string>());
+  useEffect(() => () => { visited.current = new Set(); }, [open]);
   useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    const isAlive = () => alive;
-    provider.loadIdentity(isAlive);
-    security.load(isAlive);
-    workspace.load(isAlive);
-    provider.loadCatalog(isAlive);
-    skills.load(isAlive);
-    desktop.load(isAlive);
-    policy.load(isAlive);
-    return () => {
-      alive = false;
-    };
-  }, [open]);
+    const session = visited.current;
+    const domain = activeTab === "platforms" ? "execution" : activeTab;
+    if (!open || session.has(domain)) return;
+    session.add(domain);
+    const alive = () => visited.current === session;
+    switch (domain) {
+      case "general":
+        workspace.load(alive);
+        desktop.load(alive);
+        break;
+      case "runtime":
+        provider.loadIdentity(alive);
+        provider.loadCatalog(alive);
+        break;
+      case "security": security.load(alive); break;
+      case "skills": skills.load(alive); break;
+      case "execution": policy.load(alive); break;
+    }
+  }, [open, activeTab]);
 
   const requestClose = () => {
     if (provider.isDirty) {
@@ -124,7 +132,12 @@ export function SettingsPage({
   // previous category's scroll position.
   useEffect(() => {
     if (paneRef.current) paneRef.current.scrollTop = 0;
-  }, [activeTab]);
+    if (open && initialTab === "desktop" && activeTab === "general") {
+      const target = paneRef.current?.querySelector<HTMLElement>("#settings-desktop");
+      target?.scrollIntoView?.({ block: "start" });
+      target?.focus();
+    }
+  }, [activeTab, open, initialTab]);
 
   // The nav is a sibling of the scroll pane (their parents are
   // overflow:hidden), so a wheel over the nav never reaches the content.
@@ -207,7 +220,16 @@ export function SettingsPage({
         {/* Scrollable Content Container */}
         <main className="settings-content-pane" ref={paneRef}>
           <div className="settings-content-container">
-            {activeTab === "basic" && (
+            <header className="workspace-heading">
+              <div>
+                <h1>{categories[activeTab][0]}</h1>
+                <p>{categories[activeTab][1]}</p>
+              </div>
+              {activeTab === "runtime" && (
+                <button className="btn btn--primary" disabled={provider.busy} onClick={provider.startAddProvider}>Add provider</button>
+              )}
+            </header>
+            {activeTab === "general" && (
               <BasicSettingsTab
                 theme={theme}
                 showThinking={showThinking}
@@ -219,19 +241,27 @@ export function SettingsPage({
               />
             )}
 
-            {activeTab === "performance" && (
+            {activeTab === "execution" && (
               <PerformanceSettingsTab
                 smartAgent={smartAgent}
                 onToggleSmartAgent={onToggleSmartAgent}
               />
             )}
 
-            {activeTab === "api" && <ProviderSettingsTab provider={provider} />}
+            {activeTab === "runtime" && <ProviderSettingsTab provider={provider} />}
 
-            {activeTab === "shell" && (
+            {activeTab === "execution" && (
               <ShellSecurityTab
                 nativeBypass={nativeBypass}
                 onToggleNativeBypass={onToggleNativeBypass}
+                computerEnabled={policy.computerEnabled}
+                computerMsg={policy.computerMsg}
+                toggleComputerControl={policy.toggleComputerControl}
+              />
+            )}
+
+            {activeTab === "security" && (
+              <AccessPolicies
                 denyList={security.denyList}
                 setDenyList={security.setDenyList}
                 denyMsg={security.denyMsg}
@@ -242,30 +272,10 @@ export function SettingsPage({
                 pathDenyMsg={security.pathDenyMsg}
                 savingPathDeny={security.savingPathDeny}
                 savePathDenyList={security.savePathDenyList}
-                computerEnabled={policy.computerEnabled}
-                computerMsg={policy.computerMsg}
-                toggleComputerControl={policy.toggleComputerControl}
               />
             )}
 
-            {/* MCP Servers Card */}
-            {activeTab === "mcp" && (
-              <section className="settings-card" id="settings-mcp">
-                <div className="settings-card-head">
-                  <div className="settings-card-title" role="heading" aria-level={2}>
-                    <span className="settings-card-icon">
-                      <BoxIcon size={16} />
-                    </span>
-                    <span>Model Context Protocol (MCP) Servers</span>
-                  </div>
-                </div>
-                <p className="settings-card-desc">
-                  Configure external MCP servers to equip Agent1337 with external tools and
-                  resources.
-                </p>
-                <MCPPanel onDismiss={onClose} />
-              </section>
-            )}
+            {activeTab === "connections" && <MCPPanel onDismiss={requestClose} />}
 
             {activeTab === "platforms" && (
               <PlatformsSettingsTab
@@ -285,7 +295,7 @@ export function SettingsPage({
               />
             )}
 
-            {activeTab === "desktop" && (
+            {activeTab === "general" && (
               <DesktopSettingsTab
                 desktopPrefs={desktop.desktopPrefs}
                 desktopStatus={desktop.desktopStatus}
@@ -294,7 +304,7 @@ export function SettingsPage({
               />
             )}
 
-            {activeTab === "privacy" && (
+            {activeTab === "security" && (
               <PrivacySettingsTab
                 exportMsg={privacy.exportMsg}
                 onExportAudit={privacy.exportAuditLog}

@@ -1,5 +1,4 @@
 import type { Theme, WorkspaceInfo } from "../../../lib/wails";
-import { SlidersIcon, SunIcon } from "../../icons";
 
 export interface BasicSettingsTabProps {
   theme: Theme;
@@ -22,68 +21,10 @@ export function BasicSettingsTab({
 }: BasicSettingsTabProps) {
   return (
     <>
-                <section className="settings-card" id="settings-basic-info">
+                <section className="settings-section" id="settings-appearance">
                   <div className="settings-card-head">
                     <div className="settings-card-title" role="heading" aria-level={2}>
-                      <span className="settings-card-icon">
-                        <SlidersIcon size={16} />
-                      </span>
-                      <span>Workspace &amp; App Info</span>
-                    </div>
-                  </div>
-
-                  <div className="storage-metrics-grid">
-                    <div className="storage-metric-card">
-                      <span className="storage-metric-label">SQLite Database (app.db)</span>
-                      <span className="storage-metric-val mono">
-                        {wsInfo?.dbSizeBytes !== undefined ? (
-                          wsInfo.dbSizeBytes < 1024
-                            ? `${wsInfo.dbSizeBytes} B`
-                            : wsInfo.dbSizeBytes < 1024 * 1024
-                            ? `${(wsInfo.dbSizeBytes / 1024).toFixed(1)} KB`
-                            : `${(wsInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} MB`
-                        ) : (
-                          "Loading…"
-                        )}
-                      </span>
-                      <span className="storage-metric-sub">
-                        WAL Mode · Auto-Compaction Active
-                      </span>
-                    </div>
-
-                    <div className="storage-metric-card">
-                      <span className="storage-metric-label">Audit Trail Log</span>
-                      <span className="storage-metric-val mono">workspace/audit/</span>
-                      <span className="storage-metric-sub">
-                        SHA-256 Hash Chained · Append-Only
-                      </span>
-                    </div>
-
-                    <div className="storage-metric-card">
-                      <span className="storage-metric-label">Active Workspace Root</span>
-                      <div className="storage-metric-path mono" title={wsInfo?.path || ""}>
-                        {wsInfo?.path || "Loading…"}
-                      </div>
-                      {wsInfo?.path && (
-                        <button
-                          type="button"
-                          className="btn btn--ghost zcode-btn-sm settings-metric-copy"
-                          onClick={onCopyPath}
-                        >
-                          {copiedPath ? "Copied Path!" : "Copy Path"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </section>
-
-                <section className="settings-card" id="settings-appearance">
-                  <div className="settings-card-head">
-                    <div className="settings-card-title" role="heading" aria-level={2}>
-                      <span className="settings-card-icon">
-                        <SunIcon size={16} />
-                      </span>
-                      <span>Appearance &amp; UI</span>
+                      <span>Appearance &amp; interface</span>
                     </div>
                   </div>
 
@@ -151,6 +92,59 @@ export function BasicSettingsTab({
                     </div>
                   </div>
                 </section>
+                <section className="settings-section" id="settings-basic-info">
+                  <div className="settings-card-head">
+                    <div className="settings-card-title" role="heading" aria-level={2}>
+                      <span>Workspace &amp; storage</span>
+                    </div>
+                  </div>
+
+                  <div className="workspace-facts">
+                    <div className="workspace-fact">
+                      <span className="storage-metric-label">SQLite Database (app.db)</span>
+                      <span className="storage-metric-val mono">
+                        {wsInfo?.dbSizeBytes !== undefined ? (
+                          wsInfo.dbSizeBytes < 1024
+                            ? `${wsInfo.dbSizeBytes} B`
+                            : wsInfo.dbSizeBytes < 1024 * 1024
+                            ? `${(wsInfo.dbSizeBytes / 1024).toFixed(1)} KB`
+                            : `${(wsInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} MB`
+                        ) : (
+                          "Loading…"
+                        )}
+                      </span>
+                      <span className="storage-metric-sub">
+                        WAL Mode · Auto-Compaction Active
+                      </span>
+                    </div>
+
+                    <div className="workspace-fact">
+                      <span className="storage-metric-label">Audit Trail Log</span>
+                      <span className="storage-metric-val mono">workspace/audit/</span>
+                      <span className="storage-metric-sub">
+                        SHA-256 Hash Chained · Append-Only
+                      </span>
+                    </div>
+
+                    <div className="workspace-fact">
+                      <span className="storage-metric-label">Active Workspace Root</span>
+                      <div className="storage-metric-path mono" title={wsInfo?.path || ""}>
+                        {wsInfo?.path || "Loading…"}
+                      </div>
+                      {wsInfo?.path && (
+                        <button
+                          type="button"
+                          className="btn btn--ghost zcode-btn-sm settings-metric-copy"
+                          onClick={onCopyPath}
+                        >
+                          {copiedPath ? "Copied Path!" : "Copy Path"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </section>
+
+
     </>
   );
 }

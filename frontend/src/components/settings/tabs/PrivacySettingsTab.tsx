@@ -1,4 +1,3 @@
-import { ShieldIcon } from "../../icons";
 
 export interface PrivacySettingsTabProps {
   exportMsg: string | null;
@@ -10,12 +9,9 @@ export function PrivacySettingsTab({
   onExportAudit,
 }: PrivacySettingsTabProps) {
   return (
-              <section className="settings-card" id="settings-privacy">
+              <section className="settings-section" id="settings-privacy">
                 <div className="settings-card-head">
                   <div className="settings-card-title" role="heading" aria-level={2}>
-                    <span className="settings-card-icon">
-                      <ShieldIcon size={16} />
-                    </span>
                     <span>Privacy, Local Storage &amp; Database Health</span>
                   </div>
                 </div>

@@ -176,11 +176,12 @@ describe("R-01 catalog consistency and recovery", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
     fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: "Draft" } });
     fireEvent.change(screen.getByLabelText("Custom provider base URL"), {
       target: { value: "http://localhost:9/v1" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/still loading/i);
     expect(save).not.toHaveBeenCalled();
@@ -191,8 +192,8 @@ describe("R-01 catalog consistency and recovery", () => {
       await Promise.resolve();
     });
     await waitFor(() => expect(useProviderStore.getState().catalogStatus).toBe("ready"));
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
-    await screen.findByText("Provider saved — activate it below.");
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await screen.findByText(/Saved as inactive/);
     expect(save).toHaveBeenCalledWith(
       [expect.objectContaining({ name: "Draft" })],
       "rev-0",
@@ -209,7 +210,7 @@ describe("R-01 catalog consistency and recovery", () => {
       .mockRejectedValueOnce(new Error("db locked"))
       .mockResolvedValue(view({ revision: "rev-after-retry" }));
     const save = vi.spyOn(wails, "customProvidersSave").mockResolvedValue(
-      view({ list: [local], revision: "rev-next" }),
+      view({ list: [{...local,name:"Draft"}], revision: "rev-next" }),
     );
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
@@ -217,19 +218,20 @@ describe("R-01 catalog consistency and recovery", () => {
       /Could not load provider catalog: db locked/,
     );
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
     fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: "Draft" } });
     fireEvent.change(screen.getByLabelText("Custom provider base URL"), {
       target: { value: "http://localhost:9/v1" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     expect(await screen.findByText(/provider catalog could not be loaded/)).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
 
     customList.mockResolvedValue(view({ revision: "rev-after-retry" }));
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(useProviderStore.getState().catalogStatus).toBe("ready"));
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
-    await screen.findByText("Provider saved — activate it below.");
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await screen.findByText(/Saved as inactive/);
     expect(save).toHaveBeenCalledWith(
       [expect.objectContaining({ name: "Draft" })],
       "rev-after-retry",
@@ -252,12 +254,13 @@ describe("R-01 catalog consistency and recovery", () => {
     expect(await screen.findByText(/Could not load provider presets: preset request failed/)).toBeTruthy();
     expect(await screen.findByRole("button", { name: /^Local$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
     fireEvent.change(screen.getByLabelText("Custom provider name"), { target: { value: "Manual" } });
     fireEvent.change(screen.getByLabelText("Custom provider base URL"), {
       target: { value: "http://localhost:9/v1" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create provider" }));
-    await screen.findByText("Provider saved — activate it below.");
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await screen.findByText(/Saved as inactive/);
     expect(save).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ name: "Manual" })]),
       "rev-1",
@@ -285,6 +288,7 @@ describe("R-01 catalog consistency and recovery", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     fireEvent.change(screen.getByLabelText("Provider name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     const alert = await screen.findByRole("alert");
@@ -307,6 +311,7 @@ describe("R-01 catalog consistency and recovery", () => {
     expect(save).toHaveBeenCalledTimes(1);
     expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Renamed");
     fireEvent.click(screen.getByRole("button", { name: "Discard draft and review latest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Local elsewhere");
     fireEvent.change(screen.getByLabelText("Provider name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -378,6 +383,7 @@ describe("R-02/R-04/R-08 catalog and model validation UI", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     const modelInput = screen.getByLabelText("Provider model") as HTMLInputElement;
     expect(modelInput.value).toBe("llama");
     expect(screen.getByText(/Model \(required for the active provider\)/)).toBeTruthy();
@@ -411,10 +417,12 @@ describe("R-02/R-04/R-08 catalog and model validation UI", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Local$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration" }));
     expect(screen.getByText(/for the active connection/)).toBeTruthy();
     const clearBox = screen.getByLabelText(
       "Remove stored API key and continue without a key",
     ) as HTMLInputElement;
+    vi.spyOn(wails, "providerTest").mockResolvedValue({ ok: true, latencyMs: 8 });
     const keyInput = screen.getByLabelText("Provider API key") as HTMLInputElement;
     expect(keyInput.placeholder).toContain("leave blank to keep");
 
@@ -511,9 +519,9 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     expect(screen.queryByText(/Not activated yet — paste/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await screen.findByText(/api\.test/);
+    await screen.findAllByText(/api\.test/);
     expect(screen.queryByText("not set")).toBeNull();
-    expect(screen.getByText("Active")).toBeTruthy();
+    expect(screen.getAllByText(/Active ·/)[0]).toBeTruthy();
   });
 
   it("uses one eligibility predicate for button and Enter, supports switching from custom active, and preserves the route on failure", async () => {
@@ -541,7 +549,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     const input = (await screen.findByLabelText("Developer API key")) as HTMLInputElement;
-    const button = screen.getByRole("button", { name: "Activate" }) as HTMLButtonElement;
+    const button = screen.getByRole("button", { name: "Validate & activate" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
 
     fireEvent.change(input, { target: { value: "   " } });
@@ -561,7 +569,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
       pendingActivate.reject(new Error("authentication failed"));
       await Promise.resolve();
     });
-    await screen.findByText("authentication failed");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Authentication failed");
     expect(await screen.findByText(/Inactive — active provider is/)).toBeTruthy();
     expect(useProviderStore.getState().info?.custom).toBe(true);
     expect(input.value).toBe("sk-new");
@@ -582,7 +590,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
     vi.spyOn(wails, "customProvidersList").mockResolvedValue(view({ revision: "rev-1" }));
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
-    await screen.findByText(/api\.test/);
+    await screen.findAllByText(/api\.test/);
     await act(async () => {
       await useProviderStore.getState().loadIdentity();
     });
@@ -590,7 +598,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     expect(useProviderStore.getState().info?.verification).toBe(managedInfo.verification);
     expect(await screen.findByText(/Could not refresh provider status: temporary read failure/)).toBeTruthy();
     expect(screen.getByText(/Showing last loaded status/)).toBeTruthy();
-    expect(screen.getByText(/api\.test/)).toBeTruthy();
+    expect(screen.getAllByText(/api\.test/)).toBeTruthy();
   });
 
   it("deactivates an invalid active custom route from the recovery banner", async () => {
@@ -616,7 +624,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     fireEvent.click(btn);
     await waitFor(() => expect(deactivate).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(useProviderStore.getState().customActive).toBe(""));
-    await screen.findByText(/api\.test/);
+    await screen.findAllByText(/api\.test/);
   });
 });
 

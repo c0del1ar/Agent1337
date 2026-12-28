@@ -983,7 +983,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
   });
 
   describe("Compositor: SettingsPage Full-Window View", () => {
-    it("renders full-window settings page with 'Back to Workspace' button and responds to click & Escape", () => {
+    it("renders full-window settings page with 'Back to workspace' button and responds to click & Escape", () => {
       const onClose = vi.fn();
       const onToggleTheme = vi.fn();
       const onToggleNativeBypass = vi.fn();
@@ -1009,13 +1009,13 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       const page = container.querySelector(".settings-page");
       expect(page).toBeTruthy();
 
-      // Verify 'Back to Workspace' button is present
+      // Verify 'Back to workspace' button is present
       const backBtn = screen.getByRole("button", { name: /Back to workspace/i });
       expect(backBtn).toBeTruthy();
-      expect(backBtn.textContent).toContain("Back to Workspace");
+      expect(backBtn.textContent).toContain("Back to workspace");
       expect(backBtn.textContent).toContain("Esc");
 
-      // Clicking 'Back to Workspace' calls onClose
+      // Clicking 'Back to workspace' calls onClose
       fireEvent.click(backBtn);
       expect(onClose).toHaveBeenCalledTimes(1);
 
@@ -1025,23 +1025,23 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       });
       expect(onClose).toHaveBeenCalledTimes(2);
 
-      // Verify Category navigation: pure category tabs, Basic Settings is the default
-      expect(screen.getByText("Categories")).toBeTruthy();
-      const basicTab = screen.getByRole("button", { name: /Basic Settings/i });
+      // Verify Category navigation: pure category tabs, General is the default
+      expect(screen.getByText("Application")).toBeTruthy();
+      const basicTab = screen.getByRole("button", { name: /General/i });
       expect(basicTab.classList.contains("is-active")).toBe(true);
-      expect(screen.getByRole("button", { name: /API & Provider/i })).toBeTruthy();
-      expect(screen.getByRole("button", { name: /Performance/i })).toBeTruthy();
-      expect(screen.getByRole("button", { name: /Shell & Security/i })).toBeTruthy();
-      expect(screen.getByRole("button", { name: /MCP Servers/i })).toBeTruthy();
-      expect(screen.getByRole("button", { name: /Privacy & Audit/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /AI Runtime/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /Execution/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^Platforms$/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /Connections/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /Security & Privacy/i })).toBeTruthy();
 
-      // Basic Settings carries the appearance basics (theme + font scale)
+      // General carries the appearance basics (theme + font scale)
       expect(screen.getByText("Zoom")).toBeTruthy();
       // …and the model-thinking performance switch.
       expect(screen.getByText("Show thought process")).toBeTruthy();
 
       // Switching category shows only that category's settings
-      const privacyTab = screen.getByRole("button", { name: /Privacy & Audit/i });
+      const privacyTab = screen.getByRole("button", { name: /Security & Privacy/i });
       fireEvent.click(privacyTab);
       expect(privacyTab.classList.contains("is-active")).toBe(true);
       expect(basicTab.classList.contains("is-active")).toBe(false);

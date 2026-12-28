@@ -18,7 +18,7 @@ export interface PaletteCommandActions {
   openApprovals: () => void;
   toggleTasks: () => void;
   toggleSidebar: () => void;
-  openSettings: () => void;
+  openSettings: (tab?: "runtime" | "connections") => void;
   openShortcuts: () => void;
   openAttackMatrix: () => void;
   exportConversationReport: (convId: string) => void;
@@ -68,6 +68,8 @@ export function buildPaletteCommands({
     { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G", section: "Actions", run: () => actions.openApprovals() },
     { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T", section: "Actions", run: actions.toggleTasks },
     { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: actions.toggleSidebar },
+    { id: "open-runtime", label: "Open AI Runtime", section: "Actions", run: () => actions.openSettings("runtime") },
+    { id: "open-connections", label: "Open Connections", section: "Actions", run: () => actions.openSettings("connections") },
     { id: "open-settings", label: "Open settings", section: "Actions", run: () => actions.openSettings() },
     { id: "shortcuts", label: "Keyboard shortcuts & cheatsheet", hint: "Ctrl+/", section: "Actions", run: () => actions.openShortcuts() },
     { id: "attack-matrix", label: "ATT&CK coverage matrix", hint: "Ctrl+Shift+A", section: "Actions", run: () => actions.openAttackMatrix() },

@@ -17,7 +17,7 @@
 - Offensive-class and verification tools are bounded: they require loaded
   program scope where declared, always gate for approval, and use fixed
   corpora/limits rather than arbitrary model-supplied commands or payloads.
-- `shell_run` is subject to native-first redirects and the Shell & Security
+- `shell_run` is subject to native-first redirects and the Security & Privacy
   deny/path rules.
 
 For authoring a tool, see [../../DESIGN/TOOLS.md](../../DESIGN/TOOLS.md).
@@ -46,7 +46,7 @@ For authoring a tool, see [../../DESIGN/TOOLS.md](../../DESIGN/TOOLS.md).
 
 ## MCP integrations
 
-- **Settings → MCP Servers** registers your own MCP servers.
+- **Settings → Connections** registers your own MCP servers.
 - Supported transports: `stdio` (command/args/env), streamable-HTTP (`http`),
   and legacy SSE (`sse`) using a URL; HTTP/SSE servers may send headers for
   authentication.

@@ -29,7 +29,7 @@ describe("Settings: Smart Agent performance mode", () => {
   it("exposes a Performance category with the Smart Agent switch off by default", () => {
     const { props } = renderSettings();
 
-    fireEvent.click(screen.getByRole("button", { name: /Performance/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
 
     expect(screen.getByText("Resource Usage")).toBeTruthy();
     const toggle = screen.getByRole("switch", { name: /Smart Agent resource saving/i });
@@ -41,7 +41,7 @@ describe("Settings: Smart Agent performance mode", () => {
 
   it("shows the reduced budget when Smart Agent is on", () => {
     renderSettings({ smartAgent: true });
-    fireEvent.click(screen.getByRole("button", { name: /Performance/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
 
     const toggle = screen.getByRole("switch", { name: /Smart Agent resource saving/i });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
@@ -56,7 +56,7 @@ describe("Settings: Smart Agent performance mode", () => {
 
   it("shows the full-speed budget when Smart Agent is off", () => {
     renderSettings({ smartAgent: false });
-    fireEvent.click(screen.getByRole("button", { name: /Performance/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
 
     expect(screen.getByText("4", { selector: ".settings-kv-val" })).toBeTruthy();
     expect(screen.getByText("10", { selector: ".settings-kv-val" })).toBeTruthy();

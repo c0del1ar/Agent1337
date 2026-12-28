@@ -1,4 +1,3 @@
-import { FileTextIcon } from "../../icons";
 import type { SkillInfo } from "../../../lib/wails";
 import type { SettingsMessage } from "../types";
 
@@ -18,12 +17,9 @@ export function SkillsSettingsTab({
   skillsOpenFolder,
 }: SkillsSettingsTabProps) {
   return (
-              <section className="settings-card" id="settings-skills">
+              <section className="settings-section" id="settings-skills">
                 <div className="settings-card-head">
                   <div className="settings-card-title" role="heading" aria-level={2}>
-                    <span className="settings-card-icon">
-                      <FileTextIcon size={16} />
-                    </span>
                     <span>Skills — project playbooks</span>
                   </div>
                   <button

@@ -1,3 +1,4 @@
+import { ProviderState } from "../ProviderState";
 import { useEffect, useMemo, useState } from "react";
 import {
   CheckIcon,
@@ -148,7 +149,7 @@ function HeroStatus({ status }: { status: BugHuntingStatus }) {
 
   return (
     <div className="hero-status" aria-label="Runtime posture">
-      <span className="hero-status-item">
+      <span className="hero-status-item" title={providerView.detail}>
         <span className={`hero-status-dot ${dotClass}`} />
         {gatewayLabel}
       </span>
@@ -187,6 +188,7 @@ export function EmptyState({
   const openConversation = useChatStore((s) => s.openConversation);
   const openTaskFromStore = useChatStore((s) => s.onOpenTask);
   const pendingWorkspaceId = useChatStore((s) => s.pendingWorkspaceId);
+  const runtimeInfo = useProviderStore((s) => s.info);
   const providerConfigured = useChatStore((s) => s.providerConfigured);
   const tasks = useTaskStore((s) => s.tasks);
   const workspaceId =
@@ -414,21 +416,7 @@ export function EmptyState({
             <div className="home-setup-step">
               <div className="home-step-top">
                 <span className="home-step-name">LLM provider</span>
-                <span
-                  className={`pill ${
-                    providerConfigured === true
-                      ? "pill--ok"
-                      : providerConfigured === false
-                        ? "pill--warn"
-                        : "pill--muted"
-                  }`}
-                >
-                  {providerConfigured === true
-                    ? "Configured"
-                    : providerConfigured === false
-                      ? "Needs setup"
-                      : "Not checked"}
-                </span>
+                <ProviderState info={runtimeInfo} />
               </div>
               <p className="home-step-detail">
                 Chat instructions and task summaries use your configured provider.

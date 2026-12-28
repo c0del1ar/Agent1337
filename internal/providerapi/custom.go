@@ -1,7 +1,7 @@
 package providerapi
 
 // Custom provider (BYO endpoint, issue: user freedom): daftar provider
-// OpenAI-compatible milik user (Ollama, LM Studio, OpenRouter, vLLM,
+// OpenAI-compatible atau Anthropic Messages (Ollama, LM Studio, vLLM,
 // dll) yang disimpan di settings. Endpoint Developer API tetap default;
 // custom aktif hanya bila user memilihnya.
 
@@ -27,13 +27,33 @@ const (
 	SettingCustomActive    = "provider.custom_active"
 )
 
-// CustomProvider satu endpoint OpenAI-compatible milik user.
+// ProtocolAnthropic selects the Messages API. Omitted protocol preserves
+// the OpenAI-compatible contract of all existing connections and presets.
+const ProtocolAnthropic = "anthropic"
+
+func (p CustomProvider) endpoint() (string, error) {
+	if p.Protocol != "" && p.Protocol != ProtocolAnthropic {
+		return "", errors.New("unsupported custom provider protocol")
+	}
+	base, err := ValidateCustomProviderEndpoint(p.BaseURL)
+	if err == nil && p.Protocol == ProtocolAnthropic {
+		u, _ := url.Parse(base)
+		switch path.Base(strings.ToLower(u.Path)) {
+		case "messages", "models", "completions":
+			return "", errors.New("use the API base URL without a method path")
+		}
+	}
+	return base, err
+}
+
+// CustomProvider describes a user-defined endpoint.
 type CustomProvider struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	BaseURL string `json:"baseUrl"` // http(s)://host[:port]/v1 — tanpa /chat/completions
-	APIKey  string `json:"apiKey"`  // boleh kosong (mis. Ollama lokal)
-	Model   string `json:"model"`   // model terpilih; kosong = entri pertama /models
+	Protocol string `json:"protocol,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	BaseURL  string `json:"baseUrl"` // http(s)://host[:port]/v1 — tanpa /chat/completions
+	APIKey   string `json:"apiKey"`  // boleh kosong (mis. Ollama lokal)
+	Model    string `json:"model"`   // model terpilih; kosong = entri pertama /models
 	// ClearAPIKey is request-only: set true to explicitly remove the stored
 	// credential for this provider (for example after changing BaseURL to a
 	// different endpoint that must stay keyless). It is never persisted.
@@ -152,7 +172,7 @@ func ParseCustomProviders(raw string) ([]CustomProvider, error) {
 		if p.ClearAPIKey && strings.TrimSpace(p.APIKey) != "" {
 			return nil, fmt.Errorf("custom provider %q: cannot both clear and replace the API key", p.Name)
 		}
-		canonical, err := ValidateCustomProviderEndpoint(p.BaseURL)
+		canonical, err := p.endpoint()
 		if err != nil {
 			return nil, fmt.Errorf("custom provider %q: %s", p.Name, err.Error())
 		}
@@ -283,7 +303,7 @@ func InspectCustomProviders(raw string) CustomCatalogInspection {
 			out.Issues = append(out.Issues, issue)
 			continue
 		}
-		canonical, err := ValidateCustomProviderEndpoint(p.BaseURL)
+		canonical, err := p.endpoint()
 		if err != nil {
 			issue.Error = err.Error()
 			out.Issues = append(out.Issues, issue)
@@ -478,6 +498,29 @@ func unquoteRaw(raw string) string {
 // endpoint custom (ListModels tetap memakai endpoint Developer API).
 // Redirects are blocked and all failures carry a classified, redacted error.
 func ListModelsAt(ctx context.Context, baseURL, key string) ([]ModelInfo, error) {
+	return ListModelsFor(ctx, baseURL, key, "")
+}
+
+// SetProviderHeaders keeps authentication identical for discovery and inference.
+func SetProviderHeaders(req *http.Request, protocol, key string) error {
+	switch protocol {
+	case ProtocolAnthropic:
+		req.Header.Set("anthropic-version", "2023-06-01")
+		if key != "" {
+			req.Header.Set("x-api-key", key)
+		}
+	case "":
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+	default:
+		return &FailureError{Kind: FailureConfiguration, Message: "unsupported custom provider protocol"}
+	}
+	return nil
+}
+
+// ListModelsFor discovers models only on the configured origin and protocol.
+func ListModelsFor(ctx context.Context, baseURL, key, protocol string) ([]ModelInfo, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
 		return nil, &FailureError{Kind: FailureNotConfigured, Message: "base URL is empty"}
@@ -496,32 +539,74 @@ func ListModelsAt(ctx context.Context, baseURL, key string) ([]ModelInfo, error)
 	ctx, cancel := context.WithTimeout(ctx, TimeoutHTTP)
 	defer cancel()
 	target := canonical + "/models"
+	var models []ModelInfo
+	// Never follow an endpoint-supplied pagination URL or treat partial lists as complete.
+	for page := 0; page < 20; page++ {
+		result, err := getModelsPage(ctx, target, key, protocol)
+		if page > 0 && IsDiscoveryUnsupported(err) {
+			// The first page already proved discovery is supported. A bad
+			// cursor must not authorize a manual-model confirmation.
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		models = append(models, result.Data...)
+		if protocol != ProtocolAnthropic || !result.HasMore {
+			return models, nil
+		}
+		if result.LastID == "" || len(result.Data) == 0 {
+			break
+		}
+		next := canonical + "/models?after_id=" + url.QueryEscape(result.LastID)
+		if next == target {
+			break
+		}
+		target = next
+	}
+	return nil, &FailureError{Kind: FailureVerificationUnavailable, Message: "incomplete provider model list"}
+}
+
+type modelsPage struct {
+	modelsResponse
+	HasMore bool   `json:"has_more"`
+	LastID  string `json:"last_id"`
+}
+
+func getModelsPage(ctx context.Context, target, key, protocol string) (*modelsPage, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, &FailureError{Kind: FailureConnection, Message: "invalid provider request URL"}
 	}
 	req.Header.Set("Accept", "application/json")
-	if key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
+	if err := SetProviderHeaders(req, protocol, key); err != nil {
+		return nil, err
 	}
 	resp, err := HTTPClient().Do(req)
 	if err != nil {
 		return nil, safeTransportError("provider unreachable", err, key)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err := interpretStatus(resp.StatusCode, body, key); err != nil {
 		return nil, err
 	}
-	var parsed modelsResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
+	if readErr != nil || len(body) > 1<<20 {
+		return nil, &FailureError{Kind: FailureVerificationUnavailable, Message: "incomplete provider model list"}
+	}
+	var parsed modelsPage
+	var dst any = &parsed.modelsResponse
+	if protocol == ProtocolAnthropic {
+		dst = &parsed
+	}
+	if err := json.Unmarshal(body, dst); err != nil {
 		return nil, &FailureError{
 			Kind:    FailureVerificationUnavailable,
 			Message: "invalid /models response from provider",
 			Cause:   err,
 		}
 	}
-	return parsed.Data, nil
+	return &parsed, nil
 }
 
 // EffectiveChatEndpoint returns the resolved endpoint and credential for

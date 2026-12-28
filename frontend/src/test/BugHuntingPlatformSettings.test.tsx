@@ -30,13 +30,14 @@ describe("Settings: Bug Hunting Platform mode", () => {
     vi.spyOn(wails, "getSettings").mockResolvedValue({});
     renderSettings();
 
-    fireEvent.click(screen.getByRole("button", { name: /Bug Hunting Platform/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Platforms/i }));
 
     const toggle = await screen.findByRole("switch", {
       name: /Toggle Bug Hunting Platform mode globally/i,
     });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.getAllByText("Bug Hunting Platform").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Bug Hunting Platform")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Platforms");
     expect(screen.getByText("Mode")).toBeTruthy();
   });
 
@@ -45,7 +46,7 @@ describe("Settings: Bug Hunting Platform mode", () => {
     const save = vi.spyOn(wails, "saveSettings").mockResolvedValue({});
     renderSettings();
 
-    fireEvent.click(screen.getByRole("button", { name: /Bug Hunting Platform/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Platforms/i }));
     const toggle = await screen.findByRole("switch", {
       name: /Toggle Bug Hunting Platform mode globally/i,
     });
@@ -61,7 +62,7 @@ describe("Settings: Bug Hunting Platform mode", () => {
     vi.spyOn(wails, "getSettings").mockResolvedValue({ "bugbounty.enabled": `"true"` });
     renderSettings();
 
-    fireEvent.click(screen.getByRole("button", { name: /Bug Hunting Platform/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Platforms/i }));
     const toggle = await screen.findByRole("switch", {
       name: /Toggle Bug Hunting Platform mode globally/i,
     });
@@ -80,7 +81,7 @@ describe("Settings: computer control opt-in", () => {
     const save = vi.spyOn(wails, "saveSettings").mockResolvedValue({});
     renderSettings();
 
-    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
     const toggle = await screen.findByRole("switch", { name: /Allow computer control/i });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
 
@@ -97,7 +98,7 @@ describe("Settings: computer control opt-in", () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
     const save = vi.spyOn(wails, "saveSettings").mockResolvedValue({});
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
     const toggle = await screen.findByRole("switch", { name: /Allow computer control/i });
     fireEvent.click(toggle);
     expect(save).not.toHaveBeenCalled();
@@ -107,7 +108,7 @@ describe("Settings: computer control opt-in", () => {
   it("reads a stored true value on open", async () => {
     vi.spyOn(wails, "getSettings").mockResolvedValue({ "computer.enabled": `"true"` });
     renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /Shell & Security/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
     const toggle = await screen.findByRole("switch", { name: /Allow computer control/i });
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
   });

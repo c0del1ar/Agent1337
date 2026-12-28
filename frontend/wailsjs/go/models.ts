@@ -1323,6 +1323,7 @@ export namespace main {
 		}
 	}
 	export class ProviderInfo {
+	    protocol?: string;
 	    baseUrl: string;
 	    model: string;
 	    hasKey: boolean;
@@ -1338,6 +1339,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.protocol = source["protocol"];
 	        this.baseUrl = source["baseUrl"];
 	        this.model = source["model"];
 	        this.hasKey = source["hasKey"];
@@ -2446,6 +2448,7 @@ export namespace programs {
 export namespace providerapi {
 	
 	export class CustomProvider {
+	    protocol?: string;
 	    id: string;
 	    name: string;
 	    baseUrl: string;
@@ -2459,6 +2462,7 @@ export namespace providerapi {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.protocol = source["protocol"];
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.baseUrl = source["baseUrl"];

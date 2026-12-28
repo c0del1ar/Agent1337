@@ -59,7 +59,7 @@ the main workspace; projects are data roots, not separate databases.
   policy/scope blocks, approvals, mode changes, settings changes, provider
   tests, MCP calls, browser login actions, agent events, workspace/playbook
   changes, and report exports. Secret-shaped keys are redacted centrally.
-- **Audit export** (Settings → Privacy & Audit) writes a copy to a path you
+- **Audit export** (Settings → Security & Privacy) writes a copy to a path you
   choose; audit is never uploaded by the app.
 - **Network activity** only happens through tools/browser/provider/MCP you
   configure or invoke; Agent1337 is local-first, not a hosted service.
@@ -145,7 +145,7 @@ database as a whole still lacks a global encryption-at-rest guarantee.
   or **Operations → Approvals**. Timeouts auto-deny; you can deny and re-plan.
 - **Tool reports missing binary:** Library → Tools shows binary availability;
   install the required program or choose an available alternative tool.
-- **MCP server fails to connect:** use Settings → MCP Servers diagnostics/test/
+- **MCP server fails to connect:** use Settings → Connections diagnostics/test/
   restart; verify transport command/URL and env/headers. Wedged servers are
   killed on timeout and respawned lazily.
 - **Scope-blocked output:** confirm the project's Authorized Scope entries,

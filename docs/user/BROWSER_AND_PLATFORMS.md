@@ -15,14 +15,14 @@ registry contract in
   WebDriver BiDi.
 - Browsers are detected from installed binaries (PATH, per-OS install
   locations, and Playwright cache). **The app never downloads a browser.**
-- In **Settings → Bug Hunting Platform**, the browser selector supports
+- In **Settings → Platforms**, the browser selector supports
   `auto` (prefers the OS default browser when it is a supported family, then
   family order) or a pinned path. Headless mode can be enabled in settings.
   Switching browser/headless closes open sessions.
 
 ## Platform login sessions
 
-1. Open **Settings → Bug Hunting Platform** (platform sessions section).
+1. Open **Settings → Platforms** (platform sessions section).
 2. Click **Login** for HackerOne or Bugcrowd. A visible login window opens
    using the app's persistent profile.
 3. Type your credentials there — credentials never enter Agent1337, chat,

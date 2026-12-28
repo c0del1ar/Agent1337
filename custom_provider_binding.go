@@ -1,7 +1,7 @@
 package main
 
 // Custom provider (BYO endpoint): user menambahkan provider
-// OpenAI-compatible miliknya sendiri — base URL + key (opsional untuk
+// OpenAI-compatible atau Anthropic Messages — base URL + key (opsional untuk
 // server lokal) + model. Endpoint Developer API tetap default; custom
 // hanya aktif bila dipilih user. Key disimpan di settings lokal dengan
 // enkripsi AES-256-GCM yang sama seperti provider.api_key dan TIDAK
@@ -24,7 +24,7 @@ func (a *App) listActiveModels(settings map[string]string) ([]providerapi.ModelI
 	res := providerapi.ResolveCustomRoute(settings)
 	switch res.State {
 	case providerapi.CustomRouteValid:
-		return providerapi.ListModelsAt(a.ctx, res.Provider.BaseURL, res.Provider.APIKey)
+		return providerapi.ListModelsFor(a.ctx, res.Provider.BaseURL, res.Provider.APIKey, res.Provider.Protocol)
 	case providerapi.CustomRouteNone:
 		// managed route below
 	default:
@@ -132,6 +132,9 @@ func preserveCustomKeys(incoming, stored []providerapi.CustomProvider, clearFlag
 	for i, p := range incoming {
 		clear := i < len(clearFlags) && clearFlags[i]
 		old, exists := byID[p.ID]
+		if exists && old.Protocol != p.Protocol {
+			return nil, &providerapi.FailureError{Kind: providerapi.FailureSaveFailed, Message: "create a separate connection to change protocol"}
+		}
 		if clear {
 			if strings.TrimSpace(p.APIKey) != "" {
 				return nil, &providerapi.FailureError{
@@ -382,7 +385,7 @@ func (a *App) recordCustomTargetFailureIfActive(settings map[string]string, cp p
 		return
 	}
 	if cfg.CustomID == cp.ID && providerapi.EquivalentEndpoint(cfg.BaseURL, cp.BaseURL) &&
-		cfg.Model == cp.Model && cfg.APIKey == cp.APIKey {
+		cfg.Protocol == cp.Protocol && cfg.Model == cp.Model && cfg.APIKey == cp.APIKey {
 		a.recordProviderVerificationAt(seq, cfg, state)
 	}
 }
@@ -458,11 +461,11 @@ func (a *App) CustomProviderActivate(id string, options ProviderActivationOption
 		}, nil
 	}
 	targetFingerprint := customProviderFingerprint(CustomProviderForFingerprint{
-		ID: cp.ID, BaseURL: cp.BaseURL, Model: cp.Model, APIKey: cp.APIKey,
+		ID: cp.ID, Protocol: cp.Protocol, BaseURL: cp.BaseURL, Model: cp.Model, APIKey: cp.APIKey,
 	})
 	verifySeq := a.beginProviderVerification()
 
-	models, probeErr := providerapi.ListModelsAt(a.ctx, cp.BaseURL, cp.APIKey)
+	models, probeErr := providerapi.ListModelsFor(a.ctx, cp.BaseURL, cp.APIKey, cp.Protocol)
 	model := cp.Model
 	verified := false
 	state := providerapi.VerificationActiveUnverified
@@ -684,11 +687,11 @@ func (a *App) CustomProviderModels(id string) ([]string, error) {
 			continue
 		}
 		verifySeq := a.beginProviderVerification()
-		models, err := providerapi.ListModelsAt(a.ctx, p.BaseURL, p.APIKey)
+		models, err := providerapi.ListModelsFor(a.ctx, p.BaseURL, p.APIKey, p.Protocol)
 		cfg, cfgErr := providerRouteFromSettings(settings)
 		isActive := cfgErr == nil && cfg.Custom && cfg.CustomID == p.ID &&
 			providerapi.EquivalentEndpoint(cfg.BaseURL, p.BaseURL) &&
-			cfg.Model == p.Model && cfg.APIKey == p.APIKey
+			cfg.Protocol == p.Protocol && cfg.Model == p.Model && cfg.APIKey == p.APIKey
 		if err != nil {
 			if isActive {
 				kind, _ := providerapi.ClassifyFailure(err)

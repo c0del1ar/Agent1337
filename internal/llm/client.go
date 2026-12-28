@@ -18,10 +18,11 @@ import (
 
 // Config client provider.
 type Config struct {
-	BaseURL string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
-	APIKey  string
-	Model   string
-	Timeout time.Duration // per request (default 120s)
+	Protocol string
+	BaseURL  string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
+	APIKey   string
+	Model    string
+	Timeout  time.Duration // per request (default 120s)
 	// ReasoningEffort low|medium|high — kosong = auto (field tidak
 	// dikirim). Hanya model reasoning yang menerimanya; endpoint lain
 	// bisa menolak param tak dikenal dan error-nya terlihat jujur di
@@ -29,7 +30,7 @@ type Config struct {
 	ReasoningEffort string
 }
 
-// Client OpenAI-compatible.
+// Client streams responses from the configured provider.
 type Client struct {
 	cfg  Config
 	http *http.Client
@@ -136,18 +137,26 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 	if req.ReasoningEffort == "" {
 		req.ReasoningEffort = c.cfg.ReasoningEffort
 	}
-	body, err := json.Marshal(req)
+	var body []byte
+	var err error
+	path := "/chat/completions"
+	if c.cfg.Protocol == providerapi.ProtocolAnthropic {
+		path = "/messages"
+		body, err = marshalAnthropic(req)
+	} else {
+		body, err = json.Marshal(req)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("llm: marshal request: %w", err)
 	}
-	url := strings.TrimRight(c.cfg.BaseURL, "/") + "/chat/completions"
+	url := strings.TrimRight(c.cfg.BaseURL, "/") + path
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	if c.cfg.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	if err := providerapi.SetProviderHeaders(httpReq, c.cfg.Protocol, c.cfg.APIKey); err != nil {
+		return nil, err
 	}
 
 	resp, err := c.http.Do(httpReq)
@@ -172,6 +181,9 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 		return nil, &ErrStatus{Status: resp.StatusCode, Body: body}
 	}
 
+	if c.cfg.Protocol == providerapi.ProtocolAnthropic {
+		return readAnthropicSSE(resp.Body, onEvent)
+	}
 	return readSSE(resp.Body, onEvent, c.cfg.APIKey)
 }
 
@@ -259,8 +271,8 @@ func (c *Client) Ping(ctx context.Context) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	if c.cfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	if err := providerapi.SetProviderHeaders(req, c.cfg.Protocol, c.cfg.APIKey); err != nil {
+		return 0, err
 	}
 	start := time.Now()
 	resp, err := c.http.Do(req)

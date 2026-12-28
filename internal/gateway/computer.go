@@ -7,7 +7,7 @@ import (
 
 // SettingComputerEnabled adalah opt-in global untuk tool computer_*
 // (kontrol layar/mouse/keyboard lokal). Default MATI; ditulis user lewat
-// Settings → Shell & Security. Gateway menolak seluruh tool computer_*
+// Settings → Execution. Gateway menolak seluruh tool computer_*
 // selama setting ini false.
 const SettingComputerEnabled = "computer.enabled"
 

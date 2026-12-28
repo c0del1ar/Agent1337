@@ -422,7 +422,7 @@ export function TaskSidebar({
                 </div>
                 <div className="workspace-context-row">
                   <span className="pp-context-label">Model provider</span>
-                  <span className="workspace-context-val">{providerView.label}</span>
+                  <span className="workspace-context-val" title={providerView.detail}>{providerView.label}</span>
                 </div>
                 <div className="workspace-context-row">
                   <span className="pp-context-label">Local Ledger</span>
