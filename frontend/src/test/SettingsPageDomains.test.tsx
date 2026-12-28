@@ -212,6 +212,34 @@ describe("SettingsPage lifecycle and navigation", () => {
     expect(pane.scrollTop).toBe(78);
   });
 
+  it("traps keyboard focus in a discard confirmation and restores it on Escape", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "https://api.test/v1", model: "m1", hasKey: true,
+    });
+    vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "" });
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
+    const { props } = renderSettings({ initialTab: "runtime" });
+    const input = await screen.findByLabelText("Developer API key");
+    fireEvent.change(input, { target: { value: "synthetic-draft" } });
+    const back = screen.getByRole("button", { name: "Back to workspace" });
+    back.focus();
+    fireEvent.click(back);
+
+    const dialog = screen.getByRole("alertdialog", { name: "Discard unsaved provider changes" });
+    expect(dialog).toHaveAccessibleDescription(/Closing Settings discards unsaved edits/);
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    expect(screen.getByRole("button", { name: "Discard and close" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(back).toHaveFocus();
+    expect(input).toHaveValue("synthetic-draft");
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
   it("ignores stale initial-load responses after close and reopen", async () => {
     let resolveFirst!: (value: ProviderInfo | null) => void;
     let resolveSecond!: (value: ProviderInfo | null) => void;

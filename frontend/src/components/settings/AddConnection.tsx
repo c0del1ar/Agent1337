@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { normalizeEndpointForUi, type ProviderSettingsController } from "./hooks/useProviderSettings";
 import { endpointError, storageCopy } from "./providerFields";
 import { ModelChoices } from "./ModelChoices";
@@ -6,6 +6,10 @@ import { ModelChoices } from "./ModelChoices";
 type Props = { provider: ProviderSettingsController };
 
 export function AddConnection({ provider: p }: Props) {
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    stepHeading.current?.focus();
+  }, [p.setup]);
   const [search, setSearch] = useState("");
   const { providerDraft: draft, setProviderDraft, preset, cpMsg } = p;
   const required = preset && !preset.keyOptional;
@@ -20,9 +24,9 @@ export function AddConnection({ provider: p }: Props) {
   return (
     <fieldset className="runtime-fields provider-form" disabled={p.busy}>
       <div className="runtime-actions">
-        <strong>
+        <h2 ref={stepHeading} tabIndex={-1} className="runtime-step-heading">
           Step {p.setup} of 3 · {p.setup === 1 ? "Choose provider type" : "Endpoint and authentication"}
-        </strong>
+        </h2>
         <button className="btn btn--ghost" onClick={p.cancelSetup}>
           Cancel
         </button>
@@ -96,17 +100,18 @@ export function AddConnection({ provider: p }: Props) {
               aria-label="Custom provider name"
               className="input"
               required
+              aria-describedby={!draft.name.trim() ? "setup-name-hint" : undefined}
               value={draft.name}
               onChange={(e) => setProviderDraft({ ...draft, name: e.target.value })}
             />
           </label>
-          {!draft.name.trim() && <span>Enter a connection name.</span>}
+          {!draft.name.trim() && <span id="setup-name-hint">Enter a connection name.</span>}
           <label className="field">
             Base URL
             <input
               aria-label="Custom provider base URL"
-              aria-describedby="endpoint-guide"
-              aria-invalid={!!draft.baseUrl && !!urlError}
+              aria-describedby={duplicate ? "endpoint-guide setup-duplicate" : "endpoint-guide"}
+              aria-invalid={(!!draft.baseUrl && !!urlError) || !!duplicate}
               className="input"
               value={draft.baseUrl}
               onChange={(e) => setProviderDraft({ ...draft, baseUrl: e.target.value, apiKey: "" })}
@@ -117,12 +122,16 @@ export function AddConnection({ provider: p }: Props) {
               "Include the API prefix, such as https://example.org/v1. Changing this URL clears the draft key."}
           </span>
           {duplicate && !p.busy && (
-            <p role="alert">Already saved as {duplicate.name}. Select that connection to edit it.</p>
+            <p id="setup-duplicate" role="alert">
+              Already saved as {duplicate.name}. Select that connection to edit it.
+            </p>
           )}
           <label className="field">
             API key {required ? "(required)" : "(optional for servers without authentication)"}
             <input
               className="input"
+              required={required}
+              aria-describedby="setup-storage"
               autoComplete="off"
               aria-label={(preset?.name || "Custom provider") + " API key"}
               type={p.showProviderKey ? "text" : "password"}
@@ -133,7 +142,9 @@ export function AddConnection({ provider: p }: Props) {
           <button className="btn btn--ghost" onClick={() => p.setShowProviderKey(!p.showProviderKey)}>
             {p.showProviderKey ? "Hide key" : "Show key"}
           </button>
-          <span className="settings-note">{storageCopy}</span>
+          <span className="settings-note" id="setup-storage">
+            {storageCopy}
+          </span>
           <p>
             Save this connection as inactive, then check its model list. Your current route stays unchanged.
           </p>
@@ -165,24 +176,31 @@ export function AddConnection({ provider: p }: Props) {
 
 export function SetupModels({ provider: p }: Props) {
   const { discovery, providerDraft: draft } = p;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   const valid = draft.model.trim() && (discovery?.models?.includes(draft.model) || discovery?.error);
   return (
     <>
-      <strong>Step 3 of 3 · Choose model and verify</strong>
+      <h2 ref={heading} tabIndex={-1} className="runtime-step-heading">
+        Step 3 of 3 · Choose model and verify
+      </h2>
       <p>Saved as inactive. Leaving setup keeps this connection.</p>
       <ModelChoices provider={p} />
       <fieldset className="runtime-fields" disabled={p.busy || p.draftStale}>
         {discovery?.error && (
           <>
-            <label>
+            <label className="field">
               Manual model ID
               <input
                 className="input"
+                aria-describedby="setup-manual-warning"
                 value={draft.model}
                 onChange={(e) => p.setProviderDraft({ ...draft, model: e.target.value })}
               />
             </label>
-            <p>
+            <p id="setup-manual-warning">
               Manual IDs are unverified and chat may fail. Activation checks again. Only unsupported discovery
               can prompt for unverified activation.
             </p>

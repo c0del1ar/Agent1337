@@ -32,7 +32,9 @@ export function RuntimeOverview({ provider: p }: Props) {
       <div>
         <h2>Current route</h2>
         <strong>{info.custom ? info.customName || "Custom provider" : managed}</strong>
-        <ProviderState info={info} />
+        <span role="status">
+          <ProviderState info={info} />
+        </span>
         <p className="mono">
           {info.protocol === "anthropic" && "Anthropic Messages · "}
           {info.baseUrl} · {info.model || "No model selected"}

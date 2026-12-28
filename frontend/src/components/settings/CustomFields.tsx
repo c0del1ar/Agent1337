@@ -48,7 +48,11 @@ export function CustomFields({ provider }: { provider: ProviderSettingsControlle
         />
       </label>
       <span className="settings-note">Changing the URL clears any draft key and removal choice.</span>
-      {urlError && <p id="edit-url-error" role="alert">{urlError}</p>}
+      {urlError && (
+        <p id="edit-url-error" role="alert">
+          {urlError}
+        </p>
+      )}
       {endpointChanged && hasStoredCustomKey && (
         <div className="provider-endpoint-warning" role="alert">
           <p className="settings-note">
@@ -94,13 +98,14 @@ export function CustomFields({ provider }: { provider: ProviderSettingsControlle
           </label>
         </div>
       )}
-      <label className="field">
-        <span>API key (optional for local servers)</span>
+      <div className="field">
+        <label htmlFor="edit-provider-key">API key (optional for local servers)</label>
         <div className="provider-key-wrap">
           <input
             className="input settings-input mono"
             type={showProviderKey ? "text" : "password"}
             value={providerDraft.apiKey}
+            id="edit-provider-key"
             aria-label="Provider API key"
             placeholder={
               clearProviderKey && !providerDraft.apiKey.trim()
@@ -125,7 +130,7 @@ export function CustomFields({ provider }: { provider: ProviderSettingsControlle
             {showProviderKey ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
           </button>
         </div>
-      </label>
+      </div>
       <label className="field">
         <span>
           {activeCustomSelected
@@ -137,12 +142,13 @@ export function CustomFields({ provider }: { provider: ProviderSettingsControlle
           value={providerDraft.model}
           aria-label="Provider model"
           aria-invalid={activeModelError ? true : undefined}
+          aria-describedby={activeModelError ? "edit-model-error" : undefined}
           title="Used when /models discovery is unsupported; manual activation requires explicit confirmation"
           onChange={(e) => setProviderDraft({ ...providerDraft, model: e.target.value })}
         />
       </label>
       {activeModelError && (
-        <p className="settings-feedback text-error" role="alert">
+        <p id="edit-model-error" className="settings-feedback text-error" role="alert">
           {activeModelError}
         </p>
       )}
