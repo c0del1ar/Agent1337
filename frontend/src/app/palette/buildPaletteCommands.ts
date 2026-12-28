@@ -18,7 +18,7 @@ export interface PaletteCommandActions {
   openApprovals: () => void;
   toggleTasks: () => void;
   toggleSidebar: () => void;
-  openSettings: (tab?: "runtime" | "connections") => void;
+  openSettings: (tab?: "runtime" | "connections" | "skills" | "playbooks") => void;
   openShortcuts: () => void;
   openAttackMatrix: () => void;
   exportConversationReport: (convId: string) => void;
@@ -68,6 +68,8 @@ export function buildPaletteCommands({
     { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G", section: "Actions", run: () => actions.openApprovals() },
     { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T", section: "Actions", run: actions.toggleTasks },
     { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B", section: "Actions", run: actions.toggleSidebar },
+    { id: "open-skills", label: "Open Library Skills", section: "Actions", run: () => actions.openSettings("skills") },
+    { id: "open-playbooks", label: "Open Library Playbooks", section: "Actions", run: () => actions.openSettings("playbooks") },
     { id: "open-runtime", label: "Open AI Runtime", section: "Actions", run: () => actions.openSettings("runtime") },
     { id: "open-connections", label: "Open Connections", section: "Actions", run: () => actions.openSettings("connections") },
     { id: "open-settings", label: "Open settings", section: "Actions", run: () => actions.openSettings() },

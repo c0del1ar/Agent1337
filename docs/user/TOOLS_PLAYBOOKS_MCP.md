@@ -46,7 +46,8 @@ For authoring a tool, see [../../DESIGN/TOOLS.md](../../DESIGN/TOOLS.md).
 
 ## MCP integrations
 
-- **Settings → Connections** registers your own MCP servers.
+- **Settings → Connections** registers and manages MCP servers.
+- **Library → Integrations** shows status, tools and diagnostics. Only allowed tools can be referenced in chat. Use **Open Connections** to configure the server.
 - Supported transports: `stdio` (command/args/env), streamable-HTTP (`http`),
   and legacy SSE (`sse`) using a URL; HTTP/SSE servers may send headers for
   authentication.
@@ -70,8 +71,8 @@ gateway still mediates every model call.
 
 - Skills are Markdown procedures in `.skills/` under the workspace/project
   root. The model sees an index and calls `skill_load` for the full body.
-- **Settings → Skills** lists discovered skills with enable/disable toggles
-  and usage counts. Disabled skills are excluded from the index.
+- **Library → Skills** lists discovered skills with enable/disable toggles
+  and usage counts. Reveal opens the selected skill’s location. Open .skills folder opens the catalog folder. Disabled skills are excluded from the index.
 - **Managed wordlists** (`wl:<name>`) resolve server-side only inside
   `<workspace>/wordlists/`; `..`, absolute names, and escaping symlinks are
   rejected. These are operator-placed files — keep secrets out of that folder.

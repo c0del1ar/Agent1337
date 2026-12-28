@@ -59,7 +59,7 @@ describe("Home / Command Center", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Create first project/ }));
     expect(onCreateProject).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: /Open settings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Open AI Runtime/ }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 

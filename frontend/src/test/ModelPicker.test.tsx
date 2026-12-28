@@ -63,7 +63,7 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     expect(screen.getByText("Not configured")).toBeTruthy();
   });
 
-  it("opens menu and shows unconfigured message with Configure in Settings button", async () => {
+  it("opens menu and shows unconfigured message with a Manage providers link", async () => {
     vi.spyOn(wails, "providerGet").mockResolvedValue({
       baseUrl: "https://api.agent1337.internal",
       model: "",
@@ -97,7 +97,7 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
 
     expect(screen.getByText("Developer API key is not configured.")).toBeTruthy();
 
-    const configBtn = screen.getByRole("button", { name: /Configure in Settings/i });
+    const configBtn = screen.getByRole("menuitem", { name: "Manage providers" });
     expect(configBtn).toBeTruthy();
     await act(async () => {
       fireEvent.click(configBtn);
@@ -106,7 +106,7 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("allows switching to custom provider when Developer API is unconfigured", async () => {
+  it("offers no provider activation or cross-provider discovery when disconnected", async () => {
     vi.spyOn(wails, "providerGet").mockResolvedValue({
       baseUrl: "https://api.agent1337.internal",
       model: "",
@@ -158,14 +158,10 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
       fireEvent.click(trigger);
     });
 
-    const ollamaBtn = screen.getByRole("menuitemradio", { name: /Ollama Local/i });
-    expect(ollamaBtn).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.click(ollamaBtn);
-    });
-
-    expect(activateSpy).toHaveBeenCalledWith("cp_ollama", {});
+    expect(screen.queryByText(/Ollama Local/)).toBeNull();
+    expect(screen.queryByRole("menuitemradio")).toBeNull();
+    expect(activateSpy).not.toHaveBeenCalled();
+    expect(wails.customProvidersList).not.toHaveBeenCalled();
   });
 
   it("displays model list and selects model when provider is connected", async () => {
@@ -208,6 +204,15 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
       fireEvent.click(trigger);
     });
 
+    const selected = screen.getByRole("menuitemradio", { name: "agent1337-core", checked: true });
+    expect(selected).toHaveFocus();
+    fireEvent.keyDown(selected, {key:"ArrowDown"});
+    expect(screen.getByRole("menuitemradio",{name:"agent1337-deep"})).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, {key:"Escape"});
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.keyDown(trigger, {key:"ArrowDown"});
+    expect(screen.getByText(/new turns across conversations/)).toBeVisible();
     const deepModelBtn = screen.getByRole("menuitemradio", { name: "agent1337-deep" });
     expect(deepModelBtn).toBeTruthy();
 
@@ -216,5 +221,21 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     });
 
     expect(setModelSpy).toHaveBeenCalledWith("agent1337-deep");
+  });
+  it("retries failed discovery for the active connection and keeps errors private", async () => {
+    vi.spyOn(wails,"providerGet").mockResolvedValue({custom:true,customName:"Local",model:"old",hasKey:false,baseUrl:"http://localhost/v1"});
+    vi.spyOn(wails,"getSettings").mockResolvedValue({});
+    const discover=vi.spyOn(wails,"providerModels").mockRejectedValueOnce(new Error("401 private-value")).mockResolvedValue(["old","new"]);
+    const inactive=vi.spyOn(wails,"customProviderModels");
+    render(<Composer disabled={false} onEnsureConversation={vi.fn()} onOpenSettings={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button",{name:"Model: old"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Authentication failed");
+    expect(screen.queryByText(/private-value/)).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem",{name:"Retry"}));
+    const selected = await screen.findByRole("menuitemradio", { name: "old", checked: true });
+    expect(selected).toBeVisible();
+    expect(selected).toHaveFocus();
+    expect(discover).toHaveBeenCalledTimes(2);
+    expect(inactive).not.toHaveBeenCalled();
   });
 });

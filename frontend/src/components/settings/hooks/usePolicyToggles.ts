@@ -15,36 +15,53 @@ export function usePolicyToggles() {
   const [computerEnabled, setComputerEnabled] = useState(false);
   const [computerMsg, setComputerMsg] = useState<SettingsMessage | null>(null);
 
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
   const load = (alive: () => boolean) => {
-    getSettings().then((settings) => {
-      if (!alive()) return;
-      setBugHuntingMode(parseSetting(settings[SETTING_BUG_HUNTING]) === "true");
-      setComputerEnabled(parseSetting(settings[SETTING_COMPUTER_ENABLED]) === "true");
-    });
+    setBusy(true);
+    setFailed(false);
+    getSettings()
+      .then((settings) => {
+        if (!alive()) return;
+        setBugHuntingMode(parseSetting(settings[SETTING_BUG_HUNTING]) === "true");
+        setComputerEnabled(parseSetting(settings[SETTING_COMPUTER_ENABLED]) === "true");
+      })
+      .catch(() => {
+        if (alive()) setFailed(true);
+      })
+      .finally(() => {
+        if (alive()) setBusy(false);
+      });
   };
 
   const toggleBugHuntingMode = async () => {
+    if (busy || failed) return;
     const next = !bugHuntingMode;
     setBugHuntingMode(next);
     setBugHuntingMsg(null);
+    setBusy(true);
     try {
       await saveSettings({ [SETTING_BUG_HUNTING]: next ? "true" : "false" });
       notifyBugHuntingChanged();
       setBugHuntingMsg({
         kind: "ok",
-        msg: next ? "Bug Hunting Platform mode enabled globally." : "Bug Hunting Platform mode disabled — neutral toolkit.",
+        msg: next
+          ? "Bug Hunting Platform mode enabled globally."
+          : "Bug Hunting Platform mode disabled — neutral toolkit.",
       });
-    } catch (err) {
+    } catch {
       setBugHuntingMode(!next);
-      const detail = String(err).replace(/^Error:\s*/, "");
       setBugHuntingMsg({
         kind: "error",
-        msg: `Could not save Bug Hunting mode. Check workspace storage and retry (${detail}).`,
+        msg: `Could not save Bug Hunting mode. Check workspace storage and retry.`,
       });
+    } finally {
+      setBusy(false);
     }
   };
 
   const toggleComputerControl = async () => {
+    if (busy || failed) return;
     const next = !computerEnabled;
     if (next) {
       const ok = window.confirm(
@@ -54,6 +71,7 @@ export function usePolicyToggles() {
     }
     setComputerEnabled(next);
     setComputerMsg(null);
+    setBusy(true);
     try {
       await saveSettings({ [SETTING_COMPUTER_ENABLED]: next ? "true" : "false" });
       notifyBugHuntingChanged();
@@ -63,17 +81,20 @@ export function usePolicyToggles() {
           ? "Computer control enabled — computer-control tools are callable (approval-gated in Standard/Cautious; skipped in Full Access; audited)."
           : "Computer control disabled.",
       });
-    } catch (err) {
+    } catch {
       setComputerEnabled(!next);
-      const detail = String(err).replace(/^Error:\s*/, "");
       setComputerMsg({
         kind: "error",
-        msg: `Could not save computer control. Check workspace storage and retry (${detail}).`,
+        msg: `Could not save computer control. Check workspace storage and retry.`,
       });
+    } finally {
+      setBusy(false);
     }
   };
 
   return {
+    busy: busy || failed,
+    failed,
     bugHuntingMode,
     bugHuntingMsg,
     toggleBugHuntingMode,

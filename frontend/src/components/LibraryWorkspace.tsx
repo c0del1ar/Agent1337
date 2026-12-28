@@ -2,22 +2,25 @@ import { useEffect, useState } from "react";
 import type { WorkspaceEntry } from "../lib/wails";
 import { ToolsLibrary } from "./library/ToolsLibrary";
 import { PlaybookLibrary } from "./library/PlaybookLibrary";
+import { SkillsLibrary } from "./library/SkillsLibrary";
 import { IntegrationsLibrary } from "./library/IntegrationsLibrary";
 
-export type LibraryTab = "tools" | "playbooks" | "integrations";
+export type LibraryTab = "tools" | "playbooks" | "skills" | "integrations";
 
 export interface LibraryWorkspaceProps {
   projects: WorkspaceEntry[];
   initialTab?: LibraryTab;
+  settingsOpen?: boolean;
   onOpenRun: (runId: string) => void;
   onOpenProjects?: () => void;
-  onOpenSettingsTab?: (tab: "api" | "mcp") => void;
+  onOpenSettingsTab?: (tab: "runtime" | "connections") => void;
   onUseInConversation: (text: string) => void;
 }
 
 export function LibraryWorkspace({
   projects,
   initialTab = "tools",
+  settingsOpen,
   onOpenRun,
   onOpenProjects,
   onOpenSettingsTab,
@@ -38,6 +41,7 @@ export function LibraryWorkspace({
   const tabs: { id: LibraryTab; label: string }[] = [
     { id: "tools", label: "Tools" },
     { id: "playbooks", label: "Playbooks" },
+    { id: "skills", label: "Skills" },
     { id: "integrations", label: "Integrations" },
   ];
 
@@ -48,9 +52,7 @@ export function LibraryWorkspace({
           <span className="ops-eyebrow mono">Library</span>
           <h2 className="ops-title">Capabilities, workflows &amp; connections</h2>
           <p className="ops-sub">
-            One catalog over real backend contracts: registered tools with backend-checked
-            availability, saved Playbook workflows launched through Phase 3 Runs, and configured
-            model providers and MCP servers.
+            Browse tools, build playbooks, manage skills and inspect connections.
           </p>
         </div>
       </header>
@@ -92,14 +94,12 @@ export function LibraryWorkspace({
             seedTool={seedTool}
           />
         </div>
-        <div hidden={tab !== "integrations"} className="library-panel">
-          <IntegrationsLibrary
-            onOpenSettingsTab={onOpenSettingsTab
-              ? (t) => onOpenSettingsTab(t)
-              : undefined}
-            onReferenceInConversation={onUseInConversation}
-          />
-        </div>
+        {tab === "skills" && <div className="library-panel"><SkillsLibrary /></div>}
+        {tab === "integrations" && !settingsOpen && (
+          <div className="library-panel">
+            <IntegrationsLibrary onOpenSettingsTab={onOpenSettingsTab} onReferenceInConversation={onUseInConversation} />
+          </div>
+        )}
       </div>
     </div>
   );

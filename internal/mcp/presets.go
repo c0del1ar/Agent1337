@@ -38,9 +38,9 @@ var catalog = []Preset{
 	{
 		ID:          "burp_suite",
 		Title:       "Burp Suite",
-		Description: "Drive Burp dari percakapan: kirim request, Repeater/Intruder, baca proxy & WebSocket history, scanner issues, Collaborator.",
+		Description: "Connect Burp Suite to the workspace.",
 		Category:    "web",
-		Requires:    "Burp Suite dengan BApp resmi 'MCP Server' (PortSwigger) terpasang dan diaktifkan di tab MCP; default listen http://127.0.0.1:9876.",
+		Requires:    "Burp Suite with the official MCP Server extension enabled.",
 		Docs:        "https://portswigger.net/bappstore/9952290f04ed4f628e624d0aa9dccebc",
 		Server: ServerConfig{
 			Name:      "burp_suite",
@@ -81,9 +81,9 @@ var catalog = []Preset{
 	{
 		ID:          "semgrep",
 		Title:       "Semgrep",
-		Description: "Scan kode dari percakapan dengan engine Semgrep — finding, aturan registry, dan penulisan rule custom.",
+		Description: "Review code findings and rules with Semgrep.",
 		Category:    "sast",
-		Requires:    "semgrep CLI di PATH (pip/pipx/brew install semgrep).",
+		Requires:    "Semgrep CLI on PATH.",
 		Docs:        "https://github.com/semgrep/semgrep",
 		Server: ServerConfig{
 			Name:    "semgrep",
@@ -94,9 +94,9 @@ var catalog = []Preset{
 	{
 		ID:          "playwright",
 		Title:       "Playwright",
-		Description: "Otomasi browser sungguhan: navigasi, klik, isi form, tangkap layar — untuk pengujian aplikasi web target.",
+		Description: "Use a browser session for application testing.",
 		Category:    "browser",
-		Requires:    "Node.js + npx; browser diinstal sekali dengan `npx playwright install`.",
+		Requires:    "Node.js, npx and a Playwright browser.",
 		Docs:        "https://github.com/microsoft/playwright-mcp",
 		Server: ServerConfig{
 			Name:     "playwright",
@@ -108,9 +108,9 @@ var catalog = []Preset{
 	{
 		ID:          "nmap",
 		Title:       "Nmap",
-		Description: "Host discovery, port scan, service/OS enumeration melalui server MCP berbasis nmap — tumpangan langsung ke binary nmap.",
+		Description: "Connect the local Nmap integration.",
 		Category:    "recon",
-		Requires:    "nmap terinstal (package manager) dan Node.js + npx.",
+		Requires:    "Nmap, Node.js and npx.",
 		Docs:        "https://github.com/PhialsBasement/nmap-mcp-server",
 		Server: ServerConfig{
 			Name:     "nmap",
@@ -122,9 +122,9 @@ var catalog = []Preset{
 	{
 		ID:          "github_remote",
 		Title:       "GitHub (official remote)",
-		Description: "Tools GitHub resmi (repo, issues, PR, code search) lewat endpoint hosted streamable-HTTP GitHub — kredensial lewat PAT di auth headers.",
+		Description: "Access repositories, issues and pull requests through GitHub’s hosted service.",
 		Category:    "code",
-		Requires:    "GitHub PAT dengan scope sesuai kebutuhan — setelah install, tempel di auth headers server ini sebagai \"Authorization: Bearer <PAT>\" (tanpa itu server menolak dengan 401).",
+		Requires:    "A scoped GitHub token in the Authorization header.",
 		Docs:        "https://github.com/github/github-mcp-server",
 		Server: ServerConfig{
 			Name:      "github_remote",
@@ -136,9 +136,9 @@ var catalog = []Preset{
 	{
 		ID:          "shodan",
 		Title:       "Shodan",
-		Description: "Host/search/cert/DNS/CVE intelligence melalui Shodan API (Cyreslab-AI shodan-mcp-server, MIT, pin @0.2.0) — search_shodan, get_host_info, get_ssl_info, get_domain_info, CVEDB (free), InternetDB.",
+		Description: "Connect the Shodan API. Some requests use account credits.",
 		Category:    "recon",
-		Requires:    "Node.js + npx dan SHODAN_API_KEY — setel di env server setelah install (tanpa itu server menolak start; CVEDB/InternetDB gratis, query lain memakai kredit akunmu).",
+		Requires:    "Node.js, npx and the server environment variable SHODAN_API_KEY.",
 		Docs:        "https://github.com/Cyreslab-AI/shodan-mcp-server",
 		Server: ServerConfig{
 			Name:     "shodan",
@@ -175,9 +175,9 @@ var catalog = []Preset{
 	{
 		ID:          "censys_platform",
 		Title:       "Censys Platform (official remote)",
-		Description: "Host/attack-surface/CVE intelligence resmi Censys lewat endpoint hosted streamable-HTTP — investigate_host, discover_attack_surface, generate_query, validate_censys_query, retrieve_cve_details.",
+		Description: "Connect the hosted Censys Platform service. Requests use account credits.",
 		Category:    "recon",
-		Requires:    "Censys Platform PAT + Organization ID — setel di auth headers server ini setelah install: Authorization: Bearer <PAT> dan X-Organization-ID: <org-id> (atau pakai tombol OAuth 2.1 di panel). Setiap panggilan memakai kredit platform.",
+		Requires:    "A Censys Platform token and organization ID, or OAuth.",
 		Docs:        "https://docs.censys.com/docs/platform-mcp-server",
 		Server: ServerConfig{
 			Name:      "censys_platform",
@@ -192,9 +192,9 @@ var catalog = []Preset{
 	{
 		ID:          "ghidra",
 		Title:       "Ghidra (GhidraMCP)",
-		Description: "Jembatan reverse-engineering: decompile, list fungsi/string/data, rename simbol pada binary yang terbuka di Ghidra.",
+		Description: "Inspect the open project in Ghidra.",
 		Category:    "re",
-		Requires:    "Ghidra berjalan dengan plugin GhidraMCP aktif dan binary terbuka (bridge HTTP localhost:8080); edit command setelah install agar menunjuk path ABSOLUT bridge_mcp_ghidra.py milikmu.",
+		Requires:    "Ghidra with GhidraMCP active. Set the absolute path to the local bridge script.",
 		Docs:        "https://github.com/LaurieWired/GhidraMCP",
 		Server: ServerConfig{
 			Name:     "ghidra",

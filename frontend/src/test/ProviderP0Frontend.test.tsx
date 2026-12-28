@@ -139,7 +139,8 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     const err = await screen.findByRole("alert");
-    expect(err.textContent).toContain("disk full");
+    expect(err.textContent).toContain("Could not save the provider change");
+    expect(err.textContent).not.toContain("disk full");
     expect((screen.getByLabelText("Provider name") as HTMLInputElement).value).toBe("Renamed");
     expect(screen.queryByText("Provider saved.")).toBeNull();
 
@@ -233,7 +234,8 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove provider" }));
     const err = await screen.findByRole("alert");
-    expect(err.textContent).toContain("cannot write");
+    expect(err.textContent).toContain("Could not save the provider change");
+    expect(err.textContent).not.toContain("cannot write");
     expect(screen.getByRole("button", { name: "Local", current: true })).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
 
@@ -255,7 +257,7 @@ describe("P0.2/P0.5/P0.6 Settings provider flows", () => {
     const onClose = vi.fn();
 
     render(<SettingsPage {...settingsProps({ initialTab: "api", onClose })} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load provider status: db locked");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load provider status: Storage is busy");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(getProvider).toHaveBeenCalledTimes(2));
     await screen.findAllByText(/api\.test/);
@@ -362,7 +364,7 @@ describe("P0.3/P0.5 ModelFlyout inline failures and confirmation", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "m2" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("model m2 is not offered");
+    expect(alert.textContent).toContain("Model unavailable");
     expect(screen.getByRole("menu", { name: "Provider and model" })).toBeTruthy();
     expect(trigger.textContent).toContain("m1");
     expect(setModel).toHaveBeenCalledWith("m2");
@@ -428,7 +430,11 @@ describe("P0.3/P0.5 ModelFlyout inline failures and confirmation", () => {
     const trigger = await screen.findByRole("button", { name: /Model:/i });
     await waitFor(() => expect(trigger.textContent).toContain("Agent1337"));
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Local/ }));
+    expect(screen.queryByRole("menuitemradio", { name: /Local/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", {name:"Manage providers"}));
+    render(<SettingsPage {...settingsProps({ initialTab:"runtime" })} />);
+    fireEvent.click(await screen.findByRole("button", {name:"Local"}));
+    fireEvent.click(screen.getByRole("button", {name:"Use this provider"}));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Authentication failed/i);
@@ -436,7 +442,7 @@ describe("P0.3/P0.5 ModelFlyout inline failures and confirmation", () => {
     expect(active).toBe("");
 
     // Second attempt requests explicit confirmation and still does not switch.
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Local/ }));
+    fireEvent.click(screen.getByRole("button", {name:"Use this provider"}));
     expect(await screen.findByRole("alertdialog", { name: "Confirm manual model activation" })).toBeTruthy();
     expect(trigger.textContent).toContain("Agent1337");
     expect(active).toBe("");
@@ -448,7 +454,7 @@ describe("P0.3/P0.5 ModelFlyout inline failures and confirmation", () => {
   });
 });
 
-describe("P0.3 Library Integrations activation outcomes", () => {
+describe("P0.3 Library handoff to AI Runtime", () => {
   it("handles confirmation_required and blocked activation explicitly", async () => {
     let active = "";
     let attempts = 0;
@@ -487,18 +493,25 @@ describe("P0.3 Library Integrations activation outcomes", () => {
       return activated(local, "active_unverified");
     });
 
-    render(<IntegrationsLibrary />);
+    const open = vi.fn();
+    const library = render(<IntegrationsLibrary onOpenSettingsTab={open} />);
     await screen.findByText("Agent1337 Developer API");
-    const localRow = () => screen.getByText("Local").closest(".integration-compact-row") as HTMLElement;
-    fireEvent.click(within(localRow()).getByRole("button", { name: "Activate" }));
+    expect(screen.queryByRole("button", {name:"Activate"})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:/Open AI Runtime/}));
+    expect(open).toHaveBeenCalledWith("runtime");
+    expect(activate).not.toHaveBeenCalled();
+    library.unmount();
+    render(<SettingsPage {...settingsProps({initialTab:"runtime"})} />);
+    fireEvent.click(await screen.findByRole("button", {name:"Local"}));
+    fireEvent.click(screen.getByRole("button", {name:"Use this provider"}));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Authentication failed/i);
     expect(active).toBe("");
 
-    fireEvent.click(within(localRow()).getByRole("button", { name: "Activate" }));
+    fireEvent.click(screen.getByRole("button", {name:"Use this provider"}));
     expect(await screen.findByRole("alertdialog", { name: "Confirm manual model activation" })).toBeTruthy();
     expect(screen.queryByText(/Activated Local/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Activate without verification" }));
-    expect(await screen.findByText(/Activated Local \(model: llama\)\. Endpoint not verified\./)).toBeTruthy();
+    expect(await screen.findByText(/Active — Local \(model: llama\) · endpoint not verified/)).toBeTruthy();
     expect(activate).toHaveBeenCalledTimes(3);
   });
 });
@@ -584,7 +597,8 @@ describe("P0.4 shared provider store synchronization", () => {
     expect(providerStatusView(null, true, "redirect_blocked").detail).toMatch(/Redirects blocked|redirected/i);
     expect(providerErrorText("model_unavailable", "model x missing")).toContain("Model unavailable");
     expect(providerErrorText("model_unavailable", "model x missing")).toContain("Choose a model");
-    expect(providerErrorText(undefined, "backend message")).toBe("backend message");
+    expect(providerErrorText(undefined, "private-value")).not.toContain("private-value");
+    expect(providerErrorText("auth_failed", "401 private-value")).not.toContain("private-value");
   });
 });
 

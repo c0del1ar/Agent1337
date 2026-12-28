@@ -84,7 +84,8 @@ export async function mcpPresets(): Promise<MCPPreset[]> {
  */
 export async function mcpImportParse(raw: string): Promise<MCPImportResult | null> {
   if (!hasBackend()) return null;
-  return callBinding<MCPImportResult>("MCPImportParse", raw);
+  const result = await callBinding<MCPImportResult>("MCPImportParse", raw);
+  return result && { ...result, candidates: asArray(result.candidates), skipped: asArray(result.skipped) };
 }
 
 /** Kirim jawaban form elicitation (accept + content | decline | cancel). */
@@ -128,12 +129,12 @@ export function parseElicitFields(
  * localhost, tukar token, simpan, probe ulang. Bisa memakan menit —
  * tombolnya disabled + label "waiting" selama await.
  */
-export async function mcpOAuthConnect(server: string): Promise<boolean> {
-  return callBinding<boolean>("MCPOAuthConnect", server);
+export async function mcpOAuthConnect(server: string): Promise<void> {
+  return callBinding<void>("MCPOAuthConnect", server);
 }
 
-export async function mcpOAuthDisconnect(server: string): Promise<boolean> {
-  return callBinding<boolean>("MCPOAuthDisconnect", server);
+export async function mcpOAuthDisconnect(server: string): Promise<void> {
+  return callBinding<void>("MCPOAuthDisconnect", server);
 }
 
 export async function mcpServerTools(
@@ -141,7 +142,7 @@ export async function mcpServerTools(
 ): Promise<MCPServerToolInfo[] | null> {
   if (!hasBackend()) return null;
   try {
-    return await callBinding<MCPServerToolInfo[]>("MCPServerTools", name);
+    return asArray(await callBinding<MCPServerToolInfo[] | null>("MCPServerTools", name));
   } catch {
     return null;
   }
@@ -158,8 +159,8 @@ export async function mcpServerDiag(
   }
 }
 
-export async function mcpServerRestart(name: string): Promise<boolean> {
-  return callBinding<boolean>("MCPServerRestart", name);
+export async function mcpServerRestart(name: string): Promise<void> {
+  return callBinding<void>("MCPServerRestart", name);
 }
 
 export async function mcpOAuthStatus(

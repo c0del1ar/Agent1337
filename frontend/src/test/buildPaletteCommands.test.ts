@@ -101,6 +101,8 @@ describe("buildPaletteCommands — application actions", () => {
       { id: "approval-inbox", label: "Security gate approvals inbox", hint: "Ctrl+G" },
       { id: "toggle-tasks", label: "Toggle tasks panel", hint: "Ctrl+Shift+T" },
       { id: "toggle-sidebar", label: "Toggle navigation sidebar", hint: "Ctrl+B" },
+      { id: "open-skills", label: "Open Library Skills" },
+      { id: "open-playbooks", label: "Open Library Playbooks" },
       { id: "open-runtime", label: "Open AI Runtime" },
       { id: "open-connections", label: "Open Connections" },
       { id: "open-settings", label: "Open settings" },

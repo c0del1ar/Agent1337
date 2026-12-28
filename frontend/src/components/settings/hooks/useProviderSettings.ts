@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { customProviderModels, type ProviderActivationResult } from "../../../lib/wails";
-import { discoveryFailure, providerErrorText } from "../../../lib/providerErrors";
+import { discoveryFailure, providerChangeError, providerErrorText } from "../../../lib/providerErrors";
 import { useProviderStore } from "../../../stores/providerStore";
 import type { SettingsMessage } from "../types";
 
@@ -19,10 +19,6 @@ interface PendingConfirmation {
   name: string;
   model: string;
   token: string;
-}
-
-function errText(err: unknown): string {
-  return String(err instanceof Error ? err.message : err).replace(/^Error:\s*/, "");
 }
 
 export function normalizeEndpointForUi(raw: string): string {
@@ -391,7 +387,7 @@ export function useProviderSettings() {
         setSaved({ kind: "ok", msg: "Model saved for new turns." });
         setTestResult(null);
       } catch (err) {
-        setSaved({ kind: "error", msg: discoveryFailure(err) });
+        setSaved({ kind: "error", msg: providerChangeError(err) });
       }
     });
   };
@@ -412,7 +408,7 @@ export function useProviderSettings() {
         const res = await useProviderStore.getState().activateCustom(id, {});
         handleActivationOutcome(res);
       } catch (err) {
-        setCpMsg({ kind: "error", msg: errText(err) });
+        setCpMsg({ kind: "error", msg: providerChangeError(err) });
       } finally {
         setCpBusy("");
       }
@@ -431,7 +427,7 @@ export function useProviderSettings() {
           .activateCustom(pending.id, { confirmationToken: pending.token });
         handleActivationOutcome(res);
       } catch (err) {
-        setCpMsg({ kind: "error", msg: errText(err) });
+        setCpMsg({ kind: "error", msg: providerChangeError(err) });
       } finally {
         setCpBusy("");
       }
@@ -467,7 +463,7 @@ export function useProviderSettings() {
         setSetup(3);
         await probe(added.id, preset?.defaultModel ?? "");
       } catch (err) {
-        setCpMsg({ kind: "error", msg: errText(err) });
+        setCpMsg({ kind: "error", msg: providerChangeError(err) });
       } finally {
         setCpBusy("");
       }
@@ -497,7 +493,7 @@ export function useProviderSettings() {
           setCpMsg({ kind: "ok", msg: "Model saved. Connection remains inactive." });
         }
       } catch (err) {
-        setCpMsg({ kind: "error", msg: errText(err) });
+        setCpMsg({ kind: "error", msg: providerChangeError(err) });
       } finally {
         setCpBusy("");
       }
@@ -514,7 +510,7 @@ export function useProviderSettings() {
           .saveCustomProviders(customs, { dropInvalid: true, expectedRevision: catalogRevision });
         setCpMsg({ kind: "ok", msg: "Provider catalog repaired — invalid entries were removed." });
       } catch (err) {
-        setCpMsg({ kind: "error", msg: errText(err) });
+        setCpMsg({ kind: "error", msg: providerChangeError(err) });
       } finally {
         setCpBusy("");
       }
@@ -585,7 +581,7 @@ export function useProviderSettings() {
         }
       } catch (err) {
         // Preserve the draft and detail pane on failure; show inline error.
-        setCpMsg({ kind: "error", msg: errText(err) });
+        setCpMsg({ kind: "error", msg: providerChangeError(err) });
       } finally {
         setSavingProvider(false);
       }
@@ -606,7 +602,7 @@ export function useProviderSettings() {
         setSaved({ kind: "ok", msg: "Provider removed." });
       } catch (err) {
         // Keep the detail view + draft intact so the user can retry.
-        setCpMsg({ kind: "error", msg: errText(err) });
+        setCpMsg({ kind: "error", msg: providerChangeError(err) });
       } finally {
         setCpBusy("");
       }
@@ -624,7 +620,7 @@ export function useProviderSettings() {
         setPendingConfirmation(null);
         setCpMsg({ kind: "ok", msg: "Back to the Agent1337 API." });
       } catch (err) {
-        setCpMsg({ kind: "error", msg: errText(err) });
+        setCpMsg({ kind: "error", msg: providerChangeError(err) });
       } finally {
         setCpBusy("");
       }

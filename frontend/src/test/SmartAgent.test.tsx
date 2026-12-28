@@ -31,7 +31,7 @@ describe("Settings: Smart Agent performance mode", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
 
-    expect(screen.getByText("Resource Usage")).toBeTruthy();
+    expect(screen.getByText("Resource budget")).toBeTruthy();
     const toggle = screen.getByRole("switch", { name: /Smart Agent resource saving/i });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
 
@@ -45,7 +45,10 @@ describe("Settings: Smart Agent performance mode", () => {
 
     const toggle = screen.getByRole("switch", { name: /Smart Agent resource saving/i });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("Active")).toBeTruthy();
+    const summary = screen.getByText("Current resource limits");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(summary);
+    expect(summary.closest("details")).toHaveAttribute("open");
 
     // Budget read-out reflects the backend constants (internal/perf).
     // Per-tool concurrency and parallel tool calls are both 2 when on.
@@ -58,10 +61,11 @@ describe("Settings: Smart Agent performance mode", () => {
     renderSettings({ smartAgent: false });
     fireEvent.click(screen.getByRole("button", { name: /Execution/i }));
 
+    fireEvent.click(screen.getByText("Current resource limits"));
     expect(screen.getByText("4", { selector: ".settings-kv-val" })).toBeTruthy();
     expect(screen.getByText("10", { selector: ".settings-kv-val" })).toBeTruthy();
     expect(screen.getByText("200 ms")).toBeTruthy();
-    expect(screen.queryByText("Active")).toBeNull();
+    expect(screen.getByRole("switch", { name: /Smart Agent resource saving/i })).not.toBeChecked();
   });
 });
 

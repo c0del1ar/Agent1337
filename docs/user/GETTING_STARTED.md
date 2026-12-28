@@ -66,10 +66,10 @@ copy.
 - **Tasks & Agents / Task drawer** — live task/agent status, results, logs,
   files, detection notes.
 - **Operations** — global Runs, Tasks, Agents, Approvals.
-- **Library** — Tools, Playbooks, Integrations (providers/MCP).
+- **Library** — Tools, Playbooks, Skills and read-only Integrations.
 - **Project Workspace** — Overview, Chats, Runs, Assets, Findings, Reports,
   Authorized Scope, Workbench entry.
-- **Settings** — General, AI Runtime, Connections, Execution, Security & Privacy, Platforms and Skills.
+- **Settings** — General, AI Runtime, Connections, Execution, Security & Privacy and Platforms.
 
 For exact UI behavior and shortcuts, see
 [../UI_UX_BEHAVIOR_MAP.md](../UI_UX_BEHAVIOR_MAP.md).

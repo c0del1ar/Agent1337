@@ -559,10 +559,8 @@ export default function App() {
   );
 
   const openSettings = useCallback((tab: SettingsTab = "basic") => {
-    // Legacy Settings → Playbooks deep link now resolves to the canonical
-    // Library editor; Settings no longer hosts a competing editor.
-    if (tab === "playbooks") {
-      openLibrary("playbooks");
+    if (tab === "playbooks" || tab === "skills") {
+      openLibrary(tab);
       return;
     }
     setSettingsInitialTab(tab);
@@ -896,6 +894,7 @@ export default function App() {
       key={librarySession}
       projects={projects}
       initialTab={libraryInitialTab}
+      settingsOpen={settingsOpen}
       onOpenRun={(runId) => {
         setLibraryOpen(false);
         openOperations(runId);
@@ -987,14 +986,14 @@ export default function App() {
         homeProjects={projects}
         onOpenProject={openProjectWorkspace}
         onCreateProject={() => setCreateProjectOpen(true)}
-        onOpenSettings={() => openSettings()}
+        onOpenSettings={() => openSettings("runtime")}
         onOpenConversation={(id) => void handleOpenConversation(id)}
         onOpenTask={setDrawerTaskId}
       />
       <Composer
         disabled={false}
         onEnsureConversation={ensureConversation}
-        onOpenSettings={() => openSettings()}
+        onOpenSettings={() => openSettings("runtime")}
       />
     </>
   );
@@ -1289,7 +1288,12 @@ export default function App() {
             nativeBypass={settings.nativeBypass}
             showThinking={settings.showThinking}
             smartAgent={settings.smartAgent}
+            preferenceError={settings.preferenceError}
             initialTab={settingsInitialTab}
+            onOpenLibrarySkills={() => {
+              closeSettings();
+              openLibrary("skills");
+            }}
             onOpenLibraryPlaybooks={() => {
               closeSettings();
               openLibrary("playbooks");

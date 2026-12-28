@@ -6,18 +6,15 @@ import { SettingsSidebar } from "./settings/SettingsSidebar";
 import { BasicSettingsTab } from "./settings/tabs/BasicSettingsTab";
 import { PerformanceSettingsTab } from "./settings/tabs/PerformanceSettingsTab";
 import { ProviderSettingsTab } from "./settings/tabs/ProviderSettingsTab";
-import { AccessPolicies, ShellSecurityTab } from "./settings/tabs/ShellSecurityTab";
+import { PolicyEditor, ShellSecurityTab } from "./settings/tabs/ShellSecurityTab";
 import { PlatformsSettingsTab } from "./settings/tabs/PlatformsSettingsTab";
-import { SkillsSettingsTab } from "./settings/tabs/SkillsSettingsTab";
 import { DesktopSettingsTab } from "./settings/tabs/DesktopSettingsTab";
 import { PrivacySettingsTab } from "./settings/tabs/PrivacySettingsTab";
 import { useProviderSettings } from "./settings/hooks/useProviderSettings";
 import { useSecuritySettings } from "./settings/hooks/useSecuritySettings";
 import { usePolicyToggles } from "./settings/hooks/usePolicyToggles";
 import { useWorkspaceSettings } from "./settings/hooks/useWorkspaceSettings";
-import { useSkillsSettings } from "./settings/hooks/useSkillsSettings";
 import { useDesktopSettings } from "./settings/hooks/useDesktopSettings";
-import { usePrivacySettings } from "./settings/hooks/usePrivacySettings";
 import { MCPPanel } from "./MCPPanel";
 import { categories, resolveCategory } from "./settings/categories";
 import "./settings/workspace.css";
@@ -33,8 +30,10 @@ export interface SettingsPageProps {
   smartAgent: boolean;
   initialTab?: SettingsTab;
   /** Legacy deep-link target: Settings → Playbooks now redirects to Library. */
+  onOpenLibrarySkills?: () => void;
   onOpenLibraryPlaybooks?: () => void;
   onClose: () => void;
+  preferenceError?: string;
   onToggleTheme: () => void;
   onToggleNativeBypass: () => void;
   onToggleShowThinking: () => void;
@@ -48,8 +47,10 @@ export function SettingsPage({
   showThinking,
   smartAgent,
   initialTab,
+  onOpenLibrarySkills,
   onOpenLibraryPlaybooks,
   onClose,
+  preferenceError,
   onToggleTheme,
   onToggleNativeBypass,
   onToggleShowThinking,
@@ -63,20 +64,24 @@ export function SettingsPage({
 
   useEffect(() => {
     if (open && initialTab === "playbooks") onOpenLibraryPlaybooks?.();
-  }, [open, initialTab, onOpenLibraryPlaybooks]);
+    if (open && initialTab === "skills") onOpenLibrarySkills?.();
+  }, [open, initialTab, onOpenLibraryPlaybooks, onOpenLibrarySkills]);
 
   const provider = useProviderSettings();
   const security = useSecuritySettings();
   const workspace = useWorkspaceSettings();
-  const skills = useSkillsSettings();
   const desktop = useDesktopSettings();
   const policy = usePolicyToggles();
-  const privacy = usePrivacySettings();
 
   // Load each domain once per open session. Switching categories must
   // neither discard unsaved fields nor fetch unrelated account data.
   const visited = useRef(new Set<string>());
-  useEffect(() => () => { visited.current = new Set(); }, [open]);
+  useEffect(
+    () => () => {
+      visited.current = new Set();
+    },
+    [open],
+  );
   useEffect(() => {
     const session = visited.current;
     const domain = activeTab === "platforms" ? "execution" : activeTab;
@@ -92,14 +97,19 @@ export function SettingsPage({
         provider.loadIdentity(alive);
         provider.loadCatalog(alive);
         break;
-      case "security": security.load(alive); break;
-      case "skills": skills.load(alive); break;
-      case "execution": policy.load(alive); break;
+      case "security":
+        security.load(alive);
+        break;
+      case "execution":
+        policy.load(alive);
+        break;
     }
   }, [open, activeTab]);
 
+  const [mcpDirty, setMcpDirty] = useState(false);
+  const secondaryDirty = mcpDirty || security.tools.dirty || security.paths.dirty;
   const requestClose = () => {
-    if (provider.isDirty) {
+    if (provider.isDirty || secondaryDirty) {
       setPendingClose(true);
       return;
     }
@@ -119,7 +129,7 @@ export function SettingsPage({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose, provider.isDirty, pendingClose]);
+  }, [open, onClose, provider.isDirty, secondaryDirty, pendingClose]);
 
   const paneRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -154,8 +164,7 @@ export function SettingsPage({
       const canScroll = nav.scrollHeight > nav.clientHeight + 1;
       const atTop = nav.scrollTop <= 0;
       const atBottom = nav.scrollTop + nav.clientHeight >= nav.scrollHeight - 1;
-      const navHandles =
-        canScroll && !(dy < 0 && atTop) && !(dy > 0 && atBottom);
+      const navHandles = canScroll && !(dy < 0 && atTop) && !(dy > 0 && atBottom);
       if (navHandles) return;
       pane.scrollTop += dy;
       e.preventDefault();
@@ -184,12 +193,13 @@ export function SettingsPage({
             className="provider-confirm"
             role="alertdialog"
             aria-modal="true"
-            aria-label="Discard unsaved provider changes"
+            aria-label={secondaryDirty ? "Discard unsaved settings" : "Discard unsaved provider changes"}
           >
-            <div className="provider-confirm-title">Discard unsaved provider changes?</div>
+            <div className="provider-confirm-title">
+              {secondaryDirty ? "Discard unsaved settings?" : "Discard unsaved provider changes?"}
+            </div>
             <p className="provider-confirm-text">
-              Provider settings contain an unsaved draft. Closing now will discard it; the active
-              provider is unchanged.
+              Closing Settings discards unsaved edits. Saved changes stay in effect.
             </p>
             <div className="provider-confirm-actions">
               <button
@@ -203,11 +213,7 @@ export function SettingsPage({
               >
                 Discard and close
               </button>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => setPendingClose(false)}
-              >
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPendingClose(false)}>
                 Keep editing
               </button>
             </div>
@@ -226,26 +232,43 @@ export function SettingsPage({
                 <p>{categories[activeTab][1]}</p>
               </div>
               {activeTab === "runtime" && (
-                <button className="btn btn--primary" disabled={provider.busy} onClick={provider.startAddProvider}>Add provider</button>
+                <button
+                  className="btn btn--primary"
+                  disabled={provider.busy}
+                  onClick={provider.startAddProvider}
+                >
+                  Add provider
+                </button>
               )}
             </header>
+            {preferenceError && (
+              <p className="text-error" role="alert">
+                {preferenceError}
+              </p>
+            )}
             {activeTab === "general" && (
               <BasicSettingsTab
                 theme={theme}
                 showThinking={showThinking}
                 wsInfo={workspace.wsInfo}
                 copiedPath={workspace.copiedPath}
+                workspaceError={workspace.workspaceError}
                 onCopyPath={workspace.copyPath}
                 onToggleTheme={onToggleTheme}
                 onToggleShowThinking={onToggleShowThinking}
               />
             )}
 
+            {(activeTab === "execution" || activeTab === "platforms") && policy.failed && (
+              <p role="alert">
+                Could not load preferences.{" "}
+                <button className="btn btn--ghost" onClick={() => policy.load(() => true)}>
+                  Retry
+                </button>
+              </p>
+            )}
             {activeTab === "execution" && (
-              <PerformanceSettingsTab
-                smartAgent={smartAgent}
-                onToggleSmartAgent={onToggleSmartAgent}
-              />
+              <PerformanceSettingsTab smartAgent={smartAgent} onToggleSmartAgent={onToggleSmartAgent} />
             )}
 
             {activeTab === "runtime" && <ProviderSettingsTab provider={provider} />}
@@ -254,6 +277,7 @@ export function SettingsPage({
               <ShellSecurityTab
                 nativeBypass={nativeBypass}
                 onToggleNativeBypass={onToggleNativeBypass}
+                disabled={policy.busy}
                 computerEnabled={policy.computerEnabled}
                 computerMsg={policy.computerMsg}
                 toggleComputerControl={policy.toggleComputerControl}
@@ -261,37 +285,24 @@ export function SettingsPage({
             )}
 
             {activeTab === "security" && (
-              <AccessPolicies
-                denyList={security.denyList}
-                setDenyList={security.setDenyList}
-                denyMsg={security.denyMsg}
-                savingDeny={security.savingDeny}
-                saveDenyList={security.saveDenyList}
-                pathDenyList={security.pathDenyList}
-                setPathDenyList={security.setPathDenyList}
-                pathDenyMsg={security.pathDenyMsg}
-                savingPathDeny={security.savingPathDeny}
-                savePathDenyList={security.savePathDenyList}
-              />
+              <>
+                <PolicyEditor policy={security.tools} />
+                <PolicyEditor policy={security.paths} paths />
+              </>
             )}
 
-            {activeTab === "connections" && <MCPPanel onDismiss={requestClose} />}
+            {(activeTab === "connections" || visited.current.has("connections")) && (
+              <div hidden={activeTab !== "connections"}>
+                <MCPPanel onDismiss={requestClose} onDirty={setMcpDirty} />
+              </div>
+            )}
 
             {activeTab === "platforms" && (
               <PlatformsSettingsTab
+                disabled={policy.busy}
                 bugHuntingMode={policy.bugHuntingMode}
                 bugHuntingMsg={policy.bugHuntingMsg}
                 toggleBugHuntingMode={policy.toggleBugHuntingMode}
-              />
-            )}
-
-            {activeTab === "skills" && (
-              <SkillsSettingsTab
-                skillsItems={skills.skillsItems}
-                skillsBusy={skills.skillsBusy}
-                skillsMsg={skills.skillsMsg}
-                toggleSkill={skills.toggleSkill}
-                skillsOpenFolder={skills.skillsOpenFolder}
               />
             )}
 
@@ -300,16 +311,12 @@ export function SettingsPage({
                 desktopPrefs={desktop.desktopPrefs}
                 desktopStatus={desktop.desktopStatus}
                 desktopError={desktop.desktopError}
+                busy={desktop.busy}
                 onToggleDesktopPref={desktop.toggleDesktopPref}
               />
             )}
 
-            {activeTab === "security" && (
-              <PrivacySettingsTab
-                exportMsg={privacy.exportMsg}
-                onExportAudit={privacy.exportAuditLog}
-              />
-            )}
+            {activeTab === "security" && <PrivacySettingsTab />}
           </div>
         </main>
       </div>

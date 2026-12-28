@@ -121,7 +121,7 @@ describe("R-01 catalog consistency and recovery", () => {
     expect(st.catalogLoaded).toBe(true);
     expect(st.catalogError).toBeNull();
     expect(st.presetsStatus).toBe("error");
-    expect(st.presetsError).toBe("preset down");
+    expect(st.presetsError).toBe("Check workspace access and retry.");
     expect(st.presets).toEqual([]);
 
     // Refresh failure preserves last-known-good custom state and revision.
@@ -133,7 +133,7 @@ describe("R-01 catalog consistency and recovery", () => {
     expect(st.customActive).toBe(local.id);
     expect(st.catalogRevision).toBe("rev-1");
     expect(st.catalogStatus).toBe("error");
-    expect(st.catalogError).toBe("custom down");
+    expect(st.catalogError).toBe("Check workspace access and retry.");
     expect(st.catalogLoaded).toBe(true);
 
     // Catalog-dependent mutation is blocked until a successful reload.
@@ -215,7 +215,7 @@ describe("R-01 catalog consistency and recovery", () => {
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /Could not load provider catalog: db locked/,
+      /Could not load provider catalog: Storage is busy/,
     );
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
     fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
@@ -251,7 +251,7 @@ describe("R-01 catalog consistency and recovery", () => {
     );
 
     render(<SettingsPage {...settingsProps({ initialTab: "api" })} />);
-    expect(await screen.findByText(/Could not load provider presets: preset request failed/)).toBeTruthy();
+    expect(await screen.findByText(/Could not load provider presets: Check workspace access and retry./)).toBeTruthy();
     expect(await screen.findByRole("button", { name: /^Local$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Add provider/i }));
     fireEvent.click(screen.getByRole("button", { name: /Custom OpenAI-compatible/ }));
@@ -513,7 +513,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
       await Promise.resolve();
     });
     const err = await screen.findByRole("alert");
-    expect(err.textContent).toContain("Could not load provider status: db locked");
+    expect(err.textContent).toContain("Could not load provider status: Storage is busy");
     expect(screen.queryByText("not set")).toBeNull();
     expect(screen.queryByText(/Paste your key to activate/)).toBeNull();
     expect(screen.queryByText(/Not activated yet — paste/)).toBeNull();
@@ -596,7 +596,7 @@ describe("R-03/R-06/R-07 loading, recovery, and activation control truthfulness"
     });
     expect(useProviderStore.getState().info?.baseUrl).toBe(managedInfo.baseUrl);
     expect(useProviderStore.getState().info?.verification).toBe(managedInfo.verification);
-    expect(await screen.findByText(/Could not refresh provider status: temporary read failure/)).toBeTruthy();
+    expect(await screen.findByText(/Could not refresh provider status: Check workspace access and retry./)).toBeTruthy();
     expect(screen.getByText(/Showing last loaded status/)).toBeTruthy();
     expect(screen.getAllByText(/api\.test/)).toBeTruthy();
   });
@@ -677,7 +677,7 @@ describe("R-05 shared store mutation and refresh races", () => {
     expect(st.info).toEqual(managedInfo);
     expect(st.identityStatus).toBe("ready");
     expect(st.catalogStatus).toBe("error");
-    expect(st.catalogError).toBe("catalog down");
+    expect(st.catalogError).toBe("Check workspace access and retry.");
     expect(st.customs).toEqual([local]);
     expect(st.catalogRevision).toBe("rev-1");
     expect(st.mutating).toBeNull();
@@ -853,7 +853,7 @@ describe("R-05 shared store mutation and refresh races", () => {
 });
 
 describe("R-10 remaining acceptance coverage", () => {
-  it("tests an active custom provider endpoint from Library Integrations", async () => {
+  it("routes active endpoint testing from Library to AI Runtime", async () => {
     vi.spyOn(wails, "providerGet").mockResolvedValue(localInfo);
     vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
     vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
@@ -866,12 +866,19 @@ describe("R-10 remaining acceptance coverage", () => {
       latencyMs: 7,
       verification: "endpoint_verified",
     });
-    render(<IntegrationsLibrary />);
-    const testBtn = await screen.findByRole("button", { name: "Test endpoint" });
-    expect((await screen.findAllByText("Local")).length).toBeGreaterThan(0);
+    const open = vi.fn();
+    const library = render(<IntegrationsLibrary onOpenSettingsTab={open} />);
+    await screen.findAllByText("Local");
+    expect(screen.queryByRole("button", {name:/Test endpoint|Use built-in/})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name:/Open AI Runtime/}));
+    expect(open).toHaveBeenCalledWith("runtime");
+    expect(test).not.toHaveBeenCalled();
+    library.unmount();
+    render(<SettingsPage {...settingsProps({initialTab:"runtime"})} />);
+    const testBtn = await screen.findByRole("button", { name: "Test current route" });
     fireEvent.click(testBtn);
     await waitFor(() => expect(test).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("Reachable · 7 ms")).toBeTruthy();
+    expect((await screen.findAllByText(/7 ms/)).length).toBeGreaterThan(0);
   });
 });
 

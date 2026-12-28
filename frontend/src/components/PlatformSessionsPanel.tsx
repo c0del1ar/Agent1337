@@ -33,18 +33,20 @@ const BINARY_KEY = "browser.binary";
 /** family badge — CDP (chromium) / BiDi (firefox). */
 function familyBadge(f: string) {
   return (
-    <span className="pill mono" title={f === "firefox" ? "WebDriver BiDi" : "Chrome DevTools Protocol (CDP)"}>
+    <span
+      className="text-muted mono"
+      title={f === "firefox" ? "WebDriver BiDi" : "Chrome DevTools Protocol (CDP)"}
+    >
       {f === "firefox" ? "BiDi" : "CDP"}
     </span>
   );
 }
 
 /** status pill — logged_in hijau, logged_out merah, unknown abu. */
-function statusPill(st: BrowserPlatformStatus["status"]) {
-  const label =
-    st === "logged_in" ? "Logged in" : st === "logged_out" ? "Not logged in" : "Unknown";
-  const cls = st === "logged_in" ? "pill--ok" : st === "logged_out" ? "pill--error" : "pill--muted";
-  return <span className={`pill ${cls}`}>{label}</span>;
+function sessionState(st: BrowserPlatformStatus["status"]) {
+  const label = st === "logged_in" ? "Logged in" : st === "logged_out" ? "Not logged in" : "Unknown";
+  const cls = st === "logged_in" ? "text-ok" : "text-muted";
+  return <span className={cls}>{label}</span>;
 }
 
 export function PlatformSessionsPanel() {
@@ -72,8 +74,8 @@ export function PlatformSessionsPanel() {
       setHeadless(parseSetting(settings[HEADLESS_KEY]) === "true");
       const bin = parseSetting(settings[BINARY_KEY]) ?? "auto";
       setBinarySetting(bin === "" ? "auto" : bin);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+    } catch {
+      setError("Could not update browser sessions. Check browser availability and retry.");
     }
   }, []);
 
@@ -82,12 +84,18 @@ export function PlatformSessionsPanel() {
   }, [refresh]);
 
   const pickBrowser = async (value: string) => {
-    setBinarySetting(value);
+    setBusy("browser");
+    setError("");
     try {
       // "auto" atau path absolut binary terdeteksi.
       await saveSettings({ [BINARY_KEY]: value === "auto" ? "auto" : value });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setBinarySetting(value);
+      setPendingLogin("");
+      await refresh();
+    } catch {
+      setError("Could not save the browser preference. Check workspace storage and retry.");
+    } finally {
+      setBusy("");
     }
   };
 
@@ -97,8 +105,8 @@ export function PlatformSessionsPanel() {
     try {
       await browserLoginStart(id);
       setPendingLogin(id);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+    } catch {
+      setError("Could not update browser sessions. Check browser availability and retry.");
     } finally {
       setBusy("");
     }
@@ -110,8 +118,8 @@ export function PlatformSessionsPanel() {
       await browserLoginDone(id);
       setPendingLogin("");
       await refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+    } catch {
+      setError("Could not update browser sessions. Check browser availability and retry.");
     } finally {
       setBusy("");
     }
@@ -122,31 +130,44 @@ export function PlatformSessionsPanel() {
     try {
       await browserLogout(id);
       await refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+    } catch {
+      setError("Could not update browser sessions. Check browser availability and retry.");
     } finally {
       setBusy("");
     }
   };
 
   const toggleHeadless = async (on: boolean) => {
-    setHeadless(on);
+    setBusy("browser");
+    setError("");
     try {
       // SettingsMap bernilai string (backend menyimpan JSON); encode
       // boolean jadi "true"/"false" string yang ParseBool pahami.
       await saveSettings({ [HEADLESS_KEY]: on ? "true" : "false" });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setHeadless(on);
+      setPendingLogin("");
+      await refresh();
+    } catch {
+      setError("Could not save the browser preference. Check workspace storage and retry.");
+    } finally {
+      setBusy("");
     }
   };
 
   return (
     <div className="settings-rows">
-      {error && <p className="settings-note text-muted">{error}</p>}
+      {error && (
+        <p role="status" className="settings-note text-error">
+          {error}{" "}
+          <button className="btn btn--ghost" onClick={refresh}>
+            Retry
+          </button>
+        </p>
+      )}
+      {!status && !error && <p role="status">Loading sessions…</p>}
       {status && (
         <p className="settings-note text-muted">
-          Profile (persisten, per keluarga — cookies login):{" "}
-          <span className="mono">{status.profileRoot}/&lt;family&gt;</span>
+          Login profile by browser family <span className="mono">{status.profileRoot}/&lt;family&gt;</span>
         </p>
       )}
 
@@ -156,17 +177,16 @@ export function PlatformSessionsPanel() {
           <div className="settings-row-text">
             <div className="settings-row-title">Agent browser</div>
             <div className="settings-row-desc">
-              Auto follows your OS default browser; or pin one. Logins live in the
-              chosen browser&apos;s profile — a Bugcrowd login made in Firefox is only
-              available to agent sessions on Firefox. Switching browser (or headless
-              mode) relaunches it and closes open sessions.
+              Auto follows your system default. Choose a browser to use its own saved logins.
             </div>
           </div>
           <div className="settings-row-control">
-            <div className="settings-rows" style={{ minWidth: 260 }}>
+            <div className="settings-rows browser-choices">
               <button
                 type="button"
                 className={`btn btn--sm ${binarySetting === "auto" ? "btn--primary" : "btn--ghost"}`}
+                aria-pressed={binarySetting === "auto"}
+                disabled={!!busy}
                 onClick={() => void pickBrowser("auto")}
               >
                 Auto (OS default){status.active && binarySetting === "auto" ? " ✓" : ""}
@@ -177,6 +197,8 @@ export function PlatformSessionsPanel() {
                   type="button"
                   className={`btn btn--sm ${binarySetting === b.path ? "btn--primary" : "btn--ghost"}`}
                   title={b.path}
+                  aria-pressed={binarySetting === b.path}
+                  disabled={!!busy}
                   onClick={() => void pickBrowser(b.path)}
                 >
                   {b.name} {familyBadge(b.family)}
@@ -192,14 +214,12 @@ export function PlatformSessionsPanel() {
         <div className="settings-row" key={p.platform.id}>
           <div className="settings-row-text">
             <div className="settings-row-title">
-              {p.platform.name} {statusPill(p.status)}
-              {pendingLogin === p.platform.id && (
-                <span className="pill mono">login window open</span>
-              )}
+              {p.platform.name} {sessionState(p.status)}
+              {pendingLogin === p.platform.id && <span className="text-muted mono">login window open</span>}
             </div>
             <div className="settings-row-desc">
               <span className="mono">{p.platform.baseUrl}</span>
-              {p.status === "unknown" && p.detail ? ` — ${p.detail}` : ""}
+              {p.status === "unknown" && p.detail ? " — Refresh or sign in to check this session." : ""}
             </div>
           </div>
           <div className="settings-row-control">
@@ -207,7 +227,7 @@ export function PlatformSessionsPanel() {
               <button
                 type="button"
                 className="btn btn--primary btn--sm"
-                disabled={busy === p.platform.id}
+                disabled={!!busy}
                 onClick={() => void doDone(p.platform.id)}
               >
                 Done — I&apos;m logged in
@@ -216,7 +236,7 @@ export function PlatformSessionsPanel() {
               <button
                 type="button"
                 className="btn btn--ghost btn--sm"
-                disabled={busy === p.platform.id}
+                disabled={!!busy}
                 title={`Open a login window for ${p.platform.name}; your credentials never reach the app`}
                 onClick={() => void doLogin(p.platform.id)}
               >
@@ -227,7 +247,7 @@ export function PlatformSessionsPanel() {
               <button
                 type="button"
                 className="btn btn--ghost btn--sm"
-                disabled={busy === p.platform.id}
+                disabled={!!busy}
                 title="Delete this platform's cookies from the app profile"
                 onClick={() => void doLogout(p.platform.id)}
               >
@@ -243,8 +263,8 @@ export function PlatformSessionsPanel() {
           <div className="settings-row-text">
             <div className="settings-row-title">Headless agent browser</div>
             <div className="settings-row-desc">
-              Off (default): the agent works in a visible window you can watch and interrupt.
-              On: the agent browser runs hidden — only snapshots/screenshots remain as evidence.
+              Run the agent browser without a visible window. Browser clicks and typing require approval
+              except in Full Access mode.
             </div>
           </div>
           <div className="settings-row-control">
@@ -257,6 +277,7 @@ export function PlatformSessionsPanel() {
                 role="switch"
                 aria-checked={headless}
                 className="settings-switch"
+                disabled={!!busy}
                 aria-label="Toggle headless agent browser"
                 onClick={() => void toggleHeadless(!headless)}
               >

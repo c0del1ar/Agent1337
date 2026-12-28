@@ -63,7 +63,79 @@ describe("MCPPanel presets", () => {
     delete (window as unknown as Record<string, unknown>).go;
   });
 
-  it("renders catalog cards with install button and requirements", async () => {
+  it("retries loading and manages a saved server with void OAuth and restart bindings", async () => {
+    const app = installFakeBackend([]);
+    app.MCPSettings.mockResolvedValue({servers:[{ name:"remote", transport:"http", url:"https://example.org/mcp", enabled:true }], status:[]})
+      .mockRejectedValueOnce(new Error("private"));
+    const api = Object.assign(app, {
+      MCPOAuthConnect: vi.fn().mockResolvedValue(undefined),
+      MCPOAuthStatus: vi.fn().mockResolvedValue({connected:false}),
+      MCPServerDiag: vi.fn().mockResolvedValue({transport:"http", connected:true, toolCount:3}),
+      MCPServerRestart: vi.fn().mockResolvedValue(undefined),
+      MCPServerTools: vi.fn().mockResolvedValue([{name:"list", fullName:"remote_list", allowed:true, risk:"low"}]),
+    });
+    render(<MCPPanel />);
+    fireEvent.click(await screen.findByText("Retry"));
+    fireEvent.click(await screen.findByText("remote"));
+    fireEvent.click(screen.getByText("Connect (OAuth)"));
+    expect(await screen.findByText(/OAuth connected —/)).toBeVisible();
+    expect(api.MCPOAuthConnect).toHaveBeenCalledWith("remote");
+    fireEvent.click(screen.getByText("Restart"));
+    await screen.findByText(/session restarted/);
+    expect(api.MCPServerRestart).toHaveBeenCalledWith("remote");
+    fireEvent.click(screen.getByText("Diagnostics"));
+    expect(await screen.findByText(/connected · 3 tools/)).toBeVisible();
+    fireEvent.click(screen.getByText("Tools"));
+    const allowed = await screen.findByLabelText("allowed");
+    fireEvent.click(allowed);
+    expect(allowed).toBeChecked();
+    expect(screen.getByText(/empty allowlist/)).toBeVisible();
+    fireEvent.change(screen.getByDisplayValue("https://example.org/mcp"), {target:{value:"https://example.org/new"}});
+    expect(screen.getByText("Connect (OAuth)")).toBeDisabled();
+    expect(screen.getByText("Test")).toBeDisabled();
+  });
+
+  it("uses the post-restart probe even when the restart binding resolves", async () => {
+    const app = installFakeBackend([]);
+    app.MCPSettings.mockResolvedValue({
+      servers: [{name: "remote", transport: "http", enabled: true}],
+      status: [{name: "remote", enabled: true, tool_count: 4}],
+    });
+    Object.assign(app, {
+      MCPServerRestart: vi.fn().mockResolvedValue(undefined),
+      MCPServerDiag: vi.fn().mockResolvedValue({connected: false, toolCount: 0, lastError: "401 private-value"}),
+    });
+    render(<MCPPanel />);
+    expect(await screen.findByText("4 tools available")).toBeVisible();
+    fireEvent.click(screen.getByText("Restart"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline after restart");
+    expect(screen.queryByText(/session restarted|private-value|4 tools available/)).toBeNull();
+  });
+
+  it("keeps import failures private, invalidates previews and never saves on parse", async () => {
+    const app = installFakeBackend([]);
+    Object.assign(app, { MCPImportParse: vi.fn()
+      .mockRejectedValueOnce(new Error("invalid JSON private-value"))
+      .mockResolvedValueOnce({ candidates:null, skipped:["private-value"] })
+      .mockResolvedValue({candidates:[{ name:"remote", transport:"http", url:"https://example.test/private-value" }], skipped:null}) });
+    render(<MCPPanel />);
+    fireEvent.click(await screen.findByText("Import JSON"));
+    const input=screen.getByLabelText("Import MCP config JSON");
+    fireEvent.change(input, {target:{value:"{}"}});
+    fireEvent.click(screen.getByText("Parse"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check the JSON format");
+    fireEvent.click(screen.getByText("Parse"));
+    await screen.findByText(/No importable servers/);
+    expect(screen.queryByText(/private-value/)).toBeNull();
+    fireEvent.click(screen.getByText("Parse"));
+    await screen.findByText("Add 1 server to draft");
+    expect(screen.queryByText(/private-value/)).toBeNull();
+    fireEvent.change(input, {target:{value:"{ }"}});
+    expect(screen.queryByText("Add 1 server to draft")).toBeNull();
+    expect(app.MCPSettingsSave).not.toHaveBeenCalled();
+  });
+
+  it("renders catalog rows with install button and requirements", async () => {
     installFakeBackend([]);
     render(<MCPPanel />);
 
@@ -76,7 +148,7 @@ describe("MCPPanel presets", () => {
 
   it("install saves disabled first, then enables after clean probe", async () => {
     const saves: MCPServer[][] = [];
-    installFakeBackend(saves);
+    const backend = installFakeBackend(saves);
     render(<MCPPanel />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Install" }));
@@ -87,6 +159,11 @@ describe("MCPPanel presets", () => {
 
     // Dua save: template disabled dengan penanda preset, lalu enabled.
     expect(saves).toHaveLength(2);
+    expect(backend.MCPServerTest).toHaveBeenCalledWith("semgrep");
+    const [disabledSave, enabledSave] = backend.MCPSettingsSave.mock.invocationCallOrder;
+    const [probe] = backend.MCPServerTest.mock.invocationCallOrder;
+    expect(probe).toBeGreaterThan(disabledSave);
+    expect(probe).toBeLessThan(enabledSave);
     expect(saves[0]).toHaveLength(1);
     expect(saves[0][0]).toMatchObject({
       name: "semgrep",
@@ -98,6 +175,18 @@ describe("MCPPanel presets", () => {
     // Kartu berubah jadi "installed", bukan menawarkan install ulang.
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     expect(screen.getByText("installed")).toBeInTheDocument();
+  });
+
+  it("never treats a silent disabled status as a successful connection", async () => {
+    const saves: MCPServer[][] = [];
+    const backend = installFakeBackend(saves);
+    backend.MCPServerTest.mockResolvedValue({ tools: [], error: "401 private-value" });
+    render(<MCPPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText(/installed but unreachable/)).toHaveTextContent("authentication");
+    expect(screen.queryByText(/private-value/)).toBeNull();
+    expect(saves).toHaveLength(1);
+    expect(saves[0][0].enabled).toBe(false);
   });
 
   it("install keeps the server disabled when the probe fails", async () => {

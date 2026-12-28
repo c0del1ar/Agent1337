@@ -58,30 +58,22 @@ export async function saveSettings(patch: SettingsMap): Promise<SettingsMap> {
  */
 export async function toolDenyGet(): Promise<string[]> {
   if (!hasBackend()) return [];
-  try {
-    return asArray(await callBinding<string[]>("ToolDenyGet"));
-  } catch {
-    return [];
-  }
+  return asArray(await callBinding<string[]>("ToolDenyGet"));
 }
 
 export async function toolDenySet(patterns: string[]): Promise<string[]> {
-  return callBinding<string[]>("ToolDenySet", patterns);
+  return asArray(await callBinding<string[]>("ToolDenySet", patterns));
 }
 
 /** Deny list path (paths.deny): prefix path yang tidak boleh disentuh
  *  tool file (read/write/edit/grep/cwd) — di atas semua mode otonomi. */
 export async function pathDenyGet(): Promise<string[]> {
   if (!hasBackend()) return [];
-  try {
-    return asArray(await callBinding<string[]>("PathDenyGet"));
-  } catch {
-    return [];
-  }
+  return asArray(await callBinding<string[]>("PathDenyGet"));
 }
 
 export async function pathDenySet(patterns: string[]): Promise<string[]> {
-  return callBinding<string[]>("PathDenySet", patterns);
+  return asArray(await callBinding<string[]>("PathDenySet", patterns));
 }
 
 export async function desktopGet(): Promise<{ preferences: DesktopPreferences; status: DesktopStatus } | null> {
@@ -102,11 +94,7 @@ export async function desktopWindowState(focused: boolean, visible: boolean): Pr
 
 export async function skillsList(): Promise<SkillInfo[]> {
   if (!hasBackend()) return [];
-  try {
-    return asArray(await callBinding<SkillInfo[] | null>("SkillsList"));
-  } catch {
-    return [];
-  }
+  return asArray(await callBinding<SkillInfo[] | null>("SkillsList"));
 }
 
 export async function skillsToggle(

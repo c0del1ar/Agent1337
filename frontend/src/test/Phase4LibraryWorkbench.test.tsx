@@ -1,3 +1,4 @@
+import { SkillsLibrary } from "../components/library/SkillsLibrary";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import React from "react";
 import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
@@ -452,6 +453,47 @@ describe("Phase 4 Playbook Library", () => {
   });
 });
 
+describe("Library Skills", () => {
+  it("loads skills and toggles them, surfacing toggle failures in the Skills tab", async () => {
+    const skill = {
+      name: "recon",
+      description: "Recon playbook",
+      source: "workspace",
+      path: "/skills/recon/SKILL.md",
+      enabled: true,
+      loadCount: 2,
+    };
+    vi.spyOn(wails, "skillsList").mockResolvedValue([skill]);
+    const toggle = vi.spyOn(wails, "skillsToggle").mockResolvedValue([{ ...skill, enabled: false }]);
+
+    render(<SkillsLibrary />);
+    const folders = vi.spyOn(wails, "skillsOpenFolder").mockResolvedValue(undefined);
+    await screen.findByText("recon");
+    expect(screen.getByText("Loaded 2 times")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name:"Open .skills folder"}));
+    fireEvent.click(screen.getByRole("button", {name:"Reveal recon folder"}));
+    expect(folders.mock.calls).toEqual([[""], [skill.path]]);
+    const switchBtn = screen.getByRole("switch", { name: "Toggle skill recon" });
+    fireEvent.click(switchBtn);
+    await waitFor(() => expect(toggle).toHaveBeenCalledWith("recon", false));
+    await waitFor(() => expect(switchBtn.getAttribute("aria-checked")).toBe("false"));
+
+    toggle.mockRejectedValueOnce(new Error("cannot write"));
+    fireEvent.click(switchBtn);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Could not update this skill/));
+    expect(switchBtn.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("surfaces skills loading failures in the Skills tab", async () => {
+    vi.spyOn(wails, "skillsList").mockRejectedValue(new Error("skills directory unavailable"));
+    render(<SkillsLibrary />);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(/Could not load skills/),
+    );
+  });
+
+});
+
 describe("Phase 4 Integrations Library", () => {
   const provider: ProviderInfo = {
     baseUrl: "https://api.agent1337.example",
@@ -468,7 +510,7 @@ describe("Phase 4 Integrations Library", () => {
         transport: "http",
         command: "",
         args: [],
-        url: "https://burp.local/mcp",
+        url: "https://burp.local/mcp?token=super-secret-token",
         headers: { Authorization: "Bearer super-secret-token" },
         enabled: true,
       },
@@ -517,13 +559,14 @@ describe("Phase 4 Integrations Library", () => {
     }));
     vi.spyOn(wails, "mcpServerTest").mockResolvedValue({ tools: ["scan", "scan/foo"] });
     vi.spyOn(wails, "mcpServerTools").mockResolvedValue([
+      { name: "blocked", fullName: "mcp_burp__blocked", risk: "high", origin: "annotations", allowed: false },
       { name: "scan", fullName: "mcp_burp__scan", risk: "medium", origin: "annotations", allowed: true },
     ]);
     vi.spyOn(wails, "mcpServerDiag").mockResolvedValue({
       name: "semgrep", transport: "stdio", target: "semgrep mcp", connected: false, toolCount: 0,
       lastError: "binary not found", stderr: "stderr tail line",
     });
-    vi.spyOn(wails, "mcpServerRestart").mockResolvedValue(true);
+    vi.spyOn(wails, "mcpServerRestart").mockResolvedValue(undefined);
   });
 
   it("shows real provider/MCP statuses, errors, and never renders stored secrets", async () => {
@@ -538,12 +581,13 @@ describe("Phase 4 Integrations Library", () => {
     expect(screen.getByText("https://api.agent1337.example")).toBeTruthy();
     expect(screen.getAllByText("agent-1").length).toBeGreaterThan(0);
     expect(screen.getByText(/Stored · sk-…1234/)).toBeTruthy();
-    expect(await screen.findByText("Connected")).toBeTruthy();
+    expect(await screen.findByText("Enabled")).toBeTruthy();
+    expect(screen.queryByText("Connected")).toBeNull();
     expect(screen.getByText("Error")).toBeTruthy();
     expect(screen.getAllByText("Disabled").length).toBeGreaterThan(0);
     expect(screen.getByText("Connection failed")).toBeTruthy();
     expect(screen.getByText("Configured command or prerequisite could not be started.")).toBeTruthy();
-    expect(screen.getByText(/Use Test or Restart to retry/i)).toBeTruthy();
+    expect(screen.getByText(/Open Connections to retry/i)).toBeTruthy();
     // The full backend error stays behind Diagnostics, not in the default row.
     expect(screen.queryByText(/binary not found/i)).toBeNull();
 
@@ -553,33 +597,26 @@ describe("Phase 4 Integrations Library", () => {
     expect(screen.queryByText(/sk-custom-secret/)).toBeNull();
     expect(screen.getByText("API key stored")).toBeTruthy();
 
-    // Explicit backend provider test surfaces real failure; no fabricated health.
-    fireEvent.click(screen.getByRole("button", { name: "Test endpoint" }));
-    await waitFor(() => expect(wails.providerTest).toHaveBeenCalled());
-    expect(await screen.findByText(/Provider endpoint check failed: 401 unauthorized/)).toBeTruthy();
+    expect(screen.queryByRole("button", {name:/Test endpoint|Use built-in|Activate|Restart|^Test$/i})).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getByText("Available models")).toBeTruthy();
+    expect(wails.providerTest).not.toHaveBeenCalled();
 
     // Provider and MCP management stay separated.
     fireEvent.click(screen.getByRole("button", { name: /Open AI Runtime/ }));
-    expect(onOpenSettings).toHaveBeenCalledWith("api");
+    expect(onOpenSettings).toHaveBeenCalledWith("runtime");
     fireEvent.click(screen.getByRole("button", { name: /Open Connections/ }));
-    expect(onOpenSettings).toHaveBeenCalledWith("mcp");
+    expect(onOpenSettings).toHaveBeenCalledWith("connections");
   });
 
-  it("manages MCP enable/disable, tools, diagnostics, restart, and provider activation", async () => {
+  it("keeps MCP inspection and permitted references read-only", async () => {
     const onReference = vi.fn();
     render(<IntegrationsLibrary onReferenceInConversation={onReference} />);
     await screen.findByText("burp");
-    await screen.findByText("semgrep");
+    await screen.findByText("semgrep", {selector:"strong"});
 
     const burpRow = screen.getByText("burp").closest("li") as HTMLElement;
-    const semgrepRow = screen.getByText("semgrep").closest("li") as HTMLElement;
-
-    // Disable via backend save using a fresh settings snapshot (secret masking preserved by backend).
-    fireEvent.click(within(semgrepRow).getByRole("switch", { name: "Toggle MCP server semgrep" }));
-    await waitFor(() => expect(wails.mcpSettingsSave).toHaveBeenCalled());
-    const savedServers = vi.mocked(wails.mcpSettingsSave).mock.calls[0][0];
-    expect(savedServers.find((s) => s.name === "semgrep")?.enabled).toBe(false);
-    expect(savedServers.find((s) => s.name === "burp")?.enabled).toBe(true);
+    const semgrepRow = screen.getByText("semgrep", {selector:"strong"}).closest("li") as HTMLElement;
 
     // Tools list and chat reference action use the existing MCP discovery contract.
     fireEvent.click(within(burpRow).getByRole("button", { name: "Tools" }));
@@ -588,7 +625,7 @@ describe("Phase 4 Integrations Library", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reference in chat" }));
     expect(onReference).toHaveBeenCalledWith("Use mcp_burp__scan to ");
 
-    // Diagnostics and restart show real backend data.
+    // Diagnostics show real backend data.
     fireEvent.click(within(semgrepRow).getByRole("button", { name: "Diagnostics" }));
     await waitFor(() => expect(wails.mcpServerDiag).toHaveBeenCalledWith("semgrep"));
     const diag = await screen.findByRole("region", { name: "Diagnostics for semgrep" });
@@ -598,19 +635,11 @@ describe("Phase 4 Integrations Library", () => {
     expect(within(diag).getByText("binary not found")).toBeTruthy();
     expect(within(diag).getByText("stderr tail line")).toBeTruthy();
     expect(within(diag).getByText(/Last sanitized error/i)).toBeTruthy();
-    fireEvent.click(within(semgrepRow).getByRole("button", { name: "Restart" }));
-    await waitFor(() => expect(wails.mcpServerRestart).toHaveBeenCalledWith("semgrep"));
-
-    // Test calls MCPServerTest and renders its result.
-    fireEvent.click(within(burpRow).getByRole("button", { name: "Test" }));
-    await waitFor(() => expect(wails.mcpServerTest).toHaveBeenCalledWith("burp"));
-    expect(await screen.findByText(/Test OK — 2 tools discovered: scan, scan\/foo/)).toBeTruthy();
-
-    // Activate custom provider via backend.
-    const localRow = screen.getByText("Local LLM").closest(".integration-compact-row") as HTMLElement;
-    fireEvent.click(within(localRow).getByRole("button", { name: "Activate" }));
-    await waitFor(() => expect(wails.customProviderActivate).toHaveBeenCalledWith("cp_1", {}));
-    expect(await screen.findByText(/Activated Local LLM \(model: local-model\)/)).toBeTruthy();
+    expect(screen.getByText("Local LLM")).toBeVisible();
+    for (const mutate of [wails.mcpServerRestart, wails.mcpServerTest, wails.mcpSettingsSave,
+      wails.customProviderActivate, wails.customProviderDeactivate]) {
+      expect(mutate).not.toHaveBeenCalled();
+    }
   });
 });
 
@@ -1256,6 +1285,11 @@ describe("Phase 4 navigation integration", () => {
     expect(container.querySelector(".library-workspace")?.getAttribute("data-library-tab")).toBe("playbooks");
     expect(await screen.findByLabelText("Playbook name")).toHaveValue("Port Scan workflow");
 
+    vi.spyOn(wails,"skillsList").mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("tab", { name: "Skills" }));
+    expect(await screen.findByText(/No skills found/)).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Playbooks" }));
+    expect(screen.getByLabelText("Playbook name")).toHaveValue("Port Scan workflow");
     fireEvent.click(screen.getByRole("tab", { name: "Integrations" }));
     expect(await screen.findByText("No MCP servers configured")).toBeTruthy();
   });

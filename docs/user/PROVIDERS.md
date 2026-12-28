@@ -113,8 +113,9 @@ succeeds. States are separate from configuration/active state:
   activation and preserve the previously active provider where applicable
 
 Use **Test endpoint** after activating a provider. The composer model picker
-shares the active route, cached model list, and verification state with
-Settings and Library Integrations without a reload. Errors in UI copy use
+changes the saved model for the active connection across conversations on subsequent turns.
+**Manage providers** opens AI Runtime. Library → Integrations shows read-only status,
+masked facts and links to Settings. All three share route and verification updates. Errors in UI copy use
 consistent English recovery guidance and never include raw credentials or
 uncontrolled upstream bodies.
 

@@ -2,7 +2,7 @@
 
 The first desktop-shell slice targets Windows 10 and 11. Automated tests cover policy, settings defaults, and build-tag compilation; run this checklist on a real signed/unsigned test build before release.
 
-- Enable **Settings → Desktop → Desktop notifications** and confirm Windows permission/status is shown.
+- Enable **Settings → General → Desktop & notifications** and confirm Windows permission/status is shown.
 - Finish a task while the window is focused: no OS toast should appear.
 - Hide or unfocus the window, then finish/fail a task: a privacy-safe toast appears; it contains no targets, URLs, credentials, or finding details.
 - Create an approval-pending task: the toast opens the relevant task when clicked; it does not expose Approve/Deny buttons.

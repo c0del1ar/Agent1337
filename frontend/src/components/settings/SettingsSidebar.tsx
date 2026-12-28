@@ -1,9 +1,9 @@
 import type { RefObject } from "react";
-import { BoxIcon, FileTextIcon, GaugeIcon, GlobeIcon, PlugIcon, ShieldIcon, SlidersIcon } from "../icons";
+import { BoxIcon, GaugeIcon, GlobeIcon, PlugIcon, ShieldIcon, SlidersIcon } from "../icons";
 import { categories, type Category } from "./categories";
 
 const groups = [
-  ["Application", [["general", SlidersIcon], ["skills", FileTextIcon]]],
+  ["Application", [["general", SlidersIcon]]],
   ["AI & connections", [["runtime", PlugIcon], ["connections", BoxIcon]]],
   ["Execution & safety", [["execution", GaugeIcon], ["security", ShieldIcon]]],
   ["Platforms", [["platforms", GlobeIcon]]],

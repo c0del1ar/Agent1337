@@ -4,14 +4,8 @@
  * direkam backend, bukan frontend.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import {
-  getSettings,
-  parseSetting,
-  saveSettings,
-  type SettingsMap,
-  type Theme,
-} from "../../lib/wails";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getSettings, parseSetting, saveSettings, type SettingsMap, type Theme } from "../../lib/wails";
 
 /**
  * Skala UI = angka 0.5–2.0 (50%–200%), digeser seperti zoom browser:
@@ -24,9 +18,7 @@ export const FONT_SCALE_MIN = 0.5;
 export const FONT_SCALE_MAX = 2;
 export const FONT_SCALE_DEFAULT = 1;
 
-const FONT_SCALE_LADDER = [
-  0.5, 0.6, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2,
-];
+const FONT_SCALE_LADDER = [0.5, 0.6, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 const THEME_KEY = "theme";
 const FONT_SCALE_KEY = "ui.font_scale";
@@ -74,6 +66,7 @@ export interface Settings {
   /** true = batas konkurensi/worker diturunkan untuk menghemat resource. */
   smartAgent: boolean;
   loaded: boolean;
+  preferenceError?: string;
   setTheme: (theme: Theme) => void;
   setFontScale: (scale: FontScale) => void;
   setNativeBypass: (on: boolean) => void;
@@ -121,7 +114,9 @@ export function stepFontScale(scale: FontScale, direction: 1 | -1): FontScale {
 }
 
 function applyFontScale(scale: FontScale): void {
-  const v = Number.isFinite(scale) ? Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, scale)) : FONT_SCALE_DEFAULT;
+  const v = Number.isFinite(scale)
+    ? Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, scale))
+    : FONT_SCALE_DEFAULT;
   document.documentElement.style.setProperty("--font-scale", String(v));
   document.documentElement.setAttribute("data-font-scale", String(v));
   try {
@@ -151,7 +146,10 @@ function readSmartAgent(map: SettingsMap): boolean {
 }
 
 const LEGACY_SCALE_MAP: Record<string, number> = {
-  compact: 0.9, normal: 1, comfortable: 1.1, large: 1.2,
+  compact: 0.9,
+  normal: 1,
+  comfortable: 1.1,
+  large: 1.2,
 };
 
 function initialFontScale(): FontScale {
@@ -223,51 +221,121 @@ export function useSettings(): Settings {
     };
   }, []);
 
-  const setTheme = useCallback((next: Theme) => {
-    applyTheme(next);
-    setThemeState(next);
-    saveSettings({ [THEME_KEY]: next }).catch((err) =>
-      console.error("settings: save theme failed", err),
-    );
-  }, []);
+  const [preferenceError, setPreferenceError] = useState("");
+  // Apply key repeats immediately. Serialize writes by preference and coalesce
+  // intermediate values so an older response cannot undo a later choice.
+  type Change = { value: string; apply: () => void };
+  const pending = useRef(new Map<string, Change>());
+  const persist = useCallback(
+    async (key: string, value: string, label: string, apply: () => void, rollback: () => void) => {
+      setPreferenceError("");
+      apply();
+      const writing = pending.current.has(key);
+      pending.current.set(key, { value, apply });
+      if (writing) return;
 
-  const setFontScale = useCallback((scale: FontScale) => {
-    applyFontScale(scale);
-    setFontScaleState(scale);
-    saveSettings({ [FONT_SCALE_KEY]: String(scale) }).catch((err) =>
-      console.error("settings: save font scale failed", err),
-    );
-  }, []);
+      let restore = rollback;
+      for (;;) {
+        const change = pending.current.get(key)!;
+        try {
+          await saveSettings({ [key]: change.value });
+          restore = change.apply;
+        } catch {
+          if (pending.current.get(key) === change) {
+            restore();
+            setPreferenceError(
+              `Could not save ${label}. The previous setting was restored. Check workspace storage and retry.`,
+            );
+          }
+        }
+        if (pending.current.get(key) === change) {
+          pending.current.delete(key);
+          return;
+        }
+      }
+    },
+    [],
+  );
 
-  const setNativeBypass = useCallback((on: boolean) => {
-    setNativeBypassState(on);
-    // Sengaja optimistic: toggle harus terasa instan, dan backend sudah
-    // menolak nilai yang bukan JSON valid.
-    saveSettings({ [NATIVE_BYPASS_KEY]: on ? "true" : "false" }).catch((err) => {
-      console.error("settings: save native bypass failed", err);
-      setNativeBypassState(!on); // rollback kalau gagal disimpan
-    });
-  }, []);
+  const setTheme = useCallback(
+    (next: Theme) => {
+      const update = (value: Theme) => {
+        applyTheme(value);
+        setThemeState(value);
+      };
+      persist(
+        THEME_KEY,
+        next,
+        "theme",
+        () => update(next),
+        () => update(theme),
+      );
+    },
+    [persist, theme],
+  );
 
-  const setShowThinking = useCallback((on: boolean) => {
-    setShowThinkingState(on);
-    saveSettings({ [SHOW_THINKING_KEY]: on ? "true" : "false" }).catch((err) => {
-      console.error("settings: save show thinking failed", err);
-      setShowThinkingState(!on); // rollback kalau gagal disimpan
-    });
-  }, []);
+  const setFontScale = useCallback(
+    (next: FontScale) => {
+      const update = (value: FontScale) => {
+        applyFontScale(value);
+        setFontScaleState(value);
+      };
+      persist(
+        FONT_SCALE_KEY,
+        String(next),
+        "zoom",
+        () => update(next),
+        () => update(fontScale),
+      );
+    },
+    [persist, fontScale],
+  );
 
-  const setSmartAgent = useCallback((on: boolean) => {
-    applySmartAgent(on);
-    setSmartAgentState(on);
-    saveSettings({ [SMART_AGENT_KEY]: on ? "true" : "false" }).catch((err) => {
-      console.error("settings: save smart agent failed", err);
-      applySmartAgent(!on);
-      setSmartAgentState(!on); // rollback kalau gagal disimpan
-    });
-  }, []);
+  const setNativeBypass = useCallback(
+    (on: boolean) => {
+      persist(
+        NATIVE_BYPASS_KEY,
+        String(on),
+        "the native-first guard",
+        () => setNativeBypassState(on),
+        () => setNativeBypassState(nativeBypass),
+      );
+    },
+    [persist, nativeBypass],
+  );
+
+  const setShowThinking = useCallback(
+    (on: boolean) => {
+      persist(
+        SHOW_THINKING_KEY,
+        String(on),
+        "thinking output",
+        () => setShowThinkingState(on),
+        () => setShowThinkingState(showThinking),
+      );
+    },
+    [persist, showThinking],
+  );
+
+  const setSmartAgent = useCallback(
+    (on: boolean) => {
+      const update = (value: boolean) => {
+        applySmartAgent(value);
+        setSmartAgentState(value);
+      };
+      persist(
+        SMART_AGENT_KEY,
+        String(on),
+        "Smart Agent",
+        () => update(on),
+        () => update(smartAgent),
+      );
+    },
+    [persist, smartAgent],
+  );
 
   return {
+    preferenceError,
     theme,
     fontScale,
     nativeBypass,
