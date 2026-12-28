@@ -1288,6 +1288,7 @@ export default function App() {
             nativeBypass={settings.nativeBypass}
             showThinking={settings.showThinking}
             smartAgent={settings.smartAgent}
+            preferenceError={settings.preferenceError}
             initialTab={settingsInitialTab}
             onOpenLibrarySkills={() => {
               closeSettings();

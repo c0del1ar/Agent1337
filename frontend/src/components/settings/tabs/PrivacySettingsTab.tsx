@@ -1,57 +1,56 @@
+import { useState } from "react";
+import { auditExport } from "../../../lib/wails";
+import type { SettingsMessage } from "../types";
 
-export interface PrivacySettingsTabProps {
-  exportMsg: string | null;
-  onExportAudit: () => Promise<void>;
-}
-
-export function PrivacySettingsTab({
-  exportMsg,
-  onExportAudit,
-}: PrivacySettingsTabProps) {
+export function PrivacySettingsTab() {
+  const [result, setResult] = useState<SettingsMessage>();
+  const [busy, setBusy] = useState(false);
+  async function exportLog() {
+    setBusy(true);
+    setResult(undefined);
+    try {
+      const path = await auditExport();
+      if (path) setResult({ kind: "ok", msg: "Exported to " + path });
+    } catch {
+      setResult({
+        kind: "error",
+        msg: "Could not export the audit log. Choose a writable location and retry.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-              <section className="settings-section" id="settings-privacy">
-                <div className="settings-card-head">
-                  <div className="settings-card-title" role="heading" aria-level={2}>
-                    <span>Privacy, Local Storage &amp; Database Health</span>
-                  </div>
-                </div>
-
-                <div className="settings-sublabel">Audit Trail Export</div>
-                <p className="text-muted settings-note">
-                  Full local audit log is persisted in <span className="mono">workspace/audit/</span>. You can export the audit trail as a single JSONL file for compliance reviews.
-                </p>
-                <div className="settings-actions">
-                  <button
-                    type="button"
-                    className="btn btn--ghost"
-                    onClick={() => void onExportAudit()}
-                  >
-                    Export audit log (JSONL)
-                  </button>
-                  {exportMsg && <span className="text-ok settings-note">{exportMsg}</span>}
-                </div>
-
-                <div className="settings-sublabel">Security &amp; Privacy Guarantees</div>
-                <div className="privacy-guarantees-list">
-                  <div className="privacy-item">
-                    <span className="privacy-bullet">✓</span>
-                    <div>
-                      <strong>Zero Cloud Telemetry:</strong> No telemetry, analytics, or behavioral data is tracked or sent to third-party endpoints.
-                    </div>
-                  </div>
-                  <div className="privacy-item">
-                    <span className="privacy-bullet">✓</span>
-                    <div>
-                      <strong>Strict Scope Containment:</strong> Security tools execute locally within allowed IP/host boundaries. Absolute paths and environment variables are filtered from tool summaries.
-                    </div>
-                  </div>
-                  <div className="privacy-item">
-                    <span className="privacy-bullet">✓</span>
-                    <div>
-                      <strong>Automated History Compaction:</strong> Large conversation transcripts are automatically compacted into structured SQLite summaries to preserve your LLM token budget.
-                    </div>
-                  </div>
-                </div>
-              </section>
+    <section className="settings-section">
+      <h2>Audit trail and data</h2>
+      <p className="settings-note">
+        Audit records are stored in the workspace audit folder. Export a JSONL copy for review. Check it for
+        sensitive project details before sharing.
+      </p>
+      <div className="settings-actions">
+        <button className="btn btn--ghost" onClick={exportLog} disabled={busy}>
+          {busy ? "Exporting…" : "Export audit log (JSONL)"}
+        </button>
+        {result && (
+          <span
+            className={result.kind === "ok" ? "text-ok" : "text-error"}
+            role={result.kind === "ok" ? "status" : "alert"}
+          >
+            {result.msg}
+          </span>
+        )}
+      </div>
+      <details className="settings-help">
+        <summary>What stays on this device?</summary>
+        <p>
+          Settings and saved conversations live in the local workspace. Provider keys are encrypted
+          separately. Protect the workspace, backups and any local fallback key file.
+        </p>
+        <p>
+          Chat sends conversation context to the selected provider. Remote tools and connected services can
+          receive the data needed for their requests.
+        </p>
+      </details>
+    </section>
   );
 }

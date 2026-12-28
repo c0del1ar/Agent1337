@@ -627,6 +627,27 @@ describe("SettingsPage provider domain", () => {
 });
 
 describe("SettingsPage security and policy domains", () => {
+  it("keeps unread policies unavailable and retains invalid drafts for correction", async () => {
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    vi.spyOn(wails, "toolDenyGet").mockRejectedValueOnce(new Error("private")).mockResolvedValue(["http_.*"]);
+    const paths = vi.spyOn(wails, "pathDenyGet").mockResolvedValue(["~/.ssh"]);
+    vi.spyOn(wails, "toolDenySet").mockRejectedValue(new Error("pola deny list tidak sah private"));
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /Security & Privacy/i }));
+    await screen.findByText(/Could not load tool deny list/);
+    expect(screen.queryByText("Save deny list")).toBeNull();
+    fireEvent.click(screen.getByText("Retry"));
+    fireEvent.change(await screen.findByDisplayValue("http_.*"), { target: { value: "[" } });
+    fireEvent.click(screen.getByText("Save deny list"));
+    expect(await screen.findByText(/Invalid tool pattern/)).toBeVisible();
+    expect(screen.queryByText(/private/)).toBeNull();
+    fireEvent.click(screen.getByLabelText("Back to workspace"));
+    fireEvent.click(screen.getByText("Keep editing"));
+    expect(screen.getByDisplayValue("[")).toBeVisible();
+    expect(screen.getByDisplayValue("~/.ssh")).toBeVisible();
+    expect(paths).toHaveBeenCalledTimes(1);
+  });
+
   it("loads and saves tool and path deny lists", async () => {
     vi.spyOn(wails, "toolDenyGet").mockResolvedValue(["http_.*"]);
     vi.spyOn(wails, "pathDenyGet").mockResolvedValue(["~/.ssh"]);
@@ -663,7 +684,7 @@ describe("SettingsPage security and policy domains", () => {
     fireEvent.click(computerToggle);
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toBe(
-        "Could not save computer control. Check workspace storage and retry (disk full).",
+        "Could not save computer control. Check workspace storage and retry.",
       ),
     );
     expect(computerToggle.getAttribute("aria-checked")).toBe("false");
@@ -675,7 +696,7 @@ describe("SettingsPage security and policy domains", () => {
     fireEvent.click(bugToggle);
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toBe(
-        "Could not save Bug Hunting mode. Check workspace storage and retry (disk full).",
+        "Could not save Bug Hunting mode. Check workspace storage and retry.",
       ),
     );
     expect(bugToggle.getAttribute("aria-checked")).toBe("false");
@@ -732,7 +753,7 @@ describe("SettingsPage skills, desktop, and privacy domains", () => {
     renderSettings();
     fireEvent.click(screen.getByRole("button", { name: /Security & Privacy/i }));
     fireEvent.click(screen.getByRole("button", { name: "Export audit log (JSONL)" }));
-    await screen.findByText("Error: disk full");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not export the audit log/);
   });
 });
 

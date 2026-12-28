@@ -566,7 +566,7 @@ describe("Phase 4 Integrations Library", () => {
       name: "semgrep", transport: "stdio", target: "semgrep mcp", connected: false, toolCount: 0,
       lastError: "binary not found", stderr: "stderr tail line",
     });
-    vi.spyOn(wails, "mcpServerRestart").mockResolvedValue(true);
+    vi.spyOn(wails, "mcpServerRestart").mockResolvedValue(undefined);
   });
 
   it("shows real provider/MCP statuses, errors, and never renders stored secrets", async () => {

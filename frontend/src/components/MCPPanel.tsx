@@ -57,7 +57,13 @@ const emptyServer = (): MCPServer => ({
   enabled: true,
 });
 
-export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
+export function MCPPanel({
+  onDismiss,
+  onDirty,
+}: {
+  onDismiss?: () => void;
+  onDirty?: (dirty: boolean) => void;
+}) {
   const [view, setView] = useState<MCPSettingsView | null>(null);
   const [draft, setDraft] = useState<MCPServer[]>([]);
   const [presets, setPresets] = useState<MCPPreset[]>([]);
@@ -81,6 +87,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
   const [testOut, setTestOut] = useState<Record<string, string>>({});
+  const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
   /** Nilai argumen per prompt, kunci "<server>/<name>". */
   const [promptArgs, setPromptArgs] = useState<Record<string, Record<string, string>>>({});
@@ -107,6 +114,8 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
 
   useEffect(() => {
     let cancelled = false;
+    setLoaded(false);
+    setPresetErr(false);
     mcpSettings()
       .then((v) => {
         if (cancelled) return;
@@ -134,17 +143,23 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
-  if (!loaded) return null;
-  if (!view) {
+  const changed = !!view && JSON.stringify(view.servers) !== JSON.stringify(draft);
+  useEffect(() => {
+    onDirty?.(changed || !!importText);
+  }, [onDirty, changed, importText]);
+
+  if (!loaded) return <p role="status">Loading MCP servers…</p>;
+  if (!view)
     return (
-      <p className="text-muted settings-note">
-        MCP settings live in the desktop app (backend binding unavailable
-        here).
+      <p role="alert">
+        Could not load MCP servers. Check the desktop connection.{" "}
+        <button className="btn btn--ghost" onClick={() => setAttempt((n) => n + 1)}>
+          Retry
+        </button>
       </p>
     );
-  }
 
   const statusFor = (name: string) => view.status.find((s) => s.name === name);
 
@@ -152,29 +167,35 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     setDraft((d) => d.map((s, j) => (j === i ? { ...s, ...p } : s)));
   };
 
+  const applySaved = (next: MCPSettingsView) => {
+    setView(next);
+    setDraft(next.servers.map((s) => ({ ...s })));
+    setTestOut({});
+    setDiag({});
+    setDiagOpen({});
+    setToolInfos({});
+    setToolsOpen({});
+    loadOauthStatuses(next.servers);
+    loadExtras();
+  };
+
   const save = async () => {
     setBusy(true);
     setNotice(null);
     try {
       const next = await mcpSettingsSave(draft);
-      if (next) {
-        setView(next);
-        setDraft(next.servers.map((s) => ({ ...s })));
-        setTestOut({});
-        loadExtras();
-        const failed = next.status.filter((s) => s.enabled && s.error);
-        setNotice({
-          kind: failed.length ? "warn" : "ok",
-          msg: failed.length
-            ? `Saved. ${failed.length} server${failed.length > 1 ? "s" : ""} failed to connect: ${failed.map((s) => s.name).join(", ")}.`
-            : `Saved — ${next.servers.length} server${next.servers.length === 1 ? "" : "s"}.`,
-        });
-      }
-    } catch (err) {
+      if (!next) throw new Error();
+
+      applySaved(next);
+      const failed = next.status.filter((s) => s.enabled && s.error);
       setNotice({
-        kind: "error",
-        msg: String(err).replace(/^Error:\s*/, ""),
+        kind: failed.length ? "warn" : "ok",
+        msg: failed.length
+          ? `Saved. ${failed.length} server${failed.length > 1 ? "s" : ""} failed to connect: ${failed.map((s) => s.name).join(", ")}.`
+          : `Saved — ${next.servers.length} server${next.servers.length === 1 ? "" : "s"}.`,
       });
+    } catch {
+      setNotice({ kind: "error", msg: "Could not save MCP servers. Check the configuration and retry." });
     } finally {
       setBusy(false);
     }
@@ -189,7 +210,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
         ...t,
         [name]:
           res && !res.error
-            ? `OK — ${res.tools.length} tool${res.tools.length === 1 ? "" : "s"}: ${res.tools.join(", ")}`
+            ? `OK — ${(res.tools ?? []).length} tool${(res.tools ?? []).length === 1 ? "" : "s"}: ${(res.tools ?? []).join(", ")}`
             : (res?.error ?? "unknown error"),
       }));
     } catch (err) {
@@ -218,11 +239,8 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
         preset: p.id,
       };
       const saved = await mcpSettingsSave([...draft, tmpl]);
-      if (!saved) return;
-      setView(saved);
-      setDraft(saved.servers.map((s) => ({ ...s })));
-      setTestOut({});
-      loadExtras();
+      if (!saved) throw new Error();
+      applySaved(saved);
       const st = saved.status.find((s) => s.name === tmpl.name);
       if (st?.error) {
         setNotice({
@@ -232,13 +250,13 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
         return;
       }
       const enabled = await mcpSettingsSave(
-        saved.servers.map((s) =>
-          s.name === tmpl.name ? { ...s, enabled: true } : s,
-        ),
+        saved.servers.map((s) => (s.name === tmpl.name ? { ...s, enabled: true } : s)),
       );
-      if (enabled) {
-        setView(enabled);
-        setDraft(enabled.servers.map((s) => ({ ...s })));
+      if (!enabled) throw new Error();
+      applySaved(enabled);
+      if (enabled.status.some((st) => st.name === tmpl.name && st.error)) {
+        setNotice({ kind: "warn", msg: `${p.title} installed but unreachable. Check Diagnostics.` });
+        return;
       }
       setNotice({
         kind: "ok",
@@ -262,7 +280,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
       const res = await mcpSettings();
       if (res) {
         setView(res);
-        setDraft(res.servers.map((sv) => ({ ...sv })));
+        if (!changed) setDraft(res.servers.map((sv) => ({ ...sv })));
         loadOauthStatuses(res.servers);
       }
       setNotice({
@@ -300,7 +318,11 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     const opening = !toolsOpen[name];
     setToolsOpen((prev) => ({ ...prev, [name]: opening }));
     if (opening && !toolInfos[name]) {
-      const list = await mcpServerTools(name);
+      const list = await mcpServerTools(name).catch(() => null);
+      if (!list) {
+        setToolsOpen((prev) => ({ ...prev, [name]: false }));
+        setNotice({ kind: "error", msg: "Tools unavailable. Check the saved server and retry." });
+      }
       if (list) setToolInfos((prev) => ({ ...prev, [name]: list }));
     }
   };
@@ -324,13 +346,25 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
       ...prev,
       [serverName]: (prev[serverName] ?? []).map((ti) =>
         ti.fullName === fullName
-          ? { ...ti, risk: level === "auto" && ti.origin !== "override" ? ti.risk : level === "auto" ? "medium" : level, origin: level === "auto" ? (ti.origin === "override" ? "" : ti.origin) : "override" }
+          ? {
+              ...ti,
+              risk:
+                level === "auto" && ti.origin !== "override" ? ti.risk : level === "auto" ? "medium" : level,
+              origin: level === "auto" ? (ti.origin === "override" ? "" : ti.origin) : "override",
+            }
           : ti,
       ),
     }));
   };
 
   const toggleAllowed = (serverName: string, toolName: string, allowed: boolean) => {
+    if (!allowed && (toolInfos[serverName] ?? []).filter((tool) => tool.allowed).length <= 1) {
+      setNotice({
+        kind: "warn",
+        msg: "An empty allowlist permits all tools. Disable this server to block every tool.",
+      });
+      return;
+    }
     setDraft((d) =>
       d.map((sv) => {
         if (sv.name !== serverName) return sv;
@@ -348,9 +382,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     );
     setToolInfos((prev) => ({
       ...prev,
-      [serverName]: (prev[serverName] ?? []).map((ti) =>
-        ti.name === toolName ? { ...ti, allowed } : ti,
-      ),
+      [serverName]: (prev[serverName] ?? []).map((ti) => (ti.name === toolName ? { ...ti, allowed } : ti)),
     }));
   };
 
@@ -358,7 +390,11 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     const opening = !diagOpen[name];
     setDiagOpen((prev) => ({ ...prev, [name]: opening }));
     if (opening) {
-      const d = await mcpServerDiag(name);
+      const d = await mcpServerDiag(name).catch(() => null);
+      if (!d) {
+        setDiagOpen((prev) => ({ ...prev, [name]: false }));
+        setNotice({ kind: "error", msg: "Diagnostics unavailable. Check the saved server and retry." });
+      }
       if (d) setDiag((prev) => ({ ...prev, [name]: d }));
     }
   };
@@ -383,6 +419,7 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
     setNotice(null);
     try {
       const res = await mcpImportParse(importText);
+      if (!res) throw new Error();
       if (res) {
         setImportResult(res);
         if (res.candidates.length === 0) {
@@ -426,7 +463,10 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
       const info = await mcpResourceRead(r.server, r.uri);
       if (info) {
         addAttachment(info);
-        setNotice({ kind: "ok", msg: `Attached "${info.filename}" — it will be sent with your next message.` });
+        setNotice({
+          kind: "ok",
+          msg: `Attached "${info.filename}" — it will be sent with your next message.`,
+        });
       }
     } catch (err) {
       setNotice({ kind: "error", msg: String(err).replace(/^Error:\s*/, "") });
@@ -458,244 +498,174 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
   });
 
   return (
-    <div>
-      <p className="text-muted settings-note" style={{ marginTop: 4 }}>
-        MCP servers expose extra tools to the agent as{" "}
-        <span className="mono">mcp_&lt;server&gt;__&lt;tool&gt;</span>.
-        <span className="mono"> stdio</span> servers run as local
-        subprocesses; <span className="mono">http</span>/<span className="mono">sse</span>{" "}
-        servers are remote endpoints (streamable-HTTP, or legacy SSE —
-        e.g. Burp's official extension). Env values can carry tokens —
-        they are sent to the stdio server process only, never to the AI
-        provider and never into the audit log.
-        <strong> Test probes the saved config</strong> — save first if you
-        just edited a server.
+    <fieldset className="mcp-workspace" disabled={busy || !!oauthBusy}>
+      <h2>MCP servers</h2>
+      <p className="settings-note">
+        Local servers run as subprocesses. Remote servers use HTTP or SSE. Save edits before testing,
+        connecting or inspecting a server.
       </p>
-
-      {presetErr && presets.length === 0 && (
-        <p className="text-warn settings-note">
-          Preset catalog unavailable — the running app build predates it.
-          Restart the app (wails dev / wails build) to load the bundled
-          presets (Burp Suite, Semgrep, Playwright).
+      {changed && (
+        <p role="status" className="text-warn">
+          Unsaved server changes
         </p>
       )}
-
-      {presets.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
-          <span className="settings-sublabel">Presets</span>
-          {presets.map((p) => {
-            const installed = draft.some((s) => s.name === p.server.name);
-            return (
-              <div
-                key={p.id}
-                style={{
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: 6,
-                  padding: "8px 10px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 4,
-                }}
-              >
-                <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
-                  <span className="mono" style={{ fontSize: "var(--text-xs)" }}>
-                    {p.category}
-                  </span>
-                  <strong style={{ flex: 1 }}>{p.title}</strong>
-                  {installed ? (
-                    <span className="text-ok" style={{ fontSize: "var(--text-xs)" }}>
-                      installed
-                    </span>
-                  ) : (
-                    <button
-                      className="btn btn--ghost"
-                      onClick={() => installPreset(p)}
-                      disabled={busy || testing !== null}
-                    >
-                      Install
-                    </button>
-                  )}
-                </div>
-                <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-                  {p.description}
-                </span>
-                <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-                  Requires: {p.requires}
-                  {p.docs && (
-                    <>
-                      {" "}
-                      — <a href={p.docs} target="_blank" rel="noreferrer">docs</a>
-                    </>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {draft.length === 0 && (
-        <p className="text-muted settings-note">No MCP servers configured.</p>
-      )}
+      {draft.length === 0 && <p className="text-muted settings-note">No MCP servers configured.</p>}
 
       {draft.map((s, i) => {
-        const st = statusFor(s.name);
+        const saved = view.servers.find((server) => server.name === s.name);
+        const canInspect = !!saved && JSON.stringify(saved) === JSON.stringify(s);
+        const st = canInspect ? statusFor(s.name) : undefined;
         // http dan sse sama-sama klien URL murni; stdio jalur subprocess.
         const isRemote = s.transport === "http" || s.transport === "sse";
         const extras = extrasFor(s.name);
         return (
-          <div
-            key={i}
-            style={{
-              border: "1px solid var(--border-subtle)",
-              borderRadius: 6,
-              padding: "8px 10px",
-              marginBottom: 8,
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-            }}
-          >
-            <div className="field-row">
-              <label className="field">
-                <span>Name</span>
-                <input
-                  className="input mono"
-                  value={s.name}
-                  onChange={(e) => patch(i, { name: e.target.value })}
-                  placeholder="acme"
-                />
-              </label>
-              <label className="field">
-                <span>Transport</span>
-                <select
-                  className="input mono"
-                  value={s.transport ?? "stdio"}
-                  onChange={(e) => {
-                    const t = e.target.value;
-                    patch(i, {
-                      transport: t === "http" || t === "sse" ? t : "stdio",
-                      // Bersihkan field transport lain supaya config yang
-                      // disimpan tidak membawa sisa dari transport lama —
-                      // headers adalah kredensial khusus server remote.
-                      ...(t === "stdio" ? { url: "", headers: undefined } : { command: "", args: [] }),
-                    });
-                  }}
-                >
-                  <option value="stdio">stdio (local subprocess)</option>
-                  <option value="http">http (remote streamable)</option>
-                  <option value="sse">sse (legacy, e.g. Burp)</option>
-                </select>
-              </label>
-            </div>
-            {isRemote ? (
-              <>
+          <div key={i} className="mcp-server">
+            <details className="mcp-editor" open={!view.servers[i]}>
+              <summary>
+                <strong>{s.name || "New server"}</strong> · {s.transport || "stdio"} ·{" "}
+                {s.enabled ? "Enabled" : "Disabled"}
+              </summary>
+              <div className="field-row">
                 <label className="field">
-                  <span>Endpoint URL (http/https, e.g. https://host/mcp)</span>
+                  <span>Name</span>
                   <input
                     className="input mono"
-                    value={s.url ?? ""}
-                    onChange={(e) => patch(i, { url: e.target.value })}
-                    placeholder="https://example.com/mcp"
+                    value={s.name}
+                    onChange={(e) => patch(i, { name: e.target.value })}
+                    placeholder="acme"
                   />
                 </label>
                 <label className="field">
-                  <span>Auth headers (replayed on every request to this server)</span>
-                  <DynamicKVField
-                    value={s.headers ?? {}}
-                    onChange={(h) => patch(i, { headers: h })}
-                    keyPlaceholder="Header (e.g. Authorization)"
-                    valuePlaceholder="Bearer …"
-                    secret
-                    mono
-                    addLabel="Add header"
-                    ariaLabel="Auth headers"
-                  />
-                  <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-                    Credentials are never sent to the AI provider and never into the audit log.
-                  </span>
-                </label>
-                <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
-                  {oauthStatus[s.name]?.connected ? (
-                    <>
-                      <span className="text-ok" style={{ fontSize: "var(--text-xs)" }}>
-                        OAuth connected
-                        {oauthStatus[s.name]?.expiresAt
-                          ? ` · expires ${new Date((oauthStatus[s.name]?.expiresAt ?? 0) * 1000).toLocaleTimeString()}`
-                          : ""}
-                      </span>
-                      <button
-                        className="btn btn--ghost"
-                        onClick={() => oauthConnect(s.name)}
-                        disabled={oauthBusy !== null}
-                      >
-                        {oauthBusy === s.name ? "Waiting for browser…" : "Reconnect"}
-                      </button>
-                      <button
-                        className="btn btn--ghost"
-                        onClick={() => oauthDisconnect(s.name)}
-                        disabled={oauthBusy !== null}
-                      >
-                        Disconnect
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        className="btn btn--ghost"
-                        onClick={() => oauthConnect(s.name)}
-                        disabled={oauthBusy !== null}
-                      >
-                        {oauthBusy === s.name ? "Waiting for browser…" : "Connect (OAuth)"}
-                      </button>
-                      <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-                        Opens your browser; token is stored locally and refreshed automatically.
-                      </span>
-                    </>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                <label className="field">
-                  <span>Command</span>
-                  <input
+                  <span>Transport</span>
+                  <select
                     className="input mono"
-                    value={s.command}
-                    onChange={(e) => patch(i, { command: e.target.value })}
-                    placeholder="npx -y @modelcontextprotocol/server-everything"
-                  />
+                    value={s.transport ?? "stdio"}
+                    onChange={(e) => {
+                      const t = e.target.value;
+                      patch(i, {
+                        transport: t === "http" || t === "sse" ? t : "stdio",
+                        // Bersihkan field transport lain supaya config yang
+                        // disimpan tidak membawa sisa dari transport lama —
+                        // headers adalah kredensial khusus server remote.
+                        ...(t === "stdio" ? { url: "", headers: undefined } : { command: "", args: [] }),
+                      });
+                    }}
+                  >
+                    <option value="stdio">stdio (local subprocess)</option>
+                    <option value="http">http (remote streamable)</option>
+                    <option value="sse">sse (legacy, e.g. Burp)</option>
+                  </select>
                 </label>
-                <div className="field-row">
-                  <div className="field">
-                    <span>Arguments (one per row)</span>
-                    <DynamicListField
-                      value={s.args ?? []}
-                      onChange={(a) => patch(i, { args: a })}
-                      placeholder="e.g. -y"
-                      mono
-                      addLabel="Add argument"
-                      ariaLabel="Server arguments"
+              </div>
+              {isRemote ? (
+                <>
+                  <label className="field">
+                    <span>Endpoint URL (http/https, e.g. https://host/mcp)</span>
+                    <input
+                      className="input mono"
+                      value={s.url ?? ""}
+                      onChange={(e) => patch(i, { url: e.target.value })}
+                      placeholder="https://example.com/mcp"
                     />
-                  </div>
-                  <div className="field">
-                    <span>Environment variables</span>
+                  </label>
+                  <label className="field">
+                    <span>Auth headers (replayed on every request to this server)</span>
                     <DynamicKVField
-                      value={s.env ?? {}}
-                      onChange={(env) => patch(i, { env })}
-                      keyPlaceholder="KEY"
-                      valuePlaceholder="value"
+                      value={s.headers ?? {}}
+                      onChange={(h) => patch(i, { headers: h })}
+                      keyPlaceholder="Header (e.g. Authorization)"
+                      valuePlaceholder="Bearer …"
                       secret
                       mono
-                      addLabel="Add variable"
-                      ariaLabel="Environment variables"
+                      addLabel="Add header"
+                      ariaLabel="Auth headers"
                     />
+                    <span className="text-muted">
+                      Credentials are never sent to the AI provider and never into the audit log.
+                    </span>
+                  </label>
+                  <div className="settings-actions">
+                    {oauthStatus[s.name]?.connected ? (
+                      <>
+                        <span className="text-ok">
+                          OAuth connected
+                          {oauthStatus[s.name]?.expiresAt
+                            ? ` · expires ${new Date((oauthStatus[s.name]?.expiresAt ?? 0) * 1000).toLocaleTimeString()}`
+                            : ""}
+                        </span>
+                        <button
+                          className="btn btn--ghost"
+                          onClick={() => oauthConnect(s.name)}
+                          disabled={!canInspect || oauthBusy !== null}
+                        >
+                          {oauthBusy === s.name ? "Waiting for browser…" : "Reconnect"}
+                        </button>
+                        <button
+                          className="btn btn--ghost"
+                          onClick={() => oauthDisconnect(s.name)}
+                          disabled={!canInspect || oauthBusy !== null}
+                        >
+                          Disconnect
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          className="btn btn--ghost"
+                          onClick={() => oauthConnect(s.name)}
+                          disabled={!canInspect || oauthBusy !== null}
+                        >
+                          {oauthBusy === s.name ? "Waiting for browser…" : "Connect (OAuth)"}
+                        </button>
+                        <span className="text-muted">
+                          Opens your browser; token is stored locally and refreshed automatically.
+                        </span>
+                      </>
+                    )}
                   </div>
-                </div>
-              </>
-            )}
-            <div className="settings-actions" style={{ alignItems: "center" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-xs)" }}>
+                </>
+              ) : (
+                <>
+                  <label className="field">
+                    <span>Command</span>
+                    <input
+                      className="input mono"
+                      value={s.command}
+                      onChange={(e) => patch(i, { command: e.target.value })}
+                      placeholder="npx -y @modelcontextprotocol/server-everything"
+                    />
+                  </label>
+                  <div className="field-row">
+                    <div className="field">
+                      <span>Arguments (one per row)</span>
+                      <DynamicListField
+                        value={s.args ?? []}
+                        onChange={(a) => patch(i, { args: a })}
+                        placeholder="e.g. -y"
+                        mono
+                        addLabel="Add argument"
+                        ariaLabel="Server arguments"
+                      />
+                    </div>
+                    <div className="field">
+                      <span>Environment variables</span>
+                      <DynamicKVField
+                        value={s.env ?? {}}
+                        onChange={(env) => patch(i, { env })}
+                        keyPlaceholder="KEY"
+                        valuePlaceholder="value"
+                        secret
+                        mono
+                        addLabel="Add variable"
+                        ariaLabel="Environment variables"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </details>
+            <div className="settings-actions">
+              <label className="mcp-check">
                 <input
                   type="checkbox"
                   checked={s.enabled}
@@ -706,18 +676,15 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
               <button
                 className="btn btn--ghost"
                 onClick={() => test(s.name)}
-                disabled={testing !== null || !s.name}
+                disabled={testing !== null || !canInspect}
               >
                 {testing === s.name ? "Testing…" : "Test"}
               </button>
-              <button
-                className="btn btn--ghost"
-                onClick={() => setDraft((d) => d.filter((_, j) => j !== i))}
-              >
+              <button className="btn btn--ghost" onClick={() => setDraft((d) => d.filter((_, j) => j !== i))}>
                 Remove
               </button>
               {st && (st.tool_count > 0 || st.error) && (
-                <span className={st.error ? "text-error" : "text-ok"} style={{ fontSize: "var(--text-xs)" }}>
+                <span className={st.error ? "text-error" : "text-ok"}>
                   {st.error
                     ? `connect failed: ${st.error}`
                     : `${st.tool_count} tool${st.tool_count === 1 ? "" : "s"} available`}
@@ -725,32 +692,42 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
               )}
             </div>
             {testOut[s.name] && (
-              <span className={testOut[s.name].startsWith("OK") ? "text-ok" : "text-error"} style={{ fontSize: "var(--text-xs)" }}>
+              <span className={testOut[s.name].startsWith("OK") ? "text-ok" : "text-error"}>
                 {testOut[s.name]}
               </span>
             )}
 
-            <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
-              <button className="btn btn--ghost" onClick={() => toggleTools(s.name)}>
+            <div className="settings-actions">
+              <button
+                className="btn btn--ghost"
+                disabled={!canInspect && !toolsOpen[s.name]}
+                aria-expanded={!!toolsOpen[s.name]}
+                onClick={() => toggleTools(s.name)}
+              >
                 {toolsOpen[s.name] ? "Hide tools" : "Tools"}
               </button>
-              <button className="btn btn--ghost" onClick={() => toggleDiag(s.name)}>
+              <button
+                className="btn btn--ghost"
+                disabled={!canInspect}
+                aria-expanded={!!diagOpen[s.name]}
+                onClick={() => toggleDiag(s.name)}
+              >
                 {diagOpen[s.name] ? "Hide diagnostics" : "Diagnostics"}
               </button>
               <button
                 className="btn btn--ghost"
                 onClick={() => restartServer(s.name)}
-                disabled={manageBusy === s.name}
+                disabled={!canInspect || manageBusy !== null}
               >
                 {manageBusy === s.name ? "Restarting…" : "Restart"}
               </button>
             </div>
 
             {toolsOpen[s.name] && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div className="mcp-stack">
                 {toolInfos[s.name]?.length ? (
                   toolInfos[s.name]!.map((ti) => (
-                    <div key={ti.fullName} className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
+                    <div key={ti.fullName} className="settings-actions">
                       <span
                         className={`tag tag--${ti.risk === "high" ? "error" : ti.risk === "low" ? "ok" : "info"}`}
                         style={{ fontSize: "var(--text-meta)", minWidth: 52, textAlign: "center" }}
@@ -759,11 +736,9 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                       </span>
                       <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }}>
                         {ti.name}
-                        {ti.origin && (
-                          <span className="text-muted"> · {ti.origin}</span>
-                        )}
+                        {ti.origin && <span className="text-muted"> · {ti.origin}</span>}
                       </span>
-                      <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "var(--text-xs)" }}>
+                      <label className="mcp-check">
                         <input
                           type="checkbox"
                           checked={ti.allowed}
@@ -791,37 +766,27 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
                     </div>
                   ))
                 ) : (
-                  <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-                    No tool list yet — press Test to connect first.
-                  </span>
+                  <span className="text-muted">No tool list yet — press Test to connect first.</span>
                 )}
-                <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
-                  Risk &amp; allowed changes apply on Save. "auto" defers to the
-                  tool's annotations and name.
+                <span className="text-muted">
+                  Risk &amp; allowed changes apply on Save. "auto" defers to the tool's annotations and name.
                 </span>
               </div>
             )}
 
             {diagOpen[s.name] && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div className="mcp-stack">
                 {(() => {
                   const d = diag[s.name];
-                  if (!d) return <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>Loading…</span>;
+                  if (!d) return <span className="text-muted">Loading…</span>;
                   return (
                     <>
-                      <span className="mono" style={{ fontSize: "var(--text-xs)" }}>
-                        {d.transport} · {d.target} · {d.connected ? "connected" : "offline"} · {d.toolCount} tool{d.toolCount === 1 ? "" : "s"}
+                      <span className="mono">
+                        {d.transport} · {d.target} · {d.connected ? "connected" : "offline"} · {d.toolCount}{" "}
+                        tool{d.toolCount === 1 ? "" : "s"}
                       </span>
-                      {d.lastError && (
-                        <span className="text-error" style={{ fontSize: "var(--text-xs)" }}>
-                          last error: {d.lastError}
-                        </span>
-                      )}
-                      {d.stderr && (
-                        <pre className="mono" style={{ fontSize: "var(--text-meta)", background: "var(--bg-inset)", padding: 6, borderRadius: 4, maxHeight: 120, overflowY: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>
-                          {d.stderr}
-                        </pre>
-                      )}
+                      {d.lastError && <span className="text-error">last error: {d.lastError}</span>}
+                      {d.stderr && <pre className="mono mcp-stderr">{d.stderr}</pre>}
                     </>
                   );
                 })()}
@@ -829,18 +794,15 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
             )}
 
             {extras.resources.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="settings-sublabel">
-                  Resources ({extras.resources.length})
-                </span>
+              <div className="mcp-stack">
+                <span className="settings-sublabel">Resources ({extras.resources.length})</span>
                 {extras.resources.map((r) => (
-                  <div key={r.uri} className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
+                  <div key={r.uri} className="settings-actions">
                     <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }} title={r.uri}>
                       {r.title || r.name} · {r.mime_type || "unknown"}
                     </span>
                     <button
                       className="btn btn--ghost"
-                      style={{ fontSize: "var(--text-xs)" }}
                       onClick={() => attachResource(r)}
                       disabled={working !== null}
                     >
@@ -852,43 +814,45 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
             )}
 
             {extras.prompts.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="settings-sublabel">
-                  Prompts ({extras.prompts.length})
-                </span>
+              <div className="mcp-stack">
+                <span className="settings-sublabel">Prompts ({extras.prompts.length})</span>
                 {extras.prompts.map((p) => {
                   const key = p.server + "/" + p.name;
                   return (
-                    <div key={key} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <div className="settings-actions" style={{ alignItems: "center", gap: 8 }}>
-                        <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }} title={p.description || ""}>
+                    <div key={key} className="mcp-stack">
+                      <div className="settings-actions">
+                        <span
+                          className="mono"
+                          style={{ fontSize: "var(--text-xs)", flex: 1 }}
+                          title={p.description || ""}
+                        >
                           {p.title || p.name}
                           {p.description ? ` — ${p.description}` : ""}
                         </span>
                         <button
                           className="btn btn--ghost"
-                          style={{ fontSize: "var(--text-xs)" }}
                           onClick={() => insertPrompt(p)}
                           disabled={working !== null}
                         >
                           {working === key ? "Rendering…" : "Insert"}
                         </button>
                       </div>
-                      {(p.arguments ?? []).filter((a) => a.required).map((a) => (
-                        <input
-                          key={a.name}
-                          className="input mono"
-                          style={{ fontSize: "var(--text-xs)" }}
-                          placeholder={`${a.name}${a.description ? " — " + a.description : ""}`}
-                          value={promptArgs[key]?.[a.name] ?? ""}
-                          onChange={(e) =>
-                            setPromptArgs((prev) => ({
-                              ...prev,
-                              [key]: { ...(prev[key] ?? {}), [a.name]: e.target.value },
-                            }))
-                          }
-                        />
-                      ))}
+                      {(p.arguments ?? [])
+                        .filter((a) => a.required)
+                        .map((a) => (
+                          <input
+                            key={a.name}
+                            className="input mono"
+                            placeholder={`${a.name}${a.description ? " — " + a.description : ""}`}
+                            value={promptArgs[key]?.[a.name] ?? ""}
+                            onChange={(e) =>
+                              setPromptArgs((prev) => ({
+                                ...prev,
+                                [key]: { ...(prev[key] ?? {}), [a.name]: e.target.value },
+                              }))
+                            }
+                          />
+                        ))}
                     </div>
                   );
                 })}
@@ -899,35 +863,31 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
       })}
 
       {importOpen && (
-        <div
-          style={{
-            border: "1px solid var(--border-subtle)",
-            borderRadius: 6,
-            padding: "8px 10px",
-            marginBottom: 8,
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-          }}
-        >
-          <span className="settings-sublabel">Import MCP config JSON</span>
+        <div className="settings-section mcp-import">
+          <h2>Import MCP config JSON</h2>
           <textarea
             className="input mono"
             rows={6}
+            aria-label="Import MCP config JSON"
             value={importText}
-            onChange={(e) => setImportText(e.target.value)}
-            placeholder={'{"mcpServers": {"context7": {"command": "npx", "args": ["-y", "@context7/mcp"]}}}\n\nWorks with Claude Desktop config, project .mcp.json, or an Agent1337 export ({"servers": [...]})'}
+            onChange={(e) => {
+              setImportText(e.target.value);
+              setImportResult(null);
+            }}
+            placeholder={
+              '{"mcpServers": {"context7": {"command": "npx", "args": ["-y", "@context7/mcp"]}}}\n\nWorks with Claude Desktop config, project .mcp.json, or an Agent1337 export ({"servers": [...]})'
+            }
             spellCheck={false}
           />
           {importResult && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div className="mcp-stack">
               {importResult.candidates.map((c) => (
-                <span className="mono" key={c.name} style={{ fontSize: "var(--text-xs)" }}>
+                <span className="mono" key={c.name}>
                   {c.name} · {c.transport ?? "stdio"} · {c.command || c.url || "?"}
                 </span>
               ))}
               {(importResult.skipped ?? []).map((sk) => (
-                <span className="text-warn" key={sk} style={{ fontSize: "var(--text-xs)" }}>
+                <span className="text-warn" key={sk}>
                   skipped: {sk}
                 </span>
               ))}
@@ -940,12 +900,17 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
             </div>
           )}
           <div className="settings-actions">
-            <button className="btn btn--primary" onClick={runImportParse} disabled={busy || !importText.trim()}>
+            <button
+              className="btn btn--primary"
+              onClick={runImportParse}
+              disabled={busy || !importText.trim()}
+            >
               {busy ? "Parsing…" : "Parse"}
             </button>
             <button
               className="btn btn--ghost"
               onClick={() => {
+                setImportText("");
                 setImportOpen(false);
                 setImportResult(null);
               }}
@@ -957,15 +922,13 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
       )}
 
       <div className="settings-actions">
-        <button
-          className="btn btn--ghost"
-          onClick={() => setDraft((d) => [...d, emptyServer()])}
-        >
+        <button className="btn btn--ghost" onClick={() => setDraft((d) => [...d, emptyServer()])}>
           + Add server
         </button>
         <button
           className="btn btn--ghost"
           onClick={() => {
+            if (importOpen) setImportText("");
             setImportOpen((v) => !v);
             setImportResult(null);
           }}
@@ -977,10 +940,62 @@ export function MCPPanel({ onDismiss }: { onDismiss?: () => void }) {
         </button>
       </div>
       {notice && (
-        <p className={notice.kind === "ok" ? "text-ok" : notice.kind === "warn" ? "text-warn" : "text-error"}>
+        <p
+          role={notice.kind === "error" ? "alert" : "status"}
+          className={notice.kind === "ok" ? "text-ok" : notice.kind === "warn" ? "text-warn" : "text-error"}
+        >
           {notice.msg}
         </p>
       )}
-    </div>
+      {presetErr && presets.length === 0 && (
+        <p className="text-warn settings-note">
+          Preset catalog unavailable. Restart the app to reload presets.
+        </p>
+      )}
+
+      {presets.length > 0 && (
+        <section className="settings-section mcp-presets">
+          <h2>Presets</h2>
+          <p className="settings-note">
+            Install saves your current draft too. The server starts disabled until the initial check succeeds.
+          </p>
+          {presets.map((p) => {
+            const installed = draft.some((s) => s.name === p.server.name);
+            return (
+              <div key={p.id} className="mcp-preset">
+                <div className="settings-actions">
+                  <span className="mono">{p.category}</span>
+                  <strong style={{ flex: 1 }}>{p.title}</strong>
+                  {installed ? (
+                    <span className="text-ok">installed</span>
+                  ) : (
+                    <button
+                      className="btn btn--ghost"
+                      onClick={() => installPreset(p)}
+                      disabled={busy || testing !== null}
+                    >
+                      Install
+                    </button>
+                  )}
+                </div>
+                <span className="text-muted">{p.description}</span>
+                <span className="text-muted">
+                  Requires: {p.requires}
+                  {p.docs && (
+                    <>
+                      {" "}
+                      —{" "}
+                      <a href={p.docs} target="_blank" rel="noreferrer">
+                        docs
+                      </a>
+                    </>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+        </section>
+      )}
+    </fieldset>
   );
 }

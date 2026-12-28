@@ -1,82 +1,51 @@
 import { PlatformSessionsPanel } from "../../PlatformSessionsPanel";
 import type { SettingsMessage } from "../types";
+import { PreferenceRow } from "../PreferenceRow";
 
-export interface PlatformsSettingsTabProps {
+interface Props {
   bugHuntingMode: boolean;
   bugHuntingMsg: SettingsMessage | null;
   toggleBugHuntingMode: () => Promise<void>;
+  disabled: boolean;
 }
 
 export function PlatformsSettingsTab({
   bugHuntingMode,
   bugHuntingMsg,
   toggleBugHuntingMode,
-}: PlatformsSettingsTabProps) {
+  disabled,
+}: Props) {
   return (
-              <section className="settings-section" id="settings-platforms">
-                <div className="settings-card-head">
-                  <div className="settings-card-title" role="heading" aria-level={2}>
-                    <span>Bug Hunting Platform</span>
-                  </div>
-                </div>
-                <p className="settings-card-desc">
-                  An opt-in layer on top of the neutral toolkit. Projects can override the global
-                  default in their Scope panel.
-                </p>
-                <div className="settings-sublabel">Mode</div>
-                <div className="settings-row">
-                  <div className="settings-row-text">
-                    <div className="settings-row-title">Bug Hunting Platform mode (global default)</div>
-                    <div className="settings-row-desc">
-                      ON: scope-first prompting, automatic scope enforcement when scope is loaded,
-                      and restricted exploit tools require loaded scope. OFF (default): neutral
-                      toolkit. Projects can override this default.
-                    </div>
-                  </div>
-                  <div className="settings-switch-group">
-                    <span className={`settings-switch-state ${bugHuntingMode ? "is-on" : "is-off"}`}>
-                      {bugHuntingMode ? "On" : "Off"}
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={bugHuntingMode}
-                      className="settings-switch"
-                      aria-label="Toggle Bug Hunting Platform mode globally"
-                      onClick={() => void toggleBugHuntingMode()}
-                    >
-                      <span className="settings-switch-track">
-                        <span className="settings-switch-thumb" />
-                      </span>
-                    </button>
-                  </div>
-                </div>
-                {bugHuntingMsg && (
-                  <p
-                    className={bugHuntingMsg.kind === "ok" ? "text-ok" : "text-error"}
-                    role={bugHuntingMsg.kind === "ok" ? "status" : "alert"}
-                    aria-live="polite"
-                  >
-                    {bugHuntingMsg.msg}
-                  </p>
-                )}
-
-                <div className="settings-sublabel">Platform sessions</div>
-                <p className="settings-card-desc">
-                  Log in once to Bugcrowd / HackerOne; the agent&apos;s browser reuses that session
-                  to read engagements and draft reports. Credentials are typed by you in the login
-                  window — never by the agent, model, or audit log.
-                </p>
-                <details className="settings-help">
-                  <summary>Browser behavior &amp; approval details</summary>
-                  <p>
-                    The agent browser is detected from what&apos;s installed (Chromium-family via CDP,
-                    Firefox-family via BiDi) and follows your OS default unless you pin one. Clicks
-                    and typing by the agent always require your approval unless the conversation
-                    runs in Full Access mode. Switching browser or headless mode closes open sessions.
-                  </p>
-                </details>
-                <PlatformSessionsPanel />
-              </section>
+    <>
+      <section className="settings-section" id="settings-platforms">
+        <h2>Bug Hunting mode</h2>
+        <PreferenceRow
+          title="Global default"
+          label="Toggle Bug Hunting Platform mode globally"
+          checked={bugHuntingMode}
+          onToggle={toggleBugHuntingMode}
+          disabled={disabled}
+        >
+          Apply scope-aware prompts and checks. Restricted tools require loaded scope. Projects can override
+          this default in Scope.
+        </PreferenceRow>
+        {bugHuntingMsg && (
+          <p
+            role={bugHuntingMsg.kind === "ok" ? "status" : "alert"}
+            className={bugHuntingMsg.kind === "ok" ? "text-ok" : "text-error"}
+          >
+            {bugHuntingMsg.msg}
+          </p>
+        )}
+      </section>
+      <section className="settings-section">
+        <h2>Platform sessions</h2>
+        <p className="settings-note">
+          Sign in directly in the login window. Sessions are stored in the chosen browser profile. Changing
+          the browser or headless mode closes open sessions.
+        </p>
+        <PlatformSessionsPanel />
+      </section>
+    </>
   );
 }

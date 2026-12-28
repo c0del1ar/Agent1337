@@ -128,12 +128,12 @@ export function parseElicitFields(
  * localhost, tukar token, simpan, probe ulang. Bisa memakan menit —
  * tombolnya disabled + label "waiting" selama await.
  */
-export async function mcpOAuthConnect(server: string): Promise<boolean> {
-  return callBinding<boolean>("MCPOAuthConnect", server);
+export async function mcpOAuthConnect(server: string): Promise<void> {
+  return callBinding<void>("MCPOAuthConnect", server);
 }
 
-export async function mcpOAuthDisconnect(server: string): Promise<boolean> {
-  return callBinding<boolean>("MCPOAuthDisconnect", server);
+export async function mcpOAuthDisconnect(server: string): Promise<void> {
+  return callBinding<void>("MCPOAuthDisconnect", server);
 }
 
 export async function mcpServerTools(
@@ -158,8 +158,8 @@ export async function mcpServerDiag(
   }
 }
 
-export async function mcpServerRestart(name: string): Promise<boolean> {
-  return callBinding<boolean>("MCPServerRestart", name);
+export async function mcpServerRestart(name: string): Promise<void> {
+  return callBinding<void>("MCPServerRestart", name);
 }
 
 export async function mcpOAuthStatus(

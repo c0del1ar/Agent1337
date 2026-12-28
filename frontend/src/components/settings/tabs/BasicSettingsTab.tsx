@@ -1,13 +1,21 @@
 import type { Theme, WorkspaceInfo } from "../../../lib/wails";
+import { PreferenceRow } from "../PreferenceRow";
 
-export interface BasicSettingsTabProps {
+interface BasicSettingsTabProps {
   theme: Theme;
   showThinking: boolean;
   wsInfo: WorkspaceInfo | null;
   copiedPath: boolean;
+  workspaceError: string;
   onCopyPath: () => void;
   onToggleTheme: () => void;
   onToggleShowThinking: () => void;
+}
+
+function size(bytes: number) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(2) + " MB";
 }
 
 export function BasicSettingsTab({
@@ -15,136 +23,77 @@ export function BasicSettingsTab({
   showThinking,
   wsInfo,
   copiedPath,
+  workspaceError,
   onCopyPath,
   onToggleTheme,
   onToggleShowThinking,
 }: BasicSettingsTabProps) {
   return (
     <>
-                <section className="settings-section" id="settings-appearance">
-                  <div className="settings-card-head">
-                    <div className="settings-card-title" role="heading" aria-level={2}>
-                      <span>Appearance &amp; interface</span>
-                    </div>
-                  </div>
-
-                  <div className="settings-sublabel">Theme</div>
-                  <div className="settings-segmented" role="radiogroup" aria-label="Theme">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={theme === "dark"}
-                      className={`btn ${theme === "dark" ? "is-selected" : ""}`}
-                      onClick={() => theme !== "dark" && onToggleTheme()}
-                    >
-                      Dark
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={theme === "light"}
-                      className={`btn ${theme === "light" ? "is-selected" : ""}`}
-                      onClick={() => theme !== "light" && onToggleTheme()}
-                    >
-                      Light
-                    </button>
-                  </div>
-
-                  <div className="settings-sublabel">Zoom</div>
-                  <p className="settings-note text-muted">
-                    Zoom the interface with <kbd className="shortcut-kbd mono">Ctrl</kbd>{" "}
-                    <kbd className="shortcut-kbd mono">+</kbd> /{" "}
-                    <kbd className="shortcut-kbd mono">-</kbd> and reset with{" "}
-                    <kbd className="shortcut-kbd mono">Ctrl</kbd>{" "}
-                    <kbd className="shortcut-kbd mono">0</kbd> — 50% to 200%, just like a browser.
-                  </p>
-
-                  <div className="settings-sublabel">Model Thinking Output</div>
-                  <div className="settings-row">
-                    <div className="settings-row-text">
-                      <div className="settings-row-title">Show thought process</div>
-                      <div className="settings-row-desc">
-                        Streams the model&apos;s reasoning into a live “Thought process” block and
-                        keeps it in message history. Thinking models emit this continuously; on
-                        long turns it can make the window feel sluggish, so turning it off keeps
-                        the same answers without the extra rendering. Reasoning is still stored
-                        locally and reappears when you turn this back on.
-                      </div>
-                    </div>
-                    <div className="settings-switch-group">
-                      <span
-                        className={`settings-switch-state ${showThinking ? "is-on" : "is-off"}`}
-                      >
-                        {showThinking ? "On" : "Off"}
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={showThinking}
-                        className="settings-switch"
-                        onClick={onToggleShowThinking}
-                        aria-label="Show model thinking output"
-                      >
-                        <span className="settings-switch-track">
-                          <span className="settings-switch-thumb" />
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </section>
-                <section className="settings-section" id="settings-basic-info">
-                  <div className="settings-card-head">
-                    <div className="settings-card-title" role="heading" aria-level={2}>
-                      <span>Workspace &amp; storage</span>
-                    </div>
-                  </div>
-
-                  <div className="workspace-facts">
-                    <div className="workspace-fact">
-                      <span className="storage-metric-label">SQLite Database (app.db)</span>
-                      <span className="storage-metric-val mono">
-                        {wsInfo?.dbSizeBytes !== undefined ? (
-                          wsInfo.dbSizeBytes < 1024
-                            ? `${wsInfo.dbSizeBytes} B`
-                            : wsInfo.dbSizeBytes < 1024 * 1024
-                            ? `${(wsInfo.dbSizeBytes / 1024).toFixed(1)} KB`
-                            : `${(wsInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} MB`
-                        ) : (
-                          "Loading…"
-                        )}
-                      </span>
-                      <span className="storage-metric-sub">
-                        WAL Mode · Auto-Compaction Active
-                      </span>
-                    </div>
-
-                    <div className="workspace-fact">
-                      <span className="storage-metric-label">Audit Trail Log</span>
-                      <span className="storage-metric-val mono">workspace/audit/</span>
-                      <span className="storage-metric-sub">
-                        SHA-256 Hash Chained · Append-Only
-                      </span>
-                    </div>
-
-                    <div className="workspace-fact">
-                      <span className="storage-metric-label">Active Workspace Root</span>
-                      <div className="storage-metric-path mono" title={wsInfo?.path || ""}>
-                        {wsInfo?.path || "Loading…"}
-                      </div>
-                      {wsInfo?.path && (
-                        <button
-                          type="button"
-                          className="btn btn--ghost zcode-btn-sm settings-metric-copy"
-                          onClick={onCopyPath}
-                        >
-                          {copiedPath ? "Copied Path!" : "Copy Path"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </section>
-
-
+      <section className="settings-section" id="settings-appearance">
+        <h2>Appearance &amp; interface</h2>
+        <div className="settings-row">
+          <div className="settings-row-title">Theme</div>
+          <div className="settings-segmented" role="radiogroup" aria-label="Theme">
+            {(["dark", "light"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={theme === value}
+                className={`btn ${theme === value ? "is-selected" : ""}`}
+                onClick={() => {
+                  if (theme !== value) onToggleTheme();
+                }}
+              >
+                {value === "dark" ? "Dark" : "Light"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-title">Zoom</div>
+          <div className="settings-row-desc">50%–200% · Ctrl + / − · Ctrl 0 to reset</div>
+        </div>
+        <PreferenceRow
+          title="Show thought process"
+          label="Show model thinking output"
+          checked={showThinking}
+          onToggle={onToggleShowThinking}
+        >
+          Show reasoning when the model provides it. Hiding it keeps saved reasoning in local history.
+        </PreferenceRow>
+      </section>
+      <section className="settings-section" id="settings-basic-info">
+        <h2>Workspace &amp; storage</h2>
+        {workspaceError && <p role="status">{workspaceError}</p>}
+        {wsInfo ? (
+          <>
+            <div className="settings-row">
+              <div className="settings-row-text">
+                <div className="settings-row-title">Workspace folder</div>
+                <div className="settings-row-desc mono">{wsInfo.path}</div>
+              </div>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={onCopyPath}
+                disabled={!wsInfo.path}
+              >
+                {copiedPath ? "Copied" : "Copy path"}
+              </button>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-title">Local database · app.db</div>
+              <span className="mono">
+                {wsInfo.dbSizeBytes !== undefined ? size(wsInfo.dbSizeBytes) : "Unavailable"}
+              </span>
+            </div>
+          </>
+        ) : (
+          !workspaceError && <p role="status">Loading workspace…</p>
+        )}
+      </section>
     </>
   );
 }

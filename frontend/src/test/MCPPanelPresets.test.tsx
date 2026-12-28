@@ -63,7 +63,39 @@ describe("MCPPanel presets", () => {
     delete (window as unknown as Record<string, unknown>).go;
   });
 
-  it("renders catalog cards with install button and requirements", async () => {
+  it("retries loading and manages a saved server with void OAuth and restart bindings", async () => {
+    const app = installFakeBackend([]);
+    app.MCPSettings.mockResolvedValue({servers:[{ name:"remote", transport:"http", url:"https://example.org/mcp", enabled:true }], status:[]})
+      .mockRejectedValueOnce(new Error("private"));
+    const api = Object.assign(app, {
+      MCPOAuthConnect: vi.fn().mockResolvedValue(undefined),
+      MCPOAuthStatus: vi.fn().mockResolvedValue({connected:false}),
+      MCPServerDiag: vi.fn().mockResolvedValue({transport:"http", connected:true, toolCount:3}),
+      MCPServerRestart: vi.fn().mockResolvedValue(undefined),
+      MCPServerTools: vi.fn().mockResolvedValue([{name:"list", fullName:"remote_list", allowed:true, risk:"low"}]),
+    });
+    render(<MCPPanel />);
+    fireEvent.click(await screen.findByText("Retry"));
+    fireEvent.click(await screen.findByText("remote"));
+    fireEvent.click(screen.getByText("Connect (OAuth)"));
+    expect(await screen.findByText(/OAuth connected —/)).toBeVisible();
+    expect(api.MCPOAuthConnect).toHaveBeenCalledWith("remote");
+    fireEvent.click(screen.getByText("Restart"));
+    await screen.findByText(/session restarted/);
+    expect(api.MCPServerRestart).toHaveBeenCalledWith("remote");
+    fireEvent.click(screen.getByText("Diagnostics"));
+    expect(await screen.findByText(/connected · 3 tools/)).toBeVisible();
+    fireEvent.click(screen.getByText("Tools"));
+    const allowed = await screen.findByLabelText("allowed");
+    fireEvent.click(allowed);
+    expect(allowed).toBeChecked();
+    expect(screen.getByText(/empty allowlist/)).toBeVisible();
+    fireEvent.change(screen.getByDisplayValue("https://example.org/mcp"), {target:{value:"https://example.org/new"}});
+    expect(screen.getByText("Connect (OAuth)")).toBeDisabled();
+    expect(screen.getByText("Test")).toBeDisabled();
+  });
+
+  it("renders catalog rows with install button and requirements", async () => {
     installFakeBackend([]);
     render(<MCPPanel />);
 
