@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useFocusTrap } from "../../lib/focusTrap";
 
 interface Props {
@@ -29,6 +29,21 @@ export function SettingsConfirmation({
   const ref = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   useFocusTrap(ref, true);
+
+  useEffect(() => {
+    const workspace = ref.current?.closest<HTMLElement>(".settings-page");
+    return () => {
+      // Some confirmation flows replace their initiating control. Allow the
+      // next view to focus first, then fall back to the selected connection.
+      queueMicrotask(() => {
+        if (!workspace?.isConnected || document.activeElement !== document.body) return;
+        const fallback =
+          workspace.querySelector<HTMLElement>(".runtime-list button[aria-current]:enabled") ??
+          workspace.querySelector<HTMLElement>(".settings-nav-item[aria-current]");
+        fallback?.focus();
+      });
+    };
+  }, []);
 
   return (
     <div className="settings-confirm-layer">

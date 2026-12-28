@@ -775,12 +775,11 @@ export function MCPPanel({
                   toolInfos[s.name]!.map((ti) => (
                     <div key={ti.fullName} className="settings-actions">
                       <span
-                        className={`tag tag--${ti.risk === "high" ? "error" : ti.risk === "low" ? "ok" : "info"}`}
-                        style={{ fontSize: "var(--text-meta)", minWidth: 52, textAlign: "center" }}
+                        className={ti.risk === "high" ? "text-error" : ti.risk === "low" ? "text-ok" : "text-muted"}
                       >
                         {ti.risk}
                       </span>
-                      <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }}>
+                      <span className="mono mcp-action-label">
                         {ti.name}
                         {ti.origin && <span className="text-muted"> · {ti.origin}</span>}
                       </span>
@@ -793,8 +792,8 @@ export function MCPPanel({
                         allowed
                       </label>
                       <select
-                        className="input mono"
-                        style={{ fontSize: "var(--text-xs)", width: 110 }}
+                        className="input mono mcp-risk-select"
+                        aria-label={`Risk for ${ti.name}`}
                         value={ti.origin === "override" ? ti.risk : "auto"}
                         onChange={(e) =>
                           setToolRisk(
@@ -844,7 +843,7 @@ export function MCPPanel({
                 <span className="settings-sublabel">Resources ({extras.resources.length})</span>
                 {extras.resources.map((r) => (
                   <div key={r.uri} className="settings-actions">
-                    <span className="mono" style={{ fontSize: "var(--text-xs)", flex: 1 }} title={r.uri}>
+                    <span className="mono mcp-action-label" title={r.uri}>
                       {r.title || r.name} · {r.mime_type || "unknown"}
                     </span>
                     <button
@@ -868,8 +867,7 @@ export function MCPPanel({
                     <div key={key} className="mcp-stack">
                       <div className="settings-actions">
                         <span
-                          className="mono"
-                          style={{ fontSize: "var(--text-xs)", flex: 1 }}
+                          className="mono mcp-action-label"
                           title={p.description || ""}
                         >
                           {p.title || p.name}
@@ -1012,8 +1010,7 @@ export function MCPPanel({
             return (
               <div key={p.id} className="mcp-preset">
                 <div className="settings-actions">
-                  <span className="mono">{p.category}</span>
-                  <strong style={{ flex: 1 }}>{p.title}</strong>
+                  <strong className="mcp-action-label">{p.title}</strong>
                   {installed ? (
                     <span className="text-ok">installed</span>
                   ) : (

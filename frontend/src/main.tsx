@@ -15,6 +15,7 @@ import './app/shell.css'
 import './app/compositor.css'
 import './app/premium.css'
 import './app/phantom.css'
+import './app/settings.css'
 import App from './App'
 
 /** ErrorBoundary: render error harus terlihat, bukan layar kosong. */

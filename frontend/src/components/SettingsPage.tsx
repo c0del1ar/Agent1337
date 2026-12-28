@@ -18,7 +18,6 @@ import { useWorkspaceSettings } from "./settings/hooks/useWorkspaceSettings";
 import { useDesktopSettings } from "./settings/hooks/useDesktopSettings";
 import { MCPPanel } from "./MCPPanel";
 import { categories, resolveCategory } from "./settings/categories";
-import "./settings/workspace.css";
 import type { SettingsTab } from "./settings/types";
 
 export type { SettingsTab } from "./settings/types";

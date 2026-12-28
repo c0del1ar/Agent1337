@@ -314,7 +314,7 @@ One catalog over backend contracts.
 
 ## 12. Settings page
 
-Full-screen overlay with header (Back to Workspace, title, theme switcher), left category nav, right scrollable content.
+Full-screen overlay with a workspace header and a scrollable content pane. The category sidebar narrows at 1100px. At 900px and below, categories form a keyboard-reachable horizontal strip, and AI Runtime stacks connection details below the list. Settings styles live in `frontend/src/app/settings.css`.
 
 ### Tabs
 
@@ -334,7 +334,8 @@ Interactions:
 - Esc closes settings; focus trapped inside; unsaved provider, security list and MCP drafts prompt for discard confirmation on close. A category switch resets content scroll while preserving provider drafts intentionally.
 - Secret fields are never pre-filled; masked/empty saves preserve stored credentials only for the same equivalent endpoint; endpoint changes require a replacement key or explicit clear; new values explicitly replace.
 - Playbooks are no longer in Settings; old Settings → Playbooks deep links open Library → Playbooks.
-- Nav supports wheel forwarding to content pane when nav cannot scroll.
+- Vertical wheel input over navigation forwards to the content pane when the navigation cannot scroll vertically. Horizontal input can scroll the compact strip.
+- Provider confirmations announce their consequences, wrap Tab within the dialog and restore focus on cancel. Escape dismisses the confirmation first.
 
 ---
 

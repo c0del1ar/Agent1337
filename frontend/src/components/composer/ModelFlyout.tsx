@@ -225,14 +225,14 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
           }}
           disabled={disabled}
           title={[info && providerLabel, label, status].filter(Boolean).join(" · ")}
-          aria-label={"Model: " + label}
-          aria-description={[info && providerLabel, status].filter(Boolean).join(" · ")}
+          aria-description={status}
           aria-haspopup="menu"
           aria-expanded={modelMenuOpen}
           aria-busy={modelsLoading || loading}
         >
           <PlugIcon size={14} className="model-trigger-icon" />
-          {info && <span className="model-trigger-provider">{providerLabel}</span>}
+          <span className="sr-only">Model: </span>
+          {info && <span className="model-trigger-provider">{providerLabel}{" "}</span>}
           <span className="model-trigger-label mono">{label}</span>
           <ChevronDownIcon size={13} className="model-trigger-chevron" />
         </button>

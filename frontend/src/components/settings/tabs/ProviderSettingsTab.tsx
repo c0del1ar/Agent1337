@@ -1,6 +1,6 @@
 import { SettingsConfirmation } from "../SettingsConfirmation";
 import { AddConnection, SetupModels } from "../AddConnection";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ProviderSettingsController } from "../hooks/useProviderSettings";
 import { ModelChoices } from "../ModelChoices";
 import { CustomFields } from "../CustomFields";
@@ -69,6 +69,20 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
   const activeCustom = providerView.kind === "custom" && customActive === providerView.id;
   const selectedCustom =
     providerView.kind === "custom" ? customs.find((c) => c.id === providerView.id) : undefined;
+
+  const detailRef = useRef<HTMLDivElement>(null);
+  const viewKey = providerView.kind === "custom" ? providerView.id : providerView.kind;
+  const previousView = useRef(viewKey);
+  useEffect(() => {
+    if (previousView.current === viewKey) return;
+    previousView.current = viewKey;
+    const detail = detailRef.current;
+    if (!window.matchMedia?.("(max-width: 900px)").matches || !detail) return;
+    if (!detail.contains(document.activeElement)) {
+      detail.focus({ preventScroll: true });
+      detail.scrollIntoView?.({ block: "start" });
+    }
+  }, [viewKey]);
 
   const confirmationPanel = pendingConfirmation && (
     <SettingsConfirmation
@@ -205,13 +219,22 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
       <RuntimeOverview provider={provider} />
       <div className="runtime-split">
         <ConnectionList provider={provider} />
-        <div className="provider-detail">
+        <div
+          className="provider-detail"
+          ref={detailRef}
+          tabIndex={-1}
+          role="region"
+          aria-label="Connection details"
+        >
           <a
             className="runtime-list-return"
             href="#runtime-connections"
             onClick={(event) => {
               event.preventDefault();
-              document.getElementById("runtime-connections")?.focus();
+              const list = document.getElementById("runtime-connections");
+              const target = list?.querySelector<HTMLButtonElement>("button[aria-current]:enabled") ?? list;
+              target?.focus();
+              target?.scrollIntoView?.({ block: "nearest" });
             }}
           >
             Back to connections

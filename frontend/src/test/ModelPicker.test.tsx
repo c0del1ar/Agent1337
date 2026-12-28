@@ -24,7 +24,7 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     await act(async () => {
       render(<Composer disabled={false} onEnsureConversation={vi.fn()} onOpenSettings={vi.fn()} />);
     });
-    expect(screen.getByRole("button", { name: /Model: native/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Model:\s*Messages\s*native/i })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Thinking effort/i })).toBeNull();
     act(() => useProviderStore.setState({ info: { ...info, custom: false, hasKey: true } }));
     expect(screen.getByRole("button", { name: /Thinking effort: high/i })).toBeVisible();
@@ -228,7 +228,7 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     const discover=vi.spyOn(wails,"providerModels").mockRejectedValueOnce(new Error("401 private-value")).mockResolvedValue(["old","new"]);
     const inactive=vi.spyOn(wails,"customProviderModels");
     render(<Composer disabled={false} onEnsureConversation={vi.fn()} onOpenSettings={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button",{name:"Model: old"}));
+    fireEvent.click(await screen.findByRole("button",{name:/^Model:\s*Local\s*old$/}));
     expect(await screen.findByRole("alert")).toHaveTextContent("Authentication failed");
     expect(screen.queryByText(/private-value/)).toBeNull();
     fireEvent.click(screen.getByRole("menuitem",{name:"Retry"}));

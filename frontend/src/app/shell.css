@@ -482,8 +482,6 @@
   padding: var(--space-3) var(--space-2);
 }
 
-
-
 /* ============ chat area ============ */
 
 .chat-area-wrapper {
@@ -1018,7 +1016,6 @@
 
 .approval-inbox-modal,
 .shortcuts-modal,
-.settings-page,
 .task-detail-drawer,
 .mode-confirm {
   user-select: text;
@@ -4158,45 +4155,8 @@ textarea.input {
   background: var(--bg-raised);
 }
 
-/* settings modal */
-
-.settings-modal {
-  width: min(580px, 94vw);
-  max-height: 88vh;
-  margin: auto;
-  background: var(--bg-app);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-overlay);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
 .drawer-overlay {
   align-items: center;
-}
-
-.settings-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.settings-sublabel {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  text-transform: none;
-  letter-spacing: 0.01em;
-  font-weight: 600;
-  margin: var(--space-5) 0 var(--space-2);
-}
-
-
-.settings-note {
-  font-size: var(--text-xs);
-  margin: 0 0 var(--space-1);
-  line-height: 1.5;
 }
 
 textarea.input,
@@ -5062,56 +5022,6 @@ input.input {
   font-size: calc(10px * var(--font-scale, 1));
 }
 
-/* ============ Storage & Database Metrics in Settings ============ */
-
-.storage-metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(180px, 1fr));
-  gap: var(--space-3);
-  width: 100%;
-}
-
-.storage-metric-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  min-width: 0;
-}
-
-.storage-metric-label {
-  font-size: var(--text-meta);
-  font-weight: 600;
-  text-transform: none;
-  letter-spacing: 0.01em;
-  color: var(--text-muted);
-}
-
-.storage-metric-val {
-  font-size: var(--text-md);
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-top: 2px;
-}
-
-.storage-metric-sub {
-  font-size: var(--text-meta);
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-.storage-metric-path {
-  font-size: var(--text-meta);
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-top: 2px;
-}
-
 .privacy-guarantees-list {
   display: flex;
   flex-direction: column;
@@ -5133,9 +5043,6 @@ input.input {
   flex-shrink: 0;
   font-size: calc(12px * var(--font-scale, 1));
 }
-
-
-
 
 /* ============ project report history ============ */
 

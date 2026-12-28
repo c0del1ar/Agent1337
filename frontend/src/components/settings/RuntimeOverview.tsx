@@ -70,22 +70,24 @@ export function ConnectionList({ provider: p }: Props) {
     const selected = id
       ? providerView.kind === "custom" && providerView.id === id
       : providerView.kind === "builtin";
+    const contextId = "context-" + (id || "managed");
     return (
-      <button
-        key={id}
-        className="connection-entry"
-        aria-label={name}
-        aria-describedby={"context-" + (id || "managed")}
-        aria-current={selected || undefined}
-        disabled={p.busy}
-        onClick={() => p.requestViewChange(id ? { kind: "custom", id } : { kind: "builtin" })}
-      >
-        <strong>{name}</strong>
-        <span id={"context-" + (id || "managed")}>
+      <div className="connection-row" key={id}>
+        <button
+          type="button"
+          className="connection-entry"
+          aria-describedby={contextId}
+          aria-current={selected || undefined}
+          disabled={p.busy}
+          onClick={() => p.requestViewChange(id ? { kind: "custom", id } : { kind: "builtin" })}
+        >
+          <strong>{name}</strong>
+        </button>
+        <div className="connection-context" id={contextId}>
           {context}
           <ConnectionStatus provider={p} id={id} />
-        </span>
-      </button>
+        </div>
+      </div>
     );
   }
   return (
@@ -111,7 +113,7 @@ export function ConnectionList({ provider: p }: Props) {
         disabled={p.busy}
         onClick={p.startAddProvider}
       >
-        + Add provider
+        Connect another endpoint
       </button>
     </aside>
   );
