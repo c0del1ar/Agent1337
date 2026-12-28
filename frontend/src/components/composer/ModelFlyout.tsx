@@ -14,7 +14,8 @@ export interface ModelFlyoutProps {
 type Menu = "models" | "effort";
 
 function navigate(e: KeyboardEvent<HTMLDivElement>) {
-  if (e.target instanceof HTMLInputElement) return;
+  const inSearch = e.target instanceof HTMLInputElement;
+  if (inSearch && !["ArrowDown", "ArrowUp"].includes(e.key)) return;
   const items = Array.from(
     e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role^="menuitem"]:enabled'),
   );
@@ -50,12 +51,13 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [failure, setFailure] = useState("");
   const [effort, setEffort] = useState("");
-  const [effortCustom, setEffortCustom] = useState("");
+  const [search, setSearch] = useState("");
   const [effortError, setEffortError] = useState("");
   const [savingEffort, setSavingEffort] = useState(false);
   const modelSelectRef = useRef<HTMLDivElement>(null);
   const effortSelectRef = useRef<HTMLDivElement>(null);
   const models = info?.models ?? [];
+  const matchedModels = models.filter((id) => id.toLowerCase().includes(search.trim().toLowerCase()));
   const model = info?.model;
   const providerLabel = info?.custom ? info.customName || "Custom provider" : "Agent1337";
   const configured = info && (info.custom || info.hasKey);
@@ -100,14 +102,15 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       return;
     }
     const pane = active.current;
-    const popup = pane?.querySelector<HTMLElement>('[role="menu"]');
+    const popup = pane?.querySelector<HTMLElement>('.model-menu');
     // Keep the keyboard inside the menu during discovery. When results
     // arrive, respect any explicit move to another item while waiting.
     if (!popup?.contains(document.activeElement) || document.activeElement === popup) {
-      const first = waitingForModels
+      const searchField = popup?.querySelector<HTMLInputElement>('input[type="search"]');
+      const first = searchField ?? (waitingForModels
         ? popup
         : popup?.querySelector<HTMLButtonElement>('[aria-checked="true"]:enabled') ??
-          popup?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:enabled');
+          popup?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:enabled'));
       first?.focus();
     }
     function outside(e: Event) {
@@ -151,6 +154,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       return;
     }
     setMenu(next);
+    if (next === "models") setSearch("");
     if (next === "models" && configured && !models.length && !loading && !identityError) void discover();
   }
 
@@ -165,7 +169,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
     setFailure("");
     try {
       await store.setModel(next);
-      if (modelSelectRef.current?.querySelector('[role="menu"]')) close();
+      if (modelSelectRef.current?.querySelector('.model-menu')) close();
     } catch (error) {
       if (seq === request.current) setFailure(providerChangeError(error));
     }
@@ -182,7 +186,6 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
     try {
       await saveSettings({ "provider.reasoning_effort": next });
       setEffort(next);
-      setEffortCustom("");
       if (effortSelectRef.current?.querySelector('[role="menu"]')) close();
     } catch {
       setEffortError("Thinking effort was not saved. Try again.");
@@ -190,9 +193,6 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       setSavingEffort(false);
     }
   }
-  const applyCustomEffort = () => {
-    if (effortCustom.trim()) void selectEffort(effortCustom.trim().toLowerCase());
-  };
   const effortLabel = (v: string) =>
     !v ? "Auto" : v === "xhigh" ? "X-High" : v[0].toUpperCase() + v.slice(1);
   const label = identityError
@@ -226,7 +226,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
           disabled={disabled}
           title={[info && providerLabel, label, status].filter(Boolean).join(" · ")}
           aria-description={status}
-          aria-haspopup="menu"
+          aria-haspopup="dialog"
           aria-expanded={modelMenuOpen}
           aria-busy={modelsLoading || loading}
         >
@@ -237,7 +237,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
           <ChevronDownIcon size={13} className="model-trigger-chevron" />
         </button>
         {modelMenuOpen && (
-          <div className="model-menu" role="menu" tabIndex={-1} aria-label="Provider and model" onKeyDown={navigate}>
+          <div className="model-menu" role="dialog" tabIndex={-1} aria-label="Choose model" onKeyDown={navigate}>
             <div className="model-menu-header">
               <strong>{info ? providerLabel : "AI Runtime"}</strong>
               {info && !identityError && <ProviderState info={info} />}
@@ -247,18 +247,26 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                 </span>
               )}
             </div>
+            {configured && !identityError && (
+              <div className="model-search" role="none">
+                <input type="search" aria-label="Search models" placeholder="Search models"
+                  value={search} onChange={(event) => setSearch(event.target.value)} />
+              </div>
+            )}
             {(identityError || failure) && (
               <div role="alert" className="model-menu-error">
                 {identityError ? "Could not refresh the active provider." : failure}
               </div>
             )}
+            <div role="menu" aria-label="Provider and model">
             {loading || modelsLoading ? (
               <div className="model-menu-empty" role="status">
                 Loading models…
               </div>
             ) : !identityError && configured && models.length > 0 ? (
-              <div className="model-menu-list">
-                {models.map((m) => (
+              <div className="model-menu-list" role="group">
+                {matchedModels.length === 0 && <div role="status" className="model-menu-empty">No matching models.</div>}
+                {matchedModels.map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -307,6 +315,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                 Manage providers
               </button>
             )}
+            </div>
           </div>
         )}
       </div>
@@ -336,7 +345,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
               <div className="model-menu-header">
                 <span className="model-menu-title">Thinking effort</span>
                 <span className="model-menu-sub">
-                  Auto omits the effort setting. Available levels depend on the model.
+                  Auto omits the effort setting. Choose a level your model supports.
                 </span>
               </div>
               <div className="model-menu-list">
@@ -367,30 +376,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                   </button>
                 ))}
               </div>
-              <div className="model-menu-divider" />
-              <div className="effort-custom-row">
-                <input
-                  className="input settings-input mono"
-                  placeholder="Custom value (none, provider-specific…)"
-                  aria-label="Custom thinking effort"
-                  value={effortCustom}
-                  onChange={(e) => setEffortCustom(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      applyCustomEffort();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  disabled={savingEffort || !effortCustom.trim()}
-                  onClick={() => void applyCustomEffort()}
-                >
-                  Set
-                </button>
-              </div>
+
             </div>
           )}
         </div>

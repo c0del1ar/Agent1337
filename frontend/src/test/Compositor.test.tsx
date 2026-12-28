@@ -1177,7 +1177,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
     });
 
     it("navigates the mode menu with arrow keys (roving focus)", async () => {
-      useChatStore.setState({ activeConvId: null });
+      useChatStore.setState({ activeConvId: null, autonomyMode: "standard" });
       let container: HTMLElement;
       await act(async () => {
         const res = render(
@@ -1198,32 +1198,16 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       const items = screen.getAllByRole("menuitemradio") as HTMLButtonElement[];
       expect(items.length).toBe(4);
 
-      // ArrowDown from nothing focused lands on the first item, then steps
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "ArrowDown" });
-      });
-      expect(document.activeElement).toBe(items[0]);
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "ArrowDown" });
-      });
-      expect(document.activeElement).toBe(items[1]);
-
-      // ArrowUp wraps backwards; End/Home jump to extremes
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "ArrowUp" });
-      });
-      expect(document.activeElement).toBe(items[0]);
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "ArrowUp" });
-      });
+      expect(document.activeElement).toBe(items[2]);
+      fireEvent.keyDown(menu, { key: "ArrowDown" });
       expect(document.activeElement).toBe(items[3]);
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "Home" });
-      });
+      fireEvent.keyDown(menu, { key: "ArrowDown" });
       expect(document.activeElement).toBe(items[0]);
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "End" });
-      });
+      fireEvent.keyDown(menu, { key: "ArrowUp" });
+      expect(document.activeElement).toBe(items[3]);
+      fireEvent.keyDown(menu, { key: "Home" });
+      expect(document.activeElement).toBe(items[0]);
+      fireEvent.keyDown(menu, { key: "End" });
       expect(document.activeElement).toBe(items[3]);
 
       // Clean up the open menu

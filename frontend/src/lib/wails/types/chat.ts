@@ -32,11 +32,37 @@ export interface ToolResultRecord {
   error?: string;
 }
 
+export interface MessageInput {
+  id: string;
+  name: string;
+  kind: "excerpt" | "reference" | "image" | "paste";
+  text?: string;
+  truncated?: boolean;
+}
+
+export interface ChatSubmission {
+  id: string;
+  conversationId: string;
+  text: string;
+  attachmentIds: string[];
+  inputs?: MessageInput[];
+}
+
+export interface ChatReceipt {
+  messageId: string;
+  createdAt: number;
+}
+
 export interface ChatMessageRow {
   id: string;
   conversationId: string;
   role: "user" | "assistant" | "system_error";
   content: string;
+  runId?: string;
+  submissionId?: string;
+  submissionState?: "queued" | "started" | "finished" | "canceled" | "failed" | "interrupted";
+  responseState?: "complete" | "partial" | "iteration_cap" | "waiting_approval" | "unsaved";
+  inputs?: MessageInput[];
   /** Thinking model (reasoning_content) — tampil sebagai blok "Thoughts". */
   reasoning?: string;
   toolCalls?: ToolCallRecord[];
@@ -49,6 +75,7 @@ export interface ChatMessageRow {
 
 export interface ConversationDetail extends Conversation {
   messages: ChatMessageRow[];
+  activeTurn?: { runId: string; messageId: string; startedAt: number };
 }
 
 // ---- chat events ----
@@ -61,6 +88,9 @@ export interface ConversationDetail extends Conversation {
  */
 export interface ChatTurnStartEvent {
   convId: string;
+  runId?: string;
+  msgId?: string;
+  userMessageId?: string;
 }
 
 export interface ChatDeltaEvent {
@@ -87,9 +117,11 @@ export interface ChatToolEvent {
 
 export interface ChatDoneEvent {
   convId: string;
+  runId?: string;
+  userMessageId?: string;
   msgId?: string;
   /** waiting_approval = giliran berakhir dengan task menunggu keputusan gate. */
-  reason: "complete" | "error" | "iteration_cap" | "waiting_approval";
+  reason: "complete" | "error" | "iteration_cap" | "partial" | "waiting_approval" | "save_failed";
   /**
    * Klasifikasi error dari backend (auth|quota|rate_limit|network|
    * interrupted|provider|unknown) — dipakai judul kartu error supaya UI
@@ -125,6 +157,8 @@ export interface QueuedMessage {
   convId: string;
   text: string;
   position: number;
+  messageId?: string;
+  state?: "started" | "canceled";
 }
 
 /** Satu pilihan pada pertanyaan ask_user. */
@@ -143,4 +177,14 @@ export interface AskUserEvent {
   header: string;
   options: AskOption[];
   multiSelect: boolean;
+}
+
+
+export interface ChatContextEvent {
+  convId: string;
+  runId: string;
+  estimatedTokens: number;
+  inputBudget: number;
+  omittedMessages: number;
+  compactedMessages: number;
 }

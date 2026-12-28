@@ -51,6 +51,10 @@ describe("message history rail", () => {
   it("shows one mark per user message, ignoring assistant replies", () => {
     mount(conversation(3));
     expect(screen.getByRole("navigation", { name: /message history/i })).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "History" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /jump to message/i })).toBeNull();
+    fireEvent.click(toggle);
     expect(screen.getAllByRole("button", { name: /jump to message/i })).toHaveLength(3);
     // Isi pesan assistant tidak menghasilkan tanda.
     expect(screen.queryByLabelText(/answer 0/i)).toBeNull();
@@ -76,6 +80,7 @@ describe("message history rail", () => {
       ({ top: 100, bottom: 700, left: 0, right: 0, width: 0, height: 600, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect;
     scroll.scrollTop = 50;
 
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
     fireEvent.click(screen.getByRole("button", { name: /jump to message 3/i }));
 
     // 400 - 100 + 50 - 12 = 338
@@ -103,6 +108,7 @@ describe("message history rail", () => {
       scroll.dispatchEvent(new Event("scroll"));
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
     const marks = screen.getAllByRole("button", { name: /jump to message/i });
     expect(marks[1].getAttribute("aria-current")).toBe("true");
     expect(marks[0].getAttribute("aria-current")).toBeNull();
@@ -118,6 +124,7 @@ describe("message history rail", () => {
       msg({ id: "a2", role: "assistant", content: "reply 3", createdAt: 1700000005 }),
     ];
     mount(rows);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
     const marks = screen.getAllByRole("button", { name: /jump to message/i });
     expect(marks).toHaveLength(3);
     expect(marks[0].getAttribute("title")).toBe("optimistic");

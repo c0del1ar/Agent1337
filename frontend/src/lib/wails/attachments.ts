@@ -1,7 +1,7 @@
 // File/folder attachment and mention bindings.
 
 import { asArray, callBinding, hasBackend } from "./core";
-import type { AttachmentInfo, MentionInfo } from "./types/attachments";
+import type { AttachmentInfo, ChatFilePreview, MentionInfo } from "./types/attachments";
 
 export async function attachmentPreview(
   attachmentId: string,
@@ -42,4 +42,13 @@ export async function conversationMentions(
 ): Promise<MentionInfo[]> {
   if (!hasBackend()) return [];
   return asArray(await callBinding<MentionInfo[] | null>("ConversationMentions", convId, root, stagedIds));
+}
+
+
+export function chatPreview(conversationId: string, reference: string): Promise<ChatFilePreview> {
+  return callBinding<ChatFilePreview>("ChatPreview", conversationId, reference);
+}
+
+export function chatChoosePreview(conversationId: string): Promise<ChatFilePreview | null> {
+  return callBinding<ChatFilePreview | null>("ChatChoosePreview", conversationId);
 }

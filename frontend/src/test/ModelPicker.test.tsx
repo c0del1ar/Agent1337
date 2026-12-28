@@ -205,8 +205,11 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     });
 
     const selected = screen.getByRole("menuitemradio", { name: "agent1337-core", checked: true });
-    expect(selected).toHaveFocus();
-    fireEvent.keyDown(selected, {key:"ArrowDown"});
+    const search = screen.getByRole("searchbox", { name: "Search models" });
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: "deep" } });
+    expect(selected).not.toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
     expect(screen.getByRole("menuitemradio",{name:"agent1337-deep"})).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, {key:"Escape"});
     expect(trigger).toHaveFocus();
@@ -234,7 +237,7 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     fireEvent.click(screen.getByRole("menuitem",{name:"Retry"}));
     const selected = await screen.findByRole("menuitemradio", { name: "old", checked: true });
     expect(selected).toBeVisible();
-    expect(selected).toHaveFocus();
+    expect(screen.getByRole("searchbox", { name: "Search models" })).toHaveFocus();
     expect(discover).toHaveBeenCalledTimes(2);
     expect(inactive).not.toHaveBeenCalled();
   });

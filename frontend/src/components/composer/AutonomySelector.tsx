@@ -47,11 +47,16 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
   const modeSelectRef = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const fullItem = useRef<HTMLButtonElement>(null);
 
   // Click outside and Escape handler for mode select menu
   useEffect(() => {
     if (!modeMenuOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
+    const first = modeSelectRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+    first?.focus();
+    const handleClickOutside = (e: Event) => {
       if (modeSelectRef.current && !modeSelectRef.current.contains(e.target as Node)) {
         setModeMenuOpen(false);
         setConfirmFull(false);
@@ -59,17 +64,26 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        trigger.current?.focus();
         setModeMenuOpen(false);
         setConfirmFull(false);
       }
     };
     window.addEventListener("mousedown", handleClickOutside);
-    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown, true);
     return () => {
       window.removeEventListener("mousedown", handleClickOutside);
-      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [modeMenuOpen]);
+
+  useEffect(() => {
+    if (confirmFull) confirmButton.current?.focus();
+  }, [confirmFull]);
 
   useEffect(() => {
     if (!disabled) return;
@@ -81,6 +95,7 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
     if (disabled) return;
     setModeMenuOpen(false);
     setConfirmFull(false);
+    trigger.current?.focus();
     onSelectMode(next);
   };
 
@@ -118,6 +133,7 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
   return (
     <div className="mode-select" ref={modeSelectRef}>
       <button
+        ref={trigger}
         type="button"
         className={"mode-trigger mode-trigger--" + mode + (modeMenuOpen ? " is-open" : "")}
         onClick={() => setModeMenuOpen((v) => !v)}
@@ -146,6 +162,7 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
             {(Object.keys(MODE_LABELS) as AgentMode[]).map((m) => (
               <button
                 key={m}
+                ref={m === "full" ? fullItem : undefined}
                 type="button"
                 className={"mode-item " + (m === mode ? "is-active" : "")}
                 role="menuitemradio"
@@ -179,6 +196,7 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
                 <button
                   type="button"
                   className="btn btn--danger"
+                  ref={confirmButton}
                   onClick={() => applyMode("full")}
                 >
                   Confirm Full Access
@@ -186,7 +204,7 @@ export function AutonomySelector({ mode, onSelectMode, disabled }: AutonomySelec
                 <button
                   type="button"
                   className="btn btn--ghost"
-                  onClick={() => setConfirmFull(false)}
+                  onClick={() => { setConfirmFull(false); fullItem.current?.focus(); }}
                 >
                   Cancel
                 </button>

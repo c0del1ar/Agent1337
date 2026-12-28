@@ -18,7 +18,8 @@ import {
   attachmentPreview,
   chatQueueList,
   chatQueueRemove,
-  chatSend,
+  chatSubmit,
+  type MessageInput,
   chatStop,
   conversationMentions,
   type AgentMode,
@@ -189,7 +190,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     const gen = ++mentionFetchGen.current;
     const root = mentionRoot;
     const convId = useChatStore.getState().activeConvId ?? "";
-    const staged = useChatStore.getState().attachments.map((a) => a.id);
+    const staged = useChatStore.getState().attachments.filter((a) => a.kind !== "paste").map((a) => a.id);
     conversationMentions(convId, root, staged)
       .then((items) => {
         if (mentionFetchGen.current !== gen) return;
@@ -469,20 +470,35 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     setCaretTarget(caret);
   };
 
-  const cancelQueued = (id: string) => {
-    // Optimis: chip hilang seketika, daftar penuh dikembalikan backend
-    // kalau pemanggilannya gagal.
-    dropQueued(id);
-    chatQueueRemove(id).catch(() => {
-      chatQueueList()
-        .then(setQueue)
-        .catch(() => undefined);
-    });
+  const cancelQueued = async (id: string) => {
+    try {
+      if (await chatQueueRemove(id)) {
+        dropQueued(id);
+      } else {
+        setQueue(await chatQueueList());
+      }
+    } catch {
+      setChatError("Could not cancel the queued message.");
+    }
   };
+
+  const setAttachmentReference = useChatStore((state) => state.setAttachmentReference);
+  const excerptsOverLimit = attachments.reduce((bytes, attachment) =>
+    bytes + (attachment.kind !== "paste" && !attachment.referenceOnly && attachment.excerpt
+      ? new TextEncoder().encode(attachment.excerpt).length : 0), 0) > 24 * 1024;
+  const canSubmit = Boolean(value.trim() || attachments.some((attachment) => attachment.kind === "paste"));
+
+  const pendingSubmissions = useRef(new Set<string>());
+  const submissionIDs = useRef(new Map<string, string>());
+  const latestSubmit = useRef(0);
+  const draftFingerprint = JSON.stringify([value, attachments.map(({ id, referenceOnly }) => [id, referenceOnly])]);
+  const draftReservation = JSON.stringify([activeConvId ?? "__new__", draftFingerprint]);
+  const [, bumpPendingVersion] = useState(0);
+  const sendingDraft = pendingSubmissions.current.has(draftReservation);
 
   const submit = async () => {
     let text = value.trim();
-    if (!text || disabled) return;
+    if (disabled || excerptsOverLimit || (!text && !attachments.some((item) => item.kind === "paste"))) return;
 
     const parsed = parseSlash(text);
     if (parsed) {
@@ -506,50 +522,80 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     }
 
     const startingConvId = useChatStore.getState().activeConvId;
+    const reservation = draftReservation;
+    if (pendingSubmissions.current.has(reservation)) return;
+    pendingSubmissions.current.add(reservation);
+    bumpPendingVersion((version) => version + 1);
+    const sequence = ++latestSubmit.current;
+    const turnAtSubmission = getChatTurnToken();
     const submittedDraftText = value;
-    const submittedAttachmentIds = attachments.map((a) => a.id);
-    const convId = await onEnsureConversation();
-    if (!convId) {
-      if (useChatStore.getState().activeConvId === startingConvId) {
-        setChatError("Failed to create conversation");
+    const submittedDraftIds = attachments.map((a) => a.id);
+    const submittedAttachmentIds = attachments.filter((a) => a.kind !== "paste").map((a) => a.id);
+    const inputs = attachments.map((a): MessageInput => {
+      if (a.kind === "paste") return { id: a.id, name: "Pasted text", kind: "paste", text: a.excerpt };
+      if (a.excerpt && !a.referenceOnly) {
+        return { id: a.id, name: a.filename, kind: "excerpt", text: a.excerpt, truncated: a.excerptTruncated };
       }
-      return;
-    }
+      if (a.kind === "image" && a.referenceOnly === false) {
+        return { id: a.id, name: a.filename, kind: "image" };
+      }
+      return { id: a.id, name: a.filename, kind: "reference" };
+    });
+    let convId: string | null = null;
     let draftKey = startingConvId ?? "__new__";
-    if (startingConvId === null && useChatStore.getState().activeConvId === convId) {
-      draftKey = convId;
-    }
-    const modeVerified =
-      startingConvId === null ||
-      modeReadStateRef.current.get(convId)?.status === "ready";
-    if (mode && modeVerified) {
-      await agentModeSet(convId, mode).catch(() => undefined);
-    }
-    const stillActive = () => useChatStore.getState().activeConvId === convId;
-    let turnToken = getChatTurnToken();
-    // Optimis seketika: bubble user + indikator giliran tampil tanpa
-    // menunggu round-trip chatSend atau delta pertama provider. Draft asli
-    // tetap disimpan sampai backend mengonfirmasi send sukses.
-    if (stillActive()) {
-      useChatStore.getState().applyLocalUser(convId, text);
-      useChatStore.getState().beginTurn(convId);
-      turnToken = getChatTurnToken();
-    }
+    let movedReservation: string | null = null;
     try {
-      // Saat giliran lain berjalan backend mengantre, bukan menolak —
-      // jadi bubble di sini akan cocok dengan riwayat setelah giliran
-      // berjalan.
-      await chatSend(convId, text, submittedAttachmentIds);
-      // Konsumsi hanya snapshot draft yang dikirim, untuk percakapan asal.
-      useChatStore.getState().consumeSubmittedDraft(draftKey, {
-        text: submittedDraftText,
-        attachmentIds: submittedAttachmentIds,
-      });
-    } catch (err) {
-      if (stillActive() && getChatTurnToken() === turnToken) {
-        useChatStore.getState().cancelPendingTurn();
-        setChatError(String(err));
+      convId = await onEnsureConversation();
+      if (!convId) {
+        if (useChatStore.getState().activeConvId === startingConvId) {
+          setChatError("Could not create the conversation. Your draft is still here.");
+        }
+        return;
       }
+      if (startingConvId === null) {
+        const current = useChatStore.getState();
+        if (current.activeConvId === convId || current.drafts[convId]) draftKey = convId;
+        movedReservation = JSON.stringify([draftKey, draftFingerprint]);
+        pendingSubmissions.current.add(movedReservation);
+        bumpPendingVersion((version) => version + 1);
+      }
+
+      const modeVerified =
+        startingConvId === null ||
+        modeReadStateRef.current.get(convId)?.status === "ready";
+      if (mode && modeVerified) {
+        await agentModeSet(convId, mode).catch(() => undefined);
+      }
+
+      const key = JSON.stringify([convId, text, submittedAttachmentIds, inputs]);
+      const submissionId = submissionIDs.current.get(key) ?? crypto.randomUUID();
+      submissionIDs.current.set(key, submissionId);
+      const receipt = await chatSubmit({ id: submissionId, conversationId: convId, text, attachmentIds: submittedAttachmentIds, inputs });
+      submissionIDs.current.delete(key);
+      const store = useChatStore.getState();
+      const queued = store.queue.some((item) => item.messageId === receipt.messageId);
+      store.applyLocalUser(convId, text, {
+        id: receipt.messageId,
+        createdAt: receipt.createdAt,
+        attachments: submittedAttachmentIds,
+        inputs,
+        submissionState: queued ? "queued" : undefined,
+      });
+      store.consumeSubmittedDraft(draftKey, {
+        text: submittedDraftText,
+        attachmentIds: submittedDraftIds,
+        references: new Map(attachments.map((attachment) => [attachment.id, attachment.referenceOnly])),
+      });
+    } catch {
+      if (sequence === latestSubmit.current &&
+          (startingConvId === null || getChatTurnToken() === turnAtSubmission) &&
+          useChatStore.getState().activeConvId === (convId ?? startingConvId)) {
+        setChatError("Could not send the message. Your draft is still here.");
+      }
+    } finally {
+      pendingSubmissions.current.delete(reservation);
+      if (movedReservation) pendingSubmissions.current.delete(movedReservation);
+      bumpPendingVersion((version) => version + 1);
     }
   };
 
@@ -558,9 +604,11 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   const stop = () => {
     const convId = useChatStore.getState().activeConvId;
     if (!convId) return;
-    chatStop(convId)
+    chatStop(convId, useChatStore.getState().activeRunId)
       .then(() => useAgentStore.getState().refresh(convId))
-      .catch(() => undefined);
+      .catch(() => {
+        if (useChatStore.getState().activeConvId === convId) setChatError("Could not stop the current turn.");
+      });
   };
 
   const pick = async (kind: "auto" | "folder") => {
@@ -603,8 +651,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   return (
     <div className={`composer-bar ${displayedMode === "full" ? "composer-bar--full-access" : ""}`}>
       {queuedHere.length > 0 && (
-        <div className="composer-queue">
-          <span className="section-label">Queue ({queuedHere.length})</span>
+        <details className="composer-queue-disclosure">
+          <summary>Queue · {queuedHere.length}</summary>
+          <div className="composer-queue">
           {queuedHere.map((q) => (
             <span key={q.id} className="queue-chip" title={q.text}>
               <span className="queue-pos mono">{q.position}</span>
@@ -618,47 +667,51 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
               </button>
             </span>
           ))}
-        </div>
+          </div>
+        </details>
       )}
       {attachments.length > 0 && (
         <div className="composer-attachments">
           {attachments.map((a) => (
-            <span
-              key={a.id}
-              className="attach-chip attach-chip--clickable"
-              title={a.path}
-              onClick={() => void openPreview(a.id)}
-            >
-              {a.kind === "sample" ? (
-                <BoxIcon size={12} />
-              ) : a.kind === "image" ? (
-                <ImageIcon size={12} />
-              ) : a.kind === "folder" ? (
-                <FolderIcon size={12} />
+            <div key={a.id} className="composer-input-block">
+              <div className="composer-input-block-head">
+                {a.kind === "image" ? <ImageIcon size={14} /> : a.kind === "folder" ? <FolderIcon size={14} /> : <PaperclipIcon size={14} />}
+                <span className="composer-input-name">{a.filename}</span>
+                {a.kind !== "paste" && (a.excerpt || a.kind === "image") && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={a.kind === "image" ? a.referenceOnly === false : !a.referenceOnly}
+                      onChange={(event) => setAttachmentReference(a.id, !event.target.checked)}
+                    />
+                    {a.kind === "image" ? "Send image" : "Include text"}
+                  </label>
+                )}
+                <button type="button" className="attach-remove" onClick={() => removeAttachment(a.id)}
+                  aria-label={`Remove ${a.filename}`}>
+                  <XIcon size={12} />
+                </button>
+              </div>
+              {a.excerpt && !a.referenceOnly ? (
+                <details className="chat-input-receipt">
+                  <summary>
+                    {a.kind === "paste" ? `Review paste · ${a.lineCount} lines`
+                      : a.excerptTruncated ? "Review excerpt for the next turn" : "Review text for the next turn"}
+                  </summary>
+                  <pre>{a.excerpt}</pre>
+                </details>
+              ) : a.kind === "image" && a.referenceOnly === false ? (
+                <span className="chat-submission-state">Image requested. The model must support image input.</span>
               ) : (
-                <PaperclipIcon size={12} />
+                <button type="button" className="attach-chip attach-chip--clickable" onClick={() => void openPreview(a.id)}>
+                  Reference only · Preview
+                </button>
               )}
-              <span className="mono">
-                {a.filename}
-                {a.kind === "sample"
-                  ? " · sample · " + (a.sizeBytes / 1024).toFixed(1) + " KB"
-                  : a.kind === "image"
-                  ? " · image · " + (a.sizeBytes / 1024).toFixed(1) + " KB"
-                  : a.kind === "folder"
-                  ? " · folder"
-                  : " · " + a.lineCount.toLocaleString() + " entries"}
-              </span>
-              <button
-                className="attach-remove"
-                onClick={() => removeAttachment(a.id)}
-                aria-label={"Remove " + a.filename}
-              >
-                <XIcon size={11} />
-              </button>
-            </span>
+            </div>
           ))}
         </div>
       )}
+      {excerptsOverLimit && <p role="alert" className="chat-submission-state">Text excerpts exceed 24 KiB. Turn off Include text for one or more files.</p>}
       {activeConvId && modeReadStatus === "loading" && (
         <div className="composer-attachments">
           <span className="attach-chip" role="status">
@@ -823,7 +876,19 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
             value={value}
             disabled={disabled}
             onChange={(e) => setValue(e.target.value)}
+            onPaste={(event) => {
+              const text = event.clipboardData.getData("text/plain");
+              const lines = text.split("\n").length;
+              const bytes = new TextEncoder().encode(text).length;
+              if (!text.trim() || (bytes < 2048 && lines < 20)) return;
+              event.preventDefault();
+              addAttachment({
+                id: crypto.randomUUID(), filename: "Pasted text", kind: "paste",
+                sizeBytes: bytes, lineCount: lines, path: "", excerpt: text,
+              });
+            }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (slashOpen) {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
@@ -916,7 +981,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
             <button
               className="icon-btn"
               onClick={() => void pick("auto")}
-              title="Attach file — image, target list, or sample (auto-detected); the agent reads it in place, by its filename"
+              title="Attach a file. Review text before including it."
               aria-label="Attach file"
             >
               <PaperclipIcon />
@@ -945,7 +1010,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
             <button
               className="btn-send"
               onClick={() => void submit()}
-              disabled={disabled || value.trim().length === 0}
+              disabled={disabled || !canSubmit || excerptsOverLimit || sendingDraft}
               title={streaming ? "Send (queued after this turn)" : "Send (Enter)"}
               aria-label="Send message"
             >
@@ -954,12 +1019,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
           </div>
         </div>
       </div>
-      <p className="composer-hint">
-        <span className="mono">{modKeyLabel("P")}</span> palette ·{" "}
-        <span className="mono">{modKeyLabel("G")}</span> approvals ·{" "}
-        <span className="mono">{modKeyLabel("N")}</span> New chat · Enter to send · Shift+Enter
-        newline · /slash commands · @ mention file
-      </p>
+
     </div>
   );
 }

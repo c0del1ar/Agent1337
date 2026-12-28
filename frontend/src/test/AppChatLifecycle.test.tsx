@@ -59,7 +59,7 @@ function installBaseMocks(conversations: Conversation[] = [c1, c2]) {
   vi.spyOn(wails, "chatQueueList").mockResolvedValue([]);
   vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
   vi.spyOn(wails, "agentModeSet").mockImplementation(async (_id, mode) => mode);
-  vi.spyOn(wails, "chatSend").mockResolvedValue(undefined);
+  vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "m_sent", createdAt: 2 });
 }
 
 async function renderApp() {
@@ -88,13 +88,13 @@ describe("App chat async lifecycle ownership", () => {
     useChatStore.getState().setActive(detail("c1", [
       { id: "m1", conversationId: "c1", role: "user", content: "retry me", createdAt: 1 },
     ]));
-    useChatStore.setState({ chatError: { message: "failed", canContinue: false } });
+    useChatStore.setState({ chatError: { message: "failed", canContinue: false, userMessageId: "m1" } });
     const retry = deferred<void>();
-    const retrySpy = vi.spyOn(wails, "chatRetry").mockReturnValue(retry.promise);
+    const retrySpy = vi.spyOn(wails, "chatRetryMessage").mockReturnValue(retry.promise);
 
     await renderApp();
-    fireEvent.click(await screen.findByRole("button", { name: "Retry last message" }));
-    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "retry me", []));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry this message" }));
+    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "m1"));
 
     act(() => {
       useChatStore.getState().setActive(detail("c2"));
@@ -116,13 +116,13 @@ describe("App chat async lifecycle ownership", () => {
     useChatStore.getState().setActive(detail("c1", [
       { id: "m1", conversationId: "c1", role: "user", content: "retry me", createdAt: 1 },
     ]));
-    useChatStore.setState({ chatError: { message: "failed", canContinue: false } });
+    useChatStore.setState({ chatError: { message: "failed", canContinue: false, userMessageId: "m1" } });
     const retry = deferred<void>();
-    const retrySpy = vi.spyOn(wails, "chatRetry").mockReturnValue(retry.promise);
+    const retrySpy = vi.spyOn(wails, "chatRetryMessage").mockReturnValue(retry.promise);
 
     await renderApp();
-    fireEvent.click(await screen.findByRole("button", { name: "Retry last message" }));
-    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "retry me", []));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry this message" }));
+    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "m1"));
 
     act(() => {
       useChatStore.getState().beginTurn("c1");
@@ -338,7 +338,7 @@ describe("App chat async lifecycle ownership", () => {
     const createSpy = vi
       .spyOn(wails, "conversationCreate")
       .mockReturnValue(created.promise);
-    const chatSend = vi.spyOn(wails, "chatSend").mockResolvedValue(undefined);
+    const chatSend = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "m_sent", createdAt: 2 });
 
     await renderApp();
     const input = document.getElementById("chat-composer-input") as HTMLTextAreaElement;
@@ -354,7 +354,7 @@ describe("App chat async lifecycle ownership", () => {
       await Promise.resolve();
     });
     await waitFor(() =>
-      expect(chatSend).toHaveBeenCalledWith("c_new", "hello new chat", []),
+      expect(chatSend).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c_new", text: "hello new chat", attachmentIds: [] })),
     );
 
     const state = useChatStore.getState();

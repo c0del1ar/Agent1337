@@ -65,9 +65,8 @@ import {
 } from "./components/icons";
 import { useBugHuntingStatus } from "./lib/bugHuntingStatus";
 import {
-  chatSend,
   chatContinue,
-  chatRetry,
+  chatRetryMessage,
   conversationCreate,
   conversationCreatePrivate,
   conversationGet,
@@ -444,9 +443,6 @@ export default function App() {
 
   useEffect(() => {
     ensureConversationRef.current = ensureConversation;
-    chatSendRef.current = async (convId, text, ids) => {
-      await chatSend(convId, text, ids);
-    };
   });
 
   // Hydrate shared provider identity/catalog at startup so status surfaces,
@@ -670,11 +666,12 @@ export default function App() {
   // kompaksi), dan selama itu UI tanpa indikator apa pun terlihat
   // seperti membeku — lalu jawabannya muncul sekaligus.
   const continueCappedTurn = useCallback(() => {
-    const convId = useChatStore.getState().activeConvId;
+    const { activeConvId: convId, cappedRunId: runId } = useChatStore.getState();
     if (!convId) return;
     useChatStore.getState().beginTurn(convId);
     const turnToken = getChatTurnToken();
-    chatContinue(convId).catch((err) => {
+    const continuation = runId ? chatContinue(convId, runId) : chatContinue(convId);
+    continuation.catch((err) => {
       if (
         useChatStore.getState().activeConvId !== convId ||
         getChatTurnToken() !== turnToken
@@ -776,31 +773,19 @@ export default function App() {
     ],
   );
 
-  // Kirim ulang pesan user terakhir
-  const resendLast = useCallback(async (text: string) => {
-    const convId = await ensureConversationRef.current?.();
-    if (!convId) return;
-    // Sama seperti Continue: indikator giliran muncul seketika, bukan
-    // menunggu token pertama dari provider. Retry creates a new Run linked
-    // to the previous Run via backend trigger + parent_run_id.
-    useChatStore.getState().beginTurn(convId);
-    const turnToken = getChatTurnToken();
+  const retryMessage = useCallback(async (messageId: string) => {
+    const { activeConvId: convId, streaming } = useChatStore.getState();
+    if (!convId || streaming) return;
+    const generation = getChatTurnToken();
     try {
-      await chatRetry(convId, text, []);
-    } catch (err) {
-      if (
-        useChatStore.getState().activeConvId !== convId ||
-        getChatTurnToken() !== turnToken
-      ) {
-        return;
-      }
-      useChatStore.getState().cancelPendingTurn();
-      useChatStore.getState().setChatError(String(err));
+      await chatRetryMessage(convId, messageId);
+    } catch {
+      if (useChatStore.getState().activeConvId !== convId || getChatTurnToken() !== generation) return;
+      useChatStore.getState().setChatError("Could not retry this message.");
     }
   }, []);
 
   const ensureConversationRef = useRef<(() => Promise<string | null>) | null>(null);
-  const chatSendRef = useRef<((convId: string, text: string, ids: string[]) => Promise<void>) | null>(null);
 
   const ensureConversation = useCallback(async (): Promise<string | null> => {
     const active = useChatStore.getState().activeConvId;
@@ -980,7 +965,7 @@ export default function App() {
       )}
       <ChatArea
         busy={false}
-        onRetry={resendLast}
+        onRetry={retryMessage}
         onContinue={continueCappedTurn}
         showThinking={settings.showThinking}
         homeProjects={projects}

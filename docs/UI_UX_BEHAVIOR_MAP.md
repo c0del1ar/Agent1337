@@ -135,10 +135,13 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Empty state: Home/New Mission surface when no active conversation.
 - Active conversation:
   - Scrollable message list with markdown rendering, user/assistant/system_error/private states.
-  - Live turn timeline: streaming assistant text, thinking/reasoning blocks, tool pipeline rail, active turn strip/animation, bounded live output/results.
+  - **Work** groups progress, tool calls and thinking output. The completed **Response** has its own timestamp and copy action.
+  - Tool rows use a short status and a separate failure summary. Expanded live output shows plain text by default with optional log details.
+  - Local file links open a read-only preview for conversation attachments and artifacts. For an unregistered link, select the file in the OS picker.
+  - A failed history read has a dedicated retry. A response remains visible during history refresh, and a failed save can be retried while its buffer is available.
   - Message navigation rail with anchors and scroll-synced active marker.
   - Gate/approval prompts inline on tool rows; approval inbox modal also available.
-  - Capped-turn banner with **Continue** action; terminal error card with Retry/Continue where applicable.
+  - A limits banner offers **Continue** after a capped turn. Text-only Plan turns can recover an incomplete draft once without tools. Context notices explain when earlier messages were summarized or omitted.
   - `Ask User` and MCP elicitation cards appear inline when active.
   - Assessment summary card and task sidebar surface live progress.
 - Streaming behavior:
@@ -152,13 +155,13 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Disabled while unavailable; streaming placeholder queues input instead of rejecting.
 - Slash commands: `/` opens filtered command menu; Tab/Enter completes; Esc dismisses.
 - Mentions: `@` opens attachments/file picker; lazy folder expansion; exact filename/path resolution matches gateway closed set.
-- Attach button opens OS picker; auto-detects folder/image/text target/sample; attachment errors surface.
+- The OS picker stages files. Supported text attachments include a reviewable excerpt by default, up to 8 KiB per file and 24 KiB total. Turn off **Include text** to leave a reference. Choose **Send image** to submit image bytes on a compatible route. Large pastes appear as removable blocks. Sent input blocks appear above the user’s message.
 - Controls:
   - Autonomy mode selector (plan / cautious / standard / full) with mode-specific styling.
-  - The model menu changes only the active connection’s saved model for future turns across conversations. Manage providers opens AI Runtime. Thinking effort is available on supported routes.
+  - The searchable model picker changes only the active connection’s saved model for future turns across conversations. Manage providers opens AI Runtime. Thinking effort is available on supported routes.
   - Send/Stop button; Stop cancels active work.
-  - Queue UI shows pending turns, allows remove/requeue.
-- Chat/private banner and shortcut hints reflect current context.
+  - Send clears the accepted draft after the runtime confirms it was saved. The collapsible queue supports canceling a pending message without disturbing the active response.
+- The private session banner reflects the current conversation. Keyboard shortcuts are available through the workspace shortcut dialog.
 
 See the curated showcase for the narrow compositor and pending-approval states: [`showcase/20-narrow-compositor.png`](./screenshots/showcase/20-narrow-compositor.png), [`showcase/19-pending-approval.png`](./screenshots/showcase/19-pending-approval.png).
 

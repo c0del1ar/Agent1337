@@ -298,7 +298,7 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
 
     // Tool row setelah teks: reset hanya membuang teks EKOR (generasi
     // in-flight) — teks di depan tool row adalah leadText-nya, tetap.
-    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", taskId: "t1", status: "completed" });
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m-1", tool: "port_scan", taskId: "t1", status: "completed" });
     useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: "in-flight again" });
     useChatStore.getState().applyReset({ convId: "conv-1", msgId: "m-1" });
     expect(useChatStore.getState().turnSegments).toEqual([

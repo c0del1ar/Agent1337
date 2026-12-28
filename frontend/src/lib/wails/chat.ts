@@ -1,7 +1,7 @@
 // Conversation CRUD, chat turn, queue, and ask-user bindings.
 
 import { asArray, callBinding, hasBackend } from "./core";
-import type { Conversation, ConversationDetail, QueuedMessage } from "./types/chat";
+import type { ChatReceipt, ChatSubmission, Conversation, ConversationDetail, QueuedMessage } from "./types/chat";
 
 // ---- conversations & chat bindings ----
 
@@ -57,12 +57,25 @@ export async function chatSend(
   return callBinding<void>("ChatSend", convId, text, attachmentIds);
 }
 
+export function chatSubmit(input: ChatSubmission): Promise<ChatReceipt> {
+  return callBinding<ChatReceipt>("ChatSubmit", input);
+}
+
+export function chatRetrySave(convId: string, messageId: string): Promise<void> {
+  return callBinding<void>("ChatRetrySave", convId, messageId);
+}
+
+export function chatRetryMessage(convId: string, messageId: string): Promise<void> {
+  return callBinding<void>("ChatRetryMessage", convId, messageId);
+}
+
 /**
  * chatContinue melanjutkan giliran yang berhenti karena iteration cap
  * tanpa menambah pesan user (PLAN/02 §8).
  */
-export async function chatContinue(convId: string): Promise<void> {
+export async function chatContinue(convId: string, runId?: string): Promise<void> {
   if (!hasBackend()) throw new Error("backend not running");
+  if (runId) return callBinding<void>("ChatContinueRun", convId, runId);
   return callBinding<void>("ChatContinue", convId);
 }
 
@@ -87,8 +100,9 @@ export async function chatQueueRemove(id: string): Promise<boolean> {
 }
 
 /** Stop membatalkan giliran aktif beserta seluruh worker yang masih hidup. */
-export async function chatStop(convId: string): Promise<void> {
+export async function chatStop(convId: string, runId?: string | null): Promise<void> {
   if (!hasBackend()) return;
+  if (runId) return callBinding<void>("ChatStopRun", convId, runId);
   return callBinding<void>("ChatStop", convId);
 }
 

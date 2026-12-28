@@ -130,7 +130,7 @@ describe("ZCodeToolRow Approval Non-Stuck Gate Lifecycle", () => {
     rerender(<ZCodeToolRow call={call} result={result} />);
 
     // Done state
-    expect(screen.getByText("completed")).toBeInTheDocument();
+    expect(screen.getByText("Completed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
   });
 });

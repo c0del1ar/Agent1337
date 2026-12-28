@@ -120,8 +120,9 @@ describe("tool row live output", () => {
     await waitFor(() => {
       expect(container.textContent).toContain("line 260");
     });
-    const lines = container.querySelectorAll(".zcode-terminal-line");
+    const lines = container.querySelectorAll(".chat-terminal-line");
     expect(lines).toHaveLength(200);
+    expect(container.querySelector(".zcode-term-level")).toBeNull();
     expect(container.textContent).toContain("last 200 of 260");
     expect(lines[0].querySelector(".zcode-term-msg")?.textContent).toBe("line 61");
   });

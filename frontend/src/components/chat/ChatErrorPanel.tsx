@@ -1,5 +1,5 @@
 import { PlayIcon, RotateCcwIcon } from "../icons";
-import { useChatStore, type ChatError } from "../../stores/chatStore";
+import { type ChatError } from "../../stores/chatStore";
 import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
 
 /**
@@ -26,13 +26,11 @@ export function ChatErrorPanel({
   onDismiss,
   onContinue,
   onRetry,
-  hasUserMessage,
 }: {
   error: ChatError;
   onDismiss: () => void;
   onContinue: () => void;
-  onRetry: (text: string) => void;
-  hasUserMessage: boolean;
+  onRetry: (messageId: string) => void;
 }) {
   const title = errorTitle(error);
   // Giliran yang putus mid-work sudah menyimpan partial work: Continue
@@ -49,18 +47,13 @@ export function ChatErrorPanel({
       <PlayIcon size={12} />
       <span>Continue</span>
     </button>
-  ) : hasUserMessage ? (
+  ) : error.userMessageId ? (
     <button
       type="button"
       className="chat-error-btn chat-error-btn--retry"
-      onClick={() => {
-        const lastUser = [...useChatStore.getState().messages]
-          .reverse()
-          .find((m) => m.role === "user");
-        if (lastUser) onRetry(lastUser.content);
-      }}
-      title="Retry last message"
-      aria-label="Retry last message"
+      onClick={() => error.userMessageId && onRetry(error.userMessageId)}
+      title="Retry this message"
+      aria-label="Retry this message"
     >
       <RotateCcwIcon size={12} />
       <span>Retry</span>

@@ -18,7 +18,7 @@ export { ZCodeToolRow } from "./chat/ZCodeToolRow";
 
 export interface ChatAreaProps {
   busy: boolean;
-  onRetry: (text: string) => void;
+  onRetry: (messageId: string) => void;
   onContinue: () => void;
   /**
    * Tampilkan blok "Thought process" (live dan di riwayat). Dimatikan lewat
@@ -49,6 +49,8 @@ export function ChatArea({
 }: ChatAreaProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const loadingConv = useChatStore((s) => s.loadingConv);
+  const historyError = useChatStore((s) => s.historyError);
+  const refreshHistory = useChatStore((s) => s.refreshHistory);
   const messages = useChatStore((s) => s.messages);
   const conversations = useChatStore((s) => s.conversations);
   const streaming = useChatStore((s) => s.streaming);
@@ -56,6 +58,8 @@ export function ChatArea({
   const chatError = useChatStore((s) => s.chatError);
   const dismissChatError = useChatStore((s) => s.dismissChatError);
   const turnCapped = useChatStore((s) => s.turnCapped);
+  const turnPartial = useChatStore((s) => s.turnPartial);
+  const contextNotice = useChatStore((s) => s.contextNotice);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
   const asks = useChatStore((s) => s.asks);
@@ -203,17 +207,15 @@ export function ChatArea({
   );
 
   const renderedMessages = useMemo(() => {
-    const list: Array<{ m: (typeof messages)[number]; key: string; retryText?: string }> = [];
-    let lastUser = "";
+    const list: Array<{ m: (typeof messages)[number]; key: string }> = [];
     messages.forEach((m, idx) => {
       if (!m) return;
-      if (m.role === "user") lastUser = m.content;
       const key = messageKey(m, idx);
       const isActiveError = Boolean(
         chatError && m.role === "system_error" && m.content === chatError.message,
       );
       if (m.role === "system_error" && (isActiveError || dismissedErrorKeys.has(key))) return;
-      list.push({ m, key, retryText: m.role === "system_error" ? lastUser : undefined });
+      list.push({ m, key });
     });
     return list;
   }, [messages, chatError, dismissedErrorKeys]);
@@ -236,25 +238,33 @@ export function ChatArea({
 
   // Panel sticky dirender di SEMUA jalur (percakapan kosong, memuat,
   // normal) supaya satu kegagalan tidak berpindah tempat atau hilang.
+  const historyNotice = historyError ? (
+    <div className="chat-error-dock" role="alert">
+      <p>{historyError === "load" ? "Could not load this conversation." : "Could not refresh conversation history."}</p>
+      <button type="button" className="chat-error-btn" onClick={() => void refreshHistory()}>
+        Retry history
+      </button>
+    </div>
+  ) : null;
   const stickyError = chatError ? (
     <ChatErrorPanel
       error={chatError}
       onDismiss={dismissStickyError}
       onContinue={onContinue}
       onRetry={onRetry}
-      hasUserMessage={messages.some((m) => m.role === "user")}
     />
   ) : null;
 
-  if (loadingConv) {
+  if (loadingConv || historyError === "load") {
     return (
       <div className="chat-area-wrapper pp-chat">
         <div className="chat-scroll" ref={scrollRef} key="loading">
           <div className="chat-inner">
-            <div className="zcode-loading-convo">
+            {loadingConv && <div className="zcode-loading-convo" role="status">
               <span className="zcode-spin">⟳</span>
               <span>Loading conversation…</span>
-            </div>
+            </div>}
+            {historyNotice}
           </div>
         </div>
         {stickyError}
@@ -285,6 +295,7 @@ export function ChatArea({
               </div>
             </div>
           </div>
+          {historyError === "refresh" && historyNotice}
           {stickyError}
         </div>
       );
@@ -304,6 +315,7 @@ export function ChatArea({
             />
           </div>
         </div>
+        {historyError === "refresh" && historyNotice}
         {stickyError}
       </div>
     );
@@ -329,7 +341,7 @@ export function ChatArea({
           key={activeConvId || "active"}
         >
           <div className="chat-inner">
-            {renderedMessages.map(({ m, key, retryText }) => (
+            {renderedMessages.map(({ m, key }) => (
               // Anchor rail riwayat: pembungkus ini satu-satunya
               // penanda posisi pesan di DOM. Dibersihkan saat elemen
               // dilepas supaya peta tidak menahan node mati.
@@ -345,8 +357,7 @@ export function ChatArea({
                   <MessageView
                     m={m}
                     showThinking={showThinking}
-                    onRetry={onRetry}
-                    retryText={retryText}
+                    onRetry={chatError?.userMessageId === m.id ? undefined : onRetry}
                   />
                 </MessageErrorBoundary>
               </div>
@@ -354,6 +365,16 @@ export function ChatArea({
             {/* finalizing = giliran sudah selesai, riwayat DB belum tiba:
                 timeline live tetap tampil (tanpa spinner) sampai baris
                 final menggantikannya dalam satu update. */}
+            {contextNotice && (
+              <details className="chat-work chat-context-notice">
+                <summary>Context adjusted for this turn</summary>
+                <p>
+                  Estimated input {contextNotice.estimatedTokens.toLocaleString()} / {contextNotice.inputBudget.toLocaleString()} tokens.
+                  {" "}{contextNotice.omittedMessages} earlier messages were left out of the full-text request.
+                  {contextNotice.compactedMessages > 0 && ` A summary covers ${contextNotice.compactedMessages} earlier messages.`}
+                </p>
+              </details>
+            )}
             {(streaming || finalizing) && (
               <LiveTurn showThinking={showThinking} onActivity={followStream} />
             )}
@@ -367,10 +388,10 @@ export function ChatArea({
                 <AskUserCard e={e} />
               </MessageErrorBoundary>
             ))}
-            {turnCapped && !streaming && (
+            {(turnCapped || turnPartial) && !streaming && (
               <div className="banner banner--info" role="status">
-                The agent hit the iteration cap and stopped mid-task. Its partial work is kept in
-                this conversation.
+                {turnPartial ? "The model ended before completing its response. Partial work was saved."
+                  : "The agent reached the iteration limit. Partial work was saved."}
                 <button className="btn btn--ghost" onClick={onContinue}>
                   Continue
                 </button>
@@ -419,7 +440,8 @@ export function ChatArea({
         )}
       </div>
 
-      {stickyError}
+      {historyError === "refresh" && historyNotice}
+        {stickyError}
     </div>
   );
 }

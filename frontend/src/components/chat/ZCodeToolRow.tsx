@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon } from "../icons";
 import {
   taskGet,
@@ -210,11 +210,11 @@ export function ZCodeToolRow({
     : task?.gateDecision === "denied" || task?.status === "canceled"
       ? "Denied by user"
       : isError
-        ? task?.failReason || result?.error || "failed"
+        ? "Failed"
         : isDone
           ? task?.status === "completed_with_errors"
-            ? "done (errors)"
-            : "completed"
+            ? "Completed with errors"
+            : "Completed"
           : task?.gateDecision === "approved" &&
               (task?.status === "queued" || !task?.status)
             ? "Approved · Queued"
@@ -224,6 +224,16 @@ export function ZCodeToolRow({
                 (result?.status && result.status !== "pending_confirmation"
                   ? result.status
                   : "running…");
+
+  const failureReason = isError ? task?.failReason || result?.error : undefined;
+  const [logDetails, setLogDetails] = useState(false);
+  const [copiedOutput, setCopiedOutput] = useState(false);
+  const terminalRef = useRef<HTMLDivElement>(null);
+  const followOutput = useRef(true);
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (terminal && followOutput.current) terminal.scrollTop = terminal.scrollHeight;
+  }, [visibleLogs, expanded]);
 
   const pendingDecision = taskId ? getPendingGateDecision(taskId) : null;
   const busyDecision = gateBusy ?? pendingDecision;
@@ -337,6 +347,11 @@ export function ZCodeToolRow({
         </div>
       </div>
 
+      {failureReason && !expanded && (
+        <p className="chat-tool-failure">
+          {failureReason.length > 220 ? failureReason.slice(0, 220) + "…" : failureReason}
+        </p>
+      )}
       {isGate && taskId && (
         <div className="zcode-gate-reason" role="status">
           <span className="zcode-gate-reason-text">
@@ -464,17 +479,38 @@ export function ZCodeToolRow({
               )}
             </div>
             {visibleLogs.length > 0 ? (
-              <div className="zcode-foldout-terminal mono">
-                {visibleLogs.map((l) => (
-                  <div key={l.seq} className={`zcode-terminal-line zcode-log--${l.level}`}>
-                    <span className="zcode-term-ts">
-                      {new Date(l.ts > 1e11 ? l.ts : l.ts * 1000).toLocaleTimeString()}
-                    </span>
-                    <span className="zcode-term-level">{l.level.toUpperCase()}</span>
-                    <span className="zcode-term-msg">{l.msg}</span>
-                  </div>
-                ))}
-              </div>
+              <>
+                <div className="chat-output-actions">
+                  <button type="button" onClick={() => setLogDetails((shown) => !shown)} aria-pressed={logDetails}>Log details</button>
+                  <button type="button" onClick={() => {
+                    followOutput.current = true;
+                    const terminal = terminalRef.current;
+                    if (terminal) terminal.scrollTop = terminal.scrollHeight;
+                  }}>Jump to latest</button>
+                  <button type="button" onClick={() => void navigator.clipboard?.writeText(
+                    visibleLogs.map((line) => line.msg).join("\n"),
+                  ).then(() => setCopiedOutput(true)).catch(() => setCopiedOutput(false))}>Copy output</button>
+                  <span className="sr-only" role="status">{copiedOutput ? "Output copied" : ""}</span>
+                </div>
+                <div className="zcode-foldout-terminal mono" ref={terminalRef} onScroll={(event) => {
+                  const terminal = event.currentTarget;
+                  followOutput.current = terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 24;
+                }}>
+                  {visibleLogs.map((line) => (
+                    <div key={line.seq} className={logDetails ? `zcode-terminal-line zcode-log--${line.level}` : "chat-terminal-line"}>
+                      {logDetails && (
+                        <>
+                          <span className="zcode-term-ts">
+                            {new Date(line.ts > 1e11 ? line.ts : line.ts * 1000).toLocaleTimeString()}
+                          </span>
+                          <span className="zcode-term-level">{line.level.toUpperCase()}</span>
+                        </>
+                      )}
+                      <span className="zcode-term-msg">{line.msg}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
             ) : (
               <div className="zcode-foldout-empty mono">
                 {logsLoading

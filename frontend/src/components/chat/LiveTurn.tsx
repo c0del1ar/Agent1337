@@ -150,6 +150,9 @@ export const LiveTurn = memo(function LiveTurn({
   onActivity: () => void;
 }) {
   const turnSegments = useChatStore((s) => s.turnSegments);
+  const messageId = useChatStore((s) => s.streamingMsgId);
+  const workOpen = useChatStore((s) => messageId ? s.workVisibility[messageId] ?? true : true);
+  const setWorkVisibility = useChatStore((s) => s.setWorkVisibility);
   const turnThoughts = useChatStore((s) => s.turnThoughts);
   const turnTools = useChatStore((s) => s.turnTools);
   const turnRetrying = useChatStore((s) => s.turnRetrying);
@@ -180,6 +183,10 @@ export const LiveTurn = memo(function LiveTurn({
             ? `Working — ${turnTools.length} tool${turnTools.length === 1 ? "" : "s"}`
             : "Working";
 
+  const lastTool = turnSegments.reduce((index, segment, position) =>
+    segment.kind === "tool" ? position : index, -1);
+  const work = turnSegments.slice(0, lastTool + 1);
+  const response = turnSegments.slice(lastTool + 1);
   return (
     <div className="zcode-msg zcode-msg--assistant">
       <div className="zcode-assistant-head">
@@ -203,27 +210,31 @@ export const LiveTurn = memo(function LiveTurn({
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveStatus}
       </div>
-      {showThinking && turnThoughts && <LiveThoughtBody text={turnThoughts} />}
-      {/* Timeline live terjalin: teks dan tool row bergantian
-          persis urutan kejadian — status tool mengikuti event
-          chat:tool dan taskStore (task ber-gate tampil dengan
-          tombol approve/deny di tempat). */}
-      {turnSegments.map((seg, i) =>
-        seg.kind === "text" ? (
-          <LiveMarkdownBody key={`live-text-${i}`} text={seg.text} />
-        ) : (
-          <ZCodeToolRow
-            key={`live-tool-${i}`}
-            call={{ id: `live-${i}`, name: seg.tool, args: seg.args }}
-            result={{
-              id: `live-${i}`,
-              status: seg.status ?? "running",
-              taskId: seg.taskId,
-            }}
-            onOpenTask={openTask}
-          />
-        ),
+      {(work.length > 0 || (showThinking && turnThoughts)) && (
+        <details className="chat-work" open={workOpen}>
+          <summary onClick={(event) => {
+            if (!messageId) return;
+            event.preventDefault();
+            setWorkVisibility(messageId, !workOpen);
+          }}>Work</summary>
+          {showThinking && turnThoughts && <LiveThoughtBody text={turnThoughts} />}
+          {work.map((segment, index) =>
+            segment.kind === "text" ? (
+              <LiveMarkdownBody key={`live-text-${index}`} text={segment.text} />
+            ) : (
+              <ZCodeToolRow
+                key={`live-tool-${index}`}
+                call={{ id: `live-${index}`, name: segment.tool, args: segment.args }}
+                result={{ id: `live-${index}`, status: segment.status ?? "running", taskId: segment.taskId }}
+                onOpenTask={openTask}
+              />
+            ),
+          )}
+        </details>
       )}
+      {response.map((segment, index) => segment.kind === "text" &&
+        <LiveMarkdownBody key={`live-response-${index}`} text={segment.text} />)}
+
     </div>
   );
 });

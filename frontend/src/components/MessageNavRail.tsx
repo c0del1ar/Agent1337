@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 export interface MessageNavItem {
   /** Kunci stabil yang sama dengan kunci render pesan di timeline. */
@@ -23,24 +23,13 @@ interface MessageNavRailProps {
 const MIN_ITEMS = 2;
 
 /**
- * Di bawah lebar ini rail disembunyikan: ia mengambang di tepi kanan,
- * dan pada tile chat yang sempit tanda-tandanya akan menimpa teks.
- * Ambangnya di bawah lebar tile split-view (sekitar 560px) supaya rail
- * tetap ada di sana — konten chat di tile itu masih menyisakan gutter.
- */
-const MIN_WIDTH = 460;
-
-/**
- * MessageNavRail — peta riwayat percakapan yang mengambang di tepi kanan:
- * satu tanda putus-putus per pesan user. Klik tanda untuk melompat ke
- * pesan itu; tanda yang menyala mengikuti posisi scroll saat ini.
- *
- * Markup-nya nav + button (bukan div ber-onClick), jadi bisa dicapai
- * keyboard dan dibacakan screen reader sebagai daftar lompatan.
+ * Conversation shortcuts in a disclosure beside the reading area. The
+ * current item follows scroll position and each item jumps to its message.
  */
 export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProps) {
   const [active, setActive] = useState(0);
-  const [tooNarrow, setTooNarrow] = useState(false);
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
 
   const visible = items.length >= MIN_ITEMS;
 
@@ -69,20 +58,6 @@ export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProp
     return () => container.removeEventListener("scroll", syncActive);
   }, [visible, syncActive, scrollRef]);
 
-  // Lebar diukur dari container, bukan viewport: tile chat bisa jauh
-  // lebih sempit dari jendela (split view) atau lebih lebar (solo).
-  useEffect(() => {
-    if (!visible) return;
-    const container = scrollRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width ?? 0;
-      setTooNarrow(w > 0 && w < MIN_WIDTH);
-    });
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [visible, scrollRef]);
-
   const jumpTo = useCallback(
     (item: MessageNavItem, index: number) => {
       const container = scrollRef.current;
@@ -109,24 +84,34 @@ export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProp
         <button
           key={item.key}
           type="button"
-          className={`chat-nav-mark ${i === active ? "chat-nav-mark--active" : ""}`}
-          onClick={() => jumpTo(item, i)}
+          className="chat-nav-mark"
+          onClick={() => { jumpTo(item, i); setOpen(false); toggle.current?.focus(); }}
           title={item.text || "Jump to message"}
           aria-label={`Jump to message ${i + 1}: ${item.text || "attachment"}`}
           aria-current={i === active ? "true" : undefined}
         >
-          <span className="chat-nav-mark-bar" aria-hidden="true" />
+          <span className="chat-history-item">{item.text || "Attachment"}</span>
         </button>
       )),
     [items, active, jumpTo],
   );
 
-  if (!visible || tooNarrow) return null;
+  if (!visible) return null;
 
   return (
-    <nav className="chat-nav-rail" aria-label={`Message history — ${items.length} messages`}>
-      <span className="chat-nav-count mono" aria-hidden="true">{items.length}</span>
-      {marks}
+    <nav className="chat-history" aria-label="Message history" onKeyDown={(event) => {
+      if (event.key !== "Escape" || !open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      toggle.current?.focus();
+    }} onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
+      <button type="button" ref={toggle} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        History
+      </button>
+      {open && <div className="chat-history-list">{marks}</div>}
     </nav>
   );
 }
