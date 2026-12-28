@@ -702,6 +702,8 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
                 </details>
               ) : a.kind === "image" && a.referenceOnly === false ? (
                 <span className="chat-submission-state">Image requested. The model must support image input.</span>
+              ) : a.kind === "folder" || a.kind === "image" ? (
+                <span className="chat-submission-state">Available by reference</span>
               ) : (
                 <button type="button" className="attach-chip attach-chip--clickable" onClick={() => void openPreview(a.id)}>
                   Reference only · Preview

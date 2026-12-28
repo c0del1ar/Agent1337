@@ -394,7 +394,8 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 		return err
 	}
 	if err := r.db.SetMessageRunID(ctx, msgID, runID); err != nil {
-		r.log.Warn("agent: link user message run", "msg", msgID, "run", runID, "err", err)
+		r.failExecutionBeforeTurn(ctx, runID, "message_link")
+		return fmt.Errorf("agent: link the initiating message to its run: %w", err)
 	}
 	return r.executeTurn(runCtx, convID, text, attachments, runID, msgID)
 }

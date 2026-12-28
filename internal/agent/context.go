@@ -518,10 +518,14 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 				content += fmt.Sprintf("\n\n- previously attached image %q is available by reference.", a.Filename)
 				continue
 			}
-			if gateway.DeniedPath(ctx, db, a.Path) != "" {
+			canonical, err := filepath.EvalSymlinks(a.Path)
+			if err != nil {
+				return nil, fmt.Errorf("an attached image is no longer available")
+			}
+			if gateway.DeniedPath(ctx, db, a.Path) != "" || gateway.DeniedPath(ctx, db, canonical) != "" {
 				return nil, fmt.Errorf("an attached image is protected in Security & Privacy")
 			}
-			du, err := imageDataURL(a.Path)
+			du, err := imageDataURL(canonical)
 			if err != nil {
 				return nil, fmt.Errorf("context: lampiran gambar %s: %w", a.Filename, err)
 			}
