@@ -232,7 +232,9 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Authentication failed");
     expect(screen.queryByText(/private-value/)).toBeNull();
     fireEvent.click(screen.getByRole("menuitem",{name:"Retry"}));
-    expect(await screen.findByRole("menuitemradio",{name:"old",checked:true})).toBeVisible();
+    const selected = await screen.findByRole("menuitemradio", { name: "old", checked: true });
+    expect(selected).toBeVisible();
+    expect(selected).toHaveFocus();
     expect(discover).toHaveBeenCalledTimes(2);
     expect(inactive).not.toHaveBeenCalled();
   });

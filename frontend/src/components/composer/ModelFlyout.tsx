@@ -87,6 +87,8 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
     setFailure("");
   }, [route]);
 
+  const waitingForModels = modelMenuOpen && (loading || modelsLoading);
+
   function close(restore = true) {
     setMenu(null);
     if (restore) active.current?.querySelector("button")?.focus();
@@ -98,10 +100,16 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       return;
     }
     const pane = active.current;
-    const first =
-      pane?.querySelector<HTMLButtonElement>('[aria-checked="true"]:enabled') ??
-      pane?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:enabled');
-    first?.focus();
+    const popup = pane?.querySelector<HTMLElement>('[role="menu"]');
+    // Keep the keyboard inside the menu during discovery. When results
+    // arrive, respect any explicit move to another item while waiting.
+    if (!popup?.contains(document.activeElement) || document.activeElement === popup) {
+      const first = waitingForModels
+        ? popup
+        : popup?.querySelector<HTMLButtonElement>('[aria-checked="true"]:enabled') ??
+          popup?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:enabled');
+      first?.focus();
+    }
     function outside(e: Event) {
       if (!pane?.contains(e.target as Node)) setMenu(null);
     }
@@ -120,7 +128,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       document.removeEventListener("focusin", outside);
       document.removeEventListener("keydown", escape, true);
     };
-  }, [menu, disabled, active, menu === "effort" && maySetEffort]);
+  }, [menu, disabled, active, waitingForModels, menu === "effort" && maySetEffort]);
 
   async function discover() {
     const state = useProviderStore.getState();
@@ -229,7 +237,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
           <ChevronDownIcon size={13} className="model-trigger-chevron" />
         </button>
         {modelMenuOpen && (
-          <div className="model-menu" role="menu" aria-label="Provider and model" onKeyDown={navigate}>
+          <div className="model-menu" role="menu" tabIndex={-1} aria-label="Provider and model" onKeyDown={navigate}>
             <div className="model-menu-header">
               <strong>{info ? providerLabel : "AI Runtime"}</strong>
               {info && !identityError && <ProviderState info={info} />}
