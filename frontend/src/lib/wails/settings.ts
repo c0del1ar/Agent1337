@@ -102,11 +102,7 @@ export async function desktopWindowState(focused: boolean, visible: boolean): Pr
 
 export async function skillsList(): Promise<SkillInfo[]> {
   if (!hasBackend()) return [];
-  try {
-    return asArray(await callBinding<SkillInfo[] | null>("SkillsList"));
-  } catch {
-    return [];
-  }
+  return asArray(await callBinding<SkillInfo[] | null>("SkillsList"));
 }
 
 export async function skillsToggle(

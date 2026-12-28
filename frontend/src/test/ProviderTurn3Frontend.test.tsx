@@ -853,7 +853,7 @@ describe("R-05 shared store mutation and refresh races", () => {
 });
 
 describe("R-10 remaining acceptance coverage", () => {
-  it("tests an active custom provider endpoint from Library Integrations", async () => {
+  it("routes active endpoint testing from Library to AI Runtime", async () => {
     vi.spyOn(wails, "providerGet").mockResolvedValue(localInfo);
     vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
     vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
@@ -866,12 +866,19 @@ describe("R-10 remaining acceptance coverage", () => {
       latencyMs: 7,
       verification: "endpoint_verified",
     });
-    render(<IntegrationsLibrary />);
-    const testBtn = await screen.findByRole("button", { name: "Test endpoint" });
-    expect((await screen.findAllByText("Local")).length).toBeGreaterThan(0);
+    const open = vi.fn();
+    const library = render(<IntegrationsLibrary onOpenSettingsTab={open} />);
+    await screen.findAllByText("Local");
+    expect(screen.queryByRole("button", {name:/Test endpoint|Use built-in/})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name:/Open AI Runtime/}));
+    expect(open).toHaveBeenCalledWith("runtime");
+    expect(test).not.toHaveBeenCalled();
+    library.unmount();
+    render(<SettingsPage {...settingsProps({initialTab:"runtime"})} />);
+    const testBtn = await screen.findByRole("button", { name: "Test current route" });
     fireEvent.click(testBtn);
     await waitFor(() => expect(test).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("Reachable · 7 ms")).toBeTruthy();
+    expect((await screen.findAllByText(/7 ms/)).length).toBeGreaterThan(0);
   });
 });
 

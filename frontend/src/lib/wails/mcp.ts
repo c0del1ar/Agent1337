@@ -141,7 +141,7 @@ export async function mcpServerTools(
 ): Promise<MCPServerToolInfo[] | null> {
   if (!hasBackend()) return null;
   try {
-    return await callBinding<MCPServerToolInfo[]>("MCPServerTools", name);
+    return asArray(await callBinding<MCPServerToolInfo[] | null>("MCPServerTools", name));
   } catch {
     return null;
   }

@@ -1416,3 +1416,16 @@
     flex: 1 1 180px;
   }
 }
+
+.pp-library .library-skills {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-4) var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.pp-library .library-skills .integrations-section-head,
+.pp-library .library-skills .integration-row-actions {
+  flex-wrap: wrap;
+}

@@ -8,14 +8,12 @@ import { PerformanceSettingsTab } from "./settings/tabs/PerformanceSettingsTab";
 import { ProviderSettingsTab } from "./settings/tabs/ProviderSettingsTab";
 import { AccessPolicies, ShellSecurityTab } from "./settings/tabs/ShellSecurityTab";
 import { PlatformsSettingsTab } from "./settings/tabs/PlatformsSettingsTab";
-import { SkillsSettingsTab } from "./settings/tabs/SkillsSettingsTab";
 import { DesktopSettingsTab } from "./settings/tabs/DesktopSettingsTab";
 import { PrivacySettingsTab } from "./settings/tabs/PrivacySettingsTab";
 import { useProviderSettings } from "./settings/hooks/useProviderSettings";
 import { useSecuritySettings } from "./settings/hooks/useSecuritySettings";
 import { usePolicyToggles } from "./settings/hooks/usePolicyToggles";
 import { useWorkspaceSettings } from "./settings/hooks/useWorkspaceSettings";
-import { useSkillsSettings } from "./settings/hooks/useSkillsSettings";
 import { useDesktopSettings } from "./settings/hooks/useDesktopSettings";
 import { usePrivacySettings } from "./settings/hooks/usePrivacySettings";
 import { MCPPanel } from "./MCPPanel";
@@ -33,6 +31,7 @@ export interface SettingsPageProps {
   smartAgent: boolean;
   initialTab?: SettingsTab;
   /** Legacy deep-link target: Settings → Playbooks now redirects to Library. */
+  onOpenLibrarySkills?: () => void;
   onOpenLibraryPlaybooks?: () => void;
   onClose: () => void;
   onToggleTheme: () => void;
@@ -48,6 +47,7 @@ export function SettingsPage({
   showThinking,
   smartAgent,
   initialTab,
+  onOpenLibrarySkills,
   onOpenLibraryPlaybooks,
   onClose,
   onToggleTheme,
@@ -63,12 +63,12 @@ export function SettingsPage({
 
   useEffect(() => {
     if (open && initialTab === "playbooks") onOpenLibraryPlaybooks?.();
-  }, [open, initialTab, onOpenLibraryPlaybooks]);
+    if (open && initialTab === "skills") onOpenLibrarySkills?.();
+  }, [open, initialTab, onOpenLibraryPlaybooks, onOpenLibrarySkills]);
 
   const provider = useProviderSettings();
   const security = useSecuritySettings();
   const workspace = useWorkspaceSettings();
-  const skills = useSkillsSettings();
   const desktop = useDesktopSettings();
   const policy = usePolicyToggles();
   const privacy = usePrivacySettings();
@@ -93,7 +93,6 @@ export function SettingsPage({
         provider.loadCatalog(alive);
         break;
       case "security": security.load(alive); break;
-      case "skills": skills.load(alive); break;
       case "execution": policy.load(alive); break;
     }
   }, [open, activeTab]);
@@ -282,16 +281,6 @@ export function SettingsPage({
                 bugHuntingMode={policy.bugHuntingMode}
                 bugHuntingMsg={policy.bugHuntingMsg}
                 toggleBugHuntingMode={policy.toggleBugHuntingMode}
-              />
-            )}
-
-            {activeTab === "skills" && (
-              <SkillsSettingsTab
-                skillsItems={skills.skillsItems}
-                skillsBusy={skills.skillsBusy}
-                skillsMsg={skills.skillsMsg}
-                toggleSkill={skills.toggleSkill}
-                skillsOpenFolder={skills.skillsOpenFolder}
               />
             )}
 

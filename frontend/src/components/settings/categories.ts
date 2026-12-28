@@ -5,7 +5,6 @@ export const categories = {
   execution: ["Execution", "Manage resource usage, shell behavior and computer control."],
   security: ["Security & Privacy", "Set tool and file boundaries, review privacy and export audit data."],
   platforms: ["Platforms", "Manage Bug Hunting mode and platform sessions."],
-  skills: ["Skills", "Manage reusable skills here until they move to Library."],
 } as const;
 
 export type Category = keyof typeof categories;
@@ -14,7 +13,7 @@ const aliases = {
   mcp: "connections", performance: "execution", shell: "execution",
   privacy: "security", "security-privacy": "security",
 } as const;
-export type SettingsTab = Category | keyof typeof aliases | "playbooks";
+export type SettingsTab = Category | keyof typeof aliases | "playbooks" | "skills";
 
 export function resolveCategory(tab = ""): Category {
   if (Object.hasOwn(categories, tab)) return tab as Category;

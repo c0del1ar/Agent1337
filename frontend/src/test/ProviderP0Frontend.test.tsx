@@ -448,7 +448,7 @@ describe("P0.3/P0.5 ModelFlyout inline failures and confirmation", () => {
   });
 });
 
-describe("P0.3 Library Integrations activation outcomes", () => {
+describe("P0.3 Library handoff to AI Runtime", () => {
   it("handles confirmation_required and blocked activation explicitly", async () => {
     let active = "";
     let attempts = 0;
@@ -487,18 +487,25 @@ describe("P0.3 Library Integrations activation outcomes", () => {
       return activated(local, "active_unverified");
     });
 
-    render(<IntegrationsLibrary />);
+    const open = vi.fn();
+    const library = render(<IntegrationsLibrary onOpenSettingsTab={open} />);
     await screen.findByText("Agent1337 Developer API");
-    const localRow = () => screen.getByText("Local").closest(".integration-compact-row") as HTMLElement;
-    fireEvent.click(within(localRow()).getByRole("button", { name: "Activate" }));
+    expect(screen.queryByRole("button", {name:"Activate"})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:/Open AI Runtime/}));
+    expect(open).toHaveBeenCalledWith("runtime");
+    expect(activate).not.toHaveBeenCalled();
+    library.unmount();
+    render(<SettingsPage {...settingsProps({initialTab:"runtime"})} />);
+    fireEvent.click(await screen.findByRole("button", {name:"Local"}));
+    fireEvent.click(screen.getByRole("button", {name:"Use this provider"}));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Authentication failed/i);
     expect(active).toBe("");
 
-    fireEvent.click(within(localRow()).getByRole("button", { name: "Activate" }));
+    fireEvent.click(screen.getByRole("button", {name:"Use this provider"}));
     expect(await screen.findByRole("alertdialog", { name: "Confirm manual model activation" })).toBeTruthy();
     expect(screen.queryByText(/Activated Local/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Activate without verification" }));
-    expect(await screen.findByText(/Activated Local \(model: llama\)\. Endpoint not verified\./)).toBeTruthy();
+    expect(await screen.findByText(/Active — Local \(model: llama\) · endpoint not verified/)).toBeTruthy();
     expect(activate).toHaveBeenCalledTimes(3);
   });
 });

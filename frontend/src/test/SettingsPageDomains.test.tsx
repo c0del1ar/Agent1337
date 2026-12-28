@@ -87,10 +87,10 @@ describe("SettingsPage lifecycle and navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "AI Runtime" }));
     await waitFor(() => expect(calls).toContain("providerBalance"));
     expect(calls.slice(2)).toEqual(["providerGet", "customProvidersList", "providerPresets", "providerBalance"]);
-    for (const name of ["Skills", "Security & Privacy", "Execution", "AI Runtime"]) {
+    for (const name of ["Security & Privacy", "Execution", "AI Runtime"]) {
       fireEvent.click(screen.getByRole("button", { name }));
     }
-    expect(calls.slice(6)).toEqual(["skillsList", "toolDenyGet", "pathDenyGet", "getSettings"]);
+    expect(calls.slice(6)).toEqual(["toolDenyGet", "pathDenyGet", "getSettings"]);
   });
 
   it("does not request managed balance while a custom provider is active", async () => {
@@ -683,39 +683,11 @@ describe("SettingsPage security and policy domains", () => {
 });
 
 describe("SettingsPage skills, desktop, and privacy domains", () => {
-  it("loads skills and toggles them, surfacing toggle failures in the Skills tab", async () => {
-    const skill = {
-      name: "recon",
-      description: "Recon playbook",
-      source: "workspace",
-      path: "/skills/recon/SKILL.md",
-      enabled: true,
-      loadCount: 2,
-    };
-    vi.spyOn(wails, "skillsList").mockResolvedValue([skill]);
-    const toggle = vi.spyOn(wails, "skillsToggle").mockResolvedValue([{ ...skill, enabled: false }]);
-
-    renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /^Skills$/i }));
-    await screen.findByText("recon");
-    const switchBtn = screen.getByRole("switch", { name: "Toggle skill recon" });
-    fireEvent.click(switchBtn);
-    await waitFor(() => expect(toggle).toHaveBeenCalledWith("recon", false));
-    await waitFor(() => expect(switchBtn.getAttribute("aria-checked")).toBe("false"));
-
-    toggle.mockRejectedValueOnce(new Error("cannot write"));
-    fireEvent.click(switchBtn);
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("cannot write"));
-    expect(switchBtn.getAttribute("aria-checked")).toBe("false");
-  });
-
-  it("surfaces skills loading failures in the Skills tab", async () => {
-    vi.spyOn(wails, "skillsList").mockRejectedValue(new Error("skills directory unavailable"));
-    renderSettings();
-    fireEvent.click(screen.getByRole("button", { name: /^Skills$/i }));
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toBe("skills directory unavailable"),
-    );
+  it("redirects the legacy skills target to Library without a second editor", async () => {
+    const onOpenLibrarySkills = vi.fn();
+    renderSettings({initialTab:"skills", onOpenLibrarySkills});
+    await waitFor(() => expect(onOpenLibrarySkills).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("button",{ name:"Skills" })).toBeNull();
   });
 
   it("loads desktop preferences and persists toggles", async () => {
@@ -768,7 +740,7 @@ describe("Settings destinations", () => {
   it.each([
     ["basic", "General"], ["performance", "Execution"], ["shell", "Execution"],
     ["privacy", "Security & Privacy"], ["mcp", "Connections"], ["api", "AI Runtime"],
-    ["skills", "Skills"], ["platforms", "Platforms"], ["unknown", "General"],
+    ["platforms", "Platforms"], ["unknown", "General"],
     ["constructor", "General"],
   ])("resolves %s to %s", (tab, label) => {
     renderSettings({ initialTab: tab as SettingsPageProps["initialTab"] });
