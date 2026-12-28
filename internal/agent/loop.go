@@ -3,6 +3,7 @@ package agent
 import (
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
+	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -83,7 +84,8 @@ type loopOutcome struct {
 	// tawarkan lanjut). Berbeda dari interrupted: ini bukan kegagalan,
 	// tapi batas desain — pemanggil melaporkannya sebagai
 	// iteration_cap, bukan complete/error.
-	capped bool
+	capped  bool
+	partial bool
 	// pendingTasks berisi task ID yang hasil tool-nya masih diparkir
 	// menunggu keputusan user (pending_confirmation). Runtime memakai
 	// ini untuk melaporkan akhir giliran sebagai waiting_approval, bukan
@@ -281,11 +283,21 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		// mematikan giliran di tengah pekerjaan. Tiap attempt baru
 		// meregenerasi jawaban dari awal — chat:reset diberitahu ke UI
 		// supaya teks in-flight attempt putus tidak menggandakan.
+		tools := ToolDefinitions(r.turnToolsFiltered(ctx))
+		if spec.emit && estimateContextTokens(msgs, tools) > client.InputBudget() {
+			if i == 0 {
+				out.err = errChatInputTooLarge
+			} else {
+				out.partial = true
+				final = true
+			}
+			break
+		}
 		for outer := 0; ; outer++ {
 			result, err = client.StreamChatWithRetry(ctx, llm.Request{
 				Model:    "", // client cfg
 				Messages: msgs,
-				Tools:    ToolDefinitions(r.turnToolsFiltered(ctx)),
+				Tools:    tools,
 			}, func(e llm.StreamEvent) error {
 				switch {
 				case e.Type == "delta" && e.Content != "":
@@ -355,8 +367,18 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		turnReasoning = joinTurnThought(turnReasoning, result.Reasoning)
 
 		if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
+			incomplete := result.FinishReason == "length" ||
+				((result.FinishReason == "stop" || result.FinishReason == "") && strings.TrimSpace(content) == "")
+			if incomplete && i+1 < maxIter && len(toolCalls) == 0 && spec.emit {
+				if recovered, ok := r.finishIncompleteDraft(ctx, client, spec, msgs, content); ok {
+					content = recovered
+					incomplete = false
+				}
+			}
+			out.partial = incomplete
+			out.interrupted = ctx.Err() != nil
 			final = true
-			break // jawaban final
+			break
 		}
 
 		calls := result.ToolCalls
@@ -415,6 +437,40 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	out.toolResults = toolResults
 	out.capped = !final && out.err == nil && !out.interrupted
 	return out
+}
+
+// finishIncompleteDraft is limited to text generation in Plan mode. The
+// recovery request has no tools or dispatch path, and never restarts a run.
+func (r *Runtime) finishIncompleteDraft(ctx context.Context, client *llm.Client, spec loopSpec, messages []llm.Message, draft string) (string, bool) {
+	if gateway.ModeFor(ctx, r.db, spec.convID) != gateway.ModePlan || programs.BugHuntingEnabledForConv(ctx, r.db, spec.convID) {
+		return "", false
+	}
+	for _, message := range messages {
+		if len(message.ToolCalls) > 0 || message.Role == llm.RoleTool || len(message.Images) > 0 {
+			return "", false
+		}
+	}
+	recovery := append([]llm.Message(nil), messages...)
+	if draft != "" {
+		recovery = append(recovery, llm.Message{Role: llm.RoleAssistant, Content: draft})
+	}
+	recovery = append(recovery, llm.Message{
+		Role:    llm.RoleUser,
+		Content: "The previous draft ended before delivery. Write one complete response to the original request using the information already in this conversation.",
+	})
+	if estimateContextTokens(recovery, nil) > client.InputBudget() {
+		return "", false
+	}
+	result, err := client.StreamChatOnce(ctx, llm.Request{Messages: recovery})
+	if err != nil || result == nil || result.FinishReason != "stop" ||
+		len(result.ToolCalls) != 0 || strings.TrimSpace(result.Content) == "" {
+		return "", false
+	}
+	if r.emit != nil {
+		r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
+		r.emit.Emit("chat:delta", streamFragmentPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: result.Content})
+	}
+	return result.Content, true
 }
 
 // joinTurnThought menggabungkan thinking lintas iterasi/percobaan: tiap

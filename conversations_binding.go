@@ -6,6 +6,9 @@ package main
 
 import (
 	"fmt"
+	"sort"
+
+	"agent1337/internal/agent"
 
 	"agent1337/internal/store"
 )
@@ -53,13 +56,36 @@ func (a *App) ConversationGet(id string) (ConversationDetail, error) {
 	if err != nil {
 		return ConversationDetail{}, err
 	}
-	return ConversationDetail{Conversation: conv, Messages: msgs}, nil
+	var activeTurn *agent.ActiveChatTurn
+	if a.agent != nil {
+		activeTurn = a.agent.ActiveChatTurn(id)
+		for _, pending := range a.agent.UnsavedChatResponses(id) {
+			found := false
+			for _, saved := range msgs {
+				if saved.ID == pending.ID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				msgs = append(msgs, pending)
+			}
+		}
+		sort.SliceStable(msgs, func(i, j int) bool {
+			if msgs[i].CreatedAt == msgs[j].CreatedAt {
+				return msgs[i].ID < msgs[j].ID
+			}
+			return msgs[i].CreatedAt < msgs[j].CreatedAt
+		})
+	}
+	return ConversationDetail{Conversation: conv, Messages: msgs, ActiveTurn: activeTurn}, nil
 }
 
 // ConversationDetail payload ConversationGet.
 type ConversationDetail struct {
 	store.Conversation
-	Messages []store.Message `json:"messages"`
+	Messages   []store.Message       `json:"messages"`
+	ActiveTurn *agent.ActiveChatTurn `json:"activeTurn,omitempty"`
 }
 
 // ConversationDelete menghapus percakapan (artifact file tetap).
@@ -71,6 +97,7 @@ func (a *App) ConversationDelete(id string) error {
 	// dihapus.
 	if a.agent != nil {
 		a.agent.QueueDropConversation(a.ctx, id)
+		a.agent.DropUnsavedChatResponses(id)
 	}
 	if conv, err := a.db.GetConversation(a.ctx, id); err == nil && conv.Ephemeral {
 		return a.purgeEphemeralConversation(a.ctx, id)

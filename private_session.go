@@ -41,6 +41,10 @@ func (a *App) validateConversationWorkspace(workspaceID string) error {
 // ephemeral: DB rows, workdir task, folder screenshot browser, flow
 // in-memory gateway, dan sesi browser private.
 func (a *App) purgeEphemeralConversation(ctx context.Context, convID string) error {
+	if a.agent != nil {
+		a.agent.QueueDropConversation(ctx, convID)
+		a.agent.DropUnsavedChatResponses(convID)
+	}
 	if a.browser != nil {
 		_ = a.browser.Close(ctx, convID)
 	}

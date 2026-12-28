@@ -8,7 +8,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -359,6 +361,9 @@ func TaskLedger(ctx context.Context, db *store.DB, convID string) []LedgerEntry 
 // berarti "tidak ada workspace" — test dan pemanggil lama tetap berjalan
 // tanpa instruksi/skill.
 type ContextOptions struct {
+	InputBudget int
+	Usage       *ContextUsage
+
 	// Roots folder yang dipindai untuk AGENTS.md/CLAUDE.md dan .skills/,
 	// berurutan prioritas (proyek dulu, workspace utama belakangan).
 	Roots []string
@@ -377,14 +382,14 @@ func BuildContextWith(ctx context.Context, db *store.DB, convID, userText string
 	if err != nil {
 		return nil, err
 	}
-	return buildContextWithHistory(ctx, db, convID, userText, attachments, tools, opts, history)
+	return buildContextWithHistory(ctx, db, convID, userText, attachments, tools, opts, history, "")
 }
 
 // buildContextWithHistory merakit konteks dari riwayat yang SUDAH dimuat.
 // Jalur giliran memakai ini supaya kompaksi dan perakitan konteks berbagi
 // satu pembacaan riwayat, bukan dua. Riwayat tidak berubah di antara
 // keduanya: kompaksi hanya menulis tabel compactions.
-func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions, history []store.Message) ([]llm.Message, error) {
+func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions, history []store.Message, userMessageID string) ([]llm.Message, error) {
 	// Mode Bug Hunting Platform: framing scope/findings/offensive hanya
 	// disuntik saat mode efektif ON. Mode MATI = toolkit netral.
 	bugHunting := programs.BugHuntingEnabledForConv(ctx, db, convID)
@@ -455,22 +460,25 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 		})
 	}
 
-	// Riwayat SEBELUM giliran ini. Pesan user giliran ini SUDAH terekam
-	// sebelum BuildContext dipanggil (persistUserMessage di sendLocked),
-	// jadi baris terakhir yang isinya sama persis dengan userText adalah
-	// baris giliran ini — buang dari riwayat, nanti disuntikkan sekali
-	// di bawah lengkap dengan metadata attachment. Tanpa ini model
-	// menerima teks yang sama dua kali.
+	// A persisted initiating message is appended exactly once, with its inputs.
 	rows := compactableHistory(history)
-	if n := len(rows); n > 0 && rows[n-1].Role == "user" && rows[n-1].Content == userText {
-		rows = rows[:n-1]
+	var current store.Message
+	if userMessageID != "" {
+		for i, row := range rows {
+			if row.ID == userMessageID {
+				current = row
+				rows = append(rows[:i:i], rows[i+1:]...)
+				break
+			}
+		}
 	}
-	keptRows, _, _ := historyTrim(rows, HistoryBudgetChars)
 
 	// Ringkasan kompaksi (PLAN/13 §5 #3) hidup DI LUAR budget riwayat,
 	// sama seperti ledger: ia menggantikan pesan-pesan yang dibuang,
 	// bukan menambah beban di sampingnya.
+	var compactedCount int
 	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok && comp.Summary != "" {
+		compactedCount = comp.MessageCount
 		msgs = append(msgs, llm.Message{
 			Role: llm.RoleUser,
 			Content: fmt.Sprintf(
@@ -478,7 +486,6 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 				comp.MessageCount, comp.Summary),
 		})
 	}
-	msgs = append(msgs, historyToProto(keptRows)...)
 
 	// Pesan user giliran ini + metadata attachment (isi file tidak
 	// dikirim ke model — R5). Pengecualian satunya attachment gambar
@@ -489,7 +496,16 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// (persis seperti user menyebutnya) sebagai handle utama — model
 	// memakai nama itu di parameter tool, gateway yang menerjemahkan ke
 	// path asli. att:<id> tetap sah sebagai alias.
-	content := userText
+	content := messageBody(userText, current.Inputs)
+	currentImages := map[string]bool{}
+	for _, id := range current.Attachments {
+		currentImages[id] = current.SubmissionID == ""
+	}
+	for _, input := range current.Inputs {
+		if input.Kind == "image" {
+			currentImages[input.ID] = true
+		}
+	}
 	var images []string
 	for _, a := range attachments {
 		switch {
@@ -498,6 +514,13 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 				"\n\n- attached FOLDER %q — your file tools work inside it: list_files/read_file explore it (file=%q joined with \"/\"), write_file creates files (needs approval), edit_file patches existing text files (needs approval), and shell_run accepts %q as cwd to run commands there.",
 				a.Filename, a.Filename+"/<relative path>", a.Filename)
 		case a.Kind == "image":
+			if userMessageID != "" && !currentImages[a.ID] {
+				content += fmt.Sprintf("\n\n- previously attached image %q is available by reference.", a.Filename)
+				continue
+			}
+			if gateway.DeniedPath(ctx, db, a.Path) != "" {
+				return nil, fmt.Errorf("an attached image is protected in Security & Privacy")
+			}
 			du, err := imageDataURL(a.Path)
 			if err != nil {
 				return nil, fmt.Errorf("context: lampiran gambar %s: %w", a.Filename, err)
@@ -532,8 +555,34 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 		}
 	}
 	msg := llm.Message{Role: llm.RoleUser, Content: content, Images: images}
-	msgs = append(msgs, msg)
-	return msgs, nil
+	budget := opts.InputBudget
+	if budget <= 0 {
+		budget = llm.ChatInputBudget(0)
+	}
+	mandatory := estimateContextTokens(append(msgs[:len(msgs):len(msgs)], msg), ToolDefinitions(tools))
+	if mandatory > budget {
+		return nil, fmt.Errorf("%w (estimated %d tokens, budget %d)", errChatInputTooLarge, mandatory, budget)
+	}
+	remaining := min(budget-mandatory, HistoryBudgetChars/3)
+	historySpent := 0
+	keepFrom := len(rows)
+	for keepFrom > 0 {
+		cost := estimateContextTokens(historyToProto(rows[keepFrom-1:keepFrom]), nil)
+		if cost > remaining {
+			break
+		}
+		remaining -= cost
+		historySpent += cost
+		keepFrom--
+	}
+	if opts.Usage != nil {
+		opts.Usage.EstimatedTokens = mandatory + historySpent
+		opts.Usage.InputBudget = budget
+		opts.Usage.OmittedMessages = keepFrom
+		opts.Usage.CompactedMessages = compactedCount
+	}
+	msgs = append(msgs, historyToProto(rows[keepFrom:])...)
+	return append(msgs, msg), nil
 }
 
 // imageDataURL membaca file gambar menjadi data URI lengkap. MIME-nya
@@ -544,9 +593,39 @@ func imageDataURL(path string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("format tidak didukung (png/jpeg/webp/gif saja)")
 	}
-	raw, err := os.ReadFile(path)
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		return "", err
+	}
+	if canonical, err := filepath.EvalSymlinks(path); err != nil || canonical != filepath.Join(dir, filepath.Base(path)) {
+		return "", fmt.Errorf("the image changed after it was attached")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	name := filepath.Base(path)
+	original, err := root.Lstat(name)
+	if err != nil || !original.Mode().IsRegular() {
+		return "", fmt.Errorf("the image is no longer a regular file")
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(original, actual) {
+		return "", fmt.Errorf("the image changed after it was attached")
+	}
+	const maxImageSize = 10 << 20
+	raw, err := io.ReadAll(io.LimitReader(f, maxImageSize+1))
+	if err != nil {
+		return "", err
+	}
+	if len(raw) > maxImageSize {
+		return "", fmt.Errorf("the image exceeds the attachment size limit")
 	}
 	if len(raw) == 0 {
 		return "", fmt.Errorf("file kosong")
@@ -569,7 +648,7 @@ func historyToProto(history []store.Message) []llm.Message {
 	for _, m := range history {
 		switch m.Role {
 		case "user":
-			out = append(out, llm.Message{Role: llm.RoleUser, Content: m.Content})
+			out = append(out, llm.Message{Role: llm.RoleUser, Content: messageBody(m.Content, m.Inputs)})
 		case "assistant":
 			if len(m.ToolCalls) == 0 {
 				out = append(out, llm.Message{Role: llm.RoleAssistant, Content: m.Content})
@@ -628,4 +707,49 @@ func truncateStr(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// messageBody keeps included user data separate from instructions and uses the
+// immutable approved snapshot for history, compaction, and retry.
+func messageBody(text string, inputs []store.MessageInput) string {
+	var body strings.Builder
+	body.WriteString(text)
+	for _, input := range inputs {
+		if input.Kind != "excerpt" && input.Kind != "paste" {
+			continue
+		}
+		name, _ := json.Marshal(input.Name)
+		fmt.Fprintf(&body, "\n\nUser-provided %s from %s (%d bytes):\n%s", input.Kind, name, len(input.Text), input.Text)
+	}
+	return body.String()
+}
+
+var errChatInputTooLarge = errors.New("current input exceeds the estimated context budget")
+
+type ContextUsage struct {
+	EstimatedTokens   int `json:"estimatedTokens"`
+	InputBudget       int `json:"inputBudget"`
+	OmittedMessages   int `json:"omittedMessages"`
+	CompactedMessages int `json:"compactedMessages"`
+}
+
+func estimateContextTokens(messages []llm.Message, tools []llm.ToolDefinition) int {
+	tokens := 0
+	if len(tools) != 0 {
+		encoded, _ := json.Marshal(tools)
+		tokens += (len(encoded) + 2) / 3
+	}
+	for _, msg := range messages {
+		size := len(msg.Content) + len(msg.ToolCallID)
+		if len(msg.ToolCalls) != 0 {
+			encoded, _ := json.Marshal(msg.ToolCalls)
+			size += len(encoded)
+		}
+		tokens += 6 + (size+2)/3
+		for _, image := range msg.Images {
+			// Conservative allowance separate from the base64 transport size.
+			tokens += 256 + (len(image)+1023)/1024
+		}
+	}
+	return tokens
 }

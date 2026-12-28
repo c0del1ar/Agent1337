@@ -307,10 +307,11 @@ func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
 	ctx := context.Background()
 	conv, _ := db.CreateConversation(ctx, "dup", "")
 	text := "scan 10.0.0.0/24 please"
-	if _, err := rt.persistUserMessage(ctx, conv.ID, text, nil); err != nil {
+	id, err := rt.persistUserMessage(ctx, conv.ID, text, nil)
+	if err != nil {
 		t.Fatalf("persistUserMessage: %v", err)
 	}
-	msgs, err := BuildContext(context.Background(), db, conv.ID, text, nil, nil)
+	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, text, nil, id, 0)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}

@@ -50,7 +50,7 @@ const (
 // payload ringkas yang benar-benar dikirim ke model (toolResultPayload) —
 // bukan dari teks mentah yang tersimpan.
 func storeRowCost(m store.Message) int {
-	c := len(m.Content)
+	c := len(messageBody(m.Content, m.Inputs))
 	for _, tc := range m.ToolCalls {
 		args, _ := json.Marshal(tc.Args)
 		c += len(tc.Name) + len(args)
@@ -145,7 +145,7 @@ func compactionTranscript(history []store.Message) (text, lastID string, count i
 		var block string
 		switch m.Role {
 		case "user":
-			block = "[user] " + m.Content
+			block = "[user] " + messageBody(m.Content, m.Inputs)
 		case "assistant":
 			if len(m.ToolCalls) == 0 {
 				block = "[assistant] " + m.Content
@@ -168,6 +168,9 @@ func compactionTranscript(history []store.Message) (text, lastID string, count i
 		}
 		if b.Len()+len(block) > compactionTranscriptMaxChars && b.Len() > 0 {
 			break
+		}
+		if len(block) > compactionTranscriptMaxChars {
+			block = truncateStr(block, compactionTranscriptMaxChars) + "\n[Long message excerpt]"
 		}
 		b.WriteString(block)
 		b.WriteString("\n\n")
@@ -208,15 +211,18 @@ func buildCompactionPrompt(prevSummary, transcript string) string {
 // kompaksi dan perakitan konteks (contextForTurn). Riwayat tidak berubah di
 // antara keduanya: kompaksi hanya menulis tabel compactions, bukan messages.
 func (r *Runtime) compactHistory(ctx context.Context, convID string, history []store.Message) error {
-	if r.summarize == nil {
-		return nil
-	}
 	rows := compactableHistory(history)
 	kept, dropped, total := historyTrim(rows, HistoryBudgetChars)
 	if total == 0 || dropped*100 <= compactionThresholdPct*total {
 		return nil
 	}
+	return r.summarizeDroppedHistory(ctx, convID, rows[:len(rows)-len(kept)])
+}
 
+func (r *Runtime) summarizeDroppedHistory(ctx context.Context, convID string, droppedRows []store.Message) error {
+	if r.summarize == nil {
+		return nil
+	}
 	prev, hasPrev, err := r.db.GetCompaction(ctx, convID)
 	if err != nil {
 		return err
@@ -231,7 +237,6 @@ func (r *Runtime) compactHistory(ctx context.Context, convID string, history []s
 	// Yang perlu diringkas HANYA bagian yang jatuh keluar budget dan
 	// belum tercakup ringkasan lama. Pesan yang masih di dalam budget
 	// tidak perlu — model tetap melihat teks aslinya.
-	droppedRows := rows[:len(rows)-len(kept)]
 	toSummarize := uncoveredMessages(droppedRows, prevCoveredUntil(hasPrev, prev))
 	if len(toSummarize) == 0 {
 		// Ambang kena tapi tidak ada pesan baru di luar cakupan (semua
@@ -248,11 +253,8 @@ func (r *Runtime) compactHistory(ctx context.Context, convID string, history []s
 	if err != nil {
 		return fmt.Errorf("agent: compaction summarizer: %w", err)
 	}
-	if summary == "" {
-		// Penjumlah kosong: simpan ringkasan lama apa adanya supaya
-		// cakupan tetap maju dan kompaksi tidak mencoba blok yang sama
-		// berulang-ulang.
-		summary = prevSummary
+	if strings.TrimSpace(summary) == "" {
+		return fmt.Errorf("agent: compaction returned an empty summary")
 	}
 	summary = truncateStr(summary, compactionSummaryMaxChars)
 	return r.db.SaveCompaction(ctx, store.CompactionRow{

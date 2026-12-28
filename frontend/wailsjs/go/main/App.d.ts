@@ -60,7 +60,13 @@ export function BrowserStatus():Promise<browser.StatusInfoAll>;
 
 export function BugHuntingStatus(arg1:string):Promise<main.BugHuntingStatus>;
 
+export function ChatChoosePreview(arg1:string):Promise<main.ChatFilePreview>;
+
 export function ChatContinue(arg1:string):Promise<void>;
+
+export function ChatContinueRun(arg1:string,arg2:string):Promise<void>;
+
+export function ChatPreview(arg1:string,arg2:string):Promise<main.ChatFilePreview>;
 
 export function ChatQueueList():Promise<Array<agent.QueueInfo>>;
 
@@ -68,9 +74,17 @@ export function ChatQueueRemove(arg1:string):Promise<boolean>;
 
 export function ChatRetry(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
+export function ChatRetryMessage(arg1:string,arg2:string):Promise<void>;
+
+export function ChatRetrySave(arg1:string,arg2:string):Promise<void>;
+
 export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
 export function ChatStop(arg1:string):Promise<void>;
+
+export function ChatStopRun(arg1:string,arg2:string):Promise<void>;
+
+export function ChatSubmit(arg1:agent.Submission):Promise<agent.SubmissionReceipt>;
 
 export function ConversationCreate(arg1:string):Promise<store.Conversation>;
 

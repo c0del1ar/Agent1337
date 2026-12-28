@@ -77,6 +77,29 @@ func (d *DB) ListProjectArtifacts(ctx context.Context, projectID string, limit i
 	return out, rows.Err()
 }
 
+// ListConversationArtifacts returns artifacts whose producing task belongs
+// to the requested conversation, even when that conversation has no project.
+func (d *DB) ListConversationArtifacts(ctx context.Context, convID string) ([]ProjectArtifactRow, error) {
+	rows, err := d.QueryContext(ctx, `SELECT `+projectArtifactColumns+projectArtifactJoins+`
+		WHERE t.conversation_id = ?
+			AND (r.id IS NULL OR (r.conversation_id = t.conversation_id
+				AND (r.project_id = '' OR r.project_id = c.workspace_id)))
+		ORDER BY a.created_at DESC`, convID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var artifacts []ProjectArtifactRow
+	for rows.Next() {
+		row, err := scanProjectArtifact(rows)
+		if err != nil {
+			return nil, err
+		}
+		artifacts = append(artifacts, row)
+	}
+	return artifacts, rows.Err()
+}
+
 // GetArtifactProvenance resolves one artifact and its task/Run/conversation
 // ownership metadata. Callers validate project containment and ownership.
 func (d *DB) GetArtifactProvenance(ctx context.Context, artifactID string) (ProjectArtifactRow, error) {

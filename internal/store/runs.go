@@ -114,7 +114,7 @@ func ValidRunTransition(from, to string) bool {
 		return to == RunStatusPaused || to == RunStatusExecuting ||
 			to == RunStatusCanceling || terminal
 	case RunStatusPaused:
-		return to == RunStatusExecuting || to == RunStatusCanceling || terminal
+		return to == RunStatusExecuting || to == RunStatusWaitingApproval || to == RunStatusCanceling || terminal
 	case RunStatusCanceling:
 		return to == RunStatusCanceled || to == RunStatusCompleted || to == RunStatusFailed
 	}

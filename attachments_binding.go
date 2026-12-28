@@ -19,6 +19,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"agent1337/internal/gateway"
 	"agent1337/internal/store"
 )
 
@@ -26,12 +27,14 @@ import (
 
 // AttachmentInfo payload AttachmentPick.
 type AttachmentInfo struct {
-	ID        string `json:"id"`
-	Filename  string `json:"filename"`
-	Path      string `json:"path"`
-	SizeBytes int64  `json:"sizeBytes"`
-	LineCount int64  `json:"lineCount"`
-	Kind      string `json:"kind,omitempty"` // targets | sample (M-A)
+	ID               string `json:"id"`
+	Filename         string `json:"filename"`
+	Path             string `json:"path"`
+	SizeBytes        int64  `json:"sizeBytes"`
+	LineCount        int64  `json:"lineCount"`
+	Kind             string `json:"kind,omitempty"` // targets | sample (M-A)
+	Excerpt          string `json:"excerpt,omitempty"`
+	ExcerptTruncated bool   `json:"excerptTruncated,omitempty"`
 }
 
 // maxImageAttachmentBytes membatasi ukuran lampiran gambar: gambar
@@ -96,7 +99,11 @@ func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 		return nil, nil // user cancel
 	}
 	if auto {
-		kind, err = classifyAttachment(path)
+		canonical, err := filepath.EvalSymlinks(path)
+		if err != nil || gateway.DeniedPath(a.ctx, a.db, path) != "" || gateway.DeniedPath(a.ctx, a.db, canonical) != "" {
+			return nil, fmt.Errorf("the selected file is unavailable or protected")
+		}
+		kind, err = classifyAttachment(canonical)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +186,13 @@ func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	src = abs
+	src, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, err
+	}
+	if gateway.DeniedPath(a.ctx, a.db, abs) != "" || gateway.DeniedPath(a.ctx, a.db, src) != "" {
+		return nil, fmt.Errorf("this path is protected in Security & Privacy")
+	}
 	st, err := os.Stat(src)
 	if err != nil {
 		return nil, err
@@ -248,5 +261,12 @@ func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
 	if err := a.db.InsertAttachment(a.ctx, att); err != nil {
 		return nil, err
 	}
-	return &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount, Kind: att.Kind}, nil
+	info := &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount, Kind: att.Kind}
+	if !st.IsDir() && kind != "image" && textPreviewExtension(src) {
+		excerpt, truncated, err := a.readChatText(src, maxChatExcerpt)
+		if err == nil {
+			info.Excerpt, info.ExcerptTruncated = excerpt, truncated
+		}
+	}
+	return info, nil
 }

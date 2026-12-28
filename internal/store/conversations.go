@@ -191,6 +191,7 @@ func (d *DB) GetConversationAttachmentIDs(ctx context.Context, conversationID st
 	rows, err := d.QueryContext(ctx, `
 		SELECT attachments FROM messages
 		WHERE conversation_id = ? AND attachments IS NOT NULL AND attachments != '[]'
+		  AND submission_state NOT IN ('queued', 'canceled', 'interrupted', 'failed')
 		ORDER BY created_at ASC, id ASC`, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("store: attachment ids percakapan: %w", err)

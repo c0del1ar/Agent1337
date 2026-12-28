@@ -1,10 +1,28 @@
 export namespace agent {
 	
+	export class ActiveChatTurn {
+	    runId: string;
+	    messageId: string;
+	    startedAt: number;
+
+	    static createFrom(source: any = {}) {
+	        return new ActiveChatTurn(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.runId = source["runId"];
+	        this.messageId = source["messageId"];
+	        this.startedAt = source["startedAt"];
+	    }
+	}
 	export class QueueInfo {
 	    id: string;
 	    convId: string;
 	    text: string;
 	    position: number;
+	    messageId?: string;
+	    state?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new QueueInfo(source);
@@ -16,6 +34,60 @@ export namespace agent {
 	        this.convId = source["convId"];
 	        this.text = source["text"];
 	        this.position = source["position"];
+	        this.messageId = source["messageId"];
+	        this.state = source["state"];
+	    }
+	}
+	export class Submission {
+	    id: string;
+	    conversationId: string;
+	    text: string;
+	    attachmentIds: string[];
+	    inputs?: store.MessageInput[];
+
+	    static createFrom(source: any = {}) {
+	        return new Submission(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.conversationId = source["conversationId"];
+	        this.text = source["text"];
+	        this.attachmentIds = source["attachmentIds"];
+	        this.inputs = this.convertValues(source["inputs"], store.MessageInput);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SubmissionReceipt {
+	    messageId: string;
+	    createdAt: number;
+
+	    static createFrom(source: any = {}) {
+	        return new SubmissionReceipt(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.messageId = source["messageId"];
+	        this.createdAt = source["createdAt"];
 	    }
 	}
 
@@ -423,6 +495,8 @@ export namespace main {
 	    sizeBytes: number;
 	    lineCount: number;
 	    kind?: string;
+	    excerpt?: string;
+	    excerptTruncated?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AttachmentInfo(source);
@@ -436,6 +510,8 @@ export namespace main {
 	        this.sizeBytes = source["sizeBytes"];
 	        this.lineCount = source["lineCount"];
 	        this.kind = source["kind"];
+	        this.excerpt = source["excerpt"];
+	        this.excerptTruncated = source["excerptTruncated"];
 	    }
 	}
 	export class ScopeEnforcement {
@@ -582,6 +658,26 @@ export namespace main {
 	        this.guardActive = source["guardActive"];
 	    }
 	}
+	export class ChatFilePreview {
+	    name: string;
+	    text?: string;
+	    image?: string;
+	    format: string;
+	    truncated?: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new ChatFilePreview(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.text = source["text"];
+	        this.image = source["image"];
+	        this.format = source["format"];
+	        this.truncated = source["truncated"];
+	    }
+	}
 	export class ConversationDetail {
 	    id: string;
 	    title: string;
@@ -590,6 +686,7 @@ export namespace main {
 	    workspaceId: string;
 	    ephemeral?: boolean;
 	    messages: store.Message[];
+	    activeTurn?: agent.ActiveChatTurn;
 	
 	    static createFrom(source: any = {}) {
 	        return new ConversationDetail(source);
@@ -604,6 +701,7 @@ export namespace main {
 	        this.workspaceId = source["workspaceId"];
 	        this.ephemeral = source["ephemeral"];
 	        this.messages = this.convertValues(source["messages"], store.Message);
+	        this.activeTurn = this.convertValues(source["activeTurn"], agent.ActiveChatTurn);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -3203,9 +3301,33 @@ export namespace store {
 	        this.leadText = source["leadText"];
 	    }
 	}
+	export class MessageInput {
+	    id: string;
+	    name: string;
+	    kind: string;
+	    text?: string;
+	    truncated?: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new MessageInput(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.text = source["text"];
+	        this.truncated = source["truncated"];
+	    }
+	}
 	export class Message {
 	    id: string;
 	    conversationId: string;
+	    submissionId?: string;
+	    submissionState?: string;
+	    responseState?: string;
+	    inputs?: MessageInput[];
 	    runId?: string;
 	    role: string;
 	    content: string;
@@ -3224,6 +3346,10 @@ export namespace store {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.conversationId = source["conversationId"];
+	        this.submissionId = source["submissionId"];
+	        this.submissionState = source["submissionState"];
+	        this.responseState = source["responseState"];
+	        this.inputs = this.convertValues(source["inputs"], MessageInput);
 	        this.runId = source["runId"];
 	        this.role = source["role"];
 	        this.content = source["content"];

@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -38,15 +40,80 @@ type queuedTurn struct {
 	convID        string
 	text          string
 	attachmentIDs []string
+	accepted      bool
 }
 
 // QueueInfo isi event chat:queue dan hasil ChatQueueList. Position 0
 // berarti dikeluarkan dari antrean — dikirim atau dibatalkan user.
+type Submission struct {
+	ID             string               `json:"id"`
+	ConversationID string               `json:"conversationId"`
+	Text           string               `json:"text"`
+	AttachmentIDs  []string             `json:"attachmentIds"`
+	Inputs         []store.MessageInput `json:"inputs,omitempty"`
+}
+
+type SubmissionReceipt struct {
+	MessageID string `json:"messageId"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// Submit accepts a draft before starting work. The queue lock protects the
+// receipt lookup, durable insert, and queue order as one acceptance operation.
+func (r *Runtime) Submit(ctx context.Context, input Submission) (SubmissionReceipt, error) {
+	if input.ID == "" || len(input.ID) > 128 || (strings.TrimSpace(input.Text) == "" && len(input.Inputs) == 0) {
+		return SubmissionReceipt{}, fmt.Errorf("a submission ID and message are required")
+	}
+	r.queueMu.Lock()
+	receipt, item, position, err := r.acceptSubmission(ctx, input)
+	if position != 0 {
+		r.emitQueue(item.info(position))
+	}
+	r.queueMu.Unlock()
+	if err != nil || position == 0 {
+		return receipt, err
+	}
+	go r.ensurePump()
+	return receipt, nil
+}
+
+func (r *Runtime) acceptSubmission(ctx context.Context, input Submission) (SubmissionReceipt, queuedTurn, int, error) {
+	id, createdAt, err := r.db.SubmissionMessageID(ctx, input.ConversationID, input.ID)
+	if err != nil || id != "" {
+		return SubmissionReceipt{MessageID: id, CreatedAt: createdAt}, queuedTurn{}, 0, err
+	}
+	m := store.Message{
+		ID: "m_" + ulid.Make().String(), ConversationID: input.ConversationID,
+		Role: "user", Content: input.Text, Attachments: input.AttachmentIDs, Inputs: input.Inputs,
+		CreatedAt: time.Now().Unix(), SubmissionID: input.ID, SubmissionState: "queued",
+	}
+	if err := r.db.InsertMessage(ctx, m); err != nil {
+		return SubmissionReceipt{}, queuedTurn{}, 0, err
+	}
+	item := queuedTurn{
+		id: "q_" + ulid.Make().String(), messageID: m.ID, convID: m.ConversationID,
+		text: m.Content, attachmentIDs: m.Attachments, accepted: true,
+	}
+	r.queue = append(r.queue, item)
+	title := strings.TrimSpace(m.Content)
+	if len(title) > 60 {
+		title = strings.ToValidUTF8(title[:60], "")
+	}
+	_ = r.db.TouchConversation(ctx, m.ConversationID, title)
+	return SubmissionReceipt{MessageID: m.ID, CreatedAt: m.CreatedAt}, item, len(r.queue), nil
+}
+
 type QueueInfo struct {
-	ID       string `json:"id"`
-	ConvID   string `json:"convId"`
-	Text     string `json:"text"`
-	Position int    `json:"position"`
+	ID        string `json:"id"`
+	ConvID    string `json:"convId"`
+	Text      string `json:"text"`
+	Position  int    `json:"position"`
+	MessageID string `json:"messageId,omitempty"`
+	State     string `json:"state,omitempty"`
+}
+
+func (it queuedTurn) info(position int) QueueInfo {
+	return QueueInfo{ID: it.id, ConvID: it.convID, Text: it.text, Position: position, MessageID: it.messageID}
 }
 
 // emitQueue memberi tahu UI perubahan antrean. Event opsional: tanpa
@@ -62,7 +129,7 @@ func (r *Runtime) emitQueue(info QueueInfo) {
 // menguras. Pesan user ditulis ke riwayat lebih dulu supaya antrean
 // yang belum dijalankan tetap terlihat di percakapan.
 func (r *Runtime) enqueue(ctx context.Context, convID, text string, attachmentIDs []string) error {
-	msgID, err := r.persistUserMessage(ctx, convID, text, attachmentIDs)
+	msgID, err := r.persistUserMessageWithState(ctx, convID, text, attachmentIDs, "queued")
 	if err != nil {
 		return err
 	}
@@ -130,9 +197,20 @@ func (r *Runtime) pump() {
 		// Konteks sendiri: giliran ini bisa menunggu di antrean jauh
 		// melewati deadline pemanggil yang menaruhnya di sana.
 		ctx, cancel := context.WithTimeout(context.Background(), queuedTurnTimeout)
-		r.emitQueue(QueueInfo{ID: item.id, ConvID: item.convID, Position: 0})
-		if err := r.sendLocked(ctx, item.convID, item.text, item.attachmentIDs, item.messageID, store.RunTriggerUserMessage, ""); err != nil {
+		dequeued := item.info(0)
+		dequeued.State = "started"
+		r.emitQueue(dequeued)
+		err := r.db.SetSubmissionState(ctx, item.messageID, "started")
+		if err == nil {
+			err = r.sendLocked(ctx, item.convID, item.text, item.attachmentIDs, item.messageID, store.RunTriggerUserMessage, "")
+		}
+		if err != nil {
 			r.log.Warn("agent: queued turn failed", "conv", item.convID, "err", err)
+			_ = r.db.SetSubmissionState(context.WithoutCancel(ctx), item.messageID, "failed")
+			r.emitDone(donePayload{
+				ConvID: item.convID, UserMessageID: item.messageID,
+				Reason: "error", Kind: "preparation", Error: "Could not prepare the turn. Try this message again.",
+			})
 		}
 		cancel()
 	}
@@ -156,7 +234,7 @@ func (r *Runtime) Queue() []QueueInfo {
 	defer r.queueMu.Unlock()
 	out := make([]QueueInfo, 0, len(r.queue))
 	for i, it := range r.queue {
-		out = append(out, QueueInfo{ID: it.id, ConvID: it.convID, Text: it.text, Position: i + 1})
+		out = append(out, it.info(i+1))
 	}
 	return out
 }
@@ -179,12 +257,22 @@ func (r *Runtime) QueueRemove(ctx context.Context, id string) bool {
 		return false
 	}
 	item := r.queue[idx]
+	var err error
+	if item.accepted {
+		err = r.db.SetSubmissionState(ctx, item.messageID, "canceled")
+	} else {
+		err = r.db.DeleteMessage(ctx, item.messageID)
+	}
+	if err != nil {
+		r.queueMu.Unlock()
+		r.log.Warn("agent: cancel queued message", "err", err)
+		return false
+	}
 	r.queue = append(r.queue[:idx:idx], r.queue[idx+1:]...)
 	r.queueMu.Unlock()
-	if err := r.db.DeleteMessage(ctx, item.messageID); err != nil {
-		r.log.Warn("agent: delete cancelled queued message", "err", err)
-	}
-	r.emitQueue(QueueInfo{ID: item.id, ConvID: item.convID, Position: 0})
+	outcome := item.info(0)
+	outcome.State = "canceled"
+	r.emitQueue(outcome)
 	return true
 }
 

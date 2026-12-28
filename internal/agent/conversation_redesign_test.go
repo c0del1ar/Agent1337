@@ -1,0 +1,177 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"agent1337/internal/gateway"
+	"agent1337/internal/llm"
+	"agent1337/internal/store"
+)
+
+func TestChatReceiptIsDurableAndQueuedInputStaysOutOfActiveContext(t *testing.T) {
+	rt, db, _ := newTestRuntimeWithLLM(t, runTestFinalServer(t, "done").URL)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeID, err := rt.persistUserMessage(ctx, conv.ID, "Summarize notes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.turnMu.Lock()
+	defer rt.turnMu.Unlock()
+
+	submission := Submission{ID: "stable", ConversationID: conv.ID, Text: "Future request",
+		Inputs: []store.MessageInput{{ID: "paste", Name: "Pasted text", Kind: "paste", Text: "FUTURE BODY"}}}
+	first, err := rt.Submit(ctx, submission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicate, err := rt.Submit(ctx, submission)
+	if err != nil || duplicate != first {
+		t.Fatalf("duplicate receipt = %+v, %v; first %+v", duplicate, err, first)
+	}
+	rows, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(rows) != 2 || rows[1].ID != first.MessageID || rows[1].SubmissionState != "queued" {
+		t.Fatalf("accepted submission not persisted: %+v, %v", rows, err)
+	}
+	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, "Summarize notes", nil, activeID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range msgs {
+		if strings.Contains(message.Content, "FUTURE BODY") || strings.Contains(message.Content, "Future request") {
+			t.Fatal("future submission was included in the active request")
+		}
+	}
+}
+
+func TestChatResponseWriteFailureIsRecoverableWithoutAnotherTurn(t *testing.T) {
+	rt, db, emit := newTestRuntimeWithLLM(t, runTestFinalServer(t, "Saved after retry.").URL)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER reject_assistant BEFORE INSERT ON messages
+		WHEN NEW.role = 'assistant' BEGIN SELECT RAISE(ABORT, 'test write failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Send(ctx, conv.ID, "Summarize notes", nil); err != nil {
+		t.Fatal(err)
+	}
+	reasons := doneReasons(emit)
+	if len(reasons) != 1 || reasons[0] != "save_failed" {
+		t.Fatalf("unexpected completion events: %v", reasons)
+	}
+	pending := rt.UnsavedChatResponses(conv.ID)
+	if len(pending) != 1 || pending[0].Content != "Saved after retry." || pending[0].ResponseState != "unsaved" {
+		t.Fatalf("missing recoverable response: %+v", pending)
+	}
+	run, err := db.GetRun(ctx, pending[0].RunID)
+	if err != nil || store.RunTerminal(run.Status) {
+		t.Fatalf("run became terminal ahead of the save: %+v, %v", run, err)
+	}
+	if _, err := db.ExecContext(ctx, `DROP TRIGGER reject_assistant`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.RetryChatResponseSave(ctx, conv.ID, pending[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	run, err = db.GetRun(ctx, pending[0].RunID)
+	if err != nil || run.Status != store.RunStatusCompleted {
+		t.Fatalf("original run not completed: %+v, %v", run, err)
+	}
+	rows, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(rows) != 2 || rows[1].ID != pending[0].ID {
+		t.Fatalf("unexpected saved history: %+v, %v", rows, err)
+	}
+}
+
+func TestChatStopCancelsProviderPreparation(t *testing.T) {
+	rt, db, _ := newTestRuntimeWithLLM(t, runTestFinalServer(t, "must not reach provider").URL)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	rt.client = func(ctx context.Context) (*llm.Client, error) {
+		close(entered)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+			return nil, errors.New("test canceled")
+		}
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- rt.Send(ctx, conv.ID, "Summarize notes", nil) }()
+	<-entered
+	runs, err := db.ListRunsByConversation(ctx, conv.ID, 1)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("missing active run: %+v, %v", runs, err)
+	}
+	if err := rt.StopRun(ctx, conv.ID, runs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.GetRun(ctx, runs[0].ID)
+	if err != nil || run.Status != store.RunStatusCanceled {
+		t.Fatalf("provider preparation continued after Stop: %+v, %v", run, err)
+	}
+}
+
+func TestIncompletePlanResponseUsesOneToolFreeRecovery(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var input llm.Request
+		if err := json.NewDecoder(request.Body).Decode(&input); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		text, finish := "An incomplete draft", "length"
+		if calls.Add(1) == 2 {
+			if len(input.Tools) != 0 {
+				t.Error("the recovery request advertised tools")
+			}
+			text, finish = "The finished draft.", "stop"
+		}
+		chunk, _ := json.Marshal(map[string]any{"choices": []map[string]any{{
+			"delta": map[string]string{"content": text}, "finish_reason": finish,
+		}}})
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+	}))
+	defer server.Close()
+	rt, db, _ := newTestRuntimeWithLLM(t, server.URL)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Draft notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetSetting(ctx, gateway.SettingModeGlobal, `"plan"`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Send(ctx, conv.ID, "Draft a short workshop invitation", nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(rows) != 2 || rows[1].Content != "The finished draft." || calls.Load() != 2 {
+		t.Fatalf("unexpected recovery: %d requests, %+v, %v", calls.Load(), rows, err)
+	}
+}

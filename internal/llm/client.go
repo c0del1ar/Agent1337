@@ -18,11 +18,12 @@ import (
 
 // Config client provider.
 type Config struct {
-	Protocol string
-	BaseURL  string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
-	APIKey   string
-	Model    string
-	Timeout  time.Duration // per request (default 120s)
+	Protocol            string
+	BaseURL             string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
+	APIKey              string
+	Model               string
+	ContextWindowTokens int           // optional model limit supplied by the route
+	Timeout             time.Duration // per request (default 120s)
 	// ReasoningEffort low|medium|high — kosong = auto (field tidak
 	// dikirim). Hanya model reasoning yang menerimanya; endpoint lain
 	// bisa menolak param tak dikenal dan error-nya terlihat jujur di
@@ -49,6 +50,21 @@ func New(cfg Config) *Client {
 			},
 		},
 	}
+}
+
+// InputBudget reserves space for generation. Providers without model
+// metadata share an estimated budget rather than a claimed model capacity.
+const DefaultChatContextWindow = 131_072
+
+func ChatInputBudget(window int) int {
+	if window <= 0 {
+		window = DefaultChatContextWindow
+	}
+	return max(window-4096, window/2)
+}
+
+func (c *Client) InputBudget() int {
+	return ChatInputBudget(c.cfg.ContextWindowTokens)
 }
 
 var errRedirectBlocked = errors.New("llm: provider request redirect blocked")
@@ -128,6 +144,11 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 	// retry SEBELUMNYA sengaja dibuang karena provider mengirim ulang dari
 	// awal, jadi menjumlahkannya akan menduplikasi teks.
 	return partial, fmt.Errorf("llm: gagal setelah retry: %w", lastErr)
+}
+
+// StreamChatOnce performs a single request without transport retries.
+func (c *Client) StreamChatOnce(ctx context.Context, req Request) (*StreamResult, error) {
+	return c.streamOnce(ctx, req, func(StreamEvent) error { return nil })
 }
 
 func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
