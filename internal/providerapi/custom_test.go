@@ -155,3 +155,23 @@ func TestEffectiveChatEndpointInfoCredentialOwnership(t *testing.T) {
 		}
 	})
 }
+
+func TestAnthropicKeylessDiscoveryAndPartialFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("anthropic-version") != "2023-06-01" || r.Header.Get("x-api-key") != "" || r.Header.Get("Authorization") != "" {
+			t.Error("expected a keyless native request")
+		}
+		if r.URL.Path == "/unsupported/models" || r.URL.Query().Get("after_id") == "m1" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Write([]byte(`{"data":[{"id":"m1"}],"last_id":"m1","has_more":true}`))
+	}))
+	defer srv.Close()
+	if ids, err := ListModelsFor(context.Background(), srv.URL, "", ProtocolAnthropic); err == nil || len(ids) > 0 || IsDiscoveryUnsupported(err) {
+		t.Fatal("partial discovery must fail closed", ids, err)
+	}
+	if _, err := ListModelsFor(context.Background(), srv.URL+"/unsupported", "", ProtocolAnthropic); !IsDiscoveryUnsupported(err) {
+		t.Fatal("genuine unsupported discovery lost manual fallback", err)
+	}
+}

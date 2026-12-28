@@ -1,4 +1,4 @@
-// Package llm adalah client provider LLM OpenAI-compatible: streaming
+// Package llm supports OpenAI-compatible and Anthropic Messages endpoints: streaming
 // SSE, function calling native, retry eksponensial untuk error sementara.
 // Package ini tidak tahu apa pun tentang tool aplikasi — hanya
 // mem-parse tool call JSON (PLAN/01 §3 aturan dependensi).

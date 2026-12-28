@@ -879,12 +879,14 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		// Model ownership follows endpoint ownership: only the active custom
 		// endpoint uses the custom provider's model. Managed/override routes
 		// use the managed model preference and never inherit a custom model.
+		var protocol string
 		model := unquote(settings["provider.model"])
 		if customEndpoint {
 			cp, ok := providerapi.ActiveCustom(settings)
 			if !ok || strings.TrimSpace(cp.Model) == "" {
 				return nil, errors.New("custom provider has no model — choose a model in Settings")
 			}
+			protocol = cp.Protocol
 			model = strings.TrimSpace(cp.Model)
 		}
 		if model == "" {
@@ -909,7 +911,7 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		// Thinking effort (pilihan user, "" = auto): dikirim apa adanya;
 		// hanya model reasoning yang menerimanya.
 		effort := unquote(settings["provider.reasoning_effort"])
-		return llm.New(llm.Config{BaseURL: base, APIKey: key, Model: model,
+		return llm.New(llm.Config{Protocol: protocol, BaseURL: base, APIKey: key, Model: model,
 			ReasoningEffort: effort}), nil
 	}
 }

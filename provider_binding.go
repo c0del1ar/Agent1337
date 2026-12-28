@@ -24,11 +24,12 @@ const (
 
 // ProviderInfo status provider aktif (key tidak pernah keluar utuh).
 type ProviderInfo struct {
-	BaseURL string `json:"baseUrl"`
-	Model   string `json:"model"`
-	HasKey  bool   `json:"hasKey"`
-	KeyMask string `json:"keyMask,omitempty"`
-	FromEnv bool   `json:"fromEnv,omitempty"` // key berasal dari env, bukan settings
+	Protocol string `json:"protocol,omitempty"`
+	BaseURL  string `json:"baseUrl"`
+	Model    string `json:"model"`
+	HasKey   bool   `json:"hasKey"`
+	KeyMask  string `json:"keyMask,omitempty"`
+	FromEnv  bool   `json:"fromEnv,omitempty"` // key berasal dari env, bukan settings
 	// Models adalah daftar model untuk route aktif yang di-cache pada sesi
 	// ini. Kosong bila belum pernah discovery. Cache terikat ke fingerprint
 	// route sehingga daftar custom tidak pernah bocor ke managed (dan sebaliknya).
@@ -76,6 +77,7 @@ func (a *App) ProviderGet() (ProviderInfo, error) {
 		return ProviderInfo{}, err
 	}
 	info := ProviderInfo{
+		Protocol:     cfg.Protocol,
 		BaseURL:      providerapi.SanitizedURL(cfg.BaseURL),
 		Model:        cfg.Model,
 		HasKey:       cfg.APIKey != "",
@@ -412,7 +414,7 @@ func (a *App) ProviderTest() ProviderTestResult {
 	started := time.Now()
 	var models []providerapi.ModelInfo
 	if cfg.Custom {
-		models, err = providerapi.ListModelsAt(a.ctx, cfg.BaseURL, cfg.APIKey)
+		models, err = providerapi.ListModelsFor(a.ctx, cfg.BaseURL, cfg.APIKey, cfg.Protocol)
 	} else {
 		models, err = providerapi.ListModels(a.ctx, cfg.APIKey)
 	}

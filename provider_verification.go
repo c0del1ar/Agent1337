@@ -37,6 +37,7 @@ type providerRouteConfig struct {
 	Custom      bool
 	CustomID    string
 	CustomName  string
+	Protocol    string
 	BaseURL     string
 	Model       string
 	APIKey      string
@@ -63,6 +64,7 @@ func providerRouteFromSettings(settings map[string]string) (providerRouteConfig,
 		cfg.Custom = true
 		cfg.CustomID = cp.ID
 		cfg.CustomName = cp.Name
+		cfg.Protocol = cp.Protocol
 		cfg.BaseURL = cp.BaseURL
 		cfg.Model = cp.Model
 		cfg.APIKey = cp.APIKey
@@ -99,7 +101,7 @@ func providerRouteFingerprint(cfg providerRouteConfig) string {
 	if cfg.Custom {
 		kind = "custom"
 	}
-	write("v1", kind, cfg.CustomID, cfg.BaseURL, cfg.Model, cfg.FromEnvString())
+	write("v1", kind, cfg.Protocol, cfg.CustomID, cfg.BaseURL, cfg.Model, cfg.FromEnvString())
 	if cfg.APIKey != "" {
 		write("key", providerapi.SecretFingerprint(cfg.APIKey))
 	} else {
@@ -305,7 +307,7 @@ func (a *App) customCatalogRevision(settings map[string]string) string {
 // and a one-way credential digest). No credential is stored in the record.
 func customProviderFingerprint(cp CustomProviderForFingerprint) string {
 	h := sha256.New()
-	for _, part := range []string{"v1", cp.ID, cp.BaseURL, cp.Model} {
+	for _, part := range []string{"v1", cp.Protocol, cp.ID, cp.BaseURL, cp.Model} {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}
@@ -320,10 +322,11 @@ func customProviderFingerprint(cp CustomProviderForFingerprint) string {
 // CustomProviderForFingerprint is a narrow view used to avoid importing the
 // providerapi type into every fingerprint call site.
 type CustomProviderForFingerprint struct {
-	ID      string
-	BaseURL string
-	Model   string
-	APIKey  string
+	Protocol string
+	ID       string
+	BaseURL  string
+	Model    string
+	APIKey   string
 }
 
 func cloneSettingsWith(settings map[string]string, set map[string]string, del []string) map[string]string {

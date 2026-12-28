@@ -75,8 +75,11 @@ sanitized (`sanitizeDetail`).
 
 ## 5. Secrets and subprocess hygiene
 
-- Provider API key: sent as Bearer to the gateway only; never logged,
-  never in audit, masked in UI; env `AGENT1337_API_KEY` overrides.
+- The managed gateway and OpenAI-compatible connections use Bearer
+  authentication. Native Anthropic Messages uses `x-api-key`. Each connection
+  sends only its own credential to its configured endpoint. Keys are masked
+  in the UI and excluded from logs and audit events. `AGENT1337_API_KEY`
+  is a fallback for the managed gateway only.
 - MCP stdio servers: env allowlist (server config names the vars it
   passes; defaults are PATH/HOME/TERM) — subprocesses never inherit
   provider keys. MCP env values are excluded from audit
