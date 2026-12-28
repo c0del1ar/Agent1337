@@ -246,10 +246,13 @@ export function MCPPanel({
       if (!saved) throw new Error();
       applySaved(saved);
       const st = saved.status.find((s) => s.name === tmpl.name);
-      if (st?.error) {
+      // Refresh skips disabled servers. Only an explicit test of the saved
+      // configuration can authorize the second save.
+      const probe = st?.error ? st : await mcpServerTest(tmpl.name);
+      if (!probe || probe.error) {
         setNotice({
           kind: "warn",
-          msg: `${p.title} installed but unreachable: ${mcpErrorSummary(st.error)} Check prerequisites and test the server before enabling it.`,
+          msg: `${p.title} installed but unreachable: ${mcpErrorSummary(probe?.error)} Check prerequisites and test the server before enabling it.`,
         });
         return;
       }
@@ -264,7 +267,7 @@ export function MCPPanel({
       }
       setNotice({
         kind: "ok",
-        msg: `${p.title} installed and enabled — its tools are offered to the agent as mcp_${tmpl.name}__<tool>.`,
+        msg: `${p.title} installed and enabled. Review available tools and permissions under Tools.`,
       });
     } catch (err) {
       setNotice({

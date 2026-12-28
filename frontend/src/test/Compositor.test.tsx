@@ -1045,7 +1045,8 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       fireEvent.click(privacyTab);
       expect(privacyTab.classList.contains("is-active")).toBe(true);
       expect(basicTab.classList.contains("is-active")).toBe(false);
-      expect(screen.getByText("Audit Trail Export")).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Audit trail and data" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Export audit log (JSONL)" })).toBeEnabled();
       expect(screen.queryByText("Zoom")).toBeNull();
     });
 

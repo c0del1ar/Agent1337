@@ -131,7 +131,7 @@ describe("MCPPanel presets", () => {
 
   it("install saves disabled first, then enables after clean probe", async () => {
     const saves: MCPServer[][] = [];
-    installFakeBackend(saves);
+    const backend = installFakeBackend(saves);
     render(<MCPPanel />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Install" }));
@@ -142,6 +142,11 @@ describe("MCPPanel presets", () => {
 
     // Dua save: template disabled dengan penanda preset, lalu enabled.
     expect(saves).toHaveLength(2);
+    expect(backend.MCPServerTest).toHaveBeenCalledWith("semgrep");
+    const [disabledSave, enabledSave] = backend.MCPSettingsSave.mock.invocationCallOrder;
+    const [probe] = backend.MCPServerTest.mock.invocationCallOrder;
+    expect(probe).toBeGreaterThan(disabledSave);
+    expect(probe).toBeLessThan(enabledSave);
     expect(saves[0]).toHaveLength(1);
     expect(saves[0][0]).toMatchObject({
       name: "semgrep",
@@ -153,6 +158,18 @@ describe("MCPPanel presets", () => {
     // Kartu berubah jadi "installed", bukan menawarkan install ulang.
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     expect(screen.getByText("installed")).toBeInTheDocument();
+  });
+
+  it("never treats a silent disabled status as a successful connection", async () => {
+    const saves: MCPServer[][] = [];
+    const backend = installFakeBackend(saves);
+    backend.MCPServerTest.mockResolvedValue({ tools: [], error: "401 private-value" });
+    render(<MCPPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText(/installed but unreachable/)).toHaveTextContent("authentication");
+    expect(screen.queryByText(/private-value/)).toBeNull();
+    expect(saves).toHaveLength(1);
+    expect(saves[0][0].enabled).toBe(false);
   });
 
   it("install keeps the server disabled when the probe fails", async () => {

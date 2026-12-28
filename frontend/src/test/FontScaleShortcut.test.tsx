@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
 import { render, fireEvent, act } from "@testing-library/react";
+import * as wails from "../lib/wails";
 import { stepFontScale } from "../features/settings/useSettings";
 import { useChatStore } from "../stores/chatStore";
 import { useTaskStore } from "../stores/taskStore";
@@ -86,6 +87,22 @@ describe("Ctrl +/- zoom shortcut (50%–200%, browser-like)", () => {
       fireEvent.keyDown(input, { key: "-", ctrlKey: true });
     });
     expect(scale()).toBe("0.9");
+  });
+
+  it("keeps the latest zoom while saving and restores the last successful scale on failure", async () => {
+    await renderApp();
+    let complete!: () => void;
+    const save = vi.spyOn(wails, "saveSettings")
+      .mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve({}); }))
+      .mockRejectedValueOnce(new Error("write failed"));
+    await act(async () => {
+      for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    });
+    expect(scale()).toBe("1.5");
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => complete());
+    expect(save).toHaveBeenLastCalledWith({ "ui.font_scale": "1.5" });
+    expect(scale()).toBe("1.1");
   });
 
   it("applies every step when the key repeats before a re-render", async () => {

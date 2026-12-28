@@ -222,21 +222,37 @@ export function useSettings(): Settings {
   }, []);
 
   const [preferenceError, setPreferenceError] = useState("");
-  const pending = useRef(new Set<string>());
+  // Apply key repeats immediately. Serialize writes by preference and coalesce
+  // intermediate values so an older response cannot undo a later choice.
+  type Change = { value: string; apply: () => void };
+  const pending = useRef(new Map<string, Change>());
   const persist = useCallback(
-    (key: string, value: string, label: string, apply: () => void, rollback: () => void) => {
-      if (pending.current.has(key)) return;
-      pending.current.add(key);
+    async (key: string, value: string, label: string, apply: () => void, rollback: () => void) => {
       setPreferenceError("");
       apply();
-      saveSettings({ [key]: value })
-        .catch(() => {
-          rollback();
-          setPreferenceError(
-            `Could not save ${label}. The previous setting was restored. Check workspace storage and retry.`,
-          );
-        })
-        .finally(() => pending.current.delete(key));
+      const writing = pending.current.has(key);
+      pending.current.set(key, { value, apply });
+      if (writing) return;
+
+      let restore = rollback;
+      for (;;) {
+        const change = pending.current.get(key)!;
+        try {
+          await saveSettings({ [key]: change.value });
+          restore = change.apply;
+        } catch {
+          if (pending.current.get(key) === change) {
+            restore();
+            setPreferenceError(
+              `Could not save ${label}. The previous setting was restored. Check workspace storage and retry.`,
+            );
+          }
+        }
+        if (pending.current.get(key) === change) {
+          pending.current.delete(key);
+          return;
+        }
+      }
     },
     [],
   );
