@@ -45,6 +45,7 @@ const APP_SHEETS = [
   "app/compositor.css",
   "app/premium.css",
   ...PHANTOM_MODULES,
+  "app/settings.css",
 ];
 
 interface Rule {
@@ -128,7 +129,7 @@ function identicalAcross(sheets: { path: string; css: string }[]): string[] {
 }
 
 describe("urutan lapisan stylesheet", () => {
-  it("memuat base → shell → compositor → premium → phantom", () => {
+  it("loads Settings styles after the shared layers", () => {
     const order = [
       "./design/tokens.css",
       "./design/base.css",
@@ -136,10 +137,24 @@ describe("urutan lapisan stylesheet", () => {
       "./app/compositor.css",
       "./app/premium.css",
       "./app/phantom.css",
+      "./app/settings.css",
     ].map((path) => mainSource.indexOf(`'${path}'`));
 
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+});
+
+describe("Settings styles", () => {
+  it("keeps workspace rules in the Settings stylesheet and uses semantic colors", () => {
+    const workspace = [".settings-page", ".settings-nav-sidebar", ".runtime-split", ".provider-detail"];
+    const settings = CSS["../app/settings.css"];
+    const legacySheets = ["shell", "compositor", "premium"].map((name) => CSS[`../app/${name}.css`]);
+    for (const selector of workspace) {
+      expect(parseRules(settings).has(selector), selector).toBe(true);
+      expect(legacySheets.some((css) => parseRules(css).has(selector)), selector).toBe(false);
+    }
+    expect(settings.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(/i);
   });
 });
 

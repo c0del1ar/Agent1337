@@ -32,7 +32,9 @@ export function RuntimeOverview({ provider: p }: Props) {
       <div>
         <h2>Current route</h2>
         <strong>{info.custom ? info.customName || "Custom provider" : managed}</strong>
-        <ProviderState info={info} />
+        <span role="status">
+          <ProviderState info={info} />
+        </span>
         <p className="mono">
           {info.protocol === "anthropic" && "Anthropic Messages · "}
           {info.baseUrl} · {info.model || "No model selected"}
@@ -68,26 +70,28 @@ export function ConnectionList({ provider: p }: Props) {
     const selected = id
       ? providerView.kind === "custom" && providerView.id === id
       : providerView.kind === "builtin";
+    const contextId = "context-" + (id || "managed");
     return (
-      <button
-        key={id}
-        className="connection-entry"
-        aria-label={name}
-        aria-describedby={"context-" + (id || "managed")}
-        aria-current={selected || undefined}
-        disabled={p.busy}
-        onClick={() => p.requestViewChange(id ? { kind: "custom", id } : { kind: "builtin" })}
-      >
-        <strong>{name}</strong>
-        <span id={"context-" + (id || "managed")}>
+      <div className="connection-row" key={id}>
+        <button
+          type="button"
+          className="connection-entry"
+          aria-describedby={contextId}
+          aria-current={selected || undefined}
+          disabled={p.busy}
+          onClick={() => p.requestViewChange(id ? { kind: "custom", id } : { kind: "builtin" })}
+        >
+          <strong>{name}</strong>
+        </button>
+        <div className="connection-context" id={contextId}>
           {context}
           <ConnectionStatus provider={p} id={id} />
-        </span>
-      </button>
+        </div>
+      </div>
     );
   }
   return (
-    <aside className="runtime-list" aria-label="Provider connections">
+    <aside className="runtime-list" id="runtime-connections" aria-label="Provider connections" tabIndex={-1}>
       {row(managed, "Managed gateway")}
       <h3>Your endpoints {catalogLoaded && "(" + customs.length + ")"}</h3>
       {catalogLoading && <p role="status">Loading custom providers…</p>}
@@ -109,7 +113,7 @@ export function ConnectionList({ provider: p }: Props) {
         disabled={p.busy}
         onClick={p.startAddProvider}
       >
-        + Add provider
+        Connect another endpoint
       </button>
     </aside>
   );

@@ -185,6 +185,61 @@ describe("SettingsPage lifecycle and navigation", () => {
     expect((screen.getByLabelText("Developer API key") as HTMLInputElement).value).toBe("sk-draft");
   });
 
+  it("forwards vertical navigation wheel events without intercepting horizontal scrolling or zoom", () => {
+    renderSettings();
+    const nav = screen.getByRole("navigation", { name: "Settings categories" });
+    const pane = screen.getByRole("main");
+    Object.defineProperty(pane, "scrollTop", { value: 0, writable: true });
+    Object.defineProperties(nav, {
+      scrollTop: { value: 0, writable: true },
+      scrollHeight: { value: 200, writable: true },
+      clientHeight: { value: 200 },
+    });
+
+    const wheel = (init: WheelEventInit) => nav.dispatchEvent(new WheelEvent("wheel", { cancelable: true, ...init }));
+    expect(wheel({ deltaY: 48 })).toBe(false);
+    expect(pane.scrollTop).toBe(48);
+    wheel({ deltaX: 60, deltaY: 2 });
+    wheel({ deltaY: 48, ctrlKey: true });
+    wheel({ deltaY: 48, shiftKey: true });
+    expect(pane.scrollTop).toBe(48);
+
+    Object.defineProperty(nav, "scrollHeight", { value: 400 });
+    wheel({ deltaY: 30 });
+    expect(pane.scrollTop).toBe(48);
+    nav.scrollTop = 200;
+    wheel({ deltaY: 30 });
+    expect(pane.scrollTop).toBe(78);
+  });
+
+  it("traps keyboard focus in a discard confirmation and restores it on Escape", async () => {
+    vi.spyOn(wails, "providerGet").mockResolvedValue({
+      baseUrl: "https://api.test/v1", model: "m1", hasKey: true,
+    });
+    vi.spyOn(wails, "providerBalance").mockResolvedValue(null);
+    vi.spyOn(wails, "customProvidersList").mockResolvedValue({ list: [], active: "" });
+    vi.spyOn(wails, "providerPresets").mockResolvedValue([]);
+    const { props } = renderSettings({ initialTab: "runtime" });
+    const input = await screen.findByLabelText("Developer API key");
+    fireEvent.change(input, { target: { value: "synthetic-draft" } });
+    const back = screen.getByRole("button", { name: "Back to workspace" });
+    back.focus();
+    fireEvent.click(back);
+
+    const dialog = screen.getByRole("alertdialog", { name: "Discard unsaved provider changes" });
+    expect(dialog).toHaveAccessibleDescription(/Closing Settings discards unsaved edits/);
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    expect(screen.getByRole("button", { name: "Discard and close" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(back).toHaveFocus();
+    expect(input).toHaveValue("synthetic-draft");
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
   it("ignores stale initial-load responses after close and reopen", async () => {
     let resolveFirst!: (value: ProviderInfo | null) => void;
     let resolveSecond!: (value: ProviderInfo | null) => void;
@@ -641,7 +696,7 @@ describe("SettingsPage security and policy domains", () => {
     fireEvent.click(screen.getByText("Save deny list"));
     expect(await screen.findByText(/Invalid tool pattern/)).toBeVisible();
     expect(screen.queryByText(/private/)).toBeNull();
-    fireEvent.click(screen.getByLabelText("Back to workspace"));
+    fireEvent.click(screen.getByRole("button", { name: "Back to workspace" }));
     fireEvent.click(screen.getByText("Keep editing"));
     expect(screen.getByDisplayValue("[")).toBeVisible();
     expect(screen.getByDisplayValue("~/.ssh")).toBeVisible();

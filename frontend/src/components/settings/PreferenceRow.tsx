@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 interface Props {
   title: string;
@@ -10,11 +10,14 @@ interface Props {
 }
 
 export function PreferenceRow({ title, label, children, checked, disabled, onToggle }: Props) {
+  const descriptionId = useId();
   return (
     <div className="settings-row">
       <div className="settings-row-text">
         <div className="settings-row-title">{title}</div>
-        <div className="settings-row-desc">{children}</div>
+        <div className="settings-row-desc" id={descriptionId}>
+          {children}
+        </div>
       </div>
       <div className="settings-switch-group">
         <span className={`settings-switch-state ${checked ? "is-on" : "is-off"}`}>
@@ -26,6 +29,7 @@ export function PreferenceRow({ title, label, children, checked, disabled, onTog
           aria-checked={checked}
           className="settings-switch"
           aria-label={label ?? title}
+          aria-describedby={descriptionId}
           disabled={disabled}
           onClick={onToggle}
         >

@@ -1,5 +1,6 @@
+import { SettingsConfirmation } from "../SettingsConfirmation";
 import { AddConnection, SetupModels } from "../AddConnection";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ProviderSettingsController } from "../hooks/useProviderSettings";
 import { ModelChoices } from "../ModelChoices";
 import { CustomFields } from "../CustomFields";
@@ -69,46 +70,48 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
   const selectedCustom =
     providerView.kind === "custom" ? customs.find((c) => c.id === providerView.id) : undefined;
 
+  const detailRef = useRef<HTMLDivElement>(null);
+  const viewKey = providerView.kind === "custom" ? providerView.id : providerView.kind;
+  const previousView = useRef(viewKey);
+  useEffect(() => {
+    if (previousView.current === viewKey) return;
+    previousView.current = viewKey;
+    const detail = detailRef.current;
+    if (!window.matchMedia?.("(max-width: 900px)").matches || !detail) return;
+    if (!detail.contains(document.activeElement)) {
+      detail.focus({ preventScroll: true });
+      detail.scrollIntoView?.({ block: "start" });
+    }
+  }, [viewKey]);
+
   const confirmationPanel = pendingConfirmation && (
-    <div className="provider-confirm" role="alertdialog" aria-label="Confirm manual model activation">
-      <div className="provider-confirm-title">Confirm activation without endpoint verification</div>
-      <p className="provider-confirm-text">
-        {pendingConfirmation.name} does not support <span className="mono">/models</span> discovery. Activate
-        with manual model <span className="mono">{pendingConfirmation.model}</span>? The route will be marked{" "}
-        <strong>Active · not verified</strong> until a later check succeeds.
-      </p>
-      <div className="provider-confirm-actions">
-        <button
-          type="button"
-          className="btn btn--primary btn--sm"
-          disabled={draftStale || cpBusy === pendingConfirmation.id}
-          onClick={() => void confirmManualActivation()}
-        >
-          {cpBusy === pendingConfirmation.id ? "Activating…" : "Activate without verification"}
-        </button>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={cancelManualConfirmation}>
-          Cancel
-        </button>
-      </div>
-    </div>
+    <SettingsConfirmation
+      label="Confirm manual model activation"
+      title="Confirm activation without endpoint verification"
+      confirmLabel={cpBusy === pendingConfirmation.id ? "Activating…" : "Activate without verification"}
+      onConfirm={() => void confirmManualActivation()}
+      onCancel={cancelManualConfirmation}
+      busy={cpBusy === pendingConfirmation.id}
+      confirmDisabled={draftStale}
+    >
+      {pendingConfirmation.name} does not support <span className="mono">/models</span> discovery. Activate
+      with manual model <span className="mono">{pendingConfirmation.model}</span>? The route will be marked{" "}
+      <strong>Active · not verified</strong> until a later check succeeds.
+    </SettingsConfirmation>
   );
 
   const viewChangePanel = pendingViewChange && (
-    <div className="provider-confirm" role="alertdialog" aria-label="Discard unsaved provider changes">
-      <div className="provider-confirm-title">Discard unsaved changes?</div>
-      <p className="provider-confirm-text">
-        The provider form has unsaved changes. Discard them and leave this view? The active provider is
-        unchanged.
-      </p>
-      <div className="provider-confirm-actions">
-        <button type="button" className="btn btn--danger btn--sm" onClick={confirmViewChange}>
-          Discard changes
-        </button>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={cancelViewChange}>
-          Keep editing
-        </button>
-      </div>
-    </div>
+    <SettingsConfirmation
+      label="Discard unsaved provider changes"
+      title="Discard unsaved changes?"
+      confirmLabel="Discard changes"
+      cancelLabel="Keep editing"
+      onConfirm={confirmViewChange}
+      onCancel={cancelViewChange}
+      destructive
+    >
+      Discard the unsaved changes and leave this view? Your active provider stays in effect.
+    </SettingsConfirmation>
   );
 
   return (
@@ -183,53 +186,59 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
         </div>
       )}
       {repairConfirmOpen && (
-        <div className="provider-confirm" role="alertdialog" aria-label="Repair provider catalog">
-          <div className="provider-confirm-title">Remove invalid saved entries?</div>
-          <p className="provider-confirm-text">
-            {catalogIssues.some((issue) => issue.index < 0) ? (
-              <>
-                The saved catalog cannot be read. Repair permanently deletes the entire catalog, including all
-                stored provider keys.
-              </>
-            ) : (
-              <>
-                Valid providers are preserved. Invalid entries
-                {catalogIssues.length > 0 ? ` (${catalogIssues.length})` : ""} and any stored credentials
-                attached to them will be removed.
-              </>
-            )}{" "}
-            If the active provider is invalid, the active setting is cleared so new turns use the
-            Agent1337 Developer API route.
-          </p>
-          <div className="provider-confirm-actions">
-            <button
-              type="button"
-              className="btn btn--danger btn--sm"
-              disabled={provider.busy}
-              onClick={() => {
-                setRepairConfirmOpen(false);
-                void repairInvalidCatalog();
-              }}
-            >
-              {cpBusy === "repair" ? "Repairing…" : "Remove invalid entries"}
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              disabled={provider.busy}
-              onClick={() => setRepairConfirmOpen(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+        <SettingsConfirmation
+          label="Repair provider catalog"
+          title="Remove invalid saved entries?"
+          confirmLabel="Remove invalid entries"
+          onCancel={() => setRepairConfirmOpen(false)}
+          onConfirm={() => {
+            setRepairConfirmOpen(false);
+            void repairInvalidCatalog();
+          }}
+          busy={provider.busy}
+          destructive
+        >
+          {catalogIssues.some((issue) => issue.index < 0) ? (
+            <>
+              The saved catalog cannot be read. Repair permanently deletes the entire catalog, including all
+              stored provider keys.
+            </>
+          ) : (
+            <>
+              Valid providers are preserved. Invalid entries
+              {catalogIssues.length > 0 ? ` (${catalogIssues.length})` : ""} and any stored credentials
+              attached to them will be removed.
+            </>
+          )}{" "}
+          If the active provider is invalid, the active setting is cleared so new turns use the Agent1337
+          Developer API route.
+        </SettingsConfirmation>
       )}
       {viewChangePanel}
 
       <RuntimeOverview provider={provider} />
       <div className="runtime-split">
         <ConnectionList provider={provider} />
-        <div className="provider-detail">
+        <div
+          className="provider-detail"
+          ref={detailRef}
+          tabIndex={-1}
+          role="region"
+          aria-label="Connection details"
+        >
+          <a
+            className="runtime-list-return"
+            href="#runtime-connections"
+            onClick={(event) => {
+              event.preventDefault();
+              const list = document.getElementById("runtime-connections");
+              const target = list?.querySelector<HTMLButtonElement>("button[aria-current]:enabled") ?? list;
+              target?.focus();
+              target?.scrollIntoView?.({ block: "nearest" });
+            }}
+          >
+            Back to connections
+          </a>
           {providerView.kind === "builtin" && <ManagedDetail provider={provider} />}
           {providerView.kind === "custom" && (
             <>
@@ -391,36 +400,23 @@ export function ProviderSettingsTab({ provider }: ProviderSettingsTabProps) {
                 </span>
               )}
               {removeConfirmId === providerView.id && (
-                <div className="provider-confirm" role="alertdialog" aria-label="Remove provider">
-                  <div className="provider-confirm-title">Remove {removeConfirmName}?</div>
-                  <p className="provider-confirm-text">
-                    {activeCustom
-                      ? "This is the active provider. Removing it switches new turns to the Agent1337 Developer API route; if no Developer API key is configured, chats will remain unconfigured until you activate one."
-                      : "This removes the saved endpoint and its stored API key. Existing conversations are not deleted."}
-                  </p>
-                  <div className="provider-confirm-actions">
-                    <button
-                      type="button"
-                      className="btn btn--danger btn--sm"
-                      disabled={cpBusy === "remove"}
-                      onClick={() => {
-                        const id = removeConfirmId;
-                        setRemoveConfirmId(null);
-                        if (id) void removeCustom(id);
-                      }}
-                    >
-                      {cpBusy === "remove" ? "Removing…" : "Remove provider"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      disabled={cpBusy === "remove"}
-                      onClick={() => setRemoveConfirmId(null)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
+                <SettingsConfirmation
+                  label="Remove provider"
+                  title={`Remove ${removeConfirmName}?`}
+                  confirmLabel="Remove provider"
+                  onCancel={() => setRemoveConfirmId(null)}
+                  onConfirm={() => {
+                    const id = removeConfirmId;
+                    setRemoveConfirmId(null);
+                    if (id) void removeCustom(id);
+                  }}
+                  busy={cpBusy === "remove"}
+                  destructive
+                >
+                  {activeCustom
+                    ? "This is the active provider. Removing it switches new turns to the Agent1337 Developer API route; if no Developer API key is configured, chats will remain unconfigured until you activate one."
+                    : "This removes the saved endpoint and its stored API key. Existing conversations are not deleted."}
+                </SettingsConfirmation>
               )}
             </>
           )}

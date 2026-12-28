@@ -18,6 +18,7 @@ import { useEffect, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
+  "details > summary:first-of-type",
   "button:not([disabled])",
   "input:not([disabled])",
   "select:not([disabled])",
@@ -31,12 +32,19 @@ const trapStack: RefObject<HTMLElement | null>[] = [];
 /** Daftar elemen yang bisa difokus di dalam root, urut DOM. */
 export function focusableWithin(root: HTMLElement | null): HTMLElement[] {
   if (!root) return [];
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) =>
-      el.getAttribute("aria-hidden") !== "true" &&
-      el.getAttribute("tabindex") !== "-1" &&
-      !el.hasAttribute("hidden"),
-  );
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.getAttribute("tabindex") === "-1" || el.matches(":disabled, input[type=hidden]")) return false;
+    if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+    for (let ancestor = el.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      if (
+        ancestor.matches("details:not([open])") &&
+        !ancestor.querySelector(":scope > summary")?.contains(el)
+      ) {
+        return false;
+      }
+    }
+    return el.checkVisibility?.({ visibilityProperty: true }) ?? true;
+  });
 }
 
 /**
@@ -57,8 +65,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     const root = ref.current;
     if (!root) return;
 
-    const previouslyFocused =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     trapStack.push(ref);
     if (!root.contains(document.activeElement)) {

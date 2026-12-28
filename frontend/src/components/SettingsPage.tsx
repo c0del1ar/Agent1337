@@ -1,3 +1,4 @@
+import { SettingsConfirmation } from "./settings/SettingsConfirmation";
 import { useEffect, useRef, useState } from "react";
 import type { Theme } from "../lib/wails";
 import { useFocusTrap } from "../lib/focusTrap";
@@ -17,7 +18,6 @@ import { useWorkspaceSettings } from "./settings/hooks/useWorkspaceSettings";
 import { useDesktopSettings } from "./settings/hooks/useDesktopSettings";
 import { MCPPanel } from "./MCPPanel";
 import { categories, resolveCategory } from "./settings/categories";
-import "./settings/workspace.css";
 import type { SettingsTab } from "./settings/types";
 
 export type { SettingsTab } from "./settings/types";
@@ -120,7 +120,7 @@ export function SettingsPage({
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       if (pendingClose) {
         setPendingClose(false);
         return;
@@ -159,6 +159,7 @@ export function SettingsPage({
     const pane = paneRef.current;
     if (!open || !nav || !pane) return;
     const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       const dy =
         e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * pane.clientHeight : e.deltaY;
       const canScroll = nav.scrollHeight > nav.clientHeight + 1;
@@ -186,39 +187,22 @@ export function SettingsPage({
     >
       <SettingsHeader theme={theme} onClose={requestClose} onToggleTheme={onToggleTheme} />
 
-      {/* Main Settings Body */}
       {pendingClose && (
-        <div className="settings-confirm-layer" role="presentation">
-          <div
-            className="provider-confirm"
-            role="alertdialog"
-            aria-modal="true"
-            aria-label={secondaryDirty ? "Discard unsaved settings" : "Discard unsaved provider changes"}
-          >
-            <div className="provider-confirm-title">
-              {secondaryDirty ? "Discard unsaved settings?" : "Discard unsaved provider changes?"}
-            </div>
-            <p className="provider-confirm-text">
-              Closing Settings discards unsaved edits. Saved changes stay in effect.
-            </p>
-            <div className="provider-confirm-actions">
-              <button
-                type="button"
-                className="btn btn--danger btn--sm"
-                onClick={() => {
-                  provider.discardDraft();
-                  setPendingClose(false);
-                  onClose();
-                }}
-              >
-                Discard and close
-              </button>
-              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPendingClose(false)}>
-                Keep editing
-              </button>
-            </div>
-          </div>
-        </div>
+        <SettingsConfirmation
+          label={secondaryDirty ? "Discard unsaved settings" : "Discard unsaved provider changes"}
+          title={secondaryDirty ? "Discard unsaved settings?" : "Discard unsaved provider changes?"}
+          confirmLabel="Discard and close"
+          cancelLabel="Keep editing"
+          onCancel={() => setPendingClose(false)}
+          onConfirm={() => {
+            provider.discardDraft();
+            setPendingClose(false);
+            onClose();
+          }}
+          destructive
+        >
+          Closing Settings discards unsaved edits. Saved changes stay in effect.
+        </SettingsConfirmation>
       )}
       <div className="settings-page-body">
         <SettingsSidebar activeTab={activeTab} onSelectTab={setActiveTab} navRef={navRef} />

@@ -32,7 +32,6 @@
 /* --- Modal surfaces: one elevated level-2 surface --- */
 
 .approval-inbox-modal,
-.settings-modal,
 .shortcuts-modal,
 .report-compare-modal,
 .scope-panel-modal,
@@ -162,24 +161,6 @@
   overscroll-behavior: contain;
 }
 
-/* --- Settings: full-window surface, flat chrome --- */
-
-.settings-page {
-  background: var(--bg-app);
-}
-
-.settings-page-header {
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-subtle);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.settings-nav-sidebar {
-  background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-subtle);
-}
-
 /* --- Popovers and menus: floating only across an interaction boundary --- */
 
 .mode-menu,
@@ -213,7 +194,6 @@
   .palette-overlay,
   .palette,
   .approval-inbox-modal,
-  .settings-modal,
   .shortcuts-modal,
   .attack-modal,
   .report-compare-modal,

@@ -21,6 +21,7 @@ export function ModelChoices({ provider: p }: { provider: ProviderSettingsContro
           {discovery?.loading ? "Discovering…" : discovery ? "Retry discovery" : "Discover models"}
         </button>
       </div>
+      {discovery?.loading && <p role="status">Checking the endpoint for models…</p>}
       {discovery?.error && (
         <p role="alert" className="text-error">
           {discovery.error}
@@ -60,8 +61,8 @@ export function ModelChoices({ provider: p }: { provider: ProviderSettingsContro
                 <code>{id}</code>
               </label>
             ))}
-            {!visible.length && <p>No matching models. Clear the search to see all models.</p>}
           </div>
+          {!visible.length && <p role="status">No matching models. Clear the search to see all models.</p>}
           {!custom && (
             <p className="settings-note">Selecting a model saves it for new turns across conversations.</p>
           )}

@@ -1013,7 +1013,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       const backBtn = screen.getByRole("button", { name: /Back to workspace/i });
       expect(backBtn).toBeTruthy();
       expect(backBtn.textContent).toContain("Back to workspace");
-      expect(backBtn.textContent).toContain("Esc");
+      expect(backBtn).toHaveAttribute("aria-keyshortcuts", "Escape");
 
       // Clicking 'Back to workspace' calls onClose
       fireEvent.click(backBtn);

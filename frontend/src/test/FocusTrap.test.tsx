@@ -45,6 +45,18 @@ describe("focusableWithin", () => {
     expect(got).toEqual(["button", "input", "a"]);
   });
 
+  it("skips hidden subtrees and closed disclosures while leaving summaries reachable", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <div hidden><button>Hidden</button></div>
+      <div inert><button>Inert</button></div>
+      <fieldset disabled><input></fieldset>
+      <details><summary>Summary</summary><button>Closed</button></details>
+      <details open><summary>Expanded</summary><button>Visible</button></details>
+    `;
+    expect(focusableWithin(root).map((el) => el.textContent)).toEqual(["Summary", "Expanded", "Visible"]);
+  });
+
   it("returns an empty list for a null root", () => {
     expect(focusableWithin(null)).toEqual([]);
   });
