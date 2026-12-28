@@ -16,12 +16,12 @@ export function SettingsHeader({ theme, onClose, onToggleTheme }: SettingsHeader
           className="settings-back-btn"
           onClick={onClose}
           title="Back to workspace (Esc)"
-          aria-label="Back to workspace"
+          aria-keyshortcuts="Escape"
         >
           <ArrowLeftIcon size={16} />
           <span>Back to workspace</span>
-          <kbd className="settings-back-kbd mono">Esc</kbd>
         </button>
+        <kbd className="settings-back-kbd mono" aria-hidden="true">Esc</kbd>
         <div className="settings-page-title-group">
           <SlidersIcon size={16} />
           <span className="settings-page-title">Settings</span>

@@ -696,7 +696,7 @@ describe("SettingsPage security and policy domains", () => {
     fireEvent.click(screen.getByText("Save deny list"));
     expect(await screen.findByText(/Invalid tool pattern/)).toBeVisible();
     expect(screen.queryByText(/private/)).toBeNull();
-    fireEvent.click(screen.getByLabelText("Back to workspace"));
+    fireEvent.click(screen.getByRole("button", { name: "Back to workspace" }));
     fireEvent.click(screen.getByText("Keep editing"));
     expect(screen.getByDisplayValue("[")).toBeVisible();
     expect(screen.getByDisplayValue("~/.ssh")).toBeVisible();
