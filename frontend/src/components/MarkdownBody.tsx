@@ -90,6 +90,8 @@ export function LocalPreview({
   const [preview, setPreview] = useState<ChatFilePreview | null>(null);
   const [lineTarget, setLineTarget] = useState(line);
   const [pending, setPending] = useState(true);
+  const [choosingFile, setChoosingFile] = useState(false);
+  const filePickerOpen = useRef(false);
   const [openPending, setOpenPending] = useState(false);
   const [error, setError] = useState("");
   const [openError, setOpenError] = useState("");
@@ -128,19 +130,30 @@ export function LocalPreview({
     }
   }, [preview, lineTarget, docked]);
 
-  const choose = async () => {
-    setPending(true);
+  const choose = async (opener: HTMLButtonElement) => {
+    if (filePickerOpen.current) return;
+    filePickerOpen.current = true;
+    setChoosingFile(true);
+    let focusTarget: HTMLElement | null = opener;
     try {
       const chosen = await chatChoosePreview(conversationId);
       if (chosen && alive.current) {
         setPreview(chosen);
         setLineTarget(undefined);
         setError("");
+        focusTarget = bodyRef.current;
       }
     } catch {
       if (alive.current) setError("Could not preview the selected file.");
     } finally {
-      if (alive.current) setPending(false);
+      filePickerOpen.current = false;
+      if (alive.current) {
+        setChoosingFile(false);
+        const focused = document.activeElement;
+        if (focused === opener || focused === document.body || focused === document.documentElement) {
+          focusTarget?.focus({ preventScroll: true });
+        }
+      }
     }
   };
 
@@ -178,7 +191,8 @@ export function LocalPreview({
         {pending && <p role="status">Loading preview…</p>}
         {error && <p role="alert">{error}</p>}
         {error && !pending && !attachmentName && (
-          <button type="button" className="chat-error-btn" onClick={() => void choose()}>Choose file</button>
+          <button type="button" className="chat-error-btn" aria-disabled={choosingFile}
+            onClick={(event) => void choose(event.currentTarget)}>Choose file</button>
         )}
         {preview && (
           <>

@@ -57,6 +57,36 @@ describe("conversation file preview", () => {
     expect(link).toHaveFocus();
   });
 
+  it("keeps the preview picker available after cancel and focuses the chosen file on success", async () => {
+    vi.spyOn(wails, "chatPreview").mockRejectedValue(new Error("Unregistered link"));
+    let cancelPicker!: (file: null) => void;
+    const picker = vi.spyOn(wails, "chatChoosePreview")
+      .mockReturnValueOnce(new Promise((resolve) => { cancelPicker = resolve; }))
+      .mockResolvedValueOnce({ name: "workshop.md", format: "text", text: "Workshop notes." });
+    renderPreviewWorkspace("[Workshop](workshop.md)");
+    act(() => resize(1100));
+    const link = screen.getByRole("button", { name: "Workshop" });
+    fireEvent.click(link);
+
+    const chooseFile = await screen.findByRole("button", { name: "Choose file" });
+    chooseFile.focus();
+    fireEvent.click(chooseFile);
+    expect(chooseFile).toHaveFocus();
+    expect(chooseFile).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(chooseFile);
+    expect(picker).toHaveBeenCalledExactlyOnceWith("notes");
+
+    await act(async () => { cancelPicker(null); });
+    expect(chooseFile).toHaveFocus();
+    expect(chooseFile).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(chooseFile);
+
+    expect(await screen.findByText("Workshop notes.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "File content" })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("complementary", { name: "workshop.md" }), { key: "Escape" });
+    expect(link).toHaveFocus();
+  });
+
   it("launches a registered PDF only on explicit action and closes when the conversation changes", async () => {
     vi.spyOn(wails, "chatPreview").mockResolvedValue({
       name: "agenda.pdf", format: "unsupported", sizeBytes: 128, externalOpen: true,

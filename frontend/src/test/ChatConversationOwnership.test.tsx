@@ -352,6 +352,63 @@ describe("chat conversation ownership", () => {
     expect(useChatStore.getState().autonomyMode).toBe("standard");
   });
 
+  it("restores the draft caret after attaching and opens only one native picker", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Workshop draft");
+    const pick = deferred<Awaited<ReturnType<typeof wails.attachmentPick>>>();
+    const filePicker = vi.spyOn(wails, "attachmentPick").mockReturnValue(pick.promise);
+    const folderPicker = vi.spyOn(wails, "attachmentPickFolder").mockResolvedValue(null);
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
+    editor.focus();
+    editor.setSelectionRange(3, 8);
+    const attachFile = screen.getByRole("button", { name: "Attach file" });
+    const attachFolder = screen.getByRole("button", { name: "Attach working folder" });
+    attachFile.focus();
+    fireEvent.click(attachFile);
+    fireEvent.click(attachFile);
+    fireEvent.click(attachFolder);
+    expect(filePicker).toHaveBeenCalledExactlyOnceWith("auto", "c1");
+    expect(folderPicker).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pick.resolve({ id: "a1", filename: "workshop.md", path: "/tmp/workshop.md", sizeBytes: 10, lineCount: 2 });
+    });
+    expect(useChatStore.getState().attachments.map((attachment) => attachment.id)).toEqual(["a1"]);
+    expect(editor).toHaveValue("Workshop draft");
+    expect(editor).toHaveFocus();
+    expect(editor.selectionStart).toBe(3);
+    expect(editor.selectionEnd).toBe(8);
+
+    attachFolder.focus();
+    await act(async () => { fireEvent.click(attachFolder); });
+    expect(folderPicker).toHaveBeenCalledExactlyOnceWith("c1");
+    expect(attachFolder).toHaveFocus();
+    expect(useChatStore.getState().attachments.map((attachment) => attachment.id)).toEqual(["a1"]);
+  });
+
+  it("keeps focus on a different control when an attachment picker returns", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const pick = deferred<Awaited<ReturnType<typeof wails.attachmentPick>>>();
+    vi.spyOn(wails, "attachmentPick").mockReturnValue(pick.promise);
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const attachFile = screen.getByRole("button", { name: "Attach file" });
+    const mode = screen.getByRole("button", { name: /Agent mode: Standard/i });
+    attachFile.focus();
+    fireEvent.click(attachFile);
+    mode.focus();
+    await act(async () => {
+      pick.resolve({ id: "a1", filename: "workshop.md", path: "/tmp/workshop.md", sizeBytes: 10, lineCount: 2 });
+    });
+
+    expect(useChatStore.getState().attachments.map((attachment) => attachment.id)).toEqual(["a1"]);
+    expect(mode).toHaveFocus();
+  });
+
   it("does not attach a late picked file to a different conversation", async () => {
     useChatStore.getState().setActive(conv("c1"));
     const pick = deferred<Awaited<ReturnType<typeof wails.attachmentPick>>>();

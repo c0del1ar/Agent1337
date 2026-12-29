@@ -103,6 +103,8 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
   // attachError: kegagalan attachment yang BUKAN user-cancel (mis. gambar
   // oversize) — tanpa ini, error backend menghilang diam-diam di catch.
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [pickingAttachment, setPickingAttachment] = useState(false);
+  const attachmentPickerOpen = useRef(false);
   const [modeError, setModeError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -678,25 +680,37 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
       });
   };
 
-  const pick = async (kind: "auto" | "folder") => {
+  const pick = async (kind: "auto" | "folder", opener: HTMLButtonElement) => {
+    if (attachmentPickerOpen.current) return;
+    attachmentPickerOpen.current = true;
+    setPickingAttachment(true);
+    setAttachError(null);
     const convId = useChatStore.getState().activeConvId ?? "";
     const navToken = getChatNavigationToken();
     const ownsPicker = () =>
+      opener.isConnected &&
       (useChatStore.getState().activeConvId ?? "") === convId &&
       getChatNavigationToken() === navToken;
+    let focusTarget: HTMLElement | null = opener;
     try {
-      // convID aktif disimpan untuk simetri binding; lampiran live-reference
-      // menunjuk file/folder di path aslinya (tidak ada salinan).
-      const a =
+      const attachment =
         kind === "folder"
           ? await attachmentPickFolder(convId)
           : await attachmentPick(kind, convId);
-      if (a && ownsPicker()) addAttachment(a);
+      if (attachment && ownsPicker()) {
+        addAttachment(attachment);
+        focusTarget = ref.current;
+      }
     } catch (err) {
-      // user cancel: diam. Error nyata (mis. gambar oversize) ditampilkan
-      // hanya bila picker masih milik percakapan/sesi yang sama.
       const msg = String(err).replace(/^Error:\s*/, "");
       if (msg && ownsPicker()) setAttachError(msg);
+    } finally {
+      attachmentPickerOpen.current = false;
+      setPickingAttachment(false);
+      const focused = document.activeElement;
+      if (ownsPicker() && (focused === opener || focused === document.body || focused === document.documentElement)) {
+        focusTarget?.focus({ preventScroll: true });
+      }
     }
   };
 
@@ -1112,18 +1126,22 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
               </button>
             )}
             <button
+              type="button"
               className="icon-btn"
-              onClick={() => void pick("auto")}
+              onClick={(event) => void pick("auto", event.currentTarget)}
               title="Attach a file. Review text before including it."
               aria-label="Attach file"
+              aria-disabled={pickingAttachment}
             >
               <PaperclipIcon />
             </button>
             <button
+              type="button"
               className="icon-btn"
-              onClick={() => void pick("folder")}
+              onClick={(event) => void pick("folder", event.currentTarget)}
               title="Attach working folder — the agent can list, read, and (with your approval) edit files inside it for this task"
               aria-label="Attach working folder"
+              aria-disabled={pickingAttachment}
             >
               <FolderIcon />
             </button>
