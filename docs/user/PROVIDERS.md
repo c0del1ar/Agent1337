@@ -58,6 +58,12 @@ Native Messages streams text and tool calls, accepts image inputs, and sends
 tool results on follow-up turns. It requests up to 4,096 output tokens per
 response. The OpenAI thinking effort preference does not apply to Messages.
 
+For Chat Completions, model discovery can report the accepted values in
+`capabilities.reasoning_effort.levels` on each model. Agent1337 applies the
+saved preference when the active model advertises that level in the current
+session. Use **Refresh model capabilities** in the Composer to check again.
+When levels are unavailable, Auto uses the provider’s default.
+
 In **Settings → AI Runtime**, choose **Add provider**.
 
 1. Choose a hosted service, local preset or one of the two custom formats.

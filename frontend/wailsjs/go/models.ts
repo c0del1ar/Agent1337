@@ -1451,6 +1451,7 @@ export namespace main {
 	    fromEnv?: boolean;
 	    models?: string[];
 	    imageInput?: string;
+	    reasoningEfforts: string[];
 	    custom?: boolean;
 	    customName?: string;
 	
@@ -1468,6 +1469,7 @@ export namespace main {
 	        this.fromEnv = source["fromEnv"];
 	        this.models = source["models"];
 	        this.imageInput = source["imageInput"];
+	        this.reasoningEfforts = source["reasoningEfforts"];
 	        this.custom = source["custom"];
 	        this.customName = source["customName"];
 	    }

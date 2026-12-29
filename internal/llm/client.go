@@ -168,7 +168,7 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 	if req.Model == "" {
 		req.Model = c.cfg.Model
 	}
-	if req.ReasoningEffort == "" {
+	if req.ReasoningEffort == "" && req.Model == c.cfg.Model {
 		req.ReasoningEffort = c.cfg.ReasoningEffort
 	}
 	var body []byte

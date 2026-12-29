@@ -33,8 +33,9 @@ type ProviderInfo struct {
 	// Models adalah daftar model untuk route aktif yang di-cache pada sesi
 	// ini. Kosong bila belum pernah discovery. Cache terikat ke fingerprint
 	// route sehingga daftar custom tidak pernah bocor ke managed (dan sebaliknya).
-	Models     []string                 `json:"models,omitempty"`
-	ImageInput providerapi.ImageSupport `json:"imageInput,omitempty"`
+	Models           []string                 `json:"models,omitempty"`
+	ImageInput       providerapi.ImageSupport `json:"imageInput,omitempty"`
+	ReasoningEfforts []string                 `json:"reasoningEfforts"`
 	// Custom aktif (BYO endpoint): BaseURL/Key/Model di atas milik provider
 	// custom ini, bukan Developer API.
 	Custom     bool   `json:"custom,omitempty"`
@@ -77,22 +78,23 @@ func (a *App) ProviderGet() (ProviderInfo, error) {
 	if err != nil {
 		return ProviderInfo{}, err
 	}
-	models, imageInput := a.cachedModels(cfg)
+	models, capabilities := a.cachedModels(cfg)
 	if base, _, custom, err := providerapi.EffectiveChatEndpointInfo(settings); err != nil || base != cfg.BaseURL || custom != cfg.Custom {
-		imageInput = ""
+		capabilities = providerapi.ModelCapabilities{}
 	}
 	info := ProviderInfo{
-		Protocol:     cfg.Protocol,
-		BaseURL:      providerapi.SanitizedURL(cfg.BaseURL),
-		Model:        cfg.Model,
-		HasKey:       cfg.APIKey != "",
-		KeyMask:      maskKey(cfg.APIKey),
-		FromEnv:      cfg.FromEnv,
-		Models:       models,
-		ImageInput:   imageInput,
-		Custom:       cfg.Custom,
-		CustomName:   cfg.CustomName,
-		Verification: a.providerVerification(cfg),
+		Protocol:         cfg.Protocol,
+		BaseURL:          providerapi.SanitizedURL(cfg.BaseURL),
+		Model:            cfg.Model,
+		HasKey:           cfg.APIKey != "",
+		KeyMask:          maskKey(cfg.APIKey),
+		FromEnv:          cfg.FromEnv,
+		Models:           models,
+		ImageInput:       capabilities.ImageInput,
+		ReasoningEfforts: capabilities.ReasoningEfforts,
+		Custom:           cfg.Custom,
+		CustomName:       cfg.CustomName,
+		Verification:     a.providerVerification(cfg),
 	}
 	if cfg.Custom {
 		// Active custom provider owns its model; never fall back to the

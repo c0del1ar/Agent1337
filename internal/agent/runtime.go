@@ -999,13 +999,13 @@ func marshalJSON(v any) json.RawMessage {
 // belum diaktifkan (model kosong dan tidak ada fallback), giliran gagal
 // dengan pesan yang mengarahkan ke Settings.
 func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallbackModel string) ClientFunc {
-	return ProviderFromSettingsWithImageSupport(db, keyFunc, fallbackModel, nil)
+	return ProviderFromSettingsWithCapabilities(db, keyFunc, fallbackModel, nil)
 }
 
-// ProviderFromSettingsWithImageSupport applies capability evidence only when
+// ProviderFromSettingsWithCapabilities applies capability evidence only when
 // the caller can tie it to this exact settings snapshot and resolved route.
-func ProviderFromSettingsWithImageSupport(db *store.DB, keyFunc func() (string, error), fallbackModel string,
-	imageSupport func(map[string]string, llm.Config) providerapi.ImageSupport) ClientFunc {
+func ProviderFromSettingsWithCapabilities(db *store.DB, keyFunc func() (string, error), fallbackModel string,
+	modelCapabilities func(map[string]string, llm.Config) providerapi.ModelCapabilities) ClientFunc {
 	return func(ctx context.Context) (*llm.Client, error) {
 		settings, err := db.AllSettings(ctx)
 		if err != nil {
@@ -1051,12 +1051,14 @@ func ProviderFromSettingsWithImageSupport(db *store.DB, keyFunc func() (string, 
 				return nil, fmt.Errorf("provider credential unavailable: %w", err)
 			}
 		}
-		// Thinking effort (pilihan user, "" = auto): dikirim apa adanya;
-		// hanya model reasoning yang menerimanya.
-		effort := unquote(settings["provider.reasoning_effort"])
-		cfg := llm.Config{Protocol: protocol, BaseURL: base, APIKey: key, Model: model, ReasoningEffort: effort}
-		if imageSupport != nil {
-			cfg.ImageInput = imageSupport(settings, cfg)
+		cfg := llm.Config{Protocol: protocol, BaseURL: base, APIKey: key, Model: model}
+		if modelCapabilities != nil {
+			capabilities := modelCapabilities(settings, cfg)
+			cfg.ImageInput = capabilities.ImageInput
+			effort := unquote(settings["provider.reasoning_effort"])
+			if cfg.Protocol != providerapi.ProtocolAnthropic && slices.Contains(capabilities.ReasoningEfforts, effort) {
+				cfg.ReasoningEffort = effort
+			}
 		}
 		return llm.New(cfg), nil
 	}

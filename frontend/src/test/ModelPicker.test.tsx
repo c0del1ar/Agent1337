@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { Composer } from "../components/Composer";
+import { ModelFlyout } from "../components/composer/ModelFlyout";
 import * as wails from "../lib/wails";
 import { useProviderStore } from "../stores/providerStore";
 
@@ -26,8 +27,54 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
     });
     expect(screen.getByRole("button", { name: /Model:\s*Messages\s*native/i })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Thinking effort/i })).toBeNull();
-    act(() => useProviderStore.setState({ info: { ...info, custom: false, hasKey: true } }));
+    act(() => useProviderStore.setState({ info: { ...info, custom: false, hasKey: true, reasoningEfforts: ["low", "high"] } }));
     expect(screen.getByRole("button", { name: /Thinking effort: high/i })).toBeVisible();
+  });
+
+  it("offers only advertised levels and keeps the saved preference on a failed write", async () => {
+    const info = { baseUrl: "https://example.test/v1", model: "reasoning", hasKey: true, models: ["reasoning"],
+      reasoningEfforts: ["low", "high"] };
+    useProviderStore.setState({ info, identityStatus: "ready" });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({ "provider.reasoning_effort": '"high"' });
+    const save = vi.spyOn(wails, "saveSettings").mockRejectedValueOnce(new Error("Could not save"))
+      .mockResolvedValueOnce({ "provider.reasoning_effort": '"low"' });
+    render(<ModelFlyout />);
+    const trigger = await screen.findByRole("button", { name: "Thinking effort: High" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const menu = screen.getByRole("menu", { name: "Thinking effort" });
+    expect(within(menu).getAllByRole("menuitemradio").map((button) => button.textContent)).toEqual(["Auto", "Low", "High"]);
+    const high = within(menu).getByRole("menuitemradio", { name: "High" });
+    const low = within(menu).getByRole("menuitemradio", { name: "Low" });
+    expect(high).toHaveFocus();
+    fireEvent.keyDown(high, { key: "ArrowUp" });
+    expect(low).toHaveFocus();
+    fireEvent.click(low);
+    expect(await within(menu).findByRole("alert")).toHaveTextContent("Thinking effort was not saved.");
+    expect(high).toHaveAttribute("aria-checked", "true");
+    await act(async () => fireEvent.click(low));
+    expect(save).toHaveBeenLastCalledWith({ "provider.reasoning_effort": "low" });
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAccessibleName("Thinking effort: Low");
+
+    act(() => useProviderStore.setState({ info: { ...info, model: "basic", reasoningEfforts: [] } }));
+    fireEvent.click(screen.getByRole("button", { name: "Thinking effort: Auto" }));
+    expect(screen.getAllByRole("menuitemradio").map((choice) => choice.textContent)).toEqual(["Auto"]);
+    expect(screen.getByText("Saved preference is Low.")).toBeInTheDocument();
+  });
+
+  it("shows Auto while capability is unknown and refreshes levels for the active model", async () => {
+    const info = { baseUrl: "https://example.test/v1", model: "chosen", custom: true, hasKey: false, models: ["chosen"] };
+    useProviderStore.setState({ info, identityStatus: "ready" });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    vi.spyOn(wails, "providerModels").mockResolvedValue(["chosen"]);
+    vi.spyOn(wails, "providerGet").mockResolvedValue({ ...info, reasoningEfforts: ["medium"] });
+    await act(async () => render(<ModelFlyout />));
+    fireEvent.click(screen.getByRole("button", { name: "Thinking effort: Auto" }));
+    expect(screen.getByText(/hasn’t reported effort levels/)).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Refresh model capabilities" }));
+    expect(await screen.findByRole("menuitemradio", { name: "Medium" })).toBeVisible();
+    expect(screen.queryByRole("menuitemradio", { name: "High" })).not.toBeInTheDocument();
   });
 
   it("renders model trigger button even when Developer API has no key and empty models", async () => {

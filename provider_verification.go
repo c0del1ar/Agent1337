@@ -13,9 +13,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"agent1337/internal/llm"
 	"agent1337/internal/providerapi"
 	"agent1337/internal/store"
 )
@@ -237,9 +239,9 @@ func (a *App) clearProviderVerification() {
 }
 
 type modelsCacheEntry struct {
-	seq        uint64
-	ids        []string
-	imageInput providerapi.ImageSupport
+	seq          uint64
+	ids          []string
+	capabilities providerapi.ModelCapabilities
 }
 
 // setModelsCache stores discovered model IDs by route fingerprint so a late
@@ -258,7 +260,12 @@ func (a *App) setModelsCacheAt(seq uint64, cfg providerRouteConfig, models []pro
 		a.modelsCache = make(map[string]modelsCacheEntry)
 	}
 	a.modelsCache[cfg.Fingerprint] = modelsCacheEntry{
-		seq: seq, ids: providerapi.ModelIDs(models), imageInput: providerapi.ModelImageSupport(models, cfg.Model),
+		seq: seq,
+		ids: providerapi.ModelIDs(models),
+		capabilities: providerapi.ModelCapabilities{
+			ImageInput:       providerapi.ModelImageSupport(models, cfg.Model),
+			ReasoningEfforts: providerapi.ModelReasoningEfforts(models, cfg.Model, cfg.Protocol),
+		},
 	}
 	for len(a.modelsCache) > 64 {
 		for key := range a.modelsCache {
@@ -270,11 +277,23 @@ func (a *App) setModelsCacheAt(seq uint64, cfg providerRouteConfig, models []pro
 	}
 }
 
-func (a *App) cachedModels(cfg providerRouteConfig) ([]string, providerapi.ImageSupport) {
+func (a *App) cachedModels(cfg providerRouteConfig) ([]string, providerapi.ModelCapabilities) {
 	a.modelsMu.RLock()
 	defer a.modelsMu.RUnlock()
 	entry := a.modelsCache[cfg.Fingerprint]
-	return append([]string(nil), entry.ids...), entry.imageInput
+	capabilities := entry.capabilities
+	capabilities.ReasoningEfforts = slices.Clone(capabilities.ReasoningEfforts)
+	return slices.Clone(entry.ids), capabilities
+}
+
+func (a *App) chatModelCapabilities(settings map[string]string, client llm.Config) providerapi.ModelCapabilities {
+	route, err := providerRouteFromSettings(settings)
+	if err != nil || a == nil || route.BaseURL != client.BaseURL || route.Protocol != client.Protocol ||
+		route.Model != client.Model || route.APIKey != client.APIKey {
+		return providerapi.ModelCapabilities{}
+	}
+	_, capabilities := a.cachedModels(route)
+	return capabilities
 }
 
 func (a *App) clearModelsCache() {

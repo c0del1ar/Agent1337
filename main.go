@@ -155,7 +155,7 @@ func main() {
 	// API key LLM dibaca agent dari settings DB / env (S11) — sama
 	// sumbernya dengan bridge ProviderGet/Save.
 	var app *App
-	clientFn := agent.ProviderFromSettingsWithImageSupport(db, func() (string, error) {
+	clientFn := agent.ProviderFromSettingsWithCapabilities(db, func() (string, error) {
 		settings, err := db.AllSettings(context.Background())
 		if err != nil {
 			return "", err
@@ -164,14 +164,8 @@ func main() {
 			return k, nil
 		}
 		return os.Getenv("AGENT1337_API_KEY"), nil
-	}, "", func(settings map[string]string, client llm.Config) providerapi.ImageSupport {
-		route, err := providerRouteFromSettings(settings)
-		if err != nil || app == nil || route.BaseURL != client.BaseURL || route.Protocol != client.Protocol ||
-			route.Model != client.Model || route.APIKey != client.APIKey {
-			return ""
-		}
-		_, imageInput := app.cachedModels(route)
-		return imageInput
+	}, "", func(settings map[string]string, client llm.Config) providerapi.ModelCapabilities {
+		return app.chatModelCapabilities(settings, client)
 	})
 	agentRT := agent.New(gw, db, clientFn, eventSink{}, logger)
 	// Operasi multi-agent hidup di runtime (ia yang menjalankan loop LLM),
