@@ -136,6 +136,7 @@ export interface ChatDoneEvent {
 export interface ChatResetEvent {
   convId: string;
   msgId?: string;
+  replacement?: string;
 }
 
 /** Koneksi provider terputus; loop menunggu backoff sebelum mencoba ulang. */
@@ -145,6 +146,7 @@ export interface ChatRetryEvent {
   attempt: number;
   max: number;
   retryAt?: number;
+  kind?: "text_recovery";
   error?: string;
 }
 
@@ -189,4 +191,13 @@ export interface ChatContextEvent {
   inputBudget: number;
   omittedMessages: number;
   compactedMessages: number;
+  summaryThrough?: string;
+  omittedRange?: { firstMessageId: string; lastMessageId: string };
+  currentInputs?: Array<{
+    name: string;
+    kind: "excerpt" | "paste" | "image" | "reference";
+    bytes?: number;
+    truncated?: boolean;
+  }>;
+  summaryRefresh?: "failed" | "deferred";
 }

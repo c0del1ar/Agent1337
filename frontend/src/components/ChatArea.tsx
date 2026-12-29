@@ -9,6 +9,7 @@ import { EmptyState } from "./chat/EmptyState";
 import { MessageErrorBoundary } from "./chat/MessageErrorBoundary";
 import { MessageView, messageKey } from "./chat/MessageView";
 import { LiveTurn } from "./chat/LiveTurn";
+import { TurnContextNotice } from "./chat/TurnContextNotice";
 import { useChatFollow } from "./chat/useChatFollow";
 import { AskUserCard, ElicitForm } from "./chat/UserPrompts";
 import { AssessmentSummaryCard } from "./chat/AssessmentSummaryCard";
@@ -260,6 +261,7 @@ export function ChatArea({
               <div
                 key={key}
                 data-nav-anchor={key}
+                tabIndex={-1}
                 ref={(el) => {
                   if (el) anchorsRef.current.set(key, el);
                   else anchorsRef.current.delete(key);
@@ -279,14 +281,18 @@ export function ChatArea({
                 timeline live tetap tampil (tanpa spinner) sampai baris
                 final menggantikannya dalam satu update. */}
             {contextNotice && (
-              <details className="chat-work chat-context-notice">
-                <summary>Context adjusted for this turn</summary>
-                <p>
-                  Estimated input {contextNotice.estimatedTokens.toLocaleString()} / {contextNotice.inputBudget.toLocaleString()} tokens.
-                  {" "}{contextNotice.omittedMessages} earlier messages were left out of the full-text request.
-                  {contextNotice.compactedMessages > 0 && ` A summary covers ${contextNotice.compactedMessages} earlier messages.`}
-                </p>
-              </details>
+              <TurnContextNotice
+                notice={contextNotice}
+                hasMessage={(id) => renderedMessages.some(({ key }) => key === id)}
+                onJump={(id) => {
+                  const anchor = anchorsRef.current.get(id);
+                  const transcript = scrollRef.current;
+                  if (!anchor || !transcript) return;
+                  follow.pause();
+                  anchor.focus({ preventScroll: true });
+                  transcript.scrollTop += anchor.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 12;
+                }}
+              />
             )}
             {(streaming || finalizing) && (
               <LiveTurn
@@ -307,9 +313,10 @@ export function ChatArea({
             ))}
             {(turnCapped || turnPartial) && !streaming && (
               <div className="banner banner--info" role="status">
-                {turnPartial === "output_limit" ? "Model output limit reached."
-                  : turnPartial ? "Model output ended early." : "Iteration limit reached."}{" "}
-                Partial work was saved.
+                {turnPartial === "incomplete_reply" ? "The model did not return a complete text reply."
+                  : turnPartial === "output_limit" ? "The response ended at the model’s output limit."
+                    : turnPartial ? "Model output ended early. Partial work was saved."
+                      : "Iteration limit reached. Partial work was saved."}
                 {(turnCapped || turnPartial === "partial") && (
                   <button className="btn btn--ghost" onClick={onContinue}>Continue</button>
                 )}

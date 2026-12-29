@@ -389,7 +389,12 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
 			incomplete := result.FinishReason == "length" ||
 				((result.FinishReason == "stop" || result.FinishReason == "") && strings.TrimSpace(content) == "")
-			if incomplete && !spec.textOnly && i+1 < maxIter && len(toolCalls) == 0 && spec.emit {
+			if incomplete && spec.textOnly {
+				if recovered, ok := r.recoverTextReply(ctx, client, spec, msgs, content); ok {
+					content = recovered
+					incomplete = false
+				}
+			} else if incomplete && i+1 < maxIter && len(toolCalls) == 0 && spec.emit {
 				if recovered, ok := r.finishIncompleteDraft(ctx, client, spec, msgs, content); ok {
 					content = recovered
 					incomplete = false
@@ -482,7 +487,7 @@ func (r *Runtime) finishIncompleteDraft(ctx context.Context, client *llm.Client,
 	if estimateContextTokens(recovery, nil) > client.InputBudget() {
 		return "", false
 	}
-	result, err := client.StreamChatOnce(ctx, llm.Request{Messages: recovery})
+	result, err := client.StreamChatOnce(ctx, llm.Request{Messages: recovery}, nil)
 	if err != nil || result == nil || result.FinishReason != "stop" ||
 		len(result.ToolCalls) != 0 || strings.TrimSpace(result.Content) == "" {
 		return "", false

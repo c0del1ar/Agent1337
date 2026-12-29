@@ -104,7 +104,7 @@ interface ChatState {
    * (chat:retry). Ditampilkan sebagai status "reconnecting", bukan
    * error — delta berikutnya otomatis membersihkannya.
    */
-  turnRetrying: { attempt: number; max: number; error?: string; retryAt?: number } | null;
+  turnRetrying: Omit<ChatRetryEvent, "convId" | "msgId"> | null;
   /**
    * Error giliran terakhir, ditampilkan SEKALI di panel sticky di atas
    * composer. Baris `system_error` yang sama tidak dirender lagi di
@@ -576,7 +576,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const segs = [...state.turnSegments];
       let cut = segs.length;
       while (cut > 0 && segs[cut - 1].kind === "text") cut--;
-      if (cut === segs.length) return state;
+      if (e.replacement && state.streaming && e.msgId === state.streamingMsgId) {
+        return {
+          ...state, turnRetrying: null,
+          turnSegments: [...segs.slice(0, cut), { kind: "text", text: e.replacement }],
+        };
+      }
+      if (e.replacement || cut === segs.length) return state;
       return { ...state, turnSegments: segs.slice(0, cut) };
     }),
 
@@ -586,7 +592,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
           (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       return {
         ...state,
-        turnRetrying: { attempt: e.attempt, max: e.max, error: e.error, ...(e.retryAt ? { retryAt: e.retryAt } : {}) },
+        turnRetrying: {
+          attempt: e.attempt, max: e.max, error: e.error,
+          ...(e.retryAt ? { retryAt: e.retryAt } : {}),
+          ...(e.kind ? { kind: e.kind } : {}),
+        },
       };
     }),
 

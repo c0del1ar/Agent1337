@@ -1666,3 +1666,40 @@
 .pp-chat :is(.zcode-thoughts-body, .zcode-foldout-terminal) {
   overscroll-behavior: contain;
 }
+
+.chat-context-details {
+  padding-block: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.chat-context-details p {
+  margin: 0 0 var(--space-2);
+}
+
+.chat-context-details h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.chat-context-details ul {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}
+
+.chat-context-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-end: var(--space-2);
+}
+
+.chat-context-details .chat-error-btn {
+  min-height: 32px;
+}
+
+.pp-chat [data-nav-anchor]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

@@ -156,9 +156,12 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 }
 
 // StreamChatOnce performs a single request without transport retries.
-func (c *Client) StreamChatOnce(ctx context.Context, req Request) (*StreamResult, error) {
+func (c *Client) StreamChatOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
 	req.Stream = true
-	return c.streamOnce(ctx, req, func(StreamEvent) error { return nil })
+	if onEvent == nil {
+		onEvent = func(StreamEvent) error { return nil }
+	}
+	return c.streamOnce(ctx, req, onEvent)
 }
 
 func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {

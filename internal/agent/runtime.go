@@ -230,8 +230,9 @@ func (r *Runtime) emitDone(payload donePayload) {
 // dari awal setelah stream putus — UI membuang teks in-flight agar
 // tidak menggandakan.
 type resetPayload struct {
-	ConvID string `json:"convId"`
-	MsgID  string `json:"msgId,omitempty"`
+	ConvID      string `json:"convId"`
+	MsgID       string `json:"msgId,omitempty"`
+	Replacement string `json:"replacement,omitempty"`
 }
 
 // retryPayload → event chat:retry: koneksi ke provider terputus dan
@@ -243,6 +244,7 @@ type retryPayload struct {
 	Attempt int    `json:"attempt"`
 	Max     int    `json:"max"`
 	RetryAt int64  `json:"retryAt,omitempty"`
+	Kind    string `json:"kind,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
@@ -516,8 +518,12 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	if err == nil && rejectImages && slices.ContainsFunc(msgs, func(msg llm.Message) bool { return len(msg.Images) > 0 }) {
 		return nil, usage, errChatImageUnsupported
 	}
-	if err != nil || usage.OmittedMessages == 0 || time.Now().Before(r.compactionRetryAfter[convID]) {
+	if err != nil || usage.OmittedMessages == 0 {
 		return msgs, usage, err
+	}
+	if time.Now().Before(r.compactionRetryAfter[convID]) {
+		usage.SummaryRefresh = "deferred"
+		return msgs, usage, nil
 	}
 	rows := compactableHistory(history)
 	rows = slices.DeleteFunc(rows, func(message store.Message) bool { return message.ID == userMessageID })
@@ -527,8 +533,11 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 		}
 		r.compactionRetryAfter[convID] = time.Now().Add(time.Minute)
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
+		usage.SummaryRefresh = "failed"
 		return msgs, usage, nil
 	}
+	// Rebuild from the same history snapshot so the notice describes the
+	// request after any saved summary was included.
 	msgs, err = buildContextWithHistory(ctx, r.db, convID, userText, attachments, tools, options, history, userMessageID)
 	return msgs, usage, err
 }
@@ -790,9 +799,13 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 
 	// Baris orchestrator untuk giliran ini: parent dari setiap worker
 	// yang nanti di-spawn.
-	orchID, err := r.beginTurn(ctx, convID)
-	if err != nil {
-		r.log.Error("agent: begin orchestrator turn", "err", err)
+	var orchID string
+	if !textOnly {
+		var err error
+		orchID, err = r.beginTurn(ctx, convID)
+		if err != nil {
+			r.log.Error("agent: begin orchestrator turn", "err", err)
+		}
 	}
 	r.setTurnCtx(convID, orchID)
 	defer func() {

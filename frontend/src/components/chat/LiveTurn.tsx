@@ -147,18 +147,20 @@ export const LiveTurn = memo(function LiveTurn({
         seg.kind === "tool" &&
         (!seg.status || seg.status === "running" || seg.status === "queued"),
     );
-  const phase = waiting ?? (finalizing ? "saving" : turnRetrying ? "retrying" :
+  const retryPhase = turnRetrying?.kind === "text_recovery" ? "recovering" : "retrying";
+  const phase = waiting ?? (finalizing ? "saving" : turnRetrying ? retryPhase :
     activeToolSeg ? "tool" : turnSegments.length || turnThoughts ? "responding" : "preparing");
   const labels = {
     approval: "Waiting for approval",
     input: "Waiting for your reply",
     saving: "Loading saved response",
+    recovering: "Finishing text reply",
     retrying: turnRetrying ? `Retrying provider (${turnRetrying.attempt}/${turnRetrying.max})` : "Retrying provider",
     tool: activeToolSeg?.kind === "tool" ? `Running ${toolDisplayName(activeToolSeg.tool)}` : "Running a tool",
     responding: "Responding",
     preparing: "Preparing response",
   };
-  const activePhase = phase === "preparing" || phase === "responding" || phase === "tool";
+  const activePhase = phase === "preparing" || phase === "responding" || phase === "tool" || phase === "recovering";
   const retryAt = phase === "retrying" ? turnRetrying?.retryAt : undefined;
   const [lastStartedRetry, setLastStartedRetry] = useState<number>();
   useEffect(() => {
