@@ -64,6 +64,14 @@ saved preference when the active model advertises that level in the current
 session. Use **Refresh model capabilities** in the Composer to check again.
 When levels are unavailable, Auto uses the provider’s default.
 
+Model discovery can also report a total context window (`context_length`)
+or an input-only limit (`max_input_tokens`). Agent1337 uses those limits to
+tighten the input budget for the selected model during the current session.
+It reserves space for generation when the provider reports a total window.
+Use **Discover models** or **Test endpoint** to refresh the metadata. If the
+provider leaves limits out, Agent1337 uses its default estimate.
+[OpenRouter model metadata](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties) · [Claude model metadata](https://platform.claude.com/docs/en/api/models/list)
+
 In **Settings → AI Runtime**, choose **Add provider**.
 
 1. Choose a hosted service, local preset or one of the two custom formats.

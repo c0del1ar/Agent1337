@@ -466,6 +466,7 @@ func (a *App) ProviderTest() ProviderTestResult {
 			Verification: state,
 		}, audit.OutcomeError, audit.Detail{})
 	}
+	a.setModelsCacheAt(verifySeq, cfg, models)
 	if strings.TrimSpace(cfg.Model) == "" {
 		msg := "no model selected for the active provider — choose a model in Settings"
 		a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)

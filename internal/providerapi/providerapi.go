@@ -59,10 +59,22 @@ func (e *ErrRateLimited) Error() string { return "rate limit exceeded — wait a
 
 // ModelInfo satu entri /v1/models (subset OpenAI-compatible).
 type ModelInfo struct {
-	ID           string          `json:"id"`
-	OwnedBy      string          `json:"owned_by,omitempty"`
-	Architecture json.RawMessage `json:"architecture,omitempty"`
-	Capabilities json.RawMessage `json:"capabilities,omitempty"`
+	ID             string          `json:"id"`
+	OwnedBy        string          `json:"owned_by,omitempty"`
+	Architecture   json.RawMessage `json:"architecture,omitempty"`
+	Capabilities   json.RawMessage `json:"capabilities,omitempty"`
+	ContextLength  json.RawMessage `json:"context_length,omitempty"`
+	TopProvider    json.RawMessage `json:"top_provider,omitempty"`
+	MaxInputTokens json.RawMessage `json:"max_input_tokens,omitempty"`
+}
+
+// ModelCapabilities describes the selected model on the resolved route.
+type ModelCapabilities struct {
+	ImageInput ImageSupport
+	// A nil list means the effort levels are unknown. An empty, non-nil
+	// list means the route does not support an effort override.
+	ReasoningEfforts []string
+	ContextLimits    ModelContextLimits
 }
 
 // Account identitas + kredit dari GET /api/me (kontrak PLAN/09 §2b).

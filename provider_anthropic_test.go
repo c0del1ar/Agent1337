@@ -26,7 +26,7 @@ func TestAnthropicConnectionThroughRuntime(t *testing.T) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/models":
 			if r.URL.Query().Get("after_id") == "first" {
-				fmt.Fprint(w, `{"data":[{"id":"second"}],"has_more":false}`)
+				fmt.Fprint(w, `{"data":[{"id":"second","max_input_tokens":16384}],"has_more":false}`)
 			} else {
 				fmt.Fprint(w, `{"data":[{"id":"first"}],"has_more":true,"last_id":"first"}`)
 			}
@@ -80,9 +80,14 @@ data: {"type":"message_stop"}
 	if _, err = app.CustomProvidersSave([]providerapi.CustomProvider{cp}); err == nil {
 		t.Fatal("protocol change reused connection identity")
 	}
-	client, err := agent.ProviderFromSettings(app.db, func() (string, error) { t.Fatal("read managed key"); return "", nil }, "")(app.ctx)
+	clientFor := agent.ProviderFromSettingsWithCapabilities(app.db,
+		func() (string, error) { t.Fatal("read managed key"); return "", nil }, "", app.chatModelCapabilities)
+	client, err := clientFor(app.ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := client.InputBudget(); got != 16384 {
+		t.Fatalf("native input-only budget = %d, want 16,384", got)
 	}
 	res, err := client.StreamChat(app.ctx, llm.Request{Messages: []llm.Message{{Role: "user", Content: "hello"}}}, func(llm.StreamEvent) error { return nil })
 	if err != nil || res.Content != "hello" || res.FinishReason != "stop" {

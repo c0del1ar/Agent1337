@@ -561,7 +561,11 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	if budget <= 0 {
 		budget = llm.ChatInputBudget(0)
 	}
-	mandatory := estimateContextTokens(append(msgs[:len(msgs):len(msgs)], msg), ToolDefinitions(tools))
+	workspaceTokens := estimateContextTokens(msgs, ToolDefinitions(tools))
+	if workspaceTokens >= budget {
+		return nil, fmt.Errorf("%w (estimated %d tokens, budget %d)", errChatWorkspaceTooLarge, workspaceTokens, budget)
+	}
+	mandatory := workspaceTokens + estimateContextTokens([]llm.Message{msg}, nil)
 	if mandatory > budget {
 		return nil, fmt.Errorf("%w (estimated %d tokens, budget %d)", errChatInputTooLarge, mandatory, budget)
 	}
@@ -773,6 +777,7 @@ func messageBody(text string, inputs []store.MessageInput) string {
 }
 
 var errChatInputTooLarge = errors.New("current input exceeds the estimated context budget")
+var errChatWorkspaceTooLarge = errors.New("workspace context exceeds the model's input budget")
 
 const (
 	summaryFormatIncompatible = "incompatible"

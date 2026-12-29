@@ -29,6 +29,9 @@
 - Multi-agent workers can be spawned by the orchestrator; each worker has its
   own objective/status/result and can be canceled (including a subtree).
 - Context compaction summarizes older history when the conversation grows.
+  The context budget accounts for any smaller limit discovered for the active
+  model. If workspace instructions and tools already exceed that budget,
+  choose a larger-context model or use `/reply` for a text-only request.
 
 ## Autonomy modes
 

@@ -6,14 +6,6 @@ import (
 	"strings"
 )
 
-// ModelCapabilities describes features supported by the selected model on
-// the resolved route. A nil ReasoningEfforts means the levels are unknown;
-// an empty, non-nil list means the route does not support an effort override.
-type ModelCapabilities struct {
-	ImageInput       ImageSupport
-	ReasoningEfforts []string
-}
-
 var reasoningEffortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
 // ModelReasoningEfforts reads optional Chat Completions capability metadata.

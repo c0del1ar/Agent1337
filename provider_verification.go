@@ -265,6 +265,7 @@ func (a *App) setModelsCacheAt(seq uint64, cfg providerRouteConfig, models []pro
 		capabilities: providerapi.ModelCapabilities{
 			ImageInput:       providerapi.ModelImageSupport(models, cfg.Model),
 			ReasoningEfforts: providerapi.ModelReasoningEfforts(models, cfg.Model, cfg.Protocol),
+			ContextLimits:    providerapi.ContextLimitsForModel(models, cfg.Model),
 		},
 	}
 	for len(a.modelsCache) > 64 {

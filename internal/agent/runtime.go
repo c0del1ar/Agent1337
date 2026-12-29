@@ -456,6 +456,8 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 			message = "The attached image changed after it was added. Attach the current file in a new message to send it."
 		} else if errors.Is(err, errTextReplyImage) {
 			message = "Text replies can include attached text and pastes. Turn off Send image and try again."
+		} else if errors.Is(err, errChatWorkspaceTooLarge) {
+			message = "The workspace context exceeds this model’s input budget. Choose a model with a larger context window or use /reply for text-only work."
 		} else if errors.Is(err, errChatInputTooLarge) {
 			message = "The prompt and attachments exceed the estimated context budget. Shorten the message or remove an attachment."
 		}
@@ -1054,6 +1056,8 @@ func ProviderFromSettingsWithCapabilities(db *store.DB, keyFunc func() (string, 
 		if modelCapabilities != nil {
 			capabilities := modelCapabilities(settings, cfg)
 			cfg.ImageInput = capabilities.ImageInput
+			cfg.ContextWindowTokens = capabilities.ContextLimits.WindowTokens
+			cfg.MaxInputTokens = capabilities.ContextLimits.InputTokens
 			effort := unquote(settings["provider.reasoning_effort"])
 			if cfg.Protocol != providerapi.ProtocolAnthropic && slices.Contains(capabilities.ReasoningEfforts, effort) {
 				cfg.ReasoningEffort = effort

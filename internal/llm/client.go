@@ -23,6 +23,7 @@ type Config struct {
 	APIKey              string
 	Model               string
 	ContextWindowTokens int // optional model limit supplied by the route
+	MaxInputTokens      int // optional input-only limit, with no output reserve to subtract
 	ImageInput          providerapi.ImageSupport
 	Timeout             time.Duration // per request (default 120s)
 	// ReasoningEffort low|medium|high — kosong = auto (field tidak
@@ -53,19 +54,23 @@ func New(cfg Config) *Client {
 	}
 }
 
-// InputBudget reserves space for generation. Providers without model
-// metadata share an estimated budget rather than a claimed model capacity.
+// DefaultChatContextWindow is the estimated window when model capacity is unknown.
 const DefaultChatContextWindow = 131_072
 
 func ChatInputBudget(window int) int {
 	if window <= 0 {
 		window = DefaultChatContextWindow
 	}
-	return max(window-4096, window/2)
+	return max(1, window-4096, window/2)
 }
 
+// InputBudget leaves headroom for generation and applies tighter provider limits.
 func (c *Client) InputBudget() int {
-	return ChatInputBudget(c.cfg.ContextWindowTokens)
+	budget := min(ChatInputBudget(c.cfg.ContextWindowTokens), ChatInputBudget(0))
+	if c.cfg.MaxInputTokens > 0 {
+		budget = min(budget, c.cfg.MaxInputTokens)
+	}
+	return budget
 }
 
 func (c *Client) RejectsImageInput() bool {
