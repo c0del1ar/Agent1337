@@ -465,3 +465,43 @@ func TestContextNoticeTracksHistoryAndApprovedInputsWhenRefreshFails(t *testing.
 		t.Fatalf("failed refresh overwrote the saved summary: %+v, %v", stored, err)
 	}
 }
+
+func TestContextPreservesUnsupportedSummaryAndUsesBoundedHistory(t *testing.T) {
+	rt, db, prompts := newCompactionRuntime(t, "A replacement summary")
+	ctx := t.Context()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := bigHistory(t, db, conv.ID, 2, 56_000)
+	futureVersion := store.CurrentCompactionFormat + 1
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO compaction (conversation_id, summary, covered_until, message_count, updated_at, format_version)
+		VALUES (?, 'A summary from a newer app', ?, 1, 1, ?)`, conv.ID, history[0].ID, futureVersion); err != nil {
+		t.Fatal(err)
+	}
+
+	messages, notice, err := rt.prepareChatContext(ctx, conv.ID, "Summarize the workshop decisions.", nil, "", 180_000, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notice.SummaryRefresh != summaryFormatIncompatible || notice.CompactedMessages != 0 || notice.SummaryThrough != "" || notice.OmittedMessages == 0 {
+		t.Fatalf("unsupported summary was reported inaccurately: %+v", notice)
+	}
+	for _, message := range messages {
+		if strings.Contains(message.Content, "A summary from a newer app") {
+			t.Fatal("unsupported summary entered the request")
+		}
+	}
+	if len(*prompts) != 0 {
+		t.Fatalf("unsupported summary caused %d new summary requests", len(*prompts))
+	}
+	saved, ok, err := db.GetCompaction(ctx, conv.ID)
+	if err != nil || !ok || saved.FormatVersion != futureVersion || saved.Summary != "A summary from a newer app" {
+		t.Fatalf("unsupported summary changed: %+v, found %t, error %v", saved, ok, err)
+	}
+	rows, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(rows) != len(history) {
+		t.Fatalf("history was truncated in storage: %d messages, error %v", len(rows), err)
+	}
+}

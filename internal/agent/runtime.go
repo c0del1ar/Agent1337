@@ -518,7 +518,7 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	if err == nil && rejectImages && slices.ContainsFunc(msgs, func(msg llm.Message) bool { return len(msg.Images) > 0 }) {
 		return nil, usage, errChatImageUnsupported
 	}
-	if err != nil || usage.OmittedMessages == 0 {
+	if err != nil || usage.OmittedMessages == 0 || usage.SummaryRefresh == summaryFormatIncompatible {
 		return msgs, usage, err
 	}
 	if time.Now().Before(r.compactionRetryAfter[convID]) {

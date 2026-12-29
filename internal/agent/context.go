@@ -479,15 +479,19 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// bukan menambah beban di sampingnya.
 	var compactedCount int
 	var summaryThrough string
-	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok && comp.Summary != "" {
-		compactedCount = comp.MessageCount
-		summaryThrough = comp.CoveredUntil
-		msgs = append(msgs, llm.Message{
-			Role: llm.RoleUser,
-			Content: fmt.Sprintf(
-				"COMPACTED HISTORY (summary of %d earlier messages that fell out of the context budget; their full text is NOT available anymore):\n%s",
-				comp.MessageCount, comp.Summary),
-		})
+	var incompatibleSummary bool
+	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok {
+		incompatibleSummary = comp.FormatVersion != store.CurrentCompactionFormat
+		if !incompatibleSummary && comp.Summary != "" {
+			compactedCount = comp.MessageCount
+			summaryThrough = comp.CoveredUntil
+			msgs = append(msgs, llm.Message{
+				Role: llm.RoleUser,
+				Content: fmt.Sprintf(
+					"COMPACTED HISTORY (summary of %d earlier messages that fell out of the context budget; their full text is NOT available anymore):\n%s",
+					comp.MessageCount, comp.Summary),
+			})
+		}
 	}
 
 	// Pesan user giliran ini + metadata attachment (isi file tidak
@@ -603,6 +607,9 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 			CurrentInputs:     contextInputReceipts(current.Inputs, sentImageIDs),
 		}
 		if keepFrom > 0 {
+			if incompatibleSummary {
+				usage.SummaryRefresh = summaryFormatIncompatible
+			}
 			usage.OmittedRange = &ContextMessageRange{
 				FirstMessageID: rows[0].ID,
 				LastMessageID:  rows[keepFrom-1].ID,
@@ -757,6 +764,8 @@ func messageBody(text string, inputs []store.MessageInput) string {
 }
 
 var errChatInputTooLarge = errors.New("current input exceeds the estimated context budget")
+
+const summaryFormatIncompatible = "incompatible"
 
 // ContextUsage describes the request that was built, without exposing the
 // contents of the summary or the user's documents in the UI event.

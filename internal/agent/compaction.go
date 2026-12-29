@@ -230,6 +230,9 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, convID string, dr
 	prevSummary := ""
 	prevCount := 0
 	if hasPrev {
+		if prev.FormatVersion != store.CurrentCompactionFormat {
+			return fmt.Errorf("agent: unsupported saved compaction format %d", prev.FormatVersion)
+		}
 		prevSummary = prev.Summary
 		prevCount = prev.MessageCount
 	}
@@ -260,6 +263,7 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, convID string, dr
 	return r.db.SaveCompaction(ctx, store.CompactionRow{
 		ConversationID: convID,
 		Summary:        summary,
+		FormatVersion:  store.CurrentCompactionFormat,
 		CoveredUntil:   lastID,
 		MessageCount:   prevCount + included,
 		UpdatedAt:      time.Now().Unix(),

@@ -45,6 +45,9 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
         )}
         {notice.summaryRefresh === "failed" && <p role="status">The summary could not be refreshed for this turn.</p>}
         {notice.summaryRefresh === "deferred" && <p>Summary refresh is paused briefly after a failed attempt.</p>}
+        {notice.summaryRefresh === "incompatible" && (
+          <p role="status">This version of Agent1337 can’t read the saved summary. Your full conversation is still available.</p>
+        )}
         {notice.currentInputs && notice.currentInputs.length > 0 && (
           <div>
             <h3>Inputs for this turn</h3>

@@ -31,6 +31,7 @@ func TestCompactionRoundTrip(t *testing.T) {
 	row := CompactionRow{
 		ConversationID: "c_1",
 		Summary:        "ringkasan percakapan awal",
+		FormatVersion:  CurrentCompactionFormat,
 		CoveredUntil:   "m_01J",
 		MessageCount:   12,
 		UpdatedAt:      1000,
@@ -58,7 +59,7 @@ func TestCompactionUpsertReplaces(t *testing.T) {
 	if err := db.SaveCompaction(ctx, first); err != nil {
 		t.Fatalf("SaveCompaction v1: %v", err)
 	}
-	second := CompactionRow{ConversationID: "c_1", Summary: "v1 + tambahan", CoveredUntil: "m_01Z", MessageCount: 9, UpdatedAt: 2}
+	second := CompactionRow{ConversationID: "c_1", Summary: "v1 + tambahan", CoveredUntil: "m_01Z", MessageCount: 9, UpdatedAt: 2, FormatVersion: CurrentCompactionFormat}
 	if err := db.SaveCompaction(ctx, second); err != nil {
 		t.Fatalf("SaveCompaction v2: %v", err)
 	}
@@ -77,5 +78,25 @@ func TestCompactionUpsertReplaces(t *testing.T) {
 	}
 	if rows != 1 {
 		t.Errorf("baris untuk c_1 = %d, ingin 1 (upsert, bukan append)", rows)
+	}
+}
+
+func TestSaveCompactionLeavesFutureFormatIntact(t *testing.T) {
+	db := openCompactionDB(t)
+	ctx := t.Context()
+	futureVersion := CurrentCompactionFormat + 1
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO compaction (conversation_id, summary, covered_until, message_count, updated_at, format_version)
+		VALUES ('workshop', 'Future summary', 'm_1', 1, 1, ?)`, futureVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveCompaction(ctx, CompactionRow{
+		ConversationID: "workshop", Summary: "Older writer", CoveredUntil: "m_2", MessageCount: 2, UpdatedAt: 2,
+	}); err == nil {
+		t.Fatal("a writer with an older format replaced the saved summary")
+	}
+	got, ok, err := db.GetCompaction(ctx, "workshop")
+	if err != nil || !ok || got.Summary != "Future summary" || got.FormatVersion != futureVersion || got.CoveredUntil != "m_1" {
+		t.Fatalf("future summary changed: %+v, found %t, error %v", got, ok, err)
 	}
 }
