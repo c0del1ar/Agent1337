@@ -10,6 +10,7 @@ import { MessageErrorBoundary } from "./chat/MessageErrorBoundary";
 import { MessageView, messageKey } from "./chat/MessageView";
 import { LiveTurn } from "./chat/LiveTurn";
 import { TurnContextNotice } from "./chat/TurnContextNotice";
+import { ResponseOutcome } from "./chat/ResponseOutcome";
 import { useChatFollow } from "./chat/useChatFollow";
 import { AskUserCard, ElicitForm } from "./chat/UserPrompts";
 import { AssessmentSummaryCard } from "./chat/AssessmentSummaryCard";
@@ -61,6 +62,7 @@ export function ChatArea({
   const dismissChatError = useChatStore((s) => s.dismissChatError);
   const turnCapped = useChatStore((s) => s.turnCapped);
   const turnPartial = useChatStore((s) => s.turnPartial);
+  const cappedRunId = useChatStore((s) => s.cappedRunId);
   const contextNotice = useChatStore((s) => s.contextNotice);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
@@ -131,6 +133,16 @@ export function ChatArea({
     });
     return list;
   }, [messages, chatError, dismissedErrorKeys]);
+
+  const liveOutcome = turnCapped ? "iteration_cap" : (turnPartial || undefined);
+  const canContinue = liveOutcome === "iteration_cap" || liveOutcome === "partial";
+  const latestResponse = useMemo(
+    () => [...renderedMessages].reverse().find(({ m }) => m.role === "assistant"),
+    [renderedMessages],
+  );
+  const outcomeRowKey = !streaming && !finalizing && liveOutcome && latestResponse?.m.responseState === liveOutcome &&
+      (!cappedRunId || latestResponse.m.runId === cappedRunId)
+    ? latestResponse.key : undefined;
 
   const dismissStickyError = useCallback(() => {
     if (!chatError) return;
@@ -272,6 +284,8 @@ export function ChatArea({
                     m={m}
                     showThinking={showThinking}
                     approvalPending={m.toolResults?.some((result) => result.taskId && pendingGateIds.has(result.taskId))}
+                    announceOutcome={key === outcomeRowKey}
+                    onContinue={key === outcomeRowKey && canContinue ? onContinue : undefined}
                     onRetry={chatError?.userMessageId === m.id ? undefined : onRetry}
                   />
                 </MessageErrorBoundary>
@@ -311,16 +325,10 @@ export function ChatArea({
                 <AskUserCard e={e} />
               </MessageErrorBoundary>
             ))}
-            {(turnCapped || turnPartial) && !streaming && (
-              <div className="banner banner--info" role="status">
-                {turnPartial === "incomplete_reply" ? "The model did not return a complete text reply."
-                  : turnPartial === "output_limit" ? "The response ended at the model’s output limit."
-                    : turnPartial ? "Model output ended early. Partial work was saved."
-                      : "Iteration limit reached. Partial work was saved."}
-                {(turnCapped || turnPartial === "partial") && (
-                  <button className="btn btn--ghost" onClick={onContinue}>Continue</button>
-                )}
-              </div>
+            {liveOutcome && !streaming && !outcomeRowKey && (
+              <ResponseOutcome outcome={liveOutcome} live
+                action={canContinue && <button type="button" className="btn btn--ghost" onClick={onContinue}>Continue</button>}
+              />
             )}
             {!streaming && (turnAwaitingGate || pendingGateTasks.length > 0) && (
               <div className="banner banner--warn gate-paused-banner" role="status">

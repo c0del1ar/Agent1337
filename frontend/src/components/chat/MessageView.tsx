@@ -5,6 +5,7 @@ import { useChatStore } from "../../stores/chatStore";
 import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { ZCodeToolRow } from "./ZCodeToolRow";
+import { ResponseOutcome, responseOutcome } from "./ResponseOutcome";
 
 /**
  * Kunci render satu baris pesan. Dipakai juga sebagai kunci anchor rail
@@ -25,11 +26,15 @@ export const MessageView = memo(function MessageView({
   m,
   showThinking,
   approvalPending,
+  announceOutcome = false,
+  onContinue,
   onRetry,
 }: {
   m: ChatMessageRow;
   showThinking: boolean;
   approvalPending?: boolean;
+  announceOutcome?: boolean;
+  onContinue?: () => void;
   onRetry?: (messageId: string) => void;
 }) {
   const openTask = useChatStore((s) => s.onOpenTask);
@@ -57,9 +62,8 @@ export const MessageView = memo(function MessageView({
   }, [m.toolCalls, m.toolResults]);
 
   const lastLead = [...toolPairs].reverse().find(({ call }) => call.leadText)?.call.leadText;
-  const partial = m.responseState === "partial" || m.responseState === "iteration_cap" ||
-    m.responseState === "output_limit" || m.responseState === "incomplete_reply" ||
-    m.responseState === "provider_error" || m.responseState === "interrupted";
+  const outcome = responseOutcome(m.responseState);
+  const partial = outcome !== undefined && outcome !== "waiting_approval";
   const answer = (!m.responseState || partial) && lastLead === m.content ? "" : m.content;
   const hasWork = toolPairs.length > 0 || Boolean(showThinking && m.reasoning);
   const failureCount = toolPairs.filter(({ result }) =>
@@ -188,8 +192,7 @@ export const MessageView = memo(function MessageView({
           }}>
             Work{toolPairs.length > 0 && ` · ${toolPairs.length} ${toolPairs.length === 1 ? "step" : "steps"}`}
             {failureCount > 0 && ` · ${failureCount} failed`}
-            {partial && " · Partial"}
-            {m.responseState === "waiting_approval" && " · Needs approval"}
+            {approvalPending && " · Needs approval"}
           </summary>
           {showThinking && m.reasoning && (
             <details className="zcode-thoughts">
@@ -211,9 +214,14 @@ export const MessageView = memo(function MessageView({
           ))}
         </details>
       )}
+      {outcome && (
+        <ResponseOutcome outcome={outcome} results={toolPairs.map(({ result }) => result)}
+          hasAnswer={Boolean(answer)} live={announceOutcome}
+          action={onContinue && <button type="button" className="btn btn--ghost" onClick={onContinue}>Continue</button>}
+        />
+      )}
       {answer && (
         <div className="zcode-msg-body md chat-response">
-          {partial && <p className="chat-submission-state">Partial response</p>}
           <Suspense fallback={<PlainTextBody text={answer} />}>
             <MarkdownBody text={answer} conversationId={m.conversationId} />
           </Suspense>

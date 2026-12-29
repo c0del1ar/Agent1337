@@ -30,6 +30,7 @@ export interface ToolResultRecord {
   status: string;
   taskId?: string;
   error?: string;
+  summary?: { status?: string };
 }
 
 export interface MessageInput {
