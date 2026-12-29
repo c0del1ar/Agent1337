@@ -311,7 +311,7 @@ func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("persistUserMessage: %v", err)
 	}
-	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, text, nil, id, 0)
+	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, text, nil, id, 0, false)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
@@ -409,5 +409,59 @@ func BenchmarkHistoryTrim(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		historyTrim(rows, HistoryBudgetChars)
+	}
+}
+
+func TestContextNoticeTracksHistoryAndApprovedInputsWhenRefreshFails(t *testing.T) {
+	rt, db, seen := newCompactionRuntime(t, "")
+	ctx := t.Context()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := bigHistory(t, db, conv.ID, 2, 56_000)
+	if err := db.SaveCompaction(ctx, store.CompactionRow{
+		ConversationID: conv.ID, Summary: "The previous summary is retained.", CoveredUntil: history[0].ID,
+		MessageCount: 1, UpdatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	current := store.Message{
+		ID: ulidish(5), ConversationID: conv.ID, Role: "user", Content: "Summarize the decision",
+		Inputs: []store.MessageInput{
+			{ID: "notes", Name: "notes.md", Kind: "excerpt", Text: "Confirm the agenda.", Truncated: true},
+			{ID: "paste", Name: "Pasted text", Kind: "paste", Text: "One planning item."},
+			{ID: "reference", Name: "outline.pdf", Kind: "reference"},
+		},
+	}
+	if err := db.InsertMessage(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	messages, notice, err := rt.prepareChatContext(ctx, conv.ID, current.Content, nil, current.ID, 180_000, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notice.OmittedMessages != 3 || notice.OmittedRange == nil ||
+		notice.OmittedRange.FirstMessageID != history[0].ID || notice.OmittedRange.LastMessageID != history[2].ID {
+		t.Fatalf("wrong omitted range: %+v", notice)
+	}
+	if notice.CompactedMessages != 1 || notice.SummaryThrough != history[0].ID || notice.SummaryRefresh != "failed" {
+		t.Fatalf("saved summary was not reported accurately: %+v", notice)
+	}
+	if !strings.Contains(messages[len(messages)-1].Content, current.Inputs[0].Text) {
+		t.Fatal("approved excerpt was missing from the turn")
+	}
+	if len(notice.CurrentInputs) != 3 || notice.CurrentInputs[0] != (ContextInputReceipt{
+		Name: "notes.md", Kind: "excerpt", Bytes: len(current.Inputs[0].Text), Truncated: true,
+	}) || notice.CurrentInputs[1].Kind != "paste" || notice.CurrentInputs[2].Kind != "reference" {
+		t.Fatalf("wrong input receipts: %+v", notice.CurrentInputs)
+	}
+	_, after, err := rt.prepareChatContext(ctx, conv.ID, current.Content, nil, current.ID, 180_000, false)
+	if err != nil || after.SummaryRefresh != "deferred" || len(*seen) != 1 {
+		t.Fatalf("summary refresh was not deferred: %+v, %v, attempts=%d", after, err, len(*seen))
+	}
+	stored, ok, err := db.GetCompaction(ctx, conv.ID)
+	if err != nil || !ok || stored.CoveredUntil != history[0].ID {
+		t.Fatalf("failed refresh overwrote the saved summary: %+v, %v", stored, err)
 	}
 }

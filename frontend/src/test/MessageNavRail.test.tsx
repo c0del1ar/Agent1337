@@ -114,6 +114,39 @@ describe("message history rail", () => {
     expect(marks[0].getAttribute("aria-current")).toBeNull();
   });
 
+  it("shows the last request's context details and jumps to a summarized message", () => {
+    const { container } = mount(conversation(3));
+    const store = useChatStore.getState();
+    const notice = {
+      convId: "c1", runId: "active", estimatedTokens: 2800, inputBudget: 16000,
+      omittedMessages: 2, compactedMessages: 1, summaryThrough: "u0",
+      omittedRange: { firstMessageId: "u0", lastMessageId: "a0" },
+      currentInputs: [
+        { name: "notes.md", kind: "excerpt" as const, truncated: true, bytes: 512 },
+        { name: "figure.png", kind: "reference" as const },
+      ],
+      summaryRefresh: "failed" as const,
+    };
+    act(() => {
+      store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
+      store.applyContextNotice({ ...notice, runId: "stale" });
+    });
+    expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
+    act(() => store.applyContextNotice(notice));
+    fireEvent.click(screen.getByText("Context adjusted for this turn"));
+    expect(screen.getByText(/Bounded excerpt included/)).toHaveTextContent("512 bytes");
+    expect(screen.getByText(/Reference only/)).toHaveTextContent("figure.png");
+    expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show last omitted message" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show last summarized message" }));
+    expect(container.querySelector('[data-nav-anchor="u0"]')).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Jump to latest messages" })).toBeInTheDocument();
+
+    act(() => store.applyTurnStart({ convId: "c1", runId: "next", msgId: "next-response" }));
+    expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
+  });
+
   it("keeps a stable mark for a user row that has no id yet", () => {
     const rows = [
       msg({ id: "", role: "user", content: "optimistic", createdAt: 1700000000 }),

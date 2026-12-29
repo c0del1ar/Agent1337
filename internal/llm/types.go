@@ -127,12 +127,12 @@ func (e *ErrAuth) Error() string {
 	return fmt.Sprintf("llm: auth gagal (HTTP %d) — periksa API key/endpoint di Settings", e.Status)
 }
 
-// ErrStatus error HTTP lain yang tidak di-retry (400/404/422/…).
-// Body disertakan di pesan — tanpa itu user hanya melihat "HTTP 400"
-// padahal provider menjelaskan penyebabnya di body.
+// ErrStatus carries the provider HTTP status, redacted response text, and
+// the Retry-After header for callers with a retry policy.
 type ErrStatus struct {
-	Status int
-	Body   string
+	Status     int
+	Body       string
+	RetryAfter string
 }
 
 func (e *ErrStatus) Error() string {

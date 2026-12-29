@@ -23,8 +23,9 @@ import (
 // lupa tidak memanggil TaskSummary untuk pending_confirmation, dan bug
 // seperti itu hanya muncul di jalur worker yang lebih jarang diuji.
 type loopSpec struct {
-	msgs   []llm.Message
-	client *llm.Client
+	msgs     []llm.Message
+	client   *llm.Client
+	textOnly bool
 
 	// convID: tempat pesan orkestrator/worker disimpan (worker punya
 	// conversation sendiri).
@@ -84,8 +85,9 @@ type loopOutcome struct {
 	// tawarkan lanjut). Berbeda dari interrupted: ini bukan kegagalan,
 	// tapi batas desain — pemanggil melaporkannya sebagai
 	// iteration_cap, bukan complete/error.
-	capped  bool
-	partial bool
+	capped      bool
+	partial     bool
+	outputLimit bool
 	// pendingTasks berisi task ID yang hasil tool-nya masih diparkir
 	// menunggu keputusan user (pending_confirmation). Runtime memakai
 	// ini untuk melaporkan akhir giliran sebagai waiting_approval, bukan
@@ -126,7 +128,7 @@ func transientLLMErr(err error) bool {
 	}
 	var st *llm.ErrStatus
 	if errors.As(err, &st) {
-		return st.Status == 429
+		return st.Status == 429 || st.Status >= 500
 	}
 	var redirect *llm.ErrRedirect
 	return !errors.As(err, &redirect)
@@ -283,7 +285,10 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		// mematikan giliran di tengah pekerjaan. Tiap attempt baru
 		// meregenerasi jawaban dari awal — chat:reset diberitahu ke UI
 		// supaya teks in-flight attempt putus tidak menggandakan.
-		tools := ToolDefinitions(r.turnToolsFiltered(ctx))
+		var tools []llm.ToolDefinition
+		if !spec.textOnly {
+			tools = ToolDefinitions(r.turnToolsFiltered(ctx))
+		}
 		if spec.emit && estimateContextTokens(msgs, tools) > client.InputBudget() {
 			if i == 0 {
 				out.err = errChatInputTooLarge
@@ -293,56 +298,67 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			}
 			break
 		}
-		for outer := 0; ; outer++ {
-			result, err = client.StreamChatWithRetry(ctx, llm.Request{
-				Model:    "", // client cfg
-				Messages: msgs,
-				Tools:    tools,
-			}, func(e llm.StreamEvent) error {
-				switch {
-				case e.Type == "delta" && e.Content != "":
-					// Pikiran yang tertahan harus tampil SEBELUM jawaban.
-					thoughts.flush()
-					deltas.add(e.Content)
-				case e.Type == "reasoning" && e.Content != "":
-					// Teks yang sudah tertahan mendahului pikiran ini —
-					// tanpa flush di sini, ambang waktu coalescer bisa
-					// memancarkan pikiran sebelum jawaban yang lebih awal.
-					deltas.flush()
-					// Thinking model: fragmen reasoning dikirim sebagai event
-					// terpisah supaya UI bisa menampilkannya sebagai "thoughts",
-					// bukan mencampurnya ke jawaban.
-					thoughts.add(e.Content)
-				case e.Type == "finish":
-					flushStream()
-				}
-				return nil
-			}, func(int, error) {
-				// Attempt baru mulai dari nol: buang sisa fragmen attempt
-				// yang putus sebelum UI menyusun ulang.
-				thoughts.discard()
-				deltas.discard()
-				if spec.emit {
-					r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
+		request := llm.Request{Messages: msgs, Tools: tools}
+		onStream := func(e llm.StreamEvent) error {
+			switch {
+			case e.Type == "delta" && e.Content != "":
+				// Pikiran yang tertahan harus tampil SEBELUM jawaban.
+				thoughts.flush()
+				deltas.add(e.Content)
+			case e.Type == "reasoning" && e.Content != "":
+				// Teks yang sudah tertahan mendahului pikiran ini —
+				// tanpa flush di sini, ambang waktu coalescer bisa
+				// memancarkan pikiran sebelum jawaban yang lebih awal.
+				deltas.flush()
+				// Thinking model: fragmen reasoning dikirim sebagai event
+				// terpisah supaya UI bisa menampilkannya sebagai "thoughts",
+				// bukan mencampurnya ke jawaban.
+				thoughts.add(e.Content)
+			case e.Type == "finish":
+				flushStream()
+			}
+			return nil
+		}
+		if spec.textOnly {
+			result, err = client.StreamTextWithRetry(ctx, request, onStream, func(retry llm.TextRetryNotice) {
+				if spec.emit && r.emit != nil {
+					r.emit.Emit("chat:retry", retryPayload{
+						ConvID: spec.convID, MsgID: spec.msgID,
+						Attempt: retry.Attempt, Max: retry.Max,
+						RetryAt: retry.RetryAt.UnixMilli(), Error: friendlyTurnError(retry.Cause),
+					})
 				}
 			})
-			// Iterasi berakhir (normal, error, atau akan retry): sisa buffer
-			// tidak boleh menggantung sampai iterasi berikutnya — dan event
-			// tool di bawah harus datang SETELAH teks yang mendahuluinya.
 			flushStream()
-			if err == nil || !transientLLMErr(err) || ctx.Err() != nil || outer >= streamOuterRetries {
-				break
-			}
-			if spec.emit {
-				r.emit.Emit("chat:retry", retryPayload{
-					ConvID: spec.convID, MsgID: spec.msgID,
-					Attempt: outer + 1, Max: streamOuterRetries, Error: err.Error(),
+		} else {
+			for outer := 0; ; outer++ {
+				result, err = client.StreamChatWithRetry(ctx, request, onStream, func(int, error) {
+					// Attempt baru mulai dari nol: buang sisa fragmen attempt
+					// yang putus sebelum UI menyusun ulang.
+					thoughts.discard()
+					deltas.discard()
+					if spec.emit {
+						r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
+					}
 				})
-			}
-			r.log.Warn("agent: stream terputus, mencoba ulang", "conv", spec.convID, "attempt", outer+1, "err", err)
-			select {
-			case <-ctx.Done():
-			case <-time.After(streamOuterBackoff[outer]):
+				// Iterasi berakhir (normal, error, atau akan retry): sisa buffer
+				// tidak boleh menggantung sampai iterasi berikutnya — dan event
+				// tool di bawah harus datang SETELAH teks yang mendahuluinya.
+				flushStream()
+				if err == nil || !transientLLMErr(err) || ctx.Err() != nil || outer >= streamOuterRetries {
+					break
+				}
+				if spec.emit {
+					r.emit.Emit("chat:retry", retryPayload{
+						ConvID: spec.convID, MsgID: spec.msgID,
+						Attempt: outer + 1, Max: streamOuterRetries, Error: err.Error(),
+					})
+				}
+				r.log.Warn("agent: stream terputus, mencoba ulang", "conv", spec.convID, "attempt", outer+1, "err", err)
+				select {
+				case <-ctx.Done():
+				case <-time.After(streamOuterBackoff[outer]):
+				}
 			}
 		}
 		if err != nil {
@@ -366,16 +382,26 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		content = result.Content
 		turnReasoning = joinTurnThought(turnReasoning, result.Reasoning)
 
+		if spec.textOnly && (result.FinishReason == "tool_calls" || len(result.ToolCalls) != 0) {
+			out.err = errTextReplyTool
+			break
+		}
 		if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
 			incomplete := result.FinishReason == "length" ||
 				((result.FinishReason == "stop" || result.FinishReason == "") && strings.TrimSpace(content) == "")
-			if incomplete && i+1 < maxIter && len(toolCalls) == 0 && spec.emit {
+			if incomplete && spec.textOnly {
+				if recovered, ok := r.recoverTextReply(ctx, client, spec, msgs, content); ok {
+					content = recovered
+					incomplete = false
+				}
+			} else if incomplete && i+1 < maxIter && len(toolCalls) == 0 && spec.emit {
 				if recovered, ok := r.finishIncompleteDraft(ctx, client, spec, msgs, content); ok {
 					content = recovered
 					incomplete = false
 				}
 			}
 			out.partial = incomplete
+			out.outputLimit = incomplete && result.FinishReason == "length"
 			out.interrupted = ctx.Err() != nil
 			final = true
 			break
@@ -461,7 +487,7 @@ func (r *Runtime) finishIncompleteDraft(ctx context.Context, client *llm.Client,
 	if estimateContextTokens(recovery, nil) > client.InputBudget() {
 		return "", false
 	}
-	result, err := client.StreamChatOnce(ctx, llm.Request{Messages: recovery})
+	result, err := client.StreamChatOnce(ctx, llm.Request{Messages: recovery}, nil)
 	if err != nil || result == nil || result.FinishReason != "stop" ||
 		len(result.ToolCalls) != 0 || strings.TrimSpace(result.Content) == "" {
 		return "", false

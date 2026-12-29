@@ -12,6 +12,7 @@ export interface ProviderInfo {
   fromEnv?: boolean;
   /** Daftar model yang ditawarkan gateway — untuk picker pilihan user. */
   models?: string[];
+  imageInput?: "supported" | "unsupported";
   custom?: boolean;
   customName?: string;
   /** Session-only verification evidence for the active route. */

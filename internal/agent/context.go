@@ -6,6 +6,7 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -477,8 +478,10 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// sama seperti ledger: ia menggantikan pesan-pesan yang dibuang,
 	// bukan menambah beban di sampingnya.
 	var compactedCount int
+	var summaryThrough string
 	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok && comp.Summary != "" {
 		compactedCount = comp.MessageCount
+		summaryThrough = comp.CoveredUntil
 		msgs = append(msgs, llm.Message{
 			Role: llm.RoleUser,
 			Content: fmt.Sprintf(
@@ -498,15 +501,18 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// path asli. att:<id> tetap sah sebagai alias.
 	content := messageBody(userText, current.Inputs)
 	currentImages := map[string]bool{}
+	approvedImages := map[string]bool{}
 	for _, id := range current.Attachments {
 		currentImages[id] = current.SubmissionID == ""
 	}
 	for _, input := range current.Inputs {
 		if input.Kind == "image" {
 			currentImages[input.ID] = true
+			approvedImages[input.ID] = true
 		}
 	}
 	var images []string
+	sentImageIDs := make(map[string]bool)
 	for _, a := range attachments {
 		switch {
 		case a.Kind == "folder":
@@ -520,16 +526,24 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 			}
 			canonical, err := filepath.EvalSymlinks(a.Path)
 			if err != nil {
-				return nil, fmt.Errorf("an attached image is no longer available")
+				return nil, errChatImageUnavailable
 			}
 			if gateway.DeniedPath(ctx, db, a.Path) != "" || gateway.DeniedPath(ctx, db, canonical) != "" {
 				return nil, fmt.Errorf("an attached image is protected in Security & Privacy")
 			}
-			du, err := imageDataURL(canonical)
+			var expectedHash string
+			if approvedImages[a.ID] {
+				expectedHash = a.SHA256
+				if expectedHash == "" {
+					return nil, errChatImageChanged
+				}
+			}
+			du, err := imageDataURL(canonical, expectedHash)
 			if err != nil {
 				return nil, fmt.Errorf("context: lampiran gambar %s: %w", a.Filename, err)
 			}
 			images = append(images, du)
+			sentImageIDs[a.ID] = true
 			content += fmt.Sprintf(
 				"\n\n- attached image %q (%d bytes) — shown to you as an image; analyze it as part of the user's request. Its raw bytes are also available to file tools: pass %q as their file parameter.",
 				a.Filename, a.SizeBytes, a.Filename)
@@ -580,10 +594,21 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 		keepFrom--
 	}
 	if opts.Usage != nil {
-		opts.Usage.EstimatedTokens = mandatory + historySpent
-		opts.Usage.InputBudget = budget
-		opts.Usage.OmittedMessages = keepFrom
-		opts.Usage.CompactedMessages = compactedCount
+		usage := ContextUsage{
+			EstimatedTokens:   mandatory + historySpent,
+			InputBudget:       budget,
+			OmittedMessages:   keepFrom,
+			CompactedMessages: compactedCount,
+			SummaryThrough:    summaryThrough,
+			CurrentInputs:     contextInputReceipts(current.Inputs, sentImageIDs),
+		}
+		if keepFrom > 0 {
+			usage.OmittedRange = &ContextMessageRange{
+				FirstMessageID: rows[0].ID,
+				LastMessageID:  rows[keepFrom-1].ID,
+			}
+		}
+		*opts.Usage = usage
 	}
 	msgs = append(msgs, historyToProto(rows[keepFrom:])...)
 	return append(msgs, msg), nil
@@ -592,7 +617,7 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 // imageDataURL membaca file gambar menjadi data URI lengkap. MIME-nya
 // dari ekstensi — pilihan format vision yang didukung provider
 // OpenAI-compatible: png, jpeg, webp, gif.
-func imageDataURL(path string) (string, error) {
+func imageDataURL(path, expectedHash string) (string, error) {
 	mime, ok := imageMIME[strings.ToLower(filepath.Ext(path))]
 	if !ok {
 		return "", fmt.Errorf("format tidak didukung (png/jpeg/webp/gif saja)")
@@ -630,6 +655,9 @@ func imageDataURL(path string) (string, error) {
 	}
 	if len(raw) > maxImageSize {
 		return "", fmt.Errorf("the image exceeds the attachment size limit")
+	}
+	if expectedHash != "" && fmt.Sprintf("%x", sha256.Sum256(raw)) != expectedHash {
+		return "", errChatImageChanged
 	}
 	if len(raw) == 0 {
 		return "", fmt.Errorf("file kosong")
@@ -730,11 +758,49 @@ func messageBody(text string, inputs []store.MessageInput) string {
 
 var errChatInputTooLarge = errors.New("current input exceeds the estimated context budget")
 
+// ContextUsage describes the request that was built, without exposing the
+// contents of the summary or the user's documents in the UI event.
 type ContextUsage struct {
-	EstimatedTokens   int `json:"estimatedTokens"`
-	InputBudget       int `json:"inputBudget"`
-	OmittedMessages   int `json:"omittedMessages"`
-	CompactedMessages int `json:"compactedMessages"`
+	EstimatedTokens   int                   `json:"estimatedTokens"`
+	InputBudget       int                   `json:"inputBudget"`
+	OmittedMessages   int                   `json:"omittedMessages"`
+	CompactedMessages int                   `json:"compactedMessages"`
+	SummaryThrough    string                `json:"summaryThrough,omitempty"`
+	OmittedRange      *ContextMessageRange  `json:"omittedRange,omitempty"`
+	CurrentInputs     []ContextInputReceipt `json:"currentInputs,omitempty"`
+	SummaryRefresh    string                `json:"summaryRefresh,omitempty"`
+}
+
+type ContextMessageRange struct {
+	FirstMessageID string `json:"firstMessageId"`
+	LastMessageID  string `json:"lastMessageId"`
+}
+
+type ContextInputReceipt struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Bytes     int    `json:"bytes,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+func contextInputReceipts(inputs []store.MessageInput, sentImages map[string]bool) []ContextInputReceipt {
+	var receipts []ContextInputReceipt
+	for _, input := range inputs {
+		receipt := ContextInputReceipt{Name: input.Name, Kind: input.Kind}
+		switch input.Kind {
+		case "excerpt", "paste":
+			receipt.Bytes, receipt.Truncated = len(input.Text), input.Truncated
+		case "image":
+			if !sentImages[input.ID] {
+				continue
+			}
+		case "reference":
+		default:
+			continue
+		}
+		receipts = append(receipts, receipt)
+	}
+	return receipts
 }
 
 func estimateContextTokens(messages []llm.Message, tools []llm.ToolDefinition) int {

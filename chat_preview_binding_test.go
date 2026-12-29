@@ -84,3 +84,70 @@ func TestChatTextPrefixKeepsUTF8(t *testing.T) {
 		t.Fatalf("invalid UTF-8 clipping: length=%d truncated=%t", len(prefix), truncated)
 	}
 }
+
+func TestChatOpenPreviewOnlyLaunchesAnAuthorizedPDF(t *testing.T) {
+	root := t.TempDir()
+	db, err := store.Open(filepath.Join(root, "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	app := &App{ctx: ctx, workspace: root, db: db}
+	conv, err := db.CreateConversation(ctx, "Notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := db.CreateConversation(ctx, "Other", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "outline.pdf")
+	pdf := []byte("%PDF-1.7\n%%EOF\n")
+	if err := os.WriteFile(path, pdf, 0600); err != nil {
+		t.Fatal(err)
+	}
+	attachment, err := app.registerAttachment(path, "sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertMessage(ctx, store.Message{
+		ConversationID: conv.ID, Role: "user", Content: "See the outline", Attachments: []string{attachment.ID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var launched []string
+	launch := func(path string) error {
+		launched = append(launched, path)
+		return nil
+	}
+	preview, err := app.ChatPreview(conv.ID, attachment.ID)
+	if err != nil || preview.Format != "unsupported" || !preview.ExternalOpen || preview.SizeBytes != int64(len(pdf)) {
+		t.Fatalf("unexpected PDF preview: %+v, %v", preview, err)
+	}
+	if err := app.openRegisteredChatPDF(other.ID, attachment.ID, launch); err == nil {
+		t.Fatal("a different conversation could open this PDF")
+	}
+	if err := app.openRegisteredChatPDF(conv.ID, attachment.ID, launch); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := filepath.EvalSymlinks(path)
+	if err != nil || len(launched) != 1 || launched[0] != expected {
+		t.Fatalf("unexpected launches: %v, %v", launched, err)
+	}
+	if err := os.WriteFile(path, []byte("Not a PDF"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.openRegisteredChatPDF(conv.ID, attachment.ID, launch); err == nil {
+		t.Fatal("a non-PDF with a .pdf extension was opened")
+	}
+	if err := os.WriteFile(path, pdf, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetSetting(ctx, gateway.SettingPathDeny, mustSettingJSON(t, expected)); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.openRegisteredChatPDF(conv.ID, attachment.ID, launch); err == nil || len(launched) != 1 {
+		t.Fatalf("protected PDF was opened: %v, %v", launched, err)
+	}
+}

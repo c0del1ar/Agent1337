@@ -13,6 +13,7 @@ interface MessageNavRailProps {
   scrollRef: RefObject<HTMLDivElement | null>;
   /** Peta kunci pesan → elemen anchor di timeline. */
   anchors: RefObject<Map<string, HTMLElement>>;
+  onJump?: () => void;
 }
 
 /**
@@ -26,7 +27,7 @@ const MIN_ITEMS = 2;
  * Conversation shortcuts in a disclosure beside the reading area. The
  * current item follows scroll position and each item jumps to its message.
  */
-export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProps) {
+export function MessageNavRail({ items, scrollRef, anchors, onJump }: MessageNavRailProps) {
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -63,6 +64,7 @@ export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProp
       const container = scrollRef.current;
       const el = anchors.current?.get(item.key);
       if (!container || !el) return;
+      onJump?.();
       setActive(index);
       // Judul pesan diletakkan sedikit di bawah tepi atas, bukan tepat di
       // tepi — pesan yang menempel di border terbaca seperti terpotong.
@@ -75,7 +77,7 @@ export function MessageNavRail({ items, scrollRef, anchors }: MessageNavRailProp
         container.scrollTop = Math.max(0, offset);
       }
     },
-    [scrollRef, anchors],
+    [scrollRef, anchors, onJump],
   );
 
   const marks = useMemo(

@@ -3,6 +3,7 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Composer } from "../components/Composer";
 import { useChatStore } from "../stores/chatStore";
+import { useProviderStore } from "../stores/providerStore";
 import { useToastStore } from "../stores/toastStore";
 import * as wails from "../lib/wails";
 import type { ConversationDetail } from "../lib/wails";
@@ -45,6 +46,7 @@ async function waitForModeReady(name: RegExp = /Agent mode: Standard/i) {
 beforeEach(() => {
   vi.restoreAllMocks();
   useChatStore.getState().reset();
+  useProviderStore.getState().reset();
   useChatStore.setState({ drafts: {} });
   useToastStore.getState().clear();
   vi.spyOn(wails, "chatQueueList").mockResolvedValue([]);
@@ -116,6 +118,102 @@ describe("chat conversation ownership", () => {
     });
     await act(async () => receipt.resolve({ messageId: "sent", createdAt: 2 }));
     expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "Answer in progress" }]);
+  });
+
+  it("preserves an image draft if the selected model changes to text-only", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Describe the diagram");
+    useChatStore.getState().addAttachment({
+      id: "image", filename: "diagram.png", path: "/tmp/diagram.png",
+      sizeBytes: 18, lineCount: 0, kind: "image", referenceOnly: false,
+    });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    const sendImage = screen.getByRole("checkbox", { name: "Send image" });
+    expect(sendImage).toBeChecked();
+    expect(screen.getByText(/has not reported image support/)).toBeInTheDocument();
+
+    act(() => useProviderStore.getState().applyInfo({
+      baseUrl: "https://provider.example/v1", hasKey: true, model: "text-only", imageInput: "unsupported",
+    }));
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(submit).not.toHaveBeenCalled();
+    expect(editor).toHaveValue("Describe the diagram");
+    expect(sendImage).toBeEnabled();
+    expect(sendImage).toBeChecked();
+
+    fireEvent.click(sendImage);
+    expect(sendImage).toBeDisabled();
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      inputs: [expect.objectContaining({ id: "image", kind: "reference" })],
+    })));
+  });
+
+  it("selects a conversation skill and preserves the draft if the skill is disabled before send", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const catalog = vi.spyOn(wails, "chatSkills")
+      .mockResolvedValueOnce([{ name: "notes", description: "Summarize meeting notes" }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ name: "notes", description: "Summarize meeting notes" }]);
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(editor, { target: { value: "$no" } });
+    expect(await screen.findByRole("option", { name: /notes/ })).toBeInTheDocument();
+    fireEvent.keyDown(editor, { key: "Tab" });
+    expect(editor).toHaveValue("$notes ");
+    fireEvent.change(editor, { target: { value: "$notes Summarize the agenda" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(useChatStore.getState().chatError?.message).toMatch(/selected skill is unavailable/i));
+    expect(submit).not.toHaveBeenCalled();
+    expect(editor).toHaveValue("$notes Summarize the agenda");
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ skill: "notes" })));
+    expect(catalog).toHaveBeenLastCalledWith("c1");
+    await waitFor(() => expect(useChatStore.getState().messages[0]?.inputs).toEqual([
+      { id: "skill:notes", name: "notes", kind: "skill" },
+    ]));
+  });
+
+  it("recognizes a fully typed skill and leaves dollar amounts as text", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const catalog = vi.spyOn(wails, "chatSkills").mockResolvedValue([{ name: "notes", description: "Take notes" }]);
+    const submit = vi.spyOn(wails, "chatSubmit")
+      .mockResolvedValueOnce({ messageId: "skill", createdAt: 2 })
+      .mockResolvedValueOnce({ messageId: "currency", createdAt: 3 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(editor, { target: { value: "$notes Summarize the agenda" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(editor).toHaveValue(""));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ skill: "notes" }));
+    fireEvent.change(editor, { target: { value: "$25 budget" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(editor).toHaveValue(""));
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[1]?.[0]).toMatchObject({ text: "$25 budget" });
+    expect(submit.mock.calls[1]?.[0]).not.toHaveProperty("skill");
+  });
+
+  it("dismisses slash suggestions without editing and sends an explicit text reply", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(editor, { target: { value: "/rep" } });
+    expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeInTheDocument();
+    fireEvent.keyDown(editor, { key: "Escape" });
+    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+    expect(editor).toHaveValue("/rep");
+    fireEvent.change(editor, { target: { value: "/repl" } });
+    fireEvent.keyDown(editor, { key: "Tab" });
+    expect(editor).toHaveValue("/reply ");
+    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: "/reply Explain this note" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: "/reply Explain this note" })));
   });
 
   it("applyLocalUser ignores a conversation that is no longer active", () => {

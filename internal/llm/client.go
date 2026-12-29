@@ -22,7 +22,8 @@ type Config struct {
 	BaseURL             string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
 	APIKey              string
 	Model               string
-	ContextWindowTokens int           // optional model limit supplied by the route
+	ContextWindowTokens int // optional model limit supplied by the route
+	ImageInput          providerapi.ImageSupport
 	Timeout             time.Duration // per request (default 120s)
 	// ReasoningEffort low|medium|high — kosong = auto (field tidak
 	// dikirim). Hanya model reasoning yang menerimanya; endpoint lain
@@ -65,6 +66,10 @@ func ChatInputBudget(window int) int {
 
 func (c *Client) InputBudget() int {
 	return ChatInputBudget(c.cfg.ContextWindowTokens)
+}
+
+func (c *Client) RejectsImageInput() bool {
+	return c.cfg.ImageInput == providerapi.ImageUnsupported
 }
 
 var errRedirectBlocked = errors.New("llm: provider request redirect blocked")
@@ -124,9 +129,13 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 			partial = res
 		}
 		lastErr = err
-		switch err.(type) {
-		case *ErrAuth, *ErrStatus, *ErrRedirect:
-			return nil, err // tidak di-retry
+		switch failure := err.(type) {
+		case *ErrAuth, *ErrRedirect:
+			return nil, err
+		case *ErrStatus:
+			if failure.Status < 500 {
+				return nil, err
+			}
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -147,8 +156,12 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 }
 
 // StreamChatOnce performs a single request without transport retries.
-func (c *Client) StreamChatOnce(ctx context.Context, req Request) (*StreamResult, error) {
-	return c.streamOnce(ctx, req, func(StreamEvent) error { return nil })
+func (c *Client) StreamChatOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
+	req.Stream = true
+	if onEvent == nil {
+		onEvent = func(StreamEvent) error { return nil }
+	}
+	return c.streamOnce(ctx, req, onEvent)
 }
 
 func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
@@ -196,10 +209,7 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 	case resp.StatusCode >= 400:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		body := providerapi.RedactAndTruncate(string(b), 300, c.cfg.APIKey)
-		if resp.StatusCode >= 500 {
-			return nil, fmt.Errorf("llm: server error HTTP %d: %s", resp.StatusCode, body)
-		}
-		return nil, &ErrStatus{Status: resp.StatusCode, Body: body}
+		return nil, &ErrStatus{Status: resp.StatusCode, Body: body, RetryAfter: resp.Header.Get("Retry-After")}
 	}
 
 	if c.cfg.Protocol == providerapi.ProtocolAnthropic {

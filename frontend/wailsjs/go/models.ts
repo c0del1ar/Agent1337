@@ -42,6 +42,7 @@ export namespace agent {
 	    id: string;
 	    conversationId: string;
 	    text: string;
+	    skill?: string;
 	    attachmentIds: string[];
 	    inputs?: store.MessageInput[];
 
@@ -54,6 +55,7 @@ export namespace agent {
 	        this.id = source["id"];
 	        this.conversationId = source["conversationId"];
 	        this.text = source["text"];
+	        this.skill = source["skill"];
 	        this.attachmentIds = source["attachmentIds"];
 	        this.inputs = this.convertValues(source["inputs"], store.MessageInput);
 	    }
@@ -664,6 +666,8 @@ export namespace main {
 	    image?: string;
 	    format: string;
 	    truncated?: boolean;
+	    sizeBytes: number;
+	    externalOpen?: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new ChatFilePreview(source);
@@ -676,6 +680,22 @@ export namespace main {
 	        this.image = source["image"];
 	        this.format = source["format"];
 	        this.truncated = source["truncated"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.externalOpen = source["externalOpen"];
+	    }
+	}
+	export class ChatSkillInfo {
+	    name: string;
+	    description: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ChatSkillInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.description = source["description"];
 	    }
 	}
 	export class ConversationDetail {
@@ -1428,6 +1448,7 @@ export namespace main {
 	    keyMask?: string;
 	    fromEnv?: boolean;
 	    models?: string[];
+	    imageInput?: string;
 	    custom?: boolean;
 	    customName?: string;
 	
@@ -1444,6 +1465,7 @@ export namespace main {
 	        this.keyMask = source["keyMask"];
 	        this.fromEnv = source["fromEnv"];
 	        this.models = source["models"];
+	        this.imageInput = source["imageInput"];
 	        this.custom = source["custom"];
 	        this.customName = source["customName"];
 	    }

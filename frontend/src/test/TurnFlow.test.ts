@@ -276,6 +276,21 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
     expect(state.messages[0].content).toBe("current conv-1");
   });
 
+  it("replaces a text recovery draft in one update and ignores stale replacements", () => {
+    setActiveConv();
+    const store = useChatStore.getState();
+    store.applyTurnStart({ convId: "conv-1", msgId: "original", runId: "run" });
+    store.applyDelta({ convId: "conv-1", msgId: "original", delta: "First draft" });
+    store.applyRetry({ convId: "conv-1", msgId: "original", attempt: 1, max: 1, kind: "text_recovery" });
+    expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "First draft" }]);
+    expect(useChatStore.getState().turnRetrying?.kind).toBe("text_recovery");
+    store.applyReset({ convId: "conv-1", msgId: "stale", replacement: "Wrong turn" });
+    expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "First draft" }]);
+    store.applyReset({ convId: "conv-1", msgId: "original", replacement: "Complete answer" });
+    expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "Complete answer" }]);
+    expect(useChatStore.getState().turnRetrying).toBeNull();
+  });
+
   it("chat:reset drops the in-flight text; chat:retry shows reconnecting and a delta clears it", () => {
     useChatStore.getState().beginTurn("conv-1");
     // Generasi pertama mengalir sebagian lalu putus.

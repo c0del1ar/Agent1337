@@ -9,9 +9,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"agent1337/internal/audit"
+	"agent1337/internal/gateway"
 	"agent1337/internal/skills"
 )
 
@@ -124,4 +126,38 @@ func TestSkillsOpenFolderValidatesPath(t *testing.T) {
 		return
 	}
 	t.Fatal("fixture dep-scan tidak ditemukan")
+}
+
+func TestChatSkillsReturnsEnabledReferencesForTheConversation(t *testing.T) {
+	app := newWorkspaceTestApp(t)
+	app.gateway.SetContext(gateway.ContextProvider{
+		WorkspacePath: app.workspace,
+		ProjectRoot:   app.workspaceForConversation,
+	})
+	skillsFixture(t, app)
+	conv, err := app.db.CreateConversation(app.ctx, "Notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(convID, name string, want bool) {
+		t.Helper()
+		list, err := app.ChatSkills(convID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := slices.ContainsFunc(list, func(skill ChatSkillInfo) bool { return skill.Name == name }); found != want {
+			t.Fatalf("skill %q present = %t, want %t", name, found, want)
+		}
+	}
+	check(conv.ID, "dep-scan", true)
+
+	private, err := app.db.CreatePrivateConversation(app.ctx, "Private", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(private.ID, "dep-scan", false)
+	if _, err := app.SkillsToggle("dep-scan", false); err != nil {
+		t.Fatal(err)
+	}
+	check(conv.ID, "dep-scan", false)
 }

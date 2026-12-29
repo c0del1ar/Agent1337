@@ -37,4 +37,6 @@ export interface ChatFilePreview {
   text?: string;
   image?: string;
   truncated?: boolean;
+  sizeBytes?: number;
+  externalOpen?: boolean;
 }

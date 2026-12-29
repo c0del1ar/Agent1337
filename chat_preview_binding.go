@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -25,11 +26,13 @@ const (
 )
 
 type ChatFilePreview struct {
-	Name      string `json:"name"`
-	Text      string `json:"text,omitempty"`
-	Image     string `json:"image,omitempty"`
-	Format    string `json:"format"`
-	Truncated bool   `json:"truncated,omitempty"`
+	Name         string `json:"name"`
+	Text         string `json:"text,omitempty"`
+	Image        string `json:"image,omitempty"`
+	Format       string `json:"format"`
+	Truncated    bool   `json:"truncated,omitempty"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	ExternalOpen bool   `json:"externalOpen,omitempty"`
 }
 
 func textPreviewExtension(path string) bool {
@@ -92,7 +95,7 @@ func (a *App) validateChatInputs(ctx context.Context, input *agent.Submission) e
 		case "reference":
 			value.Text, value.Truncated = "", false
 		case "image":
-			if attachment.Kind != "image" {
+			if attachment.Kind != "image" || attachment.SHA256 == "" {
 				return fmt.Errorf("the attachment does not contain a supported image")
 			}
 			value.Text, value.Truncated = "", false
@@ -124,20 +127,32 @@ func (a *App) readChatText(path string, limit int) (string, bool, error) {
 	return preview.Text, preview.Truncated, nil
 }
 
-func (a *App) readChatFile(root, path string, limit int) (ChatFilePreview, error) {
-	name := filepath.Base(path)
+func (a *App) openChatPreviewFile(root, path string) (*os.File, string, os.FileInfo, error) {
 	if _, _, err := a.db.GetSetting(a.ctx, gateway.SettingPathDeny); err != nil || gateway.DeniedPath(a.ctx, a.db, path) != "" {
-		return ChatFilePreview{}, fmt.Errorf("this file cannot be previewed")
+		return nil, "", nil, fmt.Errorf("this file cannot be previewed")
 	}
 	_, canonical, err := resolveCanonicalInsideRoot(root, path)
 	if err != nil || gateway.DeniedPath(a.ctx, a.db, canonical) != "" {
-		return ChatFilePreview{}, fmt.Errorf("this file is unavailable or protected")
+		return nil, "", nil, fmt.Errorf("this file is unavailable or protected")
 	}
-	f, _, _, err := openCanonicalWorkspaceFile(root, canonical)
+	f, real, info, err := openCanonicalWorkspaceFile(root, canonical)
+	if err != nil || gateway.DeniedPath(a.ctx, a.db, real) != "" {
+		if f != nil {
+			_ = f.Close()
+		}
+		return nil, "", nil, fmt.Errorf("this file is unavailable or protected")
+	}
+	return f, real, info, nil
+}
+
+func (a *App) readChatFile(root, path string, limit int) (ChatFilePreview, error) {
+	name := filepath.Base(path)
+	f, canonical, info, err := a.openChatPreviewFile(root, path)
 	if err != nil {
-		return ChatFilePreview{}, fmt.Errorf("this file is unavailable or protected")
+		return ChatFilePreview{}, err
 	}
 	defer f.Close()
+	preview := ChatFilePreview{Name: name, Format: "unsupported", SizeBytes: info.Size()}
 
 	if imageMIMEByExt[strings.ToLower(filepath.Ext(name))] {
 		data, err := io.ReadAll(io.LimitReader(f, maxChatPreviewImage+1))
@@ -147,9 +162,10 @@ func (a *App) readChatFile(root, path string, limit int) (ChatFilePreview, error
 		mime := http.DetectContentType(data)
 		switch mime {
 		case "image/png", "image/jpeg", "image/gif", "image/webp":
-			return ChatFilePreview{Name: name, Format: "image", Image: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
+			preview.Format = "image"
+			preview.Image = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
 		}
-		return ChatFilePreview{Name: name, Format: "unsupported"}, nil
+		return preview, nil
 	}
 
 	if textPreviewExtension(name) {
@@ -163,10 +179,21 @@ func (a *App) readChatFile(root, path string, limit int) (ChatFilePreview, error
 			if ext := strings.ToLower(filepath.Ext(name)); ext == ".md" || ext == ".markdown" {
 				format = "markdown"
 			}
-			return ChatFilePreview{Name: name, Text: string(prefix), Format: format, Truncated: truncated}, nil
+			preview.Text, preview.Format, preview.Truncated = string(prefix), format, truncated
+			return preview, nil
 		}
 	}
-	return ChatFilePreview{Name: name, Format: "unsupported"}, nil
+	preview.ExternalOpen = isPreviewPDF(f, canonical)
+	return preview, nil
+}
+
+func isPreviewPDF(f *os.File, path string) bool {
+	if !strings.EqualFold(filepath.Ext(path), ".pdf") {
+		return false
+	}
+	var header [512]byte
+	size, err := f.ReadAt(header[:], 0)
+	return (err == nil || err == io.EOF) && http.DetectContentType(header[:size]) == "application/pdf"
 }
 
 func registeredLink(reference, id, name, path string) bool {
@@ -176,26 +203,26 @@ func registeredLink(reference, id, name, path string) bool {
 	return filepath.IsAbs(reference) && samePath(reference, path)
 }
 
-// ChatPreview opens only a registered file owned by the conversation.
-func (a *App) ChatPreview(convID, reference string) (ChatFilePreview, error) {
+type chatPreviewCandidate struct{ root, path string }
+
+func (a *App) registeredChatPreview(convID, reference string) (chatPreviewCandidate, error) {
 	if _, err := a.db.GetConversation(a.ctx, convID); err != nil || reference == "" {
-		return ChatFilePreview{}, fmt.Errorf("the conversation or file is unavailable")
+		return chatPreviewCandidate{}, fmt.Errorf("the conversation or file is unavailable")
 	}
-	type candidate struct{ root, path string }
-	var matches []candidate
+	var matches []chatPreviewCandidate
 	ids, err := a.db.GetConversationAttachmentIDs(a.ctx, convID)
 	if err != nil {
-		return ChatFilePreview{}, fmt.Errorf("attached files could not be loaded")
+		return chatPreviewCandidate{}, fmt.Errorf("attached files could not be loaded")
 	}
 	for _, id := range ids {
 		item, err := a.db.GetAttachment(a.ctx, id)
 		if err == nil && item.Kind != "folder" && registeredLink(reference, item.ID, item.Filename, item.Path) {
-			matches = append(matches, candidate{filepath.Dir(item.Path), item.Path})
+			matches = append(matches, chatPreviewCandidate{filepath.Dir(item.Path), item.Path})
 		}
 	}
 	artifacts, err := a.db.ListConversationArtifacts(a.ctx, convID)
 	if err != nil {
-		return ChatFilePreview{}, fmt.Errorf("conversation artifacts could not be loaded")
+		return chatPreviewCandidate{}, fmt.Errorf("conversation artifacts could not be loaded")
 	}
 	root := a.workspace
 	if projectRoot, hasProject := workspaceRootForConversation(a.ctx, a.db, convID); hasProject {
@@ -203,13 +230,46 @@ func (a *App) ChatPreview(convID, reference string) (ChatFilePreview, error) {
 	}
 	for _, item := range artifacts {
 		if registeredLink(reference, item.ID, item.Name, item.Path) {
-			matches = append(matches, candidate{root, item.Path})
+			matches = append(matches, chatPreviewCandidate{root, item.Path})
 		}
 	}
 	if len(matches) != 1 {
-		return ChatFilePreview{}, fmt.Errorf("the link does not identify a single registered file")
+		return chatPreviewCandidate{}, fmt.Errorf("the link does not identify a single registered file")
 	}
-	return a.readChatFile(matches[0].root, matches[0].path, maxChatPreviewText)
+	return matches[0], nil
+}
+
+// ChatPreview opens only a registered file owned by the conversation.
+func (a *App) ChatPreview(convID, reference string) (ChatFilePreview, error) {
+	item, err := a.registeredChatPreview(convID, reference)
+	if err != nil {
+		return ChatFilePreview{}, err
+	}
+	return a.readChatFile(item.root, item.path, maxChatPreviewText)
+}
+
+// ChatOpenPreview opens a registered PDF in the system viewer on explicit request.
+func (a *App) ChatOpenPreview(convID, reference string) error {
+	return a.openRegisteredChatPDF(convID, reference, openInFileManager)
+}
+
+func (a *App) openRegisteredChatPDF(convID, reference string, launch func(string) error) error {
+	item, err := a.registeredChatPreview(convID, reference)
+	if err != nil {
+		return err
+	}
+	f, canonical, _, err := a.openChatPreviewFile(item.root, item.path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if !isPreviewPDF(f, canonical) {
+		return fmt.Errorf("only PDF documents can open in the system viewer")
+	}
+	if err := launch(canonical); err != nil {
+		return fmt.Errorf("could not open the PDF in the system viewer")
+	}
+	return nil
 }
 
 // ChatChoosePreview uses the OS picker as the explicit authorization for an
@@ -230,5 +290,6 @@ func (a *App) ChatChoosePreview(convID string) (*ChatFilePreview, error) {
 		return nil, fmt.Errorf("the selected file is unavailable or protected")
 	}
 	preview, err := a.readChatFile(filepath.Dir(path), path, maxChatPreviewText)
+	preview.ExternalOpen = false
 	return &preview, err
 }

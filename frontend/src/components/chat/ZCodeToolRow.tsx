@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon } from "../icons";
 import {
   taskGet,
@@ -20,6 +20,7 @@ import { ChatErrorCard } from "../ChatErrorCard";
 import { InvocationLine, ToolInvocationBlock } from "../ToolInvocation";
 import { buildInvocation } from "../../lib/toolInvocation";
 import { LOG_RENDER_MAX, LOG_TAIL_LINES } from "./constants";
+import { useChatFollow } from "./useChatFollow";
 
 export function ZCodeToolRow({
   call,
@@ -228,12 +229,11 @@ export function ZCodeToolRow({
   const failureReason = isError ? task?.failReason || result?.error : undefined;
   const [logDetails, setLogDetails] = useState(false);
   const [copiedOutput, setCopiedOutput] = useState(false);
-  const terminalRef = useRef<HTMLDivElement>(null);
-  const followOutput = useRef(true);
+  const { scrollRef, jumpToLatest, onActivity, onScroll, onWheel, onKeyDown } =
+    useChatFollow(null, expanded && logs.length > 0);
   useEffect(() => {
-    const terminal = terminalRef.current;
-    if (terminal && followOutput.current) terminal.scrollTop = terminal.scrollHeight;
-  }, [visibleLogs, expanded]);
+    if (expanded && logs.length > 0) onActivity();
+  }, [expanded, logs, onActivity]);
 
   const pendingDecision = taskId ? getPendingGateDecision(taskId) : null;
   const busyDecision = gateBusy ?? pendingDecision;
@@ -273,12 +273,12 @@ export function ZCodeToolRow({
             {expanded ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
           </span>
           <span className="zcode-tool-icon">
-            {isRunning ? (
-              <span className="zcode-spin">⟳</span>
+            {isGate ? (
+              <span className="text-warn">⚠</span>
+            ) : isRunning ? (
+              <span className="chat-progress-indicator" aria-hidden="true" />
             ) : isError ? (
               <span className="text-error">✗</span>
-            ) : isGate ? (
-              <span className="text-warn">⚠</span>
             ) : (
               <span className="text-ok">✓</span>
             )}
@@ -313,26 +313,6 @@ export function ZCodeToolRow({
           >
             {statusText}
           </span>
-          {isGate && taskId && (
-            <div className="zcode-gate-btns">
-              <button
-                type="button"
-                className="btn btn--primary zcode-btn-sm"
-                onClick={handleAllow}
-                disabled={busyDecision !== null}
-              >
-                {busyDecision === "approved" ? "Approving…" : "Allow"}
-              </button>
-              <button
-                type="button"
-                className="btn btn--danger zcode-btn-sm"
-                onClick={handleDeny}
-                disabled={busyDecision !== null}
-              >
-                {busyDecision === "denied" ? "Denying…" : "Deny"}
-              </button>
-            </div>
-          )}
           {taskId && onOpenTask && (
             <button
               type="button"
@@ -353,17 +333,39 @@ export function ZCodeToolRow({
         </p>
       )}
       {isGate && taskId && (
-        <div className="zcode-gate-reason" role="status">
-          <span className="zcode-gate-reason-text">
-            {task?.gateReason || "This tool needs your approval before it can run."}
-          </span>
-          {task?.gateSubject && (
-            <span className="zcode-gate-subject mono">{task.gateSubject}</span>
-          )}
-          <span className="zcode-gate-consequence">
-            Allow runs {toolDisplayName(call.name)}; Deny cancels it. The agent resumes
-            automatically after your decision.
-          </span>
+        <div className="chat-gate-approval">
+          <div className="zcode-gate-reason">
+            <span className="zcode-gate-reason-text">
+              {task?.gateReason || "This tool needs your approval before it can run."}
+            </span>
+            {task?.gateSubject && (
+              <div className="zcode-gate-subject mono" tabIndex={0} role="region" aria-label="Approval target">
+                {task.gateSubject}
+              </div>
+            )}
+            <span className="zcode-gate-consequence">
+              Allow runs {toolDisplayName(call.name)}. Deny cancels it. The agent resumes
+              after your decision.
+            </span>
+          </div>
+          <div className="zcode-gate-btns">
+            <button
+              type="button"
+              className="btn btn--primary zcode-btn-sm"
+              onClick={handleAllow}
+              disabled={busyDecision !== null}
+            >
+              {busyDecision === "approved" ? "Approving…" : "Allow"}
+            </button>
+            <button
+              type="button"
+              className="btn btn--danger zcode-btn-sm"
+              onClick={handleDeny}
+              disabled={busyDecision !== null}
+            >
+              {busyDecision === "denied" ? "Denying…" : "Deny"}
+            </button>
+          </div>
         </div>
       )}
       {gateError && (
@@ -482,20 +484,14 @@ export function ZCodeToolRow({
               <>
                 <div className="chat-output-actions">
                   <button type="button" onClick={() => setLogDetails((shown) => !shown)} aria-pressed={logDetails}>Log details</button>
-                  <button type="button" onClick={() => {
-                    followOutput.current = true;
-                    const terminal = terminalRef.current;
-                    if (terminal) terminal.scrollTop = terminal.scrollHeight;
-                  }}>Jump to latest</button>
+                  <button type="button" onClick={jumpToLatest}>Jump to latest</button>
                   <button type="button" onClick={() => void navigator.clipboard?.writeText(
                     visibleLogs.map((line) => line.msg).join("\n"),
                   ).then(() => setCopiedOutput(true)).catch(() => setCopiedOutput(false))}>Copy output</button>
                   <span className="sr-only" role="status">{copiedOutput ? "Output copied" : ""}</span>
                 </div>
-                <div className="zcode-foldout-terminal mono" ref={terminalRef} onScroll={(event) => {
-                  const terminal = event.currentTarget;
-                  followOutput.current = terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 24;
-                }}>
+                <div className="zcode-foldout-terminal mono" ref={scrollRef} tabIndex={0}
+                  role="region" aria-label="Tool output" onScroll={onScroll} onWheel={onWheel} onKeyDown={onKeyDown}>
                   {visibleLogs.map((line) => (
                     <div key={line.seq} className={logDetails ? `zcode-terminal-line zcode-log--${line.level}` : "chat-terminal-line"}>
                       {logDetails && (

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ChatArea } from "./components/ChatArea";
+import { PreviewWorkspace } from "./components/chat/PreviewWorkspace";
 import { Composer } from "./components/Composer";
 import { CommandPalette } from "./components/CommandPalette";
 import { NavigationRail } from "./components/NavigationRail";
@@ -248,8 +249,7 @@ export default function App() {
     activeConvId ? activeConvWorkspaceId : pendingWorkspaceId ?? "",
   );
 
-  // Auto-collapse pinned sidebar into overlay drawer below 1360px when TaskSidebar is open
-  const effectiveSidebarPinned = sidebarPinned && !(isMediumViewport && tasksOpen);
+  const effectiveSidebarPinned = sidebarPinned && !isNarrow && !(isMediumViewport && tasksOpen);
 
   const runningTasksCount = useMemo(
     () =>
@@ -963,23 +963,26 @@ export default function App() {
           </button>
         </div>
       )}
-      <ChatArea
-        busy={false}
-        onRetry={retryMessage}
-        onContinue={continueCappedTurn}
-        showThinking={settings.showThinking}
-        homeProjects={projects}
-        onOpenProject={openProjectWorkspace}
-        onCreateProject={() => setCreateProjectOpen(true)}
-        onOpenSettings={() => openSettings("runtime")}
-        onOpenConversation={(id) => void handleOpenConversation(id)}
-        onOpenTask={setDrawerTaskId}
-      />
-      <Composer
-        disabled={false}
-        onEnsureConversation={ensureConversation}
-        onOpenSettings={() => openSettings("runtime")}
-      />
+      <PreviewWorkspace>
+        <ChatArea
+          busy={false}
+          onRetry={retryMessage}
+          onContinue={continueCappedTurn}
+          showThinking={settings.showThinking}
+          homeProjects={projects}
+          onOpenProject={openProjectWorkspace}
+          onCreateProject={() => setCreateProjectOpen(true)}
+          onOpenSettings={() => openSettings("runtime")}
+          onOpenConversation={(id) => void handleOpenConversation(id)}
+          onOpenTask={setDrawerTaskId}
+        />
+        <Composer
+          disabled={false}
+          onEnsureConversation={ensureConversation}
+          onManageSkills={() => openLibrary("skills")}
+          onOpenSettings={() => openSettings("runtime")}
+        />
+      </PreviewWorkspace>
     </>
   );
 
@@ -1063,7 +1066,6 @@ export default function App() {
 
     return (
       <Group
-        key={splitOrientation}
         orientation={splitOrientation}
         className={`compositor-split-group ${
           isNarrow ? "compositor-split-group--vertical" : "compositor-split-group--horizontal"

@@ -66,6 +66,8 @@ export function ChatContinue(arg1:string):Promise<void>;
 
 export function ChatContinueRun(arg1:string,arg2:string):Promise<void>;
 
+export function ChatOpenPreview(arg1:string,arg2:string):Promise<void>;
+
 export function ChatPreview(arg1:string,arg2:string):Promise<main.ChatFilePreview>;
 
 export function ChatQueueList():Promise<Array<agent.QueueInfo>>;
@@ -79,6 +81,8 @@ export function ChatRetryMessage(arg1:string,arg2:string):Promise<void>;
 export function ChatRetrySave(arg1:string,arg2:string):Promise<void>;
 
 export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
+
+export function ChatSkills(arg1:string,arg2:string):Promise<Array<main.ChatSkillInfo>>;
 
 export function ChatStop(arg1:string):Promise<void>;
 

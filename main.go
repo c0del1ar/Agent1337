@@ -23,9 +23,11 @@ import (
 	"agent1337/internal/audit"
 	"agent1337/internal/browser"
 	"agent1337/internal/gateway"
+	"agent1337/internal/llm"
 	"agent1337/internal/logging"
 	"agent1337/internal/mcp"
 	"agent1337/internal/memlimit"
+	"agent1337/internal/providerapi"
 	"agent1337/internal/proxy"
 	"agent1337/internal/runstate"
 	"agent1337/internal/store"
@@ -152,7 +154,8 @@ func main() {
 
 	// API key LLM dibaca agent dari settings DB / env (S11) — sama
 	// sumbernya dengan bridge ProviderGet/Save.
-	clientFn := agent.ProviderFromSettings(db, func() (string, error) {
+	var app *App
+	clientFn := agent.ProviderFromSettingsWithImageSupport(db, func() (string, error) {
 		settings, err := db.AllSettings(context.Background())
 		if err != nil {
 			return "", err
@@ -161,7 +164,15 @@ func main() {
 			return k, nil
 		}
 		return os.Getenv("AGENT1337_API_KEY"), nil
-	}, "")
+	}, "", func(settings map[string]string, client llm.Config) providerapi.ImageSupport {
+		route, err := providerRouteFromSettings(settings)
+		if err != nil || app == nil || route.BaseURL != client.BaseURL || route.Protocol != client.Protocol ||
+			route.Model != client.Model || route.APIKey != client.APIKey {
+			return ""
+		}
+		_, imageInput := app.cachedModels(route)
+		return imageInput
+	})
 	agentRT := agent.New(gw, db, clientFn, eventSink{}, logger)
 	// Operasi multi-agent hidup di runtime (ia yang menjalankan loop LLM),
 	// tapi DIEKSEKUSI gateway supaya tetap melewati validasi param yang
@@ -285,7 +296,7 @@ func main() {
 	})
 	gw.SetProxyProvider(newProxyProvider(proxyMgr))
 
-	app := NewApp(Deps{
+	app = NewApp(Deps{
 		Logger:    logger,
 		DB:        db,
 		Audit:     aud,
@@ -303,7 +314,7 @@ func main() {
 		Title:                    "Agent1337",
 		Width:                    1180,
 		Height:                   820,
-		MinWidth:                 880,
+		MinWidth:                 520,
 		MinHeight:                580,
 		StartHidden:              autostartRequested(),
 		EnableDefaultContextMenu: false,

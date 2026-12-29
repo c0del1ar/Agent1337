@@ -413,6 +413,14 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
               : "model_unavailable";
           applyInfo({ ...current, models: ids, verification });
           set({ modelsLoading: false });
+          void providerGet().then((reported) => {
+            if (req !== probeSeq || startIdentity !== identitySeq || !reported) return;
+            const latest = get().info;
+            if (latest && latest.custom === reported.custom && latest.protocol === reported.protocol &&
+                latest.baseUrl === reported.baseUrl && latest.model === reported.model) {
+              applyInfo({ ...latest, imageInput: reported.imageInput });
+            }
+          }).catch(() => undefined);
           return ids;
         })
         .catch(async (err) => {

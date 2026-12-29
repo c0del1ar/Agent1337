@@ -44,7 +44,7 @@ func TestChatReceiptIsDurableAndQueuedInputStaysOutOfActiveContext(t *testing.T)
 	if err != nil || len(rows) != 2 || rows[1].ID != first.MessageID || rows[1].SubmissionState != "queued" {
 		t.Fatalf("accepted submission not persisted: %+v, %v", rows, err)
 	}
-	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, "Summarize notes", nil, activeID, 0)
+	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, "Summarize notes", nil, activeID, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

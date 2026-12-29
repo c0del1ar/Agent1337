@@ -49,6 +49,7 @@ type Submission struct {
 	ID             string               `json:"id"`
 	ConversationID string               `json:"conversationId"`
 	Text           string               `json:"text"`
+	Skill          string               `json:"skill,omitempty"`
 	AttachmentIDs  []string             `json:"attachmentIds"`
 	Inputs         []store.MessageInput `json:"inputs,omitempty"`
 }
@@ -81,6 +82,15 @@ func (r *Runtime) acceptSubmission(ctx context.Context, input Submission) (Submi
 	id, createdAt, err := r.db.SubmissionMessageID(ctx, input.ConversationID, input.ID)
 	if err != nil || id != "" {
 		return SubmissionReceipt{MessageID: id, CreatedAt: createdAt}, queuedTurn{}, 0, err
+	}
+	if input.Skill != "" {
+		if !draftStartsWithSkill(input.Text, input.Skill) ||
+			!r.canReferenceSkill(ctx, input.ConversationID, input.Skill) {
+			return SubmissionReceipt{}, queuedTurn{}, 0, errChatSkillUnavailable
+		}
+		input.Inputs = append(input.Inputs, store.MessageInput{
+			ID: "skill:" + input.Skill, Name: input.Skill, Kind: "skill",
+		})
 	}
 	m := store.Message{
 		ID: "m_" + ulid.Make().String(), ConversationID: input.ConversationID,

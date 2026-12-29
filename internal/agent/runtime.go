@@ -136,6 +136,10 @@ func (r *Runtime) contextOptions(convID string) ContextOptions {
 
 var ErrTurnInProgress = errors.New("agent: giliran lain sedang berjalan")
 
+var errChatImageUnavailable = errors.New("an attached image is no longer available")
+var errChatImageChanged = errors.New("an attached image has changed since it was added")
+var errChatImageUnsupported = errors.New("the selected model does not accept images")
+
 // streamFragmentPayload adalah bentuk JSON bersama chat:delta dan
 // chat:thought: keduanya fragmen teks untuk pesan giliran yang sama.
 type streamFragmentPayload struct {
@@ -226,8 +230,9 @@ func (r *Runtime) emitDone(payload donePayload) {
 // dari awal setelah stream putus — UI membuang teks in-flight agar
 // tidak menggandakan.
 type resetPayload struct {
-	ConvID string `json:"convId"`
-	MsgID  string `json:"msgId,omitempty"`
+	ConvID      string `json:"convId"`
+	MsgID       string `json:"msgId,omitempty"`
+	Replacement string `json:"replacement,omitempty"`
 }
 
 // retryPayload → event chat:retry: koneksi ke provider terputus dan
@@ -238,6 +243,8 @@ type retryPayload struct {
 	MsgID   string `json:"msgId,omitempty"`
 	Attempt int    `json:"attempt"`
 	Max     int    `json:"max"`
+	RetryAt int64  `json:"retryAt,omitempty"`
+	Kind    string `json:"kind,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
@@ -422,7 +429,15 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 		r.failTurn(context.WithoutCancel(ctx), convID, msgID, runID, kind, friendlyTurnError(err))
 		return nil
 	}
-	msgs, usage, err := r.prepareChatContext(ctx, convID, text, attachments, userMessageID, client.InputBudget())
+	var msgs []llm.Message
+	var usage ContextUsage
+	prompt, textOnly := strings.CutPrefix(text, "/reply ")
+	textOnly = textOnly || strings.TrimSpace(text) == "/reply"
+	if textOnly {
+		msgs, err = r.prepareTextReply(ctx, convID, userMessageID, prompt, client.InputBudget())
+	} else {
+		msgs, usage, err = r.prepareChatContext(ctx, convID, text, attachments, userMessageID, client.InputBudget(), client.RejectsImageInput())
+	}
 	if ctx.Err() != nil {
 		r.endInterruptedTurn(ctx, convID, msgID, runID)
 		return nil
@@ -430,7 +445,19 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 	if err != nil {
 		r.failExecutionBeforeTurn(ctx, runID, "context")
 		message := "Could not prepare the turn. Try this message again."
-		if errors.Is(err, errChatInputTooLarge) {
+		if errors.Is(err, errTextReplyEmpty) {
+			message = "Enter a message after /reply."
+		} else if errors.Is(err, errChatSkillUnavailable) {
+			message = "The selected skill is no longer available. Open Library Skills to check whether it is enabled."
+		} else if errors.Is(err, errChatImageUnsupported) {
+			message = "The selected model does not accept images. Select an image-capable model before retrying."
+		} else if errors.Is(err, errChatImageUnavailable) {
+			message = "The attached image is no longer available. Attach the file again from its current location."
+		} else if errors.Is(err, errChatImageChanged) {
+			message = "The attached image changed after it was added. Attach the current file in a new message to send it."
+		} else if errors.Is(err, errTextReplyImage) {
+			message = "Text replies can include attached text and pastes. Turn off Send image and try again."
+		} else if errors.Is(err, errChatInputTooLarge) {
 			message = "The prompt and attachments exceed the estimated context budget. Shorten the message or remove an attachment."
 		}
 		r.failTurn(context.WithoutCancel(ctx), convID, msgID, runID, "preparation", message)
@@ -439,8 +466,7 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 	if r.emit != nil && (usage.OmittedMessages > 0 || usage.CompactedMessages > 0) {
 		r.emit.Emit("chat:context", chatContextPayload{ConvID: convID, RunID: runID, ContextUsage: usage})
 	}
-	return r.runTurn(ctx, convID, msgs, attachments, runID, msgID, client)
-
+	return r.runTurn(ctx, convID, msgs, attachments, runID, msgID, client, textOnly)
 }
 
 func (r *Runtime) endInterruptedTurn(ctx context.Context, convID, msgID, runID string) {
@@ -461,11 +487,22 @@ type chatContextPayload struct {
 
 // prepareChatContext budgets the full request before deciding what history
 // can be sent live or summarized. Its snapshot excludes pending input.
-func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText string, attachments []store.Attachment, userMessageID string, budget int) ([]llm.Message, ContextUsage, error) {
+func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText string, attachments []store.Attachment, userMessageID string, budget int, rejectImages bool) ([]llm.Message, ContextUsage, error) {
 	history, err := r.db.ListMessages(ctx, convID)
 	var usage ContextUsage
 	if err != nil {
 		return nil, usage, err
+	}
+	for _, message := range history {
+		if message.ID != userMessageID {
+			continue
+		}
+		for _, input := range message.Inputs {
+			if input.Kind == "skill" && !r.canReferenceSkill(ctx, convID, input.Name) {
+				return nil, usage, errChatSkillUnavailable
+			}
+		}
+		break
 	}
 	history = slices.DeleteFunc(history, func(message store.Message) bool {
 		if message.ID == userMessageID {
@@ -478,8 +515,15 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	options.Usage, options.InputBudget = &usage, budget
 	tools := r.turnToolsFiltered(ctx)
 	msgs, err := buildContextWithHistory(ctx, r.db, convID, userText, attachments, tools, options, history, userMessageID)
-	if err != nil || usage.OmittedMessages == 0 || time.Now().Before(r.compactionRetryAfter[convID]) {
+	if err == nil && rejectImages && slices.ContainsFunc(msgs, func(msg llm.Message) bool { return len(msg.Images) > 0 }) {
+		return nil, usage, errChatImageUnsupported
+	}
+	if err != nil || usage.OmittedMessages == 0 {
 		return msgs, usage, err
+	}
+	if time.Now().Before(r.compactionRetryAfter[convID]) {
+		usage.SummaryRefresh = "deferred"
+		return msgs, usage, nil
 	}
 	rows := compactableHistory(history)
 	rows = slices.DeleteFunc(rows, func(message store.Message) bool { return message.ID == userMessageID })
@@ -489,8 +533,11 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 		}
 		r.compactionRetryAfter[convID] = time.Now().Add(time.Minute)
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
+		usage.SummaryRefresh = "failed"
 		return msgs, usage, nil
 	}
+	// Rebuild from the same history snapshot so the notice describes the
+	// request after any saved summary was included.
 	msgs, err = buildContextWithHistory(ctx, r.db, convID, userText, attachments, tools, options, history, userMessageID)
 	return msgs, usage, err
 }
@@ -742,7 +789,7 @@ func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction, runID 
 // runTurn mengeksekusi satu giliran dengan konteks yang sudah siap.
 // turnMu harus dipegang pemanggil (Send/Continue/Retry/Resume) supaya dua
 // giliran tidak bercampur di satu conversation.
-func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message, attachments []store.Attachment, runID, msgID string, client *llm.Client) error {
+func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message, attachments []store.Attachment, runID, msgID string, client *llm.Client, textOnly bool) error {
 	if runID != "" {
 		ctx = gateway.WithRunID(ctx, runID)
 	}
@@ -752,9 +799,13 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 
 	// Baris orchestrator untuk giliran ini: parent dari setiap worker
 	// yang nanti di-spawn.
-	orchID, err := r.beginTurn(ctx, convID)
-	if err != nil {
-		r.log.Error("agent: begin orchestrator turn", "err", err)
+	var orchID string
+	if !textOnly {
+		var err error
+		orchID, err = r.beginTurn(ctx, convID)
+		if err != nil {
+			r.log.Error("agent: begin orchestrator turn", "err", err)
+		}
 	}
 	r.setTurnCtx(convID, orchID)
 	defer func() {
@@ -773,6 +824,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	// Loop-nya diekstrak ke runAgentLoop supaya worker memakai kode yang
 	// persis sama (lihat loop.go).
 	spec := loopSpec{
+		textOnly:    textOnly,
 		msgs:        msgs,
 		client:      client,
 		convID:      convID,
@@ -808,7 +860,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	if out.err != nil {
 		pctx := context.WithoutCancel(ctx)
 		tracker.close()
-		r.persistPartial(pctx, convID, msgID, runID, out.content, out.reasoning, out.toolCalls, out.toolResults)
+		r.persistPartial(pctx, convID, msgID, runID, "provider_error", out.content, out.reasoning, out.toolCalls, out.toolResults)
 		kind := errorKind(out.err)
 		r.finishRun(pctx, runID, store.RunStatusFailed, kind, map[string]any{"reason": "error", "messageId": msgID})
 		r.failTurn(pctx, convID, msgID, runID, kind, friendlyTurnError(out.err))
@@ -817,7 +869,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	if out.interrupted {
 		pctx := context.WithoutCancel(ctx)
 		tracker.close()
-		r.persistPartial(pctx, convID, msgID, runID, out.content, out.reasoning, out.toolCalls, out.toolResults)
+		r.persistPartial(pctx, convID, msgID, runID, "interrupted", out.content, out.reasoning, out.toolCalls, out.toolResults)
 		r.endInterruptedTurn(ctx, convID, msgID, runID)
 		return nil
 	}
@@ -841,8 +893,13 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	reason := "complete"
 	if out.capped {
 		reason = "iteration_cap"
+	} else if out.outputLimit {
+		reason = "output_limit"
 	} else if out.partial {
 		reason = "partial"
+		if textOnly {
+			reason = "incomplete_reply"
+		}
 	}
 	for _, id := range out.pendingTasks {
 		if st, ok := r.gw.TaskStatus(id); ok && st == "pending_confirmation" {
@@ -879,13 +936,13 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 
 // persistPartial menyimpan konten yang sudah mengalir sebelum error,
 // agar riwayat tetap utuh untuk giliran berikutnya.
-func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, runID, content, reasoning string, calls []store.ToolCallRecord, results []store.ToolResultRecord) {
+func (r *Runtime) persistPartial(ctx context.Context, convID, msgID, runID, responseState, content, reasoning string, calls []store.ToolCallRecord, results []store.ToolResultRecord) {
 	if content == "" && len(calls) == 0 {
 		return
 	}
 	msg := store.Message{
 		ID: msgID, ConversationID: convID, RunID: runID, Role: "assistant",
-		Content: content, Reasoning: reasoning, ToolCalls: calls, ToolResults: results, ResponseState: "partial",
+		Content: content, Reasoning: reasoning, ToolCalls: calls, ToolResults: results, ResponseState: responseState,
 	}
 	if err := r.db.InsertMessage(ctx, msg); err != nil {
 		r.log.Error("agent: persist partial", "err", err)
@@ -942,6 +999,13 @@ func marshalJSON(v any) json.RawMessage {
 // belum diaktifkan (model kosong dan tidak ada fallback), giliran gagal
 // dengan pesan yang mengarahkan ke Settings.
 func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallbackModel string) ClientFunc {
+	return ProviderFromSettingsWithImageSupport(db, keyFunc, fallbackModel, nil)
+}
+
+// ProviderFromSettingsWithImageSupport applies capability evidence only when
+// the caller can tie it to this exact settings snapshot and resolved route.
+func ProviderFromSettingsWithImageSupport(db *store.DB, keyFunc func() (string, error), fallbackModel string,
+	imageSupport func(map[string]string, llm.Config) providerapi.ImageSupport) ClientFunc {
 	return func(ctx context.Context) (*llm.Client, error) {
 		settings, err := db.AllSettings(ctx)
 		if err != nil {
@@ -990,14 +1054,20 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		// Thinking effort (pilihan user, "" = auto): dikirim apa adanya;
 		// hanya model reasoning yang menerimanya.
 		effort := unquote(settings["provider.reasoning_effort"])
-		return llm.New(llm.Config{Protocol: protocol, BaseURL: base, APIKey: key, Model: model,
-			ReasoningEffort: effort}), nil
+		cfg := llm.Config{Protocol: protocol, BaseURL: base, APIKey: key, Model: model, ReasoningEffort: effort}
+		if imageSupport != nil {
+			cfg.ImageInput = imageSupport(settings, cfg)
+		}
+		return llm.New(cfg), nil
 	}
 }
 
 // friendlyTurnError mengubah error gateway menjadi pesan yang bisa
 // dibaca user di bubble chat (PLAN/09 §5.4: 402/429 → pesan ramah).
 func friendlyTurnError(err error) string {
+	if errors.Is(err, errTextReplyTool) {
+		return "The provider returned a tool call for a text-only request. Try another model."
+	}
 	var auth *llm.ErrAuth
 	if errors.As(err, &auth) {
 		return "API key ditolak gateway (401/403) — periksa atau aktifkan ulang key di Settings."
@@ -1008,26 +1078,21 @@ func friendlyTurnError(err error) string {
 		case 402:
 			return "Kredit Developer API habis (402) — isi ulang di panel developer, lalu lanjutkan."
 		case 429:
-			return "Developer API sedang membatasi laju (429) — tunggu sebentar lalu coba lagi."
+			return "The provider is rate limiting requests (HTTP 429). Wait briefly before retrying."
 		}
+		if st.Status >= 500 {
+			return fmt.Sprintf("Provider unavailable (HTTP %d). Try the request again when the provider recovers.", st.Status)
+		}
+		return fmt.Sprintf("The provider rejected the request (HTTP %d). Check the selected model and endpoint.", st.Status)
 	}
 	var redirect *llm.ErrRedirect
 	if errors.As(err, &redirect) {
 		return "Provider redirected the request. Redirects are blocked to protect credentials — check the provider Base URL in Settings."
 	}
-	// Sisa error setelah seluruh lapisan retry: hampir selalu koneksi
-	// ke provider yang tumbang lebih lama dari kesabaran loop. Pesannya
-	// menenangkan sekaligus menawarkan jalan keluar — pekerjaan parsial
-	// sudah dipersist dan tombol Continue melanjutkan dari titik itu.
-	//
-	// timeoutErr ikut di sini walau transientLLMErr menolaknya: http.Client
-	// Timeout saat membaca body stream muncul sebagai context deadline
-	// exceeded, dan itu BUKAN pembatalan giliran (Stop memakai cancel).
-	// Tanpa cabang ini user melihat teks mentah "llm: gagal setelah
-	// retry: llm: stream read: context deadline exceeded".
+	// A provider read timeout can arrive as context.DeadlineExceeded even
+	// while the parent turn remains active.
 	if transientLLMErr(err) || timeoutErr(err) {
-		return "Koneksi ke provider AI terputus lebih lama dari yang bisa ditunggu. " +
-			"Pekerjaan sampai titik ini tersimpan — lanjutkan giliran dari titik terakhir."
+		return "The connection to the provider timed out or was interrupted."
 	}
 	return err.Error()
 }
@@ -1047,6 +1112,9 @@ func timeoutErr(err error) bool {
 // Nilainya stabil dan dipakai frontend; jangan ganti tanpa memperbarui
 // pemetaan di ChatErrorCard.
 func errorKind(err error) string {
+	if errors.Is(err, errTextReplyTool) {
+		return "provider"
+	}
 	var auth *llm.ErrAuth
 	if errors.As(err, &auth) {
 		return "auth"
