@@ -262,7 +262,7 @@ func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
 		return nil, err
 	}
 	info := &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount, Kind: att.Kind}
-	if !st.IsDir() && kind != "image" && textPreviewExtension(src) {
+	if !st.IsDir() && kind != "image" && supportsChatTextFilename(src) {
 		excerpt, truncated, err := a.readChatText(src, maxChatExcerpt)
 		if err == nil {
 			info.Excerpt, info.ExcerptTruncated = excerpt, truncated

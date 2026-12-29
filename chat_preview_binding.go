@@ -36,8 +36,14 @@ type ChatFilePreview struct {
 	ExternalOpen bool   `json:"externalOpen,omitempty"`
 }
 
-func textPreviewExtension(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
+func supportsChatTextFilename(path string) bool {
+	name := strings.ToLower(filepath.Base(path))
+	switch name {
+	case "readme", "license", "licence", "copying", "notice", "changelog", "authors", "contributors",
+		"makefile", "gnumakefile", "dockerfile", "containerfile":
+		return true
+	}
+	switch filepath.Ext(name) {
 	case ".txt", ".md", ".markdown", ".log", ".csv", ".tsv", ".json", ".yaml", ".yml", ".toml", ".ini", ".xml",
 		".go", ".py", ".rs", ".js", ".jsx", ".ts", ".tsx", ".css", ".sql", ".java", ".c", ".h", ".cpp":
 		return true
@@ -101,7 +107,8 @@ func (a *App) validateChatInputs(ctx context.Context, input *agent.Submission) e
 			}
 			value.Text, value.Truncated = "", false
 		case "excerpt":
-			if !textPreviewExtension(attachment.Path) || !looksLikeText([]byte(value.Text)) || len(value.Text) > maxChatExcerpt {
+			if attachment.Kind == "folder" || !supportsChatTextFilename(attachment.Path) ||
+				!looksLikeText([]byte(value.Text)) || len(value.Text) > maxChatExcerpt {
 				return fmt.Errorf("the attachment excerpt is invalid or too large")
 			}
 			total += len(value.Text)
@@ -169,7 +176,7 @@ func (a *App) readChatFile(root, path string, limit int) (ChatFilePreview, error
 		return preview, nil
 	}
 
-	if textPreviewExtension(name) {
+	if supportsChatTextFilename(name) {
 		data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 		if err != nil {
 			return ChatFilePreview{}, fmt.Errorf("the file could not be read")

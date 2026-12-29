@@ -68,6 +68,93 @@ func TestChatPreviewChecksConversationAndProtectedPath(t *testing.T) {
 	}
 }
 
+func TestChatProjectTextAttachments(t *testing.T) {
+	root := t.TempDir()
+	db, err := store.Open(filepath.Join(root, "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	app := &App{ctx: ctx, workspace: root, db: db}
+	conversation, err := db.CreateConversation(ctx, "Project documents", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	prefix := strings.Repeat("a", maxChatExcerpt-1)
+	for _, tc := range []struct {
+		name          string
+		content       string
+		excerpt       string
+		truncated     bool
+		previewFormat string
+	}{
+		{"README", prefix + "é\n", prefix, true, "text"},
+		{"License", "Example license text.\n", "Example license text.\n", false, "text"},
+		{"Makefile", "# Example project build\n", "# Example project build\n", false, "text"},
+		{"NOTICE", "Invalid text: \x00\n", "", false, "unsupported"},
+		{".env", "WORKSHOP_DAY=Tuesday\n", "", false, "unsupported"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(root, tc.name)
+			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			kind, err := classifyAttachment(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			attachment, err := app.registerAttachment(path, kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if attachment.Excerpt != tc.excerpt || attachment.ExcerptTruncated != tc.truncated {
+				t.Fatalf("excerpt length = %d, truncated = %t; want %d, %t",
+					len(attachment.Excerpt), attachment.ExcerptTruncated, len(tc.excerpt), tc.truncated)
+			}
+			submission := agent.Submission{AttachmentIDs: []string{attachment.ID}}
+			if tc.excerpt != "" {
+				submission.Inputs = []store.MessageInput{{
+					ID: attachment.ID, Kind: "excerpt", Text: attachment.Excerpt, Truncated: attachment.ExcerptTruncated,
+				}}
+			}
+			if err := app.validateChatInputs(ctx, &submission); err != nil {
+				t.Fatal(err)
+			}
+			if tc.excerpt == "" && submission.Inputs[0].Kind != "reference" {
+				t.Fatalf("unsupported attachment was included: %+v", submission.Inputs)
+			}
+			if err := db.InsertMessage(ctx, store.Message{ConversationID: conversation.ID, Role: "user",
+				Attachments: submission.AttachmentIDs, Inputs: submission.Inputs}); err != nil {
+				t.Fatal(err)
+			}
+			preview, err := app.ChatPreview(conversation.ID, "att:"+attachment.ID)
+			if err != nil || preview.Format != tc.previewFormat {
+				t.Fatalf("preview format = %q, err = %v; want %q", preview.Format, err, tc.previewFormat)
+			}
+			if tc.previewFormat == "text" && (preview.Text != tc.content || preview.Truncated) {
+				t.Fatal("preview did not show the complete document")
+			}
+		})
+	}
+
+	folder := filepath.Join(t.TempDir(), "README")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	attachment, err := app.registerAttachment(folder, "folder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := agent.Submission{AttachmentIDs: []string{attachment.ID}, Inputs: []store.MessageInput{{
+		ID: attachment.ID, Kind: "excerpt", Text: "This is a directory.",
+	}}}
+	if err := app.validateChatInputs(ctx, &input); err == nil {
+		t.Fatal("a directory named README was accepted as a text excerpt")
+	}
+}
+
 func TestConversationGetReturnsOnlyAttachmentReceiptMetadata(t *testing.T) {
 	root := t.TempDir()
 	db, err := store.Open(filepath.Join(root, "app.db"), nil)
