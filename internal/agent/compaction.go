@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"agent1337/internal/llm"
 	"agent1337/internal/store"
 )
 
@@ -138,9 +139,10 @@ func uncoveredMessages(history []store.Message, coveredUntil string) []store.Mes
 // transkrip teks untuk penjumlah, dibatasi compactionTranscriptMaxChars.
 // Mengembalikan transkrip, ID pesan tersimpan TERAKHIR yang masuk, dan
 // jumlah pesannya.
-func compactionTranscript(history []store.Message) (text, lastID string, count int) {
+func compactionTranscript(history []store.Message, limit int) (text, lastID string, count int) {
 	var b strings.Builder
 	included := 0
+	const separator = "\n\n"
 	for _, m := range history {
 		var block string
 		switch m.Role {
@@ -166,14 +168,15 @@ func compactionTranscript(history []store.Message) (text, lastID string, count i
 		default:
 			continue
 		}
-		if b.Len()+len(block) > compactionTranscriptMaxChars && b.Len() > 0 {
-			break
-		}
-		if len(block) > compactionTranscriptMaxChars {
-			block = truncateStr(block, compactionTranscriptMaxChars) + "\n[Long message excerpt]"
+		if b.Len()+len(block)+len(separator) > limit {
+			const marker = "\n[Long message excerpt]"
+			if b.Len() > 0 || limit <= len(marker)+len(separator) {
+				break
+			}
+			block = strings.ToValidUTF8(block[:limit-len(marker)-len(separator)], "") + marker
 		}
 		b.WriteString(block)
-		b.WriteString("\n\n")
+		b.WriteString(separator)
 		included++
 		lastID = m.ID
 	}
@@ -186,6 +189,13 @@ func compactionTranscript(history []store.Message) (text, lastID string, count i
 type compactionSummarizer func(ctx context.Context, transcript string) (string, error)
 
 const compactionSystemPrompt = `You summarize the earlier history of a security-scanning agent's conversation, for the agent's own context (its budget had to drop these messages). Write a compact factual digest of at most 400 words: the user's goals, decisions made, tools invoked with their key parameters, task IDs worth chaining (as task:<id>), findings with their numbers, errors, and anything left unresolved. Bullet style, no padding, no advice to the agent. Never invent anything that is not in the transcript. If a previous summary is provided, extend it — do not repeat it verbatim.`
+
+func compactionRequestMessages(prompt string) []llm.Message {
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: compactionSystemPrompt},
+		{Role: llm.RoleUser, Content: prompt},
+	}
+}
 
 // buildCompactionPrompt menyusun pesan user untuk panggilan penjumlah.
 // Ringkasan sebelumnya ikut supaya hasilnya kumulatif.
@@ -216,10 +226,10 @@ func (r *Runtime) compactHistory(ctx context.Context, convID string, history []s
 	if total == 0 || dropped*100 <= compactionThresholdPct*total {
 		return nil
 	}
-	return r.summarizeDroppedHistory(ctx, convID, rows[:len(rows)-len(kept)])
+	return r.summarizeDroppedHistory(ctx, convID, rows[:len(rows)-len(kept)], 0)
 }
 
-func (r *Runtime) summarizeDroppedHistory(ctx context.Context, convID string, droppedRows []store.Message) error {
+func (r *Runtime) summarizeDroppedHistory(ctx context.Context, convID string, droppedRows []store.Message, budget int) error {
 	if r.summarize == nil {
 		return nil
 	}
@@ -248,9 +258,20 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, convID string, dr
 		return nil
 	}
 
-	transcript, lastID, included := compactionTranscript(toSummarize)
+	if budget <= 0 {
+		budget = llm.ChatInputBudget(0)
+	}
+	overhead := estimateContextTokens(compactionRequestMessages(buildCompactionPrompt(prevSummary, "")), nil)
+	remaining := budget - overhead
+	if remaining <= 0 {
+		return errChatInputTooLarge
+	}
+	// The text estimator charges one token per three bytes, rounded up
+	// per message. The two wrapper messages are already accounted for.
+	limit := min(remaining, compactionTranscriptMaxChars/3) * 3
+	transcript, lastID, included := compactionTranscript(toSummarize, limit)
 	if lastID == "" {
-		return nil
+		return errChatInputTooLarge
 	}
 	summary, err := r.summarize(ctx, buildCompactionPrompt(prevSummary, transcript))
 	if err != nil {

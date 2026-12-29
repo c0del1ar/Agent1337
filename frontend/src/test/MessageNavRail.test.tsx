@@ -147,6 +147,9 @@ describe("message history rail", () => {
     expect(screen.getByText(/can’t read the saved summary/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show last summarized message" })).not.toBeInTheDocument();
 
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "budget_skipped", compactedMessages: 0 }));
+    expect(screen.getByText(/wasn’t room for the saved summary/)).toBeInTheDocument();
+
     act(() => store.applyTurnStart({ convId: "c1", runId: "next", msgId: "next-response" }));
     expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
   });

@@ -48,6 +48,9 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
         {notice.summaryRefresh === "incompatible" && (
           <p role="status">This version of Agent1337 can’t read the saved summary. Your full conversation is still available.</p>
         )}
+        {notice.summaryRefresh === "budget_skipped" && (
+          <p role="status">There wasn’t room for the saved summary after including your prompt and recent context.</p>
+        )}
         {notice.currentInputs && notice.currentInputs.length > 0 && (
           <div>
             <h3>Inputs for this turn</h3>

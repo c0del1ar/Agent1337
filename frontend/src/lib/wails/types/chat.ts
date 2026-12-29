@@ -208,5 +208,5 @@ export interface ChatContextEvent {
     bytes?: number;
     truncated?: boolean;
   }>;
-  summaryRefresh?: "failed" | "deferred" | "incompatible";
+  summaryRefresh?: "failed" | "deferred" | "incompatible" | "budget_skipped";
 }

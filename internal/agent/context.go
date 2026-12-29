@@ -474,26 +474,6 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 		}
 	}
 
-	// Ringkasan kompaksi (PLAN/13 §5 #3) hidup DI LUAR budget riwayat,
-	// sama seperti ledger: ia menggantikan pesan-pesan yang dibuang,
-	// bukan menambah beban di sampingnya.
-	var compactedCount int
-	var summaryThrough string
-	var incompatibleSummary bool
-	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok {
-		incompatibleSummary = comp.FormatVersion != store.CurrentCompactionFormat
-		if !incompatibleSummary && comp.Summary != "" {
-			compactedCount = comp.MessageCount
-			summaryThrough = comp.CoveredUntil
-			msgs = append(msgs, llm.Message{
-				Role: llm.RoleUser,
-				Content: fmt.Sprintf(
-					"COMPACTED HISTORY (summary of %d earlier messages that fell out of the context budget; their full text is NOT available anymore):\n%s",
-					comp.MessageCount, comp.Summary),
-			})
-		}
-	}
-
 	// Pesan user giliran ini + metadata attachment (isi file tidak
 	// dikirim ke model — R5). Pengecualian satunya attachment gambar
 	// (PLAN/13 §5 #4): itu MEMANG isinya untuk dilihat model (vision),
@@ -585,7 +565,38 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	if mandatory > budget {
 		return nil, fmt.Errorf("%w (estimated %d tokens, budget %d)", errChatInputTooLarge, mandatory, budget)
 	}
-	remaining := min(budget-mandatory, HistoryBudgetChars/3)
+	available := budget - mandatory
+	var summaryTokens, compactedCount int
+	var summaryThrough, summaryRefresh string
+	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok {
+		if comp.FormatVersion != store.CurrentCompactionFormat {
+			summaryRefresh = summaryFormatIncompatible
+		} else if comp.Summary != "" {
+			summary := llm.Message{
+				Role: llm.RoleUser,
+				Content: fmt.Sprintf(
+					"COMPACTED HISTORY (saved summary of %d earlier messages):\n%s",
+					comp.MessageCount, comp.Summary),
+			}
+			cost := estimateContextTokens([]llm.Message{summary}, nil)
+			reserved := 0
+			if len(rows) > 0 {
+				recent := estimateContextTokens(historyToProto(rows[len(rows)-1:]), nil)
+				if recent <= min(available, HistoryBudgetChars/3) {
+					reserved = recent
+				}
+			}
+			if cost <= available-reserved {
+				msgs = append(msgs, summary)
+				summaryTokens = cost
+				compactedCount = comp.MessageCount
+				summaryThrough = comp.CoveredUntil
+			} else {
+				summaryRefresh = summaryBudgetSkipped
+			}
+		}
+	}
+	remaining := min(available-summaryTokens, HistoryBudgetChars/3)
 	historySpent := 0
 	keepFrom := len(rows)
 	for keepFrom > 0 {
@@ -599,7 +610,7 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	}
 	if opts.Usage != nil {
 		usage := ContextUsage{
-			EstimatedTokens:   mandatory + historySpent,
+			EstimatedTokens:   mandatory + summaryTokens + historySpent,
 			InputBudget:       budget,
 			OmittedMessages:   keepFrom,
 			CompactedMessages: compactedCount,
@@ -607,9 +618,7 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 			CurrentInputs:     contextInputReceipts(current.Inputs, sentImageIDs),
 		}
 		if keepFrom > 0 {
-			if incompatibleSummary {
-				usage.SummaryRefresh = summaryFormatIncompatible
-			}
+			usage.SummaryRefresh = summaryRefresh
 			usage.OmittedRange = &ContextMessageRange{
 				FirstMessageID: rows[0].ID,
 				LastMessageID:  rows[keepFrom-1].ID,
@@ -765,7 +774,10 @@ func messageBody(text string, inputs []store.MessageInput) string {
 
 var errChatInputTooLarge = errors.New("current input exceeds the estimated context budget")
 
-const summaryFormatIncompatible = "incompatible"
+const (
+	summaryFormatIncompatible = "incompatible"
+	summaryBudgetSkipped      = "budget_skipped"
+)
 
 // ContextUsage describes the request that was built, without exposing the
 // contents of the summary or the user's documents in the UI event.

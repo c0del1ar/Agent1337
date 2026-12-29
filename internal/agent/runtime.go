@@ -110,12 +110,11 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 		if err != nil {
 			return "", err
 		}
-		res, err := c.StreamChat(ctx, llm.Request{
-			Messages: []llm.Message{
-				{Role: llm.RoleSystem, Content: compactionSystemPrompt},
-				{Role: llm.RoleUser, Content: transcript},
-			},
-		}, func(llm.StreamEvent) error { return nil })
+		messages := compactionRequestMessages(transcript)
+		if estimateContextTokens(messages, nil) > c.InputBudget() {
+			return "", errChatInputTooLarge
+		}
+		res, err := c.StreamChat(ctx, llm.Request{Messages: messages}, func(llm.StreamEvent) error { return nil })
 		if err != nil {
 			return "", err
 		}
@@ -518,7 +517,7 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	if err == nil && rejectImages && slices.ContainsFunc(msgs, func(msg llm.Message) bool { return len(msg.Images) > 0 }) {
 		return nil, usage, errChatImageUnsupported
 	}
-	if err != nil || usage.OmittedMessages == 0 || usage.SummaryRefresh == summaryFormatIncompatible {
+	if err != nil || usage.OmittedMessages == 0 || usage.SummaryRefresh != "" {
 		return msgs, usage, err
 	}
 	if time.Now().Before(r.compactionRetryAfter[convID]) {
@@ -527,7 +526,7 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	}
 	rows := compactableHistory(history)
 	rows = slices.DeleteFunc(rows, func(message store.Message) bool { return message.ID == userMessageID })
-	if err := r.summarizeDroppedHistory(ctx, convID, rows[:usage.OmittedMessages]); err != nil {
+	if err := r.summarizeDroppedHistory(ctx, convID, rows[:usage.OmittedMessages], budget); err != nil {
 		if r.compactionRetryAfter == nil {
 			r.compactionRetryAfter = make(map[string]time.Time)
 		}

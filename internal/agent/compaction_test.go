@@ -505,3 +505,44 @@ func TestContextPreservesUnsupportedSummaryAndUsesBoundedHistory(t *testing.T) {
 		t.Fatalf("history was truncated in storage: %d messages, error %v", len(rows), err)
 	}
 }
+
+func TestCompactionFitsSmallBudgetWithoutBlockingTheTurn(t *testing.T) {
+	rt, db, prompts := newCompactionRuntime(t, strings.Repeat("Workshop notes and decisions. ", 55))
+	ctx := t.Context()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := bigHistory(t, db, conv.ID, 1, 56_000)
+	prompt := "Check the meeting agenda using the supplied notes."
+	var baseline ContextUsage
+	options := rt.contextOptions(conv.ID)
+	options.Usage = &baseline
+	tools := rt.turnToolsFiltered(ctx)
+	if _, err := buildContextWithHistory(ctx, db, conv.ID, prompt, nil, tools, options, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	budget := baseline.EstimatedTokens + 64
+
+	messages, usage, err := rt.prepareChatContext(ctx, conv.ID, prompt, nil, "", budget, false)
+	if err != nil {
+		t.Fatalf("optional summary blocked a prompt that fits: %v", err)
+	}
+	if len(*prompts) != 1 {
+		t.Fatalf("compaction made %d summary requests, want 1", len(*prompts))
+	}
+	if estimated := estimateContextTokens(compactionRequestMessages((*prompts)[0]), nil); estimated > budget {
+		t.Fatalf("summary request uses %d estimated tokens, budget %d", estimated, budget)
+	}
+	if usage.CompactedMessages != 0 || usage.SummaryThrough != "" || usage.OmittedMessages != 1 ||
+		usage.SummaryRefresh != summaryBudgetSkipped || usage.EstimatedTokens > budget {
+		t.Fatalf("unexpected context usage: %+v", usage)
+	}
+	if messages[len(messages)-1].Content != prompt || messages[len(messages)-2].Content != history[1].Content {
+		t.Fatal("the request lost the current prompt or the most recent message")
+	}
+	_, next, err := rt.prepareChatContext(ctx, conv.ID, prompt, nil, "", budget, false)
+	if err != nil || len(*prompts) != 1 || next.SummaryRefresh != summaryBudgetSkipped {
+		t.Fatalf("the saved summary caused another refresh with the same budget: %+v, calls %d, error %v", next, len(*prompts), err)
+	}
+}
