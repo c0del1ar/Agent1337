@@ -249,8 +249,7 @@ export default function App() {
     activeConvId ? activeConvWorkspaceId : pendingWorkspaceId ?? "",
   );
 
-  // Auto-collapse pinned sidebar into overlay drawer below 1360px when TaskSidebar is open
-  const effectiveSidebarPinned = sidebarPinned && !(isMediumViewport && tasksOpen);
+  const effectiveSidebarPinned = sidebarPinned && !isNarrow && !(isMediumViewport && tasksOpen);
 
   const runningTasksCount = useMemo(
     () =>
@@ -1067,7 +1066,6 @@ export default function App() {
 
     return (
       <Group
-        key={splitOrientation}
         orientation={splitOrientation}
         className={`compositor-split-group ${
           isNarrow ? "compositor-split-group--vertical" : "compositor-split-group--horizontal"

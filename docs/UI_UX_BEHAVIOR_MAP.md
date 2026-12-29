@@ -11,6 +11,7 @@ Curated screenshots live in [`docs/screenshots/showcase/`](./screenshots/showcas
 ### Compositor root
 
 - `#root` mounts the React compositor; `data-theme` is `dark` or `light`.
+- The desktop window can resize to 520px wide. At 860px and below, the sidebar opens as a drawer and the split workspace stacks Chat above Tasks and Agents.
 - Every screen sits inside the compositor chrome:
   - **Navigation rail** (`52px` wide, left edge) — persistent primary navigation.
   - **Sidebar drawer** — conversations and projects; expanded/collapsed, overlay or pinned.
@@ -137,7 +138,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
   - Scrollable message list with markdown rendering, user/assistant/system_error/private states.
   - **Work** groups progress, tool calls and thinking output. The completed **Response** has its own timestamp and copy action.
   - Tool rows use a short status and a separate failure summary. Expanded live output shows plain text by default with optional log details.
-  - Local file links open a read-only preview for conversation attachments and artifacts. A wide chat tile docks the preview beside the thread. A compact tile opens a dialog. Registered PDFs can be opened explicitly in the system viewer. For an unregistered link, select the file in the OS picker.
+  - Local file links open a read-only preview for conversation attachments and artifacts. A wide chat tile docks the preview beside the thread. A compact tile opens a dialog. Resizing keeps the current file open, and closing it returns focus to its link. Registered PDFs can be opened explicitly in the system viewer. For an unregistered link, select the file in the OS picker.
   - A failed history read has a dedicated retry. A response remains visible during history refresh, and a failed save can be retried while its buffer is available.
   - Message navigation rail with anchors and a scroll-synced active marker. Reading earlier messages pauses automatic following. Nested output panes scroll independently. **Jump to latest** resumes following, and switching conversations restores the previous reading position.
   - Gate/approval prompts inline on tool rows; approval inbox modal also available.

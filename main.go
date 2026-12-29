@@ -314,7 +314,7 @@ func main() {
 		Title:                    "Agent1337",
 		Width:                    1180,
 		Height:                   820,
-		MinWidth:                 880,
+		MinWidth:                 520,
 		MinHeight:                580,
 		StartHidden:              autostartRequested(),
 		EnableDefaultContextMenu: false,

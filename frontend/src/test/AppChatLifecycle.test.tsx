@@ -83,6 +83,44 @@ beforeEach(() => {
 });
 
 describe("App chat async lifecycle ownership", () => {
+  it("keeps an open file preview and its focus target when the split changes orientation", async () => {
+    const narrow = Object.assign(new EventTarget(), { matches: false });
+    const medium = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", (query: string) => query === "(max-width: 860px)" ? narrow : medium);
+    try {
+      installBaseMocks();
+      useChatStore.getState().setActive(detail("c1", [
+        { id: "m1", conversationId: "c1", role: "assistant", content: "[Workshop notes](notes.md#L2)", createdAt: 1 },
+      ]));
+      const preview = vi.spyOn(wails, "chatPreview").mockResolvedValue({
+        name: "notes.md", format: "markdown", text: "First line\nReview the draft.",
+      });
+
+      await renderApp();
+      const link = await screen.findByRole("button", { name: "Workshop notes" });
+      expect(link.closest(".compositor-split-group--horizontal")).toBeInTheDocument();
+      fireEvent.click(link);
+      await screen.findByText(/Review the draft/);
+
+      act(() => {
+        narrow.matches = true;
+        narrow.dispatchEvent(Object.assign(new Event("change"), { matches: true }));
+      });
+      expect(link.closest(".compositor-split-group--vertical")).toBeInTheDocument();
+      const dialog = document.querySelector("dialog.chat-file-preview") as HTMLDialogElement;
+      expect(dialog).toHaveTextContent("Review the draft.");
+      expect(preview).toHaveBeenCalledExactlyOnceWith("c1", "notes.md");
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(dialog).not.toBeInTheDocument();
+      expect(link).toHaveFocus();
+
+      fireEvent.click(screen.getByRole("button", { name: "Toggle tasks tile" }));
+      expect(document.querySelector(".sidebar-drawer-overlay")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("ignores a stale retry failure after switching conversations", async () => {
     installBaseMocks();
     useChatStore.getState().setActive(detail("c1", [
