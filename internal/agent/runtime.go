@@ -136,6 +136,10 @@ func (r *Runtime) contextOptions(convID string) ContextOptions {
 
 var ErrTurnInProgress = errors.New("agent: giliran lain sedang berjalan")
 
+var errChatImageUnavailable = errors.New("an attached image is no longer available")
+var errChatImageChanged = errors.New("an attached image has changed since it was added")
+var errChatImageUnsupported = errors.New("the selected model does not accept images")
+
 // streamFragmentPayload adalah bentuk JSON bersama chat:delta dan
 // chat:thought: keduanya fragmen teks untuk pesan giliran yang sama.
 type streamFragmentPayload struct {
@@ -430,7 +434,7 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 	if textOnly {
 		msgs, err = r.prepareTextReply(ctx, convID, userMessageID, prompt, client.InputBudget())
 	} else {
-		msgs, usage, err = r.prepareChatContext(ctx, convID, text, attachments, userMessageID, client.InputBudget())
+		msgs, usage, err = r.prepareChatContext(ctx, convID, text, attachments, userMessageID, client.InputBudget(), client.RejectsImageInput())
 	}
 	if ctx.Err() != nil {
 		r.endInterruptedTurn(ctx, convID, msgID, runID)
@@ -443,6 +447,12 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 			message = "Enter a message after /reply."
 		} else if errors.Is(err, errChatSkillUnavailable) {
 			message = "The selected skill is no longer available. Open Library Skills to check whether it is enabled."
+		} else if errors.Is(err, errChatImageUnsupported) {
+			message = "The selected model does not accept images. Select an image-capable model before retrying."
+		} else if errors.Is(err, errChatImageUnavailable) {
+			message = "The attached image is no longer available. Attach the file again from its current location."
+		} else if errors.Is(err, errChatImageChanged) {
+			message = "The attached image changed after it was added. Attach the current file in a new message to send it."
 		} else if errors.Is(err, errTextReplyImage) {
 			message = "Text replies can include attached text and pastes. Turn off Send image and try again."
 		} else if errors.Is(err, errChatInputTooLarge) {
@@ -475,7 +485,7 @@ type chatContextPayload struct {
 
 // prepareChatContext budgets the full request before deciding what history
 // can be sent live or summarized. Its snapshot excludes pending input.
-func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText string, attachments []store.Attachment, userMessageID string, budget int) ([]llm.Message, ContextUsage, error) {
+func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText string, attachments []store.Attachment, userMessageID string, budget int, rejectImages bool) ([]llm.Message, ContextUsage, error) {
 	history, err := r.db.ListMessages(ctx, convID)
 	var usage ContextUsage
 	if err != nil {
@@ -503,6 +513,9 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	options.Usage, options.InputBudget = &usage, budget
 	tools := r.turnToolsFiltered(ctx)
 	msgs, err := buildContextWithHistory(ctx, r.db, convID, userText, attachments, tools, options, history, userMessageID)
+	if err == nil && rejectImages && slices.ContainsFunc(msgs, func(msg llm.Message) bool { return len(msg.Images) > 0 }) {
+		return nil, usage, errChatImageUnsupported
+	}
 	if err != nil || usage.OmittedMessages == 0 || time.Now().Before(r.compactionRetryAfter[convID]) {
 		return msgs, usage, err
 	}
@@ -973,6 +986,13 @@ func marshalJSON(v any) json.RawMessage {
 // belum diaktifkan (model kosong dan tidak ada fallback), giliran gagal
 // dengan pesan yang mengarahkan ke Settings.
 func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallbackModel string) ClientFunc {
+	return ProviderFromSettingsWithImageSupport(db, keyFunc, fallbackModel, nil)
+}
+
+// ProviderFromSettingsWithImageSupport applies capability evidence only when
+// the caller can tie it to this exact settings snapshot and resolved route.
+func ProviderFromSettingsWithImageSupport(db *store.DB, keyFunc func() (string, error), fallbackModel string,
+	imageSupport func(map[string]string, llm.Config) providerapi.ImageSupport) ClientFunc {
 	return func(ctx context.Context) (*llm.Client, error) {
 		settings, err := db.AllSettings(ctx)
 		if err != nil {
@@ -1021,8 +1041,11 @@ func ProviderFromSettings(db *store.DB, keyFunc func() (string, error), fallback
 		// Thinking effort (pilihan user, "" = auto): dikirim apa adanya;
 		// hanya model reasoning yang menerimanya.
 		effort := unquote(settings["provider.reasoning_effort"])
-		return llm.New(llm.Config{Protocol: protocol, BaseURL: base, APIKey: key, Model: model,
-			ReasoningEffort: effort}), nil
+		cfg := llm.Config{Protocol: protocol, BaseURL: base, APIKey: key, Model: model, ReasoningEffort: effort}
+		if imageSupport != nil {
+			cfg.ImageInput = imageSupport(settings, cfg)
+		}
+		return llm.New(cfg), nil
 	}
 }
 

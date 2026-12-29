@@ -33,7 +33,8 @@ type ProviderInfo struct {
 	// Models adalah daftar model untuk route aktif yang di-cache pada sesi
 	// ini. Kosong bila belum pernah discovery. Cache terikat ke fingerprint
 	// route sehingga daftar custom tidak pernah bocor ke managed (dan sebaliknya).
-	Models []string `json:"models,omitempty"`
+	Models     []string                 `json:"models,omitempty"`
+	ImageInput providerapi.ImageSupport `json:"imageInput,omitempty"`
 	// Custom aktif (BYO endpoint): BaseURL/Key/Model di atas milik provider
 	// custom ini, bukan Developer API.
 	Custom     bool   `json:"custom,omitempty"`
@@ -76,6 +77,10 @@ func (a *App) ProviderGet() (ProviderInfo, error) {
 	if err != nil {
 		return ProviderInfo{}, err
 	}
+	models, imageInput := a.cachedModels(cfg)
+	if base, _, custom, err := providerapi.EffectiveChatEndpointInfo(settings); err != nil || base != cfg.BaseURL || custom != cfg.Custom {
+		imageInput = ""
+	}
 	info := ProviderInfo{
 		Protocol:     cfg.Protocol,
 		BaseURL:      providerapi.SanitizedURL(cfg.BaseURL),
@@ -83,7 +88,8 @@ func (a *App) ProviderGet() (ProviderInfo, error) {
 		HasKey:       cfg.APIKey != "",
 		KeyMask:      maskKey(cfg.APIKey),
 		FromEnv:      cfg.FromEnv,
-		Models:       a.cachedModels(cfg),
+		Models:       models,
+		ImageInput:   imageInput,
 		Custom:       cfg.Custom,
 		CustomName:   cfg.CustomName,
 		Verification: a.providerVerification(cfg),
@@ -150,7 +156,7 @@ func (a *App) ProviderActivate(key string) (ProviderInfo, error) {
 	a.clearProviderVerification()
 	a.clearProviderConfirmations()
 	a.recordProviderVerification(newCfg, providerapi.VerificationEndpointVerified)
-	a.setModelsCache(newCfg, providerapi.ModelIDs(models))
+	a.setModelsCache(newCfg, models)
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys":  []string{settingProviderAPIKey, settingProviderModel},
 		"model": redactSecretText(model, key),
@@ -189,7 +195,7 @@ func (a *App) ProviderModels() ([]string, error) {
 		return nil, fmt.Errorf("%s", providerErrorGuidance(err, cfg.APIKey))
 	}
 	ids := providerapi.ModelIDs(models)
-	a.setModelsCacheAt(verifySeq, cfg, ids)
+	a.setModelsCacheAt(verifySeq, cfg, models)
 	switch {
 	case strings.TrimSpace(cfg.Model) == "":
 		a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)
@@ -290,7 +296,7 @@ func (a *App) ProviderSetModel(model string) (ProviderInfo, error) {
 	a.clearProviderVerification()
 	a.clearProviderConfirmations()
 	a.recordProviderVerification(newCfg, providerapi.VerificationEndpointVerified)
-	a.setModelsCache(newCfg, providerapi.ModelIDs(models))
+	a.setModelsCache(newCfg, models)
 	a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys":  []string{auditKey},
 		"model": redactSecretText(model, newCfg.APIKey),

@@ -44,6 +44,7 @@ import {
   type SlashCommand,
 } from "../lib/slashCommands";
 import { useAgentStore } from "../stores/agentStore";
+import { useProviderStore } from "../stores/providerStore";
 import {
   getChatNavigationToken,
   getChatTurnToken,
@@ -77,6 +78,9 @@ interface ModeReadView {
 export function Composer({ disabled, onEnsureConversation, onOpenSettings, onManageSkills }: ComposerProps) {
   const [value, setValue] = [useChatStore((s) => s.composerText), useChatStore((s) => s.setComposerText)];
   const attachments = useChatStore((s) => s.attachments);
+  const imageInput = useProviderStore((s) => s.info?.imageInput);
+  const imageUnsupported = imageInput === "unsupported";
+  const blockedImage = imageUnsupported && attachments.some((item) => item.kind === "image" && item.referenceOnly === false);
   const addAttachment = useChatStore((s) => s.addAttachment);
   const removeAttachment = useChatStore((s) => s.removeAttachment);
   const streaming = useChatStore((s) => s.streaming);
@@ -555,6 +559,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
       }
       text = outcome.text;
     }
+    if (blockedImage) return;
 
     const candidate = /^\$([a-z0-9][a-z0-9._-]*)(?=\s|$)/i.exec(text)?.[1].toLowerCase();
     const chosenSkill = chosenSkills.current.get(skillScope);
@@ -738,6 +743,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
                     <input
                       type="checkbox"
                       checked={a.kind === "image" ? a.referenceOnly === false : !a.referenceOnly}
+                      disabled={a.kind === "image" && imageUnsupported && a.referenceOnly !== false}
                       onChange={(event) => setAttachmentReference(a.id, !event.target.checked)}
                     />
                     {a.kind === "image" ? "Send image" : "Include text"}
@@ -756,8 +762,12 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
                   </summary>
                   <pre>{a.excerpt}</pre>
                 </details>
+              ) : a.kind === "image" && imageUnsupported ? (
+                <span className="chat-submission-state">The selected model does not accept images.</span>
               ) : a.kind === "image" && a.referenceOnly === false ? (
-                <span className="chat-submission-state">Image requested. The model must support image input.</span>
+                <span className="chat-submission-state">
+                  {imageInput === "supported" ? "Image selected for this message." : "This provider has not reported image support for the selected model."}
+                </span>
               ) : a.kind === "folder" || a.kind === "image" ? (
                 <span className="chat-submission-state">Available by reference</span>
               ) : (
@@ -769,6 +779,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
           ))}
         </div>
       )}
+      {blockedImage && <p role="alert" className="chat-submission-state">Turn off Send image or choose an image-capable model to send this draft.</p>}
       {excerptsOverLimit && <p role="alert" className="chat-submission-state">Text excerpts exceed 24 KiB. Turn off Include text for one or more files.</p>}
       {activeConvId && modeReadStatus === "loading" && (
         <div className="composer-attachments">
@@ -1126,7 +1137,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
             <button
               className="btn-send"
               onClick={() => void submit()}
-              disabled={disabled || !canSubmit || excerptsOverLimit || sendingDraft}
+              disabled={disabled || !canSubmit || blockedImage || excerptsOverLimit || sendingDraft}
               title={streaming ? "Send (queued after this turn)" : "Send (Enter)"}
               aria-label="Send message"
             >

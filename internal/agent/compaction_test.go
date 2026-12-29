@@ -311,7 +311,7 @@ func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("persistUserMessage: %v", err)
 	}
-	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, text, nil, id, 0)
+	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, text, nil, id, 0, false)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}

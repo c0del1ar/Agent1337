@@ -66,6 +66,8 @@ export function ChatContinue(arg1:string):Promise<void>;
 
 export function ChatContinueRun(arg1:string,arg2:string):Promise<void>;
 
+export function ChatOpenPreview(arg1:string,arg2:string):Promise<void>;
+
 export function ChatPreview(arg1:string,arg2:string):Promise<main.ChatFilePreview>;
 
 export function ChatQueueList():Promise<Array<agent.QueueInfo>>;

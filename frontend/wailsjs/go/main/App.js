@@ -110,6 +110,10 @@ export function ChatContinueRun(arg1, arg2) {
   return window['go']['main']['App']['ChatContinueRun'](arg1, arg2);
 }
 
+export function ChatOpenPreview(arg1, arg2) {
+  return window['go']['main']['App']['ChatOpenPreview'](arg1, arg2);
+}
+
 export function ChatPreview(arg1, arg2) {
   return window['go']['main']['App']['ChatPreview'](arg1, arg2);
 }

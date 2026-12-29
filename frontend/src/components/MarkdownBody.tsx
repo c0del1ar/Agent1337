@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CheckIcon, CopyIcon } from "./icons";
-import { chatChoosePreview, chatPreview, type ChatFilePreview } from "../lib/wails";
+import { chatChoosePreview, chatOpenPreview, chatPreview, type ChatFilePreview } from "../lib/wails";
+import { OpenChatPreview, type PreviewTarget } from "./chat/PreviewWorkspace";
 import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 
 /**
@@ -78,46 +79,60 @@ function localReference(href: string): { reference: string; line?: number } | nu
   }
 }
 
-function LocalPreview({
-  conversationId, reference, line, onClose, returnFocus,
-}: {
-  conversationId: string;
-  reference: string;
-  line?: number;
-  onClose: () => void;
-  returnFocus: HTMLElement;
-}) {
+export function LocalPreview({
+  conversationId, reference, line, onClose, origin, docked = false,
+}: PreviewTarget & { onClose: () => void; docked?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const lineRef = useRef<HTMLElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [preview, setPreview] = useState<ChatFilePreview | null>(null);
+  const [lineTarget, setLineTarget] = useState(line);
   const [pending, setPending] = useState(true);
+  const [openPending, setOpenPending] = useState(false);
   const [error, setError] = useState("");
+  const [openError, setOpenError] = useState("");
   const alive = useRef(false);
+
+  useLayoutEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal?.();
+    closeButton.current?.focus();
+    return () => modal?.close?.();
+  }, [docked]);
+
   useEffect(() => {
     alive.current = true;
-    dialog.current?.showModal?.();
+    let current = true;
     chatPreview(conversationId, reference).then((file) => {
-      if (alive.current) setPreview(file);
+      if (current) setPreview(file);
     }).catch(() => {
-      if (alive.current) setError("This link could not be opened from the conversation. You can choose the file yourself.");
+      if (current) setError("This link could not be opened from the conversation. You can choose the file yourself.");
     }).finally(() => {
-      if (alive.current) setPending(false);
+      if (current) setPending(false);
     });
     return () => {
+      current = false;
       alive.current = false;
-      if (returnFocus.isConnected) returnFocus.focus();
     };
-  }, [conversationId, reference, returnFocus]);
+  }, [conversationId, reference]);
+
   useEffect(() => {
-    lineRef.current?.scrollIntoView?.({ block: "center" });
-  }, [preview]);
+    const body = bodyRef.current;
+    const anchor = lineRef.current;
+    if (body && anchor) {
+      body.scrollTop += anchor.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 2;
+    }
+  }, [preview, lineTarget, docked]);
+
   const choose = async () => {
     setPending(true);
     try {
       const chosen = await chatChoosePreview(conversationId);
       if (chosen && alive.current) {
         setPreview(chosen);
+        setLineTarget(undefined);
         setError("");
       }
     } catch {
@@ -126,51 +141,85 @@ function LocalPreview({
       if (alive.current) setPending(false);
     }
   };
+
+  const openExternally = async () => {
+    setOpenError("");
+    setOpenPending(true);
+    try {
+      await chatOpenPreview(conversationId, reference);
+    } catch {
+      if (alive.current) setOpenError("Could not open this PDF. It may have moved or become unavailable.");
+    } finally {
+      if (alive.current) setOpenPending(false);
+    }
+  };
+
   const close = () => {
     dialog.current?.close?.();
-    if (returnFocus.isConnected) returnFocus.focus();
     onClose();
+    if (origin.isConnected) origin.focus();
   };
-  return createPortal(
-    <dialog ref={dialog} className="chat-file-preview" aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); close(); }}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      }}>
+  const onEscape = (event: React.KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+
+  const content = (
+    <>
       <header>
         <h2 id={titleId}>{preview?.name ?? "File preview"}</h2>
-        <button type="button" className="chat-error-btn" onClick={close} autoFocus>Close</button>
+        <button ref={closeButton} type="button" className="chat-error-btn" onClick={close}>Close</button>
       </header>
-      {pending && <p role="status">Loading preview…</p>}
-      {error && <p role="alert">{error}</p>}
-      {error && !pending && (
-        <button type="button" className="chat-error-btn" onClick={() => void choose()}>Choose file</button>
-      )}
-      {preview && (
-        <div className="chat-file-preview-body">
-          {preview.truncated && <p role="status">Showing the first 256 KiB.</p>}
-          {preview.format === "image" && <img src={preview.image} alt={preview.name} />}
-          {preview.format === "unsupported" && <p>This file format has no in-app preview.</p>}
-          {preview.format === "markdown" && !line && <MarkdownBody text={preview.text ?? ""} readOnly />}
-          {(preview.format === "text" || (preview.format === "markdown" && line)) && (
-            line ? <pre>{(preview.text ?? "").split("\n").map((value, idx) => (
-              <span key={idx} className={idx + 1 === line ? "chat-preview-highlight" : undefined}
-                ref={idx + 1 === line ? lineRef : undefined}>
-                {idx + 1}  {value}{"\n"}
-              </span>
-            ))}</pre> : <pre>{preview.text}</pre>
-          )}
-        </div>
-      )}
+      <div className="chat-file-preview-body" ref={bodyRef} tabIndex={0} role="region" aria-label="File content">
+        {pending && <p role="status">Loading preview…</p>}
+        {error && <p role="alert">{error}</p>}
+        {error && !pending && (
+          <button type="button" className="chat-error-btn" onClick={() => void choose()}>Choose file</button>
+        )}
+        {preview && (
+          <>
+            {preview.truncated && <p role="status">Showing the first 256 KiB.</p>}
+            {preview.format === "image" && <img src={preview.image} alt={preview.name} />}
+            {preview.format === "unsupported" && (
+              <>
+                <p>This file format has no in-app preview.</p>
+                {typeof preview.sizeBytes === "number" && (
+                  <p className="chat-preview-size">{preview.sizeBytes.toLocaleString()} bytes</p>
+                )}
+                {preview.externalOpen && (
+                  <button type="button" className="chat-error-btn" disabled={openPending}
+                    onClick={() => void openExternally()}>{openPending ? "Opening…" : "Open PDF in system viewer"}</button>
+                )}
+                {openError && <p role="alert">{openError}</p>}
+              </>
+            )}
+            {preview.format === "markdown" && !lineTarget && <MarkdownBody text={preview.text ?? ""} readOnly />}
+            {(preview.format === "text" || (preview.format === "markdown" && lineTarget)) && (
+              lineTarget ? <pre>{(preview.text ?? "").split("\n").map((value, idx) => (
+                <span key={idx} className={idx + 1 === lineTarget ? "chat-preview-highlight" : undefined}
+                  ref={idx + 1 === lineTarget ? lineRef : undefined}>
+                  {idx + 1}  {value}{"\n"}
+                </span>
+              ))}</pre> : <pre>{preview.text}</pre>
+            )}
+          </>
+        )}
+      </div>
+    </>
+  );
+  if (docked) {
+    return <aside className="chat-file-inspector" aria-labelledby={titleId} onKeyDown={onEscape}>{content}</aside>;
+  }
+  return createPortal(
+    <dialog ref={dialog} className="chat-file-preview" aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); close(); }} onKeyDown={onEscape}>
+      {content}
     </dialog>,
     document.body,
   );
 }
-
-type PreviewTarget = { reference: string; line?: number; origin: HTMLElement };
 
 const MarkdownLinks = createContext<{
   conversationId?: string;
@@ -185,9 +234,9 @@ const markdownComponents: Components = {
     const { conversationId, readOnly, openPreview } = useContext(MarkdownLinks);
     if (readOnly || !href) return <span>{children}</span>;
     const target = conversationId ? localReference(href) : null;
-    if (target) {
+    if (target && conversationId) {
       return <button className="chat-file-link" type="button"
-        onClick={(event) => openPreview?.({ ...target, origin: event.currentTarget })}>{children}</button>;
+        onClick={(event) => openPreview?.({ ...target, conversationId, origin: event.currentTarget })}>{children}</button>;
     }
     return (
       <a href={href} target="_blank" rel="noreferrer noopener" onClick={(event) => {
@@ -223,9 +272,10 @@ export function MarkdownBody({ text, conversationId, readOnly }: {
   conversationId?: string;
   readOnly?: boolean;
 }) {
+  const openWorkspace = useContext(OpenChatPreview);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   return (
-    <MarkdownLinks.Provider value={{ conversationId, readOnly, openPreview: setPreview }}>
+    <MarkdownLinks.Provider value={{ conversationId, readOnly, openPreview: openWorkspace ?? setPreview }}>
       <ReactMarkdown
         urlTransform={(url, key) => key === "href" && conversationId && localReference(url) ? url : defaultUrlTransform(url)}
         remarkPlugins={[remarkGfm]}
@@ -233,8 +283,10 @@ export function MarkdownBody({ text, conversationId, readOnly }: {
       >
         {text}
       </ReactMarkdown>
-      {preview && conversationId && <LocalPreview conversationId={conversationId} reference={preview.reference}
-        line={preview.line} returnFocus={preview.origin} onClose={() => setPreview(null)} />}
+      {preview && preview.conversationId === conversationId && (
+        <LocalPreview key={JSON.stringify([preview.conversationId, preview.reference, preview.line])}
+          {...preview} onClose={() => setPreview(null)} />
+      )}
     </MarkdownLinks.Provider>
   );
 }

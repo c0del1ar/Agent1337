@@ -3,6 +3,7 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Composer } from "../components/Composer";
 import { useChatStore } from "../stores/chatStore";
+import { useProviderStore } from "../stores/providerStore";
 import { useToastStore } from "../stores/toastStore";
 import * as wails from "../lib/wails";
 import type { ConversationDetail } from "../lib/wails";
@@ -45,6 +46,7 @@ async function waitForModeReady(name: RegExp = /Agent mode: Standard/i) {
 beforeEach(() => {
   vi.restoreAllMocks();
   useChatStore.getState().reset();
+  useProviderStore.getState().reset();
   useChatStore.setState({ drafts: {} });
   useToastStore.getState().clear();
   vi.spyOn(wails, "chatQueueList").mockResolvedValue([]);
@@ -116,6 +118,37 @@ describe("chat conversation ownership", () => {
     });
     await act(async () => receipt.resolve({ messageId: "sent", createdAt: 2 }));
     expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "Answer in progress" }]);
+  });
+
+  it("preserves an image draft if the selected model changes to text-only", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Describe the diagram");
+    useChatStore.getState().addAttachment({
+      id: "image", filename: "diagram.png", path: "/tmp/diagram.png",
+      sizeBytes: 18, lineCount: 0, kind: "image", referenceOnly: false,
+    });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    const sendImage = screen.getByRole("checkbox", { name: "Send image" });
+    expect(sendImage).toBeChecked();
+    expect(screen.getByText(/has not reported image support/)).toBeInTheDocument();
+
+    act(() => useProviderStore.getState().applyInfo({
+      baseUrl: "https://provider.example/v1", hasKey: true, model: "text-only", imageInput: "unsupported",
+    }));
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(submit).not.toHaveBeenCalled();
+    expect(editor).toHaveValue("Describe the diagram");
+    expect(sendImage).toBeEnabled();
+    expect(sendImage).toBeChecked();
+
+    fireEvent.click(sendImage);
+    expect(sendImage).toBeDisabled();
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      inputs: [expect.objectContaining({ id: "image", kind: "reference" })],
+    })));
   });
 
   it("selects a conversation skill and preserves the draft if the skill is disabled before send", async () => {

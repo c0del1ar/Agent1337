@@ -52,3 +52,7 @@ export function chatPreview(conversationId: string, reference: string): Promise<
 export function chatChoosePreview(conversationId: string): Promise<ChatFilePreview | null> {
   return callBinding<ChatFilePreview | null>("ChatChoosePreview", conversationId);
 }
+
+export function chatOpenPreview(conversationId: string, reference: string): Promise<void> {
+  return callBinding<void>("ChatOpenPreview", conversationId, reference);
+}

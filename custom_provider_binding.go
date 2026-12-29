@@ -621,7 +621,7 @@ func (a *App) CustomProviderActivate(id string, options ProviderActivationOption
 	a.clearProviderVerification()
 	a.clearProviderConfirmations()
 	a.recordProviderVerification(newCfg, state)
-	a.setModelsCache(newCfg, providerapi.ModelIDs(models))
+	a.setModelsCache(newCfg, models)
 	a.auditCustomActivation(cp, model, len(models), verified, state, "", "", audit.OutcomeOk)
 	return ProviderActivationResult{
 		Outcome:      "activated",
@@ -701,6 +701,7 @@ func (a *App) CustomProviderModels(id string) ([]string, error) {
 		}
 		ids := providerapi.ModelIDs(models)
 		if isActive {
+			a.setModelsCacheAt(verifySeq, cfg, models)
 			if cfg.Model == "" || !providerapi.ContainsModel(models, cfg.Model) {
 				a.recordProviderVerificationAt(verifySeq, cfg, providerapi.VerificationModelUnavailable)
 			} else {

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ChatArea } from "./components/ChatArea";
+import { PreviewWorkspace } from "./components/chat/PreviewWorkspace";
 import { Composer } from "./components/Composer";
 import { CommandPalette } from "./components/CommandPalette";
 import { NavigationRail } from "./components/NavigationRail";
@@ -963,24 +964,26 @@ export default function App() {
           </button>
         </div>
       )}
-      <ChatArea
-        busy={false}
-        onRetry={retryMessage}
-        onContinue={continueCappedTurn}
-        showThinking={settings.showThinking}
-        homeProjects={projects}
-        onOpenProject={openProjectWorkspace}
-        onCreateProject={() => setCreateProjectOpen(true)}
-        onOpenSettings={() => openSettings("runtime")}
-        onOpenConversation={(id) => void handleOpenConversation(id)}
-        onOpenTask={setDrawerTaskId}
-      />
-      <Composer
-        disabled={false}
-        onEnsureConversation={ensureConversation}
-        onManageSkills={() => openLibrary("skills")}
-        onOpenSettings={() => openSettings("runtime")}
-      />
+      <PreviewWorkspace>
+        <ChatArea
+          busy={false}
+          onRetry={retryMessage}
+          onContinue={continueCappedTurn}
+          showThinking={settings.showThinking}
+          homeProjects={projects}
+          onOpenProject={openProjectWorkspace}
+          onCreateProject={() => setCreateProjectOpen(true)}
+          onOpenSettings={() => openSettings("runtime")}
+          onOpenConversation={(id) => void handleOpenConversation(id)}
+          onOpenTask={setDrawerTaskId}
+        />
+        <Composer
+          disabled={false}
+          onEnsureConversation={ensureConversation}
+          onManageSkills={() => openLibrary("skills")}
+          onOpenSettings={() => openSettings("runtime")}
+        />
+      </PreviewWorkspace>
     </>
   );
 

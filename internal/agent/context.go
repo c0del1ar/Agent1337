@@ -6,6 +6,7 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -498,12 +499,14 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// path asli. att:<id> tetap sah sebagai alias.
 	content := messageBody(userText, current.Inputs)
 	currentImages := map[string]bool{}
+	approvedImages := map[string]bool{}
 	for _, id := range current.Attachments {
 		currentImages[id] = current.SubmissionID == ""
 	}
 	for _, input := range current.Inputs {
 		if input.Kind == "image" {
 			currentImages[input.ID] = true
+			approvedImages[input.ID] = true
 		}
 	}
 	var images []string
@@ -520,12 +523,19 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 			}
 			canonical, err := filepath.EvalSymlinks(a.Path)
 			if err != nil {
-				return nil, fmt.Errorf("an attached image is no longer available")
+				return nil, errChatImageUnavailable
 			}
 			if gateway.DeniedPath(ctx, db, a.Path) != "" || gateway.DeniedPath(ctx, db, canonical) != "" {
 				return nil, fmt.Errorf("an attached image is protected in Security & Privacy")
 			}
-			du, err := imageDataURL(canonical)
+			var expectedHash string
+			if approvedImages[a.ID] {
+				expectedHash = a.SHA256
+				if expectedHash == "" {
+					return nil, errChatImageChanged
+				}
+			}
+			du, err := imageDataURL(canonical, expectedHash)
 			if err != nil {
 				return nil, fmt.Errorf("context: lampiran gambar %s: %w", a.Filename, err)
 			}
@@ -592,7 +602,7 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 // imageDataURL membaca file gambar menjadi data URI lengkap. MIME-nya
 // dari ekstensi — pilihan format vision yang didukung provider
 // OpenAI-compatible: png, jpeg, webp, gif.
-func imageDataURL(path string) (string, error) {
+func imageDataURL(path, expectedHash string) (string, error) {
 	mime, ok := imageMIME[strings.ToLower(filepath.Ext(path))]
 	if !ok {
 		return "", fmt.Errorf("format tidak didukung (png/jpeg/webp/gif saja)")
@@ -630,6 +640,9 @@ func imageDataURL(path string) (string, error) {
 	}
 	if len(raw) > maxImageSize {
 		return "", fmt.Errorf("the image exceeds the attachment size limit")
+	}
+	if expectedHash != "" && fmt.Sprintf("%x", sha256.Sum256(raw)) != expectedHash {
+		return "", errChatImageChanged
 	}
 	if len(raw) == 0 {
 		return "", fmt.Errorf("file kosong")

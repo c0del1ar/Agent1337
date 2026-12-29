@@ -1364,6 +1364,39 @@
   text-align: inherit;
   overflow-wrap: anywhere;
 }
+.chat-preview-workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.chat-preview-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: chat-tile / size;
+}
+
+.chat-file-inspector {
+  display: flex;
+  flex: 0 0 clamp(320px, 35%, 460px);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-inline-start: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.chat-file-preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+
 .chat-file-preview {
   position: fixed;
   inset: var(--space-3) var(--space-3) var(--space-3) auto;
@@ -1371,24 +1404,53 @@
   max-height: calc(100vh - 24px);
   box-sizing: border-box;
   margin: 0;
-  padding: var(--space-4);
+  padding: 0;
   background: var(--bg-surface);
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  overflow: auto;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
-.chat-file-preview > header {
+:is(.chat-file-preview, .chat-file-inspector) > header {
   display: flex;
   align-items: start;
   justify-content: space-between;
   gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
 }
+
+:is(.chat-file-preview, .chat-file-inspector) h2 {
+  margin: 0;
+  font-size: var(--text-h3);
+}
+
+:is(.chat-file-preview, .chat-file-inspector) .chat-error-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+}
+
+:is(.chat-file-preview, .chat-file-inspector) :is(.chat-error-btn, .chat-file-preview-body):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .chat-file-preview::backdrop {
   background: color-mix(in srgb, var(--bg-surface) 72%, transparent);
 }
+.chat-file-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-4);
+}
+
+.chat-preview-size {
+  color: var(--text-secondary);
+}
+
 .chat-file-preview-body img {
   max-width: 100%;
   height: auto;

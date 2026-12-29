@@ -666,6 +666,8 @@ export namespace main {
 	    image?: string;
 	    format: string;
 	    truncated?: boolean;
+	    sizeBytes: number;
+	    externalOpen?: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new ChatFilePreview(source);
@@ -678,6 +680,8 @@ export namespace main {
 	        this.image = source["image"];
 	        this.format = source["format"];
 	        this.truncated = source["truncated"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.externalOpen = source["externalOpen"];
 	    }
 	}
 	export class ChatSkillInfo {
@@ -1444,6 +1448,7 @@ export namespace main {
 	    keyMask?: string;
 	    fromEnv?: boolean;
 	    models?: string[];
+	    imageInput?: string;
 	    custom?: boolean;
 	    customName?: string;
 	
@@ -1460,6 +1465,7 @@ export namespace main {
 	        this.keyMask = source["keyMask"];
 	        this.fromEnv = source["fromEnv"];
 	        this.models = source["models"];
+	        this.imageInput = source["imageInput"];
 	        this.custom = source["custom"];
 	        this.customName = source["customName"];
 	    }

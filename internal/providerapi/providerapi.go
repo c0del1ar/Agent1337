@@ -59,8 +59,10 @@ func (e *ErrRateLimited) Error() string { return "rate limit exceeded — wait a
 
 // ModelInfo satu entri /v1/models (subset OpenAI-compatible).
 type ModelInfo struct {
-	ID      string `json:"id"`
-	OwnedBy string `json:"owned_by,omitempty"`
+	ID           string          `json:"id"`
+	OwnedBy      string          `json:"owned_by,omitempty"`
+	Architecture json.RawMessage `json:"architecture,omitempty"`
+	Capabilities json.RawMessage `json:"capabilities,omitempty"`
 }
 
 // Account identitas + kredit dari GET /api/me (kontrak PLAN/09 §2b).

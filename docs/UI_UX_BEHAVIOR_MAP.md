@@ -137,7 +137,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
   - Scrollable message list with markdown rendering, user/assistant/system_error/private states.
   - **Work** groups progress, tool calls and thinking output. The completed **Response** has its own timestamp and copy action.
   - Tool rows use a short status and a separate failure summary. Expanded live output shows plain text by default with optional log details.
-  - Local file links open a read-only preview for conversation attachments and artifacts. For an unregistered link, select the file in the OS picker.
+  - Local file links open a read-only preview for conversation attachments and artifacts. A wide chat tile docks the preview beside the thread. A compact tile opens a dialog. Registered PDFs can be opened explicitly in the system viewer. For an unregistered link, select the file in the OS picker.
   - A failed history read has a dedicated retry. A response remains visible during history refresh, and a failed save can be retried while its buffer is available.
   - Message navigation rail with anchors and a scroll-synced active marker. Reading earlier messages pauses automatic following. Nested output panes scroll independently. **Jump to latest** resumes following, and switching conversations restores the previous reading position.
   - Gate/approval prompts inline on tool rows; approval inbox modal also available.
@@ -156,7 +156,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - `/` opens filtered commands. Tab or Enter completes a command, and Escape dismisses the menu while keeping the draft. `/reply <message>` sends an explicit text-only request with the draft and its approved text excerpts or pasted blocks.
 - `$` opens enabled skills for the current conversation. Selecting a skill adds a reference to the draft. **Manage skills** opens Library Skills from the picker and from Settings → General.
 - Mentions: `@` opens attachments/file picker; lazy folder expansion; exact filename/path resolution matches gateway closed set.
-- The OS picker stages files. Supported text attachments include a reviewable excerpt by default, up to 8 KiB per file and 24 KiB total. Turn off **Include text** to leave a reference. Choose **Send image** to submit image bytes on a compatible route. Large pastes appear as removable blocks. Sent input blocks appear above the user’s message.
+- The OS picker stages files. Supported text attachments include a reviewable excerpt by default, up to 8 KiB per file and 24 KiB total. Turn off **Include text** to leave a reference. Choose **Send image** to submit image bytes. The Composer blocks image inclusion when the selected model reports that it cannot accept images, and identifies unknown capability when the provider does not supply it. If the image changes after attachment, attach it again in a new message. Retrying an existing message checks the original image fingerprint. Large pastes appear as removable blocks. Sent input blocks appear above the user’s message.
 - Controls:
   - Autonomy mode selector (plan / cautious / standard / full) with mode-specific styling.
   - The searchable model picker changes only the active connection’s saved model for future turns across conversations. Manage providers opens AI Runtime. Thinking effort is available on supported routes.

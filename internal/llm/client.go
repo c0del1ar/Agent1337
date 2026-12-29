@@ -22,7 +22,8 @@ type Config struct {
 	BaseURL             string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
 	APIKey              string
 	Model               string
-	ContextWindowTokens int           // optional model limit supplied by the route
+	ContextWindowTokens int // optional model limit supplied by the route
+	ImageInput          providerapi.ImageSupport
 	Timeout             time.Duration // per request (default 120s)
 	// ReasoningEffort low|medium|high — kosong = auto (field tidak
 	// dikirim). Hanya model reasoning yang menerimanya; endpoint lain
@@ -65,6 +66,10 @@ func ChatInputBudget(window int) int {
 
 func (c *Client) InputBudget() int {
 	return ChatInputBudget(c.cfg.ContextWindowTokens)
+}
+
+func (c *Client) RejectsImageInput() bool {
+	return c.cfg.ImageInput == providerapi.ImageUnsupported
 }
 
 var errRedirectBlocked = errors.New("llm: provider request redirect blocked")

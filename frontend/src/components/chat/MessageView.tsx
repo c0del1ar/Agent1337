@@ -118,7 +118,7 @@ export const MessageView = memo(function MessageView({
             </details>
           ) : (
             <div className="chat-input-receipt" key={input.id}>
-              {input.name} · {input.kind === "image" ? "Image attached" : input.kind === "skill" ? "Skill reference" : "Available by reference"}
+              {input.name} · {input.kind === "image" ? "Image requested" : input.kind === "skill" ? "Skill reference" : "Available by reference"}
             </div>
           ))}
           {!m.inputs?.length && Boolean(m.attachments?.length) && (

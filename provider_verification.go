@@ -237,17 +237,18 @@ func (a *App) clearProviderVerification() {
 }
 
 type modelsCacheEntry struct {
-	seq uint64
-	ids []string
+	seq        uint64
+	ids        []string
+	imageInput providerapi.ImageSupport
 }
 
 // setModelsCache stores discovered model IDs by route fingerprint so a late
 // response for an older route cannot overwrite or leak into the active route.
-func (a *App) setModelsCache(cfg providerRouteConfig, ids []string) {
-	a.setModelsCacheAt(a.beginProviderVerification(), cfg, ids)
+func (a *App) setModelsCache(cfg providerRouteConfig, models []providerapi.ModelInfo) {
+	a.setModelsCacheAt(a.beginProviderVerification(), cfg, models)
 }
 
-func (a *App) setModelsCacheAt(seq uint64, cfg providerRouteConfig, ids []string) {
+func (a *App) setModelsCacheAt(seq uint64, cfg providerRouteConfig, models []providerapi.ModelInfo) {
 	a.modelsMu.Lock()
 	defer a.modelsMu.Unlock()
 	if seq <= a.modelsFloor || seq <= a.modelsCache[cfg.Fingerprint].seq {
@@ -256,7 +257,9 @@ func (a *App) setModelsCacheAt(seq uint64, cfg providerRouteConfig, ids []string
 	if a.modelsCache == nil {
 		a.modelsCache = make(map[string]modelsCacheEntry)
 	}
-	a.modelsCache[cfg.Fingerprint] = modelsCacheEntry{seq: seq, ids: append([]string(nil), ids...)}
+	a.modelsCache[cfg.Fingerprint] = modelsCacheEntry{
+		seq: seq, ids: providerapi.ModelIDs(models), imageInput: providerapi.ModelImageSupport(models, cfg.Model),
+	}
 	for len(a.modelsCache) > 64 {
 		for key := range a.modelsCache {
 			if key != cfg.Fingerprint {
@@ -267,10 +270,11 @@ func (a *App) setModelsCacheAt(seq uint64, cfg providerRouteConfig, ids []string
 	}
 }
 
-func (a *App) cachedModels(cfg providerRouteConfig) []string {
+func (a *App) cachedModels(cfg providerRouteConfig) ([]string, providerapi.ImageSupport) {
 	a.modelsMu.RLock()
 	defer a.modelsMu.RUnlock()
-	return append([]string(nil), a.modelsCache[cfg.Fingerprint].ids...)
+	entry := a.modelsCache[cfg.Fingerprint]
+	return append([]string(nil), entry.ids...), entry.imageInput
 }
 
 func (a *App) clearModelsCache() {
