@@ -35,7 +35,7 @@ export interface ToolResultRecord {
 export interface MessageInput {
   id: string;
   name: string;
-  kind: "excerpt" | "reference" | "image" | "paste";
+  kind: "excerpt" | "reference" | "image" | "paste" | "skill";
   text?: string;
   truncated?: boolean;
 }
@@ -45,6 +45,7 @@ export interface ChatSubmission {
   conversationId: string;
   text: string;
   attachmentIds: string[];
+  skill?: string;
   inputs?: MessageInput[];
 }
 
@@ -61,7 +62,7 @@ export interface ChatMessageRow {
   runId?: string;
   submissionId?: string;
   submissionState?: "queued" | "started" | "finished" | "canceled" | "failed" | "interrupted";
-  responseState?: "complete" | "partial" | "iteration_cap" | "waiting_approval" | "unsaved";
+  responseState?: "complete" | "partial" | "iteration_cap" | "waiting_approval" | "unsaved" | "output_limit" | "incomplete_reply" | "provider_error" | "interrupted";
   inputs?: MessageInput[];
   /** Thinking model (reasoning_content) — tampil sebagai blok "Thoughts". */
   reasoning?: string;
@@ -121,7 +122,7 @@ export interface ChatDoneEvent {
   userMessageId?: string;
   msgId?: string;
   /** waiting_approval = giliran berakhir dengan task menunggu keputusan gate. */
-  reason: "complete" | "error" | "iteration_cap" | "partial" | "waiting_approval" | "save_failed";
+  reason: "complete" | "error" | "iteration_cap" | "partial" | "waiting_approval" | "save_failed" | "output_limit" | "incomplete_reply";
   /**
    * Klasifikasi error dari backend (auth|quota|rate_limit|network|
    * interrupted|provider|unknown) — dipakai judul kartu error supaya UI
@@ -143,6 +144,7 @@ export interface ChatRetryEvent {
   msgId?: string;
   attempt: number;
   max: number;
+  retryAt?: number;
   error?: string;
 }
 

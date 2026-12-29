@@ -19,6 +19,8 @@ import {
   chatQueueList,
   chatQueueRemove,
   chatSubmit,
+  chatSkills,
+  type ChatSkillInfo,
   type MessageInput,
   chatStop,
   conversationMentions,
@@ -33,6 +35,7 @@ import {
   parseMentionToken,
 } from "../lib/mentions";
 import {
+  SLASH_COMMANDS,
   completeSlash,
   expandSlash,
   filterSlash,
@@ -61,6 +64,7 @@ export interface ComposerProps {
   disabled: boolean;
   onEnsureConversation: () => Promise<string | null>;
   onOpenSettings?: () => void;
+  onManageSkills?: () => void;
 }
 
 type ModeReadStatus = "loading" | "ready" | "error";
@@ -70,7 +74,7 @@ interface ModeReadView {
   error: string | null;
 }
 
-export function Composer({ disabled, onEnsureConversation, onOpenSettings }: ComposerProps) {
+export function Composer({ disabled, onEnsureConversation, onOpenSettings, onManageSkills }: ComposerProps) {
   const [value, setValue] = [useChatStore((s) => s.composerText), useChatStore((s) => s.setComposerText)];
   const attachments = useChatStore((s) => s.attachments);
   const addAttachment = useChatStore((s) => s.addAttachment);
@@ -106,16 +110,39 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   // masih satu token nama, jadi Enter selalu berarti "selesai nama" di
   // sana dan "kirim" di mana-mana.
   const [slashIndex, setSlashIndex] = useState(0);
+  const [dismissedSlash, setDismissedSlash] = useState("");
   const slashMatches = useMemo(() => (isSlashToken(value) ? filterSlash(value) : []), [value]);
-  const slashOpen = slashMatches.length > 0;
+  const slashOpen = slashMatches.length > 0 && dismissedSlash !== value;
+
+  const pendingWorkspaceId = useChatStore((s) => s.pendingWorkspaceId);
+  const skillScope = JSON.stringify([activeConvId, pendingWorkspaceId]);
+  const [skillView, setSkillView] = useState<{ scope: string; items: ChatSkillInfo[]; error?: boolean } | null>(null);
+  const [dismissedSkill, setDismissedSkill] = useState("");
+  const [skillIndex, setSkillIndex] = useState(0);
+  const chosenSkills = useRef(new Map<string, string>());
+  const skillToken = /^\$([a-z0-9][a-z0-9._-]*)?$/i.exec(value.trimStart());
+  const skillOpen = Boolean(skillToken) && dismissedSkill !== value;
+  const listedSkills = skillView?.scope === skillScope ? skillView.items : [];
+  const skillMatches = listedSkills.filter((item) =>
+    item.name.toLowerCase().startsWith(skillToken?.[1]?.toLowerCase() ?? ""));
+  useEffect(() => {
+    if (!skillOpen) return;
+    let current = true;
+    setSkillView(null);
+    chatSkills(activeConvId ?? "", pendingWorkspaceId ?? "").then(
+      (items) => { if (current) setSkillView({ scope: skillScope, items }); },
+      () => { if (current) setSkillView({ scope: skillScope, items: [], error: true }); },
+    );
+    return () => { current = false; };
+  }, [activeConvId, pendingWorkspaceId, skillOpen, skillScope]);
 
   // Mention "@" (picker file): token aktif selagi "@..." masih satu
   // token tanpa spasi. Kandidat = himpunan tertutup attachment
   // percakapan (staged + riwayat) — sama persis dengan yang di-resolve
   // gateway, jadi apa yang di-insert picker selalu bisa dipakai.
   const mentionToken = useMemo(
-    () => (slashOpen ? null : parseMentionToken(value)),
-    [value, slashOpen],
+    () => (slashOpen || skillOpen ? null : parseMentionToken(value)),
+    [value, slashOpen, skillOpen],
   );
   const mentionQuery = mentionToken?.query ?? null;
   // Drill-in: query "chal/src/ma" → root "chal/src" (satu fetch per
@@ -452,7 +479,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
   }, [value]);
 
   const takeSlash = (cmd: SlashCommand) => {
-    setValue(completeSlash(cmd));
+    const insertion = completeSlash(cmd);
+    setDismissedSlash(insertion);
+    setValue(insertion);
     setSlashIndex(0);
     ref.current?.focus();
   };
@@ -468,6 +497,13 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     setValue(text);
     setMentionIndex(0);
     setCaretTarget(caret);
+  };
+
+  const takeSkill = (skill: ChatSkillInfo) => {
+    const insertion = "$" + skill.name + " ";
+    chosenSkills.current.set(skillScope, skill.name);
+    setValue(insertion);
+    setCaretTarget(insertion.length);
   };
 
   const cancelQueued = async (id: string) => {
@@ -501,7 +537,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
     if (disabled || excerptsOverLimit || (!text && !attachments.some((item) => item.kind === "paste"))) return;
 
     const parsed = parseSlash(text);
-    if (parsed) {
+    if (parsed && SLASH_COMMANDS.some((command) => command.name === parsed.name)) {
       const outcome = expandSlash(parsed.name, parsed.arg);
       if (outcome.kind === "stop") {
         setValue("");
@@ -514,13 +550,17 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         return;
       }
       if (outcome.kind === "error") {
-        setValue("");
         setChatError(outcome.text);
         return;
       }
       text = outcome.text;
     }
 
+    const candidate = /^\$([a-z0-9][a-z0-9._-]*)(?=\s|$)/i.exec(text)?.[1].toLowerCase();
+    const chosenSkill = chosenSkills.current.get(skillScope);
+    const knownSkill = candidate && (candidate === chosenSkill || listedSkills.some((item) => item.name === candidate));
+    const typedSkill = candidate && (knownSkill || !/^\d+(?:\.\d+)?$/.test(candidate)) ? candidate : undefined;
+    let skill: string | undefined;
     const startingConvId = useChatStore.getState().activeConvId;
     const reservation = draftReservation;
     if (pendingSubmissions.current.has(reservation)) return;
@@ -560,6 +600,21 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         bumpPendingVersion((version) => version + 1);
       }
 
+      if (typedSkill) {
+        const currentSkills = await chatSkills(convId).catch((error) => {
+          if (knownSkill) throw error;
+          return [];
+        });
+        if (currentSkills.some((item) => item.name === typedSkill)) {
+          skill = typedSkill;
+        } else if (knownSkill) {
+          if (useChatStore.getState().activeConvId === convId) {
+            setChatError("The selected skill is unavailable. Check whether it is enabled in Library Skills.");
+          }
+          return;
+        }
+      }
+
       const modeVerified =
         startingConvId === null ||
         modeReadStateRef.current.get(convId)?.status === "ready";
@@ -567,18 +622,19 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
         await agentModeSet(convId, mode).catch(() => undefined);
       }
 
-      const key = JSON.stringify([convId, text, submittedAttachmentIds, inputs]);
+      const key = JSON.stringify([convId, text, submittedAttachmentIds, inputs, skill]);
       const submissionId = submissionIDs.current.get(key) ?? crypto.randomUUID();
       submissionIDs.current.set(key, submissionId);
-      const receipt = await chatSubmit({ id: submissionId, conversationId: convId, text, attachmentIds: submittedAttachmentIds, inputs });
+      const receipt = await chatSubmit({ id: submissionId, conversationId: convId, text, attachmentIds: submittedAttachmentIds, inputs, ...(skill ? { skill } : {}) });
       submissionIDs.current.delete(key);
+      if (skill && chosenSkills.current.get(skillScope) === skill) chosenSkills.current.delete(skillScope);
       const store = useChatStore.getState();
       const queued = store.queue.some((item) => item.messageId === receipt.messageId);
       store.applyLocalUser(convId, text, {
         id: receipt.messageId,
         createdAt: receipt.createdAt,
         attachments: submittedAttachmentIds,
-        inputs,
+        inputs: skill ? [...inputs, { id: "skill:" + skill, name: skill, kind: "skill" }] : inputs,
         submissionState: queued ? "queued" : undefined,
       });
       store.consumeSubmittedDraft(draftKey, {
@@ -798,10 +854,11 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
       >
         <div className="composer-input-wrap">
           {slashOpen && (
-            <div className="slash-menu" role="listbox" aria-label="Slash commands">
+            <div id="composer-slash-options" className="slash-menu" role="listbox" aria-label="Slash commands">
               {slashMatches.map((c, i) => (
                 <button
                   key={c.name}
+                  id={"composer-slash-option-" + i}
                   role="option"
                   aria-selected={i === slashIndex}
                   className={"slash-item " + (i === slashIndex ? "is-active" : "")}
@@ -813,6 +870,27 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
                   <span className="slash-hint">{c.hint}</span>
                 </button>
               ))}
+            </div>
+          )}
+          {skillOpen && (
+            <div className="slash-menu composer-skill-menu">
+              <div id="composer-skill-options" role="listbox" aria-label="Installed skills">
+                {skillMatches.map((item, index) => (
+                  <button key={item.name} id={"composer-skill-option-" + index} type="button" role="option" aria-selected={index === skillIndex}
+                    className={"slash-item " + (index === skillIndex ? "is-active" : "")}
+                    onMouseEnter={() => setSkillIndex(index)} onClick={() => takeSkill(item)}>
+                    <span className="slash-name">{"$" + item.name}</span>
+                    <span className="slash-hint">{item.description}</span>
+                  </button>
+                ))}
+              </div>
+              {!skillMatches.length && <p role={skillView?.error ? "alert" : "status"}>
+                {!skillView || skillView.scope !== skillScope ? "Loading skills…"
+                  : skillView.error ? "Could not load installed skills."
+                    : listedSkills.length ? "No matching skill." : "No enabled skills for this conversation."}
+              </p>}
+              {onManageSkills && <button type="button" className="btn btn--ghost btn--sm"
+                onClick={() => { setDismissedSkill(value); onManageSkills(); }}>Manage skills</button>}
             </div>
           )}
           {mentionOpen && (
@@ -872,12 +950,27 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
             placeholder={
               streaming
                 ? "Assistant is working — anything you type is queued…"
-                : "Describe your task… (/ for commands, @ to mention files, or paste a local path)"
+                : "Describe your task… (/ commands, $ skills, @ files)"
             }
             rows={1}
+            aria-autocomplete="list"
+            aria-controls={slashOpen ? "composer-slash-options" : skillOpen ? "composer-skill-options" : undefined}
+            aria-activedescendant={slashOpen ? "composer-slash-option-" + slashIndex
+              : skillOpen && skillMatches[skillIndex] ? "composer-skill-option-" + skillIndex : undefined}
             value={value}
             disabled={disabled}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              const selected = chosenSkills.current.get(skillScope);
+              if (selected && next.trimStart().split(/\s/, 1)[0].toLowerCase() !== "$" + selected) {
+                chosenSkills.current.delete(skillScope);
+              }
+              setValue(next);
+              setSlashIndex(0);
+              setSkillIndex(0);
+              setDismissedSlash("");
+              setDismissedSkill("");
+            }}
             onPaste={(event) => {
               const text = event.clipboardData.getData("text/plain");
               const lines = text.split("\n").length;
@@ -902,14 +995,34 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
                   setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
                   return;
                 }
-                if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                if (!e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
                   e.preventDefault();
                   takeSlash(slashMatches[slashIndex] ?? slashMatches[0]);
                   return;
                 }
                 if (e.key === "Escape") {
                   e.preventDefault();
-                  setValue("");
+                  e.stopPropagation();
+                  setDismissedSlash(value);
+                  return;
+                }
+              }
+              if (skillOpen) {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDismissedSkill(value);
+                  return;
+                }
+                if (skillMatches.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                  e.preventDefault();
+                  const direction = e.key === "ArrowDown" ? 1 : -1;
+                  setSkillIndex((index) => (index + direction + skillMatches.length) % skillMatches.length);
+                  return;
+                }
+                if (skillMatches.length && (!e.shiftKey && (e.key === "Tab" || e.key === "Enter"))) {
+                  e.preventDefault();
+                  takeSkill(skillMatches[skillIndex] ?? skillMatches[0]);
                   return;
                 }
               }
@@ -934,6 +1047,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings }: Com
                   // lewat start supaya ketikan berikutnya tidak membuka
                   // ulang picker yang sama.
                   e.preventDefault();
+                  e.stopPropagation();
                   if (mentionToken) setMentionDismissed(mentionToken.start);
                   return;
                 }

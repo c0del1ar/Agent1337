@@ -124,9 +124,13 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 			partial = res
 		}
 		lastErr = err
-		switch err.(type) {
-		case *ErrAuth, *ErrStatus, *ErrRedirect:
-			return nil, err // tidak di-retry
+		switch failure := err.(type) {
+		case *ErrAuth, *ErrRedirect:
+			return nil, err
+		case *ErrStatus:
+			if failure.Status < 500 {
+				return nil, err
+			}
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -148,6 +152,7 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 
 // StreamChatOnce performs a single request without transport retries.
 func (c *Client) StreamChatOnce(ctx context.Context, req Request) (*StreamResult, error) {
+	req.Stream = true
 	return c.streamOnce(ctx, req, func(StreamEvent) error { return nil })
 }
 
@@ -196,10 +201,7 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 	case resp.StatusCode >= 400:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		body := providerapi.RedactAndTruncate(string(b), 300, c.cfg.APIKey)
-		if resp.StatusCode >= 500 {
-			return nil, fmt.Errorf("llm: server error HTTP %d: %s", resp.StatusCode, body)
-		}
-		return nil, &ErrStatus{Status: resp.StatusCode, Body: body}
+		return nil, &ErrStatus{Status: resp.StatusCode, Body: body, RetryAfter: resp.Header.Get("Retry-After")}
 	}
 
 	if c.cfg.Protocol == providerapi.ProtocolAnthropic {

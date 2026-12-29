@@ -42,6 +42,7 @@ export namespace agent {
 	    id: string;
 	    conversationId: string;
 	    text: string;
+	    skill?: string;
 	    attachmentIds: string[];
 	    inputs?: store.MessageInput[];
 
@@ -54,6 +55,7 @@ export namespace agent {
 	        this.id = source["id"];
 	        this.conversationId = source["conversationId"];
 	        this.text = source["text"];
+	        this.skill = source["skill"];
 	        this.attachmentIds = source["attachmentIds"];
 	        this.inputs = this.convertValues(source["inputs"], store.MessageInput);
 	    }
@@ -676,6 +678,20 @@ export namespace main {
 	        this.image = source["image"];
 	        this.format = source["format"];
 	        this.truncated = source["truncated"];
+	    }
+	}
+	export class ChatSkillInfo {
+	    name: string;
+	    description: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ChatSkillInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.description = source["description"];
 	    }
 	}
 	export class ConversationDetail {

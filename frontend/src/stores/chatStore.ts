@@ -104,7 +104,7 @@ interface ChatState {
    * (chat:retry). Ditampilkan sebagai status "reconnecting", bukan
    * error — delta berikutnya otomatis membersihkannya.
    */
-  turnRetrying: { attempt: number; max: number; error?: string } | null;
+  turnRetrying: { attempt: number; max: number; error?: string; retryAt?: number } | null;
   /**
    * Error giliran terakhir, ditampilkan SEKALI di panel sticky di atas
    * composer. Baris `system_error` yang sama tidak dirender lagi di
@@ -131,7 +131,7 @@ interface ChatState {
   turnThoughts: string;
   /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
   turnCapped: boolean;
-  turnPartial: boolean;
+  turnPartial: false | "partial" | "output_limit" | "incomplete_reply";
   cappedRunId: string | null;
   contextNotice: ChatContextEvent | null;
   applyContextNotice: (event: ChatContextEvent) => void;
@@ -270,7 +270,7 @@ function startTurnState() {
     turnRetrying: null,
     chatError: null,
     turnCapped: false,
-    turnPartial: false,
+    turnPartial: false as const,
     cappedRunId: null,
     contextNotice: null,
     turnAwaitingGate: false,
@@ -448,7 +448,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (detail?.id === id && detail.messages.every((message) => message.conversationId === id)) {
         const last = detail.messages.at(-1);
         const capped = last?.responseState === "iteration_cap";
-        const partial = last?.responseState === "partial";
+        const response = last?.responseState;
+        const partial = response === "partial" || response === "output_limit" || response === "incomplete_reply"
+          ? response : false;
         set({
           turnCapped: capped,
           turnPartial: partial,
@@ -584,7 +586,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       return {
         ...state,
-        turnRetrying: { attempt: e.attempt, max: e.max, error: e.error },
+        turnRetrying: { attempt: e.attempt, max: e.max, error: e.error, ...(e.retryAt ? { retryAt: e.retryAt } : {}) },
       };
     }),
 
@@ -645,7 +647,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           : null,
       // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
       turnCapped: e.reason === "iteration_cap",
-      turnPartial: e.reason === "partial",
+      turnPartial: e.reason === "partial" || e.reason === "output_limit" || e.reason === "incomplete_reply"
+        ? e.reason : false,
       cappedRunId: e.reason === "iteration_cap" || e.reason === "partial" ? e.runId ?? null : null,
       // waiting_approval = giliran berakhir menunggu keputusan gate;
       // lanjutannya otomatis dari backend setelah user memutuskan.

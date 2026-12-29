@@ -92,6 +92,16 @@ export async function desktopWindowState(focused: boolean, visible: boolean): Pr
   return callBinding<void>("DesktopWindowState", focused, visible);
 }
 
+export interface ChatSkillInfo {
+  name: string;
+  description: string;
+}
+
+export async function chatSkills(conversationId = "", workspaceId = ""): Promise<ChatSkillInfo[]> {
+  if (!hasBackend()) return [];
+  return asArray(await callBinding<ChatSkillInfo[] | null>("ChatSkills", conversationId, workspaceId));
+}
+
 export async function skillsList(): Promise<SkillInfo[]> {
   if (!hasBackend()) return [];
   return asArray(await callBinding<SkillInfo[] | null>("SkillsList"));

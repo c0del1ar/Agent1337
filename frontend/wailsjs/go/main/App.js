@@ -138,6 +138,10 @@ export function ChatSend(arg1, arg2, arg3) {
   return window['go']['main']['App']['ChatSend'](arg1, arg2, arg3);
 }
 
+export function ChatSkills(arg1, arg2) {
+  return window['go']['main']['App']['ChatSkills'](arg1, arg2);
+}
+
 export function ChatStop(arg1) {
   return window['go']['main']['App']['ChatStop'](arg1);
 }

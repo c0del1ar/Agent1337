@@ -139,21 +139,22 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
   - Tool rows use a short status and a separate failure summary. Expanded live output shows plain text by default with optional log details.
   - Local file links open a read-only preview for conversation attachments and artifacts. For an unregistered link, select the file in the OS picker.
   - A failed history read has a dedicated retry. A response remains visible during history refresh, and a failed save can be retried while its buffer is available.
-  - Message navigation rail with anchors and scroll-synced active marker.
+  - Message navigation rail with anchors and a scroll-synced active marker. Reading earlier messages pauses automatic following. Nested output panes scroll independently. **Jump to latest** resumes following, and switching conversations restores the previous reading position.
   - Gate/approval prompts inline on tool rows; approval inbox modal also available.
-  - A limits banner offers **Continue** after a capped turn. Text-only Plan turns can recover an incomplete draft once without tools. Context notices explain when earlier messages were summarized or omitted.
+  - A limits banner offers **Continue** after an iteration cap. Provider failures, output limits, and failed saves have distinct feedback. Text-only Plan turns can recover an incomplete draft once without tools. Context notices explain when earlier messages were summarized or omitted.
   - `Ask User` and MCP elicitation cards appear inline when active.
   - Assessment summary card and task sidebar surface live progress.
 - Streaming behavior:
   - Deltas coalesced (50ms / 4KB default, Smart Agent adjusts interval).
-  - Retry emits reset/retry events so partial text does not duplicate.
+  - Before any text or reasoning streams, a `/reply` request can retry transient provider failures up to ten times. The first two waits are 10 and 30 seconds, followed by 10-second increases through 110 seconds. Provider retry guidance and the turn deadline still apply. The live status shows the attempt and the scheduled retry.
   - Stop cancels active turn and worker cancel tree; queued input remains available.
 
 ### Composer
 
 - Multiline textarea (`#chat-composer-input`), Enter sends, Shift+Enter inserts newline; Ctrl/Cmd+Enter also sends.
 - Disabled while unavailable; streaming placeholder queues input instead of rejecting.
-- Slash commands: `/` opens filtered command menu; Tab/Enter completes; Esc dismisses.
+- `/` opens filtered commands. Tab or Enter completes a command, and Escape dismisses the menu while keeping the draft. `/reply <message>` sends an explicit text-only request with the draft and its approved text excerpts or pasted blocks.
+- `$` opens enabled skills for the current conversation. Selecting a skill adds a reference to the draft. **Manage skills** opens Library Skills from the picker and from Settings → General.
 - Mentions: `@` opens attachments/file picker; lazy folder expansion; exact filename/path resolution matches gateway closed set.
 - The OS picker stages files. Supported text attachments include a reviewable excerpt by default, up to 8 KiB per file and 24 KiB total. Turn off **Include text** to leave a reference. Choose **Send image** to submit image bytes on a compatible route. Large pastes appear as removable blocks. Sent input blocks appear above the user’s message.
 - Controls:

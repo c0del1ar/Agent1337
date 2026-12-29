@@ -156,6 +156,7 @@
   border-radius: 50%;
   background: var(--info);
   box-shadow: none;
+  animation: none;
 }
 
 .pp-chat .zcode-turn-strip-stat {
@@ -528,6 +529,7 @@
 }
 
 .pp-chat .pp-trace .zcode-gate-error {
+  overflow-wrap: anywhere;
   margin: 0 0 8px 28px;
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--error) 30%, transparent);
@@ -1519,4 +1521,86 @@
     inset-inline: 0 auto;
     width: min(300px, calc(100cqw - 48px));
   }
+}
+
+.pp-chat .pp-trace .chat-gate-approval {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.pp-chat .pp-trace .chat-gate-approval .zcode-gate-reason {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pp-chat .pp-trace .chat-gate-approval .zcode-gate-subject {
+  max-block-size: 5em;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pp-chat .pp-trace .chat-gate-approval .zcode-gate-btns {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.pp-chat .pp-trace .chat-gate-approval .zcode-gate-btns .btn {
+  min-height: 32px;
+}
+
+.pp-chat .zcode-turn-strip-dot,
+.chat-progress-indicator {
+  display: inline-block;
+  flex: none;
+}
+
+.chat-progress-indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--info);
+}
+
+.pp-chat .zcode-turn-strip-dot[data-active],
+.chat-progress-indicator {
+  animation: chat-working 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes chat-working {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-chat .zcode-turn-strip-dot[data-active],
+  .chat-progress-indicator {
+    animation: none;
+  }
+}
+
+.composer .composer-skill-menu {
+  max-block-size: min(280px, 64cqh);
+  overflow: auto;
+}
+
+.composer-skill-menu .slash-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.composer-skill-menu > p {
+  margin: var(--space-2);
+  color: var(--text-secondary);
+}
+
+.pp-chat :is(.zcode-thoughts-body, .zcode-foldout-terminal) {
+  overscroll-behavior: contain;
 }

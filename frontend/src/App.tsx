@@ -978,6 +978,7 @@ export default function App() {
       <Composer
         disabled={false}
         onEnsureConversation={ensureConversation}
+        onManageSkills={() => openLibrary("skills")}
         onOpenSettings={() => openSettings("runtime")}
       />
     </>

@@ -19,11 +19,12 @@ func TestFriendlyTurnError(t *testing.T) {
 		contains string
 	}{
 		{&llm.ErrStatus{Status: 402, Body: "insufficient credits"}, "Kredit"},
-		{&llm.ErrStatus{Status: 429, Body: "slow down"}, "membatasi laju"},
+		{&llm.ErrStatus{Status: 429, Body: "slow down"}, "rate limiting"},
+		{&llm.ErrStatus{Status: 500, Body: "transient provider failure"}, "Provider unavailable (HTTP 500)"},
 		{&llm.ErrAuth{Status: 401, Body: "bad key"}, "Settings"},
 		// Error non-auth/non-4xx tergolong sementara setelah lapisan
 		// retry luar — pesannya ramah dan menawarkan jalan lanjut.
-		{errors.New("llm: gagal setelah retry: connection reset"), "terputus"},
+		{errors.New("llm: gagal setelah retry: connection reset"), "interrupted"},
 	}
 	for _, c := range cases {
 		got := friendlyTurnError(c.err)
@@ -44,7 +45,7 @@ func TestFriendlyTurnErrorTimeout(t *testing.T) {
 	if strings.Contains(got, "context deadline exceeded") {
 		t.Errorf("pesan mentah bocor ke user: %q", got)
 	}
-	if !strings.Contains(got, "terputus") {
+	if !strings.Contains(got, "interrupted") {
 		t.Errorf("friendlyTurnError(timeout) = %q, ingin menyebut koneksi terputus", got)
 	}
 }

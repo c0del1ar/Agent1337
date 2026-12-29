@@ -80,6 +80,8 @@ export function ChatRetrySave(arg1:string,arg2:string):Promise<void>;
 
 export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
+export function ChatSkills(arg1:string,arg2:string):Promise<Array<main.ChatSkillInfo>>;
+
 export function ChatStop(arg1:string):Promise<void>;
 
 export function ChatStopRun(arg1:string,arg2:string):Promise<void>;

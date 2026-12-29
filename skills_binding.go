@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"agent1337/internal/agent"
 	"agent1337/internal/audit"
 	"agent1337/internal/skills"
 )
@@ -29,6 +30,37 @@ type SkillInfo struct {
 	Enabled bool   `json:"enabled"`
 	// LoadCount berapa kali skill_load memuat skill ini (dari audit).
 	LoadCount int64 `json:"loadCount"`
+}
+
+type ChatSkillInfo struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// ChatSkills lists enabled skill references available to the composer.
+func (a *App) ChatSkills(conversationID, workspaceID string) ([]ChatSkillInfo, error) {
+	roots := a.gateway.RootsFor(conversationID)
+	if conversationID == "" && workspaceID != "" {
+		workspaces, err := a.loadWorkspaces()
+		if err != nil {
+			return nil, err
+		}
+		for _, workspace := range workspaces {
+			if workspace.ID == workspaceID {
+				roots = append([]string{workspace.Path}, roots...)
+				break
+			}
+		}
+	}
+	catalog, err := agent.AvailableChatSkills(a.ctx, a.db, conversationID, roots)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]ChatSkillInfo, 0, len(catalog))
+	for _, skill := range catalog {
+		result = append(result, ChatSkillInfo{Name: skill.Name, Description: skill.Description})
+	}
+	return result, nil
 }
 
 // skillRootsAll menyusun root prioritas untuk listing: setiap proyek
