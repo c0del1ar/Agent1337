@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   BoxIcon,
   ChevronRightIcon,
@@ -76,6 +76,9 @@ interface ModeReadView {
   status: ModeReadStatus;
   error: string | null;
 }
+
+// The backend enforces the same limit in validateChatInputs.
+const FILE_EXCERPTS_LIMIT_BYTES = 24 * 1024;
 
 export function Composer({ disabled, onEnsureConversation, onOpenSettings, onManageSkills }: ComposerProps) {
   const [value, setValue] = [useChatStore((s) => s.composerText), useChatStore((s) => s.setComposerText)];
@@ -527,9 +530,28 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
   };
 
   const setAttachmentReference = useChatStore((state) => state.setAttachmentReference);
-  const excerptsOverLimit = attachments.reduce((bytes, attachment) =>
-    bytes + (attachment.kind !== "paste" && !attachment.referenceOnly && attachment.excerpt
-      ? chatInputBytes(attachment.excerpt) : 0), 0) > 24 * 1024;
+  const { inputs, fileExcerptBytes, hasFileExcerpt } = useMemo(() => {
+    let fileExcerptBytes = 0;
+    let hasFileExcerpt = false;
+    const inputs = attachments.map((a): MessageInput => {
+      if (a.kind === "paste") return { id: a.id, name: "Pasted text", kind: "paste", text: a.excerpt };
+      if (a.excerpt) {
+        hasFileExcerpt = true;
+        if (!a.referenceOnly) {
+          fileExcerptBytes += chatInputBytes(a.excerpt);
+          return { id: a.id, name: a.filename, kind: "excerpt", text: a.excerpt, truncated: a.excerptTruncated };
+        }
+      }
+      if (a.kind === "image" && a.referenceOnly === false) {
+        return { id: a.id, name: a.filename, kind: "image" };
+      }
+      return { id: a.id, name: a.filename, kind: "reference" };
+    });
+    return { inputs, fileExcerptBytes, hasFileExcerpt };
+  }, [attachments]);
+  const bytesOverLimit = fileExcerptBytes - FILE_EXCERPTS_LIMIT_BYTES;
+  const excerptsOverLimit = bytesOverLimit > 0;
+  const excerptBudgetError = useId();
   const canSubmit = Boolean(value.trim() || attachments.some((attachment) => attachment.kind === "paste"));
 
   const pendingSubmissions = useRef(new Set<string>());
@@ -580,16 +602,6 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
     const submittedDraftText = value;
     const submittedDraftIds = attachments.map((a) => a.id);
     const submittedAttachmentIds = attachments.filter((a) => a.kind !== "paste").map((a) => a.id);
-    const inputs = attachments.map((a): MessageInput => {
-      if (a.kind === "paste") return { id: a.id, name: "Pasted text", kind: "paste", text: a.excerpt };
-      if (a.excerpt && !a.referenceOnly) {
-        return { id: a.id, name: a.filename, kind: "excerpt", text: a.excerpt, truncated: a.excerptTruncated };
-      }
-      if (a.kind === "image" && a.referenceOnly === false) {
-        return { id: a.id, name: a.filename, kind: "image" };
-      }
-      return { id: a.id, name: a.filename, kind: "reference" };
-    });
     let convId: string | null = null;
     let draftKey = startingConvId ?? "__new__";
     let movedReservation: string | null = null;
@@ -767,8 +779,24 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
           ))}
         </div>
       )}
+      {hasFileExcerpt && (
+        <div className="chat-submission-state composer-attachment-budget">
+          {excerptsOverLimit ? (
+            <span id={excerptBudgetError} role="alert">
+              <span className="sr-only">File excerpts. </span>
+              {fileExcerptBytes.toLocaleString()} / {FILE_EXCERPTS_LIMIT_BYTES.toLocaleString()} bytes ·{" "}
+              <span className="text-error">
+                {bytesOverLimit.toLocaleString()} {bytesOverLimit === 1 ? "byte" : "bytes"} over. Turn off Include text.
+              </span>
+            </span>
+          ) : (
+            <span role="status">
+              File excerpts · {fileExcerptBytes.toLocaleString()} of {FILE_EXCERPTS_LIMIT_BYTES.toLocaleString()} bytes
+            </span>
+          )}
+        </div>
+      )}
       {blockedImage && <p role="alert" className="chat-submission-state">Turn off Send image or choose an image-capable model to send this draft.</p>}
-      {excerptsOverLimit && <p role="alert" className="chat-submission-state">Text excerpts exceed 24 KiB. Turn off Include text for one or more files.</p>}
       {activeConvId && modeReadStatus === "loading" && (
         <div className="composer-attachments">
           <span className="attach-chip" role="status">
@@ -952,6 +980,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
                 : "Describe your task… (/ commands, $ skills, @ files)"
             }
             rows={1}
+            aria-describedby={excerptsOverLimit ? excerptBudgetError : undefined}
             aria-autocomplete="list"
             aria-controls={slashOpen ? "composer-slash-options" : skillOpen ? "composer-skill-options" : undefined}
             aria-activedescendant={slashOpen ? "composer-slash-option-" + slashIndex

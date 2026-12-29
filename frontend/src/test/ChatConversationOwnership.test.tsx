@@ -142,6 +142,7 @@ describe("chat conversation ownership", () => {
     expect(include).toHaveAccessibleDescription("Excerpt included · 6 of 128 bytes");
     fireEvent.click(include);
     expect(include).toHaveAccessibleDescription("Reference only · Text inclusion is off");
+    expect(screen.getByText(`File excerpts · 0 of ${(24 * 1024).toLocaleString()} bytes`)).toBeVisible();
     expect(draft.queryByText("é🙂")).not.toBeInTheDocument();
     fireEvent.click(include);
     expect(include).toHaveAccessibleDescription("Excerpt included · 6 of 128 bytes");
@@ -157,6 +158,46 @@ describe("chat conversation ownership", () => {
         { id: "outline", name: "outline.pdf", kind: "reference" },
       ],
     })));
+  });
+
+  it("counts only selected file text and lets the user recover from the byte limit", async () => {
+    const store = useChatStore.getState();
+    store.setActive(conv("c1"));
+    store.setComposerText("Review these documents");
+    const excerpt = "a".repeat(8 * 1024);
+    const limit = (24 * 1024).toLocaleString();
+    for (const name of ["agenda", "outline", "schedule"]) {
+      store.addAttachment({ id: name, filename: `${name}.md`, path: `/tmp/${name}.md`,
+        sizeBytes: 10 * 1024, lineCount: 20, excerpt, excerptTruncated: true });
+    }
+    store.addAttachment({ id: "paste", filename: "Pasted text", kind: "paste", path: "",
+      sizeBytes: 12, lineCount: 1, excerpt: "Workshop day" });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const send = screen.getByRole("button", { name: "Send message" });
+    expect(screen.getByText(`File excerpts · ${limit} of ${limit} bytes`)).toBeVisible();
+    expect(send).toBeEnabled();
+
+    act(() => store.addAttachment({ id: "notes", filename: "notes.txt", path: "/tmp/notes.txt",
+      sizeBytes: 6, lineCount: 1, excerpt: "é🙂" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("6 bytes over. Turn off Include text.");
+    expect(send).toBeDisabled();
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    expect(editor).toHaveAccessibleDescription(/6 bytes over/);
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(submit).not.toHaveBeenCalled();
+
+    const notes = within(screen.getByRole("group", { name: "notes.txt" }));
+    fireEvent.click(notes.getByRole("checkbox", { name: "Include text" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]?.[0].inputs?.map(({ id, kind }) => [id, kind])).toEqual([
+      ["agenda", "excerpt"], ["outline", "excerpt"], ["schedule", "excerpt"], ["paste", "paste"], ["notes", "reference"],
+    ]);
   });
 
   it("preserves an image draft if the selected model changes to text-only", async () => {

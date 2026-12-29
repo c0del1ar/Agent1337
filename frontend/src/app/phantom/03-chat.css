@@ -1319,6 +1319,11 @@
   row-gap: var(--space-1);
 }
 
+.composer-attachment-budget {
+  width: 100%;
+  max-width: var(--composer-max-w);
+  padding-inline: var(--space-2);
+}
 
 .composer-input-block {
   min-width: 0;
