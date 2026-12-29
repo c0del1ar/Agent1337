@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Composer } from "../components/Composer";
 import { useChatStore } from "../stores/chatStore";
 import { useProviderStore } from "../stores/providerStore";
@@ -102,6 +102,7 @@ describe("chat conversation ownership", () => {
     const submit = vi.spyOn(wails, "chatSubmit").mockReturnValue(receipt.promise);
     renderComposer(async () => "c1");
     expect(screen.getByRole("checkbox", { name: "Include text" })).toBeChecked();
+    expect(screen.getByText("Full text included · 18 bytes")).toBeVisible();
     const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.keyDown(editor, { key: "Enter", isComposing: true });
     expect(submit).not.toHaveBeenCalled();
@@ -120,6 +121,42 @@ describe("chat conversation ownership", () => {
     expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "Answer in progress" }]);
     expect(useChatStore.getState().messages.find((message) => message.id === "sent")?.attachmentReceipts)
       .toEqual([{ id: "file", name: "notes.md", sizeBytes: 18, folder: false }]);
+  });
+
+  it("shows the exact excerpt size and explains reference-only attachments", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Review these documents");
+    useChatStore.getState().addAttachment({
+      id: "draft", filename: "draft.md", path: "/tmp/draft.md", sizeBytes: 128, lineCount: 10,
+      excerpt: "é🙂", excerptTruncated: true,
+    });
+    useChatStore.getState().addAttachment({
+      id: "outline", filename: "outline.pdf", path: "/tmp/outline.pdf", sizeBytes: 64, lineCount: 0,
+    });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const draft = within(screen.getByRole("group", { name: "draft.md" }));
+    const include = draft.getByRole("checkbox", { name: "Include text" });
+    expect(include).toHaveAccessibleDescription("Excerpt included · 6 of 128 bytes");
+    fireEvent.click(include);
+    expect(include).toHaveAccessibleDescription("Reference only · Text inclusion is off");
+    expect(draft.queryByText("é🙂")).not.toBeInTheDocument();
+    fireEvent.click(include);
+    expect(include).toHaveAccessibleDescription("Excerpt included · 6 of 128 bytes");
+
+    const outline = within(screen.getByRole("group", { name: "outline.pdf" }));
+    expect(outline.getByText("Reference only · No text excerpt available")).toBeVisible();
+    expect(outline.queryByRole("checkbox", { name: "Include text" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      inputs: [
+        { id: "draft", name: "draft.md", kind: "excerpt", text: "é🙂", truncated: true },
+        { id: "outline", name: "outline.pdf", kind: "reference" },
+      ],
+    })));
   });
 
   it("preserves an image draft if the selected model changes to text-only", async () => {

@@ -1,0 +1,83 @@
+import { useId, type ReactNode } from "react";
+import { chatInputBytes, includedTextLabel } from "../../lib/chatInputText";
+import type { AttachmentInfo, ProviderInfo } from "../../lib/wails";
+import { FolderIcon, ImageIcon, PaperclipIcon, XIcon } from "../icons";
+
+interface ComposerAttachmentProps {
+  attachment: AttachmentInfo;
+  imageInput: ProviderInfo["imageInput"];
+  onChangeReference: (id: string, referenceOnly: boolean) => void;
+  onPreview: (id: string) => void;
+  onRemove: (id: string) => void;
+}
+
+export function ComposerAttachment({ attachment, imageInput, onChangeReference, onPreview, onRemove }: ComposerAttachmentProps) {
+  const { id, filename, kind, excerpt, referenceOnly } = attachment;
+  const labelId = useId();
+  const statusId = `${labelId}-status`;
+  const isImage = kind === "image";
+  const isFolder = kind === "folder";
+  const isPaste = kind === "paste";
+  const canIncludeText = Boolean(excerpt) && !isImage && !isPaste && !isFolder;
+  const includeInput = isImage ? referenceOnly === false : !referenceOnly;
+  const imageUnsupported = imageInput === "unsupported";
+  const Icon = isImage ? ImageIcon : isFolder ? FolderIcon : PaperclipIcon;
+
+  let disclosure: ReactNode;
+  if (excerpt && (isPaste || canIncludeText && includeInput)) {
+    const label = isPaste
+      ? `Review paste · ${attachment.lineCount} lines`
+      : includedTextLabel(chatInputBytes(excerpt), attachment.excerptTruncated, attachment.sizeBytes);
+    disclosure = (
+      <details className="chat-input-receipt">
+        <summary id={statusId}>{label}</summary>
+        <pre>{excerpt}</pre>
+      </details>
+    );
+  } else if (isImage) {
+    let label = "Reference only · Image sharing is off";
+    if (imageUnsupported) {
+      label = `${includeInput ? "Image blocked" : "Reference only"} · The selected model does not accept images.`;
+    } else if (includeInput) {
+      label = imageInput === "supported" ? "Image selected for this message."
+        : "Image selected · This provider has not reported image support for the selected model.";
+    }
+    disclosure = <span className="chat-submission-state" id={statusId}>{label}</span>;
+  } else if (isFolder) {
+    disclosure = <span className="chat-submission-state" id={statusId}>Reference only · Folder</span>;
+  } else if (!isPaste) {
+    disclosure = (
+      <div className="chat-submission-state">
+        <span id={statusId}>{canIncludeText ? "Reference only · Text inclusion is off" : "Reference only · No text excerpt available"}</span>
+        <button type="button" className="chat-file-link chat-receipt-link" aria-label={`Preview ${filename}`} onClick={() => onPreview(id)}>
+          Preview
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="composer-input-block" role="group" aria-labelledby={labelId}>
+      <div className="composer-input-block-head">
+        <Icon size={14} />
+        <span id={labelId} className="composer-input-name">{filename}</span>
+        {(canIncludeText || isImage) && (
+          <label>
+            <input
+              type="checkbox"
+              checked={includeInput}
+              disabled={isImage && imageUnsupported && !includeInput}
+              aria-describedby={statusId}
+              onChange={(event) => onChangeReference(id, !event.target.checked)}
+            />
+            {isImage ? "Send image" : "Include text"}
+          </label>
+        )}
+        <button type="button" className="attach-remove" onClick={() => onRemove(id)} aria-label={`Remove ${filename}`}>
+          <XIcon size={12} />
+        </button>
+      </div>
+      {disclosure}
+    </div>
+  );
+}

@@ -144,8 +144,29 @@ describe("conversation file preview", () => {
       inputs: [{ id: "a_missing", name: "notes.md", kind: "excerpt", truncated: true, text: "The saved excerpt." }],
     }} />);
     expect(screen.getByText("notes.md")).toBeInTheDocument();
+    expect(screen.getByText(/Excerpt included · 18 bytes/)).toBeInTheDocument();
     expect(screen.getByText(/File unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview notes.md" })).not.toBeInTheDocument();
     expect(screen.getByText("View included excerpt").closest("details")).toHaveTextContent("The saved excerpt.");
+  });
+
+  it("restores the saved attachment inclusion labels without using the current file size as the amount sent", () => {
+    render(<MessageView showThinking={false} m={{
+      id: "sent", conversationId: "notes", role: "user", content: "Review these documents.", createdAt: 1,
+      attachments: ["full", "short", "reference"],
+      attachmentReceipts: [
+        { id: "full", name: "README", sizeBytes: 5 },
+        { id: "short", name: "draft.md", sizeBytes: 128 },
+        { id: "reference", name: "outline.pdf", sizeBytes: 64 },
+      ],
+      inputs: [
+        { id: "full", name: "README", kind: "excerpt", text: "Hello" },
+        { id: "short", name: "draft.md", kind: "excerpt", text: "é🙂", truncated: true },
+        { id: "reference", name: "outline.pdf", kind: "reference" },
+      ],
+    }} />);
+    expect(screen.getByText(/Full text included · 5 bytes/)).toBeVisible();
+    expect(screen.getByText(/Excerpt included · 6 of 128 bytes/)).toBeVisible();
+    expect(screen.getByText(/Reference only/).closest(".chat-input-receipt")).toHaveTextContent("outline.pdf");
   });
 });

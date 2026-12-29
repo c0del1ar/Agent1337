@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { chatInputBytes, includedTextLabel } from "../../lib/chatInputText";
 import type { ChatMessageRow, MessageInput } from "../../lib/wails";
 import { OpenChatPreview } from "./PreviewWorkspace";
 
@@ -25,10 +26,12 @@ export function MessageInputs({ message }: { message: ChatMessageRow }) {
     const receipt = receipts.get(id);
     const name = input?.name ?? receipt?.name;
     const unavailable = !receipt && message.attachmentReceipts !== undefined && input?.kind !== "skill";
-    const description = input?.kind === "excerpt" ? (input.truncated ? "Excerpt included" : "Text included")
+    const includedBytes = input?.kind === "excerpt" && input.text ? chatInputBytes(input.text) : undefined;
+    const description = input?.kind === "excerpt"
+      ? (includedBytes === undefined ? "Included text unavailable" : includedTextLabel(includedBytes, input.truncated, receipt?.sizeBytes))
       : input?.kind === "image" ? "Image requested"
       : input?.kind === "skill" ? "Skill reference"
-      : input?.kind === "reference" ? "Available by reference"
+      : input?.kind === "reference" ? "Reference only"
       : undefined;
 
     return (
@@ -44,7 +47,7 @@ export function MessageInputs({ message }: { message: ChatMessageRow }) {
         ) : name && <span>{name}</span>}
         {description && <span> · {description}</span>}
         {receipt?.folder && <span> · Folder</span>}
-        {receipt && !receipt.folder && <span> · {receipt.sizeBytes.toLocaleString()} bytes</span>}
+        {receipt && !receipt.folder && includedBytes === undefined && <span> · {receipt.sizeBytes.toLocaleString()} bytes</span>}
         {unavailable && <span>{name ? " · File unavailable" : "Attachment unavailable"}</span>}
         {input?.kind === "excerpt" && input.text !== undefined && (
           <details>

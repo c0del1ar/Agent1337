@@ -134,7 +134,7 @@ describe("message history rail", () => {
     expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
     act(() => store.applyContextNotice(notice));
     fireEvent.click(screen.getByText("Context adjusted for this turn"));
-    expect(screen.getByText(/Bounded excerpt included/)).toHaveTextContent("512 bytes");
+    expect(screen.getByText(/Excerpt included/)).toHaveTextContent("512 bytes");
     expect(screen.getByText(/Reference only/)).toHaveTextContent("figure.png");
     expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show last omitted message" })).toBeInTheDocument();

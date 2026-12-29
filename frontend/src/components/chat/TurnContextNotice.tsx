@@ -1,3 +1,4 @@
+import { includedTextLabel } from "../../lib/chatInputText";
 import type { ChatContextEvent } from "../../lib/wails";
 
 interface TurnContextNoticeProps {
@@ -57,12 +58,12 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
             <ul>
               {notice.currentInputs.map((input, index) => {
                 const label = input.kind === "paste" ? "Pasted text included"
-                  : input.kind === "excerpt" ? (input.truncated ? "Bounded excerpt included" : "Text included")
+                  : input.kind === "excerpt" ? includedTextLabel(input.bytes, input.truncated)
                   : input.kind === "image" ? "Image included" : "Reference only";
                 return (
                   <li key={index}>
                     <strong>{input.name}</strong> · {label}
-                    {input.bytes ? ` · ${input.bytes.toLocaleString()} bytes` : ""}
+                    {input.kind !== "excerpt" && input.bytes ? ` · ${input.bytes.toLocaleString()} bytes` : ""}
                   </li>
                 );
               })}

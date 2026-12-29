@@ -57,7 +57,9 @@ import {
 } from "../lib/offensiveScope";
 import { OffensiveScopeHintChip } from "./OffensiveScopeHintChip";
 import { AutonomySelector } from "./composer/AutonomySelector";
+import { ComposerAttachment } from "./composer/ComposerAttachment";
 import { ModelFlyout } from "./composer/ModelFlyout";
+import { chatInputBytes } from "../lib/chatInputText";
 import { modKeyLabel } from "../lib/platform";
 import { errorText, toast } from "../stores/toastStore";
 
@@ -527,7 +529,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
   const setAttachmentReference = useChatStore((state) => state.setAttachmentReference);
   const excerptsOverLimit = attachments.reduce((bytes, attachment) =>
     bytes + (attachment.kind !== "paste" && !attachment.referenceOnly && attachment.excerpt
-      ? new TextEncoder().encode(attachment.excerpt).length : 0), 0) > 24 * 1024;
+      ? chatInputBytes(attachment.excerpt) : 0), 0) > 24 * 1024;
   const canSubmit = Boolean(value.trim() || attachments.some((attachment) => attachment.kind === "paste"));
 
   const pendingSubmissions = useRef(new Set<string>());
@@ -752,50 +754,16 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
         </details>
       )}
       {attachments.length > 0 && (
-        <div className="composer-attachments">
-          {attachments.map((a) => (
-            <div key={a.id} className="composer-input-block">
-              <div className="composer-input-block-head">
-                {a.kind === "image" ? <ImageIcon size={14} /> : a.kind === "folder" ? <FolderIcon size={14} /> : <PaperclipIcon size={14} />}
-                <span className="composer-input-name">{a.filename}</span>
-                {a.kind !== "paste" && (a.excerpt || a.kind === "image") && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={a.kind === "image" ? a.referenceOnly === false : !a.referenceOnly}
-                      disabled={a.kind === "image" && imageUnsupported && a.referenceOnly !== false}
-                      onChange={(event) => setAttachmentReference(a.id, !event.target.checked)}
-                    />
-                    {a.kind === "image" ? "Send image" : "Include text"}
-                  </label>
-                )}
-                <button type="button" className="attach-remove" onClick={() => removeAttachment(a.id)}
-                  aria-label={`Remove ${a.filename}`}>
-                  <XIcon size={12} />
-                </button>
-              </div>
-              {a.excerpt && !a.referenceOnly ? (
-                <details className="chat-input-receipt">
-                  <summary>
-                    {a.kind === "paste" ? `Review paste · ${a.lineCount} lines`
-                      : a.excerptTruncated ? "Review excerpt for the next turn" : "Review text for the next turn"}
-                  </summary>
-                  <pre>{a.excerpt}</pre>
-                </details>
-              ) : a.kind === "image" && imageUnsupported ? (
-                <span className="chat-submission-state">The selected model does not accept images.</span>
-              ) : a.kind === "image" && a.referenceOnly === false ? (
-                <span className="chat-submission-state">
-                  {imageInput === "supported" ? "Image selected for this message." : "This provider has not reported image support for the selected model."}
-                </span>
-              ) : a.kind === "folder" || a.kind === "image" ? (
-                <span className="chat-submission-state">Available by reference</span>
-              ) : (
-                <button type="button" className="attach-chip attach-chip--clickable" onClick={() => void openPreview(a.id)}>
-                  Reference only · Preview
-                </button>
-              )}
-            </div>
+        <div className="composer-attachments composer-attachment-list">
+          {attachments.map((attachment) => (
+            <ComposerAttachment
+              key={attachment.id}
+              attachment={attachment}
+              imageInput={imageInput}
+              onChangeReference={setAttachmentReference}
+              onPreview={openPreview}
+              onRemove={removeAttachment}
+            />
           ))}
         </div>
       )}
@@ -1005,7 +973,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
             onPaste={(event) => {
               const text = event.clipboardData.getData("text/plain");
               const lines = text.split("\n").length;
-              const bytes = new TextEncoder().encode(text).length;
+              const bytes = chatInputBytes(text);
               if (!text.trim() || (bytes < 2048 && lines < 20)) return;
               event.preventDefault();
               addAttachment({
