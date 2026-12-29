@@ -1581,11 +1581,26 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-@container chat-tile (max-width: 620px) {
-  .composer .model-select:not(.effort-select) .model-menu {
-    inset-inline: 0 auto;
-    width: min(300px, calc(100cqw - 48px));
-  }
+.composer .composer-model-picker {
+  position: static;
+  flex-shrink: 1;
+  max-inline-size: 220px;
+}
+.composer .composer-model-picker .model-menu {
+  inset-inline: auto 0;
+  width: min(460px, calc(100cqw - 40px));
+}
+.composer .composer-model-picker :is(.model-menu-header, .model-option-id) {
+  overflow-wrap: anywhere;
+}
+.composer .composer-model-picker .model-menu-list > .model-item {
+  flex-shrink: 0;
+}
+.composer .composer-model-picker .model-option-id {
+  white-space: normal;
+  overflow: visible;
+  font-size: var(--text-sm);
+  line-height: 1.4;
 }
 
 .pp-chat .pp-trace .chat-gate-approval {

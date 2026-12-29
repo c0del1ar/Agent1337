@@ -220,7 +220,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
 
   return (
     <>
-      <div className="model-select" ref={modelSelectRef}>
+      <div className="model-select composer-model-picker" ref={modelSelectRef}>
         <button
           type="button"
           className={
@@ -288,8 +288,8 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                     aria-disabled={!!mutating}
                     onClick={() => void selectModel(m)}
                   >
-                    <span className="model-item-label mono">{m}</span>
-                    {m === model && <CheckIcon size={14} />}
+                    <span className="model-item-label model-option-id mono">{m}</span>
+                    {m === model && <CheckIcon size={14} className="model-item-check" aria-hidden="true" />}
                   </button>
                 ))}
               </div>
