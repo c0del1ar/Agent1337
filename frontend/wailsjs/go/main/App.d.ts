@@ -38,8 +38,6 @@ export function AttachmentPick(arg1:string,arg2:string):Promise<main.AttachmentI
 
 export function AttachmentPickFolder(arg1:string):Promise<main.AttachmentInfo>;
 
-export function AttachmentPreview(arg1:string):Promise<Array<string>>;
-
 export function AuditExport():Promise<string>;
 
 export function AuthProfileVerify(arg1:string,arg2:string,arg3:string):Promise<Record<string, any>>;
@@ -66,6 +64,8 @@ export function ChatContinue(arg1:string):Promise<void>;
 
 export function ChatContinueRun(arg1:string,arg2:string):Promise<void>;
 
+export function ChatDraftAttachmentPreview(arg1:string,arg2:string):Promise<main.ChatFilePreview>;
+
 export function ChatOpenPreview(arg1:string,arg2:string):Promise<void>;
 
 export function ChatPreview(arg1:string,arg2:string):Promise<main.ChatFilePreview>;
@@ -73,6 +73,8 @@ export function ChatPreview(arg1:string,arg2:string):Promise<main.ChatFilePrevie
 export function ChatQueueList():Promise<Array<agent.QueueInfo>>;
 
 export function ChatQueueRemove(arg1:string):Promise<boolean>;
+
+export function ChatReleaseDraftAttachmentPreview(arg1:string,arg2:string):Promise<void>;
 
 export function ChatRetry(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 

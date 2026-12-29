@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   BoxIcon,
   ChevronRightIcon,
@@ -15,12 +15,13 @@ import {
   agentModeSet,
   attachmentPick,
   attachmentPickFolder,
-  attachmentPreview,
+  chatReleaseDraftAttachmentPreview,
   chatQueueList,
   chatQueueRemove,
   chatSubmit,
   chatSkills,
   type ChatSkillInfo,
+  type AttachmentInfo,
   type MessageInput,
   chatStop,
   conversationMentions,
@@ -58,6 +59,7 @@ import {
 import { OffensiveScopeHintChip } from "./OffensiveScopeHintChip";
 import { AutonomySelector } from "./composer/AutonomySelector";
 import { ComposerAttachment } from "./composer/ComposerAttachment";
+import { OpenChatPreview } from "./chat/PreviewWorkspace";
 import { ModelFlyout } from "./composer/ModelFlyout";
 import { chatInputBytes } from "../lib/chatInputText";
 import { modKeyLabel } from "../lib/platform";
@@ -80,9 +82,16 @@ interface ModeReadView {
 // The backend enforces the same limit in validateChatInputs.
 const FILE_EXCERPTS_LIMIT_BYTES = 24 * 1024;
 
+function releaseDraftPreview(attachment: AttachmentInfo) {
+  if (attachment.draftPreviewConversationId !== undefined) {
+    void chatReleaseDraftAttachmentPreview(attachment.draftPreviewConversationId, attachment.id).catch(() => undefined);
+  }
+}
+
 export function Composer({ disabled, onEnsureConversation, onOpenSettings, onManageSkills }: ComposerProps) {
   const [value, setValue] = [useChatStore((s) => s.composerText), useChatStore((s) => s.setComposerText)];
   const attachments = useChatStore((s) => s.attachments);
+  const openChatPreview = useContext(OpenChatPreview);
   const imageInput = useProviderStore((s) => s.info?.imageInput);
   const imageUnsupported = imageInput === "unsupported";
   const blockedImage = imageUnsupported && attachments.some((item) => item.kind === "image" && item.referenceOnly === false);
@@ -104,7 +113,6 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
   const queue = useChatStore((s) => s.queue);
   const setQueue = useChatStore((s) => s.setQueue);
   const dropQueued = useChatStore((s) => s.dropQueued);
-  const [preview, setPreview] = useState<{ id: string; lines: string[] } | null>(null);
   // attachError: kegagalan attachment yang BUKAN user-cancel (mis. gambar
   // oversize) — tanpa ini, error backend menghilang diam-diam di catch.
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -352,7 +360,6 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
   };
 
   useEffect(() => {
-    setPreview(null);
     setAttachError(null);
     setModeError(activeConvId ? modeErrorRef.current.get(activeConvId) ?? null : null);
   }, [activeConvId]);
@@ -461,19 +468,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
     setModeError(null);
   };
 
-  const openPreview = async (id: string) => {
-    if (preview?.id === id) {
-      setPreview(null);
-      return;
-    }
-    const convId = activeConvId;
-    try {
-      const lines = await attachmentPreview(id);
-      if (useChatStore.getState().activeConvId !== convId) return;
-      setPreview({ id, lines });
-    } catch {
-      if (useChatStore.getState().activeConvId === convId) setPreview(null);
-    }
+  const removeStagedAttachment = (attachment: AttachmentInfo) => {
+    removeAttachment(attachment.id);
+    releaseDraftPreview(attachment);
   };
 
   // Autosize: when empty or first rendered, stay strictly compact (28px base height).
@@ -669,6 +666,10 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
         attachmentIds: submittedDraftIds,
         references: new Map(attachments.map((attachment) => [attachment.id, attachment.referenceOnly])),
       });
+      const retained = new Set(useChatStore.getState().drafts[draftKey]?.attachments.map((attachment) => attachment.id));
+      for (const attachment of attachments) {
+        if (!retained.has(attachment.id)) releaseDraftPreview(attachment);
+      }
     } catch {
       if (sequence === latestSubmit.current &&
           (startingConvId === null || getChatTurnToken() === turnAtSubmission) &&
@@ -711,9 +712,14 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
         kind === "folder"
           ? await attachmentPickFolder(convId)
           : await attachmentPick(kind, convId);
-      if (attachment && ownsPicker()) {
-        addAttachment(attachment);
-        focusTarget = ref.current;
+      if (attachment) {
+        const picked = kind === "folder" ? attachment : { ...attachment, draftPreviewConversationId: convId };
+        if (ownsPicker()) {
+          addAttachment(picked);
+          focusTarget = ref.current;
+        } else {
+          releaseDraftPreview(picked);
+        }
       }
     } catch (err) {
       const msg = String(err).replace(/^Error:\s*/, "");
@@ -773,8 +779,15 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
               attachment={attachment}
               imageInput={imageInput}
               onChangeReference={setAttachmentReference}
-              onPreview={openPreview}
-              onRemove={removeAttachment}
+              onPreview={openChatPreview && attachment.draftPreviewConversationId !== undefined
+                ? (origin) => openChatPreview({
+                  conversationId: activeConvId ?? "",
+                  reference: attachment.id,
+                  attachmentName: attachment.filename,
+                  draftOwnerConversationId: attachment.draftPreviewConversationId,
+                  origin,
+                }) : undefined}
+              onRemove={() => removeStagedAttachment(attachment)}
             />
           ))}
         </div>
@@ -852,27 +865,6 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
       {offensiveHint && hasTimeline && showScopeBanner && (
         <div className="composer-attachments">
           <OffensiveScopeHintChip onDismiss={dismissOffensiveScopeBanner} />
-        </div>
-      )}
-      {preview && (
-        <div className="attach-preview mono" role="dialog" aria-label="Attachment preview">
-          <div className="attach-preview-head">
-            <span className="section-label">
-              Preview (first {preview.lines.length} lines)
-            </span>
-            <button
-              className="icon-btn"
-              onClick={() => setPreview(null)}
-              aria-label="Close preview"
-            >
-              ×
-            </button>
-          </div>
-          {preview.lines.map((l, i) => (
-            <div key={i} className="log-line">
-              {l || " "}
-            </div>
-          ))}
         </div>
       )}
       <div

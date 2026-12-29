@@ -265,6 +265,32 @@ func (a *App) ChatPreview(convID, reference string) (ChatFilePreview, error) {
 	return a.readChatFile(item.root, item.path, maxChatPreviewText)
 }
 
+// ChatDraftAttachmentPreview reads a file selected with the native attachment
+// picker for this draft. An empty conversation ID belongs to the new chat draft.
+func (a *App) ChatDraftAttachmentPreview(convID, attachmentID string) (ChatFilePreview, error) {
+	if owner, ok := a.draftPreviewOwners.Load(attachmentID); !ok || owner != convID {
+		return ChatFilePreview{}, fmt.Errorf("the draft attachment is unavailable")
+	}
+	if convID != "" {
+		if _, err := a.db.GetConversation(a.ctx, convID); err != nil {
+			return ChatFilePreview{}, fmt.Errorf("the conversation is unavailable")
+		}
+	}
+	attachment, err := a.db.GetAttachment(a.ctx, attachmentID)
+	if err != nil || attachment.Kind == "folder" {
+		return ChatFilePreview{}, fmt.Errorf("the draft attachment is unavailable")
+	}
+	preview, err := a.readChatFile(filepath.Dir(attachment.Path), attachment.Path, maxChatPreviewText)
+	preview.ExternalOpen = false
+	return preview, err
+}
+
+// ChatReleaseDraftAttachmentPreview drops the preview for a file removed
+// from the draft. Its attachment record can still be used by the transcript.
+func (a *App) ChatReleaseDraftAttachmentPreview(convID, attachmentID string) {
+	a.draftPreviewOwners.CompareAndDelete(attachmentID, convID)
+}
+
 // ChatOpenPreview opens a registered PDF in the system viewer on explicit request.
 func (a *App) ChatOpenPreview(convID, reference string) error {
 	return a.openRegisteredChatPDF(convID, reference, openInFileManager)

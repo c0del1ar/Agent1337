@@ -96,10 +96,11 @@ describe("chat conversation ownership", () => {
     useChatStore.getState().setComposerText("Summarize this file");
     useChatStore.getState().addAttachment({
       id: "file", filename: "notes.md", path: "/tmp/notes.md", sizeBytes: 18, lineCount: 1,
-      excerpt: "Review the outline",
+      excerpt: "Review the outline", draftPreviewConversationId: "c1",
     });
     const receipt = deferred<wails.ChatReceipt>();
     const submit = vi.spyOn(wails, "chatSubmit").mockReturnValue(receipt.promise);
+    const release = vi.spyOn(wails, "chatReleaseDraftAttachmentPreview").mockResolvedValue(undefined);
     renderComposer(async () => "c1");
     expect(screen.getByRole("checkbox", { name: "Include text" })).toBeChecked();
     expect(screen.getByText("Full text included · 18 bytes")).toBeVisible();
@@ -121,6 +122,7 @@ describe("chat conversation ownership", () => {
     expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "Answer in progress" }]);
     expect(useChatStore.getState().messages.find((message) => message.id === "sent")?.attachmentReceipts)
       .toEqual([{ id: "file", name: "notes.md", sizeBytes: 18, folder: false }]);
+    expect(release).toHaveBeenCalledExactlyOnceWith("c1", "file");
   });
 
   it("shows the exact excerpt size and explains reference-only attachments", async () => {

@@ -52,9 +52,8 @@ var imageMIMEByExt = map[string]bool{
 // AttachmentPick membuka file dialog, mendaftarkan file sebagai
 // live-reference ke path aslinya (tidak menyalin — D3), dan merekamnya.
 // kind: "auto" (deteksi dari isi file — tombol attach global) atau
-// targets|sample|image secara eksplisit. convID mengarahkan penyimpanan
-// ke folder proyek percakapan tersebut (multi-workspace); kosong =
-// workspace utama.
+// targets|sample|image secara eksplisit. convID scopes the draft preview to
+// the conversation that opened the picker. It is empty for a new chat draft.
 func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 	auto := kind == "auto"
 	if kind != "targets" && kind != "sample" && kind != "image" && !auto {
@@ -108,7 +107,15 @@ func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 			return nil, err
 		}
 	}
-	return a.registerAttachment(path, kind)
+	return a.registerPickedAttachment(path, kind, convID)
+}
+
+func (a *App) registerPickedAttachment(path, kind, convID string) (*AttachmentInfo, error) {
+	attachment, err := a.registerAttachment(path, kind)
+	if err == nil && attachment.Kind != "folder" {
+		a.draftPreviewOwners.Store(attachment.ID, convID)
+	}
+	return attachment, err
 }
 
 // AttachmentPickFolder membuka dialog folder dan mendaftarkannya sebagai

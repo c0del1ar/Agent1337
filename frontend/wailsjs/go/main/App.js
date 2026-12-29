@@ -54,10 +54,6 @@ export function AttachmentPickFolder(arg1) {
   return window['go']['main']['App']['AttachmentPickFolder'](arg1);
 }
 
-export function AttachmentPreview(arg1) {
-  return window['go']['main']['App']['AttachmentPreview'](arg1);
-}
-
 export function AuditExport() {
   return window['go']['main']['App']['AuditExport']();
 }
@@ -110,6 +106,10 @@ export function ChatContinueRun(arg1, arg2) {
   return window['go']['main']['App']['ChatContinueRun'](arg1, arg2);
 }
 
+export function ChatDraftAttachmentPreview(arg1, arg2) {
+  return window['go']['main']['App']['ChatDraftAttachmentPreview'](arg1, arg2);
+}
+
 export function ChatOpenPreview(arg1, arg2) {
   return window['go']['main']['App']['ChatOpenPreview'](arg1, arg2);
 }
@@ -124,6 +124,10 @@ export function ChatQueueList() {
 
 export function ChatQueueRemove(arg1) {
   return window['go']['main']['App']['ChatQueueRemove'](arg1);
+}
+
+export function ChatReleaseDraftAttachmentPreview(arg1, arg2) {
+  return window['go']['main']['App']['ChatReleaseDraftAttachmentPreview'](arg1, arg2);
 }
 
 export function ChatRetry(arg1, arg2, arg3) {

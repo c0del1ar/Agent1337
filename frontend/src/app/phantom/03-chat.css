@@ -1493,8 +1493,7 @@
     max-height: 60px;
   }
   .composer-bar .composer-queue,
-  .composer-bar .composer-attachments,
-  .composer-bar .attach-preview {
+  .composer-bar .composer-attachments {
     max-height: 44px;
     overflow-y: auto;
   }

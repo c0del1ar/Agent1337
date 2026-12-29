@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Composer } from "../components/Composer";
 import { MarkdownBody } from "../components/MarkdownBody";
 import { MessageView } from "../components/chat/MessageView";
 import { PreviewWorkspace } from "../components/chat/PreviewWorkspace";
@@ -18,6 +19,7 @@ let resize: (width: number) => void;
 
 beforeEach(() => {
   useChatStore.getState().reset();
+  useChatStore.setState({ drafts: {} });
   activate("notes");
   vi.stubGlobal("ResizeObserver", class {
     constructor(callback: ResizeObserverCallback) {
@@ -34,6 +36,71 @@ afterEach(() => {
 });
 
 describe("conversation file preview", () => {
+  it("previews a staged file in a new draft and restores the file name focus", async () => {
+    useChatStore.getState().reset();
+    const pick = vi.spyOn(wails, "attachmentPick").mockResolvedValue({
+      id: "draft-file", filename: "agenda.md", path: "/tmp/agenda.md", sizeBytes: 42, lineCount: 2,
+      excerpt: "The text selected when the file was attached.",
+    });
+    const preview = vi.spyOn(wails, "chatDraftAttachmentPreview").mockResolvedValue({
+      name: "agenda.md", format: "markdown", text: "# Current agenda\n![Workshop diagram](https://example.test/diagram.png)",
+    });
+    const release = vi.spyOn(wails, "chatReleaseDraftAttachmentPreview").mockResolvedValue(undefined);
+    const ensure = vi.fn().mockResolvedValue("notes");
+    render(<PreviewWorkspace><Composer disabled={false} onEnsureConversation={ensure} /></PreviewWorkspace>);
+    act(() => resize(1100));
+    fireEvent.click(screen.getByRole("button", { name: "Attach file" }));
+    const file = await screen.findByRole("button", { name: "Preview agenda.md" });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("auto", "");
+    expect(screen.getByText(/Full text included/)).toBeVisible();
+
+    fireEvent.click(file);
+    const inspector = await screen.findByRole("complementary", { name: "agenda.md" });
+    expect(await within(inspector).findByRole("heading", { name: "Current agenda" })).toBeInTheDocument();
+    expect(within(inspector).getByText("Workshop diagram")).toBeInTheDocument();
+    expect(within(inspector).queryByRole("img")).not.toBeInTheDocument();
+    expect(ensure).not.toHaveBeenCalled();
+
+    act(() => resize(740));
+    const dialog = document.querySelector("dialog.chat-file-preview") as HTMLDialogElement;
+    expect(within(dialog).getByText("Current agenda")).toBeInTheDocument();
+    expect(preview).toHaveBeenCalledExactlyOnceWith("", "draft-file");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(file).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Remove agenda.md" }));
+    expect(release).toHaveBeenCalledExactlyOnceWith("", "draft-file");
+  });
+
+  it("closes a draft preview on removal or a conversation switch", async () => {
+    vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
+    vi.spyOn(wails, "chatQueueList").mockResolvedValue([]);
+    vi.spyOn(wails, "chatReleaseDraftAttachmentPreview").mockResolvedValue(undefined);
+    let resolvePreview!: (file: wails.ChatFilePreview) => void;
+    const preview = vi.spyOn(wails, "chatDraftAttachmentPreview").mockReturnValue(
+      new Promise((resolve) => { resolvePreview = resolve; }),
+    );
+    const attachment = { id: "draft-file", filename: "notes.txt", path: "/tmp/notes.txt", sizeBytes: 10,
+      lineCount: 1, draftPreviewConversationId: "notes" };
+    useChatStore.getState().addAttachment(attachment);
+    render(<PreviewWorkspace><Composer disabled={false} onEnsureConversation={async () => "notes"} /></PreviewWorkspace>);
+    act(() => resize(1100));
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview notes.txt" }));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith("notes", "draft-file"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove notes.txt" }));
+    expect(screen.queryByRole("complementary", { name: "notes.txt" })).not.toBeInTheDocument();
+    act(() => useChatStore.getState().addAttachment(attachment));
+    fireEvent.click(screen.getByRole("button", { name: "Preview notes.txt" }));
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
+    act(() => {
+      activate("other");
+      activate("notes");
+    });
+    await act(async () => { resolvePreview({ name: "notes.txt", format: "text", text: "Earlier draft only." }); });
+    expect(screen.queryByText("Earlier draft only.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "notes.txt" })).not.toBeInTheDocument();
+  });
+
   it("docks in a wide chat tile, keeps the same file after resize, and restores the link focus", async () => {
     const preview = vi.spyOn(wails, "chatPreview").mockResolvedValue({
       name: "agenda.md", format: "markdown", text: "First line\nReview the draft.",

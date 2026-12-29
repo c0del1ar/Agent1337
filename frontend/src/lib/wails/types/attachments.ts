@@ -10,6 +10,8 @@ export interface AttachmentInfo {
   excerpt?: string;
   excerptTruncated?: boolean;
   referenceOnly?: boolean;
+  /** Picker scope retained when a new chat draft moves into its saved conversation. */
+  draftPreviewConversationId?: string;
   /**
    * "targets" (daftar host/URL), "sample" (file untuk tool berbasis file,
    * M-A), "image" (vision, PLAN/13 §5 #4 — image part ke model DAN bisa

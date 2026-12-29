@@ -7,8 +7,8 @@ interface ComposerAttachmentProps {
   attachment: AttachmentInfo;
   imageInput: ProviderInfo["imageInput"];
   onChangeReference: (id: string, referenceOnly: boolean) => void;
-  onPreview: (id: string) => void;
-  onRemove: (id: string) => void;
+  onPreview?: (origin: HTMLButtonElement) => void;
+  onRemove: () => void;
 }
 
 export function ComposerAttachment({ attachment, imageInput, onChangeReference, onPreview, onRemove }: ComposerAttachmentProps) {
@@ -47,12 +47,9 @@ export function ComposerAttachment({ attachment, imageInput, onChangeReference, 
     disclosure = <span className="chat-submission-state" id={statusId}>Reference only · Folder</span>;
   } else if (!isPaste) {
     disclosure = (
-      <div className="chat-submission-state">
-        <span id={statusId}>{canIncludeText ? "Reference only · Text inclusion is off" : "Reference only · No text excerpt available"}</span>
-        <button type="button" className="chat-file-link chat-receipt-link" aria-label={`Preview ${filename}`} onClick={() => onPreview(id)}>
-          Preview
-        </button>
-      </div>
+      <span className="chat-submission-state" id={statusId}>
+        {canIncludeText ? "Reference only · Text inclusion is off" : "Reference only · No text excerpt available"}
+      </span>
     );
   }
 
@@ -60,7 +57,12 @@ export function ComposerAttachment({ attachment, imageInput, onChangeReference, 
     <div className="composer-input-block" role="group" aria-labelledby={labelId}>
       <div className="composer-input-block-head">
         <Icon size={14} />
-        <span id={labelId} className="composer-input-name">{filename}</span>
+        {onPreview ? (
+          <button type="button" className="chat-file-link composer-input-name" aria-label={`Preview ${filename}`}
+            title={`Preview ${filename}`} onClick={(event) => onPreview(event.currentTarget)}>
+            <span id={labelId}>{filename}</span>
+          </button>
+        ) : <span id={labelId} className="composer-input-name">{filename}</span>}
         {(canIncludeText || isImage) && (
           <label>
             <input
@@ -73,7 +75,7 @@ export function ComposerAttachment({ attachment, imageInput, onChangeReference, 
             {isImage ? "Send image" : "Include text"}
           </label>
         )}
-        <button type="button" className="attach-remove" onClick={() => onRemove(id)} aria-label={`Remove ${filename}`}>
+        <button type="button" className="attach-remove" onClick={onRemove} aria-label={`Remove ${filename}`}>
           <XIcon size={12} />
         </button>
       </div>

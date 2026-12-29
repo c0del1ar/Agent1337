@@ -4125,25 +4125,6 @@ input.input {
   color: var(--text-primary);
 }
 
-.attach-preview {
-  width: 100%;
-  max-width: var(--composer-max-w);
-  max-height: 220px;
-  overflow-y: auto;
-  background: var(--bg-inset);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2);
-  font-size: var(--text-xs);
-}
-
-.attach-preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-1);
-}
-
 /* virtualized log line: nowrap + tetap terbaca saat terpotong */
 .log-line--virtual {
   height: 24px;

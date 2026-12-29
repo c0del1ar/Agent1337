@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CheckIcon, CopyIcon } from "./icons";
-import { chatChoosePreview, chatOpenPreview, chatPreview, type ChatFilePreview } from "../lib/wails";
+import { chatChoosePreview, chatDraftAttachmentPreview, chatOpenPreview, chatPreview, type ChatFilePreview } from "../lib/wails";
 import { OpenChatPreview, type PreviewTarget } from "./chat/PreviewWorkspace";
 import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 
@@ -80,7 +80,7 @@ function localReference(href: string): { reference: string; line?: number } | nu
 }
 
 export function LocalPreview({
-  conversationId, reference, line, attachmentName, onClose, origin, docked = false,
+  conversationId, reference, line, attachmentName, draftOwnerConversationId, onClose, origin, docked = false,
 }: PreviewTarget & { onClose: () => void; docked?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -107,7 +107,10 @@ export function LocalPreview({
   useEffect(() => {
     alive.current = true;
     let current = true;
-    chatPreview(conversationId, reference).then((file) => {
+    const request = draftOwnerConversationId === undefined
+      ? chatPreview(conversationId, reference)
+      : chatDraftAttachmentPreview(draftOwnerConversationId, reference);
+    request.then((file) => {
       if (current) setPreview(file);
     }).catch(() => {
       if (current) setError(attachmentName
@@ -120,7 +123,7 @@ export function LocalPreview({
       current = false;
       alive.current = false;
     };
-  }, [conversationId, reference, attachmentName]);
+  }, [conversationId, reference, attachmentName, draftOwnerConversationId]);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -204,7 +207,7 @@ export function LocalPreview({
                 {typeof preview.sizeBytes === "number" && (
                   <p className="chat-preview-size">{preview.sizeBytes.toLocaleString()} bytes</p>
                 )}
-                {preview.externalOpen && (
+                {preview.externalOpen && draftOwnerConversationId === undefined && (
                   <button type="button" className="chat-error-btn" disabled={openPending}
                     onClick={() => void openExternally()}>{openPending ? "Opening…" : "Open PDF in system viewer"}</button>
                 )}

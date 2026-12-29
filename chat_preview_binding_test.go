@@ -155,6 +155,86 @@ func TestChatProjectTextAttachments(t *testing.T) {
 	}
 }
 
+func TestChatDraftAttachmentPreviewRequiresPickerScope(t *testing.T) {
+	root := t.TempDir()
+	db, err := store.Open(filepath.Join(root, "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	app := &App{ctx: ctx, workspace: root, db: db}
+	owner, err := db.CreatePrivateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := db.CreateConversation(ctx, "Other", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "agenda.md")
+	if err := os.WriteFile(path, []byte("# Workshop agenda\nReview the draft."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registered, err := app.registerAttachment(path, "targets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.ChatDraftAttachmentPreview(owner.ID, registered.ID); err == nil {
+		t.Fatal("a registered file without a draft picker grant could be previewed")
+	}
+	picked, err := app.registerPickedAttachment(path, "targets", owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.ChatDraftAttachmentPreview(other.ID, picked.ID); err == nil {
+		t.Fatal("another conversation could preview this draft attachment")
+	}
+	if _, err := app.ChatPreview(owner.ID, "att:"+picked.ID); err == nil {
+		t.Fatal("the transcript could preview a file that was only in a draft")
+	}
+	app.ChatReleaseDraftAttachmentPreview(other.ID, picked.ID)
+	preview, err := app.ChatDraftAttachmentPreview(owner.ID, picked.ID)
+	if err != nil || preview.Format != "markdown" || preview.Text != "# Workshop agenda\nReview the draft." {
+		t.Fatalf("draft preview: %+v, %v", preview, err)
+	}
+	if err := db.SetSetting(ctx, gateway.SettingPathDeny, mustSettingJSON(t, path)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.ChatDraftAttachmentPreview(owner.ID, picked.ID); err == nil {
+		t.Fatal("preview could still read the draft file after its path was protected")
+	}
+	if err := db.SetSetting(ctx, gateway.SettingPathDeny, `[]`); err != nil {
+		t.Fatal(err)
+	}
+	app.ChatReleaseDraftAttachmentPreview(owner.ID, picked.ID)
+	if _, err := app.ChatDraftAttachmentPreview(owner.ID, picked.ID); err == nil {
+		t.Fatal("the removed draft preview grant was still usable")
+	}
+
+	pdf := filepath.Join(root, "outline.pdf")
+	if err := os.WriteFile(pdf, []byte("%PDF-1.7\n%%EOF\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newDraft, err := app.registerPickedAttachment(pdf, "sample", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err = app.ChatDraftAttachmentPreview("", newDraft.ID)
+	if err != nil || preview.Format != "unsupported" || preview.ExternalOpen || preview.SizeBytes == 0 {
+		t.Fatalf("new draft PDF preview: %+v, %v", preview, err)
+	}
+	if _, err := app.ChatDraftAttachmentPreview(owner.ID, newDraft.ID); err == nil {
+		t.Fatal("a saved conversation could read an attachment picked in the new draft")
+	}
+	if err := os.Remove(pdf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.ChatDraftAttachmentPreview("", newDraft.ID); err == nil {
+		t.Fatal("a deleted file was still available for preview")
+	}
+}
+
 func TestConversationGetReturnsOnlyAttachmentReceiptMetadata(t *testing.T) {
 	root := t.TempDir()
 	db, err := store.Open(filepath.Join(root, "app.db"), nil)

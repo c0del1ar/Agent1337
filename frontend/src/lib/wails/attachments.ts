@@ -3,13 +3,6 @@
 import { asArray, callBinding, hasBackend } from "./core";
 import type { AttachmentInfo, ChatFilePreview, MentionInfo } from "./types/attachments";
 
-export async function attachmentPreview(
-  attachmentId: string,
-): Promise<string[]> {
-  if (!hasBackend()) return [];
-  return asArray(await callBinding<string[] | null>("AttachmentPreview", attachmentId));
-}
-
 export async function attachmentPick(
   // "auto": satu tombol attach global — backend mendeteksi jenis dari
   // isi file (image → vision, teks → targets, biner → sample).
@@ -47,6 +40,14 @@ export async function conversationMentions(
 
 export function chatPreview(conversationId: string, reference: string): Promise<ChatFilePreview> {
   return callBinding<ChatFilePreview>("ChatPreview", conversationId, reference);
+}
+
+export function chatDraftAttachmentPreview(conversationId: string, attachmentId: string): Promise<ChatFilePreview> {
+  return callBinding<ChatFilePreview>("ChatDraftAttachmentPreview", conversationId, attachmentId);
+}
+
+export function chatReleaseDraftAttachmentPreview(conversationId: string, attachmentId: string): Promise<void> {
+  return callBinding<void>("ChatReleaseDraftAttachmentPreview", conversationId, attachmentId);
 }
 
 export function chatChoosePreview(conversationId: string): Promise<ChatFilePreview | null> {
