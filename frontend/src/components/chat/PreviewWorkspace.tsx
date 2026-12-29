@@ -4,6 +4,7 @@ import { useChatStore } from "../../stores/chatStore";
 export type PreviewTarget = {
   conversationId: string;
   reference: string;
+  attachmentName?: string;
   line?: number;
   origin: HTMLElement;
 };
@@ -45,7 +46,7 @@ export function PreviewWorkspace({ children }: { children: ReactNode }) {
         <div className="chat-preview-main">{children}</div>
         {active && (
           <Suspense>
-            <LocalPreview key={JSON.stringify([active.conversationId, active.reference, active.line])}
+            <LocalPreview key={JSON.stringify([active.conversationId, active.reference, active.line, active.attachmentName])}
               {...active} docked={wide} onClose={() => setTarget(null)} />
           </Suspense>
         )}

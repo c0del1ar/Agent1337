@@ -182,6 +182,39 @@ func (d *DB) GetAttachments(ctx context.Context, ids []string) ([]Attachment, er
 	return out, nil
 }
 
+// AttachmentReceipt is the display metadata for a file already added to a conversation.
+type AttachmentReceipt struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	SizeBytes int64  `json:"sizeBytes"`
+	Folder    bool   `json:"folder,omitempty"`
+}
+
+// ListConversationAttachmentReceipts reads metadata only. File access is
+// checked separately when the user requests a preview.
+func (d *DB) ListConversationAttachmentReceipts(ctx context.Context, conversationID string) ([]AttachmentReceipt, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT DISTINCT a.id, a.filename, a.size_bytes, COALESCE(a.kind, '') = 'folder'
+		FROM messages m
+		JOIN json_each(CASE WHEN json_valid(m.attachments) THEN m.attachments ELSE '[]' END) ref
+		JOIN attachments a ON a.id = ref.value
+		WHERE m.conversation_id = ? AND m.role = 'user' AND ref.type = 'text' AND typeof(ref.key) = 'integer'`,
+		conversationID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list attachment receipts: %w", err)
+	}
+	defer rows.Close()
+	receipts := make([]AttachmentReceipt, 0)
+	for rows.Next() {
+		var receipt AttachmentReceipt
+		if err := rows.Scan(&receipt.ID, &receipt.Name, &receipt.SizeBytes, &receipt.Folder); err != nil {
+			return nil, err
+		}
+		receipts = append(receipts, receipt)
+	}
+	return receipts, rows.Err()
+}
+
 // GetConversationAttachmentIDs mengumpulkan SEMUA id attachment yang
 // dirujuk pesan-pesan percakapan ini (urut kronologis, unik). Ini himpunan
 // live-reference per PERCAKAPAN, bukan per giliran: file yang dilampirkan

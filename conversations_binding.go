@@ -6,10 +6,10 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"agent1337/internal/agent"
-
 	"agent1337/internal/store"
 )
 
@@ -78,14 +78,24 @@ func (a *App) ConversationGet(id string) (ConversationDetail, error) {
 			return msgs[i].CreatedAt < msgs[j].CreatedAt
 		})
 	}
-	return ConversationDetail{Conversation: conv, Messages: msgs, ActiveTurn: activeTurn}, nil
+	detail := ConversationDetail{Conversation: conv, Messages: msgs, ActiveTurn: activeTurn}
+	if slices.ContainsFunc(msgs, func(message store.Message) bool {
+		return message.Role == "user" && len(message.Attachments) > 0
+	}) {
+		detail.AttachmentReceipts, err = a.db.ListConversationAttachmentReceipts(a.ctx, id)
+		if err != nil {
+			return ConversationDetail{}, err
+		}
+	}
+	return detail, nil
 }
 
 // ConversationDetail payload ConversationGet.
 type ConversationDetail struct {
 	store.Conversation
-	Messages   []store.Message       `json:"messages"`
-	ActiveTurn *agent.ActiveChatTurn `json:"activeTurn,omitempty"`
+	Messages           []store.Message           `json:"messages"`
+	ActiveTurn         *agent.ActiveChatTurn     `json:"activeTurn,omitempty"`
+	AttachmentReceipts []store.AttachmentReceipt `json:"attachmentReceipts"`
 }
 
 // ConversationDelete menghapus percakapan (artifact file tetap).

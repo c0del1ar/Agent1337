@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MarkdownBody } from "../components/MarkdownBody";
+import { MessageView } from "../components/chat/MessageView";
 import { PreviewWorkspace } from "../components/chat/PreviewWorkspace";
 import * as wails from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
@@ -71,5 +72,50 @@ describe("conversation file preview", () => {
     await waitFor(() => expect(openPDF).toHaveBeenCalledWith("notes", "agenda.pdf"));
     act(() => activate("other"));
     expect(inspector).not.toBeInTheDocument();
+  });
+
+  it("opens a restored legacy attachment by ID and reports a removed file without losing the receipt", async () => {
+    vi.stubGlobal("go", { main: { App: { ConversationGet: async () => ({
+      id: "notes", title: "Notes", createdAt: 1, updatedAt: 1,
+      messages: [{
+        id: "legacy", conversationId: "notes", role: "user", content: "Review these notes.", createdAt: 1,
+        attachments: ["a_notes", "a_deleted"],
+      }],
+      attachmentReceipts: [{ id: "a_notes", name: "agenda.md", sizeBytes: 42 }],
+    }) } } });
+    const restored = await wails.conversationGet("notes");
+    expect(restored?.messages[0].attachmentReceipts).toEqual([{ id: "a_notes", name: "agenda.md", sizeBytes: 42 }]);
+    const preview = vi.spyOn(wails, "chatPreview").mockResolvedValueOnce({
+      name: "agenda.md", format: "text", text: "Workshop notes.",
+    }).mockRejectedValueOnce(new Error("path details"));
+    render(<PreviewWorkspace><MessageView m={restored!.messages[0]} showThinking={false} /></PreviewWorkspace>);
+    act(() => resize(1100));
+
+    const receipt = screen.getByRole("button", { name: "Preview agenda.md" });
+    expect(receipt.closest(".chat-input-receipt")).toHaveTextContent("42 bytes");
+    expect(screen.getByText("Attachment unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/included|available by reference/i)).not.toBeInTheDocument();
+    fireEvent.click(receipt);
+    const inspector = await screen.findByRole("complementary", { name: "agenda.md" });
+    expect(await within(inspector).findByText("Workshop notes.")).toBeInTheDocument();
+    expect(preview).toHaveBeenCalledExactlyOnceWith("notes", "att:a_notes");
+    fireEvent.keyDown(inspector, { key: "Escape" });
+    expect(receipt).toHaveFocus();
+
+    fireEvent.click(receipt);
+    expect(await screen.findByRole("alert")).toHaveTextContent("This attachment is unavailable or cannot be previewed.");
+    expect(screen.queryByRole("button", { name: "Choose file" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a saved excerpt readable when its file record is gone", () => {
+    render(<MessageView showThinking={false} m={{
+      id: "sent", conversationId: "notes", role: "user", content: "Review this.", createdAt: 1,
+      attachments: ["a_missing"], attachmentReceipts: [],
+      inputs: [{ id: "a_missing", name: "notes.md", kind: "excerpt", truncated: true, text: "The saved excerpt." }],
+    }} />);
+    expect(screen.getByText("notes.md")).toBeInTheDocument();
+    expect(screen.getByText(/File unavailable/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Preview notes.md" })).not.toBeInTheDocument();
+    expect(screen.getByText("View included excerpt").closest("details")).toHaveTextContent("The saved excerpt.");
   });
 });

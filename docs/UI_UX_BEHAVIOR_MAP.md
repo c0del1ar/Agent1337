@@ -139,6 +139,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
   - **Work** groups progress, tool calls and thinking output. The completed **Response** has its own timestamp and copy action.
   - Tool rows use a short status and a separate failure summary. Expanded live output shows plain text by default with optional log details.
   - Local file links open a read-only preview for conversation attachments and artifacts. A wide chat tile docks the preview beside the thread. A compact tile opens a dialog. Resizing keeps the current file open, and closing it returns focus to its link. Registered PDFs can be opened explicitly in the system viewer. For an unregistered link, select the file in the OS picker.
+  - Attachment receipts appear above the user’s message with the filename and a preview action for files. Older messages show the saved filename when available. A missing file shows an unavailable state, and the message still retains any excerpt saved with it.
   - A failed history read has a dedicated retry. A response remains visible during history refresh, and a failed save can be retried while its buffer is available.
   - Message navigation rail with anchors and a scroll-synced active marker. Reading earlier messages pauses automatic following. Nested output panes scroll independently. **Jump to latest** resumes following, and switching conversations restores the previous reading position.
   - Gate/approval prompts inline on tool rows; approval inbox modal also available.

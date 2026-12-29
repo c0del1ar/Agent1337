@@ -50,11 +50,11 @@ func TestChatPreviewChecksConversationAndProtectedPath(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	preview, err := app.ChatPreview(first.ID, info.ID)
+	preview, err := app.ChatPreview(first.ID, "att:"+info.ID)
 	if err != nil || preview.Text != info.Excerpt || preview.Format != "markdown" {
 		t.Fatalf("preview: %+v, %v", preview, err)
 	}
-	if _, err := app.ChatPreview(second.ID, info.ID); err == nil {
+	if _, err := app.ChatPreview(second.ID, "att:"+info.ID); err == nil {
 		t.Fatal("attachment was readable from another conversation")
 	}
 	if err := db.SetSetting(ctx, gateway.SettingPathDeny, mustSettingJSON(t, path)); err != nil {
@@ -65,6 +65,96 @@ func TestChatPreviewChecksConversationAndProtectedPath(t *testing.T) {
 	}
 	if err := app.validateChatInputs(ctx, &submission); err == nil {
 		t.Fatal("protected file was accepted for model context")
+	}
+}
+
+func TestConversationGetReturnsOnlyAttachmentReceiptMetadata(t *testing.T) {
+	root := t.TempDir()
+	db, err := store.Open(filepath.Join(root, "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	app := &App{ctx: ctx, workspace: root, db: db}
+	first, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := db.CreatePrivateConversation(ctx, "Private workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "notes.md")
+	if err := os.WriteFile(path, []byte("Workshop notes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertAttachment(ctx, store.Attachment{
+		ID: "notes", Filename: "notes.md", Path: path, Kind: "sample", SizeBytes: 14,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertAttachment(ctx, store.Attachment{
+		ID: "private", Filename: "private.md", Path: filepath.Join(root, "private.md"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertMessage(ctx, store.Message{
+		ConversationID: first.ID, Role: "user", Content: "Review the workshop notes.",
+		Attachments: []string{"notes", "deleted", "notes"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertMessage(ctx, store.Message{
+		ConversationID: second.ID, Role: "user", Content: "Review the private notes.",
+		Attachments: []string{"private"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO messages (id, conversation_id, role, content, attachments, created_at)
+		VALUES ('corrupt_receipt', ?, 'user', '', '{"file":"private"}', 0)`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := app.ConversationGet(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := detail.AttachmentReceipts; len(got) != 1 || got[0] != (store.AttachmentReceipt{
+		ID: "notes", Name: "notes.md", SizeBytes: 14,
+	}) {
+		t.Fatalf("unexpected attachment receipts: %+v", got)
+	}
+	encoded, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "\"path\"") || strings.Contains(string(encoded), "private.md") {
+		t.Fatalf("attachment metadata exposed outside the conversation: %s", encoded)
+	}
+	if _, err := app.ChatPreview(first.ID, "att:notes"); err == nil {
+		t.Fatal("deleted file was still available for preview")
+	}
+	alias := filepath.Join(root, "other.md")
+	if err := os.WriteFile(alias, []byte("Another document"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertAttachment(ctx, store.Attachment{
+		ID: "renamed", Filename: "att:deleted", Path: alias, Kind: "sample",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertMessage(ctx, store.Message{
+		ConversationID: first.ID, Role: "user", Attachments: []string{"renamed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.ChatPreview(first.ID, "att:deleted"); err == nil {
+		t.Fatal("an attachment filename matched an unavailable attachment ID")
 	}
 }
 

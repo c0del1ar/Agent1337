@@ -41,6 +41,13 @@ export interface MessageInput {
   truncated?: boolean;
 }
 
+export interface MessageAttachmentReceipt {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  folder?: boolean;
+}
+
 export interface ChatSubmission {
   id: string;
   conversationId: string;
@@ -70,6 +77,7 @@ export interface ChatMessageRow {
   toolCalls?: ToolCallRecord[];
   toolResults?: ToolResultRecord[];
   attachments?: string[];
+  attachmentReceipts?: MessageAttachmentReceipt[];
   /** Klasifikasi error backend untuk baris system_error. */
   errorKind?: string;
   createdAt: number;

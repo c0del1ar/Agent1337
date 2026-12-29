@@ -118,6 +118,8 @@ describe("chat conversation ownership", () => {
     });
     await act(async () => receipt.resolve({ messageId: "sent", createdAt: 2 }));
     expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "Answer in progress" }]);
+    expect(useChatStore.getState().messages.find((message) => message.id === "sent")?.attachmentReceipts)
+      .toEqual([{ id: "file", name: "notes.md", sizeBytes: 18, folder: false }]);
   });
 
   it("preserves an image draft if the selected model changes to text-only", async () => {

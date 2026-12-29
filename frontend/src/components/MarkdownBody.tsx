@@ -80,7 +80,7 @@ function localReference(href: string): { reference: string; line?: number } | nu
 }
 
 export function LocalPreview({
-  conversationId, reference, line, onClose, origin, docked = false,
+  conversationId, reference, line, attachmentName, onClose, origin, docked = false,
 }: PreviewTarget & { onClose: () => void; docked?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -108,7 +108,9 @@ export function LocalPreview({
     chatPreview(conversationId, reference).then((file) => {
       if (current) setPreview(file);
     }).catch(() => {
-      if (current) setError("This link could not be opened from the conversation. You can choose the file yourself.");
+      if (current) setError(attachmentName
+        ? "This attachment is unavailable or cannot be previewed."
+        : "This link could not be opened from the conversation. You can choose the file yourself.");
     }).finally(() => {
       if (current) setPending(false);
     });
@@ -116,7 +118,7 @@ export function LocalPreview({
       current = false;
       alive.current = false;
     };
-  }, [conversationId, reference]);
+  }, [conversationId, reference, attachmentName]);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -169,13 +171,13 @@ export function LocalPreview({
   const content = (
     <>
       <header>
-        <h2 id={titleId}>{preview?.name ?? "File preview"}</h2>
+        <h2 id={titleId}>{preview?.name ?? attachmentName ?? "File preview"}</h2>
         <button ref={closeButton} type="button" className="chat-error-btn" onClick={close}>Close</button>
       </header>
       <div className="chat-file-preview-body" ref={bodyRef} tabIndex={0} role="region" aria-label="File content">
         {pending && <p role="status">Loading preview…</p>}
         {error && <p role="alert">{error}</p>}
-        {error && !pending && (
+        {error && !pending && !attachmentName && (
           <button type="button" className="chat-error-btn" onClick={() => void choose()}>Choose file</button>
         )}
         {preview && (

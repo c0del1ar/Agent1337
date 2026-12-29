@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -197,7 +198,7 @@ func isPreviewPDF(f *os.File, path string) bool {
 }
 
 func registeredLink(reference, id, name, path string) bool {
-	if reference == id || reference == "att:"+id || filepath.Clean(reference) == name {
+	if reference == id || filepath.Clean(reference) == name {
 		return true
 	}
 	return filepath.IsAbs(reference) && samePath(reference, path)
@@ -213,6 +214,15 @@ func (a *App) registeredChatPreview(convID, reference string) (chatPreviewCandid
 	ids, err := a.db.GetConversationAttachmentIDs(a.ctx, convID)
 	if err != nil {
 		return chatPreviewCandidate{}, fmt.Errorf("attached files could not be loaded")
+	}
+	if id, exact := strings.CutPrefix(reference, "att:"); exact {
+		if slices.Contains(ids, id) {
+			item, err := a.db.GetAttachment(a.ctx, id)
+			if err == nil && item.Kind != "folder" {
+				return chatPreviewCandidate{filepath.Dir(item.Path), item.Path}, nil
+			}
+		}
+		return chatPreviewCandidate{}, fmt.Errorf("the attachment is unavailable")
 	}
 	for _, id := range ids {
 		item, err := a.db.GetAttachment(a.ctx, id)

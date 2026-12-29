@@ -1,7 +1,7 @@
 // Conversation CRUD, chat turn, queue, and ask-user bindings.
 
 import { asArray, callBinding, hasBackend } from "./core";
-import type { ChatReceipt, ChatSubmission, Conversation, ConversationDetail, QueuedMessage } from "./types/chat";
+import type { ChatReceipt, ChatSubmission, Conversation, ConversationDetail, MessageAttachmentReceipt, QueuedMessage } from "./types/chat";
 
 // ---- conversations & chat bindings ----
 
@@ -30,8 +30,19 @@ export async function conversationGet(
 ): Promise<ConversationDetail | null> {
   if (!hasBackend()) return null;
   try {
-    const detail = await callBinding<ConversationDetail>("ConversationGet", id);
-    return detail ? { ...detail, messages: asArray(detail.messages) } : null;
+    const detail = await callBinding<ConversationDetail & { attachmentReceipts?: MessageAttachmentReceipt[] | null }>("ConversationGet", id);
+    if (!detail) return null;
+    const { attachmentReceipts, messages, ...conversation } = detail;
+    if (!Array.isArray(attachmentReceipts)) return { ...conversation, messages: asArray(messages) };
+    const byId = new Map(attachmentReceipts.map((receipt) => [receipt.id, receipt]));
+    return {
+      ...conversation,
+      messages: asArray(messages).map((message) => {
+        if (message.role !== "user" || !message.attachments?.length) return message;
+        const receipts = message.attachments.flatMap((id) => byId.get(id) ?? []);
+        return { ...message, attachmentReceipts: receipts };
+      }),
+    };
   } catch {
     return null;
   }

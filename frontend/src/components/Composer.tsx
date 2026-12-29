@@ -639,6 +639,12 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
         id: receipt.messageId,
         createdAt: receipt.createdAt,
         attachments: submittedAttachmentIds,
+        attachmentReceipts: attachments.filter((item) => item.kind !== "paste").map((item) => ({
+          id: item.id,
+          name: item.filename,
+          sizeBytes: item.sizeBytes,
+          folder: item.kind === "folder",
+        })),
         inputs: skill ? [...inputs, { id: "skill:" + skill, name: skill, kind: "skill" }] : inputs,
         submissionState: queued ? "queued" : undefined,
       });

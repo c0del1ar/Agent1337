@@ -6,6 +6,7 @@ import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 import { ResponseOutcome, responseOutcome } from "./ResponseOutcome";
+import { MessageInputs } from "./MessageInputs";
 
 /**
  * Kunci render satu baris pesan. Dipakai juga sebagai kunci anchor rail
@@ -115,19 +116,7 @@ export const MessageView = memo(function MessageView({
         data-message-role="user"
       >
         <div className="zcode-user-bubble">
-          {m.inputs?.map((input) => input.text ? (
-            <details className="chat-input-receipt" key={input.id}>
-              <summary>{input.name} · {input.kind === "paste" ? "Pasted text" : input.truncated ? "Excerpt included" : "Text included"}</summary>
-              <pre>{input.text}</pre>
-            </details>
-          ) : (
-            <div className="chat-input-receipt" key={input.id}>
-              {input.name} · {input.kind === "image" ? "Image requested" : input.kind === "skill" ? "Skill reference" : "Available by reference"}
-            </div>
-          ))}
-          {!m.inputs?.length && Boolean(m.attachments?.length) && (
-            <div className="chat-input-receipt">{m.attachments?.length} attached</div>
-          )}
+          <MessageInputs message={m} />
           <div className="zcode-user-text">{m.content}</div>
           {(m.submissionState === "canceled" || m.submissionState === "interrupted" ||
             m.submissionState === "failed" || m.submissionState === "queued") && (

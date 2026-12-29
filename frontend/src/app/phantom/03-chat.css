@@ -1247,11 +1247,14 @@
 }
 .pp-chat .chat-work > summary,
 .composer-queue-disclosure > summary,
-.chat-input-receipt > summary {
+.chat-input-receipt summary {
   min-height: 32px;
   padding-block: 6px;
   color: var(--text-secondary);
   cursor: pointer;
+}
+.pp-chat .chat-receipt-link {
+  min-height: 32px;
 }
 .pp-chat .zcode-msg-footer {
   justify-content: flex-end;

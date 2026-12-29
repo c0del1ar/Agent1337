@@ -707,6 +707,7 @@ export namespace main {
 	    ephemeral?: boolean;
 	    messages: store.Message[];
 	    activeTurn?: agent.ActiveChatTurn;
+	    attachmentReceipts: store.AttachmentReceipt[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ConversationDetail(source);
@@ -722,6 +723,7 @@ export namespace main {
 	        this.ephemeral = source["ephemeral"];
 	        this.messages = this.convertValues(source["messages"], store.Message);
 	        this.activeTurn = this.convertValues(source["activeTurn"], agent.ActiveChatTurn);
+	        this.attachmentReceipts = this.convertValues(source["attachmentReceipts"], store.AttachmentReceipt);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -3018,6 +3020,24 @@ export namespace store {
 	        this.sourceTool = source["sourceTool"];
 	        this.observedAt = source["observedAt"];
 	        this.detail = source["detail"];
+	    }
+	}
+	export class AttachmentReceipt {
+	    id: string;
+	    name: string;
+	    sizeBytes: number;
+	    folder?: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new AttachmentReceipt(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.folder = source["folder"];
 	    }
 	}
 	export class Conversation {
