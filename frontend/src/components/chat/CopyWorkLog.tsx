@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ToolResultRecord } from "../../lib/wails";
 import { useTaskStore } from "../../stores/taskStore";
 import { CheckIcon, CopyIcon } from "../icons";
@@ -50,7 +50,11 @@ function formatWorkLog(entries: WorkLogEntry[]): string {
 
 export function CopyWorkLog({ getEntries }: { getEntries: () => WorkLogEntry[] }) {
   const [state, setState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+  const feedbackId = useId();
+  const feedback = state === "copied" ? "Work log copied"
+    : state === "failed" ? "Could not copy the work log. Try again." : "";
   async function copy() {
+    if (state === "copying") return;
     setState("copying");
     try {
       await navigator.clipboard.writeText(formatWorkLog(getEntries()));
@@ -62,12 +66,14 @@ export function CopyWorkLog({ getEntries }: { getEntries: () => WorkLogEntry[] }
 
   return (
     <div className="chat-work-actions">
-      <button type="button" className="zcode-copy-btn" disabled={state === "copying"} onClick={() => void copy()}>
+      <button type="button" className="zcode-copy-btn" aria-disabled={state === "copying" || undefined}
+        aria-describedby={feedback ? feedbackId : undefined}
+        onClick={() => void copy()}>
         {state === "copied" ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
         Copy work log
       </button>
-      <span role="status">
-        {state === "copied" ? "Work log copied" : state === "failed" ? "Could not copy the work log. Try again." : ""}
+      <span role="status" aria-live="polite" aria-atomic="true">
+        <span id={feedbackId}>{feedback}</span>
       </span>
     </div>
   );

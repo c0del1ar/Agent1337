@@ -4,6 +4,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markd
 import remarkGfm from "remark-gfm";
 import { CheckIcon, CopyIcon } from "./icons";
 import { chatChoosePreview, chatDraftAttachmentPreview, chatOpenPreview, chatPreview, type ChatFilePreview } from "../lib/wails";
+import { useFocusTrap } from "../lib/focusTrap";
 import { OpenChatPreview, type PreviewTarget } from "./chat/PreviewWorkspace";
 import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 
@@ -97,6 +98,8 @@ export function LocalPreview({
   const [openError, setOpenError] = useState("");
   const alive = useRef(false);
 
+  useFocusTrap(dialog, !docked);
+
   useLayoutEffect(() => {
     const modal = dialog.current;
     modal?.showModal?.();
@@ -188,7 +191,7 @@ export function LocalPreview({
     <>
       <header>
         <h2 id={titleId}>{preview?.name ?? attachmentName ?? "File preview"}</h2>
-        <button ref={closeButton} type="button" className="chat-error-btn" onClick={close}>Close</button>
+        <button ref={closeButton} type="button" className="chat-error-btn" aria-label="Close file preview" onClick={close}>Close</button>
       </header>
       <div className="chat-file-preview-body" ref={bodyRef} tabIndex={0} role="region" aria-label="File content">
         {pending && <p role="status">Loading preview…</p>}

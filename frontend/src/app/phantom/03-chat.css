@@ -1256,7 +1256,7 @@
 .pp-chat .chat-work-actions .zcode-copy-btn {
   min-height: 32px;
 }
-.pp-chat .chat-work-actions .zcode-copy-btn[disabled] {
+.pp-chat .chat-work-actions .zcode-copy-btn[aria-disabled="true"] {
   cursor: wait;
 }
 .pp-chat .chat-work > summary,

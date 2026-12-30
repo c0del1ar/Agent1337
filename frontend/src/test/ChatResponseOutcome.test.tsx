@@ -34,12 +34,20 @@ describe("saved chat outcomes", () => {
       toolResults: [{ id: "read", status: "failed", error: "Private diagnostic" }],
     })]);
     const work = container.querySelector(".chat-work")!;
-    fireEvent.click(work.querySelector("summary")!);
+    const disclosure = screen.getByRole("button", { name: /Work · 1 step/, expanded: false });
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
     const copy = within(work as HTMLElement).getByRole("button", { name: "Copy work log" });
+    const status = within(work as HTMLElement).getByRole("status");
+    copy.focus();
     fireEvent.click(copy);
     await screen.findByText("Could not copy the work log. Try again.");
+    expect(copy).toHaveFocus();
+    expect(copy).toHaveAccessibleDescription("Could not copy the work log. Try again.");
     fireEvent.click(copy);
     await screen.findByText("Work log copied");
+    expect(status).toHaveTextContent("Work log copied");
+    expect(copy).toHaveAccessibleDescription("Work log copied");
     expect(writeText).toHaveBeenLastCalledWith("Work log\n\nReading the workshop notes.\n\nRead File · Failed");
 
     fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
@@ -56,6 +64,10 @@ describe("saved chat outcomes", () => {
         { kind: "text", text: "Draft answer" },
       ],
     }));
+    const work = screen.getByRole("button", { name: "Work", expanded: true });
+    fireEvent.click(work);
+    expect(work).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(work);
     fireEvent.click(screen.getByRole("button", { name: "Copy work log" }));
     await screen.findByText("Work log copied");
     expect(writeText).toHaveBeenCalledWith("Work log\n\nReading the workshop notes.\n\nRead File · Running");

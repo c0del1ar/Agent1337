@@ -111,6 +111,7 @@ describe("conversation file preview", () => {
     fireEvent.click(link);
     const inspector = await screen.findByRole("complementary", { name: "agenda.md" });
     expect(container).toContainElement(inspector);
+    expect(within(inspector).getByRole("button", { name: "Close file preview" })).toHaveFocus();
     expect(inspector.querySelector(".chat-preview-highlight")).toHaveTextContent("Review the draft.");
     expect(preview).toHaveBeenCalledWith("notes", "agenda.md");
 
@@ -118,6 +119,13 @@ describe("conversation file preview", () => {
     expect(container.querySelector(".chat-file-inspector")).not.toBeInTheDocument();
     const dialog = document.querySelector("dialog.chat-file-preview") as HTMLDialogElement;
     expect(within(dialog).getByText(/Review the draft/)).toBeInTheDocument();
+    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close file preview"]')!;
+    const content = dialog.querySelector<HTMLElement>('[aria-label="File content"]')!;
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(content).toHaveFocus();
+    fireEvent.keyDown(content, { key: "Tab" });
+    expect(close).toHaveFocus();
     expect(preview).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(dialog).not.toBeInTheDocument();

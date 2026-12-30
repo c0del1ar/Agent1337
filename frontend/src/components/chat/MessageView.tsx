@@ -176,10 +176,11 @@ export const MessageView = memo(function MessageView({
 
       {hasWork && (
         <details className="chat-work" open={workOpen}>
-          <summary onClick={(event) => {
-            event.preventDefault();
-            if (!approvalPending) setWorkVisibility(m.id, !workOpen);
-          }}>
+          <summary role="button" aria-expanded={workOpen} aria-disabled={approvalPending || undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              if (!approvalPending) setWorkVisibility(m.id, !workOpen);
+            }}>
             Work{toolPairs.length > 0 && ` · ${toolPairs.length} ${toolPairs.length === 1 ? "step" : "steps"}`}
             {failureCount > 0 && ` · ${failureCount} failed`}
             {approvalPending && " · Needs approval"}
