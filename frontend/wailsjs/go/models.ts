@@ -4,11 +4,11 @@ export namespace agent {
 	    runId: string;
 	    messageId: string;
 	    startedAt: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ActiveChatTurn(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.runId = source["runId"];
@@ -45,11 +45,11 @@ export namespace agent {
 	    skill?: string;
 	    attachmentIds: string[];
 	    inputs?: store.MessageInput[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Submission(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -59,7 +59,7 @@ export namespace agent {
 	        this.attachmentIds = source["attachmentIds"];
 	        this.inputs = this.convertValues(source["inputs"], store.MessageInput);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -81,11 +81,11 @@ export namespace agent {
 	export class SubmissionReceipt {
 	    messageId: string;
 	    createdAt: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new SubmissionReceipt(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.messageId = source["messageId"];
@@ -306,18 +306,18 @@ export namespace main {
 	    asset: store.Asset;
 	    role: string;
 	    source: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new AffectedAssetView(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.asset = this.convertValues(source["asset"], store.Asset);
 	        this.role = source["role"];
 	        this.source = source["source"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -340,18 +340,18 @@ export namespace main {
 	    relation: string;
 	    direction: string;
 	    asset: store.Asset;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new AssetEdgeView(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.relation = source["relation"];
 	        this.direction = source["direction"];
 	        this.asset = this.convertValues(source["asset"], store.Asset);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -380,11 +380,11 @@ export namespace main {
 	    timestamp?: number;
 	    taskId?: string;
 	    conversationId?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new EvidenceRef(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ref = source["ref"];
@@ -401,17 +401,17 @@ export namespace main {
 	export class AssetFindingView {
 	    finding: store.Finding;
 	    evidence: EvidenceRef[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new AssetFindingView(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.finding = this.convertValues(source["finding"], store.Finding);
 	        this.evidence = this.convertValues(source["evidence"], EvidenceRef);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -436,11 +436,11 @@ export namespace main {
 	    coverage: store.CoverageEntry[];
 	    observations: store.AssetObservation[];
 	    edges: AssetEdgeView[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new AssetDetailView(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.asset = this.convertValues(source["asset"], store.Asset);
@@ -449,7 +449,7 @@ export namespace main {
 	        this.observations = this.convertValues(source["observations"], store.AssetObservation);
 	        this.edges = this.convertValues(source["edges"], AssetEdgeView);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -468,19 +468,19 @@ export namespace main {
 		    return a;
 		}
 	}
-
-
+	
+	
 	export class AttachmentEvidencePreview {
 	    attachmentId: string;
 	    filename: string;
 	    sizeBytes: number;
 	    lines: string[];
 	    truncated: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new AttachmentEvidencePreview(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.attachmentId = source["attachmentId"];
@@ -599,11 +599,11 @@ export namespace main {
 	export class BinaryAlternative {
 	    name: string;
 	    found: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new BinaryAlternative(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -614,18 +614,18 @@ export namespace main {
 	    requirement: string;
 	    alternatives: BinaryAlternative[];
 	    satisfied: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new BinaryRequirement(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.requirement = source["requirement"];
 	        this.alternatives = this.convertValues(source["alternatives"], BinaryAlternative);
 	        this.satisfied = source["satisfied"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -668,11 +668,11 @@ export namespace main {
 	    truncated?: boolean;
 	    sizeBytes: number;
 	    externalOpen?: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ChatFilePreview(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -687,11 +687,11 @@ export namespace main {
 	export class ChatSkillInfo {
 	    name: string;
 	    description: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ChatSkillInfo(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -748,18 +748,18 @@ export namespace main {
 	    providers: providerapi.CustomProvider[];
 	    expectedRevision: string;
 	    dropInvalid?: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new CustomProvidersSaveRequest(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.providers = this.convertValues(source["providers"], providerapi.CustomProvider);
 	        this.expectedRevision = source["expectedRevision"];
 	        this.dropInvalid = source["dropInvalid"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -848,7 +848,7 @@ export namespace main {
 		    return a;
 		}
 	}
-
+	
 	export class FindingDetailView {
 	    finding: store.Finding;
 	    asset?: store.Asset;
@@ -870,7 +870,7 @@ export namespace main {
 	        this.events = this.convertValues(source["events"], store.FindingEvent);
 	        this.retests = this.convertValues(source["retests"], store.FindingRetest);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1085,11 +1085,11 @@ export namespace main {
 	    satisfied: boolean;
 	    alternatives?: BinaryAlternative[];
 	    usedBySteps?: number[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PlaybookDependency(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -1099,7 +1099,7 @@ export namespace main {
 	        this.alternatives = this.convertValues(source["alternatives"], BinaryAlternative);
 	        this.usedBySteps = source["usedBySteps"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1134,11 +1134,11 @@ export namespace main {
 	    usesSlot?: boolean;
 	    usesSlotRefs?: number[];
 	    missing?: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PlaybookInputField(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.step = source["step"];
@@ -1165,11 +1165,11 @@ export namespace main {
 	    missing?: string[];
 	    requirements?: BinaryRequirement[];
 	    requiresPrivilege: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ToolAvailabilityInfo(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -1179,7 +1179,7 @@ export namespace main {
 	        this.requirements = this.convertValues(source["requirements"], BinaryRequirement);
 	        this.requiresPrivilege = source["requiresPrivilege"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1214,11 +1214,11 @@ export namespace main {
 	    cleanParams?: Record<string, any>;
 	    fields: PlaybookInputField[];
 	    validationError?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PlaybookStepInspection(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.step = source["step"];
@@ -1237,7 +1237,7 @@ export namespace main {
 	        this.fields = this.convertValues(source["fields"], PlaybookInputField);
 	        this.validationError = source["validationError"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1270,11 +1270,11 @@ export namespace main {
 	    requiresPrivilege: boolean;
 	    offensive: boolean;
 	    errors: string[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PlaybookInspection(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -1291,7 +1291,7 @@ export namespace main {
 	        this.offensive = source["offensive"];
 	        this.errors = source["errors"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1330,7 +1330,7 @@ export namespace main {
 	        this.steps = source["steps"];
 	    }
 	}
-
+	
 	
 	export class ProviderUsage {
 	    requests?: number;
@@ -1349,64 +1349,6 @@ export namespace main {
 	        this.tokensIn = source["tokensIn"];
 	        this.tokensOut = source["tokensOut"];
 	    }
-	}
-	export class ProviderActivationOptions {
-	    confirmationToken?: string;
-
-	    static createFrom(source: any = {}) {
-	        return new ProviderActivationOptions(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.confirmationToken = source["confirmationToken"];
-	    }
-	}
-	export class ProviderActivationResult {
-	    outcome: string;
-	    provider: providerapi.CustomProvider;
-	    model: string;
-	    verified: boolean;
-	    verification: string;
-	    failureKind?: string;
-	    error?: string;
-	    confirmationToken?: string;
-	    models?: string[];
-
-	    static createFrom(source: any = {}) {
-	        return new ProviderActivationResult(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.outcome = source["outcome"];
-	        this.provider = this.convertValues(source["provider"], providerapi.CustomProvider);
-	        this.model = source["model"];
-	        this.verified = source["verified"];
-	        this.verification = source["verification"];
-	        this.failureKind = source["failureKind"];
-	        this.error = source["error"];
-	        this.confirmationToken = source["confirmationToken"];
-	        this.models = source["models"];
-	    }
-
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
 	}
 	export class ProviderAccount {
 	    id?: string;
@@ -1442,6 +1384,64 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class ProviderActivationOptions {
+	    confirmationToken?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderActivationOptions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.confirmationToken = source["confirmationToken"];
+	    }
+	}
+	export class ProviderActivationResult {
+	    outcome: string;
+	    provider: providerapi.CustomProvider;
+	    model: string;
+	    verified: boolean;
+	    verification: string;
+	    failureKind?: string;
+	    error?: string;
+	    confirmationToken?: string;
+	    models?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderActivationResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.outcome = source["outcome"];
+	        this.provider = this.convertValues(source["provider"], providerapi.CustomProvider);
+	        this.model = source["model"];
+	        this.verified = source["verified"];
+	        this.verification = source["verification"];
+	        this.failureKind = source["failureKind"];
+	        this.error = source["error"];
+	        this.confirmationToken = source["confirmationToken"];
+	        this.models = source["models"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ProviderInfo {
 	    protocol?: string;
 	    baseUrl: string;
@@ -1454,6 +1454,7 @@ export namespace main {
 	    reasoningEfforts: string[];
 	    custom?: boolean;
 	    customName?: string;
+	    verification: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProviderInfo(source);
@@ -1472,12 +1473,16 @@ export namespace main {
 	        this.reasoningEfforts = source["reasoningEfforts"];
 	        this.custom = source["custom"];
 	        this.customName = source["customName"];
+	        this.verification = source["verification"];
 	    }
 	}
 	export class ProviderTestResult {
 	    ok: boolean;
 	    latencyMs: number;
 	    error?: string;
+	    failureKind?: string;
+	    httpStatus?: number;
+	    verification?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProviderTestResult(source);
@@ -1488,6 +1493,9 @@ export namespace main {
 	        this.ok = source["ok"];
 	        this.latencyMs = source["latencyMs"];
 	        this.error = source["error"];
+	        this.failureKind = source["failureKind"];
+	        this.httpStatus = source["httpStatus"];
+	        this.verification = source["verification"];
 	    }
 	}
 	
@@ -1553,11 +1561,11 @@ export namespace main {
 	    subject?: string;
 	    decision?: string;
 	    status: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RunGateSummary(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.taskId = source["taskId"];
@@ -1584,11 +1592,11 @@ export namespace main {
 	    gateReason?: string;
 	    gateSubject?: string;
 	    gateDecision?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RunTaskSummary(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -1621,11 +1629,11 @@ export namespace main {
 	    activeTaskCount: number;
 	    agentCount: number;
 	    activeAgentCount: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RunDetailView(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.run = this.convertValues(source["run"], store.Run);
@@ -1642,7 +1650,7 @@ export namespace main {
 	        this.agentCount = source["agentCount"];
 	        this.activeAgentCount = source["activeAgentCount"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1667,11 +1675,11 @@ export namespace main {
 	    trigger?: string;
 	    query?: string;
 	    limit?: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RunFilter(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.projectId = source["projectId"];
@@ -1681,7 +1689,7 @@ export namespace main {
 	        this.limit = source["limit"];
 	    }
 	}
-
+	
 	export class RunSummary {
 	    id: string;
 	    conversationId?: string;
@@ -1704,11 +1712,11 @@ export namespace main {
 	    activeTaskCount: number;
 	    agentCount: number;
 	    activeAgentCount: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RunSummary(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -1734,8 +1742,8 @@ export namespace main {
 	        this.activeAgentCount = source["activeAgentCount"];
 	    }
 	}
-
-
+	
+	
 	
 	export class ScopeTargetStatus {
 	    target: string;
@@ -1931,11 +1939,11 @@ export namespace main {
 	    conversationId?: string;
 	    readable: boolean;
 	    unavailable?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new WorkbenchArtifact(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -1961,11 +1969,11 @@ export namespace main {
 	    isDir: boolean;
 	    sizeBytes: number;
 	    modTime: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new WorkbenchFileEntry(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -1980,11 +1988,11 @@ export namespace main {
 	    path: string;
 	    entries: WorkbenchFileEntry[];
 	    truncated?: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new WorkbenchFileList(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.projectId = source["projectId"];
@@ -1992,7 +2000,7 @@ export namespace main {
 	        this.entries = this.convertValues(source["entries"], WorkbenchFileEntry);
 	        this.truncated = source["truncated"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -2023,11 +2031,11 @@ export namespace main {
 	    hex?: HexRow[];
 	    truncated?: boolean;
 	    message?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new WorkbenchFilePreview(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.projectId = source["projectId"];
@@ -2042,7 +2050,7 @@ export namespace main {
 	        this.truncated = source["truncated"];
 	        this.message = source["message"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -2074,11 +2082,11 @@ export namespace main {
 	    projectId: string;
 	    params?: Record<string, any>;
 	    counters?: Record<string, number>;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new WorkbenchTaskContext(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -2105,11 +2113,11 @@ export namespace main {
 	    startedAt?: number;
 	    finishedAt?: number;
 	    failReason?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new WorkbenchTaskSummary(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -2602,11 +2610,11 @@ export namespace providerapi {
 	    baseUrl?: string;
 	    model?: string;
 	    error: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new CustomProviderIssue(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.index = source["index"];
@@ -3007,11 +3015,11 @@ export namespace store {
 	    sourceTool?: string;
 	    observedAt: number;
 	    detail?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new AssetObservation(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -3029,11 +3037,11 @@ export namespace store {
 	    name: string;
 	    sizeBytes: number;
 	    folder?: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new AttachmentReceipt(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -3230,11 +3238,11 @@ export namespace store {
 	    fromState: string;
 	    toState: string;
 	    at: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new FindingEvent(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.findingId = source["findingId"];
@@ -3252,11 +3260,11 @@ export namespace store {
 	    result: string;
 	    note?: string;
 	    at: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new FindingRetest(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -3351,11 +3359,11 @@ export namespace store {
 	    kind: string;
 	    text?: string;
 	    truncated?: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new MessageInput(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -3423,6 +3431,7 @@ export namespace store {
 		    return a;
 		}
 	}
+	
 	export class ResultRow {
 	    seq: number;
 	    target: string;
@@ -3496,11 +3505,11 @@ export namespace store {
 	    agentId?: string;
 	    createdAt: number;
 	    detailJson?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RunEvent(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -3513,7 +3522,7 @@ export namespace store {
 	        this.detailJson = source["detailJson"];
 	    }
 	}
-
+	
 	
 	export class TrafficFilter {
 	    host?: string;
