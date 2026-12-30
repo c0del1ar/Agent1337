@@ -48,7 +48,7 @@ export function ComposerAttachment({ attachment, imageInput, onChangeReference, 
   } else if (!isPaste) {
     disclosure = (
       <span className="chat-submission-state" id={statusId}>
-        {canIncludeText ? "Reference only · Text inclusion is off" : "Reference only · No text excerpt available"}
+        {referenceOnly ? "Reference only · Text inclusion is off" : "Reference only · No text excerpt available"}
       </span>
     );
   }

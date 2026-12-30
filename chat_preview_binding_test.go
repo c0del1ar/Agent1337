@@ -235,6 +235,63 @@ func TestChatDraftAttachmentPreviewRequiresPickerScope(t *testing.T) {
 	}
 }
 
+func TestPickedReferenceSkipsContentInclusion(t *testing.T) {
+	root := t.TempDir()
+	db, err := store.Open(filepath.Join(root, "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	app := &App{ctx: ctx, workspace: root, db: db}
+	text := "Review the workshop outline.\n"
+	path := filepath.Join(root, "README")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	attachment, err := app.registerPickedAttachment(path, "reference", "")
+	if err != nil || attachment.Kind != "sample" || attachment.Excerpt != "" || attachment.ExcerptTruncated {
+		t.Fatalf("reference attachment: %+v, %v", attachment, err)
+	}
+	preview, err := app.ChatDraftAttachmentPreview("", attachment.ID)
+	if err != nil || preview.Text != text {
+		t.Fatalf("reference preview: %+v, %v", preview, err)
+	}
+	submission := agent.Submission{AttachmentIDs: []string{attachment.ID}}
+	if err := app.validateChatInputs(ctx, &submission); err != nil {
+		t.Fatal(err)
+	}
+	if len(submission.Inputs) != 1 || submission.Inputs[0].Kind != "reference" || submission.Inputs[0].Text != "" {
+		t.Fatalf("reference submission: %+v", submission.Inputs)
+	}
+	if err := db.SetSetting(ctx, gateway.SettingPathDeny, mustSettingJSON(t, path)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.registerPickedAttachment(path, "reference", ""); err == nil {
+		t.Fatal("a protected file was attached by reference")
+	}
+
+	image := filepath.Join(root, "large.png")
+	file, err := os.Create(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate(maxImageAttachmentBytes + 1); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.registerPickedAttachment(image, "image", ""); err == nil || !strings.Contains(err.Error(), "Attach file as reference") {
+		t.Fatalf("expected oversized image recovery, got %v", err)
+	}
+	attachment, err = app.registerPickedAttachment(image, "reference", "")
+	if err != nil || attachment.Kind != "sample" || attachment.SizeBytes != maxImageAttachmentBytes+1 {
+		t.Fatalf("oversized image reference: %+v, %v", attachment, err)
+	}
+}
+
 func TestConversationGetReturnsOnlyAttachmentReceiptMetadata(t *testing.T) {
 	root := t.TempDir()
 	db, err := store.Open(filepath.Join(root, "app.db"), nil)

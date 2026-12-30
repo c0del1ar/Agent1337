@@ -489,6 +489,38 @@ describe("chat conversation ownership", () => {
     expect(mode).toHaveFocus();
   });
 
+  it("stages an explicit reference without selecting text or image content", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Review the workshop outline");
+    const pick = vi.spyOn(wails, "attachmentPick").mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: "reference", filename: "README", path: "/tmp/README", kind: "sample", sizeBytes: 10, lineCount: 0,
+      excerpt: "Unexpected text from an older picker",
+    });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    vi.spyOn(wails, "chatReleaseDraftAttachmentPreview").mockResolvedValue(undefined);
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const reference = screen.getByRole("button", { name: "Attach file as reference" });
+    reference.focus();
+    await act(async () => { fireEvent.click(reference); });
+    expect(reference).toHaveFocus();
+    expect(screen.queryByRole("group", { name: "README" })).not.toBeInTheDocument();
+
+    fireEvent.click(reference);
+    const file = within(await screen.findByRole("group", { name: "README" }));
+    expect(file.getByText("Reference only · Text inclusion is off")).toBeVisible();
+    expect(file.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/File excerpts/)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    expect(pick.mock.calls).toEqual([["reference", "c1"], ["reference", "c1"]]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      attachmentIds: ["reference"], inputs: [{ id: "reference", name: "README", kind: "reference" }],
+    })));
+  });
+
   it("does not attach a late picked file to a different conversation", async () => {
     useChatStore.getState().setActive(conv("c1"));
     const pick = deferred<Awaited<ReturnType<typeof wails.attachmentPick>>>();

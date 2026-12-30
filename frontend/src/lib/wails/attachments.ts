@@ -6,7 +6,7 @@ import type { AttachmentInfo, ChatFilePreview, MentionInfo } from "./types/attac
 export async function attachmentPick(
   // "auto": satu tombol attach global — backend mendeteksi jenis dari
   // isi file (image → vision, teks → targets, biner → sample).
-  kind: "auto" | "targets" | "sample" | "image",
+  kind: "auto" | "targets" | "sample" | "image" | "reference",
   convId = "",
 ): Promise<AttachmentInfo | null> {
   if (!hasBackend()) return null;

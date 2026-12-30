@@ -52,20 +52,22 @@ var imageMIMEByExt = map[string]bool{
 // AttachmentPick membuka file dialog, mendaftarkan file sebagai
 // live-reference ke path aslinya (tidak menyalin — D3), dan merekamnya.
 // kind: "auto" (deteksi dari isi file — tombol attach global) atau
-// targets|sample|image secara eksplisit. convID scopes the draft preview to
+// targets|sample|image secara eksplisit. Reference mode stages a file without
+// preparing an excerpt or image payload. convID scopes the draft preview to
 // the conversation that opened the picker. It is empty for a new chat draft.
 func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 	auto := kind == "auto"
-	if kind != "targets" && kind != "sample" && kind != "image" && !auto {
+	if kind != "targets" && kind != "sample" && kind != "image" && kind != "reference" && !auto {
 		kind = "targets"
 	}
 	var filters []wailsruntime.FileFilter
 	title := "Attach target file"
 	switch kind {
-	case "auto":
-		// Tombol attach global: user melampirkan apa pun, jenisnya
-		// dideteksi dari file setelah dipilih.
+	case "auto", "reference":
 		title = "Attach file"
+		if kind == "reference" {
+			title = "Attach file as reference"
+		}
 		filters = []wailsruntime.FileFilter{
 			{DisplayName: "All files", Pattern: "*"},
 		}
@@ -189,6 +191,10 @@ func looksLikeText(b []byte) bool {
 // bisa menyebut attachment lewat nama/att:<id> (himpunan tertutup yang
 // di-resolve gateway) — path asli tidak pernah masuk konteks model.
 func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
+	referenceOnly := kind == "reference"
+	if referenceOnly {
+		kind = "sample"
+	}
 	abs, err := filepath.Abs(src)
 	if err != nil {
 		return nil, err
@@ -250,8 +256,7 @@ func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
 		}
 		if kind == "image" {
 			if size > maxImageAttachmentBytes {
-				return nil, fmt.Errorf("gambar terlalu besar (%d MB, maksimal %d MB) — request vision akan melampaui batas provider",
-					size>>20, maxImageAttachmentBytes>>20)
+				return nil, fmt.Errorf("the image exceeds the %d MiB sharing limit. Choose Attach file as reference to attach it", maxImageAttachmentBytes>>20)
 			}
 			if !imageMIMEByExt[strings.ToLower(filepath.Ext(src))] {
 				return nil, fmt.Errorf("format gambar tidak didukung (png/jpeg/webp/gif)")
@@ -269,7 +274,7 @@ func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
 		return nil, err
 	}
 	info := &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount, Kind: att.Kind}
-	if !st.IsDir() && kind != "image" && supportsChatTextFilename(src) {
+	if !referenceOnly && !st.IsDir() && kind != "image" && supportsChatTextFilename(src) {
 		excerpt, truncated, err := a.readChatText(src, maxChatExcerpt)
 		if err == nil {
 			info.Excerpt, info.ExcerptTruncated = excerpt, truncated

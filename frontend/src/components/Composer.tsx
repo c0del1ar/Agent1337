@@ -5,6 +5,7 @@ import {
   FileTextIcon,
   FolderIcon,
   ImageIcon,
+  LinkIcon,
   ListIcon,
   PaperclipIcon,
   SendIcon,
@@ -695,7 +696,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
       });
   };
 
-  const pick = async (kind: "auto" | "folder", opener: HTMLButtonElement) => {
+  const pick = async (kind: "auto" | "folder" | "reference", opener: HTMLButtonElement) => {
     if (attachmentPickerOpen.current) return;
     attachmentPickerOpen.current = true;
     setPickingAttachment(true);
@@ -713,7 +714,11 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
           ? await attachmentPickFolder(convId)
           : await attachmentPick(kind, convId);
       if (attachment) {
-        const picked = kind === "folder" ? attachment : { ...attachment, draftPreviewConversationId: convId };
+        const picked = kind === "folder" ? attachment : {
+          ...attachment,
+          draftPreviewConversationId: convId,
+          ...(kind === "reference" ? { referenceOnly: true, excerpt: undefined, excerptTruncated: undefined } : {}),
+        };
         if (ownsPicker()) {
           addAttachment(picked);
           focusTarget = ref.current;
@@ -1133,6 +1138,16 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
               aria-disabled={pickingAttachment}
             >
               <FolderIcon />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={(event) => void pick("reference", event.currentTarget)}
+              title="Attach file as reference"
+              aria-label="Attach file as reference"
+              aria-disabled={pickingAttachment}
+            >
+              <LinkIcon />
             </button>
           </div>
           <div className="composer-controls-right">

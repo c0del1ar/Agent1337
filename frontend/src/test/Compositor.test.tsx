@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, fireEvent, screen, act } from "@testing-library/react";
+import { render, fireEvent, screen, act, within } from "@testing-library/react";
 import { NavigationRail } from "../components/NavigationRail";
 import { StatusBar } from "../components/StatusBar";
 import { WhichKeyBar } from "../components/WhichKeyBar";
@@ -1115,7 +1115,10 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       expect(inputRow!.querySelector(".btn-send")).toBeNull();
       expect(controls!.querySelector(".mode-trigger")).toBeTruthy();
       expect(controls!.querySelector(".btn-send")).toBeTruthy();
-      expect(controls!.querySelectorAll(".icon-btn").length).toBe(2);
+      const toolbar = within(controls!);
+      expect(toolbar.getByRole("button", { name: "Attach file", exact: true })).toBeInTheDocument();
+      expect(toolbar.getByRole("button", { name: "Attach working folder" })).toBeInTheDocument();
+      expect(toolbar.getByRole("button", { name: "Attach file as reference" })).toBeInTheDocument();
     });
 
     it("allows clicking approval mode button, selecting mode, and dismissing via click outside / Escape", async () => {
