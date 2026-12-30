@@ -2,12 +2,14 @@ package agent
 
 // Kompaksi konteks (PLAN/13 §5 #3): ambang 30%, ringkasan inkremental,
 // pemotongan pada batas baris tersimpan, dan injeksi ringkasan di
-// BuildContext. Semuanya diuji dengan summarizer palsu — tanpa jaringan.
+// BuildContext. Pengujian memakai ringkasan palsu atau provider loopback.
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -409,6 +411,53 @@ func BenchmarkHistoryTrim(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		historyTrim(rows, HistoryBudgetChars)
+	}
+}
+
+func TestCompactionPreservesPreviousSummaryWhenProviderStopsEarly(t *testing.T) {
+	cases := []struct {
+		name, finish string
+		wantError    bool
+	}{
+		{name: "output limit", finish: "length", wantError: true},
+		{name: "content filter", finish: "content_filter", wantError: true},
+		{name: "complete", finish: "stop"},
+		{name: "legacy response without a finish reason"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeTextReplyFixture(w, "The revised workshop agenda covers three topics.", tc.finish)
+			}))
+			defer provider.Close()
+			rt, db, _ := newTestRuntimeWithLLM(t, provider.URL)
+			ctx := t.Context()
+			conv, err := db.CreateConversation(ctx, "Workshop", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			history := bigHistory(t, db, conv.ID, 1, 1200)
+			previous := store.CompactionRow{ConversationID: conv.ID, Summary: "Previously verified workshop plan.",
+				CoveredUntil: history[0].ID, MessageCount: 1, FormatVersion: store.CurrentCompactionFormat, UpdatedAt: 1}
+			if err := db.SaveCompaction(ctx, previous); err != nil {
+				t.Fatal(err)
+			}
+
+			refreshErr := rt.summarizeDroppedHistory(ctx, conv.ID, history, 8192)
+			if (tc.wantError && !errors.Is(refreshErr, errIncompleteCompaction)) || (!tc.wantError && refreshErr != nil) {
+				t.Fatalf("summary refresh error = %v, want error %t", refreshErr, tc.wantError)
+			}
+			saved, ok, err := db.GetCompaction(ctx, conv.ID)
+			if err != nil || !ok {
+				t.Fatalf("missing saved summary: %+v, %v", saved, err)
+			}
+			if tc.wantError && saved != previous {
+				t.Fatalf("incomplete refresh overwrote previous summary: %+v", saved)
+			}
+			if !tc.wantError && (saved.CoveredUntil != history[1].ID || saved.MessageCount != 2 || saved.Summary == previous.Summary) {
+				t.Fatalf("successful refresh did not advance coverage: %+v", saved)
+			}
+		})
 	}
 }
 

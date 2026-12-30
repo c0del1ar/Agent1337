@@ -118,6 +118,10 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 		if err != nil {
 			return "", err
 		}
+		// An incomplete digest must not advance coverage or replace a saved one.
+		if res == nil || len(res.ToolCalls) != 0 || (res.FinishReason != "" && res.FinishReason != "stop") {
+			return "", errIncompleteCompaction
+		}
 		return res.Content, nil
 	}
 	return rt
