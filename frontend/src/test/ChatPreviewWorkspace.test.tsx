@@ -212,7 +212,7 @@ describe("conversation file preview", () => {
     expect(screen.queryByRole("button", { name: "Choose file" })).not.toBeInTheDocument();
   });
 
-  it("keeps a saved excerpt readable when its file record is gone", () => {
+  it("keeps a saved excerpt readable when its file record is gone", async () => {
     render(<MessageView showThinking={false} m={{
       id: "sent", conversationId: "notes", role: "user", content: "Review this.", createdAt: 1,
       attachments: ["a_missing"], attachmentReceipts: [],
@@ -222,7 +222,13 @@ describe("conversation file preview", () => {
     expect(screen.getByText(/Excerpt included · 18 bytes/)).toBeInTheDocument();
     expect(screen.getByText(/File unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview notes.md" })).not.toBeInTheDocument();
-    expect(screen.getByText("View included excerpt").closest("details")).toHaveTextContent("The saved excerpt.");
+    const disclosure = screen.getByRole("button", { name: "View included excerpt" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosure);
+    await waitFor(() => expect(disclosure).toHaveAttribute("aria-expanded", "true"));
+    const excerpt = screen.getByRole("region", { name: "View included excerpt" });
+    expect(excerpt).toHaveTextContent("The saved excerpt.");
+    expect(excerpt).toHaveAttribute("tabindex", "0");
   });
 
   it("restores the saved attachment inclusion labels without using the current file size as the amount sent", () => {

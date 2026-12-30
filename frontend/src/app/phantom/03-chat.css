@@ -1369,6 +1369,9 @@
   overflow: auto;
   margin: 0;
 }
+.pp-chat .chat-scroll-region:has(.chat-input-receipt pre:focus) .chat-scroll-bottom-btn {
+  visibility: hidden;
+}
 .model-search {
   padding: var(--space-2);
 }
