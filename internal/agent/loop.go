@@ -19,9 +19,9 @@ import (
 //
 // loopOutcome sengaja dipisah dari loopSpec supaya orchestrator dan worker
 // memakai loop yang PERSIS sama. Saat dulu keduanya akan ditulis dua kali
-// dan GuaranteedMd berjalur — worker jadi lupa soal iteration cap, atau
-// lupa tidak memanggil TaskSummary untuk pending_confirmation, dan bug
-// seperti itu hanya muncul di jalur worker yang lebih jarang diuji.
+// dan GuaranteedMd berjalur — worker jadi lupa tidak memanggil TaskSummary
+// untuk pending_confirmation, dan bug seperti itu hanya muncul di jalur
+// worker yang lebih jarang diuji.
 type loopSpec struct {
 	msgs     []llm.Message
 	client   *llm.Client
@@ -41,8 +41,6 @@ type loopSpec struct {
 	taskConvID  string
 	attachments []store.Attachment
 
-	// maxIter default ke MaxIterations bila 0.
-	maxIter int
 	// agentID: baris agen yang menjalankan loop ini (orchestrator turn atau
 	// worker). Kalau terisi, ctx setiap tool call dilampiri identitas ini
 	// (caller.go) supaya operasi multi-agent tahu SIAPA yang memanggil —
@@ -80,12 +78,6 @@ type loopOutcome struct {
 	toolResults []store.ToolResultRecord
 	// interrupted true kalau context dibatalkan (worker/turn dihentikan).
 	interrupted bool
-	// capped true kalau loop berhenti karena iteration cap tercapai
-	// padahal model masih meminta tool call (PLAN/02 §8: berhenti +
-	// tawarkan lanjut). Berbeda dari interrupted: ini bukan kegagalan,
-	// tapi batas desain — pemanggil melaporkannya sebagai
-	// iteration_cap, bukan complete/error.
-	capped      bool
 	partial     bool
 	outputLimit bool
 	// pendingTasks berisi task ID yang hasil tool-nya masih diparkir
@@ -204,14 +196,11 @@ func (c *streamCoalescer) discard() {
 	c.last = time.Now()
 }
 
-// runAgentLoop menjalankan loop tool-calling sampai model menjawab final atau
-// kena iteration cap.
+// runAgentLoop menjalankan loop tool-calling sampai model menjawab final,
+// dibatalkan, atau gagal. Tidak ada batas jumlah iterasi: agen boleh terus
+// memanggil tool sampai pekerjaannya selesai.
 func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	var out loopOutcome
-	maxIter := spec.maxIter
-	if maxIter <= 0 {
-		maxIter = MaxIterations
-	}
 	client := spec.client
 	if client == nil {
 		c, err := r.client(ctx)
@@ -227,7 +216,6 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		turnReasoning string
 		toolCalls     []store.ToolCallRecord
 		toolResults   []store.ToolResultRecord
-		final         bool
 	)
 	msgs := spec.msgs
 
@@ -237,7 +225,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		ctx = withAgentCaller(ctx, agentCaller{AgentID: spec.agentID, ConvID: spec.taskConvID})
 	}
 
-	for i := 0; i < maxIter; i++ {
+	for i := 0; ; i++ {
 		if err := ctx.Err(); err != nil {
 			out.interrupted = true
 			break
@@ -294,7 +282,6 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 				out.err = errChatInputTooLarge
 			} else {
 				out.partial = true
-				final = true
 			}
 			break
 		}
@@ -394,7 +381,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 					content = recovered
 					incomplete = false
 				}
-			} else if incomplete && i+1 < maxIter && len(toolCalls) == 0 && spec.emit {
+			} else if incomplete && len(toolCalls) == 0 && spec.emit {
 				if recovered, ok := r.finishIncompleteDraft(ctx, client, spec, msgs, content); ok {
 					content = recovered
 					incomplete = false
@@ -403,7 +390,6 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			out.partial = incomplete
 			out.outputLimit = incomplete && result.FinishReason == "length"
 			out.interrupted = ctx.Err() != nil
-			final = true
 			break
 		}
 
@@ -461,7 +447,6 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	out.reasoning = turnReasoning
 	out.toolCalls = toolCalls
 	out.toolResults = toolResults
-	out.capped = !final && out.err == nil && !out.interrupted
 	return out
 }
 

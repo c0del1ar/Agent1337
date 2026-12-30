@@ -60,9 +60,8 @@ export function ChatArea({
   const finalizing = useChatStore((s) => s.finalizing);
   const chatError = useChatStore((s) => s.chatError);
   const dismissChatError = useChatStore((s) => s.dismissChatError);
-  const turnCapped = useChatStore((s) => s.turnCapped);
   const turnPartial = useChatStore((s) => s.turnPartial);
-  const cappedRunId = useChatStore((s) => s.cappedRunId);
+  const partialRunId = useChatStore((s) => s.partialRunId);
   const contextNotice = useChatStore((s) => s.contextNotice);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
@@ -134,14 +133,14 @@ export function ChatArea({
     return list;
   }, [messages, chatError, dismissedErrorKeys]);
 
-  const liveOutcome = turnCapped ? "iteration_cap" : (turnPartial || undefined);
-  const canContinue = liveOutcome === "iteration_cap" || liveOutcome === "partial";
+  const liveOutcome = turnPartial || undefined;
+  const canContinue = liveOutcome === "partial";
   const latestResponse = useMemo(
     () => [...renderedMessages].reverse().find(({ m }) => m.role === "assistant"),
     [renderedMessages],
   );
   const outcomeRowKey = !streaming && !finalizing && liveOutcome && latestResponse?.m.responseState === liveOutcome &&
-      (!cappedRunId || latestResponse.m.runId === cappedRunId)
+      (!partialRunId || latestResponse.m.runId === partialRunId)
     ? latestResponse.key : undefined;
 
   const dismissStickyError = useCallback(() => {

@@ -4,8 +4,8 @@ package tools
 //
 // todo_read / todo_write memberi model daftar kerja yang PERSISTEN per
 // percakapan. Tanpa ini, rencana multi-langkah hanya hidup di dalam satu
-// giliran: begitu giliran selesai (atau kena iteration cap), urutan
-// langkahnya hilang dan model mulai lagi dari nol.
+// giliran: begitu giliran selesai atau dihentikan, urutan langkahnya
+// hilang dan model mulai lagi dari nol.
 //
 // ask_user menanyakan satu keputusan terstruktur ke user dan MEMBLOKIR
 // giliran sampai dijawab. Ini menutup celah "model menebak parameter":

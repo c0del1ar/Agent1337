@@ -195,7 +195,7 @@ type donePayload struct {
 	RunID         string `json:"runId,omitempty"`
 	UserMessageID string `json:"userMessageId,omitempty"`
 	MsgID         string `json:"msgId,omitempty"`
-	// Reason: complete | error | iteration_cap | waiting_approval.
+	// Reason: complete | error | partial | waiting_approval | save_failed.
 	// waiting_approval = giliran berakhir dengan task masih diparkir
 	// menunggu keputusan user — UI menampilkan "menunggu persetujuan",
 	// bukan kondisi selesai, dan giliran lanjutan akan datang otomatis
@@ -587,16 +587,15 @@ func (r *Runtime) persistUserMessageWithState(ctx context.Context, convID, text 
 }
 
 // continueInstruction disuntikkan ke konteks saat melanjutkan giliran
-// pasca-iteration cap; tidak pernah dipersist sebagai pesan user —
-// user tidak mengetiknya.
-const continueInstruction = "You hit the iteration cap in the previous turn and stopped mid-task. " +
+// yang berhenti di tengah pekerjaan; tidak pernah dipersist sebagai pesan
+// user — user tidak mengetiknya.
+const continueInstruction = "The previous turn stopped mid-task. " +
 	"Continue exactly where you left off; do not repeat steps whose results are already in the conversation."
 
-// Continue melanjutkan giliran yang berhenti karena iteration cap
-// (PLAN/02 §8: tombol "Continue") TANPA menambah pesan user baru:
-// konteks dibangun ulang dari riwayat percakapan, lalu loop berjalan
-// dengan anggaran iterasi penuh. Creates a continuation Run linked to the
-// latest Run of this conversation.
+// Continue melanjutkan giliran yang berhenti di tengah pekerjaan (tombol
+// "Continue") TANPA menambah pesan user baru: konteks dibangun ulang dari
+// riwayat percakapan, lalu loop berjalan tanpa batas iterasi. Creates a
+// continuation Run linked to the latest Run of this conversation.
 func (r *Runtime) Continue(ctx context.Context, convID string) error {
 	return r.ContinueRun(ctx, convID, "")
 }
@@ -782,7 +781,7 @@ func (r *Runtime) gateInstruction(taskID, tool string, approved bool, denyReason
 
 // runResumeTurn menjalankan giliran lanjutan dari instruksi synthetic
 // (tidak dipersist sebagai pesan user — user tidak mengetiknya, pola
-// yang sama dengan Continue pasca-iteration cap).
+// yang sama dengan Continue).
 func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction, runID string) error {
 	return r.executeTurn(ctx, convID, instruction, nil, runID, "")
 }
@@ -821,7 +820,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 		ctx = withAgentCaller(ctx, agentCaller{AgentID: orchID, ConvID: convID})
 	}
 
-	// 3. Loop dengan iteration cap (R4); 1 tool call per langkah.
+	// 3. Loop tool-calling tanpa batas iterasi; 1 tool call per langkah.
 	// Loop-nya diekstrak ke runAgentLoop supaya worker memakai kode yang
 	// persis sama (lihat loop.go).
 	spec := loopSpec{
@@ -892,9 +891,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	// gate BUKAN giliran selesai: laporkan waiting_approval supaya UI
 	// tidak terlihat "sudah dikerjakan" padahal tool-nya belum jalan.
 	reason := "complete"
-	if out.capped {
-		reason = "iteration_cap"
-	} else if out.outputLimit {
+	if out.outputLimit {
 		reason = "output_limit"
 	} else if out.partial {
 		reason = "partial"
@@ -913,13 +910,10 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	status := store.RunStatusCompleted
 	if reason == "waiting_approval" {
 		status = store.RunStatusWaitingApproval
-	} else if out.capped || out.partial {
+	} else if out.partial {
 		status = store.RunStatusCapped
 	}
 	final.ResponseState = reason
-	if out.capped && reason != "waiting_approval" {
-		final.ResponseState = "iteration_cap"
-	}
 
 	if err := r.runs.CommitChatResponse(rctx, final, status); err != nil {
 		r.log.Error("agent: persist assistant message", "err", err)

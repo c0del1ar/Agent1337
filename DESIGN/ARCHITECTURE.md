@@ -71,14 +71,14 @@ frontend/          React 19: stores (chat/task/agent), components,
 
 ```
 Send → queue (turn lock) → compactIfNeeded → BuildContext → preflight LLM
-  → runAgentLoop (≤ MaxIterations):
+  → runAgentLoop (unlimited tool-calling iterations):
       StreamChat(messages, tools=r.turnToolsFiltered(ctx))
       → model returns tool_calls (≤4 parallel)
       → gateway.Execute per call (validation → deny → mode → gate)
       → scanner: taskmgr.Submit → wait summary (pending → parked)
       → utility/MCP: inline result
       → results appended as tool messages → next iteration
-  → final answer persisted; iteration cap → "Continue" flow
+  → final answer persisted; partial response → "Continue" flow
 Gate (PLAN/11 §2.2): call ber-gate diparkir pending_confirmation, lalu
   orchestrator MENUNGGU keputusan user di dalam giliran
   (awaitGateDecision — baris tool di timeline adalah "tanya"-nya,

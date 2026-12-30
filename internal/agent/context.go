@@ -28,7 +28,6 @@ import (
 const (
 	HistoryBudgetChars = 48_000 // ≈12.000 token (4 char/token)
 	LedgerMaxTasks     = 50
-	MaxIterations      = 8 // hard limit kode, bukan prompt (R4)
 	// MaxParallelToolCalls batas tool call yang dijalankan SERENTAK dalam satu
 	// iterasi (PLAN/13 §5 #1). Tanpa batas, satu langkah model bisa
 	// membanjiri gateway, task manager, dan jaringan target sekaligus.

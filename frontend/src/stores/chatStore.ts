@@ -129,10 +129,9 @@ interface ChatState {
    * dibaca dari kolom reasoning baris pesan (DB), bukan dari buffer ini.
    */
   turnThoughts: string;
-  /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
-  turnCapped: boolean;
+  /** Giliran terakhir berhenti di tengah jawaban — tawarkan Continue. */
   turnPartial: false | "partial" | "output_limit" | "incomplete_reply";
-  cappedRunId: string | null;
+  partialRunId: string | null;
   contextNotice: ChatContextEvent | null;
   applyContextNotice: (event: ChatContextEvent) => void;
   /**
@@ -269,9 +268,8 @@ function startTurnState() {
     turnTools: [] as { tool: string; taskId?: string }[],
     turnRetrying: null,
     chatError: null,
-    turnCapped: false,
     turnPartial: false as const,
-    cappedRunId: null,
+    partialRunId: null,
     contextNotice: null,
     turnAwaitingGate: false,
     finalizing: false,
@@ -298,9 +296,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   elicitations: [],
   asks: [],
   turnThoughts: "",
-  turnCapped: false,
   turnPartial: false,
-  cappedRunId: null,
+  partialRunId: null,
   contextNotice: null,
   turnAwaitingGate: false,
   providerStatus: null,
@@ -330,9 +327,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (convId !== state.activeConvId || state.loadingConv ||
           state.messages.some((message) => receipt?.id && message.id === receipt.id)) return state;
       return {
-        turnCapped: false,
         turnPartial: false,
-        cappedRunId: null,
+        partialRunId: null,
         turnAwaitingGate: false,
         messages: [
           ...state.messages,
@@ -381,9 +377,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnRetrying: null,
         chatError: null,
         turnThoughts: "",
-        turnCapped: false,
         turnPartial: false,
-        cappedRunId: null,
+        partialRunId: null,
         contextNotice: null,
         turnAwaitingGate: false,
         autonomyMode: "standard",
@@ -425,9 +420,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnRetrying: null,
         chatError: null,
         turnThoughts: "",
-        turnCapped: false,
         turnPartial: false,
-        cappedRunId: null,
+        partialRunId: null,
         contextNotice: null,
         turnAwaitingGate: false,
         autonomyMode: "standard",
@@ -447,14 +441,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       if (detail?.id === id && detail.messages.every((message) => message.conversationId === id)) {
         const last = detail.messages.at(-1);
-        const capped = last?.responseState === "iteration_cap";
         const response = last?.responseState;
         const partial = response === "partial" || response === "output_limit" || response === "incomplete_reply"
           ? response : false;
         set({
-          turnCapped: capped,
           turnPartial: partial,
-          cappedRunId: capped || partial ? last?.runId ?? null : null,
+          partialRunId: partial ? last?.runId ?? null : null,
           ...(detail.activeTurn && !get().activeRunId && !detail.messages.some((message) => message.id === detail.activeTurn?.messageId) ? {
             streaming: true,
             activeRunId: detail.activeTurn.runId,
@@ -524,9 +516,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnRetrying: null,
         chatError: null,
         turnThoughts: "",
-        turnCapped: false,
         turnPartial: false,
-        cappedRunId: null,
+        partialRunId: null,
         contextNotice: null,
         turnAwaitingGate: false,
         autonomyMode: "standard",
@@ -655,11 +646,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         e.reason === "error"
           ? { message: e.error ?? "The turn failed.", kind: e.kind, canContinue: !e.userMessageId, userMessageId: e.userMessageId }
           : null,
-      // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
-      turnCapped: e.reason === "iteration_cap",
+      // Giliran terpotong = tawarkan lanjutan, bukan error.
       turnPartial: e.reason === "partial" || e.reason === "output_limit" || e.reason === "incomplete_reply"
         ? e.reason : false,
-      cappedRunId: e.reason === "iteration_cap" || e.reason === "partial" ? e.runId ?? null : null,
+      partialRunId: e.reason === "partial" ? e.runId ?? null : null,
       // waiting_approval = giliran berakhir menunggu keputusan gate;
       // lanjutannya otomatis dari backend setelah user memutuskan.
       turnAwaitingGate: e.reason === "waiting_approval",
@@ -754,9 +744,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   applyTurnStart: (e) => {
     if (e.convId !== get().activeConvId || (e.runId && e.runId === get().activeRunId)) return;
     // Sama dengan beginTurn: giliran baru selalu mulai dari buffer
-    // kosong. Ini juga membersihkan banner iteration cap / gate dan
-    // kartu error dari giliran sebelumnya, yang tanpa sinyal ini tetap
-    // terlihat seolah giliran belum berjalan.
+    // kosong. Ini juga membersihkan banner parsial / gate dan kartu error
+    // dari giliran sebelumnya, yang tanpa sinyal ini tetap terlihat
+    // seolah giliran belum berjalan.
     turnCompletionToken++;
     set((state) => ({
       ...startTurnState(),

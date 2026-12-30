@@ -19,12 +19,12 @@ function mountConversation(messages: ChatMessageRow[], onContinue = vi.fn()) {
 beforeEach(() => useChatStore.getState().reset());
 
 describe("saved chat outcomes", () => {
-  it("shows older turn limits after reopening without offering to continue them", () => {
+  it("shows older partial responses after reopening without offering to continue them", () => {
     mountConversation([
-      response("capped", "iteration_cap", { content: "Old review draft" }),
+      response("capped", "partial", { content: "Old review draft" }),
       response("success", "complete", { content: "The updated notes are ready." }),
     ]);
-    expect(screen.getByText("Iteration limit reached")).toBeInTheDocument();
+    expect(screen.getByText("Response ended early")).toBeInTheDocument();
     expect(screen.getByText("The partial response is saved below.")).toBeInTheDocument();
     expect(screen.getByText("Old review draft")).toBeInTheDocument();
     expect(screen.getByText("The updated notes are ready.")).toBeInTheDocument();
@@ -32,7 +32,7 @@ describe("saved chat outcomes", () => {
   });
 
   it("distinguishes recorded results from background task acknowledgements", () => {
-    mountConversation([response("capped", "iteration_cap", {
+    mountConversation([response("capped", "partial", {
       content: "",
       toolResults: [
         { id: "one", status: "ok", summary: { status: "completed" } },
@@ -52,23 +52,23 @@ describe("saved chat outcomes", () => {
 
   it("attaches the existing Continue action to the active saved response once", () => {
     const { container, onContinue } = mountConversation([
-      response("older", "iteration_cap", { runId: "old" }),
-      response("current", "iteration_cap", { runId: "current" }),
+      response("older", "partial", { runId: "old" }),
+      response("current", "partial", { runId: "current" }),
       { id: "queued", conversationId: "notes", role: "user", content: "Follow-up", submissionState: "queued", createdAt: 2 },
     ]);
-    act(() => useChatStore.setState({ turnCapped: true, cappedRunId: "current" }));
+    act(() => useChatStore.setState({ turnPartial: "partial", partialRunId: "current" }));
     const current = container.querySelector<HTMLElement>('[data-nav-anchor="current"]')!;
     const older = container.querySelector<HTMLElement>('[data-nav-anchor="older"]')!;
     expect(within(older).queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Continue" })).toHaveLength(1);
-    expect(within(current).getByText("Iteration limit reached")).toBeInTheDocument();
+    expect(within(current).getByText("Response ended early")).toBeInTheDocument();
     expect(onContinue).not.toHaveBeenCalled();
     fireEvent.click(within(current).getByRole("button", { name: "Continue" }));
     expect(onContinue).toHaveBeenCalledOnce();
 
     act(() => useChatStore.getState().beginTurn("notes"));
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
-    expect(screen.getAllByText("Iteration limit reached")).toHaveLength(2);
+    expect(screen.getAllByText("Response ended early")).toHaveLength(2);
   });
 
   it("keeps output limits, interruption, and failed replies distinct in history", () => {
@@ -82,7 +82,7 @@ describe("saved chat outcomes", () => {
     expect(screen.getByText("Response interrupted")).toBeInTheDocument();
     expect(screen.getByText("Provider error interrupted the response")).toBeInTheDocument();
     expect(screen.getByText("No complete text reply")).toBeInTheDocument();
-    expect(screen.queryByText("Iteration limit reached")).not.toBeInTheDocument();
+    expect(screen.queryByText("Response ended early")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
   });
 });

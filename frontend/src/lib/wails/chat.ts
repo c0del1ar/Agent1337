@@ -81,8 +81,8 @@ export function chatRetryMessage(convId: string, messageId: string): Promise<voi
 }
 
 /**
- * chatContinue melanjutkan giliran yang berhenti karena iteration cap
- * tanpa menambah pesan user (PLAN/02 §8).
+ * chatContinue melanjutkan giliran yang berhenti di tengah pekerjaan
+ * tanpa menambah pesan user.
  */
 export async function chatContinue(convId: string, runId?: string): Promise<void> {
   if (!hasBackend()) throw new Error("backend not running");

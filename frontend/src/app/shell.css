@@ -3404,7 +3404,7 @@ textarea.input {
   font-size: var(--text-sm);
 }
 
-/* iteration cap notice (PLAN/02 §8): informatif, bukan error */
+/* partial-response notice: informatif, bukan error */
 .banner--info {
   background: var(--bg-surface);
   color: var(--text-secondary);

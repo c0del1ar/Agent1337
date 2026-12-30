@@ -27,7 +27,7 @@ function resetStore(messages: ChatMessageRow[]) {
     turnRetrying: null,
     turnThoughts: "",
     chatError: null,
-    turnCapped: false,
+    turnPartial: false,
     turnAwaitingGate: false,
     elicitations: [],
     asks: [],

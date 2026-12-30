@@ -103,7 +103,7 @@ func (a *App) ChatRetry(convID, text string, attachmentIDs []string) error {
 	return nil
 }
 
-// ChatContinue melanjutkan giliran yang berhenti karena iteration cap
+// ChatContinue melanjutkan giliran yang berhenti di tengah pekerjaan
 // (tombol "Continue" di UI) tanpa menambah pesan user baru. UI mengikuti
 // lewat event chat:delta / chat:tool / chat:done, sama seperti ChatSend.
 func (a *App) ChatContinue(convID string) error {

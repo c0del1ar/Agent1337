@@ -1,9 +1,9 @@
 package agent
 
-// Pengujian iteration cap + Continue (PLAN/02 §8): giliran yang berhenti
-// karena cap dilaporkan sebagai iteration_cap (bukan complete), dan
-// Continue melanjutkan tanpa menambah pesan user. Sekalian memverifikasi
-// detak provider:status (PLAN/01 §5).
+// Pengujian loop tanpa batas iterasi: agen boleh terus memanggil tool
+// melewati batas lama (8 untuk chat, 12 untuk worker) sampai model
+// menjawab final, dan Continue tetap bisa melanjutkan giliran berikutnya.
+// Sekalian memverifikasi detak provider:status (PLAN/01 §5).
 
 import (
 	"context"
@@ -66,13 +66,15 @@ func doneReasons(emit *collectEmitter) []string {
 	return out
 }
 
-func TestIterationCapReportedAndContinueFinishes(t *testing.T) {
-	maxIter := MaxIterations
-	rt, db, emit := newTestRuntimeWithLLM(t, mockCapLLM(t, maxIter).URL)
+func TestLoopHasNoIterationCap(t *testing.T) {
+	// Lebih dari batas lama (MaxIterations=8, WorkerMaxIterations=12):
+	// model tetap boleh memanggil tool sampai akhirnya menjawab final.
+	const toolRounds = 15
+	rt, db, emit := newTestRuntimeWithLLM(t, mockCapLLM(t, toolRounds).URL)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	conv, err := db.CreateConversation(ctx, "cap test", "")
+	conv, err := db.CreateConversation(ctx, "no cap test", "")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
@@ -81,41 +83,45 @@ func TestIterationCapReportedAndContinueFinishes(t *testing.T) {
 	}
 
 	reasons := doneReasons(emit)
-	if len(reasons) != 1 || reasons[0] != "iteration_cap" {
-		t.Fatalf("chat:done reasons = %v, want [iteration_cap]", reasons)
+	if len(reasons) != 1 || reasons[0] != "complete" {
+		t.Fatalf("chat:done reasons = %v, want [complete]", reasons)
 	}
 
-	// Parsial tersimpan: assistant berisi tool call yang ditolak.
 	msgs, err := db.ListMessages(ctx, conv.ID)
 	if err != nil {
 		t.Fatalf("ListMessages: %v", err)
 	}
 	var assistant *store.Message
-	userCount := 0
 	for i := range msgs {
-		switch msgs[i].Role {
-		case "assistant":
+		if msgs[i].Role == "assistant" {
 			assistant = &msgs[i]
-		case "user":
-			userCount++
 		}
 	}
-	if assistant == nil || len(assistant.ToolCalls) != maxIter {
-		t.Fatalf("assistant parsial hilang atau tool calls = %d, want %d", assistantToolCalls(assistant), maxIter)
+	if assistant == nil || len(assistant.ToolCalls) != toolRounds {
+		t.Fatalf("assistant tool calls = %d, want %d", assistantToolCalls(assistant), toolRounds)
+	}
+	if !strings.Contains(assistant.Content, "Continued and finished.") {
+		t.Errorf("jawaban final tidak tersimpan: %q", assistant.Content)
 	}
 
 	// Detak provider:status mengalir dari panggilan nyata.
-	if n := emit.count("provider:status"); n < maxIter {
-		t.Fatalf("provider:status = %d events, want >= %d", n, maxIter)
+	if n := emit.count("provider:status"); n < toolRounds+1 {
+		t.Fatalf("provider:status = %d events, want >= %d", n, toolRounds+1)
 	}
 
-	// Continue: respons berikutnya final; TANPA pesan user baru.
+	// Continue tetap berfungsi setelah giliran selesai, tanpa pesan user baru.
+	userCount := 0
+	for _, m := range msgs {
+		if m.Role == "user" {
+			userCount++
+		}
+	}
 	if err := rt.Continue(ctx, conv.ID); err != nil {
 		t.Fatalf("Continue: %v", err)
 	}
 	reasons = doneReasons(emit)
 	if len(reasons) != 2 || reasons[1] != "complete" {
-		t.Fatalf("chat:done reasons setelah Continue = %v, want [..., complete]", reasons)
+		t.Fatalf("chat:done reasons setelah Continue = %v, want [complete, complete]", reasons)
 	}
 	msgs, _ = db.ListMessages(ctx, conv.ID)
 	userAfter := 0
@@ -127,9 +133,6 @@ func TestIterationCapReportedAndContinueFinishes(t *testing.T) {
 	if userAfter != userCount {
 		t.Errorf("Continue menambah pesan user (%d → %d) — instruksi lanjutan tidak boleh dipersist", userCount, userAfter)
 	}
-	if !strings.Contains(renderRoles(msgs), "Continued and finished.") {
-		t.Error("jawaban lanjutan tidak tersimpan")
-	}
 }
 
 func assistantToolCalls(m *store.Message) int {
@@ -137,17 +140,6 @@ func assistantToolCalls(m *store.Message) int {
 		return 0
 	}
 	return len(m.ToolCalls)
-}
-
-func renderRoles(msgs []store.Message) string {
-	var b strings.Builder
-	for _, m := range msgs {
-		b.WriteString(m.Role)
-		b.WriteString(":")
-		b.WriteString(m.Content)
-		b.WriteString("\n")
-	}
-	return b.String()
 }
 
 // TestContinueWithoutHistory: Continue di conversation kosong tetap

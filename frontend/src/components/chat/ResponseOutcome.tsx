@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { ChatMessageRow, ToolResultRecord } from "../../lib/wails";
 
 const titles = {
-  iteration_cap: "Iteration limit reached",
   output_limit: "Model output limit reached",
   incomplete_reply: "No complete text reply",
   partial: "Response ended early",

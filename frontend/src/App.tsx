@@ -659,14 +659,14 @@ export default function App() {
     cancelTask: taskCancel,
   });
 
-  // Melanjutkan giliran yang berhenti karena iteration cap.
+  // Melanjutkan giliran yang berhenti di tengah pekerjaan (respons parsial).
   //
   // beginTurn dipanggil SINKRON di klik: backend baru mengirim
   // chat:turn_start setelah menyusun konteks (dan kadang menjalankan
   // kompaksi), dan selama itu UI tanpa indikator apa pun terlihat
   // seperti membeku — lalu jawabannya muncul sekaligus.
-  const continueCappedTurn = useCallback(() => {
-    const { activeConvId: convId, cappedRunId: runId } = useChatStore.getState();
+  const continuePartialTurn = useCallback(() => {
+    const { activeConvId: convId, partialRunId: runId } = useChatStore.getState();
     if (!convId) return;
     useChatStore.getState().beginTurn(convId);
     const turnToken = getChatTurnToken();
@@ -967,7 +967,7 @@ export default function App() {
         <ChatArea
           busy={false}
           onRetry={retryMessage}
-          onContinue={continueCappedTurn}
+          onContinue={continuePartialTurn}
           showThinking={settings.showThinking}
           homeProjects={projects}
           onOpenProject={openProjectWorkspace}

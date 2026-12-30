@@ -181,7 +181,7 @@ describe("App chat async lifecycle ownership", () => {
     useChatStore.getState().setActive(detail("c1", [
       { id: "m1", conversationId: "c1", role: "user", content: "continue me", createdAt: 1 },
     ]));
-    useChatStore.setState({ turnCapped: true });
+    useChatStore.setState({ turnPartial: "partial" });
     const cont = deferred<void>();
     const continueSpy = vi.spyOn(wails, "chatContinue").mockReturnValue(cont.promise);
 

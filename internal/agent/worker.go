@@ -34,9 +34,6 @@ const (
 	MaxConcurrentWorkers = 10
 	MaxAgentDepth        = 3
 
-	// Batas per-worker supaya objective yang macet tidak memakai token
-	// tanpa henti.
-	WorkerMaxIterations = 12
 	// Worker yang tidak menjawab dalam batas ini ditutup supaya collect
 	// tidak menggantung selamanya.
 	WorkerTimeout = 10 * time.Minute
@@ -361,7 +358,6 @@ func (r *Runtime) runWorker(ctx context.Context, cancel context.CancelFunc, agen
 		convID:     workConvID,
 		taskConvID: taskConvID,
 		agentID:    agentID,
-		maxIter:    WorkerMaxIterations,
 		emit:       false, // worker bukan giliran user
 		// Worker juga menjalankan tool call paralel: batas Smart Agent
 		// berlaku sama di sini, kalau tidak worker bisa menumpuk beban
