@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { isCompositionKey } from "../../lib/keyboard";
 import { connectionStatus } from "../../lib/providerStatus";
 import { ProviderState } from "../ProviderState";
 import { CheckIcon, ChevronDownIcon, PlugIcon, SlidersIcon } from "../icons";
@@ -12,10 +13,6 @@ export interface ModelFlyoutProps {
 }
 
 type Menu = "models" | "effort";
-
-function isCompositionKey(event: globalThis.KeyboardEvent) {
-  return event.isComposing || event.keyCode === 229;
-}
 
 function navigate(e: KeyboardEvent<HTMLDivElement>) {
   if (isCompositionKey(e.nativeEvent)) return;

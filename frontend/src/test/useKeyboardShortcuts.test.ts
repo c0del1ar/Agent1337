@@ -285,6 +285,18 @@ describe("useKeyboardShortcuts — Escape priority", () => {
     unmount();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])("leaves composition keys to the input method %j", (composition) => {
+    const deps = createDeps({ activeWorkspace: 1, soloTile: "chat" });
+    renderHook(() => useKeyboardShortcuts(deps));
+    const input = focusElement(document.createElement("textarea"));
+
+    expect(press({ key: "Escape", ...composition }).event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(input);
+    expect(press({ key: "p", ctrlKey: true, ...composition }).event.defaultPrevented).toBe(false);
+    expect(deps.setPaletteOpen).not.toHaveBeenCalled();
+    expect(deps.selectWorkspace).not.toHaveBeenCalled();
+  });
+
   it("lets a higher-priority overlay win over input blur", () => {
     const deps = createDeps({ paletteOpen: true });
     const { unmount } = renderHook(() => useKeyboardShortcuts(deps));

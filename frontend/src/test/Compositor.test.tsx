@@ -1328,6 +1328,41 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       spy.mockRestore();
     });
 
+    it("keeps the active file suggestion stable during composition and allows reverse Tab", async () => {
+      useChatStore.setState({ composerText: "@", activeConvId: null, attachments: [] });
+      const mentions = vi.spyOn(wails, "conversationMentions").mockResolvedValue(mentionItems);
+      render(React.createElement(Composer, { disabled: false, onEnsureConversation: vi.fn() }));
+      const menu = await screen.findByRole("listbox", { name: "Mention files" });
+      const editor = screen.getByRole("textbox", { name: "Message" });
+      const [first, second] = screen.getAllByRole("option");
+      const shortcut = vi.fn();
+      window.addEventListener("keydown", shortcut);
+      try {
+        fireEvent.compositionStart(editor);
+        for (const key of ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"]) {
+          expect(fireEvent.keyDown(editor, { key })).toBe(true);
+        }
+        expect(shortcut).not.toHaveBeenCalled();
+        expect(editor).toHaveValue("@");
+        expect(first).toHaveAttribute("aria-selected", "true");
+        expect(editor).toHaveAttribute("aria-controls", menu.id);
+        expect(editor).toHaveAttribute("aria-activedescendant", first.id);
+
+        fireEvent.compositionEnd(editor);
+        expect(fireEvent.keyDown(editor, { key: "Tab", shiftKey: true })).toBe(true);
+        expect(editor).toHaveValue("@");
+        fireEvent.keyDown(editor, { key: "ArrowDown" });
+        expect(second).toHaveAttribute("aria-selected", "true");
+        expect(editor).toHaveAttribute("aria-activedescendant", second.id);
+        fireEvent.keyDown(editor, { key: "Enter" });
+        expect(editor).toHaveValue("@flag.png ");
+        expect(editor).not.toHaveAttribute("aria-activedescendant");
+      } finally {
+        window.removeEventListener("keydown", shortcut);
+        mentions.mockRestore();
+      }
+    });
+
     it("passes staged attachment ids so a just-attached file is mentionable", async () => {
       useChatStore.setState({
         composerText: "@",

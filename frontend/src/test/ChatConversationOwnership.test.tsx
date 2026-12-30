@@ -106,7 +106,11 @@ describe("chat conversation ownership", () => {
     expect(screen.getByText("Full text included · 18 bytes")).toBeVisible();
     const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.keyDown(editor, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(editor, { key: "Enter", keyCode: 229 });
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
     expect(submit).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(editor);
     fireEvent.keyDown(editor, { key: "Enter" });
     fireEvent.keyDown(editor, { key: "Enter" });
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
@@ -255,6 +259,11 @@ describe("chat conversation ownership", () => {
     const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.change(editor, { target: { value: "$no" } });
     expect(await screen.findByRole("option", { name: /notes/ })).toBeInTheDocument();
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Escape" })).toBe(true);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
+    expect(editor).toHaveValue("$no");
+    fireEvent.compositionEnd(editor);
     fireEvent.keyDown(editor, { key: "Tab" });
     expect(editor).toHaveValue("$notes ");
     fireEvent.change(editor, { target: { value: "$notes Summarize the agenda" } });
@@ -297,6 +306,10 @@ describe("chat conversation ownership", () => {
     const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.change(editor, { target: { value: "/rep" } });
     expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeInTheDocument();
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
+    expect(editor).toHaveValue("/rep");
+    fireEvent.compositionEnd(editor);
     fireEvent.keyDown(editor, { key: "Escape" });
     expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
     expect(editor).toHaveValue("/rep");

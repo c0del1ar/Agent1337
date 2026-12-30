@@ -170,7 +170,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Controls:
   - Autonomy mode selector (plan / cautious / standard / full) with mode-specific styling.
   - The searchable model picker shows full model IDs, wrapping long names to fit the chat tile. Changing the model saves it on the active connection for future turns across conversations. Manage providers opens AI Runtime. Thinking effort offers Auto and the active model’s advertised levels. Use **Refresh model capabilities** if the route hasn’t reported levels in this session.
-  - While an input method is composing model search text, it keeps the arrow and Escape keys. Outside composition, the arrow keys move to models and Escape restores focus to the picker button.
+  - While an input method is composing text, the Composer and model search leave composition keys to it. The Composer resumes Send and suggestion shortcuts when composition ends. In model search, the arrow keys move to models and Escape restores focus to the picker button after composition ends.
   - Send/Stop button; Stop cancels active work.
   - Send clears the accepted draft after the runtime confirms it was saved. The collapsible queue supports canceling a pending message without disturbing the active response.
 - The private session banner reflects the current conversation. Keyboard shortcuts are available through the workspace shortcut dialog.
