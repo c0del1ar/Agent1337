@@ -60,8 +60,10 @@ func TestChatPreviewChecksConversationAndProtectedPath(t *testing.T) {
 	if err := db.SetSetting(ctx, gateway.SettingPathDeny, mustSettingJSON(t, path)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.ChatPreview(first.ID, info.ID); err == nil {
-		t.Fatal("protected file was readable by preview")
+	for _, reference := range []string{"att:" + info.ID, info.ID} {
+		if _, err := app.ChatPreview(first.ID, reference); err == nil || err.Error() != "this file cannot be previewed" {
+			t.Fatalf("protected attachment %q: expected the preview policy error, got %v", reference, err)
+		}
 	}
 	if err := app.validateChatInputs(ctx, &submission); err == nil {
 		t.Fatal("protected file was accepted for model context")

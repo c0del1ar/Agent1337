@@ -67,20 +67,45 @@ func DeniedPath(ctx context.Context, db *store.DB, path string) string {
 		}
 	}
 	ci := runtime.GOOS == "windows" // Windows: perbandingan case-insensitive
+	canonical := p
 	if ci {
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			canonical = resolved
+		}
 		p = strings.ToLower(p)
+		canonical = strings.ToLower(canonical)
 	}
 	for _, pat := range patterns {
 		q := pat
 		if ci {
 			q = strings.ToLower(q)
 		}
-		if p == q || strings.HasPrefix(p, q+string(filepath.Separator)) {
+		if pathWithinDenyPrefix(p, q) || pathWithinDenyPrefix(canonical, q) ||
+			(ci && windowsDenyAliasMatches(p, canonical, pat)) {
 			return fmt.Sprintf("path %s dilarang kebijakan deny list (settings %s: %s)",
 				path, SettingPathDeny, pat)
 		}
 	}
 	return ""
+}
+
+func pathWithinDenyPrefix(path, prefix string) bool {
+	return path == prefix || strings.HasPrefix(path, prefix+string(filepath.Separator))
+}
+
+func windowsDenyAliasMatches(path, canonical, prefix string) bool {
+	// File attachments use resolved paths. An existing Windows deny rule may
+	// use the target's 8.3 name, so resolve that spelling as well. The caller
+	// checks the original prefix even when the rule's target does not exist.
+	if !filepath.IsAbs(prefix) {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(prefix)
+	if err != nil {
+		return false
+	}
+	resolved = strings.ToLower(resolved)
+	return pathWithinDenyPrefix(path, resolved) || pathWithinDenyPrefix(canonical, resolved)
 }
 
 // unquoteSettingValueOrEmpty membaca satu settings key dengan konvensi
