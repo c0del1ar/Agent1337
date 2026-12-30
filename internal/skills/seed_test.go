@@ -26,7 +26,7 @@ func TestSeedCopiesOnceAndPreservesEdits(t *testing.T) {
 			t.Errorf("skill %s tanpa deskripsi", s.Name)
 		}
 	}
-	for _, want := range []string{"recon-methodology", "report-writing", "scope-discipline", "authenticated-testing"} {
+	for _, want := range []string{"recon-methodology", "report-writing", "scope-discipline", "authenticated-testing", "pentest-playbook", "defense-hardening", "hacking-resources", "dork-cheatsheet", "wordlist-payload-resources", "exploit-reference-resources", "proxy-egress-resources", "secure-coding-resources", "domain-list-resources", "free-proxy-resources", "osint-resources", "ctf-tactics", "cloud-container-resources", "social-engineering", "report-templates", "webshell-resources", "search-engine-dorks-advanced", "binary-re-playbook", "mobile-playbook"} {
 		if !names[want] {
 			t.Errorf("skill bawaan %s hilang", want)
 		}
