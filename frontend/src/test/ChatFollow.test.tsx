@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useChatFollow } from "../components/chat/useChatFollow";
 
@@ -26,6 +26,30 @@ function geometry(element: HTMLElement, scrollHeight: number, clientHeight: numb
 }
 
 describe("conversation following", () => {
+  it("keeps following when the composer changes height and respects manual reading afterward", async () => {
+    render(<FollowFixture conversation="composer-resize" />);
+    const transcript = screen.getByTestId("transcript");
+    geometry(transcript, 1000, 300);
+    transcript.scrollTop = 700;
+    fireEvent.scroll(transcript);
+
+    // Browser scroll anchoring can adjust the position before ResizeObserver runs.
+    geometry(transcript, 1000, 240);
+    transcript.scrollTop = 701;
+    fireEvent.scroll(transcript);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
+    await waitFor(() => expect(transcript.scrollTop).toBe(760));
+
+    transcript.scrollTop = 745;
+    fireEvent.scroll(transcript);
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+
+    geometry(transcript, 1000, 230);
+    transcript.scrollTop = 770;
+    fireEvent.scroll(transcript);
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+  });
+
   it("ignores nested wheels, pauses for small history movements, and restores each conversation", () => {
     const { rerender } = render(<FollowFixture conversation="notes" />);
     const transcript = screen.getByTestId("transcript");

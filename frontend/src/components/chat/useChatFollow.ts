@@ -4,6 +4,10 @@ const BOTTOM_TOLERANCE = 2;
 // Keep positions when the desktop re-mounts the conversation tile on resize.
 const readingPositions = new Map<string, number>();
 
+function scrollPosition(element: HTMLElement) {
+  return { top: element.scrollTop, height: element.scrollHeight, viewport: element.clientHeight };
+}
+
 function ownsWheel(target: EventTarget, transcript: HTMLElement): boolean {
   for (let node = target instanceof Element ? target : null; node && node !== transcript; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node);
@@ -15,7 +19,7 @@ function ownsWheel(target: EventTarget, transcript: HTMLElement): boolean {
 export function useChatFollow(conversationId: string | null, visible: boolean) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const lastTop = useRef(0);
+  const lastScroll = useRef({ top: 0, height: 0, viewport: 0 });
   const frame = useRef(0);
   const [isPinned, setIsPinned] = useState(true);
   const [hasNewActivity, setHasNewActivity] = useState(false);
@@ -36,7 +40,7 @@ export function useChatFollow(conversationId: string | null, visible: boolean) {
     if (!el) return;
     following.current = true;
     el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
-    lastTop.current = el.scrollTop;
+    lastScroll.current = scrollPosition(el);
     setIsPinned(true);
     setHasNewActivity(false);
   }, []);
@@ -58,17 +62,23 @@ export function useChatFollow(conversationId: string | null, visible: boolean) {
   const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget;
     if (event.target !== el) return;
-    const top = el.scrollTop;
-    const movingUp = top < lastTop.current;
-    const movingDown = top > lastTop.current;
-    lastTop.current = top;
-    const atBottom = el.scrollHeight - top - el.clientHeight <= BOTTOM_TOLERANCE;
+    const previous = lastScroll.current;
+    const current = scrollPosition(el);
+    lastScroll.current = current;
+    const atBottom = current.height - current.top - current.viewport <= BOTTOM_TOLERANCE;
+    // The browser can adjust its scroll anchor before ResizeObserver runs.
+    if (current.height !== previous.height || current.viewport !== previous.viewport) {
+      if (!atBottom) scheduleFollow();
+      return;
+    }
+    const movingUp = current.top < previous.top;
+    const movingDown = current.top > previous.top;
     if ((movingUp || movingDown) && !atBottom && following.current) {
       pause();
     } else if (!following.current && movingDown && atBottom) {
       jumpToLatest();
     }
-  }, [jumpToLatest, pause]);
+  }, [jumpToLatest, pause, scheduleFollow]);
 
   const onWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
     if (event.deltaY < 0 && ownsWheel(event.target, event.currentTarget)) pause();
@@ -92,7 +102,7 @@ export function useChatFollow(conversationId: string | null, visible: boolean) {
     } else {
       pause();
       el.scrollTop = saved;
-      lastTop.current = el.scrollTop;
+      lastScroll.current = scrollPosition(el);
       setHasNewActivity(false);
     }
 
@@ -104,7 +114,7 @@ export function useChatFollow(conversationId: string | null, visible: boolean) {
     return () => {
       if (conversationId) {
         if (following.current) readingPositions.delete(conversationId);
-        else readingPositions.set(conversationId, lastTop.current);
+        else readingPositions.set(conversationId, lastScroll.current.top);
       }
       observer?.disconnect();
       cancelFollow();
