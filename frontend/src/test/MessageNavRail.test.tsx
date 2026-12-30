@@ -133,6 +133,9 @@ describe("message history rail", () => {
     });
     expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
     act(() => store.applyContextNotice(notice));
+    act(() => store.applyLocalUser("c1", "Late acknowledgement for the current turn", { id: "current-user" }));
+    expect(screen.getByText("Context adjusted for this turn")).toBeVisible();
+    act(() => store.applyLocalUser("c1", "Next question", { id: "queued-user", submissionState: "queued" }));
     fireEvent.click(screen.getByText("Context adjusted for this turn"));
     expect(screen.getByText(/Excerpt included/)).toHaveTextContent("512 bytes");
     expect(screen.getByText(/Reference only/)).toHaveTextContent("figure.png");

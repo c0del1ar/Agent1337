@@ -323,7 +323,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ conversations: list });
   },
 
-  // Bubble user muncul seketika saat dikirim; DB reload menyusul di done.
+  // User receipts can arrive after a run starts or while another run is active.
+  // Context notices belong to the run and reset when the next run starts.
   applyLocalUser: (convId, text, receipt) =>
     set((state) => {
       if (convId !== state.activeConvId || state.loadingConv ||
@@ -332,7 +333,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnCapped: false,
         turnPartial: false,
         cappedRunId: null,
-        contextNotice: null,
         turnAwaitingGate: false,
         messages: [
           ...state.messages,
