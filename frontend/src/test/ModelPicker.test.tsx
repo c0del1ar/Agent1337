@@ -272,6 +272,41 @@ describe("Composer Model Picker: Disconnected & Provider Workflows", () => {
 
     expect(setModelSpy).toHaveBeenCalledWith("agent1337-deep");
   });
+  it.each([
+    { isComposing: true },
+    { keyCode: 229 },
+  ])("keeps model search focused for composition key events %j", async (composition) => {
+    useProviderStore.setState({
+      identityStatus: "ready",
+      info: { baseUrl: "https://example.test/v1", hasKey: true, model: "alpha", models: ["alpha", "beta"] },
+    });
+    vi.spyOn(wails, "getSettings").mockResolvedValue({});
+    await act(async () => render(<ModelFlyout />));
+    const trigger = screen.getByRole("button", { name: /Model:.*alpha/ });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Choose model" });
+    const search = within(dialog).getByRole("searchbox", { name: "Search models" });
+    const globalEscape = vi.fn();
+    window.addEventListener("keydown", globalEscape);
+    try {
+      for (const key of ["ArrowDown", "ArrowUp", "Escape"]) {
+        expect(fireEvent.keyDown(search, { key, ...composition })).toBe(true);
+        expect(search).toHaveFocus();
+        expect(dialog).toBeVisible();
+      }
+      expect(globalEscape.mock.calls.some(([event]) => event.key === "Escape")).toBe(false);
+    } finally {
+      window.removeEventListener("keydown", globalEscape);
+    }
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    const firstModel = within(dialog).getByRole("menuitemradio", { name: "alpha" });
+    expect(firstModel).toHaveFocus();
+    fireEvent.keyDown(firstModel, { key: "Escape" });
+    expect(dialog).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it("retries failed discovery for the active connection and keeps errors private", async () => {
     vi.spyOn(wails,"providerGet").mockResolvedValue({custom:true,customName:"Local",model:"old",hasKey:false,baseUrl:"http://localhost/v1"});
     vi.spyOn(wails,"getSettings").mockResolvedValue({});
