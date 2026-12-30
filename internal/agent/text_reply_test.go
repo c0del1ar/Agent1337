@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"agent1337/internal/llm"
+	"agent1337/internal/providerapi"
 	"agent1337/internal/store"
 )
 
@@ -47,6 +48,65 @@ func TestTextReplyProviderFailureIsNotIterationCap(t *testing.T) {
 	if err != nil || len(rows) < 2 || rows[len(rows)-1].ErrorKind != "provider" ||
 		!strings.Contains(rows[len(rows)-1].Content, "HTTP 500") {
 		t.Fatalf("provider failure was not persisted: %+v, %v", rows, err)
+	}
+}
+
+func TestTextReplyPreservesPartialMessagesStreamOnFailure(t *testing.T) {
+	const partial = "Bring the workshop agenda."
+	for _, tc := range []struct {
+		name, kind, message string
+		stall               bool
+	}{
+		{"deadline", "timeout", "The provider did not respond in time.", true},
+		{"early close", "network", "The connection to the provider was interrupted.", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"type\":\"message_start\"}\n\n")
+				fmt.Fprintf(w, "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":%q}}\n\n", partial)
+				w.(http.Flusher).Flush()
+				if tc.stall {
+					<-req.Context().Done()
+				}
+			}))
+			defer server.Close()
+			rt, db, events := newTestRuntimeWithLLM(t, server.URL)
+			rt.client = func(context.Context) (*llm.Client, error) {
+				return llm.New(llm.Config{Protocol: providerapi.ProtocolAnthropic, BaseURL: server.URL, Model: "workshop", Timeout: time.Second}), nil
+			}
+			ctx := t.Context()
+			conversation, err := db.CreateConversation(ctx, "Workshop", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := rt.Send(ctx, conversation.ID, "/reply Summarize my workshop notes", nil); err != nil {
+				t.Fatal(err)
+			}
+			if requests.Load() != 1 || events.count("chat:retry") != 0 || events.deltaText() != partial {
+				t.Fatalf("requests = %d, retry events = %d, streamed text = %q", requests.Load(), events.count("chat:retry"), events.deltaText())
+			}
+			if reasons := doneReasons(events); len(reasons) != 1 || reasons[0] != "error" {
+				t.Fatalf("terminal reasons = %v", reasons)
+			}
+			rows, err := db.ListMessages(ctx, conversation.ID)
+			if err != nil || len(rows) != 3 {
+				t.Fatalf("conversation messages = %+v, error = %v", rows, err)
+			}
+			if reply := rows[1]; reply.Role != "assistant" || reply.Content != partial || reply.ResponseState != "provider_error" {
+				t.Fatalf("saved partial reply = %+v", reply)
+			}
+			if failure := rows[2]; failure.Role != "system_error" || failure.ErrorKind != tc.kind || failure.Content != tc.message {
+				t.Fatalf("saved failure = %+v, want %s: %s", failure, tc.kind, tc.message)
+			}
+			events.mu.Lock()
+			defer events.mu.Unlock()
+			if done := events.events["chat:done"][0].(donePayload); done.Kind != tc.kind || done.UserMessageID != rows[0].ID {
+				t.Fatalf("terminal notification = %+v, expected retry for %s", done, rows[0].ID)
+			}
+		})
 	}
 }
 

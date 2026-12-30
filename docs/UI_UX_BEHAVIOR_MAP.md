@@ -151,6 +151,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Streaming behavior:
   - Deltas coalesced (50ms / 4KB default, Smart Agent adjusts interval).
   - Before any text or reasoning streams, a `/reply` request can retry transient provider failures up to ten times. The first two waits are 10 and 30 seconds, followed by 10-second increases through 110 seconds. Provider retry guidance and the turn deadline still apply. The live status shows the attempt and the scheduled retry.
+  - Chat labels provider timeouts separately from connection loss and iteration limits. If `/reply` stops after streaming text, the partial reply stays in the conversation. In short tiles, the error dock can scroll for long messages and leaves room for the transcript when space allows.
   - Stop cancels active turn and worker cancel tree; queued input remains available.
 
 ### Composer

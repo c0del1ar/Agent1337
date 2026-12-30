@@ -45,8 +45,8 @@ func TestFriendlyTurnErrorTimeout(t *testing.T) {
 	if strings.Contains(got, "context deadline exceeded") {
 		t.Errorf("pesan mentah bocor ke user: %q", got)
 	}
-	if !strings.Contains(got, "interrupted") {
-		t.Errorf("friendlyTurnError(timeout) = %q, ingin menyebut koneksi terputus", got)
+	if want := "The provider did not respond in time."; got != want {
+		t.Errorf("friendlyTurnError(timeout) = %q, want %q", got, want)
 	}
 }
 
@@ -63,8 +63,8 @@ func TestErrorKind(t *testing.T) {
 		{"rate limit", &llm.ErrStatus{Status: 429}, "rate_limit"},
 		{"other 4xx", &llm.ErrStatus{Status: 422}, "provider"},
 		{"canceled", context.Canceled, "interrupted"},
-		{"deadline", context.DeadlineExceeded, "network"},
-		{"wrapped deadline", fmt.Errorf("llm: stream read: %w", context.DeadlineExceeded), "network"},
+		{"deadline", context.DeadlineExceeded, "timeout"},
+		{"wrapped deadline", fmt.Errorf("llm: stream read: %w", context.DeadlineExceeded), "timeout"},
 		{"5xx", &llm.ErrStatus{Status: 503}, "provider"},
 	}
 	for _, c := range cases {

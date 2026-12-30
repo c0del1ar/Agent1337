@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { ChatArea } from "../components/ChatArea";
 import { ERROR_KIND_TITLES } from "../components/ChatErrorCard";
@@ -187,11 +187,36 @@ describe("single error surface", () => {
     expect(useChatStore.getState().chatError).toBeNull();
   });
 
+  it("gives live and saved provider timeouts the same specific title", () => {
+    const message = "The provider did not respond in time.";
+    const onRetry = vi.fn();
+    resetStore([msg({ id: "m1", content: "/reply Summarize my notes" })]);
+    useChatStore.setState({
+      chatError: { kind: "timeout", message, canContinue: false, userMessageId: "m1" },
+    });
+    render(<ChatArea busy={false} onRetry={onRetry} onContinue={() => undefined} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Provider Timed Out");
+    fireEvent.click(screen.getByRole("button", { name: "Retry this message" }));
+    expect(onRetry).toHaveBeenCalledWith("m1");
+
+    act(() => {
+      useChatStore.setState({
+        chatError: null,
+        messages: [
+          msg({ id: "m2", role: "system_error", errorKind: "timeout", content: message }),
+        ],
+      });
+    });
+    expect(screen.getByRole("group", { name: "Provider Timed Out" })).toHaveTextContent(message);
+  });
+
   it("maps every backend error kind to a card title", () => {
     for (const kind of [
       "auth",
       "quota",
       "rate_limit",
+      "timeout",
       "network",
       "interrupted",
       "provider",

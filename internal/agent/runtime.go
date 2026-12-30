@@ -1092,8 +1092,11 @@ func friendlyTurnError(err error) string {
 	}
 	// A provider read timeout can arrive as context.DeadlineExceeded even
 	// while the parent turn remains active.
-	if transientLLMErr(err) || timeoutErr(err) {
-		return "The connection to the provider timed out or was interrupted."
+	if timeoutErr(err) {
+		return "The provider did not respond in time."
+	}
+	if transientLLMErr(err) {
+		return "The connection to the provider was interrupted."
 	}
 	return err.Error()
 }
@@ -1133,7 +1136,10 @@ func errorKind(err error) string {
 	if errors.Is(err, context.Canceled) {
 		return "interrupted"
 	}
-	if timeoutErr(err) || transientLLMErr(err) {
+	if timeoutErr(err) {
+		return "timeout"
+	}
+	if transientLLMErr(err) {
 		return "network"
 	}
 	return "unknown"

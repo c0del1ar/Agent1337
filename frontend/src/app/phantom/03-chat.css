@@ -1512,8 +1512,17 @@
     overflow-y: auto;
   }
   .pp-chat .chat-error-dock {
-    max-height: 40%;
+    /* Give a short error room to show its message. Keep transcript space
+       when the tile has enough height for both regions. */
+    max-height: max(96px, calc(100% - 56px));
     overflow-y: auto;
+  }
+  .pp-chat:has(> .chat-error-dock) .chat-inner {
+    padding-block-end: var(--space-1);
+    row-gap: var(--space-2);
+  }
+  .pp-chat:has(> .chat-error-dock) :nth-last-child(1 of [data-nav-anchor]) .zcode-msg {
+    margin-block-end: 0;
   }
 }
 

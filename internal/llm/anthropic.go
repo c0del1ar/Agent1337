@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 )
@@ -234,6 +235,9 @@ func readAnthropicSSE(r io.Reader, emit func(StreamEvent) error) (*StreamResult,
 				return nil, err
 			}
 		}
+	}
+	if err := sc.Err(); err != nil {
+		return result, fmt.Errorf("llm: Anthropic stream read: %w", err)
 	}
 	return result, errors.New("llm: incomplete Anthropic stream")
 }

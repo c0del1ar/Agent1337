@@ -148,7 +148,7 @@ export interface ChatDoneEvent {
   /** waiting_approval = giliran berakhir dengan task menunggu keputusan gate. */
   reason: PartialTurnReason | "complete" | "error" | "iteration_cap" | "waiting_approval" | "save_failed";
   /**
-   * Klasifikasi error dari backend (auth|quota|rate_limit|network|
+   * Klasifikasi error dari backend (auth|quota|rate_limit|timeout|network|
    * interrupted|provider|unknown) — dipakai judul kartu error supaya UI
    * tidak menebak penyebab dari potongan teks pesan.
    */
