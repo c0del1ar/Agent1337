@@ -1116,7 +1116,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       expect(controls!.querySelector(".mode-trigger")).toBeTruthy();
       expect(controls!.querySelector(".btn-send")).toBeTruthy();
       const toolbar = within(controls!);
-      expect(toolbar.getByRole("button", { name: "Attach file", exact: true })).toBeInTheDocument();
+      expect(toolbar.getByRole("button", { name: /^Attach file$/ })).toBeInTheDocument();
       expect(toolbar.getByRole("button", { name: "Attach working folder" })).toBeInTheDocument();
       expect(toolbar.getByRole("button", { name: "Attach file as reference" })).toBeInTheDocument();
     });
