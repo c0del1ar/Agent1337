@@ -71,7 +71,8 @@ frontend/          React 19: stores (chat/task/agent), components,
 
 ```
 Send → queue (turn lock) → compactIfNeeded → BuildContext → preflight LLM
-  → runAgentLoop (unlimited tool-calling iterations):
+  → runAgentLoop (unlimited tool-calling iterations; in-turn compaction
+    summarizes older tool exchanges when the input budget is exceeded):
       StreamChat(messages, tools=r.turnToolsFiltered(ctx))
       → model returns tool_calls (≤4 parallel)
       → gateway.Execute per call (validation → deny → mode → gate)

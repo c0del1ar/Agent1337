@@ -11,8 +11,10 @@
   previews or tool reads. Image attachments are sent to the model provider
   when attached (see [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md)).
 - Turns run without a tool-call iteration limit until the agent finishes,
-  fails, or you press Stop. If a response ends early as partial, the UI
-  offers **Continue** with the existing task/tool history retained.
+  fails, or you press Stop. Earlier tool exchanges from the current turn are
+  compacted automatically when the request would exceed the model's context
+  window, so the turn keeps going. If a response still ends early as partial,
+  the UI offers **Continue** with the existing task/tool history retained.
 - **Private sessions** are ephemeral: state is discarded when the session is
   closed or on startup/shutdown. See
   [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md).

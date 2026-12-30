@@ -218,6 +218,10 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		toolResults   []store.ToolResultRecord
 	)
 	msgs := spec.msgs
+	// Prefix awal (system + riwayat + prompt user) tidak pernah
+	// dikompaksi di tengah giliran; hanya pesan yang ditambahkan loop.
+	baseLen := len(msgs)
+	var inTurnCompaction loopCompactionState
 
 	// Identitas pemanggil dilampirkan SEKALI di awal, bukan per Execute:
 	// seluruh tool call dalam loop ini milik agen yang sama.
@@ -277,13 +281,20 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		if !spec.textOnly {
 			tools = ToolDefinitions(r.turnToolsFiltered(ctx))
 		}
-		if spec.emit && estimateContextTokens(msgs, tools) > client.InputBudget() {
-			if i == 0 {
+		if estimateContextTokens(msgs, tools) > client.InputBudget() {
+			if compacted, ok := r.compactLoopContext(
+				ctx, spec.convID, msgs, baseLen, tools, client.InputBudget(), &inTurnCompaction,
+			); ok {
+				msgs = compacted
+				r.log.Info("agent: context compacted in-turn",
+					"conv", spec.convID, "exchanges", inTurnCompaction.count)
+			} else if i == 0 {
 				out.err = errChatInputTooLarge
+				break
 			} else {
 				out.partial = true
+				break
 			}
-			break
 		}
 		request := llm.Request{Messages: msgs, Tools: tools}
 		onStream := func(e llm.StreamEvent) error {
