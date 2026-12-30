@@ -7,6 +7,7 @@ import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 import { ResponseOutcome, responseOutcome } from "./ResponseOutcome";
 import { MessageInputs } from "./MessageInputs";
+import { CopyWorkLog } from "./CopyWorkLog";
 
 /**
  * Kunci render satu baris pesan. Dipakai juga sebagai kunci anchor rail
@@ -183,6 +184,9 @@ export const MessageView = memo(function MessageView({
             {failureCount > 0 && ` · ${failureCount} failed`}
             {approvalPending && " · Needs approval"}
           </summary>
+          {toolPairs.length > 0 && <CopyWorkLog getEntries={() => toolPairs.flatMap(({ call, result }) => [
+            call.leadText ?? "", { tool: call.name, result },
+          ])} />}
           {showThinking && m.reasoning && (
             <details className="zcode-thoughts">
               <summary className="zcode-thoughts-head">Thought process</summary>

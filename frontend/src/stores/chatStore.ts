@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import {
   conversationGet,
+  partialTurnReason,
   type AgentMode,
   type AttachmentInfo,
   type ConversationDetail,
@@ -13,6 +14,7 @@ import {
   type ChatContextEvent,
   type ChatDoneEvent,
   type ChatMessageRow,
+  type PartialTurnReason,
   type ChatResetEvent,
   type MCPElicitEvent,
   type ChatRetryEvent,
@@ -131,7 +133,7 @@ interface ChatState {
   turnThoughts: string;
   /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
   turnCapped: boolean;
-  turnPartial: false | "partial" | "output_limit" | "incomplete_reply";
+  turnPartial: false | PartialTurnReason;
   cappedRunId: string | null;
   contextNotice: ChatContextEvent | null;
   applyContextNotice: (event: ChatContextEvent) => void;
@@ -448,9 +450,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (detail?.id === id && detail.messages.every((message) => message.conversationId === id)) {
         const last = detail.messages.at(-1);
         const capped = last?.responseState === "iteration_cap";
-        const response = last?.responseState;
-        const partial = response === "partial" || response === "output_limit" || response === "incomplete_reply"
-          ? response : false;
+        const partial = partialTurnReason(last?.responseState);
         set({
           turnCapped: capped,
           turnPartial: partial,
@@ -657,9 +657,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           : null,
       // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
       turnCapped: e.reason === "iteration_cap",
-      turnPartial: e.reason === "partial" || e.reason === "output_limit" || e.reason === "incomplete_reply"
-        ? e.reason : false,
-      cappedRunId: e.reason === "iteration_cap" || e.reason === "partial" ? e.runId ?? null : null,
+      turnPartial: partialTurnReason(e.reason),
+      cappedRunId: e.reason === "iteration_cap" || partialTurnReason(e.reason) ? e.runId ?? null : null,
       // waiting_approval = giliran berakhir menunggu keputusan gate;
       // lanjutannya otomatis dari backend setelah user memutuskan.
       turnAwaitingGate: e.reason === "waiting_approval",

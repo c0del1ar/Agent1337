@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon } from "../icons";
 import {
   taskGet,
@@ -42,6 +42,7 @@ export function ZCodeToolRow({
   const [gateBusy, setGateBusy] = useState<GateDecision | null>(null);
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateFailed, setGateFailed] = useState<"approved" | "denied" | null>(null);
+  const statusId = useId();
 
   const taskId = result?.taskId;
   const task = useTaskStore((s) => (taskId ? s.tasks[taskId] : undefined));
@@ -267,12 +268,12 @@ export function ZCodeToolRow({
           className="zcode-tool-main zcode-tool-toggle"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          aria-label={`${toolDisplayName(call.name)} — ${statusText}. ${expanded ? "Collapse" : "Expand"} details`}
+          aria-describedby={statusId}
         >
           <span className={`zcode-tool-chevron ${expanded ? "is-expanded" : ""}`} aria-hidden="true">
             {expanded ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
           </span>
-          <span className="zcode-tool-icon">
+          <span className="zcode-tool-icon" aria-hidden="true">
             {isGate ? (
               <span className="text-warn">⚠</span>
             ) : isRunning ? (
@@ -293,7 +294,7 @@ export function ZCodeToolRow({
           >
             {isBackgroundTask ? "Task" : "Tool"}
           </span>
-          <span className="zcode-tool-name">{toolDisplayName(call.name)}</span>
+          {" "}<span className="zcode-tool-name">{toolDisplayName(call.name)}</span>{" "}
           <InvocationLine invocation={invocation} />
         </button>
         <div className="zcode-tool-actions" onClick={(e) => e.stopPropagation()}>
@@ -307,6 +308,7 @@ export function ZCodeToolRow({
             />
           )}
           <span
+            id={statusId}
             className={`zcode-status-tag ${
               isError ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
             }`}
@@ -319,9 +321,9 @@ export function ZCodeToolRow({
               className="zcode-tool-open-btn"
               onClick={() => onOpenTask(taskId)}
               title="Inspect background task details"
-              aria-label={`Open ${call.name} task details`}
+              aria-label={`Task details for ${toolDisplayName(call.name)}`}
             >
-              Task details ↗
+              Task details <span aria-hidden="true">↗</span>
             </button>
           )}
         </div>

@@ -135,7 +135,7 @@ export function ChatArea({
   }, [messages, chatError, dismissedErrorKeys]);
 
   const liveOutcome = turnCapped ? "iteration_cap" : (turnPartial || undefined);
-  const canContinue = liveOutcome === "iteration_cap" || liveOutcome === "partial";
+  const canContinue = liveOutcome === "iteration_cap" || liveOutcome === "partial" || liveOutcome === "context_limit";
   const latestResponse = useMemo(
     () => [...renderedMessages].reverse().find(({ m }) => m.role === "assistant"),
     [renderedMessages],

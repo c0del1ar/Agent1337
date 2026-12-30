@@ -4,6 +4,8 @@ import type { ChatMessageRow, ToolResultRecord } from "../../lib/wails";
 const titles = {
   iteration_cap: "Iteration limit reached",
   output_limit: "Model output limit reached",
+  context_limit: "Context budget reached",
+  no_progress: "No answer received",
   incomplete_reply: "No complete text reply",
   partial: "Response ended early",
   interrupted: "Response interrupted",
@@ -70,7 +72,9 @@ export function ResponseOutcome({ outcome, results, hasAnswer, live, action }: R
         {action}
       </div>
       {summary && <p>Recorded work · {summary}</p>}
-      {results && outcome !== "waiting_approval" && (
+      {outcome === "context_limit" && <p>The next request would have exceeded the model’s input budget.</p>}
+      {outcome === "no_progress" && <p>The provider returned no answer. You can send the request again.</p>}
+      {results && outcome !== "waiting_approval" && outcome !== "no_progress" && (
         <p>{hasAnswer ? "The partial response is saved below." : "No final answer was saved for this turn."}</p>
       )}
     </div>

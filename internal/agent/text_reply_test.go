@@ -94,7 +94,8 @@ func TestTextReplyMakesAtMostOneRecoveryRequest(t *testing.T) {
 		{name: "recovery also truncated", first: "The agenda has", reason: "length", recovery: "A second incomplete draft", recoveryReason: "length", expected: "The agenda has", terminal: "output_limit", attempts: 2},
 		{name: "recovery provider failure", first: "The agenda has", reason: "length", expected: "The agenda has", terminal: "output_limit", attempts: 2, httpFailure: true},
 		{name: "recovery returned an unsolicited tool call", first: "The agenda has", reason: "length", expected: "The agenda has", terminal: "output_limit", attempts: 2, unsolicitedTool: true},
-		{name: "still no answer", reason: "stop", recoveryReason: "stop", terminal: "incomplete_reply", attempts: 2},
+		{name: "still no answer", first: " \n", reason: "stop", recoveryReason: "stop", terminal: "no_progress", attempts: 2},
+		{name: "recovery exceeded its size budget", first: "The agenda has", reason: "length", recovery: strings.Repeat("x", 64<<10+1), recoveryReason: "stop", expected: "The agenda has", terminal: "output_limit", attempts: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

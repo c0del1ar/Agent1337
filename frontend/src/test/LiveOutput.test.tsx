@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import React from "react";
-import { render, fireEvent, waitFor } from "@testing-library/react";
+import { render, fireEvent, waitFor, within } from "@testing-library/react";
 import { ZCodeToolRow } from "../components/ChatArea";
 import { resetLiveLogs, useTaskStore } from "../stores/taskStore";
 import * as wails from "../lib/wails";
@@ -56,7 +56,11 @@ describe("tool row live output", () => {
       .mockResolvedValue([row(1, "historical line one"), row(2, "historical line two")]);
 
     const { container } = renderRow("hist-1");
-    expand(container);
+    const toggle = within(container).getByRole("button", { name: /Task Port Scan/ });
+    expect(toggle).toHaveAccessibleDescription("Completed");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
 
     await waitFor(() => {
       expect(container.textContent).toContain("historical line one");

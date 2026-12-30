@@ -894,13 +894,8 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	reason := "complete"
 	if out.capped {
 		reason = "iteration_cap"
-	} else if out.outputLimit {
-		reason = "output_limit"
-	} else if out.partial {
-		reason = "partial"
-		if textOnly {
-			reason = "incomplete_reply"
-		}
+	} else if out.partialReason != "" {
+		reason = out.partialReason
 	}
 	for _, id := range out.pendingTasks {
 		if st, ok := r.gw.TaskStatus(id); ok && st == "pending_confirmation" {
@@ -913,13 +908,10 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	status := store.RunStatusCompleted
 	if reason == "waiting_approval" {
 		status = store.RunStatusWaitingApproval
-	} else if out.capped || out.partial {
+	} else if reason != "complete" {
 		status = store.RunStatusCapped
 	}
 	final.ResponseState = reason
-	if out.capped && reason != "waiting_approval" {
-		final.ResponseState = "iteration_cap"
-	}
 
 	if err := r.runs.CommitChatResponse(rctx, final, status); err != nil {
 		r.log.Error("agent: persist assistant message", "err", err)

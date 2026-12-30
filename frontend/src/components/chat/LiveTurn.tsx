@@ -6,6 +6,7 @@ import { ElapsedTimer } from "../ElapsedTimer";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { useChatFollow } from "./useChatFollow";
+import { CopyWorkLog } from "./CopyWorkLog";
 
 /**
  * useThrottledValue — trailing throttle: nilai baru dirender paling cepat
@@ -207,6 +208,12 @@ export const LiveTurn = memo(function LiveTurn({
             event.preventDefault();
             if (waiting !== "approval") setWorkVisibility(messageId, !workOpen);
           }}>Work</summary>
+          {work.length > 0 && <CopyWorkLog getEntries={() => work.map((segment, index) =>
+            segment.kind === "text" ? segment.text : {
+              tool: segment.tool,
+              result: { id: `live-${index}`, status: segment.status ?? "running", taskId: segment.taskId },
+            },
+          )} />}
           {showThinking && turnThoughts && <LiveThoughtBody text={turnThoughts} />}
           {work.map((segment, index) =>
             segment.kind === "text" ? (

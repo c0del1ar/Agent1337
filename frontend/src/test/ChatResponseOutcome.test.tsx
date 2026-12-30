@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatArea } from "../components/ChatArea";
 import type { ChatMessageRow } from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
@@ -17,8 +17,50 @@ function mountConversation(messages: ChatMessageRow[], onContinue = vi.fn()) {
 }
 
 beforeEach(() => useChatStore.getState().reset());
+afterEach(() => vi.unstubAllGlobals());
+
+function mockClipboard() {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  return writeText;
+}
 
 describe("saved chat outcomes", () => {
+  it("copies the saved work separately from the answer and retries failed clipboard writes", async () => {
+    const writeText = mockClipboard().mockRejectedValueOnce(new Error("Clipboard unavailable"));
+    const { container } = mountConversation([response("logged", "complete", {
+      content: "The final answer.", reasoning: "Hidden reasoning",
+      toolCalls: [{ id: "read", name: "read_file", leadText: "Reading the workshop notes.", args: { file: "private.txt" } }],
+      toolResults: [{ id: "read", status: "failed", error: "Private diagnostic" }],
+    })]);
+    const work = container.querySelector(".chat-work")!;
+    fireEvent.click(work.querySelector("summary")!);
+    const copy = within(work as HTMLElement).getByRole("button", { name: "Copy work log" });
+    fireEvent.click(copy);
+    await screen.findByText("Could not copy the work log. Try again.");
+    fireEvent.click(copy);
+    await screen.findByText("Work log copied");
+    expect(writeText).toHaveBeenLastCalledWith("Work log\n\nReading the workshop notes.\n\nRead File · Failed");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("The final answer."));
+  });
+
+  it("copies only the live work snapshot when the answer is still streaming", async () => {
+    const writeText = mockClipboard();
+    mountConversation([]);
+    act(() => useChatStore.setState({ streaming: true, streamingMsgId: "live", turnThoughts: "Hidden reasoning",
+      turnSegments: [
+        { kind: "text", text: "Reading the workshop notes." },
+        { kind: "tool", tool: "read_file", status: "running", args: { file: "private.txt" } },
+        { kind: "text", text: "Draft answer" },
+      ],
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy work log" }));
+    await screen.findByText("Work log copied");
+    expect(writeText).toHaveBeenCalledWith("Work log\n\nReading the workshop notes.\n\nRead File · Running");
+  });
+
   it("shows older turn limits after reopening without offering to continue them", () => {
     mountConversation([
       response("capped", "iteration_cap", { content: "Old review draft" }),
@@ -77,12 +119,30 @@ describe("saved chat outcomes", () => {
       response("interrupt", "interrupted"),
       response("provider", "provider_error"),
       response("empty", "incomplete_reply", { content: "" }),
+      response("no-progress", "no_progress", { content: "" }),
     ]);
     expect(screen.getByText("Model output limit reached")).toBeInTheDocument();
     expect(screen.getByText("Response interrupted")).toBeInTheDocument();
     expect(screen.getByText("Provider error interrupted the response")).toBeInTheDocument();
     expect(screen.getByText("No complete text reply")).toBeInTheDocument();
+    expect(screen.getByText("No answer received")).toBeInTheDocument();
     expect(screen.queryByText("Iteration limit reached")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+  });
+
+  it("shows a context-budget stop with recorded work and leaves continuation to the user", () => {
+    const { onContinue } = mountConversation([
+      response("context", "context_limit", { runId: "limited", content: "",
+        toolResults: [{ id: "read", status: "ok" }],
+      }),
+    ]);
+    act(() => useChatStore.setState({ turnPartial: "context_limit", cappedRunId: "limited" }));
+    expect(screen.getByText("Context budget reached")).toBeInTheDocument();
+    expect(screen.getByText(/next request would have exceeded/)).toBeInTheDocument();
+    expect(screen.getByText(/Recorded work/)).toHaveTextContent("1 completed");
+    expect(screen.queryByText("Iteration limit reached")).not.toBeInTheDocument();
+    expect(onContinue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onContinue).toHaveBeenCalledOnce();
   });
 });

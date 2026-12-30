@@ -136,7 +136,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Empty state: Home/New Mission surface when no active conversation.
 - Active conversation:
   - Scrollable message list with markdown rendering, user/assistant/system_error/private states.
-  - **Work** groups progress, tool calls and thinking output. The completed **Response** has its own timestamp and copy action.
+  - **Work** groups progress, tool calls and thinking output. **Copy work log** copies progress narration and tool statuses. The **Response** has its own timestamp and copy action. Copy individual logs from their tool rows.
   - Tool rows use a short status and a separate failure summary. Expanded live output shows plain text by default with optional log details.
   - Local file links open a read-only preview for conversation attachments and artifacts. A wide chat tile docks the preview beside the thread. A compact tile opens a dialog. Resizing keeps the current file open, and closing it returns focus to its link. Registered PDFs can be opened explicitly in the system viewer. For an unregistered link, **Choose file** opens the OS picker. Selecting a file moves keyboard focus to its preview. Cancel leaves focus on **Choose file**.
   - Attachment receipts appear above the user’s message with the filename and a preview action for files. Older messages show the saved filename when available. A missing file shows an unavailable state, and the message still retains any excerpt saved with it.
@@ -145,6 +145,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
   - Message navigation rail with anchors and a scroll-synced active marker. Reading earlier messages pauses automatic following. The transcript keeps its following state when the Composer changes height. Nested output panes scroll independently. **Jump to latest** resumes following, and switching conversations restores the previous reading position.
   - Gate/approval prompts inline on tool rows; approval inbox modal also available.
   - Saved partial responses show why the turn ended and the recorded tool outcomes. The active iteration-limit response offers **Continue**. Earlier turns retain their outcome when you reopen the conversation. Provider failures, output limits, and failed saves have distinct feedback. Text-only Plan turns and explicit `/reply` requests can recover eligible incomplete drafts once without tools. The `/reply` recovery uses its original prompt, approved text inputs, and a bounded draft excerpt. It keeps the first draft visible until a complete replacement arrives. **Context adjusted for this turn** shows the full-text history boundary, the saved summary boundary, and included input receipts. Queuing a message leaves the notice visible until the next turn starts. Use the links to inspect the original messages in the transcript.
+  - **Context budget reached** means the next request would have exceeded the model’s input budget. The turn retains its recorded work and offers **Continue** for the active turn. **No answer received** identifies an empty provider reply when the turn has no recorded tool work.
   - `Ask User` and MCP elicitation cards appear inline when active.
   - Assessment summary card and task sidebar surface live progress.
 - Streaming behavior:
@@ -168,6 +169,7 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Controls:
   - Autonomy mode selector (plan / cautious / standard / full) with mode-specific styling.
   - The searchable model picker shows full model IDs, wrapping long names to fit the chat tile. Changing the model saves it on the active connection for future turns across conversations. Manage providers opens AI Runtime. Thinking effort offers Auto and the active model’s advertised levels. Use **Refresh model capabilities** if the route hasn’t reported levels in this session.
+  - While an input method is composing model search text, it keeps the arrow and Escape keys. Outside composition, the arrow keys move to models and Escape restores focus to the picker button.
   - Send/Stop button; Stop cancels active work.
   - Send clears the accepted draft after the runtime confirms it was saved. The collapsible queue supports canceling a pending message without disturbing the active response.
 - The private session banner reflects the current conversation. Keyboard shortcuts are available through the workspace shortcut dialog.
