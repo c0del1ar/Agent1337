@@ -162,18 +162,40 @@ containing the assembled conversation context and tool definitions:
   rest of the conversation history) is sent to B as context. Changing the
   provider does not rewrite or re-summarize existing history; if that
   matters to you, start a new conversation on the new provider.
-- **Summary failure:** if the summary request fails, a local condensed
-  outline is used instead and no further summary request is made for that
-  conversation for one minute.
+- **Summary outcomes.** Two different things can be summarized, and they
+  fail differently:
+  - **Saved history** (older messages, summarized once and kept with the
+    conversation). Only a **failed provider request** reports **failed** and
+    pauses further summary requests for that conversation for one minute. A
+    request refused locally because it would not fit the context budget is
+    reported as skipped for room and does not pause. If the provider wrote a
+    summary that could not be saved on this device (Stop, disk full, or the
+    turn ran out of time), the notice says so; the previous saved summary is
+    still used and nothing is paused. Pressing Stop during a summary is not a
+    failure and does not pause later requests.
+  - **In-turn tool exchanges** (earlier exchanges from the current turn,
+    shortened so the turn keeps going). These are **temporary**: nothing is
+    saved, and the next turn starts from the full transcript again. When the
+    provider's summary is not available for any reason — not asked, refused
+    for budget, failed, or stopped — the request carries either a **local
+    condensed outline** generated on this device, or **no digest at all**
+    when even the outline would not fit. The notice says which, and reports
+    what happened at the provider for that adjustment: not asked, refused
+    locally for budget, succeeded, an attempt that failed, or stopped. A
+    failed or stopped attempt means an attempt was **made**; it does not prove
+    the exchanges reached the provider. A failure pauses further in-turn
+    summary requests for the rest of the turn, and the pause shows on the
+    failing adjustment itself.
 - **Context notices** shown in the chat (**Context adjusted for this turn**)
   contain only counts, boundaries, input receipts and estimates. They never
   include message bodies, summary text, tool arguments, outputs or file
   paths.
 
 Not sent in the model prompt or JSON message body: the active provider API key
-(sent only in the HTTP `Authorization` header to the configured endpoint), MCP
-server env/header secret values, HackerOne token values, and browser cookie
-values. Secret settings remain encrypted in SQLite as described above; the
+(sent only in an HTTP header to the configured endpoint — `Authorization:
+Bearer` for the managed Developer API and OpenAI-compatible Chat Completions,
+`x-api-key` for native Anthropic Messages, never both), MCP server env/header
+secret values, HackerOne token values, and browser cookie values. Secret settings remain encrypted in SQLite as described above; the
 database as a whole still lacks a global encryption-at-rest guarantee.
 
 ## Private / ephemeral sessions
