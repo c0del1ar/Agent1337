@@ -5,16 +5,39 @@
 - Enter sends; **Shift+Enter** inserts a newline. Stop cancels the active turn
   and its worker tree; input typed while streaming is queued.
 - `/` opens slash commands; `@` attaches files/folders using the attachment
-  and mention pipeline.
+  and mention pipeline; `$` selects a Library Skill.
 - Attachments reference files you select on disk rather than copying them
   into the workspace; moving/deleting the original file can break later
-  previews or tool reads. Image attachments are sent to the model provider
-  when attached (see [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md)).
+  previews or tool reads. See
+  [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md) for what
+  each attachment kind sends to the provider.
+- **Text files** are included by default without an `@` mention: supported
+  text attachments prepare a reviewable excerpt, up to 8 KiB per file and
+  24 KiB across all files in one message. Longer files are truncated and
+  labeled **Excerpt included** with the byte count. Turn off **Include
+  text** to leave the file as **Reference only**, which still lets file
+  tools read it. Pasted text uses the model's context budget separately.
+- **Images** are sent only when you choose **Send image** on the attachment.
+  The Composer blocks image inclusion when the selected model reports that
+  it cannot accept images, and identifies unknown capability when the
+  provider does not supply it. Images above the sharing limit can be
+  attached by reference. If the image changes after attachment, attach it
+  again in a new message; retrying an existing message checks the original
+  image fingerprint.
 - Turns run without a tool-call iteration limit until the agent finishes,
   fails, or you press Stop. Earlier tool exchanges from the current turn are
   compacted automatically when the request would exceed the model's context
   window, so the turn keeps going. If a response still ends early as partial,
   the UI offers **Continue** with the existing task/tool history retained.
+- **Context adjustments** are disclosed in one notice, **Context adjusted
+  for this turn**, which stays visible until the next turn starts. It
+  distinguishes an initial history adjustment (older messages left out, a
+  saved summary included) from an in-turn adjustment (earlier tool exchanges
+  from the current turn shortened). Each in-turn outcome is reported as
+  what actually fit: a summary the model wrote, a local condensed outline,
+  or omission without a digest. The estimate is labeled as an estimate; it
+  is not the provider's token count. Your transcript keeps everything that
+  was left out of a request.
 - **Private sessions** are ephemeral: state is discarded when the session is
   closed or on startup/shutdown. See
   [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md).
@@ -35,6 +58,31 @@
   The context budget accounts for any smaller limit discovered for the active
   model. If workspace instructions and tools already exceed that budget,
   choose a larger-context model or use `/reply` for a text-only request.
+- **When a turn ends early**, the saved response shows why, and the reasons
+  are distinct:
+
+  | Outcome | Meaning | **Continue** |
+  |---|---|---|
+  | **Response ended early** | The model stopped with work recorded. | Offered |
+  | **Context budget reached** | The next request would exceed the model's input budget even after in-turn compaction. Recorded work is kept. | Offered |
+  | **Model output limit reached** | The reply hit the model's output token limit. | See recovery below |
+  | **No answer received** | The provider returned an empty reply. | See recovery below |
+  | **No complete text reply** | A text-only `/reply` draft was incomplete. | See recovery below |
+  | **Provider error interrupted the response** | A timeout or connection loss that outlasted retries. | Retry the message |
+  | **Response interrupted** | You pressed Stop. | Retry the message |
+
+  Text-only Plan turns and explicit `/reply` requests can recover an
+  incomplete draft once without tools; other text-only requests qualify for
+  one bounded recovery attempt. Transient connection failures are retried
+  automatically before the turn reports an error. Recovery at a terminal
+  **Context budget reached** is manual: use **Continue**.
+- **Summary refresh failures.** When a saved-history summary cannot be
+  refreshed, the notice reports **failed**, and further summary requests for
+  that conversation pause for one minute (**paused briefly**). The last
+  usable saved summary, its format version and coverage boundary are kept.
+  A summary the provider left incomplete is never saved over a good one.
+  Pressing Stop during a summary does not count as a failure and does not
+  pause later requests.
 
 ## Autonomy modes
 

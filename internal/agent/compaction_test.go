@@ -6,10 +6,12 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -593,5 +595,120 @@ func TestCompactionFitsSmallBudgetWithoutBlockingTheTurn(t *testing.T) {
 	_, next, err := rt.prepareChatContext(ctx, conv.ID, prompt, nil, "", budget, false)
 	if err != nil || len(*prompts) != 1 || next.SummaryRefresh != summaryBudgetSkipped {
 		t.Fatalf("the saved summary caused another refresh with the same budget: %+v, calls %d, error %v", next, len(*prompts), err)
+	}
+}
+
+// TestAttachmentKindsAgreeAcrossRequestNoticeAndReceipt: satu pesan dengan
+// tiga jenis lampiran (excerpt disertakan, referensi saja, gambar yang
+// dipilih Send image). Tiga tampilan harus sepakat: isi request yang
+// diterima provider, tanda terima di notice chat:context, dan input yang
+// tersimpan pada pesan saat dibuka ulang.
+func TestAttachmentKindsAgreeAcrossRequestNoticeAndReceipt(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "")
+	ctx := t.Context()
+	conv, err := db.CreateConversation(ctx, "Attachments", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	excerptText := "CONFIRMED DECISION: ship on Friday."
+	image := writeTestImage(t, "figure.png")
+	image.ID = "figure"
+	image.SHA256 = fmt.Sprintf("%x", sha256.Sum256(tinyPNG))
+	// A reference-only file still travels as an attachment record so the
+	// model can name it for file tools; its contents are never in the body.
+	reference := store.Attachment{
+		ID: "outline", Filename: "outline.pdf", Path: filepath.Join(t.TempDir(), "outline.pdf"),
+		Kind: "sample", SizeBytes: 4096,
+	}
+	attachments := []store.Attachment{reference, image}
+	// An approved image input records the fingerprint checked on retry.
+	current := store.Message{
+		ID: ulidish(1), ConversationID: conv.ID, Role: "user", Content: "Use the attached notes.",
+		Inputs: []store.MessageInput{
+			{ID: "notes", Name: "notes.md", Kind: "excerpt", Text: excerptText},
+			{ID: "outline", Name: "outline.pdf", Kind: "reference"},
+			{ID: "figure", Name: "figure.png", Kind: "image"},
+		},
+	}
+	if err := db.InsertMessage(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+
+	msgs, notice, err := rt.prepareChatContext(ctx, conv.ID, current.Content, attachments, current.ID, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := msgs[len(msgs)-1]
+
+	// 1. Isi request: excerpt sebagai teks, gambar sebagai part gambar,
+	//    referensi hanya nama — isinya tidak pernah dikirim.
+	if !strings.Contains(last.Content, excerptText) {
+		t.Fatal("approved excerpt was missing from the request body")
+	}
+	if len(last.Images) != 1 || !strings.HasPrefix(last.Images[0], "data:image/png;base64,") {
+		t.Fatalf("selected image was not sent as an image part: %d images", len(last.Images))
+	}
+	if !strings.Contains(last.Content, `attached file "outline.pdf"`) {
+		t.Fatal("reference-only attachment was not introduced to the model by filename")
+	}
+
+	// 2. Tanda terima di notice cocok dengan request, satu baris per input.
+	byKind := map[string]ContextInputReceipt{}
+	for _, receipt := range notice.CurrentInputs {
+		byKind[receipt.Name] = receipt
+	}
+	if got := byKind["notes.md"]; got.Kind != "excerpt" || got.Bytes != len(excerptText) || got.Truncated {
+		t.Fatalf("excerpt receipt = %+v, want %d untruncated bytes", got, len(excerptText))
+	}
+	if got := byKind["outline.pdf"]; got.Kind != "reference" || got.Bytes != 0 {
+		t.Fatalf("reference receipt = %+v, want a reference with no bytes", got)
+	}
+	if got := byKind["figure.png"]; got.Kind != "image" {
+		t.Fatalf("image receipt = %+v, want the selected image to be reported as included", got)
+	}
+	if len(notice.CurrentInputs) != 3 {
+		t.Fatalf("notice lists %d receipts, want 3", len(notice.CurrentInputs))
+	}
+
+	// 3. Saat pesan dibuka ulang, input tersimpan tetap sama dan tidak
+	//    membawa isi gambar maupun isi file referensi.
+	reopened, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(reopened) != 1 || len(reopened[0].Inputs) != 3 {
+		t.Fatalf("reopened message lost its inputs: %+v, %v", reopened, err)
+	}
+	for _, input := range reopened[0].Inputs {
+		switch input.Kind {
+		case "excerpt":
+			if input.Text != excerptText {
+				t.Fatalf("saved excerpt changed: %q", input.Text)
+			}
+		case "reference", "image":
+			if input.Text != "" {
+				t.Fatalf("%s input stored unexpected text %q", input.Kind, input.Text)
+			}
+		}
+	}
+
+	// 4. Giliran berikutnya tidak mengirim ulang gambar: hanya referensi.
+	next := store.Message{ID: ulidish(2), ConversationID: conv.ID, Role: "user", Content: "And now?"}
+	if err := db.InsertMessage(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	msgs2, notice2, err := rt.prepareChatContext(ctx, conv.ID, next.Content, attachments, next.ID, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs2[len(msgs2)-1].Images) != 0 {
+		t.Fatal("a previously attached image was re-sent as image bytes in a later turn")
+	}
+	for _, m := range msgs2 {
+		if strings.Contains(m.Content, "attached image \"figure.png\" (%d bytes)") {
+			t.Fatal("image was re-introduced as a sent image in a later turn")
+		}
+	}
+	for _, receipt := range notice2.CurrentInputs {
+		if receipt.Kind == "image" {
+			t.Fatalf("later turn reported an image as included: %+v", receipt)
+		}
 	}
 }

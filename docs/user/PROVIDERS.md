@@ -72,6 +72,18 @@ Use **Discover models** or **Test endpoint** to refresh the metadata. If the
 provider leaves limits out, Agent1337 uses its default estimate.
 [OpenRouter model metadata](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties) · [Claude model metadata](https://platform.claude.com/docs/en/api/models/list)
 
+The input budget shown in **Context adjusted for this turn** is an estimate
+derived from these limits, not a token count reported by the provider. When
+a request would exceed the budget, older history is summarized and earlier
+tool exchanges from the current turn are shortened so the turn can continue.
+Summary requests use the active provider's route and credentials; the app
+never switches provider or protocol to summarize. After a failed summary
+request, further summary requests for that conversation pause for one minute.
+
+Model discovery can report image input support. The Composer blocks **Send
+image** only when the active model reports that it cannot accept images, and
+shows the capability as unknown when the provider does not report it.
+
 In **Settings → AI Runtime**, choose **Add provider**.
 
 1. Choose a hosted service, local preset or one of the two custom formats.

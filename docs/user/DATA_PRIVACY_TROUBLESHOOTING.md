@@ -50,11 +50,29 @@ the main workspace; projects are data roots, not separate databases.
   typed by you in a visible login window. Treat the profile as sensitive.
 - **Attachments** reference the selected file on disk (not a full copy); the
   workspace database records its path/hash/metadata. Moving or deleting the
-  original file breaks later references. The context builder introduces
-  attachments to the model by filename and metadata rather than embedding full
-  file contents as message text, but tools may read attachments and their
-  bounded summaries/samples/results can enter model context. Explicitly
-  attached images are sent to the configured model provider as vision content.
+  original file breaks later references and previews. What reaches the
+  provider depends on the attachment kind and your choices in the Composer:
+  - **Text files with Include text on** (the default for supported text
+    files): an excerpt of up to 8 KiB per file, 24 KiB total per message, is
+    saved with the message and sent to the provider as part of your message.
+    The Composer shows the exact text that will be sent before you send it.
+  - **Text files with Include text off (Reference only)**: the filename and
+    size are sent so the model can name the file for file tools. The file's
+    contents stay local unless a tool reads it and returns a bounded result
+    to the model.
+  - **Folders**: the folder name is sent; files inside are read only by tools
+    you or the model invoke.
+  - **Images with Send image on**: the image bytes are read from disk and
+    sent as vision content. The Composer blocks this when the selected model
+    reports it cannot accept images. Images over the sharing limit can only
+    be attached by reference.
+  - **Images with Send image off (Reference only)**: only the filename is
+    sent. An image attached to an earlier message is available to later
+    messages by reference only; its bytes are not re-sent.
+  - **Large pastes** become removable blocks saved with the message and sent
+    as text.
+  Tools may read attachments and their bounded summaries/samples/results
+  can enter model context.
 - **Audit trail:** append-only and central; records tool calls/rejections,
   policy/scope blocks, approvals, mode changes, settings changes, provider
   tests, MCP calls, browser login actions, agent events, workspace/playbook
@@ -96,12 +114,22 @@ containing the assembled conversation context and tool definitions:
   finding details derived from targets and attachments. Full raw task log
   tables and full raw log files are not attached automatically by the context
   builder.
-- **Vision images:** images you explicitly attach are read from disk and sent
-  to the configured provider as base64 `image_url` content for vision
-  analysis.
+- **Vision images:** image bytes are sent only for attachments with **Send
+  image** on, in whatever form the active provider's protocol expects
+  (for example base64 `image_url` content on Chat Completions). Reference-
+  only images are not transmitted.
 - **Compaction:** when older history is compacted, a transcript of the dropped
   messages (and the previous summary) is sent to the same provider to produce
-  the summary that later enters model context.
+  the summary that later enters model context. In-turn compaction sends a
+  bounded transcript of the current turn's older tool exchanges the same
+  way. Both use the same route and credentials as the chat itself; the app
+  never switches protocol or provider to summarize. If the summary request
+  fails, a local condensed outline is used instead and no further summary
+  request is made for that conversation for one minute.
+- **Context notices** shown in the chat (**Context adjusted for this turn**)
+  contain only counts, boundaries, input receipts and estimates. They never
+  include message bodies, summary text, tool arguments, outputs or file
+  paths.
 
 Not sent in the model prompt or JSON message body: the active provider API key
 (sent only in the HTTP `Authorization` header to the configured endpoint), MCP
@@ -119,9 +147,34 @@ database as a whole still lacks a global encryption-at-rest guarantee.
   attached are not deleted (they are user-owned disk files).
 - Private sessions do not inject project instructions (`AGENTS.md`/
   `CLAUDE.md`) or the skills index.
+- Closing a private session also clears its in-memory summary cooldown and
+  any unsaved responses for that conversation. Other conversations are
+  unaffected.
 
 ## Troubleshooting
 
+- **Attached file shows as unavailable or changed:** the app references the
+  original file on disk. Restore it to the same path, or attach it again
+  from its current location. For images, the saved fingerprint is checked
+  again when a message is retried; a changed image must be re-attached in a
+  new message. A missing original does not remove the excerpt that was
+  already saved with a sent message.
+- **Excerpt is shorter than the file:** text attachments include up to 8 KiB
+  per file and 24 KiB total. Expand the inclusion label in the Composer to
+  see the exact text that will be sent. Choose **Attach file as reference**,
+  or turn off **Include text**, when you do not want any of its text sent.
+- **Send is blocked with an image attached:** the selected model reports that
+  it cannot accept images. Turn off **Send image** on the attachment or
+  choose an image-capable model. When the provider does not report image
+  capability, the Composer identifies the state as unknown rather than
+  blocking.
+- **Context adjusted for this turn:** the request left out older history or
+  shortened earlier tool exchanges from this turn to fit the model's input
+  budget. Expand the notice for the boundaries and an estimate, and use its
+  links to read the original messages. Everything stays in the transcript.
+- **Summary refresh is paused briefly:** a summary request failed. The last
+  usable saved summary is kept and the app waits one minute before asking
+  the provider again. This never delays a normal message.
 - **Verbose logs:** launch with `AGENT1337_DEBUG=1`; logs go to stderr and
   `<workspace>/logs/app.log`.
 - **Go build/test fails on Linux:** install `pkg-config`, `libgtk-3-dev`, and
