@@ -9,7 +9,7 @@ import { EmptyState } from "./chat/EmptyState";
 import { MessageErrorBoundary } from "./chat/MessageErrorBoundary";
 import { MessageView, messageKey } from "./chat/MessageView";
 import { LiveTurn } from "./chat/LiveTurn";
-import { TurnContextNotice } from "./chat/TurnContextNotice";
+import { ContextAnnouncer, TurnContextNotice } from "./chat/TurnContextNotice";
 import { ResponseOutcome } from "./chat/ResponseOutcome";
 import { useChatFollow } from "./chat/useChatFollow";
 import { AskUserCard, ElicitForm } from "./chat/UserPrompts";
@@ -63,6 +63,7 @@ export function ChatArea({
   const turnPartial = useChatStore((s) => s.turnPartial);
   const partialRunId = useChatStore((s) => s.partialRunId);
   const contextNotice = useChatStore((s) => s.contextNotice);
+  const contextAnnouncement = useChatStore((s) => s.contextAnnouncement);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
   const asks = useChatStore((s) => s.asks);
@@ -302,6 +303,12 @@ export function ChatArea({
             {/* finalizing = giliran sudah selesai, riwayat DB belum tiba:
                 timeline live tetap tampil (tanpa spinner) sampai baris
                 final menggantikannya dalam satu update. */}
+            {/* Live region for in-turn adjustments. Mounted for the whole
+                active turn, BEFORE any adjustment, so the first announcement
+                is a change inside an existing region. Empty text = silent. */}
+            {(streaming || finalizing) && (
+              <ContextAnnouncer text={contextAnnouncement} />
+            )}
             {contextNotice && (
               <TurnContextNotice
                 notice={contextNotice}

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -126,26 +127,42 @@ func (r *Runtime) compactLoopContext(
 
 	nextSummary := ""
 	disposition := ContextInTurnCondensed
+	// Bukti permintaan ke provider, dicatat terpisah dari disposisi isi.
+	// "none" = tidak ada yang dikirim (belum ada client, jeda aktif, atau
+	// tidak ada transkrip); "failed"/"canceled" = isi SUDAH dikirim lalu
+	// tidak ada jawaban yang dipakai. UI tidak boleh menyimpulkan yang satu
+	// dari yang lain.
+	request := SummaryRequestNone
+	paused := r.summaryPaused(convID)
 	// Penjumlah dilewati selama jeda setelah kegagalan terakhir (kebijakan
 	// yang sama dengan jalur riwayat tersimpan): provider yang tumbang
 	// tidak menerima satu panggilan ringkasan lagi di setiap kompaksi.
 	// Pembatalan (Stop) BUKAN kegagalan provider dan tidak memulai jeda.
-	if transcript != "" && r.summarize != nil && !r.summaryPaused(convID) {
+	if transcript != "" && r.summarize != nil && !paused {
 		summary, err := r.summarize(ctx, client, buildCompactionPrompt(prevSummary, transcript))
 		switch {
 		case ctx.Err() != nil:
+			// Permintaan sudah dikirim; dibatalkan sebelum jawaban dipakai.
+			request = SummaryRequestCanceled
 			r.log.Info("agent: in-turn compaction summarizer canceled, using condensed history", "conv", convID)
+		case errors.Is(err, errNoSummaryClient):
+			// Tidak ada client giliran: tidak ada yang dikirim, bukan gagal.
+			request = SummaryRequestNone
 		case err != nil || strings.TrimSpace(summary) == "":
 			// Kegagalan dan jawaban kosong diperlakukan sama: provider yang
 			// tidak menyelesaikan ringkasan tidak boleh dipanggil lagi di
 			// kompaksi berikutnya. Jalur riwayat tersimpan juga menolak
-			// ringkasan kosong (errIncompleteCompaction).
+			// ringkasan kosong (errIncompleteCompaction). Isi percakapan
+			// SUDAH dikirim untuk permintaan ini — itu yang dilaporkan.
+			request = SummaryRequestFailed
 			r.pauseSummaries(convID)
+			paused = true
 			r.log.Warn("agent: in-turn compaction summarizer failed, using condensed history",
 				"conv", convID, "err", err)
 		default:
 			nextSummary = truncateStr(strings.TrimSpace(summary), compactionSummaryMaxChars)
 			disposition = ContextInTurnSummary
+			request = SummaryRequestSucceeded
 		}
 	}
 	if nextSummary == "" {
@@ -205,6 +222,8 @@ func (r *Runtime) compactLoopContext(
 		Revision:        state.revision,
 		Exchanges:       nextCount,
 		Disposition:     disposition,
+		SummaryRequest:  request,
+		Paused:          paused,
 		EstimatedTokens: estimateContextTokens(out, tools),
 		InputBudget:     budget,
 	}

@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState } from "react";
 import { includedTextLabel } from "../../lib/chatInputText";
+import {
+  CONSEQUENCE,
+  REASSURANCE,
+  inTurnHeadline,
+  summaryEvidenceSentence,
+} from "../../lib/contextNoticeText";
 import type { ChatContextEvent } from "../../lib/wails";
 
 interface TurnContextNoticeProps {
@@ -12,25 +17,20 @@ function countLabel(n: number, singular: string, plural: string): string {
   return n === 1 ? `1 ${singular}` : `${n.toLocaleString()} ${plural}`;
 }
 
-// Penyesuaian in-turn digambarkan dengan bahasa biasa, bukan istilah teknis.
-// "condensed" = transkrip ringkas lokal; "omitted" = dibuang tanpa digest.
-function inTurnHeadline(exchanges: number, disposition: "summary" | "condensed" | "omitted"): string {
-  const what = countLabel(exchanges, "earlier exchange was", "earlier exchanges were");
-  switch (disposition) {
-    case "summary":
-      return `${what} replaced with a short summary for this request.`;
-    case "condensed":
-      return `${what} shortened for this request.`;
-    default:
-      return `${what} left out of this request.`;
-  }
+/**
+ * ContextAnnouncer is the polite live region for in-turn adjustments. It is
+ * mounted whenever a turn is active — BEFORE any adjustment arrives — so the
+ * first announcement is a text change inside an existing region, which is
+ * what screen readers announce. It lives outside the disclosure and outside
+ * the transcript, so collapsing or scrolling never hides it.
+ */
+export function ContextAnnouncer({ text }: { text: string }) {
+  return (
+    <span role="status" aria-live="polite" className="sr-only chat-context-announce">
+      {text}
+    </span>
+  );
 }
-
-const IN_TURN_DETAILS: Record<"summary" | "condensed" | "omitted", string> = {
-  summary: "The model continues from a summary it wrote of those exchanges.",
-  condensed: "A local outline of those exchanges is used instead; the model was not asked to summarize them.",
-  omitted: "No summary of those exchanges was included, so the model is working from the most recent results only.",
-};
 
 export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNoticeProps) {
   const first = notice.omittedRange?.firstMessageId;
@@ -40,34 +40,17 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
   const inTurn = notice.inTurn;
   // Label summary tetap pendek dan konstan supaya disclosure tertutup tidak
   // melebar di jendela sempit (520px) dan tidak berubah-ubah saat estimasi
-  // token diperbarui. Hasil penyesuaian ada di dalam dan di pengumuman.
+  // token diperbarui. Hasil penyesuaian ada di dalam; pengumuman ada di
+  // ContextAnnouncer.
   const summaryLabel = "Context adjusted for this turn";
-
-  // Pengumuman sopan hanya saat HASIL yang terlihat berubah — bukan setiap
-  // kali estimasi token diperbarui, supaya pembaca layar tidak dibuang.
-  const outcomeKey = inTurn
-    ? `${inTurn.disposition}:${inTurn.exchanges}`
-    : "";
-  const lastAnnounced = useRef<string | null>(null);
-  const [announcement, setAnnouncement] = useState("");
-  useEffect(() => {
-    if (inTurn && outcomeKey && outcomeKey !== lastAnnounced.current) {
-      lastAnnounced.current = outcomeKey;
-      // Pengumuman menyebut kalimat yang sama dengan yang terlihat, supaya
-      // pembaca layar dan pembaca layar mata menerima hasil yang identik.
-      setAnnouncement(inTurnHeadline(inTurn.exchanges, inTurn.disposition));
-    }
-  }, [outcomeKey, inTurn]);
-
-  // Kalimat penenang yang sama untuk tampilan dan pengumuman.
-  const reassurance = "They remain in the transcript.";
+  const headline = inTurn ? inTurnHeadline(inTurn.exchanges, inTurn.disposition) : "";
+  // Evidence and consequence are independent: what is in the request versus
+  // what happened at the provider.
+  const evidence = inTurn ? summaryEvidenceSentence(inTurn.summaryRequest, inTurn.paused) : "";
 
   return (
     <details className="chat-work chat-context-notice">
       <summary>{summaryLabel}</summary>
-      {announcement && (
-        <p role="status" aria-live="polite" className="sr-only">{announcement} {reassurance}</p>
-      )}
       <div className="chat-context-details">
         <p>
           {/* Estimasi diberi label eksplisit: ini perkiraan, bukan hitungan
@@ -76,8 +59,8 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
         </p>
         {inTurn && (
           <div className="chat-context-in-turn">
-            <p>{inTurnHeadline(inTurn.exchanges, inTurn.disposition)} {reassurance}</p>
-            <p>{IN_TURN_DETAILS[inTurn.disposition]}</p>
+            <p>{headline} {REASSURANCE}</p>
+            <p>{CONSEQUENCE[inTurn.disposition]} {evidence}</p>
           </div>
         )}
         {notice.omittedMessages > 0 && (

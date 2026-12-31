@@ -229,6 +229,11 @@ export interface ChatContextEvent {
    * initial history notice and on older payloads. `revision` is monotonic
    * per run; `exchanges` is the cumulative count of affected tool
    * exchanges, kept separate from `omittedMessages` (stored history rows).
+   *
+   * `disposition` describes what is IN the request; `summaryRequest`
+   * describes what happened at the provider. They are independent: a
+   * `condensed` digest can follow "not asked" or "asked and failed".
+   * `summaryRequest` is absent on older payloads and means unknown.
    */
   inTurn?: {
     revision: number;
@@ -236,5 +241,7 @@ export interface ChatContextEvent {
     disposition: "summary" | "condensed" | "omitted";
     estimatedTokens: number;
     inputBudget: number;
+    summaryRequest?: "none" | "succeeded" | "failed" | "canceled";
+    paused?: boolean;
   };
 }

@@ -26,6 +26,7 @@ import {
   type ProviderStatusEvent,
   type QueuedMessage,
 } from "../lib/wails";
+import { contextAnnouncementFor, contextOutcomeKey } from "../lib/contextNoticeText";
 
 /**
  * Satu kegagalan giliran, sudah diklasifikasikan backend (`kind`) supaya
@@ -136,6 +137,13 @@ interface ChatState {
   partialRunId: string | null;
   contextNotice: ChatContextEvent | null;
   applyContextNotice: (event: ChatContextEvent) => void;
+  /**
+   * Teks pengumuman sopan terakhir untuk penyesuaian in-turn (pembaca
+   * layar). Disimpan di store supaya live region yang selalu terpasang
+   * selama giliran aktif bisa membacanya; region harus SUDAH ada di DOM
+   * sebelum isi pertama tiba, kalau tidak pembaca layar tidak mengumumkan.
+   */
+  contextAnnouncement: string;
   /**
    * Giliran terakhir berakhir dengan task masih diparkir di confirmation
    * gate — tampilkan "menunggu persetujuan", bukan kondisi selesai.
@@ -273,6 +281,7 @@ function startTurnState() {
     turnPartial: false as const,
     partialRunId: null,
     contextNotice: null,
+    contextAnnouncement: "",
     turnAwaitingGate: false,
     finalizing: false,
     turnStartedAt: Date.now(),
@@ -301,6 +310,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   turnPartial: false,
   partialRunId: null,
   contextNotice: null,
+  contextAnnouncement: "",
   turnAwaitingGate: false,
   providerStatus: null,
   providerConfigured: null,
@@ -382,6 +392,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnPartial: false,
         partialRunId: null,
         contextNotice: null,
+        contextAnnouncement: "",
         turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: nextDraft.text,
@@ -425,6 +436,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnPartial: false,
         partialRunId: null,
         contextNotice: null,
+        contextAnnouncement: "",
         turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: nextDraft.text,
@@ -520,6 +532,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnPartial: false,
         partialRunId: null,
         contextNotice: null,
+        contextAnnouncement: "",
         turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: "",
@@ -747,6 +760,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (event.inTurn) {
         const previous = current?.inTurn;
         if (previous && event.inTurn.revision <= previous.revision) return state;
+        // Announce only when the visible OUTCOME changes: disposition,
+        // exchange count, or provider evidence — never the estimate alone.
+        const changed = contextOutcomeKey(event.inTurn) !== contextOutcomeKey(previous);
+        const announcement = changed ? contextAnnouncementFor(event.inTurn) : state.contextAnnouncement;
         // Notice awal (riwayat) datang dengan runId yang sama; bila belum
         // ada, penyesuaian in-turn pertama berdiri sendiri.
         return {
@@ -764,6 +781,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             estimatedTokens: event.inTurn.estimatedTokens,
             inputBudget: event.inTurn.inputBudget,
           },
+          contextAnnouncement: announcement,
         };
       }
       // Notice riwayat awal (atau payload lama tanpa inTurn): timpa utuh,

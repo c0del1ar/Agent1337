@@ -801,15 +801,38 @@ type ContextUsage struct {
 	InTurn *ContextInTurn `json:"inTurn,omitempty"`
 }
 
-// Disposisi ringkasan in-turn: apa yang benar-benar dikirim ke model.
+// Disposisi ringkasan in-turn: apa yang BENAR-BENAR ada di request. Ini
+// fakta tentang isi request, terpisah dari bukti permintaan ke provider
+// (lihat ContextSummaryRequest) — keduanya tidak boleh dicampur, karena
+// "ringkasan lokal dipakai" bisa terjadi baik karena provider tidak diminta
+// maupun karena diminta lalu gagal.
 const (
 	// ContextInTurnSummary: ringkasan yang dihasilkan model disertakan.
 	ContextInTurnSummary = "summary"
-	// ContextInTurnCondensed: transkrip ringkas lokal (tanpa panggilan
-	// model) disertakan.
+	// ContextInTurnCondensed: transkrip ringkas lokal disertakan.
 	ContextInTurnCondensed = "condensed"
 	// ContextInTurnOmitted: pertukaran dibuang tanpa digest apa pun.
 	ContextInTurnOmitted = "omitted"
+)
+
+// ContextSummaryRequest adalah bukti apa yang terjadi pada permintaan
+// ringkasan ke provider untuk satu penyesuaian. UI tidak boleh mengklaim
+// "tidak dikirim" atau "berhasil" tanpa bukti di sini. Nilai kosong berarti
+// payload lama tanpa bukti (treat as unknown).
+const (
+	// SummaryRequestNone: provider tidak diminta (tidak ada client, atau
+	// jeda setelah kegagalan sebelumnya). Tidak ada yang dikirim.
+	SummaryRequestNone = "none"
+	// SummaryRequestSucceeded: provider menerima permintaan dan mengembalikan
+	// ringkasan yang dipakai.
+	SummaryRequestSucceeded = "succeeded"
+	// SummaryRequestFailed: provider menerima permintaan lalu menjawab
+	// dengan error atau jawaban kosong/tidak lengkap. ISI PERCAKAPAN SUDAH
+	// DIKIRIM ke provider untuk permintaan itu.
+	SummaryRequestFailed = "failed"
+	// SummaryRequestCanceled: permintaan dikirim lalu dibatalkan (Stop)
+	// sebelum jawaban. Isi sudah dikirim; tidak ada jawaban yang dipakai.
+	SummaryRequestCanceled = "canceled"
 )
 
 // ContextInTurn adalah bagian opsional dari notice konteks yang
@@ -823,6 +846,16 @@ type ContextInTurn struct {
 	Disposition     string `json:"disposition"`
 	EstimatedTokens int    `json:"estimatedTokens"`
 	InputBudget     int    `json:"inputBudget"`
+	// SummaryRequest adalah bukti permintaan ke provider (salah satu
+	// ContextSummaryRequest). Omitempty supaya payload lama tetap sah; UI
+	// menganggap kosong sebagai "tidak diketahui" dan tidak mengklaim apa pun
+	// tentang transmisi.
+	SummaryRequest string `json:"summaryRequest,omitempty"`
+	// Paused true bila penyesuaian ini menyisakan jeda penjumlahan aktif
+	// (setelah kegagalan). Dilaporkan terpisah dari SummaryRequest supaya
+	// status jeda tetap terlihat pada penyesuaian berikutnya yang tidak
+	// meminta ke provider.
+	Paused bool `json:"paused,omitempty"`
 }
 
 type ContextMessageRange struct {

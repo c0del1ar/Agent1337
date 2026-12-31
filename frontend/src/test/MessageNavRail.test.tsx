@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ChatArea } from "../components/ChatArea";
 import { useChatStore } from "../stores/chatStore";
-import type { ChatMessageRow } from "../lib/wails";
+import type { ChatContextEvent, ChatMessageRow } from "../lib/wails";
 
 /**
  * Rail riwayat: peta pesan user di tepi kanan chat. Klik satu tanda
@@ -42,6 +42,14 @@ function mount(rows: ChatMessageRow[]) {
   });
   return render(<ChatArea busy={false} onRetry={() => undefined} onContinue={() => undefined} />);
 }
+
+/**
+ * The production UI formats numbers with the user's locale (toLocaleString
+ * with no explicit locale). Expectations are built the SAME way, so they
+ * stay exact under any host locale (id_ID renders 9.001, en_US renders
+ * 9,001) instead of assuming one separator.
+ */
+const fmt = (n: number) => n.toLocaleString();
 
 describe("message history rail", () => {
   beforeEach(() => {
@@ -137,7 +145,7 @@ describe("message history rail", () => {
     expect(screen.getByText("Context adjusted for this turn")).toBeVisible();
     act(() => store.applyLocalUser("c1", "Next question", { id: "queued-user", submissionState: "queued" }));
     fireEvent.click(screen.getByText("Context adjusted for this turn"));
-    expect(screen.getByText(/Excerpt included/)).toHaveTextContent("512 bytes");
+    expect(screen.getByText(/Excerpt included/)).toHaveTextContent(`${fmt(512)} bytes`);
     expect(screen.getByText(/Reference only/)).toHaveTextContent("figure.png");
     expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show last omitted message" })).toBeInTheDocument();
@@ -157,26 +165,38 @@ describe("message history rail", () => {
     expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
   });
 
-  it("shows one notice with history and in-turn adjustments, with plain outcomes and a labeled estimate", () => {
+  const inTurnEvent = (
+    over: Partial<ChatContextEvent["inTurn"]> & { revision: number },
+    runId = "active",
+  ): ChatContextEvent => ({
+    convId: "c1", runId, estimatedTokens: 9000 + over.revision, inputBudget: 16000,
+    omittedMessages: 0, compactedMessages: 0,
+    inTurn: {
+      exchanges: 2, disposition: "summary", estimatedTokens: 9000 + over.revision, inputBudget: 16000,
+      summaryRequest: "succeeded", ...over,
+    },
+  });
+  const historyNotice: ChatContextEvent = {
+    convId: "c1", runId: "active", estimatedTokens: 2800, inputBudget: 16000,
+    omittedMessages: 2, compactedMessages: 1, summaryThrough: "u0",
+    omittedRange: { firstMessageId: "u0", lastMessageId: "a0" },
+    currentInputs: [{ name: "notes.md", kind: "excerpt", truncated: true, bytes: 512 }],
+    summaryRefresh: "failed",
+  };
+  const liveRegion = () => document.querySelector(".chat-context-announce") as HTMLElement | null;
+
+  it("shows one notice combining history and in-turn adjustments, with plain outcomes and a labeled estimate", () => {
     mount(conversation(3));
     const store = useChatStore.getState();
-    const base = {
-      convId: "c1", runId: "active", estimatedTokens: 2800, inputBudget: 16000,
-      omittedMessages: 2, compactedMessages: 1, summaryThrough: "u0",
-      omittedRange: { firstMessageId: "u0", lastMessageId: "a0" },
-      currentInputs: [{ name: "notes.md", kind: "excerpt" as const, truncated: true, bytes: 512 }],
-    };
     act(() => {
       store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
-      store.applyContextNotice(base);
-      store.applyContextNotice({
-        convId: "c1", runId: "active", estimatedTokens: 9100, inputBudget: 16000,
-        omittedMessages: 0, compactedMessages: 0,
-        inTurn: { revision: 1, exchanges: 2, disposition: "summary", estimatedTokens: 9100, inputBudget: 16000 },
-      });
+      store.applyContextNotice(historyNotice);
+      store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 2 }));
     });
-    // Exactly one disclosure, still the same compact summary.
+    // Exactly one disclosure and one live region; the same compact summary.
     expect(screen.getAllByText("Context adjusted for this turn")).toHaveLength(1);
+    expect(document.querySelectorAll("details.chat-context-notice")).toHaveLength(1);
+    expect(document.querySelectorAll(".chat-context-announce")).toHaveLength(1);
     fireEvent.click(screen.getByText("Context adjusted for this turn"));
 
     // In-turn outcome in plain words, distinct from the history omission.
@@ -185,53 +205,128 @@ describe("message history rail", () => {
     expect(outcomes).toHaveLength(2);
     for (const el of outcomes) expect(el).toHaveTextContent("They remain in the transcript.");
     expect(screen.getByText(/2 earlier messages were left out of the full-text request/)).toBeInTheDocument();
+    // Evidence: a successful provider summary is stated as such.
+    expect(screen.getAllByText(/The model wrote the summary\./).length).toBe(2);
     // History links and the saved-summary boundary survive the in-turn merge.
     expect(screen.getByRole("button", { name: "Show last omitted message" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show last summarized message" })).toBeInTheDocument();
     expect(screen.getByText(/Excerpt included/)).toHaveTextContent("512 bytes");
     // The estimate is explicitly labeled and reflects the latest request.
-    expect(screen.getByText(/Estimated input/)).toHaveTextContent("9,100 of 16,000 tokens (estimate).");
+    expect(screen.getByText(/Estimated input/)).toHaveTextContent(`${fmt(9001)} of ${fmt(16000)} tokens (estimate).`);
 
-    // A repeated update with the same outcome does not re-announce.
-    const statusBefore = screen.getAllByRole("status").map((el) => el.textContent);
-    act(() => store.applyContextNotice({
-      convId: "c1", runId: "active", estimatedTokens: 9400, inputBudget: 16000,
-      omittedMessages: 0, compactedMessages: 0,
-      inTurn: { revision: 1, exchanges: 2, disposition: "summary", estimatedTokens: 9400, inputBudget: 16000 },
-    }));
-    // Stale/duplicate revision is ignored entirely.
-    expect(screen.getByText(/Estimated input/)).toHaveTextContent("9,100 of 16,000");
-    expect(screen.getAllByRole("status").map((el) => el.textContent)).toEqual(statusBefore);
+    // A duplicate revision is ignored entirely: no text change, no re-announce.
+    const announcedBefore = liveRegion()!.textContent;
+    const estimateBefore = screen.getByText(/Estimated input/).textContent;
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 9, disposition: "omitted" })));
+    expect(screen.getByText(/Estimated input/).textContent).toBe(estimateBefore);
+    expect(liveRegion()!.textContent).toBe(announcedBefore);
+    expect(screen.getAllByText(/2 earlier exchanges were replaced with a short summary/).length).toBe(2);
 
-    // Outcome changes: condensed, then omitted.
-    act(() => store.applyContextNotice({
-      convId: "c1", runId: "active", estimatedTokens: 9500, inputBudget: 16000,
-      omittedMessages: 0, compactedMessages: 0,
-      inTurn: { revision: 2, exchanges: 3, disposition: "condensed", estimatedTokens: 9500, inputBudget: 16000 },
-    }));
+    // Same outcome, only the token estimate changed: not announced again.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 2 })));
+    expect(screen.getByText(/Estimated input/)).toHaveTextContent(`${fmt(9002)} of ${fmt(16000)} tokens (estimate).`);
+    expect(liveRegion()!.textContent).toBe(announcedBefore);
+
+    // Outcome changes to condensed AFTER a failed provider request: the copy
+    // must say the exchanges WERE sent, never "the model was not asked".
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 3, disposition: "condensed", summaryRequest: "failed", paused: true })));
     expect(screen.getAllByText(/3 earlier exchanges were shortened for this request/).length).toBe(2);
-    expect(screen.getByText(/local outline of those exchanges/)).toBeInTheDocument();
-    expect(screen.getByText(/Estimated input/)).toHaveTextContent("9,500 of 16,000 tokens (estimate).");
-    // Exactly one polite in-turn announcement, and it carries the changed outcome.
-    // (The history refresh notice is a separate, pre-existing status region.)
-    const live = screen.getAllByRole("status").filter((el) => /earlier exchange/.test(el.textContent ?? ""));
-    expect(live).toHaveLength(1);
-    expect(live[0]).toHaveTextContent("3 earlier exchanges were shortened for this request. They remain in the transcript.");
-    // The superseded outcome is no longer announced or shown.
-    expect(screen.queryByText(/2 earlier exchanges were replaced/)).toBeNull();
+    expect(screen.getAllByText(/were sent to the provider to summarize, but it did not return a usable summary/).length).toBe(2);
+    expect(screen.queryByText(/was not asked to summarize/)).toBeNull();
+    expect(screen.getByText(/A local outline of those exchanges is used instead/)).toBeInTheDocument();
+    expect(screen.getByText(/Estimated input/)).toHaveTextContent(`${fmt(9003)} of ${fmt(16000)} tokens (estimate).`);
+    expect(liveRegion()!.textContent).not.toBe(announcedBefore);
+    expect(liveRegion()!.textContent).toContain("were sent to the provider to summarize");
 
-    act(() => store.applyContextNotice({
-      convId: "c1", runId: "active", estimatedTokens: 9600, inputBudget: 16000,
-      omittedMessages: 0, compactedMessages: 0,
-      inTurn: { revision: 3, exchanges: 4, disposition: "omitted", estimatedTokens: 9600, inputBudget: 16000 },
-    }));
-    const omitted = screen.getAllByText(/4 earlier exchanges were left out of this request/);
-    expect(omitted.length).toBe(2);
-    for (const el of omitted) expect(el).toHaveTextContent("They remain in the transcript.");
-    expect(screen.getByText(/No summary of those exchanges was included/)).toBeInTheDocument();
-    // History links and receipts are still intact after three merges.
+    // Deferred: a later adjustment while paused. Not asked, and says why.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 4, exchanges: 4, disposition: "condensed", summaryRequest: "none", paused: true })));
+    expect(screen.getAllByText(/was not asked to summarize them because an earlier summary request failed/).length).toBe(2);
+    expect(screen.queryByText(/were sent to the provider/)).toBeNull();
+
+    // Canceled: sent, then stopped. Not described as a failure.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 5, exchanges: 5, disposition: "condensed", summaryRequest: "canceled" })));
+    expect(screen.getAllByText(/were sent to the provider to summarize, but the request was stopped/).length).toBe(2);
+
+    // Omitted for budget: a successful summary was produced, then dropped.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 6, exchanges: 6, disposition: "omitted", summaryRequest: "succeeded" })));
+    expect(screen.getByText(/No summary of those exchanges is included/)).toBeInTheDocument();
+    expect(screen.getAllByText(/The model wrote the summary\./).length).toBe(2);
+
+    // Older payload without evidence: nothing is claimed about transmission.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 7, exchanges: 7, disposition: "condensed", summaryRequest: undefined, paused: undefined })));
+    expect(screen.getAllByText(/7 earlier exchanges were shortened for this request/).length).toBe(2);
+    // The announcement for this outcome makes no provider claim either.
+    expect(liveRegion()!.textContent).not.toContain("provider");
+
+    // History links and receipts are still intact after many merges.
     expect(screen.getByRole("button", { name: "Show last omitted message" })).toBeInTheDocument();
     expect(screen.getByText(/Excerpt included/)).toHaveTextContent("512 bytes");
+  });
+
+  it("keeps the live announcement accessible while the disclosure is collapsed", () => {
+    mount(conversation(3));
+    const store = useChatStore.getState();
+    // The live region exists BEFORE any adjustment, so the first
+    // announcement is a change to an existing region rather than a new node.
+    act(() => {
+      store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
+      store.applyContextNotice(historyNotice);
+    });
+    const region = liveRegion();
+    expect(region).not.toBeNull();
+    expect(region!.getAttribute("aria-live")).toBe("polite");
+    expect(region!.closest("details")).toBeNull();
+    const details = document.querySelector("details.chat-context-notice") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.contains(region)).toBe(false);
+
+    // First in-turn update arrives while collapsed.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 1 })));
+    expect(details.open).toBe(false);
+    expect(region!.textContent).toContain("2 earlier exchanges were replaced with a short summary");
+    // The live region is the same node: only its text changed.
+    expect(liveRegion()).toBe(region);
+
+    // Subsequent update while collapsed, with a changed outcome.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 2, exchanges: 4, disposition: "condensed", summaryRequest: "failed", paused: true })));
+    expect(details.open).toBe(false);
+    expect(liveRegion()).toBe(region);
+    expect(region!.textContent).toContain("4 earlier exchanges were shortened for this request");
+    expect(region!.textContent).toContain("They remain in the transcript.");
+
+    // Expanded disclosure: the live region is still outside and unchanged.
+    fireEvent.click(screen.getByText("Context adjusted for this turn"));
+    expect(details.open).toBe(true);
+    expect(liveRegion()).toBe(region);
+    expect(details.contains(region)).toBe(false);
+  });
+
+  it("announces once for a new run and clears on conversation switch", () => {
+    mount(conversation(3));
+    const store = useChatStore.getState();
+    act(() => store.applyTurnStart({ convId: "c1", runId: "run-1", msgId: "m1" }));
+    // Mounted by the turn start, before any adjustment: a screen reader can
+    // only announce a CHANGE inside an existing live region.
+    expect(liveRegion()).not.toBeNull();
+    expect(liveRegion()!.textContent).toBe("");
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 2 }, "run-1")));
+    const first = liveRegion()!.textContent;
+    expect(first).toContain("2 earlier exchanges were replaced");
+    // Same outcome in the same run: no re-announce for a revision bump alone.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 2, exchanges: 2 }, "run-1")));
+    expect(liveRegion()!.textContent).toBe(first);
+    // An event from the previous run is ignored by the new run, even if its
+    // outcome would differ: run ownership is enforced before anything else.
+    act(() => store.applyTurnStart({ convId: "c1", runId: "run-2", msgId: "m2" }));
+    expect(liveRegion()!.textContent).toBe("");
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 9, exchanges: 9, disposition: "omitted" }, "run-1")));
+    expect(liveRegion()!.textContent).toBe("");
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 3 }, "run-2")));
+    expect(liveRegion()!.textContent).toContain("3 earlier exchanges were replaced");
+    // Switching conversations removes the notice and its live region.
+    act(() => store.setActive({ id: "c2", title: "Other", createdAt: 1, updatedAt: 1, messages: [] }));
+    expect(liveRegion()).toBeNull();
+    expect(screen.queryByText("Context adjusted for this turn")).toBeNull();
   });
 
   it("renders a first in-turn adjustment with no initial notice and keeps the disclosure stable", () => {
@@ -239,11 +334,7 @@ describe("message history rail", () => {
     const store = useChatStore.getState();
     act(() => {
       store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
-      store.applyContextNotice({
-        convId: "c1", runId: "active", estimatedTokens: 7000, inputBudget: 16000,
-        omittedMessages: 0, compactedMessages: 0,
-        inTurn: { revision: 1, exchanges: 1, disposition: "condensed", estimatedTokens: 7000, inputBudget: 16000 },
-      });
+      store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 1, disposition: "condensed", summaryRequest: "none", paused: false }));
     });
     const summary = screen.getByText("Context adjusted for this turn");
     const details = summary.closest("details") as HTMLDetailsElement;
@@ -253,15 +344,13 @@ describe("message history rail", () => {
     expect(details.open).toBe(true);
     const scroll = container.querySelector(".chat-scroll") as HTMLElement;
     scroll.scrollTop = 320;
-    act(() => store.applyContextNotice({
-      convId: "c1", runId: "active", estimatedTokens: 8000, inputBudget: 16000,
-      omittedMessages: 0, compactedMessages: 0,
-      inTurn: { revision: 2, exchanges: 2, disposition: "condensed", estimatedTokens: 8000, inputBudget: 16000 },
-    }));
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 2, exchanges: 2, disposition: "condensed", summaryRequest: "none", paused: false })));
     expect(details.open).toBe(true);
     expect(scroll.scrollTop).toBe(320);
     expect(screen.queryByText(/1 earlier exchange was shortened for this request/)).toBeNull();
     expect(screen.getAllByText(/2 earlier exchanges were shortened for this request/).length).toBe(2);
+    // Not asked, and no pause: stated plainly.
+    expect(screen.getAllByText(/The provider was not asked to summarize them\./).length).toBe(2);
     // No history jumps are invented for an in-turn-only notice.
     expect(screen.queryByRole("button", { name: /Show (last|first) (omitted|summarized) message/ })).toBeNull();
   });

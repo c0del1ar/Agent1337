@@ -175,6 +175,10 @@ func TestInTurnEventMatchesRequest_SummaryIncluded(t *testing.T) {
 	if it.Disposition != ContextInTurnSummary {
 		t.Fatalf("disposition = %q, want %q", it.Disposition, ContextInTurnSummary)
 	}
+	// Evidence: the provider was asked and its summary is what was used.
+	if it.SummaryRequest != SummaryRequestSucceeded || it.Paused {
+		t.Fatalf("summary evidence = %q paused=%t, want succeeded and not paused", it.SummaryRequest, it.Paused)
+	}
 	if it.Revision != len(events) {
 		t.Fatalf("revision = %d, want %d (monotonic, one per adjustment)", it.Revision, len(events))
 	}
@@ -222,9 +226,16 @@ func TestInTurnEventMatchesRequest_FallbackIncluded(t *testing.T) {
 	if len(events) == 0 {
 		t.Fatal("no in-turn chat:context event was emitted")
 	}
-	it := events[len(events)-1].InTurn
+	// The FIRST adjustment is the one that asked the provider and failed;
+	// later ones in the same turn are deferred while paused.
+	it := events[0].InTurn
 	if it == nil || it.Disposition != ContextInTurnCondensed {
-		t.Fatalf("want condensed disposition, got %+v", events[len(events)-1])
+		t.Fatalf("want condensed disposition, got %+v", events[0])
+	}
+	// The content was SENT to the provider for this request and the provider
+	// failed. The UI must be able to say so; it must not claim "not asked".
+	if it.SummaryRequest != SummaryRequestFailed || !it.Paused {
+		t.Fatalf("failed-summary evidence = %q paused=%t, want failed and paused", it.SummaryRequest, it.Paused)
 	}
 	req := f.lastRequest()
 	if !hasInTurnDigest(req) || !strings.Contains(digestBody(req), "Condensed earlier tool activity") {
@@ -252,6 +263,11 @@ func TestInTurnEventMatchesRequest_DigestOmitted(t *testing.T) {
 	it := events[len(events)-1].InTurn
 	if it == nil || it.Disposition != ContextInTurnOmitted {
 		t.Fatalf("want omitted disposition, got %+v", events[len(events)-1])
+	}
+	// Disposition (omitted) and evidence (provider succeeded) are independent
+	// facts: a successful summary can still be dropped for budget reasons.
+	if it.SummaryRequest != SummaryRequestSucceeded {
+		t.Fatalf("omitted-digest evidence = %q, want succeeded (summary produced, then dropped)", it.SummaryRequest)
 	}
 	if hasInTurnDigest(f.lastRequest()) {
 		t.Fatal("request carries a digest although the event reported it omitted")
@@ -391,5 +407,72 @@ func TestInTurnEvent_CarriesRunAndConversationIdentity(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatal("no chat:context events recorded")
+	}
+}
+
+// TestInTurnEventEvidence_DeferredAndCanceled: bukti permintaan untuk dua
+// keadaan yang TIDAK mengirim apa pun, atau mengirim lalu dibatalkan.
+//   - deferred: setelah kegagalan, kompaksi berikutnya tidak meminta ke
+//     provider (none) dan jeda aktif dilaporkan (paused).
+//   - canceled: permintaan dikirim lalu Stop sebelum jawaban (canceled),
+//     tanpa jeda.
+func TestInTurnEventEvidence_DeferredAndCanceled(t *testing.T) {
+	f := newInTurnFixture(t, 6, func(context.Context, *llm.Client, string) (string, error) {
+		return "", errors.New("provider down")
+	}, 2500)
+	if out := f.run(t, "c-evidence", "run-evidence"); out.err != nil {
+		t.Fatal(out.err)
+	}
+	events := contextEvents(f.emit, "run-evidence")
+	if len(events) < 2 {
+		t.Fatalf("want at least 2 adjustments, got %d", len(events))
+	}
+	first, later := events[0].InTurn, events[len(events)-1].InTurn
+	if first.SummaryRequest != SummaryRequestFailed {
+		t.Fatalf("first adjustment evidence = %q, want failed", first.SummaryRequest)
+	}
+	// Later adjustments in the same turn: the provider is NOT asked again
+	// while paused, and the pause is reported independently.
+	if later.SummaryRequest != SummaryRequestNone || !later.Paused {
+		t.Fatalf("deferred evidence = %q paused=%t, want none and paused", later.SummaryRequest, later.Paused)
+	}
+	if later.Disposition != ContextInTurnCondensed {
+		t.Fatalf("deferred disposition = %q, want condensed", later.Disposition)
+	}
+}
+
+// TestInTurnEventEvidence_Canceled: Stop saat penjumlah berjalan — bukti
+// "canceled" (isi sudah dikirim), bukan "none" dan bukan "failed".
+func TestInTurnEventEvidence_Canceled(t *testing.T) {
+	script := &exchangeScript{rounds: 3}
+	rt, base := inTurnRuntime(t, script)
+	_, emit := rt, newCollector()
+	rt.emit = emit
+	entered := make(chan struct{})
+	rt.summarize = func(ctx context.Context, _ *llm.Client, _ string) (string, error) {
+		close(entered)
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan loopOutcome, 1)
+	go func() {
+		done <- rt.runAgentLoop(ctx, loopSpec{
+			msgs: base, convID: "c-cancel-evidence", msgID: "m", runID: "run-cancel-evidence", taskConvID: "c", emit: true,
+		})
+	}()
+	<-entered
+	cancel()
+	<-done
+	// The adjustment that was in flight when Stop happened never completed,
+	// so no event claims it; the turn is simply interrupted.
+	for i, usage := range contextEvents(emit, "run-cancel-evidence") {
+		if usage.InTurn != nil && usage.InTurn.SummaryRequest == SummaryRequestFailed {
+			t.Fatalf("event %d reported a canceled summary as a provider failure", i)
+		}
+	}
+	if rt.summaryPaused("c-cancel-evidence") {
+		t.Fatal("cancellation started the cooldown")
 	}
 }
