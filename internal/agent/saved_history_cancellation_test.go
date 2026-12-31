@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"agent1337/internal/llm"
 	"agent1337/internal/store"
@@ -300,5 +301,59 @@ func TestSavedHistoryCancelAfterTransmissionBegins(t *testing.T) {
 	stored, _, _ := db.GetCompaction(ctx, conv.ID)
 	if stored.Summary != "Kept." || stored.CoveredUntil != saved.CoveredUntil || stored.FormatVersion != saved.FormatVersion {
 		t.Fatalf("canceled refresh changed the saved summary: %+v", stored)
+	}
+}
+
+// TestSavedHistoryTurnDeadlineIsNotCancellation: batas waktu GILIRAN
+// (context.DeadlineExceeded) BUKAN Stop dan tidak boleh diklasifikasikan
+// sebagai pembatalan user. Ada dua kasus:
+//   - deadline pada ctx giliran sebelum provider dihubungi: error lokal
+//     (bukan cancel), dan TIDAK ada jeda karena tidak ada kegagalan
+//     provider — pesan berikutnya adalah giliran baru;
+//   - provider menjawab dengan deadline (timeout): itu kegagalan provider
+//     sungguhan dan jeda dimulai, seperti kegagalan lain.
+func TestSavedHistoryTurnDeadlineIsNotCancellation(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "unused")
+	useFakeClock(t, rt)
+	conv, err := db.CreateConversation(context.Background(), "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := bigHistory(t, db, conv.ID, 20, 4000)
+
+	// 1. The turn's own ctx is already past its deadline.
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	err = rt.summarizeDroppedHistory(expired, rt.testSummaryClient(), conv.ID, history, 0)
+	if err == nil || errors.Is(err, errSummaryCanceled) {
+		t.Fatalf("an expired turn ctx produced %v, want a non-cancellation error", err)
+	}
+	if rt.summaryPaused(conv.ID) {
+		t.Fatal("a local read that failed because the turn ran out of time started the cooldown; no provider was contacted")
+	}
+
+	// 2. The provider itself answers with a deadline (timeout).
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
+		return "", fmt.Errorf("llm: request failed: %w", context.DeadlineExceeded)
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+	current := store.Message{ID: ulidish(904), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(context.Background(), current); err != nil {
+		t.Fatal(err)
+	}
+	client := rt.testSummaryClient()
+	_, usage, err := rt.prepareChatContext(context.Background(), client, conv.ID, "Summarize", nil, current.ID, client.InputBudget(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.SummaryRefresh != "failed" || !rt.summaryPaused(conv.ID) {
+		t.Fatalf("provider deadline: refresh=%q paused=%t, want failed and paused", usage.SummaryRefresh, rt.summaryPaused(conv.ID))
+	}
+	// The classifier agrees in isolation: a deadline error is not a cancel.
+	if got := classifySummaryError(context.Background(), fmt.Errorf("llm: %w", context.DeadlineExceeded)); got == nil || errors.Is(got, errSummaryCanceled) {
+		t.Fatalf("classifySummaryError(deadline) = %v, want a provider failure not a cancellation", got)
+	}
+	if got := classifySummaryError(context.Background(), context.Canceled); !errors.Is(got, errSummaryCanceled) {
+		t.Fatalf("classifySummaryError(canceled) = %v, want errSummaryCanceled", got)
 	}
 }

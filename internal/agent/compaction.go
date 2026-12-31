@@ -43,13 +43,27 @@ func classifySummaryError(ctx context.Context, err error) error {
 		return nil
 	case errors.Is(err, errNoSummaryClient):
 		return err
-	case ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, errSummaryCanceled):
+	case isUserCancel(ctx, err):
 		return errSummaryCanceled
 	case errors.Is(err, errChatInputTooLarge):
 		return fmt.Errorf("%w: %v", errSummaryTooLarge, err)
 	default:
 		return err
 	}
+}
+
+// isUserCancel melaporkan apakah error ini adalah pembatalan oleh user
+// (Stop), bukan kegagalan provider. Hanya context.Canceled yang dihitung:
+// context.DeadlineExceeded pada ctx giliran berarti giliran kehabisan waktu
+// (timeout), yang produk perlakukan sebagai KEGAGALAN (lihat
+// endInterruptedTurn) — jadi ia tetap memulai jeda seperti kegagalan lain.
+func isUserCancel(ctx context.Context, err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, errSummaryCanceled) {
+		return true
+	}
+	// The turn's own context is gone because the user stopped it (not a
+	// deadline): a store or client error caused by that is a cancellation.
+	return errors.Is(ctx.Err(), context.Canceled)
 }
 
 const (
@@ -275,10 +289,10 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, client *llm.Clien
 		// percakapan tidak pernah dikirim ke route yang diselesaikan ulang.
 		return errNoSummaryClient
 	}
-	// Pembatalan kapan pun — termasuk sebelum provider dihubungi — bukan
-	// kegagalan provider. Bungkus seluruh fungsi supaya error store yang
-	// muncul karena ctx dibatalkan pun diklasifikasikan sebagai cancel.
-	if err := ctx.Err(); err != nil {
+	// Pembatalan oleh user kapan pun — termasuk sebelum provider dihubungi —
+	// bukan kegagalan provider. Bungkus seluruh fungsi supaya error store
+	// yang muncul karena ctx dibatalkan pun diklasifikasikan sebagai cancel.
+	if isUserCancel(ctx, ctx.Err()) {
 		return errSummaryCanceled
 	}
 	return r.summarizeDroppedHistoryLive(ctx, client, convID, droppedRows, budget)
@@ -287,7 +301,7 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, client *llm.Clien
 func (r *Runtime) summarizeDroppedHistoryLive(ctx context.Context, client *llm.Client, convID string, droppedRows []store.Message, budget int) error {
 	prev, hasPrev, err := r.db.GetCompaction(ctx, convID)
 	if err != nil {
-		if ctx.Err() != nil {
+		if isUserCancel(ctx, ctx.Err()) {
 			return errSummaryCanceled
 		}
 		return err
