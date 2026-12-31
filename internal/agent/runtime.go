@@ -598,16 +598,24 @@ func (r *Runtime) summaryPaused(convID string) bool {
 func (r *Runtime) pauseSummaries(convID string) {
 	r.compactionMu.Lock()
 	defer r.compactionMu.Unlock()
+	now := r.sweepExpiredPausesLocked()
+	if r.compactionRetryAfter == nil {
+		r.compactionRetryAfter = make(map[string]time.Time)
+	}
+	r.compactionRetryAfter[convID] = now.Add(compactionPause)
+}
+
+// sweepExpiredPausesLocked membuang entri jeda yang sudah kedaluwarsa
+// supaya peta tidak tumbuh tanpa batas, lalu mengembalikan waktu sekarang.
+// Pemanggil HARUS sudah memegang compactionMu.
+func (r *Runtime) sweepExpiredPausesLocked() time.Time {
 	now := r.now()
 	for id, until := range r.compactionRetryAfter {
 		if !now.Before(until) {
 			delete(r.compactionRetryAfter, id)
 		}
 	}
-	if r.compactionRetryAfter == nil {
-		r.compactionRetryAfter = make(map[string]time.Time)
-	}
-	r.compactionRetryAfter[convID] = now.Add(compactionPause)
+	return now
 }
 
 // DropConversationContext membuang state konteks dalam memori milik satu
@@ -618,12 +626,7 @@ func (r *Runtime) DropConversationContext(convID string) {
 	r.compactionMu.Lock()
 	defer r.compactionMu.Unlock()
 	delete(r.compactionRetryAfter, convID)
-	now := r.now()
-	for id, until := range r.compactionRetryAfter {
-		if !now.Before(until) {
-			delete(r.compactionRetryAfter, id)
-		}
-	}
+	r.sweepExpiredPausesLocked()
 }
 
 // now adalah jam untuk jeda penjumlah; nil memakai time.Now. Test
