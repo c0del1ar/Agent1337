@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "../stores/chatStore";
-import type { ChatContextEvent } from "../lib/wails";
+import * as wails from "../lib/wails";
+import type { ChatContextEvent, ChatMessageRow, ConversationDetail } from "../lib/wails";
 
 /**
  * chatStore.applyContextNotice: penggabungan notice konteks. Notice riwayat
@@ -146,5 +147,35 @@ describe("context notice merge", () => {
     useChatStore.getState().applyContextNotice(inTurn(1, "omitted", 3));
     expect(useChatStore.getState().activeRunId).toBe("run-1");
     expect(useChatStore.getState().contextNotice?.inTurn).toMatchObject({ disposition: "omitted", exchanges: 3 });
+  });
+
+  it("reopens a chat with a queued prompt and attaches Continue to the saved response, not a fabricated notice", async () => {
+    // A finished turn that stopped at the context budget, followed by a prompt
+    // still waiting in the queue. This is what the backend returns on reopen.
+    const rows = [
+      { id: "u1", conversationId: "c1", role: "user", content: "Review the notes", createdAt: 1 },
+      {
+        id: "a1", conversationId: "c1", role: "assistant", runId: "run-saved", responseState: "context_limit",
+        content: "I reviewed part of the notes.", createdAt: 2,
+      },
+      { id: "u2", conversationId: "c1", role: "user", content: "Then draft the summary", submissionState: "queued", createdAt: 3 },
+    ];
+    const detail = {
+      id: "c1", title: "T", createdAt: 1, updatedAt: 1,
+      messages: rows as unknown as ChatMessageRow[],
+    } as unknown as ConversationDetail;
+    vi.spyOn(wails, "conversationGet").mockResolvedValue(detail);
+    // Leave, then reopen through the real load path.
+    useChatStore.getState().setActive({ id: "c2", title: "Other", createdAt: 1, updatedAt: 1, messages: [] });
+    await useChatStore.getState().openConversation("c1");
+    const state = useChatStore.getState();
+    // Continue is rebuilt from the saved row and bound to that run.
+    expect(state.turnPartial).toBe("context_limit");
+    expect(state.partialRunId).toBe("run-saved");
+    // The acknowledged queued prompt has not started a new turn.
+    expect(state.messages[2]?.submissionState).toBe("queued");
+    expect(state.streaming).toBe(false);
+    // No past adjustment is invented for the reopened chat.
+    expect(state.contextNotice).toBeNull();
   });
 });
