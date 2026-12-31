@@ -27,7 +27,11 @@ type loopbackProvider struct {
 	mu    sync.Mutex
 	hits  []capturedRequest
 	reply func(w http.ResponseWriter, n int)
-	srv   *httptest.Server
+	// onRequest, bila diisi, dipanggil untuk SETIAP permintaan — termasuk
+	// permintaan ringkasan, yang jika tidak akan mem-bypass reply. Dipakai
+	// test untuk mengubah route tepat saat provider menerima permintaan.
+	onRequest func(n int, isSummary bool)
+	srv       *httptest.Server
 }
 
 type capturedRequest struct {
@@ -66,7 +70,11 @@ func newLoopbackProvider(t *testing.T, name string, reply func(w http.ResponseWr
 			body: body, model: req.Model, isSummary: isSummary,
 		})
 		k := len(p.hits)
+		hook := p.onRequest
 		p.mu.Unlock()
+		if hook != nil {
+			hook(k, isSummary)
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher := w.(http.Flusher)
 		if isSummary {
@@ -221,14 +229,15 @@ func TestSummaryRequestStaysOnCapturedRoute_F1(t *testing.T) {
 }
 
 // TestSavedHistorySummaryStaysOnCapturedRoute: jalur riwayat tersimpan.
-// Ini pertahanan mendalam, bukan reproduksi F-01: pada jalur ini client
-// giliran dan ringkasan diselesaikan berurutan tanpa permintaan lain di
-// antaranya, jadi jendela kebocoran nyata ada di jalur in-turn (lihat
-// TestSummaryRequestStaysOnCapturedRoute_F1). Route tetap berganti saat
-// permintaan pertama A tiba; ringkasan dan giliran tidak boleh pernah ke B.
+// Route aktif diganti TEPAT saat provider A menerima permintaan ringkasan —
+// setelah client giliran ditangkap, sebelum penjumlah akan menyelesaikan
+// route-nya. Permintaan ringkasan dan permintaan chat giliran ini tetap ke
+// A; giliran BERIKUTNYA memakai B.
 func TestSavedHistorySummaryStaysOnCapturedRoute(t *testing.T) {
 	a := newLoopbackProvider(t, "A", nil)
 	b := newLoopbackProvider(t, "B", nil)
+	switched := 0
+	var switchedOnSummary bool
 
 	rt, db, _ := newTestRuntimeWithLLM(t, a.url())
 	rt.client = routeResolver(db, 10_000)
@@ -250,26 +259,53 @@ func TestSavedHistorySummaryStaysOnCapturedRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Flip the route when A receives its FIRST request (the summary itself),
-	// so the chat request that follows is sent under a changed active route.
-	a.reply = func(w http.ResponseWriter, n int) {
-		if n == 1 {
+	// The hook fires for every request, so it also fires for the summary —
+	// unlike reply, which the summary branch bypasses.
+	a.onRequest = func(n int, isSummary bool) {
+		if isSummary && switched == 0 {
+			switched = n
+			switchedOnSummary = isSummary
 			activateCustomProvider(t, db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", "")
 		}
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Reply.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}
 
 	if err := rt.Send(ctx, conv.ID, "Continue the work", nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.summaryHits()) == 0 {
-		t.Fatalf("fixture did not summarise saved history: A total=%d B total=%d", a.totalHits(), b.totalHits())
+	// The switch really happened, and it happened on the summary request.
+	if switched == 0 || !switchedOnSummary {
+		t.Fatalf("the route was never switched on the summary request (switched=%d, onSummary=%t); the test proves nothing", switched, switchedOnSummary)
 	}
-	if got := b.summaryHits(); len(got) > 0 {
-		t.Fatalf("%d saved-history summary request(s) reached Provider B; excerpt=%.160s", len(got), b.summaryBodyExcerpt())
+	if got := len(a.summaryHits()); got != 1 {
+		t.Fatalf("A served %d summary requests, want 1", got)
 	}
-	if b.totalHits() != 0 {
-		t.Fatalf("Provider B received %d request(s) during a turn that started on A", b.totalHits())
+	// This turn stays on A: both its summary and its chat request.
+	if got := b.totalHits(); got != 0 {
+		t.Fatalf("Provider B received %d request(s) during a turn that started on A", got)
+	}
+	if a.totalHits() != 2 {
+		t.Fatalf("A served %d requests, want the summary and the chat request", a.totalHits())
+	}
+
+	// The active route is now B. The NEXT turn resolves B — a change of
+	// provider applies from the next turn, never mid-turn.
+	if err := rt.Send(ctx, conv.ID, "And the next step?", nil); err != nil {
+		t.Fatal(err)
+	}
+	if b.totalHits() == 0 {
+		t.Fatal("the turn after a route change did not use Provider B")
+	}
+	if a.totalHits() != 2 {
+		t.Fatalf("a later turn kept using Provider A after the route changed (%d requests)", a.totalHits())
+	}
+	// The later turn belongs to B, so a summary it needs goes to B — that is
+	// the documented contract: once a turn runs on B, B serves the whole
+	// turn. What must hold is the boundary: the turn that STARTED on A never
+	// touched B (asserted above), and A is never contacted again afterwards.
+	for i, h := range b.summaryHits() {
+		if h.auth != "Bearer key-B-SECRET" {
+			t.Fatalf("summary %d on B used credential %q", i, h.auth)
+		}
 	}
 }
 
