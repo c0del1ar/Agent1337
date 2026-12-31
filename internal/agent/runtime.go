@@ -116,13 +116,32 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 	// sudah dikirim ke provider lama tidak boleh diam-diam pindah ke
 	// provider baru lewat panggilan ringkasan. Perubahan route berlaku
 	// untuk giliran berikutnya (yang menyelesaikan client-nya sendiri).
-	rt.summarize = func(ctx context.Context, c *llm.Client, transcript string) (string, error) {
+	rt.summarize = rt.productionSummarizer()
+	return rt
+}
+
+// productionSummarizer is the one summary implementation. It runs on the
+// turn's captured client (route, model, and credential already pinned) and
+// is shared by both summary paths so their evidence is classified alike:
+//
+//   - errNoSummaryClient  — nothing was sent
+//   - errSummaryTooLarge  — refused locally before any network I/O
+//   - errIncompleteCompaction — answered, but the digest is not usable
+//   - any other error     — transmission is uncertain; content may have
+//     been sent
+func (r *Runtime) productionSummarizer() compactionSummarizer {
+	return func(ctx context.Context, c *llm.Client, transcript string) (string, error) {
 		if c == nil {
 			return "", errNoSummaryClient
 		}
 		messages := compactionRequestMessages(transcript)
-		if estimateContextTokens(messages, nil) > c.InputBudget() {
-			return "", errChatInputTooLarge
+		tokens := estimateContextTokens(messages, nil)
+		if tokens > c.InputBudget() {
+			// Rejected locally before any network I/O: the provider never
+			// receives this request, so it must not be reported as a failed
+			// provider request. Typed so both summary paths classify it alike.
+			return "", fmt.Errorf("%w: summary request of %d tokens exceeds the budget of %d",
+				errSummaryTooLarge, tokens, c.InputBudget())
 		}
 		res, err := c.StreamChat(ctx, llm.Request{Messages: messages}, func(llm.StreamEvent) error { return nil })
 		if err != nil {
@@ -134,7 +153,6 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 		}
 		return res.Content, nil
 	}
-	return rt
 }
 
 // SetEmitter memasang emitter event (dipanggil bridge saat Wails startup).

@@ -141,19 +141,24 @@ func (r *Runtime) compactLoopContext(
 	if transcript != "" && r.summarize != nil && !paused {
 		summary, err := r.summarize(ctx, client, buildCompactionPrompt(prevSummary, transcript))
 		switch {
-		case ctx.Err() != nil:
-			// Permintaan sudah dikirim; dibatalkan sebelum jawaban dipakai.
+		case isUserCancel(ctx, err):
+			// Permintaan sudah dikirim lalu dibatalkan (Stop) sebelum jawaban
+			// dipakai. Bukan kegagalan provider; tidak ada jeda.
 			request = SummaryRequestCanceled
 			r.log.Info("agent: in-turn compaction summarizer canceled, using condensed history", "conv", convID)
 		case errors.Is(err, errNoSummaryClient):
 			// Tidak ada client giliran: tidak ada yang dikirim, bukan gagal.
 			request = SummaryRequestNone
+		case errors.Is(err, errSummaryTooLarge) || errors.Is(err, errChatInputTooLarge):
+			// Ditolak di lokal karena budget SEBELUM jaringan: provider tidak
+			// pernah menerima isi percakapan untuk permintaan ini. Dilaporkan
+			// sebagai dilewati, bukan gagal, dan tidak memulai jeda.
+			request = SummaryRequestSkipped
+			r.log.Info("agent: in-turn summary request does not fit the budget, using condensed history", "conv", convID)
 		case err != nil || strings.TrimSpace(summary) == "":
-			// Kegagalan dan jawaban kosong diperlakukan sama: provider yang
-			// tidak menyelesaikan ringkasan tidak boleh dipanggil lagi di
-			// kompaksi berikutnya. Jalur riwayat tersimpan juga menolak
-			// ringkasan kosong (errIncompleteCompaction). Isi percakapan
-			// SUDAH dikirim untuk permintaan ini — itu yang dilaporkan.
+			// Kegagalan dan jawaban kosong/tidak lengkap: provider SUDAH menerima
+			// isi percakapan dan tidak mengembalikan ringkasan yang bisa dipakai.
+			// Itu yang dilaporkan — dan provider tidak diminta lagi selama jeda.
 			request = SummaryRequestFailed
 			r.pauseSummaries(convID)
 			paused = true

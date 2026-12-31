@@ -36,9 +36,13 @@
   from the current turn shortened). Each in-turn outcome reports two
   independent facts: what is actually in the request (a summary the model
   wrote, a local condensed outline, or omission without a digest), and what
-  happened at the provider (it was not asked, it succeeded, it was asked and
-  failed, or it was stopped). A condensed outline after a failed request
-  says so plainly — those exchanges **were** sent to the provider — rather
+  happened at the provider (it was not asked, the request was refused
+  locally because it would not fit the context budget, it succeeded, an
+  attempt failed, or it was stopped). A failed or stopped request is
+  reported as an **attempt**: the app cannot know whether the request
+  reached the provider, so it does not claim the exchanges were sent. A
+  request refused locally for budget never left this machine, and a
+  condensed outline after a failed attempt says an attempt was made rather
   than claiming the model was never asked. The estimate is labeled as an
   estimate; it is not the provider's token count. Your transcript keeps
   everything that was left out of a request.

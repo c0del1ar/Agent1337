@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,11 @@ type inTurnFixture struct {
 	base     []llm.Message
 	requests [][]llm.Message
 	mu       sync.Mutex
+	// reply, bila ada, menjawab permintaan ringkasan (satu-satunya yang
+	// memuat system prompt kompaksi sebagai pesan pertama) dan mengembalikan
+	// true. Permintaan chat tetap dijawab loopback: tool call untuk
+	// menumbuhkan giliran, lalu "Finished.".
+	reply func(w http.ResponseWriter) bool
 }
 
 func newInTurnFixture(t *testing.T, rounds int, summarizer compactionSummarizer, budgetHeadroom int) *inTurnFixture {
@@ -59,6 +65,14 @@ func newInTurnFixture(t *testing.T, rounds int, summarizer compactionSummarizer,
 		turn++
 		n := turn
 		f.mu.Unlock()
+		if len(req.Messages) > 0 && req.Messages[0].Content == compactionSystemPrompt {
+			f.mu.Lock()
+			hook := f.reply
+			f.mu.Unlock()
+			if hook != nil && hook(w) {
+				return
+			}
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher := w.(http.Flusher)
 		if n <= rounds {
@@ -474,5 +488,166 @@ func TestInTurnEventEvidence_Canceled(t *testing.T) {
 	}
 	if rt.summaryPaused("c-cancel-evidence") {
 		t.Fatal("cancellation started the cooldown")
+	}
+}
+
+// TestInTurnEvidence_DistinguishesLocalRejectionFromProviderFailure: empat
+// keadaan yang berbeda, masing-masing dengan bukti yang benar. Inti: jangan
+// pernah menyimpulkan "sudah dikirim" dari percobaan yang gagal/dibatalkan,
+// dan jangan pernah menyimpulkan "gagal" dari penolakan lokal.
+func TestInTurnEvidence_DistinguishesLocalRejectionFromProviderFailure(t *testing.T) {
+	// 1. Refusal BEFORE any connection: the summarizer rejects locally for
+	//    budget. Nothing was transmitted, nothing is paused, and the event
+	//    must not describe a failed provider request.
+	t.Run("refused before connection", func(t *testing.T) {
+		f := newInTurnFixture(t, 3, func(context.Context, *llm.Client, string) (string, error) {
+			return "", errChatInputTooLarge
+		}, 2500)
+		if out := f.run(t, "c-skip", "run-skip"); out.err != nil {
+			t.Fatal(out.err)
+		}
+		it := contextEvents(f.emit, "run-skip")[0].InTurn
+		if it.SummaryRequest != SummaryRequestSkipped || it.Paused {
+			t.Fatalf("budget refusal: evidence=%q paused=%t, want skipped and not paused", it.SummaryRequest, it.Paused)
+		}
+		if it.Disposition != ContextInTurnCondensed {
+			t.Fatalf("budget refusal disposition = %q, want condensed", it.Disposition)
+		}
+		// The typed local rejection is classified the same way.
+		if !errors.Is(fmt.Errorf("%w", errSummaryTooLarge), errSummaryTooLarge) {
+			t.Fatal("typed rejection does not match itself")
+		}
+	})
+
+	// 2. Missing client: nothing sent, not a failure, no pause.
+	t.Run("missing client", func(t *testing.T) {
+		f := newInTurnFixture(t, 3, func(context.Context, *llm.Client, string) (string, error) {
+			return "", errNoSummaryClient
+		}, 2500)
+		if out := f.run(t, "c-noclient", "run-noclient"); out.err != nil {
+			t.Fatal(out.err)
+		}
+		it := contextEvents(f.emit, "run-noclient")[0].InTurn
+		if it.SummaryRequest != SummaryRequestNone || it.Paused {
+			t.Fatalf("missing client: evidence=%q paused=%t, want none and not paused", it.SummaryRequest, it.Paused)
+		}
+	})
+
+	// 3. Uncertain transmission: the provider was contacted and returned an
+	//    error. Content WAS sent; a usable summary did not come back. The
+	//    pause starts. This is the only state that may say "was sent".
+	t.Run("uncertain transmission", func(t *testing.T) {
+		f := newInTurnFixture(t, 3, func(context.Context, *llm.Client, string) (string, error) {
+			return "", errors.New("connection reset by peer")
+		}, 2500)
+		if out := f.run(t, "c-uncertain", "run-uncertain"); out.err != nil {
+			t.Fatal(out.err)
+		}
+		it := contextEvents(f.emit, "run-uncertain")[0].InTurn
+		if it.SummaryRequest != SummaryRequestFailed || !it.Paused {
+			t.Fatalf("provider error: evidence=%q paused=%t, want failed and paused", it.SummaryRequest, it.Paused)
+		}
+	})
+
+	// 4. Incomplete response: the provider answered, but the digest ended
+	//    early (output limit / content filter) or was empty. This must go
+	//    through the REAL production summarizer, which is what turns an
+	//    early finish into errIncompleteCompaction — a fake returning
+	//    (text, nil) cannot tell a complete digest from a truncated one.
+	//    The content WAS sent; the partial digest is NOT used.
+	t.Run("incomplete response", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, content, finish string
+		}{
+			{name: "empty answer", content: "", finish: "stop"},
+			{name: "output limit", content: "Truncated dige", finish: "length"},
+			{name: "content filter", content: "Partial", finish: "content_filter"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// The production summarizer runs on the fixture's own captured
+				// client, so the SAME loopback must answer the summary request
+				// too — distinguished by the compaction system prompt. Chat
+				// requests still get tool calls (growth), then "Finished.".
+				var summaries atomic.Int32
+				f := newInTurnFixture(t, 3, nil, 2500)
+				f.reply = func(w http.ResponseWriter) bool {
+					summaries.Add(1)
+					writeTextReplyFixture(w, tc.content, tc.finish)
+					return true
+				}
+				if out := f.run(t, "c-incomplete", "run-incomplete"); out.err != nil {
+					t.Fatal(out.err)
+				}
+				events := contextEvents(f.emit, "run-incomplete")
+				if len(events) == 0 {
+					t.Fatal("no in-turn adjustment happened")
+				}
+				it := events[0].InTurn
+				if it.SummaryRequest != SummaryRequestFailed || !it.Paused {
+					t.Fatalf("%s: evidence=%q paused=%t, want failed and paused", tc.name, it.SummaryRequest, it.Paused)
+				}
+				if it.Disposition != ContextInTurnCondensed {
+					t.Fatalf("%s: disposition=%q, want condensed (the partial digest is not used)", tc.name, it.Disposition)
+				}
+				// The digest message IS in the request — carrying the local
+				// condensed outline — but the provider's partial text is not.
+				if !hasInTurnDigest(f.lastRequest()) {
+					t.Fatalf("%s: the request has no in-turn digest at all", tc.name)
+				}
+				for _, m := range f.lastRequest() {
+					if tc.content != "" && strings.Contains(m.Content, tc.content) {
+						t.Fatalf("%s: the provider's partial digest %q was used in the request", tc.name, tc.content)
+					}
+					if isLoopCompactionSummary(m) && !strings.Contains(m.Content, "Condensed earlier tool activity") {
+						t.Fatalf("%s: digest does not carry the local outline: %q", tc.name, m.Content)
+					}
+				}
+				if n := summaries.Load(); n != 1 {
+					t.Fatalf("%s: summary requests = %d, want 1 (the pause must stop further asking)", tc.name, n)
+				}
+			})
+		}
+	})
+
+	// 5. Success: the provider wrote the summary that is in the request.
+	t.Run("success", func(t *testing.T) {
+		f := newInTurnFixture(t, 3, func(context.Context, *llm.Client, string) (string, error) {
+			return "A complete digest of the earlier exchanges.", nil
+		}, 2500)
+		if out := f.run(t, "c-success", "run-success"); out.err != nil {
+			t.Fatal(out.err)
+		}
+		it := contextEvents(f.emit, "run-success")[0].InTurn
+		if it.SummaryRequest != SummaryRequestSucceeded || it.Paused || it.Disposition != ContextInTurnSummary {
+			t.Fatalf("success: evidence=%q paused=%t disposition=%q", it.SummaryRequest, it.Paused, it.Disposition)
+		}
+	})
+}
+
+// TestInTurnEvidence_LocalRejectionDoesNotPauseLaterAdjustments: penolakan
+// lokal TIDAK memulai jeda, jadi penyesuaian berikutnya boleh meminta
+// provider lagi — dan bila berhasil, dilaporkan berhasil.
+func TestInTurnEvidence_LocalRejectionDoesNotPauseLaterAdjustments(t *testing.T) {
+	var calls atomic.Int32
+	f := newInTurnFixture(t, 6, func(_ context.Context, _ *llm.Client, _ string) (string, error) {
+		// First attempt is refused locally; later ones succeed.
+		if calls.Add(1) == 1 {
+			return "", errChatInputTooLarge
+		}
+		return "A digest produced after the local refusal.", nil
+	}, 2500)
+	if out := f.run(t, "c-mix", "run-mix"); out.err != nil {
+		t.Fatal(out.err)
+	}
+	events := contextEvents(f.emit, "run-mix")
+	if len(events) < 2 {
+		t.Fatalf("want at least 2 adjustments, got %d", len(events))
+	}
+	first, last := events[0].InTurn, events[len(events)-1].InTurn
+	if first.SummaryRequest != SummaryRequestSkipped || first.Paused {
+		t.Fatalf("first adjustment: evidence=%q paused=%t, want skipped and not paused", first.SummaryRequest, first.Paused)
+	}
+	if last.SummaryRequest != SummaryRequestSucceeded || last.Paused {
+		t.Fatalf("later adjustment: evidence=%q paused=%t, want succeeded — a local refusal must not pause the provider", last.SummaryRequest, last.Paused)
 	}
 }

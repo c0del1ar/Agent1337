@@ -830,6 +830,10 @@ const (
 	// dengan error atau jawaban kosong/tidak lengkap. ISI PERCAKAPAN SUDAH
 	// DIKIRIM ke provider untuk permintaan itu.
 	SummaryRequestFailed = "failed"
+	// SummaryRequestSkipped: permintaan ringkasan DITOLAK DI LOKAL karena
+	// tidak muat di budget. Provider tidak dihubungi; tidak ada yang
+	// dikirim, dan tidak ada jeda (bukan kegagalan provider).
+	SummaryRequestSkipped = "skipped"
 	// SummaryRequestCanceled: permintaan dikirim lalu dibatalkan (Stop)
 	// sebelum jawaban. Isi sudah dikirim; tidak ada jawaban yang dipakai.
 	SummaryRequestCanceled = "canceled"

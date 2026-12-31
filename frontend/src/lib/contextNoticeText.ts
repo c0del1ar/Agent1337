@@ -25,15 +25,23 @@ export function inTurnHeadline(exchanges: number, disposition: Disposition): str
  * The provider-evidence sentence. Every claim about transmission is derived
  * from evidence the backend recorded; when evidence is absent (older
  * payload) nothing is claimed either way — never "not sent" without proof.
+ *
+ * A failed or canceled attempt proves only that an attempt was MADE. The app
+ * cannot know whether the request reached the provider (a connection can
+ * fail before or after the body is written), so these sentences never state
+ * "were sent" as settled fact. Only "succeeded" proves delivery.
  */
 export function summaryEvidenceSentence(request: SummaryRequest | undefined, paused: boolean | undefined): string {
   switch (request) {
     case "succeeded":
       return "The model wrote the summary.";
+    case "skipped":
+      // Refused locally before any connection: nothing left this machine.
+      return "The provider was not asked to summarize them; the request would not have fit the model's context budget.";
     case "failed":
-      return "Those exchanges were sent to the provider to summarize, but it did not return a usable summary.";
+      return "An attempt was made to send those exchanges to the provider to summarize, but no usable summary came back.";
     case "canceled":
-      return "Those exchanges were sent to the provider to summarize, but the request was stopped before a summary came back.";
+      return "An attempt was made to send those exchanges to the provider to summarize, but it was stopped before a summary came back.";
     case "none":
       return paused
         ? "The provider was not asked to summarize them because an earlier summary request failed."

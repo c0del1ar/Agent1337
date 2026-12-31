@@ -227,34 +227,50 @@ describe("message history rail", () => {
     expect(screen.getByText(/Estimated input/)).toHaveTextContent(`${fmt(9002)} of ${fmt(16000)} tokens (estimate).`);
     expect(liveRegion()!.textContent).toBe(announcedBefore);
 
-    // Outcome changes to condensed AFTER a failed provider request: the copy
-    // must say the exchanges WERE sent, never "the model was not asked".
+    // Outcome changes to condensed AFTER a failed provider request. A failed
+    // attempt proves an attempt was MADE, not that the exchanges arrived: the
+    // copy must never claim they "were sent" as a settled fact, and must
+    // never say "the model was not asked" either.
     act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 3, disposition: "condensed", summaryRequest: "failed", paused: true })));
     expect(screen.getAllByText(/3 earlier exchanges were shortened for this request/).length).toBe(2);
-    expect(screen.getAllByText(/were sent to the provider to summarize, but it did not return a usable summary/).length).toBe(2);
+    expect(screen.getAllByText(/An attempt was made to send those exchanges to the provider to summarize, but no usable summary came back/).length).toBe(2);
     expect(screen.queryByText(/was not asked to summarize/)).toBeNull();
+    // Delivery is NOT inferred from a failed attempt.
+    expect(screen.queryByText(/were sent to the provider/)).toBeNull();
     expect(screen.getByText(/A local outline of those exchanges is used instead/)).toBeInTheDocument();
     expect(screen.getByText(/Estimated input/)).toHaveTextContent(`${fmt(9003)} of ${fmt(16000)} tokens (estimate).`);
     expect(liveRegion()!.textContent).not.toBe(announcedBefore);
-    expect(liveRegion()!.textContent).toContain("were sent to the provider to summarize");
+    expect(liveRegion()!.textContent).toContain("An attempt was made to send those exchanges to the provider to summarize");
+    expect(liveRegion()!.textContent).not.toContain("were sent");
 
     // Deferred: a later adjustment while paused. Not asked, and says why.
     act(() => store.applyContextNotice(inTurnEvent({ revision: 4, exchanges: 4, disposition: "condensed", summaryRequest: "none", paused: true })));
     expect(screen.getAllByText(/was not asked to summarize them because an earlier summary request failed/).length).toBe(2);
     expect(screen.queryByText(/were sent to the provider/)).toBeNull();
 
-    // Canceled: sent, then stopped. Not described as a failure.
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 5, exchanges: 5, disposition: "condensed", summaryRequest: "canceled" })));
-    expect(screen.getAllByText(/were sent to the provider to summarize, but the request was stopped/).length).toBe(2);
+    // Skipped: refused locally for budget before any connection. Nothing left
+    // this machine — stated as "not asked", never as a failed provider request.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 5, exchanges: 5, disposition: "condensed", summaryRequest: "skipped", paused: false })));
+    expect(screen.getAllByText(/5 earlier exchanges were shortened for this request/).length).toBe(2);
+    expect(screen.getAllByText(/The provider was not asked to summarize them; the request would not have fit the model's context budget\./).length).toBe(2);
+    expect(screen.queryByText(/An attempt was made/)).toBeNull();
+    expect(screen.queryByText(/no usable summary came back/)).toBeNull();
+    expect(liveRegion()!.textContent).toContain("The provider was not asked to summarize them");
+
+    // Canceled: an attempt was made, then stopped. Not described as a
+    // failure, and not claimed as delivered.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 6, exchanges: 6, disposition: "condensed", summaryRequest: "canceled" })));
+    expect(screen.getAllByText(/An attempt was made to send those exchanges to the provider to summarize, but it was stopped before a summary came back/).length).toBe(2);
+    expect(screen.queryByText(/were sent to the provider/)).toBeNull();
 
     // Omitted for budget: a successful summary was produced, then dropped.
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 6, exchanges: 6, disposition: "omitted", summaryRequest: "succeeded" })));
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 7, exchanges: 7, disposition: "omitted", summaryRequest: "succeeded" })));
     expect(screen.getByText(/No summary of those exchanges is included/)).toBeInTheDocument();
     expect(screen.getAllByText(/The model wrote the summary\./).length).toBe(2);
 
     // Older payload without evidence: nothing is claimed about transmission.
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 7, exchanges: 7, disposition: "condensed", summaryRequest: undefined, paused: undefined })));
-    expect(screen.getAllByText(/7 earlier exchanges were shortened for this request/).length).toBe(2);
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 8, exchanges: 8, disposition: "condensed", summaryRequest: undefined, paused: undefined })));
+    expect(screen.getAllByText(/8 earlier exchanges were shortened for this request/).length).toBe(2);
     // The announcement for this outcome makes no provider claim either.
     expect(liveRegion()!.textContent).not.toContain("provider");
 

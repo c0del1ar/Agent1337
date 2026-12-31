@@ -233,6 +233,9 @@ export interface ChatContextEvent {
    * `disposition` describes what is IN the request; `summaryRequest`
    * describes what happened at the provider. They are independent: a
    * `condensed` digest can follow "not asked" or "asked and failed".
+   * "failed" and "canceled" mean an attempt was made; neither proves the
+   * request arrived. "skipped" means it was refused locally for budget and
+   * nothing left this machine.
    * `summaryRequest` is absent on older payloads and means unknown.
    */
   inTurn?: {
@@ -241,7 +244,7 @@ export interface ChatContextEvent {
     disposition: "summary" | "condensed" | "omitted";
     estimatedTokens: number;
     inputBudget: number;
-    summaryRequest?: "none" | "succeeded" | "failed" | "canceled";
+    summaryRequest?: "none" | "succeeded" | "failed" | "canceled" | "skipped";
     paused?: boolean;
   };
 }
