@@ -730,6 +730,7 @@
   gap: 1px;
   max-height: 280px;
   overflow: auto;
+  overflow-anchor: none;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -738,6 +739,13 @@
   font-family: var(--font-mono);
   font-size: var(--text-meta);
   line-height: 1.65;
+}
+
+.chat-terminal-lines {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .pp-chat .pp-trace .zcode-terminal-line {
@@ -1369,7 +1377,7 @@
   overflow: auto;
   margin: 0;
 }
-.pp-chat .chat-scroll-region:has(.chat-input-receipt pre:focus) .chat-scroll-bottom-btn {
+.pp-chat .chat-scroll-region:has(.chat-input-receipt pre:focus, .zcode-foldout-terminal:focus) .chat-scroll-bottom-btn {
   visibility: hidden;
 }
 .model-search {
@@ -1513,6 +1521,9 @@
   .composer-bar .composer-attachments {
     max-height: 44px;
     overflow-y: auto;
+  }
+  .pp-chat .pp-trace .zcode-foldout-terminal {
+    max-height: min(160px, 36cqh);
   }
   .pp-chat .chat-error-dock {
     /* Give a short error room to show its message. Keep transcript space

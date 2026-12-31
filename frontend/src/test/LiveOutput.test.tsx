@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
-import { render, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, fireEvent, waitFor, within } from "@testing-library/react";
 import { ZCodeToolRow } from "../components/ChatArea";
 import { resetLiveLogs, useTaskStore } from "../stores/taskStore";
 import * as wails from "../lib/wails";
@@ -47,6 +47,14 @@ beforeEach(() => {
   });
   vi.restoreAllMocks();
 });
+
+function mockClipboard() {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  return writeText;
+}
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("tool row live output", () => {
   it("fetches the log tail for a task loaded from conversation history", async () => {
@@ -129,5 +137,67 @@ describe("tool row live output", () => {
     expect(container.querySelector(".zcode-term-level")).toBeNull();
     expect(container.textContent).toContain("last 200 of 260");
     expect(lines[0].querySelector(".zcode-term-msg")?.textContent).toBe("line 61");
+  });
+
+  it("keeps the displayed lines and copy scope stable while reading a rolling buffer", async () => {
+    const writeText = mockClipboard();
+    useTaskStore.getState().applyCreated(task("read", "running"));
+    resetLiveLogs("read", Array.from({ length: 200 }, (_, i) => row(i + 1)));
+    const { container } = renderRow("read", "running");
+    expand(container);
+    const output = within(container).getByRole("region", { name: "Tool output" });
+    Object.defineProperties(output, {
+      scrollHeight: { configurable: true, value: 200 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    fireEvent.wheel(output, { deltaY: -20 });
+    expect(within(container).queryByText("Output paused")).not.toBeInTheDocument();
+    Object.defineProperties(output, {
+      scrollHeight: { configurable: true, value: 4000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    fireEvent.keyDown(output, { key: "End" });
+    expect(output.scrollTop).toBe(3800);
+    expect(fireEvent.keyDown(output, { key: "PageUp" })).toBe(false);
+    expect(output.scrollTop).toBe(3600);
+    fireEvent.keyDown(output, { key: "End" });
+    expect(output.scrollTop).toBe(3800);
+    fireEvent.wheel(output, { deltaY: -20 });
+    output.scrollTop = 40;
+    fireEvent.scroll(output);
+    act(() => useTaskStore.getState().applyLog({ taskId: "read", lines: [row(201), row(202)] }));
+
+    expect(within(output).getByText("line 1", { exact: true })).toBeInTheDocument();
+    expect(within(output).queryByText("line 202", { exact: true })).not.toBeInTheDocument();
+    expect(output.scrollTop).toBe(40);
+    expect(within(container).getByText("New output available")).toBeVisible();
+    const copy = within(container).getByRole("button", { name: "Copy output" });
+    fireEvent.click(copy);
+    expect(writeText).toHaveBeenCalledWith(Array.from({ length: 200 }, (_, i) => row(i + 1).msg).join("\n"));
+    expect(await within(container).findByText("Output copied")).toBeVisible();
+
+    fireEvent.click(within(container).getByRole("button", { name: "Jump to latest" }));
+    expect(await within(output).findByText("line 202", { exact: true })).toBeInTheDocument();
+    expect(within(container).queryByText("New output available")).not.toBeInTheDocument();
+    expect(output.scrollTop).toBe(3800);
+  });
+
+  it("shows clipboard failure and copies plain text on retry while log details are visible", async () => {
+    const writeText = mockClipboard().mockRejectedValueOnce(new Error("Clipboard unavailable"));
+    useTaskStore.getState().applyCreated(task("copy"));
+    resetLiveLogs("copy", [row(1, "  agenda\n    printed notes"), row(2, "ready")]);
+    const { container } = renderRow("copy");
+    expand(container);
+    const details = within(container).getByRole("button", { name: "Log details" });
+    fireEvent.click(details);
+    expect(within(container).getAllByText("INFO")).toHaveLength(2);
+    const copy = within(container).getByRole("button", { name: "Copy output" });
+    copy.focus();
+    fireEvent.click(copy);
+    expect(await within(container).findByText("Could not copy output. Try again.")).toBeVisible();
+    expect(copy).toHaveFocus();
+    fireEvent.click(copy);
+    expect(await within(container).findByText("Output copied")).toBeVisible();
+    expect(writeText).toHaveBeenLastCalledWith("  agenda\n    printed notes\nready");
   });
 });

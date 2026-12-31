@@ -19,8 +19,8 @@ import { ElapsedTimer } from "../ElapsedTimer";
 import { ChatErrorCard } from "../ChatErrorCard";
 import { InvocationLine, ToolInvocationBlock } from "../ToolInvocation";
 import { buildInvocation } from "../../lib/toolInvocation";
-import { LOG_RENDER_MAX, LOG_TAIL_LINES } from "./constants";
-import { useChatFollow } from "./useChatFollow";
+import { LOG_TAIL_LINES } from "./constants";
+import { ToolOutput } from "./ToolOutput";
 
 export function ZCodeToolRow({
   call,
@@ -102,10 +102,6 @@ export function ZCodeToolRow({
       .catch(() => undefined)
       .finally(() => setLogsLoading(false));
   }, [expanded, taskId]);
-
-  // Terminal di foldout punya tinggi tetap dan scroll sendiri; tampilkan
-  // ekor yang muat di layar, bukan seluruh buffer 2000 baris.
-  const visibleLogs = logs.length > LOG_RENDER_MAX ? logs.slice(-LOG_RENDER_MAX) : logs;
 
   const isError =
     result?.status === "error" ||
@@ -229,13 +225,6 @@ export function ZCodeToolRow({
 
   const failureReason = isError ? task?.failReason || result?.error : undefined;
   const [logDetails, setLogDetails] = useState(false);
-  const [copiedOutput, setCopiedOutput] = useState(false);
-  const { scrollRef, jumpToLatest, onActivity, onScroll, onWheel, onKeyDown } =
-    useChatFollow(null, expanded && logs.length > 0);
-  useEffect(() => {
-    if (expanded && logs.length > 0) onActivity();
-  }, [expanded, logs, onActivity]);
-
   const pendingDecision = taskId ? getPendingGateDecision(taskId) : null;
   const busyDecision = gateBusy ?? pendingDecision;
 
@@ -471,56 +460,11 @@ export function ZCodeToolRow({
             </div>
           )}
 
-          <div className="zcode-foldout-section">
-            <div className="zcode-foldout-section-title">
-              <span>Live Output</span>
-              {logs.length > 0 && (
-                <span className="zcode-foldout-count">
-                  {logs.length > visibleLogs.length
-                    ? `last ${visibleLogs.length} of ${logs.length}`
-                    : `${logs.length} lines`}
-                </span>
-              )}
-            </div>
-            {visibleLogs.length > 0 ? (
-              <>
-                <div className="chat-output-actions">
-                  <button type="button" onClick={() => setLogDetails((shown) => !shown)} aria-pressed={logDetails}>Log details</button>
-                  <button type="button" onClick={jumpToLatest}>Jump to latest</button>
-                  <button type="button" onClick={() => void navigator.clipboard?.writeText(
-                    visibleLogs.map((line) => line.msg).join("\n"),
-                  ).then(() => setCopiedOutput(true)).catch(() => setCopiedOutput(false))}>Copy output</button>
-                  <span className="sr-only" role="status">{copiedOutput ? "Output copied" : ""}</span>
-                </div>
-                <div className="zcode-foldout-terminal mono" ref={scrollRef} tabIndex={0}
-                  role="region" aria-label="Tool output" onScroll={onScroll} onWheel={onWheel} onKeyDown={onKeyDown}>
-                  {visibleLogs.map((line) => (
-                    <div key={line.seq} className={logDetails ? `zcode-terminal-line zcode-log--${line.level}` : "chat-terminal-line"}>
-                      {logDetails && (
-                        <>
-                          <span className="zcode-term-ts">
-                            {new Date(line.ts > 1e11 ? line.ts : line.ts * 1000).toLocaleTimeString()}
-                          </span>
-                          <span className="zcode-term-level">{line.level.toUpperCase()}</span>
-                        </>
-                      )}
-                      <span className="zcode-term-msg">{line.msg}</span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="zcode-foldout-empty mono">
-                {logsLoading
-                  ? "Loading output…"
-                  : isRunning
-                    ? "Waiting for output logs…"
-                    : isDone
-                      ? "Completed without additional stdout."
-                      : "No output logs recorded."}
-              </div>
-            )}
-          </div>
+          <ToolOutput key={taskId} logs={logs} showDetails={logDetails}
+            onToggleDetails={() => setLogDetails((shown) => !shown)}
+            emptyText={logsLoading ? "Loading output…" : isRunning ? "Waiting for output logs…"
+              : isDone ? "Completed without additional stdout." : "No output logs recorded."}
+          />
 
           <div className="zcode-foldout-footer">
             {taskId && onOpenTask && (
