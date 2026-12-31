@@ -1,13 +1,31 @@
 import { memo, Suspense, useCallback, useMemo, useState } from "react";
 import { CheckIcon, CopyIcon, HexagonIcon } from "../icons";
-import { chatRetrySave, type ChatMessageRow } from "../../lib/wails";
+import { chatRetrySave, type ChatMessageRow, type ToolResultRecord } from "../../lib/wails";
 import { useChatStore } from "../../stores/chatStore";
 import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 import { ResponseOutcome, responseOutcome } from "./ResponseOutcome";
 import { MessageInputs } from "./MessageInputs";
+import { useTaskStore } from "../../stores/taskStore";
+import { workStepStatus } from "./workStepStatus";
 import { CopyWorkLog } from "./CopyWorkLog";
+
+function WorkIssues({ steps }: { steps: { result?: ToolResultRecord }[] }) {
+  const issues = useTaskStore((state) => {
+    let failed = 0;
+    let other = 0;
+    for (const { result } of steps) {
+      const task = result?.taskId ? state.tasks[result.taskId] : undefined;
+      const status = workStepStatus(result, task);
+      if (status === "failed") failed++;
+      else if (status === "rejected" || status === "denied" || status === "canceled" ||
+        status === "completed_with_errors") other++;
+    }
+    return other ? ` · ${other + failed} ended with issues` : failed ? ` · ${failed} failed` : "";
+  });
+  return <>{issues}</>;
+}
 
 /**
  * Kunci render satu baris pesan. Dipakai juga sebagai kunci anchor rail
@@ -68,9 +86,6 @@ export const MessageView = memo(function MessageView({
   const partial = outcome !== undefined && outcome !== "waiting_approval";
   const answer = (!m.responseState || partial) && lastLead === m.content ? "" : m.content;
   const hasWork = toolPairs.length > 0 || Boolean(showThinking && m.reasoning);
-  const failureCount = toolPairs.filter(({ result }) =>
-    result?.status === "error" || result?.status === "failed").length;
-
   const handleCopyMessage = useCallback(() => {
     const text = m.role === "user" ? m.content : answer;
     if (!text) return;
@@ -182,7 +197,7 @@ export const MessageView = memo(function MessageView({
               if (!approvalPending) setWorkVisibility(m.id, !workOpen);
             }}>
             Work{toolPairs.length > 0 && ` · ${toolPairs.length} ${toolPairs.length === 1 ? "step" : "steps"}`}
-            {failureCount > 0 && ` · ${failureCount} failed`}
+            {toolPairs.length > 0 && <WorkIssues steps={toolPairs} />}
             {approvalPending && " · Needs approval"}
           </summary>
           {toolPairs.length > 0 && <CopyWorkLog getEntries={() => toolPairs.flatMap(({ call, result }) => [

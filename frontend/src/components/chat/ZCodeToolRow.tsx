@@ -12,7 +12,8 @@ import {
   isGateDecisionPending,
   type GateDecision,
 } from "../../app/security/gateDecisionCoordinator";
-import { useTaskStore } from "../../stores/taskStore";
+import { workStepLabel, workStepStatus } from "./workStepStatus";
+import { getTaskRevision, useTaskStore } from "../../stores/taskStore";
 import { toolDisplayName } from "../TaskCard";
 import { ElapsedTimer } from "../ElapsedTimer";
 import { ChatErrorCard } from "../ChatErrorCard";
@@ -45,52 +46,32 @@ export function ZCodeToolRow({
   const taskId = result?.taskId;
   const task = useTaskStore((s) => (taskId ? s.tasks[taskId] : undefined));
 
-  // If taskId exists but task is not in store, fetch it
+  // A delayed history read must never replace a newer task or gate decision.
   useEffect(() => {
     if (taskId && !task) {
+      const revision = getTaskRevision(taskId);
+      let stale = false;
       taskGet(taskId)
         .then((t) => {
-          if (t) useTaskStore.getState().applyCreated(t);
+          if (!stale && t?.id === taskId && getTaskRevision(taskId) === revision) {
+            useTaskStore.getState().applyCreated(t);
+          }
         })
         .catch(() => undefined);
+      return () => { stale = true; };
     }
   }, [taskId, task]);
 
-  const isError =
-    result?.status === "error" ||
-    result?.status === "failed" ||
-    result?.status === "rejected" ||
-    task?.status === "failed" ||
-    task?.status === "canceled" ||
-    task?.gateDecision === "denied";
-
-  const isDone =
-    !isError &&
-    (result?.status === "completed" ||
-      result?.status === "ok" ||
-      task?.status === "completed" ||
-      task?.status === "completed_with_errors");
-
-  // An active gate is ONLY pending when neither approved nor denied and not already terminated/running
-  const isGate =
-    !isDone &&
-    !isError &&
-    (result?.status === "pending_confirmation" || task?.status === "pending_confirmation") &&
-    task?.gateDecision !== "approved" &&
-    task?.gateDecision !== "denied" &&
-    task?.status !== "running" &&
-    task?.status !== "queued";
-
-  const isRunning =
-    !isDone &&
-    !isError &&
-    !isGate &&
-    (result?.status === "running" ||
-      result?.status === "queued" ||
-      task?.status === "running" ||
-      task?.status === "queued" ||
-      task?.gateDecision === "approved" ||
-      !result);
+  const status = workStepStatus(result, task);
+  const statusText = workStepLabel(status, task);
+  const isError = status === "failed" || status === "rejected";
+  const isDone = status === "completed" || status === "completed_with_errors";
+  const isRunning = status === "running" || status === "queued" || status === "canceling";
+  // A saved summary alone cannot authorize an interactive approval prompt.
+  const isGate = status === "pending_confirmation" &&
+    (task?.status === "pending_confirmation" || result?.status === "pending_confirmation") &&
+    !task?.gateDecision;
+  const hasIssues = isError || status === "completed_with_errors";
 
   const invocation = useMemo(() => buildInvocation(call.name, call.args), [call.name, call.args]);
   const isBackgroundTask = Boolean(taskId);
@@ -139,7 +120,7 @@ export function ZCodeToolRow({
       e.stopPropagation();
       const payload: Record<string, unknown> = {
         tool: call.name,
-        status: result?.status ?? task?.status ?? "unknown",
+        status,
       };
       if (taskId) payload.taskId = taskId;
       if (call.args) payload.args = call.args;
@@ -153,30 +134,10 @@ export function ZCodeToolRow({
         setTimeout(() => setCopiedInfo(false), 2000);
       });
     },
-    [call, result, task, taskId],
+    [call, result, status, task, taskId],
   );
 
-  const statusText = isGate
-    ? "Needs approval"
-    : task?.gateDecision === "denied" || task?.status === "canceled"
-      ? "Denied by user"
-      : isError
-        ? "Failed"
-        : isDone
-          ? task?.status === "completed_with_errors"
-            ? "Completed with errors"
-            : "Completed"
-          : task?.gateDecision === "approved" &&
-              (task?.status === "queued" || !task?.status)
-            ? "Approved · Queued"
-            : task?.status === "running" || (!result && isRunning)
-              ? "running…"
-              : task?.status ||
-                (result?.status && result.status !== "pending_confirmation"
-                  ? result.status
-                  : "running…");
-
-  const failureReason = isError ? task?.failReason || result?.error : undefined;
+  const failureReason = hasIssues ? task?.failReason || result?.error : undefined;
   const [logDetails, setLogDetails] = useState(false);
   const pendingDecision = taskId ? getPendingGateDecision(taskId) : null;
   const busyDecision = gateBusy ?? pendingDecision;
@@ -184,20 +145,20 @@ export function ZCodeToolRow({
   return (
     <div
       className={`pp-trace zcode-tool ${
-        isError
+        hasIssues
           ? "zcode-tool--error"
           : isGate
             ? "zcode-tool--gate"
             : isDone
               ? "zcode-tool--done"
-              : "zcode-tool--running"
+              : isRunning ? "zcode-tool--running" : "zcode-tool--inactive"
       } ${expanded ? "is-expanded" : ""} ${isPipeline ? "zcode-tool--pipeline" : ""}`}
       data-testid="zcode-tool-row"
     >
       {isPipeline && typeof stepIndex === "number" && (
         <span
           className={`zcode-pipeline-step-badge mono ${
-            isError ? "badge--error" : isDone ? "badge--done" : "badge--running"
+            hasIssues ? "badge--error" : isDone ? "badge--done" : isRunning ? "badge--running" : ""
           }`}
           title={`Step ${stepIndex}: ${toolDisplayName(call.name)}`}
         >
@@ -222,9 +183,9 @@ export function ZCodeToolRow({
               <span className="chat-progress-indicator" aria-hidden="true" />
             ) : isError ? (
               <span className="text-error">✗</span>
-            ) : (
+            ) : status === "completed" ? (
               <span className="text-ok">✓</span>
-            )}
+            ) : <span>–</span>}
           </span>
           <span
             className={`zcode-badge ${isBackgroundTask ? "zcode-badge--task" : "zcode-badge--tool"}`}
@@ -252,7 +213,7 @@ export function ZCodeToolRow({
           <span
             id={statusId}
             className={`zcode-status-tag ${
-              isError ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
+              hasIssues ? "tag--error" : isDone ? "tag--ok" : isGate ? "tag--warn" : "tag--info"
             }`}
           >
             {statusText}
@@ -349,12 +310,12 @@ export function ZCodeToolRow({
           role="region"
           aria-label={`${call.name} details`}
         >
-          {(isError || result?.error || task?.failReason) && (
+          {(isError || failureReason) && (
             <ChatErrorCard
               title={
-                call.name ? `${toolDisplayName(call.name)} Execution Failed` : "Tool Execution Failed"
+                status === "failed" ? `${toolDisplayName(call.name)} Execution Failed` : statusText
               }
-              message={result?.error || task?.failReason || "Tool execution failed"}
+              message={failureReason || (status === "rejected" ? "The request was rejected." : "Tool execution failed")}
               className="zcode-tool-error-card zcode-foldout-error"
             />
           )}
@@ -367,19 +328,21 @@ export function ZCodeToolRow({
             <div className="zcode-foldout-metrics">
               <div className="zcode-metric-item">
                 <span className="zcode-metric-label">status</span>
-                <span className="mono zcode-metric-val">{task.status}</span>
+                <span className="mono zcode-metric-val">{statusText}</span>
               </div>
-              <div className="zcode-metric-item">
-                <span className="zcode-metric-label">{isRunning ? "elapsed" : "duration"}</span>
-                <span className="mono zcode-metric-val">
-                  <ElapsedTimer
-                    startedAt={task.startedAt}
-                    finishedAt={task.finishedAt}
-                    createdAt={task.createdAt}
-                    active={isRunning}
-                  />
-                </span>
-              </div>
+              {(isRunning || (task.startedAt && task.finishedAt && task.finishedAt > task.startedAt)) ? (
+                <div className="zcode-metric-item">
+                  <span className="zcode-metric-label">{isRunning ? "elapsed" : "duration"}</span>
+                  <span className="mono zcode-metric-val">
+                    <ElapsedTimer
+                      startedAt={task.startedAt}
+                      finishedAt={task.finishedAt}
+                      createdAt={task.createdAt}
+                      active={isRunning}
+                    />
+                  </span>
+                </div>
+              ) : null}
               {typeof task.done === "number" &&
                 typeof task.total === "number" &&
                 task.total > 0 && (

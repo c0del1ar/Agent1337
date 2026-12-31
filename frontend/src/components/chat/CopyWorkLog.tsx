@@ -1,32 +1,17 @@
 import { useId, useState } from "react";
 import type { ToolResultRecord } from "../../lib/wails";
 import { useTaskStore } from "../../stores/taskStore";
+import { workStepLabel, workStepStatus } from "./workStepStatus";
 import { CheckIcon, CopyIcon } from "../icons";
 import { toolDisplayName } from "../TaskCard";
 
 type WorkLogEntry = string | { tool: string; result?: ToolResultRecord };
 
-const statuses: Record<string, string> = {
-  completed: "Completed",
-  completed_with_errors: "Completed with errors",
-  error: "Failed",
-  failed: "Failed",
-  rejected: "Rejected",
-  denied: "Denied",
-  canceled: "Canceled",
-  pending_confirmation: "Needs approval",
-  queued: "Queued",
-  running: "Running",
-};
-
 function entryText(entry: WorkLogEntry): string {
   if (typeof entry === "string") return entry.trim();
   const { tool, result } = entry;
   const task = result?.taskId ? useTaskStore.getState().tasks[result.taskId] : undefined;
-  const state = task?.status || result?.summary?.status || result?.status;
-  const status = state === "ok" && !result?.taskId ? "Completed"
-    : state && Object.hasOwn(statuses, state) ? statuses[state]
-    : "No confirmed result";
+  const status = workStepLabel(workStepStatus(result, task), task);
   return `${toolDisplayName(tool)} · ${status}`;
 }
 

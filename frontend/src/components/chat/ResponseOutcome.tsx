@@ -1,3 +1,4 @@
+import { workStepStatus } from "./workStepStatus";
 import type { ReactNode } from "react";
 import type { ChatMessageRow, ToolResultRecord } from "../../lib/wails";
 
@@ -23,18 +24,12 @@ export function responseOutcome(state: ChatMessageRow["responseState"]): Outcome
 function savedWorkSummary(results: ReadonlyArray<ToolResultRecord | undefined>): string {
   const counts = { completed: 0, unsuccessful: 0, approval: 0, unconfirmed: 0 };
   for (const result of results) {
-    const status = result?.summary?.status || result?.status;
-    switch (status) {
+    switch (workStepStatus(result)) {
       case "completed":
         counts.completed++;
         break;
-      case "ok":
-        if (result?.taskId && !result.summary?.status) counts.unconfirmed++;
-        else counts.completed++;
-        break;
       case "completed_with_errors":
       case "failed":
-      case "error":
       case "rejected":
       case "denied":
       case "canceled":
