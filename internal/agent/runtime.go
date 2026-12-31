@@ -547,11 +547,26 @@ func (r *Runtime) prepareChatContext(ctx context.Context, client *llm.Client, co
 	rows := compactableHistory(history)
 	rows = slices.DeleteFunc(rows, func(message store.Message) bool { return message.ID == userMessageID })
 	if err := r.summarizeDroppedHistory(ctx, client, convID, rows[:usage.OmittedMessages], budget); err != nil {
-		if errors.Is(err, errNoSummaryClient) {
+		switch {
+		case errors.Is(err, errNoSummaryClient):
 			// Tidak ada client untuk penjumlahan: bukan kegagalan provider,
 			// jadi tidak ada jeda dan tidak ada pemberitahuan gagal.
 			return msgs, usage, nil
+		case errors.Is(err, errSummaryCanceled):
+			// Stop saat ringkasan berjalan bukan kegagalan provider. Tidak ada
+			// jeda, giliran ini memang berhenti — pesan berikutnya boleh
+			// meminta ringkasan lagi segera.
+			r.log.Info("agent: context summary canceled", "conv", convID)
+			return msgs, usage, nil
+		case errors.Is(err, errSummaryTooLarge):
+			// Ditolak di lokal karena budget, provider tidak dihubungi. Bukan
+			// kegagalan: dilaporkan sebagai summary yang dilewati untuk ruang,
+			// konsisten dengan ringkasan tersimpan yang tidak muat.
+			r.log.Info("agent: context summary request does not fit the budget", "conv", convID)
+			usage.SummaryRefresh = summaryBudgetSkipped
+			return msgs, usage, nil
 		}
+		// Hanya kegagalan provider sungguhan yang memulai jeda satu menit.
 		r.pauseSummaries(convID)
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 		usage.SummaryRefresh = "failed"

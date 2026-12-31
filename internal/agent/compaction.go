@@ -26,6 +26,32 @@ import (
 
 var errIncompleteCompaction = errors.New("agent: provider did not complete the context summary")
 
+// errSummaryCanceled: ringkasan dibatalkan (Stop) sebelum jawaban. Bukan
+// kegagalan provider — tidak memulai jeda dan tidak dilaporkan sebagai gagal.
+var errSummaryCanceled = errors.New("agent: context summary canceled")
+
+// errSummaryTooLarge: permintaan ringkasan ditolak di lokal karena tidak muat
+// di budget. Provider tidak dihubungi; bukan kegagalan provider.
+var errSummaryTooLarge = errors.New("agent: context summary request does not fit the budget")
+
+// classifySummaryError memetakan error ringkasan ke tiga kelas yang berbeda
+// bagi pengguna: dibatalkan, ditolak lokal (budget), atau kegagalan provider.
+// Hanya kelas terakhir yang memulai jeda satu menit.
+func classifySummaryError(ctx context.Context, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errNoSummaryClient):
+		return err
+	case ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, errSummaryCanceled):
+		return errSummaryCanceled
+	case errors.Is(err, errChatInputTooLarge):
+		return fmt.Errorf("%w: %v", errSummaryTooLarge, err)
+	default:
+		return err
+	}
+}
+
 const (
 	// compactionThresholdPct: kompaksi baru berjalan hanya bila potongan
 	// yang AKAN dibuang melebihi persentase ini dari seluruh riwayat.
@@ -249,8 +275,21 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, client *llm.Clien
 		// percakapan tidak pernah dikirim ke route yang diselesaikan ulang.
 		return errNoSummaryClient
 	}
+	// Pembatalan kapan pun — termasuk sebelum provider dihubungi — bukan
+	// kegagalan provider. Bungkus seluruh fungsi supaya error store yang
+	// muncul karena ctx dibatalkan pun diklasifikasikan sebagai cancel.
+	if err := ctx.Err(); err != nil {
+		return errSummaryCanceled
+	}
+	return r.summarizeDroppedHistoryLive(ctx, client, convID, droppedRows, budget)
+}
+
+func (r *Runtime) summarizeDroppedHistoryLive(ctx context.Context, client *llm.Client, convID string, droppedRows []store.Message, budget int) error {
 	prev, hasPrev, err := r.db.GetCompaction(ctx, convID)
 	if err != nil {
+		if ctx.Err() != nil {
+			return errSummaryCanceled
+		}
 		return err
 	}
 	prevSummary := ""
@@ -280,17 +319,20 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, client *llm.Clien
 	overhead := estimateContextTokens(compactionRequestMessages(buildCompactionPrompt(prevSummary, "")), nil)
 	remaining := budget - overhead
 	if remaining <= 0 {
-		return errChatInputTooLarge
+		return fmt.Errorf("%w: no room for the summary request", errSummaryTooLarge)
 	}
 	// The text estimator charges one token per three bytes, rounded up
 	// per message. The two wrapper messages are already accounted for.
 	limit := min(remaining, compactionTranscriptMaxChars/3) * 3
 	transcript, lastID, included := compactionTranscript(toSummarize, limit)
 	if lastID == "" {
-		return errChatInputTooLarge
+		return fmt.Errorf("%w: no transcript fits", errSummaryTooLarge)
 	}
 	summary, err := r.summarize(ctx, client, buildCompactionPrompt(prevSummary, transcript))
 	if err != nil {
+		if classified := classifySummaryError(ctx, err); classified != err {
+			return classified
+		}
 		return fmt.Errorf("agent: compaction summarizer: %w", err)
 	}
 	if strings.TrimSpace(summary) == "" {
