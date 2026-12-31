@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatArea } from "../components/ChatArea";
 import type { ChatMessageRow } from "../lib/wails";
 import { useChatStore } from "../stores/chatStore";
+import { resetLiveLogs } from "../stores/taskStore";
 
 function response(id: string, responseState: ChatMessageRow["responseState"], other: Partial<ChatMessageRow> = {}): ChatMessageRow {
   return { id, responseState, conversationId: "notes", role: "assistant", content: "Review draft", createdAt: 1, ...other };
@@ -26,6 +27,28 @@ function mockClipboard() {
 }
 
 describe("saved chat outcomes", () => {
+  it("pauses outer following while the keyboard reader is inside tool output", () => {
+    resetLiveLogs("workshop-focus", [{ seq: 1, ts: 1, level: "info", msg: "Notes" }]);
+    const { container } = mountConversation([response("reading", "complete", {
+      toolCalls: [{ id: "read", name: "read_file" }],
+      toolResults: [{ id: "read", status: "completed", taskId: "workshop-focus" }],
+    })]);
+    const transcript = container.querySelector(".chat-scroll")!;
+    Object.defineProperties(transcript, {
+      scrollHeight: { value: 1200 },
+      clientHeight: { value: 180 },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Work · 1 step/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Task Read File/ }));
+    const output = screen.getByRole("region", { name: "Tool output" });
+    act(() => output.focus());
+    fireEvent.keyDown(output, { key: "End" });
+    const jump = screen.getByRole("button", { name: "Jump to latest messages" });
+    expect(output).toHaveFocus();
+    fireEvent.click(jump);
+    expect(transcript.scrollTop).toBe(1020);
+  });
+
   it("copies the saved work separately from the answer and retries failed clipboard writes", async () => {
     const writeText = mockClipboard().mockRejectedValueOnce(new Error("Clipboard unavailable"));
     const { container } = mountConversation([response("logged", "complete", {

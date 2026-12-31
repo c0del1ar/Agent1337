@@ -263,6 +263,15 @@ export function ChatArea({
           onScroll={follow.onScroll}
           onWheel={follow.onWheel}
           onKeyDown={follow.onKeyDown}
+          onFocus={(event) => {
+            // Cancel any pending transcript jump before the browser scrolls
+            // a nested reader into view. End then belongs to that reader.
+            const transcript = event.currentTarget;
+            if (transcript.scrollHeight > transcript.clientHeight &&
+                event.target.matches(".zcode-foldout-terminal, .chat-input-receipt pre")) {
+              follow.pause();
+            }
+          }}
           key={activeConvId || "active"}
         >
           <div className="chat-inner">
