@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"agent1337/internal/agent"
 	"agent1337/internal/audit"
@@ -193,20 +195,21 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 	if err != nil {
 		t.Fatalf("ChatSubmit: %v", err)
 	}
-	// The queued turn runs the way the app runs it: the next Send drains
-	// the queue AFTER its own turn, so this trigger runs first and the
-	// submitted turn second.
-	if err := rt.Send(ctx, conv.ID, "Trigger: please go ahead.", nil); err != nil {
-		t.Fatal(err)
-	}
-	// A genuinely LATER turn, sent after the image turn has completed and
-	// is part of the conversation's history.
-	if err := rt.Send(ctx, conv.ID, "Thanks, that is all for now.", nil); err != nil {
-		t.Fatal(err)
-	}
+	// ChatSubmit persists the message and starts an asynchronous pump, so
+	// returning does NOT mean the turn ran. Establish completion explicitly:
+	// wait until the run linked to THIS message reaches a terminal status.
+	awaitMessageRunTerminal(t, db, conv.ID, receipt.MessageID)
+
+	// A genuinely LATER turn, sent only after the submitted turn is terminal
+	// and therefore part of the conversation's history.
+	laterMsg := sendAndAwait(t, rt, db, conv.ID, "Thanks, that is all for now.")
+	awaitMessageRunTerminal(t, db, conv.ID, laterMsg)
+
+	// Completion of both runs is established, so every provider request has
+	// already landed. Exactly these two turns ran: no trigger, nothing else.
 	all := recorder.snapshot()
-	if len(all) != 3 {
-		t.Fatalf("provider received %d requests, want trigger, submitted and later", len(all))
+	if len(all) != 2 {
+		t.Fatalf("provider received %d requests, want the submitted turn and the later turn", len(all))
 	}
 	// Identify each turn by its OWN user message — the last user message in
 	// the request. Earlier turns' text also appears in later requests as
@@ -225,6 +228,17 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 	}
 	if submitted == nil || later == nil {
 		t.Fatalf("could not identify the submitted and later turns among %d requests", len(all))
+	}
+	// The image turn must PRECEDE the later turn in provider order, which is
+	// what makes "earlier image bytes are not re-sent in a later turn" a
+	// meaningful claim.
+	for i := range all {
+		if &all[i] == submitted && i == 0 {
+			break
+		}
+		if &all[i] == submitted {
+			t.Fatalf("the submitted turn ran after the later turn (request %d of %d)", i, len(all))
+		}
 	}
 	first := *submitted
 
@@ -345,68 +359,191 @@ func TestChangedOrMissingImageIsRejectedOnRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Run the queued turn through the app's own pump trigger.
-	if err := rt.Send(ctx, conv.ID, "go", nil); err != nil {
-		t.Fatal(err)
-	}
-	// The image turn is the request carrying the submission text.
-	all := recorder.snapshot()
-	var imageTurn *capturedChatRequest
-	for i := range all {
-		if strings.Contains(all[i].body, "What is in this image") {
-			imageTurn = &all[i]
-		}
-	}
-	if imageTurn == nil || imageTurn.images != 1 {
-		t.Fatalf("initial send: image turn not found or carries %d image parts; want 1", func() int {
-			if imageTurn == nil {
-				return -1
-			}
-			return imageTurn.images
-		}())
-	}
-	// Mark the message retryable, as a failed turn would leave it.
-	if err := db.SetSubmissionState(ctx, receipt.MessageID, "failed"); err != nil {
-		t.Fatal(err)
+	// ChatSubmit starts an asynchronous pump; establish completion of THIS
+	// message's run before reading anything.
+	awaitMessageRunTerminal(t, db, conv.ID, receipt.MessageID)
+	imageTurn := turnByOwnPrompt(t, recorder, "What is in this image?")
+	if imageTurn.images != 1 {
+		t.Fatalf("initial send: the image turn carries %d image parts, want 1", imageTurn.images)
 	}
 
-	// Change the image on disk, then retry the SAME message. The fingerprint
-	// recorded when the image was included no longer matches.
+	// --- Retry 1: the image CHANGED on disk. The fingerprint recorded when
+	// it was included no longer matches. This must be rejected by the real
+	// retry path with its specific visible failure and no provider request.
+	markRetryable(t, db, receipt.MessageID)
 	if err := os.WriteFile(pngPath, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRchanged"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	before := len(recorder.snapshot())
-	_ = rt.RetryMessage(ctx, conv.ID, receipt.MessageID)
-	if got := len(recorder.snapshot()); got != before {
-		t.Fatalf("a changed image was re-sent on retry (%d new requests)", got-before)
-	}
+	assertRetryRejected(t, ctx, rt, db, conv.ID, receipt.MessageID, recorder,
+		"The attached image changed after it was added. Attach the current file in a new message to send it.")
 
-	// Remove the image entirely, then retry again.
+	// --- Retry 2: the image is MISSING. A different, specific failure.
+	markRetryable(t, db, receipt.MessageID)
 	if err := os.Remove(pngPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetSubmissionState(ctx, receipt.MessageID, "failed"); err != nil {
+	assertRetryRejected(t, ctx, rt, db, conv.ID, receipt.MessageID, recorder,
+		"The attached image is no longer available. Attach the file again from its current location.")
+
+	// Across the whole test exactly ONE provider request was ever made: the
+	// original image turn. Neither rejected retry reached the provider.
+	if n := len(recorder.snapshot()); n != 1 {
+		t.Fatalf("provider received %d requests in total, want exactly 1 (the original image turn)", n)
+	}
+}
+
+// markRetryable puts the message in the state a failed turn leaves it in, so
+// RetryMessage accepts it.
+func markRetryable(t *testing.T, db *store.DB, messageID string) {
+	t.Helper()
+	if err := db.SetSubmissionState(context.Background(), messageID, "failed"); err != nil {
 		t.Fatal(err)
 	}
-	before = len(recorder.snapshot())
-	_ = rt.RetryMessage(ctx, conv.ID, receipt.MessageID)
-	if got := len(recorder.snapshot()); got != before {
-		t.Fatalf("a missing image was re-sent on retry (%d new requests)", got-before)
+}
+
+// assertRetryRejected drives the real RetryMessage path and checks the real
+// error contract: the retry is not silently skipped (a new system_error row
+// appears for THIS message's run with the exact visible text and the
+// preparation kind), and no provider request is made. Each retry is checked
+// against the row it itself produced, not against any error in the table.
+func assertRetryRejected(t *testing.T, ctx context.Context, rt *agent.Runtime, db *store.DB, convID, messageID string, recorder *chatRecorder, wantText string) {
+	t.Helper()
+	before := len(recorder.snapshot())
+	errorsBefore := countSystemErrors(t, db, convID)
+	// RetryMessage is synchronous for a rejected preparation: it returns
+	// after failTurn has written the row. It refuses with ErrTurnInProgress
+	// while the pump still holds the turn lock — the asynchronous pump that
+	// ran the image turn can outlive that turn's terminal status. That
+	// refusal is a real, documented outcome meaning "not yet", so wait for
+	// the retry to be accepted rather than assuming the lock is free.
+	if err := retryWhenIdle(ctx, rt, convID, messageID); err != nil {
+		t.Fatalf("RetryMessage returned %v for a rejected image; the contract reports it on the transcript instead", err)
 	}
-	// The retry left a visible, recoverable failure rather than a silent no-op.
-	rows, err := db.ListMessages(ctx, conv.ID)
+	errorsAfter := countSystemErrors(t, db, convID)
+	if errorsAfter != errorsBefore+1 {
+		t.Fatalf("retry was silently skipped: system_error rows went %d -> %d, want exactly one new row", errorsBefore, errorsAfter)
+	}
+	row := latestSystemError(t, db, convID)
+	if row.Content != wantText {
+		t.Fatalf("visible failure = %q, want %q", row.Content, wantText)
+	}
+	if row.ErrorKind != "preparation" {
+		t.Fatalf("visible failure kind = %q, want preparation", row.ErrorKind)
+	}
+	if row.RunID == "" {
+		t.Fatal("visible failure is not linked to a run")
+	}
+	if got := len(recorder.snapshot()); got != before {
+		t.Fatalf("a rejected retry reached the provider (%d new requests)", got-before)
+	}
+	// The rejected retry left the message retryable again, as a real failure does.
+	latest, err := db.ListMessages(ctx, convID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sawError bool
-	for _, r := range rows {
-		if r.Role == "system_error" {
-			sawError = true
+	for _, m := range latest {
+		if m.ID == messageID && m.SubmissionState != "failed" {
+			t.Fatalf("message state after a rejected retry = %q, want failed so it can be retried again", m.SubmissionState)
 		}
 	}
-	if !sawError {
-		t.Fatal("changed/missing image retry produced no visible failure")
+}
+
+func countSystemErrors(t *testing.T, db *store.DB, convID string) int {
+	t.Helper()
+	rows, err := db.ListMessages(context.Background(), convID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	n := 0
+	for _, r := range rows {
+		if r.Role == "system_error" {
+			n++
+		}
+	}
+	return n
+}
+
+func latestSystemError(t *testing.T, db *store.DB, convID string) store.Message {
+	t.Helper()
+	rows, err := db.ListMessages(context.Background(), convID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Role == "system_error" {
+			return rows[i]
+		}
+	}
+	t.Fatal("no system_error row found")
+	return store.Message{}
+}
+
+// turnByOwnPrompt finds the provider request whose own (last) user message
+// starts with prompt. Completion must already be established by the caller.
+func turnByOwnPrompt(t *testing.T, recorder *chatRecorder, prompt string) capturedChatRequest {
+	t.Helper()
+	all := recorder.snapshot()
+	for i := range all {
+		if strings.HasPrefix(lastUserText(all[i].body), prompt) {
+			return all[i]
+		}
+	}
+	t.Fatalf("no provider request has %q as its own prompt among %d requests", prompt, len(all))
+	return capturedChatRequest{}
+}
+
+// awaitMessageRunTerminal waits, with a bound, until the run linked to
+// messageID reaches a terminal status. This is the explicit completion
+// signal for a turn started by the asynchronous pump: a locked snapshot of
+// the recorder alone does not establish that the turn has run.
+func awaitMessageRunTerminal(t *testing.T, db *store.DB, convID, messageID string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		rows, err := db.ListMessages(context.Background(), convID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range rows {
+			if m.ID != messageID {
+				continue
+			}
+			if m.RunID != "" {
+				run, err := db.GetRun(context.Background(), m.RunID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if store.RunTerminal(run.Status) {
+					return
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("run for message %s did not reach a terminal status within the bound", messageID)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// sendAndAwait sends a turn synchronously and returns the persisted user
+// message id. Send may enqueue instead of running when another turn holds
+// the lock, so the caller must still await the run.
+func sendAndAwait(t *testing.T, rt *agent.Runtime, db *store.DB, convID, text string) string {
+	t.Helper()
+	if err := rt.Send(context.Background(), convID, text, nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListMessages(context.Background(), convID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Role == "user" && rows[i].Content == text {
+			return rows[i].ID
+		}
+	}
+	t.Fatalf("sent message %q not persisted", text)
+	return ""
 }
 
 // lastUserText returns the content of the LAST user message in a captured
@@ -442,4 +579,23 @@ func lastUserText(body string) string {
 		return ""
 	}
 	return ""
+}
+
+// retryWhenIdle calls RetryMessage until it is accepted or the bound
+// expires. ErrTurnInProgress is the runtime's own "another turn holds the
+// lock" answer and is expected right after an asynchronously pumped turn;
+// any other error is returned to the caller.
+func retryWhenIdle(ctx context.Context, rt *agent.Runtime, convID, messageID string) error {
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		err := rt.RetryMessage(ctx, convID, messageID)
+		switch {
+		case err == nil:
+			return nil
+		case errors.Is(err, agent.ErrTurnInProgress) && time.Now().Before(deadline):
+			time.Sleep(5 * time.Millisecond)
+		default:
+			return err
+		}
+	}
 }
