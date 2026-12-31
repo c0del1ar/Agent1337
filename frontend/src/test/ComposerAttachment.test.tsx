@@ -19,6 +19,9 @@ import fixture from "./testdata/composer_disclosure.json";
 
 type Choice = keyof typeof fixture.cases;
 
+/** Byte counts are locale-formatted: "65,536" in en_US, "65.536" in id_ID. */
+const fmt = (n: number) => n.toLocaleString();
+
 /** A fixture entry is a regex SOURCE: anchors and byte-count classes are part of the contract. */
 function pattern(choice: Choice): RegExp {
   return new RegExp(fixture.cases[choice], "u");
@@ -87,7 +90,7 @@ describe("Composer disclosure contract (real component)", () => {
     expect(status()).toBe(includedTextLabel(bytes, true, a.sizeBytes));
     expect(status()).toMatch(pattern("excerpt_on"));
     // A truncated file says how much of it is included.
-    expect(status()).toContain("of 65,536 bytes");
+    expect(status()).toBe(`Excerpt included · ${fmt(bytes)} of ${fmt(a.sizeBytes)} bytes`);
   });
 
   it("text with Include text off: Reference only and says why", () => {
