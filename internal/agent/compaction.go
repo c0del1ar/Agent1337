@@ -353,14 +353,38 @@ func (r *Runtime) summarizeDroppedHistoryLive(ctx context.Context, client *llm.C
 		return fmt.Errorf("agent: compaction returned an empty summary")
 	}
 	summary = truncateStr(summary, compactionSummaryMaxChars)
-	return r.db.SaveCompaction(ctx, store.CompactionRow{
+	// Penyimpanan adalah bagian dari penjumlahan, bukan langkah terpisah:
+	// Stop atau batas waktu yang jatuh saat MENULIS harus diklasifikasikan
+	// persis seperti saat meminta ke provider. Sebaliknya, kegagalan
+	// penyimpanan lokal (disk penuh, dsb.) bukan kegagalan provider —
+	// provider sudah menjawab dengan baik.
+	if err := r.db.SaveCompaction(ctx, store.CompactionRow{
 		ConversationID: convID,
 		Summary:        summary,
 		FormatVersion:  store.CurrentCompactionFormat,
 		CoveredUntil:   lastID,
 		MessageCount:   prevCount + included,
 		UpdatedAt:      time.Now().Unix(),
-	})
+	}); err != nil {
+		return classifyPersistenceError(ctx, err)
+	}
+	return nil
+}
+
+// classifyPersistenceError membedakan apa yang bisa gagal saat MENYIMPAN
+// ringkasan yang sudah berhasil dibuat:
+//   - Stop (context.Canceled dari user) → errSummaryCanceled. Bukan kegagalan
+//     provider; tidak ada jeda.
+//   - apa pun lain (disk penuh, batas waktu giliran, dsb.) → errSummaryStore.
+//     Provider SUDAH menjawab dengan baik — penyimpanan lokal yang gagal —
+//     jadi ini tidak boleh memulai jeda provider.
+var errSummaryStore = errors.New("agent: context summary could not be saved")
+
+func classifyPersistenceError(ctx context.Context, err error) error {
+	if isUserCancel(ctx, err) || errors.Is(err, context.Canceled) {
+		return errSummaryCanceled
+	}
+	return fmt.Errorf("%w: %v", errSummaryStore, err)
 }
 
 // prevCoveredUntil mengekstrak penanda cakupan dari baris yang sudah

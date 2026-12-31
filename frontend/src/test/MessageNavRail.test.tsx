@@ -161,6 +161,15 @@ describe("message history rail", () => {
     act(() => store.applyContextNotice({ ...notice, summaryRefresh: "budget_skipped", compactedMessages: 0 }));
     expect(screen.getByText(/wasn’t room for the saved summary/)).toBeInTheDocument();
 
+    // The provider wrote a new summary but the local save failed (Stop,
+    // disk full). Honest: not a provider failure, no pause promised, and the
+    // previous saved summary is what the turn still uses.
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "unsaved", compactedMessages: 1 }));
+    expect(screen.getByText(/could not be saved on this device/)).toHaveTextContent("This turn uses the previous saved summary.");
+    expect(screen.queryByText(/could not be refreshed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/paused briefly/)).not.toBeInTheDocument();
+    expect(screen.getByText(/A saved summary based on 1 message was included/)).toBeInTheDocument();
+
     act(() => store.applyTurnStart({ convId: "c1", runId: "next", msgId: "next-response" }));
     expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
   });

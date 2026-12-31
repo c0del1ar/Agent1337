@@ -781,6 +781,10 @@ var errChatWorkspaceTooLarge = errors.New("workspace context exceeds the model's
 const (
 	summaryFormatIncompatible = "incompatible"
 	summaryBudgetSkipped      = "budget_skipped"
+	// summaryUnsaved: provider menulis ringkasan baru, tapi penyimpanan LOKAL
+	// gagal. Bukan kegagalan provider — jeda tidak dimulai — dan ringkasan
+	// tersimpan yang lama tetap dipakai untuk giliran ini.
+	summaryUnsaved = "unsaved"
 )
 
 // ContextUsage describes the request that was built, without exposing the

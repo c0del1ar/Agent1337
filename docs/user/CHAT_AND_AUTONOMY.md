@@ -96,13 +96,21 @@
   Transient connection failures are retried automatically before the turn
   reports an error; that retry policy is separate from draft recovery and
   does not restart a run.
-- **Summary refresh failures.** When a saved-history summary cannot be
-  refreshed, the notice reports **failed**, and further summary requests for
-  that conversation pause for one minute (**paused briefly**). The last
-  usable saved summary, its format version and coverage boundary are kept.
-  A summary the provider left incomplete is never saved over a good one.
-  Pressing Stop during a summary does not count as a failure and does not
-  pause later requests.
+- **Summary refresh outcomes.** Only a **failed provider request** pauses
+  further summary requests for that conversation for one minute
+  (**paused briefly**), and only that case is reported as **failed**. The
+  last usable saved summary, its format version and coverage boundary are
+  kept. A summary the provider left incomplete is never saved over a good
+  one. Three other outcomes are deliberately **not** provider failures and
+  do not pause later requests:
+  - **Stopped.** Pressing Stop during a summary — while the provider is
+    working, or while a finished summary is being saved — is not a failure.
+  - **Refused for budget.** A request that would not fit the context budget
+    is refused on this device before the provider is contacted.
+  - **Not saved.** The provider wrote a new summary, but it could not be
+    saved on this device (for example the disk is full or the turn ran out
+    of time). The turn uses the previous saved summary; the provider is
+    healthy, so nothing is paused.
 
 ## Autonomy modes
 

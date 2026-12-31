@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -355,5 +356,198 @@ func TestSavedHistoryTurnDeadlineIsNotCancellation(t *testing.T) {
 	}
 	if got := classifySummaryError(context.Background(), context.Canceled); !errors.Is(got, errSummaryCanceled) {
 		t.Fatalf("classifySummaryError(canceled) = %v, want errSummaryCanceled", got)
+	}
+}
+
+// TestSavedHistoryStopDuringPersistence: Stop yang jatuh SAAT ringkasan yang
+// sudah berhasil sedang DISIMPAN (SaveCompaction). Provider sudah menjawab
+// dengan baik — hanya penulisan lokal yang terputus. Itu bukan kegagalan
+// provider: tidak ada jeda, notice tidak menyebut "failed", dan ringkasan
+// tersimpan yang lama tetap utuh.
+//
+// Fixture: penyimpanan memakai satu koneksi terpool. Penjumlah (yang berjalan
+// SETELAH GetCompaction dan SEBELUM SaveCompaction) mengambil koneksi itu dan
+// menahannya, jadi SaveCompaction benar-benar memblokir di pool. Setelah Stop,
+// koneksi dilepas dan database/sql mengembalikan error context yang asli —
+// error yang sama seperti Stop dari user.
+func TestSavedHistoryStopDuringPersistence(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "unused")
+	useFakeClock(t, rt)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := bigHistory(t, db, conv.ID, 20, 4000)
+	saved := store.CompactionRow{ConversationID: conv.ID, Summary: "Kept.", CoveredUntil: rows[0].ID, MessageCount: 1, UpdatedAt: 1, FormatVersion: store.CurrentCompactionFormat}
+	if err := db.SaveCompaction(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	current := store.Message{ID: ulidish(905), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// held is taken inside the summarizer and closed by the test once the
+	// save is observed waiting for a connection.
+	var held *sql.Conn
+	providerAnswered := make(chan struct{})
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
+		var err error
+		// Detach from the turn ctx: the connection must outlive the Stop.
+		held, err = db.Conn(context.Background())
+		if err != nil {
+			return "", err
+		}
+		close(providerAnswered)
+		return "Fresh summary from the provider.", nil
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+
+	client := rt.testSummaryClient()
+	done := make(chan struct{})
+	var usage ContextUsage
+	go func() {
+		defer close(done)
+		_, usage, _ = rt.prepareChatContext(sctx, client, conv.ID, "Summarize", nil, current.ID, client.InputBudget(), false)
+	}()
+
+	select {
+	case <-providerAnswered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the summarizer was never reached")
+	}
+	// Wait until the save is actually blocked on the pool.
+	deadline := time.Now().Add(10 * time.Second)
+	for db.Stats().WaitCount == 0 && time.Now().Before(deadline) {
+		time.Sleep(2 * time.Millisecond)
+	}
+	if db.Stats().WaitCount == 0 {
+		t.Fatal("the save never waited for a connection; fixture did not reach persistence")
+	}
+
+	cancel() // the user presses Stop while the save is pending
+	select {
+	case <-done:
+		// The save returned on cancellation without needing the connection.
+	case <-time.After(10 * time.Second):
+		t.Fatal("the blocked save did not observe the cancellation")
+	}
+	if held != nil {
+		_ = held.Close()
+	}
+
+	if usage.SummaryRefresh == "failed" {
+		t.Fatalf("Stop during persistence reported as a provider failure (refresh=%q)", usage.SummaryRefresh)
+	}
+	if rt.summaryPaused(conv.ID) {
+		t.Fatal("Stop during persistence started the provider cooldown")
+	}
+	stored, _, _ := db.GetCompaction(ctx, conv.ID)
+	if stored.Summary != "Kept." || stored.CoveredUntil != saved.CoveredUntil || stored.FormatVersion != saved.FormatVersion {
+		t.Fatalf("an interrupted save changed the saved summary: %+v", stored)
+	}
+}
+
+// TestSavedHistoryStorageErrorDoesNotStartCooldown: kegagalan penyimpanan
+// LOKAL (bukan pembatalan, bukan provider). Penyimpanan rusak tidak berarti
+// provider bermasalah, jadi jeda tidak boleh dimulai — kalau tidak, satu
+// disk penuh akan mematikan penjumlahan selama satu menit padahal provider
+// sehat.
+func TestSavedHistoryStorageErrorDoesNotStartCooldown(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "Fresh summary.")
+	useFakeClock(t, rt)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := bigHistory(t, db, conv.ID, 20, 4000)
+	kept := store.CompactionRow{ConversationID: conv.ID, Summary: "Kept.", CoveredUntil: rows[0].ID, MessageCount: 1, UpdatedAt: 1, FormatVersion: store.CurrentCompactionFormat}
+	if err := db.SaveCompaction(ctx, kept); err != nil {
+		t.Fatal(err)
+	}
+	current := store.Message{ID: ulidish(906), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	// Force the write to fail locally: a trigger rejects the insert.
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER reject_compaction BEFORE INSERT ON compaction BEGIN SELECT RAISE(ABORT, 'disk full'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	client := rt.testSummaryClient()
+	_, usage, err := rt.prepareChatContext(ctx, client, conv.ID, "Summarize", nil, current.ID, client.InputBudget(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.summaryPaused(conv.ID) {
+		t.Fatalf("a LOCAL storage failure started the provider cooldown (refresh=%q); the provider answered fine", usage.SummaryRefresh)
+	}
+	// The notice is honest: the provider wrote a summary that was not saved.
+	// It is neither "failed" (which promises a pause) nor silent.
+	if usage.SummaryRefresh != summaryUnsaved {
+		t.Fatalf("storage failure refresh=%q, want %q", usage.SummaryRefresh, summaryUnsaved)
+	}
+	// And the previous saved summary is still what the turn uses.
+	stored, _, _ := db.GetCompaction(ctx, conv.ID)
+	if stored.Summary != "Kept." {
+		t.Fatalf("a failed save changed the stored summary to %q", stored.Summary)
+	}
+	// The classifier in isolation: a canceled store error is a Stop, a plain
+	// store error is local, and a deadline is NOT mistaken for a Stop.
+	if got := classifyPersistenceError(context.Background(), context.Canceled); !errors.Is(got, errSummaryCanceled) {
+		t.Fatalf("classifyPersistenceError(canceled) = %v, want errSummaryCanceled", got)
+	}
+	if got := classifyPersistenceError(context.Background(), errors.New("disk full")); !errors.Is(got, errSummaryStore) || errors.Is(got, errSummaryCanceled) {
+		t.Fatalf("classifyPersistenceError(disk full) = %v, want errSummaryStore and not a cancellation", got)
+	}
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	if got := classifyPersistenceError(expired, fmt.Errorf("store: %w", context.DeadlineExceeded)); !errors.Is(got, errSummaryStore) || errors.Is(got, errSummaryCanceled) {
+		t.Fatalf("classifyPersistenceError(deadline) = %v, want errSummaryStore and not a Stop", got)
+	}
+}
+
+// TestSavedHistoryDeadlineBeforeProviderAttempt: batas waktu giliran habis
+// SEBELUM provider dihubungi (pembacaan lokal gagal karena deadline). Tidak
+// ada permintaan ke provider, jadi: bukan "failed", tidak ada jeda. Ini
+// juga bukan Stop — giliran memang gagal karena waktu habis.
+func TestSavedHistoryDeadlineBeforeProviderAttempt(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "unused")
+	useFakeClock(t, rt)
+	conv, err := db.CreateConversation(context.Background(), "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bigHistory(t, db, conv.ID, 20, 4000)
+	current := store.Message{ID: ulidish(907), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(context.Background(), current); err != nil {
+		t.Fatal(err)
+	}
+	providerCalls := 0
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
+		providerCalls++
+		return "never used", nil
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+
+	// The turn's deadline has already passed before preparation began.
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	client := rt.testSummaryClient()
+	_, usage, err := rt.prepareChatContext(expired, client, conv.ID, "Summarize", nil, current.ID, client.InputBudget(), false)
+	if err == nil {
+		t.Fatal("an expired turn ctx produced no error from preparation")
+	}
+	if providerCalls != 0 {
+		t.Fatalf("provider was contacted %d time(s) under an expired turn", providerCalls)
+	}
+	if usage.SummaryRefresh == "failed" {
+		t.Fatalf("a deadline BEFORE any provider attempt reported refresh=%q; the provider was never contacted", usage.SummaryRefresh)
+	}
+	if rt.summaryPaused(conv.ID) {
+		t.Fatal("a deadline before any provider attempt started the provider cooldown")
 	}
 }
