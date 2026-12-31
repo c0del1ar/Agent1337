@@ -773,3 +773,122 @@ func retryWhenIdle(ctx context.Context, rt *agent.Runtime, convID, messageID str
 		}
 	}
 }
+
+// TestProviderBoundaryMatchesDocumentedDisclosure: setiap baris tabel
+// "Provider boundary" (DESIGN/SECURITY.md §7) diperiksa terhadap body
+// permintaan yang BENAR-BENAR dikirim. Dokumen tidak boleh menyatakan
+// "tidak pernah dikirim" untuk sesuatu yang dikirim, dan tidak boleh
+// menyembunyikan sesuatu yang dikirim. Fixture sintetis; tidak ada data
+// user.
+func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
+	root := t.TempDir()
+	db, err := store.Open(filepath.Join(root, "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	ctx := context.Background()
+	aud, err := audit.Open(root, db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks := taskmgr.New(db, root, nil)
+	t.Cleanup(tasks.Stop)
+	gw := gateway.New(db, aud, tasks, nil)
+	gw.SetContext(gateway.ContextProvider{WorkspacePath: root})
+	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
+		t.Fatal(err)
+	}
+	recorder := &chatRecorder{}
+	provider := recorder.server(t)
+	rt := agent.New(gw, db, func(context.Context) (*llm.Client, error) {
+		return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
+	}, nil, nil)
+	app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
+
+	// A project instruction file in the workspace root, with a marker.
+	const instrMarker = "TEAM-RULE-MARKER: always cite evidence."
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(instrMarker+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// One attachment per row of the §7 table.
+	os.WriteFile(filepath.Join(root, "notes.md"), []byte("INCLUDED-TEXT-MARKER\n"), 0600)
+	os.WriteFile(filepath.Join(root, "secret.md"), []byte("REFERENCE-CONTENT-MARKER must stay local.\n"), 0600)
+	os.WriteFile(filepath.Join(root, "figure.png"), []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest"), 0600)
+	os.WriteFile(filepath.Join(root, "hosts.txt"), []byte("10.0.0.1\n10.0.0.2\n"), 0600)
+	os.Mkdir(filepath.Join(root, "proj"), 0700)
+	notes, _ := app.registerAttachment(filepath.Join(root, "notes.md"), "sample")
+	secret, _ := app.registerAttachment(filepath.Join(root, "secret.md"), "sample")
+	figure, _ := app.registerAttachment(filepath.Join(root, "figure.png"), "image")
+	hosts, _ := app.registerAttachment(filepath.Join(root, "hosts.txt"), "targets")
+	proj, _ := app.registerAttachment(filepath.Join(root, "proj"), "folder")
+
+	conv, err := db.CreateConversation(ctx, "Boundary", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := app.ChatSubmit(agent.Submission{
+		ID: "stable-submission", ConversationID: conv.ID, Text: "probe",
+		AttachmentIDs: []string{notes.ID, secret.ID, figure.ID, hosts.ID, proj.ID},
+		// Include text ON for notes only; Send image OFF.
+		Inputs: []store.MessageInput{{ID: notes.ID, Kind: "excerpt", Text: notes.Excerpt}},
+	})
+	if err != nil {
+		t.Fatalf("ChatSubmit: %v", err)
+	}
+	awaitMessageRunTerminal(t, db, conv.ID, receipt.MessageID)
+	all := recorder.snapshot()
+	if len(all) != 1 {
+		t.Fatalf("provider received %d requests, want 1", len(all))
+	}
+	body := all[0].body
+
+	// Project instructions: content AND the absolute path header are sent.
+	if !strings.Contains(body, instrMarker) {
+		t.Fatal("project instruction content was not sent (docs say it is)")
+	}
+	if !strings.Contains(body, filepath.Join(root, "AGENTS.md")) {
+		t.Fatal("project instruction ABSOLUTE PATH header was not sent (docs say it is)")
+	}
+	// Text file, Include text on: approved excerpt + filename + size + id.
+	if !strings.Contains(body, "INCLUDED-TEXT-MARKER") || !strings.Contains(body, "notes.md") ||
+		!strings.Contains(body, "att:"+notes.ID) {
+		t.Fatal("Include text on: excerpt/filename/attachment id missing")
+	}
+	// Text file, Include text off: filename + size + id, NO content.
+	if !strings.Contains(body, "secret.md") || !strings.Contains(body, "att:"+secret.ID) {
+		t.Fatal("Include text off: filename/attachment id missing")
+	}
+	if strings.Contains(body, "REFERENCE-CONTENT-MARKER") {
+		t.Fatal("Include text off: file content was sent (docs say never)")
+	}
+	// Image, Send image off: filename only; no bytes.
+	if !strings.Contains(body, "figure.png") {
+		t.Fatal("Send image off: filename missing")
+	}
+	if all[0].images != 0 || strings.Contains(body, "data:image") {
+		t.Fatal("Send image off: image bytes were sent (docs say never)")
+	}
+	// Target list: filename + entry count; contents are NOT sent as text.
+	if !strings.Contains(body, "hosts.txt") || !strings.Contains(body, "(2 entries)") {
+		t.Fatal("Target list: filename/entry count missing")
+	}
+	if strings.Contains(body, "10.0.0.1") {
+		t.Fatal("Target list: contents were sent as text (docs say the gateway reads them)")
+	}
+	// Folder: name only; its absolute path is never sent for the attachment.
+	if !strings.Contains(body, "proj") {
+		t.Fatal("Folder: name missing")
+	}
+	// Absolute paths: the ONLY ones in the body are the instruction header.
+	// No attachment's path is ever sent.
+	for _, a := range []*AttachmentInfo{notes, secret, figure, hosts, proj} {
+		if a.Path != "" && a.Path != root && strings.Contains(body, a.Path) {
+			t.Fatalf("attachment %s leaked its absolute path %q", a.Filename, a.Path)
+		}
+	}
+	if strings.Count(body, root) != 1 {
+		t.Fatalf("the workspace root appears %d times in the body, want exactly 1 (the instruction header)", strings.Count(body, root))
+	}
+}

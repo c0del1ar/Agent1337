@@ -56,13 +56,20 @@ the main workspace; projects are data roots, not separate databases.
   provider depends on the attachment kind and your choices in the Composer:
   - **Text files with Include text on** (the default for supported text
     files): an excerpt of up to 8 KiB per file, 24 KiB total per message, is
-    saved with the message and sent to the provider as part of your message.
-    The Composer shows the exact text that will be sent before you send it.
-  - **Text files with Include text off (Reference only)**: the filename and
-    size are sent so the model can name the file for file tools. The file's
-    contents stay local unless a tool reads it and returns a bounded result
-    to the model.
-  - **Folders**: the folder name is sent; files inside are read only by tools
+    saved with the message and sent to the provider as part of your message,
+    along with the filename, size, and attachment id. The Composer shows the
+    exact text that will be sent before you send it.
+  - **Text files with Include text off (Reference only)**: the filename,
+    size, and an opaque attachment id are sent so the model can name the file
+    for file tools. The file's contents stay local unless a tool reads it and
+    returns a bounded result to the model. The attachment id (`att:<id>`) is
+    a random identifier; it resolves to a path only inside the app, and the
+    path is never sent for an attachment.
+  - **Target lists**: the filename and the number of entries are sent. The
+    list's contents are read by the gateway when a tool runs, not sent as
+    text.
+  - **Folders**: the folder name is sent, as the base for relative paths;
+    the folder's absolute path is not. Files inside are read only by tools
     you or the model invoke.
   - **Images with Send image on**: the image bytes are read from disk and
     sent as vision content. The Composer blocks this when the selected model
@@ -75,11 +82,15 @@ the main workspace; projects are data roots, not separate databases.
     as text.
   Tools may read attachments and their bounded summaries/samples/results
   can enter model context.
-- **Attachment receipts.** The inclusion label you see before sending
-  (**Full text included**, **Excerpt included** with its byte count,
-  **Reference only**, **Send image**) is saved with the message and shown
-  again when you reopen the conversation, so you can verify later what was
-  sent. An image attached to an earlier message is not re-sent as bytes in
+- **Attachment receipts.** The inclusion label you see before sending is
+  saved with the message and shown again when you reopen the conversation, so
+  you can verify later what was sent. The labels are exact: **Full text
+  included · N bytes**, **Excerpt included · X of Y bytes** when the file was
+  longer than the excerpt, **Image selected for this message.**, **Reference
+  only · Text inclusion is off**, and **Reference only · Image sharing is
+  off**. These are checked against the real Composer component and against
+  captured provider requests, so the label, what the provider receives, and
+  what a reopened conversation shows cannot drift apart silently. An image attached to an earlier message is not re-sent as bytes in
   later turns; it stays available by reference.
 - **Local previews are local.** Opening a file preview reads it from disk and
   renders it inside the app. A preview never contacts the provider, loads
@@ -116,13 +127,17 @@ containing the assembled conversation context and tool definitions:
   the user in chat are also explicitly echoed in the current user message as
   authorized paths for the model.
 - **Application-generated context and metadata:** mode/scope blocks, task
-  ledger entries, todo items, skills index, attachment filenames/sizes/line
+  ledger entries, todo items, skills index, attachment filenames/sizes/entry
   counts, and compacted summaries are generated from your local state. The
   context builder does not unconditionally inject the full local workspace path
-  into every request; paths can still reach the provider when part of user
-  text, project instruction file headers, tool results (for example
-  `workspace_info` returns the workspace path when the model calls it), or
-  tool output.
+  into every request, and attachments never carry their path. Paths reach the
+  provider in exactly three deliberate ways: project instruction file headers
+  (the absolute path of each `AGENTS.md`/`CLAUDE.md` that is injected), the
+  `workspace_info` tool (which returns the workspace path when the model calls
+  it), and paths you type in chat. Other structured tool results use names and
+  relative paths. A tool that reads a file may of course return a path that
+  appears inside that file's own contents; that is the file's content, not
+  something the app adds.
 - **Tool definitions and results:** tool manifests (names, descriptions,
   parameter schemas) accompany the request. Tool results are bounded
   `SummarySpec` payloads; tool-specific fields/notes/samples can include

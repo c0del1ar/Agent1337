@@ -137,10 +137,41 @@ Sent to the LLM provider: chat text, tool manifests, task summaries,
 compacted-history summaries, vision images the user explicitly included
 with **Send image**, and the approved text excerpts (≤8 KiB per file, ≤24 KiB
 per message) and pasted blocks the user chose to include with **Include
-text**. Reference-only attachments, folders, and **Send image** off send only
-filename and size. Never sent: raw logs, absolute paths (unless the user
-typed them in chat), MCP env values, API keys. Local file previews are
-rendered from disk and never transmitted.
+text**. Local file previews are rendered from disk and never transmitted.
+
+Each attachment is announced to the model in the user message it belongs
+to, as metadata rather than content. What the announcement carries depends
+on the attachment kind and the Composer choice (verified against captured
+request bodies in `chat_submit_integration_test.go`):
+
+| Attachment | Sent to the provider | Never sent |
+|---|---|---|
+| Text file, **Include text** on | filename, size in bytes, attachment id (`att:<id>`), and the approved excerpt | the rest of the file |
+| Text file, **Include text** off | filename, size in bytes, attachment id | any file content |
+| Image, **Send image** on | filename, size in bytes, and the image itself as a data URI | — |
+| Image, **Send image** off | filename only ("available by reference") | image bytes |
+| Folder | folder name, used as the base for relative paths | absolute path, size |
+| Target list | filename and entry count | the list's contents (the gateway reads them) |
+
+Attachment ids are opaque ULIDs and resolve to a local path only inside the
+gateway. Absolute paths are not sent for attachments. Three things do carry
+a path, and each is deliberate:
+
+- **Paths the user typed in chat** are echoed back verbatim as authorization.
+- **Project instruction files** (`AGENTS.md`/`CLAUDE.md`) are injected as a
+  user-role block, and each file is introduced with its **absolute path**
+  (`--- /path/to/AGENTS.md ---`) so the model can tell apart instruction
+  files from different roots. The file contents are sent with it. Private
+  sessions do not inject them.
+- **`workspace_info`** returns the workspace's absolute path when the model
+  calls it. Every other structured tool result uses names and relative paths:
+  `list_files` reports paths relative to its root, the task ledger reports
+  artifact names, and attachment ids resolve server-side.
+
+A tool may also echo a path that appears inside file contents it was asked
+to read. Such output is untrusted (§3) and is not a disclosure the app adds.
+
+Never sent: raw logs, MCP env values, API keys.
 
 Provider credentials are endpoint-owned and isolated: managed Developer API
 credentials never reach custom endpoints and custom credentials never reach
@@ -159,7 +190,9 @@ credential) is resolved once per turn and captured, and the summarizer
 receives that captured client. It never re-resolves the active provider, so
 a provider change during a running turn cannot move conversation content to
 a different endpoint through a summary request. A summary is skipped (not
-re-routed) when no turn client is available. Saved summaries are
-conversation history: a later turn on a different provider receives them as
-context like any other history, which is documented in the privacy guide.
+re-routed) when no turn client is available, and refused locally — without
+contacting the provider — when the request would not fit the context budget.
+Saved summaries are conversation history: a later turn on a different
+provider receives them as context like any other history, which is
+documented in the privacy guide.
 
