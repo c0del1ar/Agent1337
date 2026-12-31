@@ -67,10 +67,17 @@ type Runtime struct {
 	// turnCancels: cancel func giliran per conversation, dipakai StopTurn
 	// (tombol Stop). Dijaga turnStateMu karena selalu disentuh bersama
 	// konteks giliran.
-	turnCancels          map[string]activeTurn
-	responseMu           sync.Mutex
-	unsavedResponses     map[string]unsavedResponse
+	turnCancels      map[string]activeTurn
+	responseMu       sync.Mutex
+	unsavedResponses map[string]unsavedResponse
+	// compactionRetryAfter menyimpan, per conversation, kapan penjumlah
+	// konteks boleh dicoba lagi setelah satu kegagalan. Dijaga mutex sendiri
+	// karena dibaca dari giliran user (memegang turnMu) DAN dari worker yang
+	// berjalan di goroutine lain tanpa turnMu. Tidak pernah dipegang saat
+	// provider I/O.
+	compactionMu         sync.Mutex
 	compactionRetryAfter map[string]time.Time
+	compactionNow        func() time.Time
 
 	// spawnMu membuat pasangan checkCaps+insert di opSpawn atomik (M-3:
 	// 10 worker bisa spawn di detik yang sama; tanpa mutex, dua spawn
@@ -526,17 +533,14 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	if err != nil || usage.OmittedMessages == 0 || usage.SummaryRefresh != "" {
 		return msgs, usage, err
 	}
-	if time.Now().Before(r.compactionRetryAfter[convID]) {
+	if r.summaryPaused(convID) {
 		usage.SummaryRefresh = "deferred"
 		return msgs, usage, nil
 	}
 	rows := compactableHistory(history)
 	rows = slices.DeleteFunc(rows, func(message store.Message) bool { return message.ID == userMessageID })
 	if err := r.summarizeDroppedHistory(ctx, convID, rows[:usage.OmittedMessages], budget); err != nil {
-		if r.compactionRetryAfter == nil {
-			r.compactionRetryAfter = make(map[string]time.Time)
-		}
-		r.compactionRetryAfter[convID] = time.Now().Add(time.Minute)
+		r.pauseSummaries(convID)
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 		usage.SummaryRefresh = "failed"
 		return msgs, usage, nil
@@ -545,6 +549,64 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	// request after any saved summary was included.
 	msgs, err = buildContextWithHistory(ctx, r.db, convID, userText, attachments, tools, options, history, userMessageID)
 	return msgs, usage, err
+}
+
+// compactionPause adalah jeda setelah satu kegagalan penjumlah. Sebuah
+// provider yang sedang tumbang tidak boleh menerima satu panggilan
+// ringkasan (yang pasti gagal lagi) di setiap kompaksi; giliran tetap
+// berjalan dengan ringkasan lokal selama jeda ini.
+const compactionPause = time.Minute
+
+// summaryPaused melaporkan apakah percakapan ini masih dalam jeda setelah
+// kegagalan penjumlah terakhir.
+func (r *Runtime) summaryPaused(convID string) bool {
+	r.compactionMu.Lock()
+	defer r.compactionMu.Unlock()
+	return r.now().Before(r.compactionRetryAfter[convID])
+}
+
+// pauseSummaries memulai jeda satu menit untuk percakapan. Entri yang sudah
+// kedaluwarsa dibersihkan saat menulis supaya peta tidak tumbuh tanpa batas
+// mengikuti jumlah percakapan yang pernah dibuka.
+func (r *Runtime) pauseSummaries(convID string) {
+	r.compactionMu.Lock()
+	defer r.compactionMu.Unlock()
+	now := r.now()
+	for id, until := range r.compactionRetryAfter {
+		if !now.Before(until) {
+			delete(r.compactionRetryAfter, id)
+		}
+	}
+	if r.compactionRetryAfter == nil {
+		r.compactionRetryAfter = make(map[string]time.Time)
+	}
+	r.compactionRetryAfter[convID] = now.Add(compactionPause)
+}
+
+// DropConversationContext membuang state konteks dalam memori milik satu
+// percakapan: jeda penjumlah dan entri jeda yang kedaluwarsa. Dipanggil saat
+// sesi Private ditutup dan saat percakapan dihapus, supaya state percakapan
+// yang sudah tidak ada tidak tertinggal di memori.
+func (r *Runtime) DropConversationContext(convID string) {
+	r.compactionMu.Lock()
+	defer r.compactionMu.Unlock()
+	delete(r.compactionRetryAfter, convID)
+	now := r.now()
+	for id, until := range r.compactionRetryAfter {
+		if !now.Before(until) {
+			delete(r.compactionRetryAfter, id)
+		}
+	}
+}
+
+// now adalah jam untuk jeda penjumlah; nil memakai time.Now. Test
+// menggantinya dengan jam terkontrol supaya kedaluwarsa tidak perlu
+// menunggu satu menit sungguhan.
+func (r *Runtime) now() time.Time {
+	if r.compactionNow != nil {
+		return r.compactionNow()
+	}
+	return time.Now()
 }
 
 // turnToolsFiltered adalah turnTools ditambah deny list kebijakan user

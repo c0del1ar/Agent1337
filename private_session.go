@@ -44,6 +44,7 @@ func (a *App) purgeEphemeralConversation(ctx context.Context, convID string) err
 	if a.agent != nil {
 		a.agent.QueueDropConversation(ctx, convID)
 		a.agent.DropUnsavedChatResponses(convID)
+		a.agent.DropConversationContext(convID)
 	}
 	if a.browser != nil {
 		_ = a.browser.Close(ctx, convID)

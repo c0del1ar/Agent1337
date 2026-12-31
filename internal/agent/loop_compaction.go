@@ -119,12 +119,24 @@ func (r *Runtime) compactLoopContext(
 	}
 
 	nextSummary := ""
-	if transcript != "" && r.summarize != nil {
+	// Penjumlah dilewati selama jeda setelah kegagalan terakhir (kebijakan
+	// yang sama dengan jalur riwayat tersimpan): provider yang tumbang
+	// tidak menerima satu panggilan ringkasan lagi di setiap kompaksi.
+	// Pembatalan (Stop) BUKAN kegagalan provider dan tidak memulai jeda.
+	if transcript != "" && r.summarize != nil && !r.summaryPaused(convID) {
 		summary, err := r.summarize(ctx, buildCompactionPrompt(prevSummary, transcript))
-		if err != nil {
+		switch {
+		case ctx.Err() != nil:
+			r.log.Info("agent: in-turn compaction summarizer canceled, using condensed history", "conv", convID)
+		case err != nil || strings.TrimSpace(summary) == "":
+			// Kegagalan dan jawaban kosong diperlakukan sama: provider yang
+			// tidak menyelesaikan ringkasan tidak boleh dipanggil lagi di
+			// kompaksi berikutnya. Jalur riwayat tersimpan juga menolak
+			// ringkasan kosong (errIncompleteCompaction).
+			r.pauseSummaries(convID)
 			r.log.Warn("agent: in-turn compaction summarizer failed, using condensed history",
 				"conv", convID, "err", err)
-		} else if strings.TrimSpace(summary) != "" {
+		default:
 			nextSummary = truncateStr(strings.TrimSpace(summary), compactionSummaryMaxChars)
 		}
 	}
