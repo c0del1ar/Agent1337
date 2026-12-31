@@ -102,6 +102,58 @@ describe("tool row live output", () => {
     });
   });
 
+  it("distinguishes a failed history read from empty output and retries only the read", async () => {
+    useTaskStore.getState().applyCreated(task("saved"));
+    const tail = vi.spyOn(wails, "taskLogTail")
+      .mockRejectedValueOnce(new Error("private database path"))
+      .mockResolvedValueOnce([row(1, "Workshop notes")]);
+    const { container } = renderRow("saved");
+    const view = within(container);
+    expand(container);
+    expect(await view.findByRole("alert")).toHaveTextContent("Could not load saved output.");
+    expect(container).not.toHaveTextContent(/private database path|Completed without additional stdout/);
+    const retry = view.getByRole("button", { name: "Retry loading output" });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(await view.findByText("Workshop notes")).toBeVisible();
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(tail).toHaveBeenCalledTimes(2);
+    expect(tail).toHaveBeenLastCalledWith("saved", 300);
+    expect(view.getByText("Live Output")).toHaveFocus();
+  });
+
+  it("ignores a closed row's late read and preserves live output during a retry", async () => {
+    useTaskStore.getState().applyCreated(task("race", "running"));
+    let oldRead!: (lines: LogRow[]) => void;
+    let retryRead!: (lines: LogRow[]) => void;
+    vi.spyOn(wails, "taskLogTail")
+      .mockReturnValueOnce(new Promise(resolve => { oldRead = resolve; }))
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockReturnValueOnce(new Promise(resolve => { retryRead = resolve; }));
+    const { container } = renderRow("race", "running");
+    const view = within(container);
+    expand(container);
+    expand(container);
+    expand(container);
+    await view.findByRole("alert");
+    await act(async () => oldRead([row(1, "old read")]));
+    fireEvent.click(view.getByRole("button", { name: "Retry loading output" }));
+    expect(view.getByText("Loading output…")).toBeVisible();
+    act(() => useTaskStore.getState().applyLog({ taskId: "race", lines: [row(3, "live line")] }));
+    await act(async () => retryRead([row(2, "older snapshot")]));
+    expect(view.getByText("live line")).toBeVisible();
+    expect(container).not.toHaveTextContent(/older snapshot|old read|Could not load/);
+  });
+
+  it("reports an empty result only after a successful read", async () => {
+    useTaskStore.getState().applyCreated(task("empty"));
+    vi.spyOn(wails, "taskLogTail").mockResolvedValue([]);
+    const { container } = renderRow("empty");
+    expand(container);
+    expect(container).not.toHaveTextContent("Completed without additional stdout.");
+    expect(await within(container).findByText("Completed without additional stdout.")).toBeVisible();
+  });
+
   it("keeps live event logs and skips the DB fetch when the buffer is already filled", async () => {
     const tail = vi.spyOn(wails, "taskLogTail");
     vi.spyOn(wails, "taskGet").mockResolvedValue(task("live-1", "running"));

@@ -1,16 +1,42 @@
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
-import type { LogRow } from "../../lib/wails";
-import { LOG_RENDER_MAX } from "./constants";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { taskLogTail, type LogRow } from "../../lib/wails";
+import { resetLiveLogs, useTaskStore } from "../../stores/taskStore";
+import { LOG_RENDER_MAX, LOG_TAIL_LINES } from "./constants";
 import { useChatFollow } from "./useChatFollow";
 
 interface ToolOutputProps {
-  logs: LogRow[];
+  taskId?: string;
   emptyText: string;
   showDetails: boolean;
   onToggleDetails: () => void;
 }
 
-export function ToolOutput({ logs, emptyText, showDetails, onToggleDetails }: ToolOutputProps) {
+const noLogs: LogRow[] = [];
+
+export function ToolOutput({ taskId, emptyText, showDetails, onToggleDetails }: ToolOutputProps) {
+  const logs = useTaskStore((state) => {
+    if (!taskId) return noLogs;
+    const live = state.liveLogs[taskId];
+    return live?.length ? live : state.activity[taskId] ?? noLogs;
+  });
+  const heading = useRef<HTMLSpanElement>(null);
+  const [readState, setReadState] = useState<"loading" | "failed" | "empty">(taskId ? "loading" : "empty");
+  const hasLogs = logs.length > 0;
+  useEffect(() => {
+    if (!taskId || hasLogs || readState !== "loading") return;
+    // The foldout mounts per task. Ignore reads from a previous opening or
+    // task, and never replace newer events with a delayed history snapshot.
+    let closed = false;
+    taskLogTail(taskId, LOG_TAIL_LINES).then((lines) => {
+      if (closed || useTaskStore.getState().liveLogs[taskId]?.length) return;
+      if (lines.length) resetLiveLogs(taskId, lines);
+      else setReadState("empty");
+    }).catch(() => {
+      if (!closed) setReadState("failed");
+    });
+    return () => { closed = true; };
+  }, [taskId, hasLogs, readState]);
+
   const latest = useMemo(() => logs.length > LOG_RENDER_MAX ? logs.slice(-LOG_RENDER_MAX) : logs, [logs]);
   const { scrollRef, isPinned, jumpToLatest, onActivity, onScroll, onWheel, onKeyDown } =
     useChatFollow(null, logs.length > 0);
@@ -71,7 +97,7 @@ export function ToolOutput({ logs, emptyText, showDetails, onToggleDetails }: To
   return (
     <div className="zcode-foldout-section">
       <div className="zcode-foldout-section-title">
-        <span>Live Output</span>
+        <span ref={heading} tabIndex={-1}>Live Output</span>
         {displayed.length > 0 && (
           <span className="zcode-foldout-count">
             {isPinned && logs.length > displayed.length
@@ -118,7 +144,19 @@ export function ToolOutput({ logs, emptyText, showDetails, onToggleDetails }: To
             </div>
           </div>
         </>
-      ) : <div className="zcode-foldout-empty mono">{emptyText}</div>}
+      ) : readState === "failed" ? (
+        <div className="chat-output-actions">
+          <span role="alert">Could not load saved output.</span>
+          <button type="button" onClick={() => {
+            heading.current?.focus();
+            setReadState("loading");
+          }}>Retry loading output</button>
+        </div>
+      ) : (
+        <div className="zcode-foldout-empty mono" role="status">
+          {readState === "loading" ? "Loading output…" : emptyText}
+        </div>
+      )}
     </div>
   );
 }

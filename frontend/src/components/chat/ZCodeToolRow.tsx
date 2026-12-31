@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon } from "../icons";
 import {
   taskGet,
-  taskLogTail,
   type ToolCallRecord,
   type ToolResultRecord,
 } from "../../lib/wails";
@@ -13,13 +12,12 @@ import {
   isGateDecisionPending,
   type GateDecision,
 } from "../../app/security/gateDecisionCoordinator";
-import { resetLiveLogs, useTaskStore } from "../../stores/taskStore";
+import { useTaskStore } from "../../stores/taskStore";
 import { toolDisplayName } from "../TaskCard";
 import { ElapsedTimer } from "../ElapsedTimer";
 import { ChatErrorCard } from "../ChatErrorCard";
 import { InvocationLine, ToolInvocationBlock } from "../ToolInvocation";
 import { buildInvocation } from "../../lib/toolInvocation";
-import { LOG_TAIL_LINES } from "./constants";
 import { ToolOutput } from "./ToolOutput";
 
 export function ZCodeToolRow({
@@ -46,8 +44,6 @@ export function ZCodeToolRow({
 
   const taskId = result?.taskId;
   const task = useTaskStore((s) => (taskId ? s.tasks[taskId] : undefined));
-  const liveLogs = useTaskStore((s) => (taskId ? s.liveLogs[taskId] : undefined));
-  const activity = useTaskStore((s) => (taskId ? s.activity[taskId] : undefined));
 
   // If taskId exists but task is not in store, fetch it
   useEffect(() => {
@@ -59,49 +55,6 @@ export function ZCodeToolRow({
         .catch(() => undefined);
     }
   }, [taskId, task]);
-
-  const logs = useMemo(() => {
-    // liveLogs diisi event task:log, jadi hanya ada selama task berjalan di
-    // sesi ini. Untuk task yang dibaca ulang dari riwayat, buffer kosong —
-    // tail-nya diambil dari DB saat foldout dibuka (lihat efek di bawah).
-    if (liveLogs && liveLogs.length > 0) {
-      return liveLogs;
-    }
-    return activity ?? [];
-  }, [liveLogs, activity]);
-
-  // Muat tail log dari DB saat foldout pertama kali dibuka.
-  //
-  // Tanpa ini, tool row dari riwayat selalu tampil "completed without
-  // additional stdout" padahal task-nya menulis ratusan baris: event
-  // task:log hanya mengisi buffer selama proses berjalan, dan baris DB
-  // tidak pernah dibaca oleh komponen ini. Drawer task sudah memuat tail
-  // dengan cara yang sama; di sini fetch-nya ditunda sampai user benar-benar
-  // membuka foldout supaya percakapan panjang tidak memicu N query.
-  const [logsLoading, setLogsLoading] = useState(false);
-
-  useEffect(() => {
-    if (!expanded || !taskId) return;
-    // Buffer live sudah otoritatif kalau ada isinya: menimpanya dengan tail
-    // DB bisa menghapus baris yang lebih baru dari waktu fetch.
-    const current = useTaskStore.getState().liveLogs[taskId];
-    if (current && current.length > 0) return;
-    // Tanpa penanda ini, foldout sempat menampilkan "completed without
-    // additional stdout" sebelum baris DB tiba — pesan yang salah, bukan
-    // sekadar kosong.
-    setLogsLoading(true);
-    taskLogTail(taskId, LOG_TAIL_LINES)
-      .then((lines) => {
-        if (lines.length === 0) return;
-        // Sumber lain (event live) bisa mengisi buffer selama fetch
-        // berlangsung; jangan menimpanya.
-        const now = useTaskStore.getState().liveLogs[taskId];
-        if (now && now.length > 0) return;
-        resetLiveLogs(taskId, lines);
-      })
-      .catch(() => undefined)
-      .finally(() => setLogsLoading(false));
-  }, [expanded, taskId]);
 
   const isError =
     result?.status === "error" ||
@@ -460,9 +413,9 @@ export function ZCodeToolRow({
             </div>
           )}
 
-          <ToolOutput key={taskId} logs={logs} showDetails={logDetails}
+          <ToolOutput key={taskId} taskId={taskId} showDetails={logDetails}
             onToggleDetails={() => setLogDetails((shown) => !shown)}
-            emptyText={logsLoading ? "Loading output…" : isRunning ? "Waiting for output logs…"
+            emptyText={isRunning ? "Waiting for output logs…"
               : isDone ? "Completed without additional stdout." : "No output logs recorded."}
           />
 
