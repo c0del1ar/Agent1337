@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { taskLogTail, type LogRow } from "../../lib/wails";
 import { resetLiveLogs, useTaskStore } from "../../stores/taskStore";
 import { LOG_RENDER_MAX, LOG_TAIL_LINES } from "./constants";
@@ -38,8 +38,8 @@ export function ToolOutput({ taskId, emptyText, showDetails, onToggleDetails }: 
   }, [taskId, hasLogs, readState]);
 
   const latest = useMemo(() => logs.length > LOG_RENDER_MAX ? logs.slice(-LOG_RENDER_MAX) : logs, [logs]);
-  const { scrollRef, isPinned, jumpToLatest, onActivity, onScroll, onWheel, onKeyDown } =
-    useChatFollow(null, logs.length > 0);
+  const { scrollRef, isPinned, jumpToLatest, onScroll, onWheel, onKeyDown } =
+    useChatFollow(null, hasLogs);
   const [lastFollowed, setLastFollowed] = useState(latest);
   // Keep the last displayed window while reading, even if the live buffer rolls over.
   if (isPinned && lastFollowed !== latest) setLastFollowed(latest);
@@ -50,9 +50,11 @@ export function ToolOutput({ taskId, emptyText, showDetails, onToggleDetails }: 
   const feedback = copyState === "copied" ? "Output copied"
     : copyState === "failed" ? "Could not copy output. Try again." : "";
 
-  useEffect(() => {
-    if (isPinned && latest.length > 0) onActivity();
-  }, [isPinned, latest, onActivity]);
+  // WebKit can shift scrollTop when old rows roll off without changing
+  // scrollHeight. Restore the tail before that scroll event looks like a pause.
+  useLayoutEffect(() => {
+    if (isPinned && latest.length > 0) jumpToLatest();
+  }, [isPinned, latest, jumpToLatest, showDetails]);
 
   function scrollOutput(event: KeyboardEvent<HTMLDivElement>) {
     const output = event.currentTarget;

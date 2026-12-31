@@ -1314,6 +1314,7 @@
 }
 .chat-output-actions button {
   min-height: 32px;
+  scroll-margin-block: var(--space-2);
   color: var(--text-secondary);
   padding-inline: var(--space-2);
 }
@@ -1377,7 +1378,7 @@
   overflow: auto;
   margin: 0;
 }
-.pp-chat .chat-scroll-region:has(.chat-input-receipt pre:focus, .zcode-foldout-terminal:focus) .chat-scroll-bottom-btn {
+.pp-chat .chat-scroll-region:has(.chat-input-receipt pre:focus, .chat-output-actions:focus-within, .zcode-foldout-terminal:focus) .chat-scroll-bottom-btn {
   visibility: hidden;
 }
 .model-search {

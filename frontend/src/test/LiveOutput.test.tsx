@@ -191,6 +191,29 @@ describe("tool row live output", () => {
     expect(lines[0].querySelector(".zcode-term-msg")?.textContent).toBe("line 61");
   });
 
+  it("restores the pinned tail before a WebView scroll event from row recycling", () => {
+    useTaskStore.getState().applyCreated(task("anchor", "running"));
+    resetLiveLogs("anchor", Array.from({ length: 200 }, (_, i) => row(i + 1)));
+    const { container } = renderRow("anchor", "running");
+    expand(container);
+    const view = within(container);
+    const output = view.getByRole("region", { name: "Tool output" });
+    Object.defineProperties(output, {
+      scrollHeight: { value: 4000 },
+      clientHeight: { value: 200 },
+    });
+    fireEvent.keyDown(output, { key: "End" });
+    output.scrollTop -= 20;
+    act(() => useTaskStore.getState().applyLog({ taskId: "anchor", lines: [row(201)] }));
+    fireEvent.scroll(output);
+    expect(output.scrollTop).toBe(3800);
+    expect(view.queryByText("Output paused")).not.toBeInTheDocument();
+    fireEvent.keyDown(output, { key: "PageUp" });
+    act(() => useTaskStore.getState().applyLog({ taskId: "anchor", lines: [row(202)] }));
+    expect(output.scrollTop).toBe(3600);
+    expect(view.getByText("New output available")).toBeVisible();
+  });
+
   it("keeps the displayed lines and copy scope stable while reading a rolling buffer", async () => {
     const writeText = mockClipboard();
     useTaskStore.getState().applyCreated(task("read", "running"));
