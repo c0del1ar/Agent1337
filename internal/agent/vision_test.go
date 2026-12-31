@@ -133,21 +133,21 @@ func TestApprovedImageRejectsChangedContentDuringRetry(t *testing.T) {
 	}
 	attached := []store.Attachment{image}
 	budget := llm.ChatInputBudget(0)
-	msgs, _, err := rt.prepareChatContext(ctx, conversation.ID, message.Content, attached, message.ID, budget, false)
+	msgs, _, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conversation.ID, message.Content, attached, message.ID, budget, false)
 	if err != nil || len(msgs) == 0 || len(msgs[len(msgs)-1].Images) != 1 {
 		t.Fatalf("approved image was not prepared: %v", err)
 	}
 	if err := os.WriteFile(image.Path, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRedit"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	msgs, _, err = rt.prepareChatContext(ctx, conversation.ID, message.Content, attached, message.ID, budget, false)
+	msgs, _, err = rt.prepareChatContext(ctx, rt.testSummaryClient(), conversation.ID, message.Content, attached, message.ID, budget, false)
 	if !errors.Is(err, errChatImageChanged) || len(msgs) != 0 {
 		t.Fatalf("retry accepted modified image content: %v", err)
 	}
 	if err := os.Remove(image.Path); err != nil {
 		t.Fatal(err)
 	}
-	msgs, _, err = rt.prepareChatContext(ctx, conversation.ID, message.Content, attached, message.ID, budget, false)
+	msgs, _, err = rt.prepareChatContext(ctx, rt.testSummaryClient(), conversation.ID, message.Content, attached, message.ID, budget, false)
 	if !errors.Is(err, errChatImageUnavailable) || len(msgs) != 0 {
 		t.Fatalf("retry accepted a missing image: %v", err)
 	}

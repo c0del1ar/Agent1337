@@ -118,14 +118,22 @@ containing the assembled conversation context and tool definitions:
   image** on, in whatever form the active provider's protocol expects
   (for example base64 `image_url` content on Chat Completions). Reference-
   only images are not transmitted.
-- **Compaction:** when older history is compacted, a transcript of the dropped
-  messages (and the previous summary) is sent to the same provider to produce
-  the summary that later enters model context. In-turn compaction sends a
-  bounded transcript of the current turn's older tool exchanges the same
-  way. Both use the same route and credentials as the chat itself; the app
-  never switches protocol or provider to summarize. If the summary request
-  fails, a local condensed outline is used instead and no further summary
-  request is made for that conversation for one minute.
+- **Compaction and provider routing:** a summary request is sent only on the
+  route the turn itself is using. The route (endpoint, model and credential)
+  is resolved once when a turn starts and captured for that turn; the
+  summarizer reuses that captured route and never resolves the active
+  provider again. If you change the active provider while a turn is running,
+  the running turn, including any summary it produces, stays on the provider
+  it started on, and the new provider applies from the next turn.
+  **Remaining exposure you should know about:** a saved summary that was
+  produced while Provider A was active is part of the conversation's history.
+  When you later send a new turn on Provider B, that saved summary (like the
+  rest of the conversation history) is sent to B as context. Changing the
+  provider does not rewrite or re-summarize existing history; if that
+  matters to you, start a new conversation on the new provider.
+- **Summary failure:** if the summary request fails, a local condensed
+  outline is used instead and no further summary request is made for that
+  conversation for one minute.
 - **Context notices** shown in the chat (**Context adjusted for this turn**)
   contain only counts, boundaries, input receipts and estimates. They never
   include message bodies, summary text, tool arguments, outputs or file

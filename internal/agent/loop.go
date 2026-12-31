@@ -285,7 +285,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		}
 		if estimateContextTokens(msgs, tools) > client.InputBudget() {
 			if compacted, ok := r.compactLoopContext(
-				ctx, spec.convID, msgs, baseLen, tools, client.InputBudget(), &inTurnCompaction,
+				ctx, client, spec.convID, msgs, baseLen, tools, client.InputBudget(), &inTurnCompaction,
 			); ok {
 				msgs = compacted
 				r.log.Info("agent: context compacted in-turn",

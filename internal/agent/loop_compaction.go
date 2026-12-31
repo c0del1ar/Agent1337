@@ -45,6 +45,7 @@ type loopMessageGroup struct {
 // berlanjut alih-alih berhenti sebagai parsial.
 func (r *Runtime) compactLoopContext(
 	ctx context.Context,
+	client *llm.Client,
 	convID string,
 	msgs []llm.Message,
 	baseLen int,
@@ -130,7 +131,7 @@ func (r *Runtime) compactLoopContext(
 	// tidak menerima satu panggilan ringkasan lagi di setiap kompaksi.
 	// Pembatalan (Stop) BUKAN kegagalan provider dan tidak memulai jeda.
 	if transcript != "" && r.summarize != nil && !r.summaryPaused(convID) {
-		summary, err := r.summarize(ctx, buildCompactionPrompt(prevSummary, transcript))
+		summary, err := r.summarize(ctx, client, buildCompactionPrompt(prevSummary, transcript))
 		switch {
 		case ctx.Err() != nil:
 			r.log.Info("agent: in-turn compaction summarizer canceled, using condensed history", "conv", convID)

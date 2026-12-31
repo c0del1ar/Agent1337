@@ -187,9 +187,17 @@ func compactionTranscript(history []store.Message, limit int) (text, lastID stri
 }
 
 // compactionSummarizer adalah seam test: satu panggilan LLM murah yang
-// mengubah transkrip menjadi ringkasan. Runtime mengisinya dari
-// ClientFunc; test menukarnya dengan fungsi palsu.
-type compactionSummarizer func(ctx context.Context, transcript string) (string, error)
+// mengubah transkrip menjadi ringkasan. Pemanggil selalu menyerahkan client
+// giliran yang SUDAH ditangkap (route + kredensial yang sama dengan chat);
+// penjumlah tidak pernah menyelesaikan ulang route sendiri. Ia mengembalikan
+// errNoSummaryClient bila client nil — ringkasan dilewati, bukan dikirim ke
+// route lain. Test menukarnya dengan fungsi palsu.
+type compactionSummarizer func(ctx context.Context, client *llm.Client, transcript string) (string, error)
+
+// errNoSummaryClient: tidak ada client giliran untuk penjumlahan (mis. worker
+// tanpa emitter). Ringkasan dilewati supaya isi percakapan tidak pernah
+// dikirim ke route yang diselesaikan ulang dari settings.
+var errNoSummaryClient = errors.New("agent: no turn client available for the context summary")
 
 const compactionSystemPrompt = `You summarize the earlier history of a security-scanning agent's conversation, for the agent's own context (its budget had to drop these messages). Write a compact factual digest of at most 400 words: the user's goals, decisions made, tools invoked with their key parameters, task IDs worth chaining (as task:<id>), findings with their numbers, errors, and anything left unresolved. Bullet style, no padding, no advice to the agent. Never invent anything that is not in the transcript. If a previous summary is provided, extend it — do not repeat it verbatim.`
 
@@ -223,18 +231,23 @@ func buildCompactionPrompt(prevSummary, transcript string) string {
 // Jalur giliran memuat riwayat sekali lalu memakai snapshot yang sama untuk
 // kompaksi dan perakitan konteks (contextForTurn). Riwayat tidak berubah di
 // antara keduanya: kompaksi hanya menulis tabel compactions, bukan messages.
-func (r *Runtime) compactHistory(ctx context.Context, convID string, history []store.Message) error {
+func (r *Runtime) compactHistory(ctx context.Context, client *llm.Client, convID string, history []store.Message) error {
 	rows := compactableHistory(history)
 	kept, dropped, total := historyTrim(rows, HistoryBudgetChars)
 	if total == 0 || dropped*100 <= compactionThresholdPct*total {
 		return nil
 	}
-	return r.summarizeDroppedHistory(ctx, convID, rows[:len(rows)-len(kept)], 0)
+	return r.summarizeDroppedHistory(ctx, client, convID, rows[:len(rows)-len(kept)], 0)
 }
 
-func (r *Runtime) summarizeDroppedHistory(ctx context.Context, convID string, droppedRows []store.Message, budget int) error {
+func (r *Runtime) summarizeDroppedHistory(ctx context.Context, client *llm.Client, convID string, droppedRows []store.Message, budget int) error {
 	if r.summarize == nil {
 		return nil
+	}
+	if client == nil {
+		// Tidak ada client giliran: lewati tanpa dianggap gagal. Isi
+		// percakapan tidak pernah dikirim ke route yang diselesaikan ulang.
+		return errNoSummaryClient
 	}
 	prev, hasPrev, err := r.db.GetCompaction(ctx, convID)
 	if err != nil {
@@ -276,7 +289,7 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, convID string, dr
 	if lastID == "" {
 		return errChatInputTooLarge
 	}
-	summary, err := r.summarize(ctx, buildCompactionPrompt(prevSummary, transcript))
+	summary, err := r.summarize(ctx, client, buildCompactionPrompt(prevSummary, transcript))
 	if err != nil {
 		return fmt.Errorf("agent: compaction summarizer: %w", err)
 	}

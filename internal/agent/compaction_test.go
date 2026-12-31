@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"agent1337/internal/llm"
 	"agent1337/internal/store"
 )
 
@@ -101,7 +102,16 @@ func compactConv(t *testing.T, rt *Runtime, db *store.DB, convID string) error {
 	if err != nil {
 		return err
 	}
-	return rt.compactHistory(context.Background(), convID, history)
+	// Tests that drive compaction directly supply a stand-in client; the
+	// summarizer seam is replaced by a fake, so it is never dialed.
+	return rt.compactHistory(context.Background(), rt.testSummaryClient(), convID, history)
+}
+
+// testSummaryClient is a non-nil stand-in so the direct compaction helper
+// does not skip for want of a turn client. Fakes replace rt.summarize, so
+// the stand-in is never used for a request.
+func (rt *Runtime) testSummaryClient() *llm.Client {
+	return llm.New(llm.Config{BaseURL: "http://127.0.0.1:1", Model: "test"})
 }
 
 // newCompactionRuntime: runtime dengan summarizer palsu yang merekam
@@ -110,7 +120,7 @@ func newCompactionRuntime(t *testing.T, reply string) (*Runtime, *store.DB, *[]s
 	t.Helper()
 	rt, db, _ := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
 	var seen []string
-	rt.summarize = func(_ context.Context, transcript string) (string, error) {
+	rt.summarize = func(_ context.Context, _ *llm.Client, transcript string) (string, error) {
 		seen = append(seen, transcript)
 		return reply, nil
 	}
@@ -287,7 +297,7 @@ func bigHistoryAt(t *testing.T, db *store.DB, convID string, start, n, size int)
 // dengan pemotongan biasa.
 func TestCompactFailureTolerated(t *testing.T) {
 	rt, db, _ := newCompactionRuntime(t, "")
-	rt.summarize = func(context.Context, string) (string, error) { return "", errors.New("provider down") }
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) { return "", errors.New("provider down") }
 	ctx := context.Background()
 	conv, _ := db.CreateConversation(ctx, "fail", "")
 	bigHistory(t, db, conv.ID, 20, 4000)
@@ -315,7 +325,7 @@ func TestBuildContextNoDuplicateCurrentUserMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("persistUserMessage: %v", err)
 	}
-	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, text, nil, id, 0, false)
+	msgs, _, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, text, nil, id, 0, false)
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
@@ -352,7 +362,7 @@ func TestCompactHistoryUsesProvidedSnapshot(t *testing.T) {
 		t.Fatalf("InsertMessage: %v", err)
 	}
 
-	if err := rt.compactHistory(ctx, conv.ID, snapshot); err != nil {
+	if err := rt.compactHistory(ctx, rt.testSummaryClient(), conv.ID, snapshot); err != nil {
 		t.Fatalf("compactHistory: %v", err)
 	}
 	if len(*seen) != 1 {
@@ -438,6 +448,11 @@ func TestCompactionPreservesPreviousSummaryWhenProviderStopsEarly(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The production summarizer rides the caller's turn client.
+			turnClient, err := rt.client(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
 			history := bigHistory(t, db, conv.ID, 1, 1200)
 			previous := store.CompactionRow{ConversationID: conv.ID, Summary: "Previously verified workshop plan.",
 				CoveredUntil: history[0].ID, MessageCount: 1, FormatVersion: store.CurrentCompactionFormat, UpdatedAt: 1}
@@ -445,7 +460,7 @@ func TestCompactionPreservesPreviousSummaryWhenProviderStopsEarly(t *testing.T) 
 				t.Fatal(err)
 			}
 
-			refreshErr := rt.summarizeDroppedHistory(ctx, conv.ID, history, 8192)
+			refreshErr := rt.summarizeDroppedHistory(ctx, turnClient, conv.ID, history, 8192)
 			if (tc.wantError && !errors.Is(refreshErr, errIncompleteCompaction)) || (!tc.wantError && refreshErr != nil) {
 				t.Fatalf("summary refresh error = %v, want error %t", refreshErr, tc.wantError)
 			}
@@ -488,7 +503,7 @@ func TestContextNoticeTracksHistoryAndApprovedInputsWhenRefreshFails(t *testing.
 	if err := db.InsertMessage(ctx, current); err != nil {
 		t.Fatal(err)
 	}
-	messages, notice, err := rt.prepareChatContext(ctx, conv.ID, current.Content, nil, current.ID, 180_000, false)
+	messages, notice, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, current.Content, nil, current.ID, 180_000, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +522,7 @@ func TestContextNoticeTracksHistoryAndApprovedInputsWhenRefreshFails(t *testing.
 	}) || notice.CurrentInputs[1].Kind != "paste" || notice.CurrentInputs[2].Kind != "reference" {
 		t.Fatalf("wrong input receipts: %+v", notice.CurrentInputs)
 	}
-	_, after, err := rt.prepareChatContext(ctx, conv.ID, current.Content, nil, current.ID, 180_000, false)
+	_, after, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, current.Content, nil, current.ID, 180_000, false)
 	if err != nil || after.SummaryRefresh != "deferred" || len(*seen) != 1 {
 		t.Fatalf("summary refresh was not deferred: %+v, %v, attempts=%d", after, err, len(*seen))
 	}
@@ -532,7 +547,7 @@ func TestContextPreservesUnsupportedSummaryAndUsesBoundedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	messages, notice, err := rt.prepareChatContext(ctx, conv.ID, "Summarize the workshop decisions.", nil, "", 180_000, false)
+	messages, notice, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, "Summarize the workshop decisions.", nil, "", 180_000, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +590,7 @@ func TestCompactionFitsSmallBudgetWithoutBlockingTheTurn(t *testing.T) {
 	}
 	budget := baseline.EstimatedTokens + 64
 
-	messages, usage, err := rt.prepareChatContext(ctx, conv.ID, prompt, nil, "", budget, false)
+	messages, usage, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, prompt, nil, "", budget, false)
 	if err != nil {
 		t.Fatalf("optional summary blocked a prompt that fits: %v", err)
 	}
@@ -592,7 +607,7 @@ func TestCompactionFitsSmallBudgetWithoutBlockingTheTurn(t *testing.T) {
 	if messages[len(messages)-1].Content != prompt || messages[len(messages)-2].Content != history[1].Content {
 		t.Fatal("the request lost the current prompt or the most recent message")
 	}
-	_, next, err := rt.prepareChatContext(ctx, conv.ID, prompt, nil, "", budget, false)
+	_, next, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, prompt, nil, "", budget, false)
 	if err != nil || len(*prompts) != 1 || next.SummaryRefresh != summaryBudgetSkipped {
 		t.Fatalf("the saved summary caused another refresh with the same budget: %+v, calls %d, error %v", next, len(*prompts), err)
 	}
@@ -634,7 +649,7 @@ func TestAttachmentKindsAgreeAcrossRequestNoticeAndReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	msgs, notice, err := rt.prepareChatContext(ctx, conv.ID, current.Content, attachments, current.ID, 0, false)
+	msgs, notice, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, current.Content, attachments, current.ID, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -694,7 +709,7 @@ func TestAttachmentKindsAgreeAcrossRequestNoticeAndReceipt(t *testing.T) {
 	if err := db.InsertMessage(ctx, next); err != nil {
 		t.Fatal(err)
 	}
-	msgs2, notice2, err := rt.prepareChatContext(ctx, conv.ID, next.Content, attachments, next.ID, 0, false)
+	msgs2, notice2, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, next.Content, attachments, next.ID, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

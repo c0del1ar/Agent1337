@@ -109,13 +109,16 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 			rt.emit.Emit(event, payload)
 		}
 	})
-	// Kompaksi memakai provider yang sama dengan giliran chat: client()
-	// membaca settings terkini, jadi pergantian model/API key ikut berlaku
-	// untuk panggilan penjumlah juga.
-	rt.summarize = func(ctx context.Context, transcript string) (string, error) {
-		c, err := client(ctx)
-		if err != nil {
-			return "", err
+	// Kompaksi memakai client giliran yang SUDAH ditangkap — route, model,
+	// dan kredensial yang sama persis dengan permintaan chat giliran itu.
+	// Penjumlah tidak pernah menyelesaikan ulang route dari settings: bila
+	// provider aktif berganti di tengah percakapan, isi percakapan yang
+	// sudah dikirim ke provider lama tidak boleh diam-diam pindah ke
+	// provider baru lewat panggilan ringkasan. Perubahan route berlaku
+	// untuk giliran berikutnya (yang menyelesaikan client-nya sendiri).
+	rt.summarize = func(ctx context.Context, c *llm.Client, transcript string) (string, error) {
+		if c == nil {
+			return "", errNoSummaryClient
 		}
 		messages := compactionRequestMessages(transcript)
 		if estimateContextTokens(messages, nil) > c.InputBudget() {
@@ -446,7 +449,7 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 	if textOnly {
 		msgs, err = r.prepareTextReply(ctx, convID, userMessageID, prompt, client.InputBudget())
 	} else {
-		msgs, usage, err = r.prepareChatContext(ctx, convID, text, attachments, userMessageID, client.InputBudget(), client.RejectsImageInput())
+		msgs, usage, err = r.prepareChatContext(ctx, client, convID, text, attachments, userMessageID, client.InputBudget(), client.RejectsImageInput())
 	}
 	if ctx.Err() != nil {
 		r.endInterruptedTurn(ctx, convID, msgID, runID)
@@ -499,7 +502,11 @@ type chatContextPayload struct {
 
 // prepareChatContext budgets the full request before deciding what history
 // can be sent live or summarized. Its snapshot excludes pending input.
-func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText string, attachments []store.Attachment, userMessageID string, budget int, rejectImages bool) ([]llm.Message, ContextUsage, error) {
+// prepareChatContext budgets the full request before deciding what history
+// can be sent live or summarized. Its snapshot excludes pending input.
+// client is the turn's captured client: the summary request rides the same
+// route and credential as the chat, never a re-resolved one.
+func (r *Runtime) prepareChatContext(ctx context.Context, client *llm.Client, convID, userText string, attachments []store.Attachment, userMessageID string, budget int, rejectImages bool) ([]llm.Message, ContextUsage, error) {
 	history, err := r.db.ListMessages(ctx, convID)
 	var usage ContextUsage
 	if err != nil {
@@ -539,7 +546,12 @@ func (r *Runtime) prepareChatContext(ctx context.Context, convID, userText strin
 	}
 	rows := compactableHistory(history)
 	rows = slices.DeleteFunc(rows, func(message store.Message) bool { return message.ID == userMessageID })
-	if err := r.summarizeDroppedHistory(ctx, convID, rows[:usage.OmittedMessages], budget); err != nil {
+	if err := r.summarizeDroppedHistory(ctx, client, convID, rows[:usage.OmittedMessages], budget); err != nil {
+		if errors.Is(err, errNoSummaryClient) {
+			// Tidak ada client untuk penjumlahan: bukan kegagalan provider,
+			// jadi tidak ada jeda dan tidak ada pemberitahuan gagal.
+			return msgs, usage, nil
+		}
 		r.pauseSummaries(convID)
 		r.log.Warn("agent: context compaction skipped", "conv", convID, "err", err)
 		usage.SummaryRefresh = "failed"

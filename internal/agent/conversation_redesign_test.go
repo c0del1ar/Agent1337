@@ -44,7 +44,7 @@ func TestChatReceiptIsDurableAndQueuedInputStaysOutOfActiveContext(t *testing.T)
 	if err != nil || len(rows) != 2 || rows[1].ID != first.MessageID || rows[1].SubmissionState != "queued" {
 		t.Fatalf("accepted submission not persisted: %+v, %v", rows, err)
 	}
-	msgs, _, err := rt.prepareChatContext(ctx, conv.ID, "Summarize notes", nil, activeID, 0, false)
+	msgs, _, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, "Summarize notes", nil, activeID, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestSendDisclosesInTurnAdjustmentWithRealRun(t *testing.T) {
 	}))
 	defer server.Close()
 	rt, db, events := newTestRuntimeWithLLM(t, server.URL)
-	rt.summarize = func(context.Context, string) (string, error) {
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
 		return "The earlier workspace checks were rejected.", nil
 	}
 	ctx := t.Context()
@@ -313,7 +313,7 @@ func TestSendDisclosesInTurnAdjustmentWithRealRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial, _, err := rt.prepareChatContext(ctx, conv.ID, "Review the workshop notes", nil, msgID, 1<<30, false)
+	initial, _, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conv.ID, "Review the workshop notes", nil, msgID, 1<<30, false)
 	if err != nil {
 		t.Fatal(err)
 	}

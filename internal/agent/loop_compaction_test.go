@@ -83,7 +83,7 @@ func TestLoopCompactsInTurnAndContinues(t *testing.T) {
 		}), nil
 	}
 	var summarized []string
-	rt.summarize = func(_ context.Context, transcript string) (string, error) {
+	rt.summarize = func(_ context.Context, _ *llm.Client, transcript string) (string, error) {
 		mu.Lock()
 		summarized = append(summarized, transcript)
 		mu.Unlock()
@@ -208,7 +208,7 @@ func TestLoopCompactionFallsBackWhenSummarizerFails(t *testing.T) {
 			MaxInputTokens: budget,
 		}), nil
 	}
-	rt.summarize = func(context.Context, string) (string, error) {
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
 		return "", errors.New("summarizer unavailable")
 	}
 

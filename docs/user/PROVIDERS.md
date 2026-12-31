@@ -76,9 +76,13 @@ The input budget shown in **Context adjusted for this turn** is an estimate
 derived from these limits, not a token count reported by the provider. When
 a request would exceed the budget, older history is summarized and earlier
 tool exchanges from the current turn are shortened so the turn can continue.
-Summary requests use the active provider's route and credentials; the app
-never switches provider or protocol to summarize. After a failed summary
-request, further summary requests for that conversation pause for one minute.
+Summary requests use the route the turn captured when it started, including
+its model and credential; the summarizer never resolves the active provider
+again, so switching providers mid-turn cannot redirect a summary request.
+The new provider applies from the next turn. Existing history, including a
+summary saved under a previous provider, is sent to the new provider as
+context on that next turn. After a failed summary request, further summary
+requests for that conversation pause for one minute.
 
 Model discovery can report image input support. The Composer blocks **Send
 image** only when the active model reports that it cannot accept images, and

@@ -157,7 +157,7 @@ func assertNoSensitiveMarkers(t *testing.T, usage ContextUsage) {
 // TestInTurnEventMatchesRequest_SummaryIncluded: penjumlah berhasil →
 // disposisi "summary", digest model ada di request, dan event cocok.
 func TestInTurnEventMatchesRequest_SummaryIncluded(t *testing.T) {
-	f := newInTurnFixture(t, 3, func(context.Context, string) (string, error) {
+	f := newInTurnFixture(t, 3, func(context.Context, *llm.Client, string) (string, error) {
 		return sensitiveSummary + " The user chose plan B.", nil
 	}, 2500)
 	if out := f.run(t, "c-sum", "run-sum"); out.err != nil {
@@ -212,7 +212,7 @@ func digestBody(msgs []llm.Message) string {
 // disposisi "condensed", transkrip ringkas lokal ada di request (tanpa
 // isi ringkasan model), dan event tidak memuat isi apa pun.
 func TestInTurnEventMatchesRequest_FallbackIncluded(t *testing.T) {
-	f := newInTurnFixture(t, 3, func(context.Context, string) (string, error) {
+	f := newInTurnFixture(t, 3, func(context.Context, *llm.Client, string) (string, error) {
 		return "", errors.New("provider down")
 	}, 2500)
 	if out := f.run(t, "c-fb", "run-fb"); out.err != nil {
@@ -239,7 +239,7 @@ func TestInTurnEventMatchesRequest_FallbackIncluded(t *testing.T) {
 func TestInTurnEventMatchesRequest_DigestOmitted(t *testing.T) {
 	// Headroom nol: ringkasan yang dibangkitkan tidak mungkin muat, jadi
 	// loop membuangnya dan melanjutkan tanpa digest.
-	f := newInTurnFixture(t, 1, func(context.Context, string) (string, error) {
+	f := newInTurnFixture(t, 1, func(context.Context, *llm.Client, string) (string, error) {
 		return strings.Repeat(sensitiveSummary, 400), nil
 	}, 0)
 	if out := f.run(t, "c-omit", "run-omit"); out.err != nil || out.partialReason != "" {
@@ -263,7 +263,7 @@ func TestInTurnEventMatchesRequest_DigestOmitted(t *testing.T) {
 // tidak menerbitkan event in-turn apa pun.
 func TestInTurnEvent_NoAdjustment(t *testing.T) {
 	// No tool rounds: the provider answers immediately, so nothing is compacted.
-	f := newInTurnFixture(t, 0, func(context.Context, string) (string, error) {
+	f := newInTurnFixture(t, 0, func(context.Context, *llm.Client, string) (string, error) {
 		t.Error("summarizer must not be called when nothing is compacted")
 		return "", nil
 	}, 2500)
@@ -279,7 +279,7 @@ func TestInTurnEvent_NoAdjustment(t *testing.T) {
 // dalam satu giliran menghasilkan revision naik dan jumlah pertukaran
 // kumulatif, bukan per-penyesuaian.
 func TestInTurnEvent_RevisionMonotonicAndCumulative(t *testing.T) {
-	f := newInTurnFixture(t, 8, func(context.Context, string) (string, error) {
+	f := newInTurnFixture(t, 8, func(context.Context, *llm.Client, string) (string, error) {
 		return "Earlier calls were rejected.", nil
 	}, 2500)
 	if out := f.run(t, "c-multi", "run-multi"); out.err != nil {
@@ -328,7 +328,7 @@ func TestInTurnEvent_TranscriptUnchanged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rt.summarize = func(context.Context, string) (string, error) { return "Temporary digest.", nil }
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) { return "Temporary digest.", nil }
 	if out := runInTurnLoop(rt, base, conv.ID); out.err != nil {
 		t.Fatal(out.err)
 	}
@@ -350,7 +350,7 @@ func TestInTurnEvent_TranscriptUnchanged(t *testing.T) {
 // tidak menerbitkan event chat:context in-turn — event itu milik giliran
 // user di transcript utama, dan mencampurnya merusak UI.
 func TestInTurnEvent_NotEmittedForWorkers(t *testing.T) {
-	f := newInTurnFixture(t, 3, func(context.Context, string) (string, error) {
+	f := newInTurnFixture(t, 3, func(context.Context, *llm.Client, string) (string, error) {
 		return "Worker digest.", nil
 	}, 2500)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -370,7 +370,7 @@ func TestInTurnEvent_NotEmittedForWorkers(t *testing.T) {
 // TestInTurnEvent_IgnoresOtherRunAndConversation: event in-turn membawa
 // identitas run dan percakapan yang benar.
 func TestInTurnEvent_CarriesRunAndConversationIdentity(t *testing.T) {
-	f := newInTurnFixture(t, 3, func(context.Context, string) (string, error) {
+	f := newInTurnFixture(t, 3, func(context.Context, *llm.Client, string) (string, error) {
 		return "Digest.", nil
 	}, 2500)
 	if out := f.run(t, "c-ident", "run-ident"); out.err != nil {

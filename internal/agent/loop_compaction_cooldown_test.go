@@ -118,7 +118,7 @@ type countingSummarizer struct {
 	reply func(call int) (string, error)
 }
 
-func (s *countingSummarizer) summarize(context.Context, string) (string, error) {
+func (s *countingSummarizer) summarize(context.Context, *llm.Client, string) (string, error) {
 	s.mu.Lock()
 	s.calls = append(s.calls, struct{}{})
 	n := len(s.calls)
@@ -316,7 +316,7 @@ func TestInTurnCanceledSummaryDoesNotStartCooldown(t *testing.T) {
 	script := &exchangeScript{rounds: 3}
 	rt, base := inTurnRuntime(t, script)
 	entered := make(chan struct{})
-	rt.summarize = func(ctx context.Context, _ string) (string, error) {
+	rt.summarize = func(ctx context.Context, _ *llm.Client, _ string) (string, error) {
 		close(entered)
 		<-ctx.Done()
 		return "", ctx.Err()

@@ -150,3 +150,12 @@ encryption at rest with an OS keyring key when available and a local 0600
 key-file fallback; legacy plaintext secret values are sealed on workspace
 open. The database as a whole is not encrypted at rest.
 
+Context summarization is route-pinned: the active route (endpoint, model,
+credential) is resolved once per turn and captured, and the summarizer
+receives that captured client. It never re-resolves the active provider, so
+a provider change during a running turn cannot move conversation content to
+a different endpoint through a summary request. A summary is skipped (not
+re-routed) when no turn client is available. Saved summaries are
+conversation history: a later turn on a different provider receives them as
+context like any other history, which is documented in the privacy guide.
+
