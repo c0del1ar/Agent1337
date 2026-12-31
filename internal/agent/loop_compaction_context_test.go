@@ -651,3 +651,58 @@ func TestInTurnEvidence_LocalRejectionDoesNotPauseLaterAdjustments(t *testing.T)
 		t.Fatalf("later adjustment: evidence=%q paused=%t, want succeeded — a local refusal must not pause the provider", last.SummaryRequest, last.Paused)
 	}
 }
+
+// TestInTurnEvidence_FailureThenDeferredAdjustments: satu kegagalan lalu DUA
+// penyesuaian berikutnya saat jeda aktif. Yang harus benar:
+//   - jeda terlihat SEJAK event kegagalan pertama (bukan hanya di event
+//     berikutnya);
+//   - tiap penyesuaian yang ditunda melaporkan "none" + paused — provider
+//     tidak diminta, dan tidak ada klaim bahwa percobaan baru terjadi;
+//   - Exchanges tetap kumulatif (tumbuh), tapi bukti hanya tentang percobaan
+//     TERAKHIR, bukan tentang semua pertukaran yang terdampak.
+func TestInTurnEvidence_FailureThenDeferredAdjustments(t *testing.T) {
+	var calls atomic.Int32
+	f := newInTurnFixture(t, 9, func(_ context.Context, _ *llm.Client, _ string) (string, error) {
+		calls.Add(1)
+		return "", errors.New("connection reset by peer")
+	}, 2500)
+	if out := f.run(t, "c-deferred", "run-deferred"); out.err != nil {
+		t.Fatal(out.err)
+	}
+	events := contextEvents(f.emit, "run-deferred")
+	if len(events) < 3 {
+		t.Fatalf("want a failure followed by at least two deferred adjustments, got %d events", len(events))
+	}
+	// The pause shows on the very event that failed — not one event later.
+	first := events[0].InTurn
+	if first.SummaryRequest != SummaryRequestFailed || !first.Paused {
+		t.Fatalf("first adjustment: evidence=%q paused=%t, want failed AND paused on this same event", first.SummaryRequest, first.Paused)
+	}
+	// The provider is asked exactly once; the pause stops every later ask.
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("summary requests = %d, want 1 (the pause must stop later attempts)", got)
+	}
+	// Exchanges are cumulative: each event covers more than the one before.
+	for i := 1; i < len(events); i++ {
+		prev, cur := events[i-1].InTurn, events[i].InTurn
+		if cur.Exchanges <= prev.Exchanges {
+			t.Fatalf("event %d: exchanges=%d not greater than %d; exchanges must be cumulative", i, cur.Exchanges, prev.Exchanges)
+		}
+	}
+	// Every later adjustment was deferred: not asked, and says why (paused).
+	for i := 1; i < len(events); i++ {
+		it := events[i].InTurn
+		if it.SummaryRequest != SummaryRequestNone || !it.Paused {
+			t.Fatalf("deferred adjustment %d: evidence=%q paused=%t, want none and paused", i, it.SummaryRequest, it.Paused)
+		}
+		// The event states which exchanges THIS adjustment dropped, so the UI
+		// can scope evidence to them instead of the cumulative set.
+		if it.LatestExchanges <= 0 || it.LatestExchanges >= it.Exchanges {
+			t.Fatalf("deferred adjustment %d: latest=%d cumulative=%d, want 0 < latest < cumulative", i, it.LatestExchanges, it.Exchanges)
+		}
+	}
+	// And the first event's latest batch equals its cumulative set.
+	if first.LatestExchanges != first.Exchanges || first.LatestExchanges <= 0 {
+		t.Fatalf("first adjustment: latest=%d cumulative=%d, want equal and positive", first.LatestExchanges, first.Exchanges)
+	}
+}

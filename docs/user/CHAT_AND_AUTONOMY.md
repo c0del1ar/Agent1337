@@ -43,9 +43,15 @@
   reached the provider, so it does not claim the exchanges were sent. A
   request refused locally for budget never left this machine, and a
   condensed outline after a failed attempt says an attempt was made rather
-  than claiming the model was never asked. The estimate is labeled as an
-  estimate; it is not the provider's token count. Your transcript keeps
-  everything that was left out of a request.
+  than claiming the model was never asked. When several adjustments happen
+  in one turn, the headline counts every exchange affected so far, but
+  what happened at the provider is reported for **this adjustment only** —
+  after a failed attempt, later adjustments say the provider was not asked
+  about the exchanges they just dropped, without implying the earlier ones
+  were never sent. A failure pauses further summary requests for the rest
+  of the turn; the notice says so on the failing adjustment itself. The
+  estimate is labeled as an estimate; it is not the provider's token count.
+  Your transcript keeps everything that was left out of a request.
 - **Private sessions** are ephemeral: state is discarded when the session is
   closed or on startup/shutdown. See
   [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md).

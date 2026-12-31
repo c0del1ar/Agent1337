@@ -288,6 +288,75 @@ describe("message history rail", () => {
     expect(screen.getByText(/Excerpt included/)).toHaveTextContent("512 bytes");
   });
 
+  it("scopes provider evidence to the latest adjustment, not every affected exchange", () => {
+    mount(conversation(3));
+    const store = useChatStore.getState();
+    act(() => store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" }));
+
+    // Adjustment 1: 2 exchanges, the attempt to summarize THEM failed.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 2, disposition: "condensed", summaryRequest: "failed", paused: true })));
+    // The failing event itself already carries the pause — it must show now,
+    // not only on a later event.
+    const visible = (re: RegExp) => screen.getAllByText(re).find((el) => !el.closest(".chat-context-announce"))!;
+    // The failing event itself already carries the pause — it must show now,
+    // not only on a later event. Latest (2) equals cumulative (2) here, so the
+    // plain sentence is exact and names the whole set.
+    let outcome = visible(/2 earlier exchanges were shortened for this request/).parentElement!;
+    expect(outcome).toHaveTextContent("An attempt was made to send those exchanges to the provider to summarize, but no usable summary came back.");
+    expect(outcome).toHaveTextContent("A local outline of those exchanges is used instead.");
+
+    // Adjustment 2: 5 cumulative exchanges, of which 3 were dropped here.
+    // The provider was NOT asked about the 3 from this adjustment. The first
+    // 2 WERE in the failed attempt — so "the provider was not asked to
+    // summarize them" (meaning all 5) would be false.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 2, exchanges: 5, latestExchanges: 3, disposition: "condensed", summaryRequest: "none", paused: true })));
+    outcome = visible(/5 earlier exchanges were shortened for this request/).parentElement!;
+    expect(outcome).toHaveTextContent("The provider was not asked to summarize the 3 exchanges from this adjustment because an earlier summary request failed.");
+    // It must not claim the provider was never asked about the whole set.
+    expect(outcome).not.toHaveTextContent("not asked to summarize them");
+
+    // The announcement says the same scoped thing a sighted reader sees.
+    expect(liveRegion()!.textContent).toContain("the 3 exchanges from this adjustment");
+
+    // Adjustment 3: still deferred, cumulative 7, latest batch 2.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 7, latestExchanges: 2, disposition: "condensed", summaryRequest: "none", paused: true })));
+    outcome = visible(/7 earlier exchanges were shortened for this request/).parentElement!;
+    expect(outcome).toHaveTextContent("not asked to summarize the 2 exchanges from this adjustment");
+
+    // Adjustment 4: the latest batch equals the cumulative set (a fresh run's
+    // first adjustment). The plain sentence is exact; no narrower wording.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 9, exchanges: 4, latestExchanges: 4, disposition: "condensed", summaryRequest: "none", paused: true })));
+    outcome = visible(/4 earlier exchanges were shortened for this request/).parentElement!;
+    expect(outcome).toHaveTextContent("not asked to summarize them because an earlier summary request failed");
+
+    // Older payload with no latestExchanges: no narrower claim is invented.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 10, exchanges: 6, latestExchanges: undefined, disposition: "condensed", summaryRequest: "failed", paused: true })));
+    outcome = visible(/6 earlier exchanges were shortened for this request/).parentElement!;
+    expect(outcome).toHaveTextContent("An attempt was made to send those exchanges to the provider");
+  });
+
+  it("announces when the pause state changes on its own", () => {
+    mount(conversation(3));
+    const store = useChatStore.getState();
+    act(() => {
+      store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
+      store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 2, disposition: "condensed", summaryRequest: "none", paused: false }));
+    });
+    const before = liveRegion()!.textContent;
+
+    // Same disposition, count and evidence — only the pause appeared. The
+    // visible sentence changes ("because an earlier summary request
+    // failed"), so the live region must announce it.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 2, exchanges: 2, disposition: "condensed", summaryRequest: "none", paused: true })));
+    expect(liveRegion()!.textContent).not.toBe(before);
+    expect(liveRegion()!.textContent).toContain("because an earlier summary request failed");
+
+    // A revision that changes nothing visible is quiet.
+    const announced = liveRegion()!.textContent;
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 2, disposition: "condensed", summaryRequest: "none", paused: true })));
+    expect(liveRegion()!.textContent).toBe(announced);
+  });
+
   it("keeps the live announcement accessible while the disclosure is collapsed", () => {
     mount(conversation(3));
     const store = useChatStore.getState();
@@ -317,6 +386,16 @@ describe("message history rail", () => {
     expect(details.open).toBe(false);
     expect(liveRegion()).toBe(region);
     expect(region!.textContent).toContain("4 earlier exchanges were shortened for this request");
+    expect(region!.textContent).toContain("They remain in the transcript.");
+
+    // A deferred adjustment while collapsed: the scoped evidence (the latest
+    // batch, not the cumulative set) reaches assistive tech too, even though
+    // the visible text is inside the closed <details>.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 6, latestExchanges: 2, disposition: "condensed", summaryRequest: "none", paused: true })));
+    expect(details.open).toBe(false);
+    expect(liveRegion()).toBe(region);
+    expect(region!.textContent).toContain("6 earlier exchanges were shortened for this request");
+    expect(region!.textContent).toContain("The provider was not asked to summarize the 2 exchanges from this adjustment because an earlier summary request failed");
     expect(region!.textContent).toContain("They remain in the transcript.");
 
     // Expanded disclosure: the live region is still outside and unchanged.

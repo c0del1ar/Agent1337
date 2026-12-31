@@ -830,9 +830,11 @@ const (
 	// SummaryRequestSucceeded: provider menerima permintaan dan mengembalikan
 	// ringkasan yang dipakai.
 	SummaryRequestSucceeded = "succeeded"
-	// SummaryRequestFailed: provider menerima permintaan lalu menjawab
-	// dengan error atau jawaban kosong/tidak lengkap. ISI PERCAKAPAN SUDAH
-	// DIKIRIM ke provider untuk permintaan itu.
+	// SummaryRequestFailed: percobaan dikirim ke provider dan tidak ada
+	// ringkasan yang bisa dipakai (error, jawaban kosong/tidak lengkap).
+	// Percobaan SUDAH DIBUAT — tapi apakah isi sampai ke provider tidak
+	// dapat dipastikan (koneksi bisa gagal sebelum body tertulis). UI
+	// tidak boleh menyatakan isi "sudah dikirim" dari bukti ini.
 	SummaryRequestFailed = "failed"
 	// SummaryRequestSkipped: permintaan ringkasan DITOLAK DI LOKAL karena
 	// tidak muat di budget. Provider tidak dihubungi; tidak ada yang
@@ -849,8 +851,14 @@ const (
 // jumlah kumulatif pertukaran tool yang terdampak sejak awal run —
 // sengaja terpisah dari OmittedMessages, yang menghitung pesan riwayat.
 type ContextInTurn struct {
-	Revision        int    `json:"revision"`
+	Revision int `json:"revision"`
+	// Exchanges adalah jumlah KUMULATIF pertukaran yang terdampak sejak awal
+	// run. LatestExchanges adalah jumlah yang dibuang pada penyesuaian INI —
+	// satu-satunya yang relevan untuk bukti permintaan ke provider. Keduanya
+	// sengaja terpisah: bukti "attempt" hanya tentang percobaan terakhir,
+	// bukan tentang semua pertukaran yang pernah terdampak.
 	Exchanges       int    `json:"exchanges"`
+	LatestExchanges int    `json:"latestExchanges"`
 	Disposition     string `json:"disposition"`
 	EstimatedTokens int    `json:"estimatedTokens"`
 	InputBudget     int    `json:"inputBudget"`

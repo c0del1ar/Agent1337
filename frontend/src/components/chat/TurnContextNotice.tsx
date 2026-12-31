@@ -3,7 +3,7 @@ import {
   CONSEQUENCE,
   REASSURANCE,
   inTurnHeadline,
-  summaryEvidenceSentence,
+  summaryEvidenceSentenceFor,
 } from "../../lib/contextNoticeText";
 import type { ChatContextEvent } from "../../lib/wails";
 
@@ -46,7 +46,9 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
   const headline = inTurn ? inTurnHeadline(inTurn.exchanges, inTurn.disposition) : "";
   // Evidence and consequence are independent: what is in the request versus
   // what happened at the provider.
-  const evidence = inTurn ? summaryEvidenceSentence(inTurn.summaryRequest, inTurn.paused) : "";
+  const evidence = inTurn
+    ? summaryEvidenceSentenceFor(inTurn.summaryRequest, inTurn.paused, { latest: inTurn.latestExchanges, cumulative: inTurn.exchanges })
+    : "";
 
   return (
     <details className="chat-work chat-context-notice">

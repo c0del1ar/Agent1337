@@ -226,6 +226,7 @@ func (r *Runtime) compactLoopContext(
 	state.latest = &ContextInTurn{
 		Revision:        state.revision,
 		Exchanges:       nextCount,
+		LatestExchanges: dropCount,
 		Disposition:     disposition,
 		SummaryRequest:  request,
 		Paused:          paused,

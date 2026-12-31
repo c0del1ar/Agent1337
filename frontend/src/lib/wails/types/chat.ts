@@ -240,7 +240,13 @@ export interface ChatContextEvent {
    */
   inTurn?: {
     revision: number;
+    /** Cumulative affected exchanges since the run began. */
     exchanges: number;
+    /**
+     * Exchanges dropped by THIS adjustment alone — the only ones a provider
+     * attempt in this event could have carried. Absent on older payloads.
+     */
+    latestExchanges?: number;
     disposition: "summary" | "condensed" | "omitted";
     estimatedTokens: number;
     inputBudget: number;
