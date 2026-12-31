@@ -385,7 +385,7 @@ export function ZCodeToolRow({
                 Task details ↗
               </button>
             )}
-            <TranscriptCopy label="Copy info" name="Copy tool execution info" success="Tool info copied"
+            <TranscriptCopy label="Copy info" name="Copy info about tool execution" success="Tool info copied"
               className="btn btn--ghost zcode-foldout-action-btn" getText={toolInfo} />
           </div>
         </div>

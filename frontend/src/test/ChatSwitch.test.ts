@@ -415,7 +415,7 @@ describe("Inline Tool Output Fold-out (Option 2)", () => {
     expect(container.querySelector(".zcode-tool-foldout")).toBeTruthy();
 
     // Click "Copy info"
-    const copyBtn = screen.getByRole("button", { name: "Copy tool execution info" });
+    const copyBtn = screen.getByRole("button", { name: "Copy info about tool execution" });
     await act(async () => {
       fireEvent.click(copyBtn);
     });

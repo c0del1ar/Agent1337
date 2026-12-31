@@ -71,7 +71,8 @@ it("reports unavailable clipboard access and copies the current task state on re
   useTaskStore.getState().applyCreated(task);
   vi.spyOn(wails, "taskLogTail").mockResolvedValue([]);
   fireEvent.click(showStep({ id: "read", taskId: task.id, status: "ok" }));
-  const copy = screen.getByRole("button", { name: "Copy tool execution info" });
+  const copy = screen.getByRole("button", { name: "Copy info about tool execution" });
+  expect(copy).toHaveTextContent("Copy info");
   fireEvent.click(copy);
   expect(await screen.findByText("Copy failed. Try again.")).toBeVisible();
   act(() => useTaskStore.getState().applyStatus({ taskId: task.id, status: "paused" }));
