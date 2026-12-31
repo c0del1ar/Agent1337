@@ -1,0 +1,10 @@
+{
+  "_comment": "Composer disclosure contract. Pinned to the REAL ComposerAttachment by ComposerAttachment.test.tsx (frontend). Read by chat_submit_integration_test.go (Go) to prove the provider payload and the reopened receipt agree with what the user saw. Values are regex sources so byte counts can vary per file. Never re-implement these labels in Go.",
+  "cases": {
+    "full_text_on": "^Full text included · [\\d,]+ bytes$",
+    "excerpt_on": "^Excerpt included · [\\d,]+ of [\\d,]+ bytes$",
+    "text_off": "^Reference only · Text inclusion is off$",
+    "image_on": "^Image selected for this message\\.$",
+    "image_off": "^Reference only · Image sharing is off$"
+  }
+}

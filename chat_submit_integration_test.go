@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -83,33 +84,308 @@ func (r *chatRecorder) snapshot() []capturedChatRequest {
 	return append([]capturedChatRequest(nil), r.requests...)
 }
 
-// composerDisclosure meniru label yang dibuat Composer dari AttachmentInfo
-// dan pilihan Include text / Send image (yang menentukan Kind pada input).
-// Ini adalah "tampilan" yang harus sepakat dengan payload provider.
-func composerDisclosure(info *AttachmentInfo, includeText, sendImage bool) string {
-	switch {
-	case info.Kind == "image":
-		if sendImage {
-			return "Image included"
-		}
-		return "Reference only"
-	case includeText && info.Excerpt != "":
-		if info.ExcerptTruncated {
-			return "Excerpt included"
-		}
-		return "Full text included"
-	default:
-		return "Reference only"
+// composerDisclosures memuat kontrak label yang SAMA dengan yang
+// memverifikasi Composer sungguhan: frontend/src/test/ComposerAttachment.test.tsx
+// me-render komponen React asli untuk setiap pilihan dan GAGAL bila fixture
+// ini melenceng dari layar. Go tidak pernah meniru label itu di sini. Go
+// hanya membuktikan bahwa payload yang diterima provider dan tanda terima
+// yang tersimpan sepakat dengan pilihan yang dilambangkan setiap label.
+type composerDisclosures map[string]string
+
+func loadComposerDisclosures(t *testing.T) composerDisclosures {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("frontend", "src", "test", "testdata", "composer_disclosure.json"))
+	if err != nil {
+		t.Fatalf("composer disclosure fixture: %v — it is pinned to the real ComposerAttachment by ComposerAttachment.test.tsx", err)
 	}
+	var fixture struct {
+		Cases map[string]string `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"full_text_on", "excerpt_on", "text_off", "image_on", "image_off"} {
+		if fixture.Cases[k] == "" {
+			t.Fatalf("fixture lacks %q (have %v)", k, fixture.Cases)
+		}
+	}
+	return fixture.Cases
+}
+
+// disclosureCase adalah satu pilihan Composer, dinyatakan sebagai APA YANG
+// DIKIRIMKAN Composer (inputs) dan APA YANG HARUS TERLIHAT di kabel.
+type disclosureCase struct {
+	name string
+	// build membuat file sintetis, mendaftarkannya lewat registerAttachment
+	// (kontrak picker nyata), dan mengembalikan lampiran + inputs Composer.
+	build func(t *testing.T, app *App, root string) (atts []*AttachmentInfo, inputs []store.MessageInput)
+	// checkWire memeriksa payload yang diterima provider.
+	checkWire func(t *testing.T, body string, images int)
+	// wantKinds: nama file → kind tanda terima yang HARUS tersimpan saat dibuka ulang.
+	// File tanpa entri di sini tidak boleh punya tanda terima input sama sekali.
+	wantKinds map[string]string
 }
 
 // TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt: bukti
-// integrasi untuk jalur submit nyata. Lampiran didaftarkan lewat
-// registerAttachment, divalidasi dan dipersist lewat ChatSubmit (kontrak
-// Composer → backend), dikirim ke loopback provider, lalu percakapan
-// dibuka ulang lewat ConversationGet. Tiga tampilan harus sepakat:
-// label disclosure, payload yang diterima provider, dan tanda terima tersimpan.
+// integrasi untuk jalur submit nyata, untuk SETIAP pilihan Composer —
+// terpisah satu per satu, bukan digabung dalam satu pesan. Lampiran
+// didaftarkan lewat registerAttachment, divalidasi dan dipersist lewat
+// ChatSubmit (kontrak Composer → backend), dikirim ke loopback provider,
+// lalu percakapan dibuka ulang lewat ConversationGet. Tiga tampilan harus
+// sepakat: label yang dirender Composer ASLI (fixture), payload yang
+// diterima provider, dan tanda terima yang tersimpan.
 func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T) {
+	labels := loadComposerDisclosures(t)
+	// The labels are the real component's. A bare Go-side guess must never
+	// satisfy one of them (proves the fixture is not a restatement of Go).
+	for name, re := range labels {
+		if ok, _ := regexp.MatchString(re, "Reference only"); ok && name != "text_off" && name != "image_off" {
+			t.Fatalf("fixture %q accepts the bare Go label — it is not the real component's", name)
+		}
+	}
+
+	const decision = "CONFIRMED: the workshop ships on Friday."
+	// A >8 KiB text file. The marker sits AFTER the cut so the excerpt path is
+	// proven to send only what it promises, and the filler proves the excerpt
+	// itself was sent.
+	const filler = "Filler line that carries no decision.\n"
+	longBody := strings.Repeat(filler, (maxChatExcerpt/len(filler))+3) + decision + "\n"
+
+	register := func(t *testing.T, app *App, path, kind string) *AttachmentInfo {
+		t.Helper()
+		att, err := app.registerAttachment(path, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return att
+	}
+	writeFile := func(t *testing.T, path string, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cases := []disclosureCase{
+		{
+			name: "full_text_on",
+			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
+				path := filepath.Join(root, "notes.md")
+				writeFile(t, path, "# Notes\n"+decision+"\n")
+				att := register(t, app, path, "sample")
+				if att.ExcerptTruncated {
+					t.Fatal("fixture: a short file was reported as a truncated excerpt")
+				}
+				return []*AttachmentInfo{att}, []store.MessageInput{{ID: att.ID, Kind: "excerpt", Text: att.Excerpt}}
+			},
+			checkWire: func(t *testing.T, body string, _ int) {
+				// "Full text included": the WHOLE file is sent — both lines.
+				if !strings.Contains(body, "# Notes") || !strings.Contains(body, decision) {
+					t.Fatal("Full text included: the file's full text was not sent")
+				}
+			},
+			wantKinds: map[string]string{"notes.md": "excerpt"},
+		},
+		{
+			name: "excerpt_on",
+			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
+				path := filepath.Join(root, "long.md")
+				writeFile(t, path, longBody)
+				att := register(t, app, path, "sample")
+				// This is a REAL truncated excerpt, produced by the backend's
+				// own 8 KiB cut — the "x of y bytes" the label promises.
+				if !att.ExcerptTruncated {
+					t.Fatal("fixture: a >8 KiB file did not produce a truncated excerpt")
+				}
+				if len(att.Excerpt) > maxChatExcerpt {
+					t.Fatalf("excerpt is %d bytes, want at most %d", len(att.Excerpt), maxChatExcerpt)
+				}
+				if strings.Contains(att.Excerpt, decision) {
+					t.Fatal("fixture: the decision marker must sit after the 8 KiB cut")
+				}
+				return []*AttachmentInfo{att}, []store.MessageInput{{ID: att.ID, Kind: "excerpt", Text: att.Excerpt}}
+			},
+			checkWire: func(t *testing.T, body string, _ int) {
+				// The body is JSON, so a newline in the excerpt appears as the
+				// two characters "\n". Match a newline-free fragment of the
+				// filler — the excerpt IS sent…
+				const fragment = "Filler line that carries no decision."
+				if !strings.Contains(body, fragment) {
+					t.Fatal("Excerpt included: the excerpt itself was not sent")
+				}
+				// …and ONLY the excerpt: the marker beyond the 8 KiB cut is not.
+				if strings.Contains(body, decision) {
+					t.Fatal("Excerpt included: text beyond the 8 KiB excerpt was sent")
+				}
+			},
+			wantKinds: map[string]string{"long.md": "excerpt"},
+		},
+		{
+			name: "text_off",
+			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
+				path := filepath.Join(root, "outline.md")
+				writeFile(t, path, "REFERENCE-ONLY-CONTENT must never be sent.\n")
+				att := register(t, app, path, "sample")
+				// Include text OFF: the Composer attaches it with NO input.
+				return []*AttachmentInfo{att}, nil
+			},
+			checkWire: func(t *testing.T, body string, _ int) {
+				// "Reference only · Text inclusion is off": named, never read.
+				if !strings.Contains(body, "outline.md") {
+					t.Fatal("Reference only: the file was not introduced by filename")
+				}
+				if strings.Contains(body, "REFERENCE-ONLY-CONTENT") {
+					t.Fatal("Reference only: the file's content was sent")
+				}
+			},
+			wantKinds: map[string]string{"outline.md": "reference"},
+		},
+		{
+			name: "image_on",
+			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
+				path := filepath.Join(root, "figure.png")
+				writeFile(t, path, "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest")
+				att := register(t, app, path, "image")
+				return []*AttachmentInfo{att}, []store.MessageInput{{ID: att.ID, Kind: "image"}}
+			},
+			checkWire: func(t *testing.T, body string, images int) {
+				// "Image selected for this message.": exactly one image part.
+				if images != 1 {
+					t.Fatalf("Image selected: provider received %d image parts, want 1", images)
+				}
+			},
+			wantKinds: map[string]string{"figure.png": "image"},
+		},
+		{
+			name: "image_off",
+			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
+				path := filepath.Join(root, "figure.png")
+				writeFile(t, path, "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest")
+				att := register(t, app, path, "image")
+				// Send image OFF: the Composer attaches it with NO input.
+				return []*AttachmentInfo{att}, nil
+			},
+			checkWire: func(t *testing.T, body string, images int) {
+				// "Reference only · Image sharing is off": no image bytes leave.
+				if images != 0 {
+					t.Fatalf("Image sharing off: provider received %d image parts, want 0", images)
+				}
+				if !strings.Contains(body, "figure.png") {
+					t.Fatal("Image sharing off: the file was not introduced by filename")
+				}
+			},
+			wantKinds: map[string]string{"figure.png": "reference"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if labels[tc.name] == "" {
+				t.Fatalf("no Composer label pinned for choice %q", tc.name)
+			}
+			root := t.TempDir()
+			db, err := store.Open(filepath.Join(root, "app.db"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { db.Close() })
+			ctx := context.Background()
+			aud, err := audit.Open(root, db, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tasks := taskmgr.New(db, root, nil)
+			t.Cleanup(tasks.Stop)
+			gw := gateway.New(db, aud, tasks, nil)
+			gw.SetContext(gateway.ContextProvider{WorkspacePath: root})
+			if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
+				t.Fatal(err)
+			}
+			recorder := &chatRecorder{}
+			provider := recorder.server(t)
+			rt := agent.New(gw, db, func(context.Context) (*llm.Client, error) {
+				return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
+			}, nil, nil)
+			app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
+			conv, err := db.CreateConversation(ctx, "Disclosure "+tc.name, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			atts, inputs := tc.build(t, app, root)
+			ids := make([]string, len(atts))
+			for i, a := range atts {
+				ids[i] = a.ID
+			}
+			// ChatSubmit is the Composer's real contract: it validates the
+			// inputs against the registered attachments and persists the
+			// message with its receipts.
+			receipt, err := app.ChatSubmit(agent.Submission{
+				ID: "stable-submission", ConversationID: conv.ID, Text: "Use the attached file.",
+				AttachmentIDs: ids, Inputs: inputs,
+			})
+			if err != nil {
+				t.Fatalf("ChatSubmit: %v", err)
+			}
+			awaitMessageRunTerminal(t, db, conv.ID, receipt.MessageID)
+
+			// 1. The provider's request agrees with the choice.
+			all := recorder.snapshot()
+			if len(all) != 1 {
+				t.Fatalf("provider received %d requests, want 1", len(all))
+			}
+			tc.checkWire(t, all[0].body, all[0].images)
+
+			// 2. The reopened conversation agrees with the choice.
+			detail, err := app.ConversationGet(conv.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var user *store.Message
+			for i := range detail.Messages {
+				if detail.Messages[i].ID == receipt.MessageID {
+					user = &detail.Messages[i]
+				}
+			}
+			if user == nil {
+				t.Fatalf("submitted message %s not found on reopen", receipt.MessageID)
+			}
+			kinds := map[string]string{}
+			for _, in := range user.Inputs {
+				kinds[in.Name] = in.Kind
+			}
+			for _, a := range atts {
+				want, included := tc.wantKinds[a.Filename]
+				if !included {
+					if k, ok := kinds[a.Filename]; ok {
+						t.Fatalf("%s reopened with an input receipt %q, want none", a.Filename, k)
+					}
+					continue
+				}
+				if kinds[a.Filename] != want {
+					t.Fatalf("%s reopened as %q, want %q", a.Filename, kinds[a.Filename], want)
+				}
+			}
+			receiptNames := map[string]bool{}
+			for _, r := range detail.AttachmentReceipts {
+				receiptNames[r.Name] = true
+			}
+			for _, a := range atts {
+				if !receiptNames[a.Filename] {
+					t.Fatalf("attachment receipt for %s missing on reopen (have %v)", a.Filename, receiptNames)
+				}
+			}
+		})
+	}
+}
+
+// TestSelectedImageIsSentOnlyInItsOwnTurn: gambar yang dipilih dengan
+// Send image dikirim TEPAT di giliran yang memilihnya — dan di tidak ada
+// giliran lain. Setiap permintaan provider diperiksa, jadi bytes gambar yang
+// dikirim ulang ke riwayat giliran berikutnya akan tertangkap. Ini juga
+// membuktikan urutannya: giliran gambar HARUS mendahului giliran berikutnya,
+// jika tidak klaim "tidak dikirim ulang" tidak bermakna.
+func TestSelectedImageIsSentOnlyInItsOwnTurn(t *testing.T) {
 	root := t.TempDir()
 	db, err := store.Open(filepath.Join(root, "app.db"), nil)
 	if err != nil {
@@ -128,41 +404,18 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
 		t.Fatal(err)
 	}
-
 	recorder := &chatRecorder{}
 	provider := recorder.server(t)
 	rt := agent.New(gw, db, func(context.Context) (*llm.Client, error) {
 		return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
 	}, nil, nil)
 	app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
-
-	conv, err := db.CreateConversation(ctx, "Workshop notes", "")
+	conv, err := db.CreateConversation(ctx, "Image turns", "")
 	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Three harmless documents: a text file (excerpt), a reference-only text
-	// file, and a synthetic PNG.
-	const decision = "CONFIRMED: the workshop ships on Friday."
-	notesPath := filepath.Join(root, "notes.md")
-	if err := os.WriteFile(notesPath, []byte("# Notes\n"+decision+"\nLater line that is not in the excerpt.\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	refPath := filepath.Join(root, "outline.md")
-	if err := os.WriteFile(refPath, []byte("REFERENCE-ONLY-CONTENT must never be sent as included text.\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	pngPath := filepath.Join(root, "figure.png")
 	if err := os.WriteFile(pngPath, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest"), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	notes, err := app.registerAttachment(notesPath, "sample")
-	if err != nil {
-		t.Fatal(err)
-	}
-	outline, err := app.registerAttachment(refPath, "sample")
-	if err != nil {
 		t.Fatal(err)
 	}
 	figure, err := app.registerAttachment(pngPath, "image")
@@ -170,144 +423,65 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 		t.Fatal(err)
 	}
 
-	// The Composer disclosure, as the user sees it before Send.
-	want := map[string]string{
-		notes.Filename:   composerDisclosure(notes, true, false),    // Include text on
-		outline.Filename: composerDisclosure(outline, false, false), // Include text off
-		figure.Filename:  composerDisclosure(figure, false, true),   // Send image on
-	}
-	if want[notes.Filename] != "Full text included" || want[outline.Filename] != "Reference only" || want[figure.Filename] != "Image included" {
-		t.Fatalf("fixture labels = %v", want)
-	}
-
-	// The submission the Composer builds from those choices. ChatSubmit is
-	// the Composer's real contract: it validates the inputs against the
-	// registered attachments and persists the message with its receipts.
-	submission := agent.Submission{
-		ID: "stable-submission", ConversationID: conv.ID, Text: "Use the attached notes and the figure.",
-		AttachmentIDs: []string{notes.ID, outline.ID, figure.ID},
-		Inputs: []store.MessageInput{
-			{ID: notes.ID, Kind: "excerpt", Text: notes.Excerpt},
-			{ID: figure.ID, Kind: "image"},
-		},
-	}
-	receipt, err := app.ChatSubmit(submission)
+	const ownPrompt = "Use the attached figure."
+	receipt, err := app.ChatSubmit(agent.Submission{
+		ID: "stable-submission", ConversationID: conv.ID, Text: ownPrompt,
+		AttachmentIDs: []string{figure.ID},
+		Inputs:        []store.MessageInput{{ID: figure.ID, Kind: "image"}},
+	})
 	if err != nil {
 		t.Fatalf("ChatSubmit: %v", err)
 	}
-	// ChatSubmit persists the message and starts an asynchronous pump, so
-	// returning does NOT mean the turn ran. Establish completion explicitly:
-	// wait until the run linked to THIS message reaches a terminal status.
+	// ChatSubmit starts an asynchronous pump: returning does NOT mean the turn
+	// ran. Establish completion explicitly before sending the next turn.
 	awaitMessageRunTerminal(t, db, conv.ID, receipt.MessageID)
-
-	// A genuinely LATER turn, sent only after the submitted turn is terminal
-	// and therefore part of the conversation's history.
-	laterMsg := sendAndAwait(t, rt, db, conv.ID, "Thanks, that is all for now.")
+	const laterPrompt = "Thanks, that is all for now."
+	laterMsg := sendAndAwait(t, rt, db, conv.ID, laterPrompt)
 	awaitMessageRunTerminal(t, db, conv.ID, laterMsg)
 
-	// Completion of both runs is established, so every provider request has
-	// already landed. Exactly these two turns ran: no trigger, nothing else.
 	all := recorder.snapshot()
 	if len(all) != 2 {
-		t.Fatalf("provider received %d requests, want the submitted turn and the later turn", len(all))
+		t.Fatalf("provider received %d requests, want the image turn and the later turn", len(all))
 	}
-	// Identify each turn by its OWN user message — the last user message in
-	// the request. Earlier turns' text also appears in later requests as
-	// history, so a plain substring search would mislabel them.
-	var submitted, later *capturedChatRequest
-	// The context builder appends attachment announcements after the prompt,
-	// so match the turn's own text as a prefix of its last user message.
+	// Identify each turn by its OWN user message (the last user message in the
+	// request). Earlier text also appears in later requests as history, so a
+	// plain substring search would mislabel them. The context builder appends
+	// attachment announcements after the prompt, hence the prefix match.
+	var imageTurn, laterTurn *capturedChatRequest
+	imageAt := -1
 	for i := range all {
 		own := lastUserText(all[i].body)
 		switch {
-		case strings.HasPrefix(own, "Use the attached notes and the figure."):
-			submitted = &all[i]
-		case strings.HasPrefix(own, "Thanks, that is all for now."):
-			later = &all[i]
+		case strings.HasPrefix(own, ownPrompt):
+			imageTurn, imageAt = &all[i], i
+		case strings.HasPrefix(own, laterPrompt):
+			laterTurn = &all[i]
 		}
 	}
-	if submitted == nil || later == nil {
-		t.Fatalf("could not identify the submitted and later turns among %d requests", len(all))
+	if imageTurn == nil || laterTurn == nil {
+		t.Fatalf("could not identify both turns among %d requests", len(all))
 	}
-	// The image turn must PRECEDE the later turn in provider order, which is
-	// what makes "earlier image bytes are not re-sent in a later turn" a
-	// meaningful claim.
-	for i := range all {
-		if &all[i] == submitted && i == 0 {
-			break
-		}
-		if &all[i] == submitted {
-			t.Fatalf("the submitted turn ran after the later turn (request %d of %d)", i, len(all))
-		}
+	// The image turn PRECEDES the later turn: that is what makes "not re-sent
+	// later" a real claim.
+	if imageAt != 0 {
+		t.Fatalf("the image turn ran at position %d, want 0 (before the later turn)", imageAt)
 	}
-	first := *submitted
-
-	// 1. Included excerpt: the exact approved text is in the provider body.
-	if !strings.Contains(first.body, decision) {
-		t.Fatal("approved excerpt text was missing from the provider payload")
+	if imageTurn.images != 1 {
+		t.Fatalf("the Send image turn carries %d image parts, want 1", imageTurn.images)
 	}
-	// 2. Reference-only: introduced by filename only; its CONTENT is never
-	//    transmitted as included text.
-	if !strings.Contains(first.body, "outline.md") {
-		t.Fatal("reference-only file was not introduced by filename")
+	if laterTurn.images != 0 {
+		t.Fatalf("the later turn carries %d image parts: earlier image bytes were re-sent into a later turn's history", laterTurn.images)
 	}
-	if strings.Contains(first.body, "REFERENCE-ONLY-CONTENT") {
-		t.Fatal("reference-only content was transmitted as included text")
-	}
-	// 3. Explicitly selected image: sent as exactly one image part, in the
-	//    turn that included it — and in NO other request. Every request is
-	//    checked, so an image re-sent into a later turn's history is caught.
 	var total int
 	for i, r := range all {
 		total += r.images
-		if r.body == first.body && r.images != 1 {
-			t.Fatalf("the Send image turn carries %d image parts, want 1", r.images)
-		}
-		if r.body != first.body && r.images != 0 {
-			t.Fatalf("request %d carries %d image parts: earlier image bytes were re-sent outside the turn that selected Send image", i, r.images)
+		if i != imageAt && r.images != 0 {
+			t.Fatalf("request %d carries %d image parts outside the Send image turn", i, r.images)
 		}
 	}
 	if total != 1 {
 		t.Fatalf("image bytes appeared %d times across all requests, want exactly 1", total)
 	}
-	if strings.Contains(later.body, "REFERENCE-ONLY-CONTENT") {
-		t.Fatal("reference-only content leaked in the later message")
-	}
-
-	// 4. Reopen the conversation: the saved receipts agree with the disclosure.
-	detail, err := app.ConversationGet(conv.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var user *store.Message
-	for i := range detail.Messages {
-		if detail.Messages[i].ID == receipt.MessageID {
-			user = &detail.Messages[i]
-		}
-	}
-	if user == nil {
-		t.Fatalf("submitted message %s not found on reopen", receipt.MessageID)
-	}
-	kinds := map[string]string{}
-	for _, in := range user.Inputs {
-		kinds[in.Name] = in.Kind
-	}
-	if kinds[notes.Filename] != "excerpt" || kinds[figure.Filename] != "image" {
-		t.Fatalf("reopened input kinds = %v, want notes=excerpt figure=image", kinds)
-	}
-	if k, ok := kinds[outline.Filename]; ok && k != "reference" {
-		t.Fatalf("reference-only file reopened as %q", k)
-	}
-	receiptNames := map[string]bool{}
-	for _, r := range detail.AttachmentReceipts {
-		receiptNames[r.Name] = true
-	}
-	for _, name := range []string{notes.Filename, outline.Filename, figure.Filename} {
-		if !receiptNames[name] {
-			t.Fatalf("attachment receipt for %s missing on reopen (have %v)", name, receiptNames)
-		}
-	}
-
 }
 
 // TestChangedOrMissingImageIsRejectedOnRetry: gambar yang berubah atau
