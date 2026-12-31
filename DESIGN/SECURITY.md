@@ -134,9 +134,13 @@ disk are never pruned); detaching a project deletes its history rows.
 ## 7. Provider boundary
 
 Sent to the LLM provider: chat text, tool manifests, task summaries,
-compacted-history summaries, vision images the user explicitly
-attached. Never sent: attachment contents (except explicitly attached
-images), raw logs, absolute paths, MCP env values, API keys.
+compacted-history summaries, vision images the user explicitly included
+with **Send image**, and the approved text excerpts (≤8 KiB per file, ≤24 KiB
+per message) and pasted blocks the user chose to include with **Include
+text**. Reference-only attachments, folders, and **Send image** off send only
+filename and size. Never sent: raw logs, absolute paths (unless the user
+typed them in chat), MCP env values, API keys. Local file previews are
+rendered from disk and never transmitted.
 
 Provider credentials are endpoint-owned and isolated: managed Developer API
 credentials never reach custom endpoints and custom credentials never reach

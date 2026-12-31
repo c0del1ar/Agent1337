@@ -31,8 +31,11 @@ the sanitized endpoint/model and failure classification, never the key.
   settings and conversation/task data remain normal local files; protect the
   workspace directory, key file, and backups with OS permissions.
 - The key is masked in the UI and never returned in full to the frontend.
-- The key is sent as a Bearer token to the configured provider endpoint only;
-  it is never logged and never written to the error text, UI, or audit trail.
+- The key is sent only to the configured provider endpoint, in the header its
+  protocol expects (`Authorization: Bearer` for the managed Developer API and
+  OpenAI-compatible Chat Completions; `x-api-key` for native Anthropic
+  Messages). It is never logged and never written to the error text, UI, or
+  audit trail.
 - Provider HTTP requests reject redirects (including same-host and
   scheme/port downgrade redirects) rather than forwarding credentials.
 - `AGENT1337_API_KEY` provides an environment override for the built-in

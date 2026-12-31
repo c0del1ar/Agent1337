@@ -33,11 +33,15 @@
   for this turn**, which stays visible until the next turn starts. It
   distinguishes an initial history adjustment (older messages left out, a
   saved summary included) from an in-turn adjustment (earlier tool exchanges
-  from the current turn shortened). Each in-turn outcome is reported as
-  what actually fit: a summary the model wrote, a local condensed outline,
-  or omission without a digest. The estimate is labeled as an estimate; it
-  is not the provider's token count. Your transcript keeps everything that
-  was left out of a request.
+  from the current turn shortened). Each in-turn outcome reports two
+  independent facts: what is actually in the request (a summary the model
+  wrote, a local condensed outline, or omission without a digest), and what
+  happened at the provider (it was not asked, it succeeded, it was asked and
+  failed, or it was stopped). A condensed outline after a failed request
+  says so plainly — those exchanges **were** sent to the provider — rather
+  than claiming the model was never asked. The estimate is labeled as an
+  estimate; it is not the provider's token count. Your transcript keeps
+  everything that was left out of a request.
 - **Private sessions** are ephemeral: state is discarded when the session is
   closed or on startup/shutdown. See
   [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md).
@@ -67,15 +71,27 @@
   | **Context budget reached** | The next request would exceed the model's input budget even after in-turn compaction. Recorded work is kept. | Offered |
   | **Model output limit reached** | The reply hit the model's output token limit. | See recovery below |
   | **No answer received** | The provider returned an empty reply. | See recovery below |
-  | **No complete text reply** | A text-only `/reply` draft was incomplete. | See recovery below |
   | **Provider error interrupted the response** | A timeout or connection loss that outlasted retries. | Retry the message |
   | **Response interrupted** | You pressed Stop. | Retry the message |
 
-  Text-only Plan turns and explicit `/reply` requests can recover an
-  incomplete draft once without tools; other text-only requests qualify for
-  one bounded recovery attempt. Transient connection failures are retried
-  automatically before the turn reports an error. Recovery at a terminal
-  **Context budget reached** is manual: use **Continue**.
+  **Automatic recovery is deliberately narrow.** It applies only to an
+  output limit or an empty answer, never to **Response ended early**, never
+  at **Context budget reached**, and it runs at most once:
+  - A **text-only `/reply`** request whose context is exactly the system
+    message and your submission (no history, tools or images) is recovered
+    with its original prompt, its approved text inputs and a bounded draft
+    excerpt. The first draft stays visible until a complete replacement
+    arrives.
+  - A turn in **Plan** mode is recovered only when the conversation contains
+    no tool calls, tool results or images and the turn made no tool calls.
+    Bug Hunting mode disables this recovery.
+  - Any other turn, and every turn that used tools, is **not** recovered
+    automatically: use **Retry**, or **Continue** at **Context budget
+    reached**.
+
+  Transient connection failures are retried automatically before the turn
+  reports an error; that retry policy is separate from draft recovery and
+  does not restart a run.
 - **Summary refresh failures.** When a saved-history summary cannot be
   refreshed, the notice reports **failed**, and further summary requests for
   that conversation pause for one minute (**paused briefly**). The last

@@ -716,10 +716,22 @@ func TestAttachmentKindsAgreeAcrossRequestNoticeAndReceipt(t *testing.T) {
 	if len(msgs2[len(msgs2)-1].Images) != 0 {
 		t.Fatal("a previously attached image was re-sent as image bytes in a later turn")
 	}
+	// A re-sent image renders as `attached image "figure.png" (N bytes)` with
+	// the REAL numeric size. Match that rendered form exactly, so the check
+	// can actually fail; a literal "%d" placeholder never matches anything.
+	sentImage := fmt.Sprintf("attached image %q (%d bytes)", "figure.png", len(tinyPNG))
+	byReference := fmt.Sprintf("previously attached image %q is available by reference", "figure.png")
+	sawReference := false
 	for _, m := range msgs2 {
-		if strings.Contains(m.Content, "attached image \"figure.png\" (%d bytes)") {
-			t.Fatal("image was re-introduced as a sent image in a later turn")
+		if strings.Contains(m.Content, sentImage) {
+			t.Fatalf("image was re-introduced as a sent image in a later turn: %s", sentImage)
 		}
+		if strings.Contains(m.Content, byReference) {
+			sawReference = true
+		}
+	}
+	if !sawReference {
+		t.Fatal("earlier image was not offered by reference in the later turn")
 	}
 	for _, receipt := range notice2.CurrentInputs {
 		if receipt.Kind == "image" {

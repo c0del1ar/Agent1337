@@ -34,11 +34,13 @@ the main workspace; projects are data roots, not separate databases.
   are sealed when the workspace opens. Protect the workspace directory, key
   file, and backups with OS file permissions.
 - **Provider API keys** are masked in the UI, encrypted in local settings, and
-  sent to the configured provider endpoint as an HTTP `Authorization: Bearer`
-  header. Provider HTTP requests reject redirects so credentials are not
-  forwarded to another location. The active key is not part of the model
-  prompt or JSON message body, is never logged, and is never written to the
-  audit trail or error text.
+  sent only to the configured provider endpoint, in the header that
+  endpoint's protocol expects: `Authorization: Bearer` for the managed
+  Developer API and OpenAI-compatible Chat Completions, and `x-api-key` for
+  native Anthropic Messages. Provider HTTP requests reject redirects so
+  credentials are not forwarded to another location. The active key is not
+  part of the model prompt or JSON message body, is never logged, and is
+  never written to the audit trail or error text.
 - **HackerOne token / MCP env/headers** are encrypted in local settings,
   masked in UI, and excluded from audit. MCP server env/header values are
   configuration, not model context: they are not included in model prompts or
@@ -73,6 +75,20 @@ the main workspace; projects are data roots, not separate databases.
     as text.
   Tools may read attachments and their bounded summaries/samples/results
   can enter model context.
+- **Attachment receipts.** The inclusion label you see before sending
+  (**Full text included**, **Excerpt included** with its byte count,
+  **Reference only**, **Send image**) is saved with the message and shown
+  again when you reopen the conversation, so you can verify later what was
+  sent. An image attached to an earlier message is not re-sent as bytes in
+  later turns; it stays available by reference.
+- **Local previews are local.** Opening a file preview reads it from disk and
+  renders it inside the app. A preview never contacts the provider, loads
+  remote content, or runs scripts. It is not a transmission.
+- **Changed or missing originals.** Attachments reference the original file.
+  If it moves or is deleted, previews and tool reads break, but the excerpt
+  already saved with a sent message remains. For images, the fingerprint
+  taken when the image was included is checked again when a message is
+  retried; a changed image must be re-attached in a new message.
 - **Audit trail:** append-only and central; records tool calls/rejections,
   policy/scope blocks, approvals, mode changes, settings changes, provider
   tests, MCP calls, browser login actions, agent events, workspace/playbook
