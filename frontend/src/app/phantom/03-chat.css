@@ -730,6 +730,7 @@
   gap: 1px;
   max-height: 280px;
   overflow: auto;
+  overflow-anchor: none;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -738,6 +739,13 @@
   font-family: var(--font-mono);
   font-size: var(--text-meta);
   line-height: 1.65;
+}
+
+.chat-terminal-lines {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .pp-chat .pp-trace .zcode-terminal-line {
@@ -801,6 +809,7 @@
 }
 
 .pp-chat .pp-trace .zcode-foldout-footer {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1245,6 +1254,20 @@
   margin-block: 0 var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
 }
+.pp-chat .chat-work-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-meta);
+}
+.pp-chat .chat-work-actions .zcode-copy-btn {
+  min-height: 32px;
+}
+.pp-chat .chat-work-actions .zcode-copy-btn[aria-disabled="true"] {
+  cursor: wait;
+}
 .pp-chat .chat-work > summary,
 .composer-queue-disclosure > summary,
 .chat-input-receipt summary {
@@ -1256,7 +1279,12 @@
 .pp-chat .chat-receipt-link {
   min-height: 32px;
 }
+.pp-chat .chat-copy-error {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
 .pp-chat .zcode-msg-footer {
+  flex-wrap: wrap;
   justify-content: flex-end;
 }
 .pp-chat .chat-tool-failure {
@@ -1292,6 +1320,7 @@
 }
 .chat-output-actions button {
   min-height: 32px;
+  scroll-margin-block: var(--space-2);
   color: var(--text-secondary);
   padding-inline: var(--space-2);
 }
@@ -1354,6 +1383,9 @@
   max-height: 14em;
   overflow: auto;
   margin: 0;
+}
+.pp-chat .chat-scroll-region:has(.chat-input-receipt pre:focus, .chat-output-actions:focus-within, .zcode-foldout-terminal:focus) .chat-scroll-bottom-btn {
+  visibility: hidden;
 }
 .model-search {
   padding: var(--space-2);
@@ -1497,9 +1529,21 @@
     max-height: 44px;
     overflow-y: auto;
   }
+  .pp-chat .pp-trace .zcode-foldout-terminal {
+    max-height: min(160px, 36cqh);
+  }
   .pp-chat .chat-error-dock {
-    max-height: 40%;
+    /* Give a short error room to show its message. Keep transcript space
+       when the tile has enough height for both regions. */
+    max-height: max(96px, calc(100% - 56px));
     overflow-y: auto;
+  }
+  .pp-chat:has(> .chat-error-dock) .chat-inner {
+    padding-block-end: var(--space-1);
+    row-gap: var(--space-2);
+  }
+  .pp-chat:has(> .chat-error-dock) :nth-last-child(1 of [data-nav-anchor]) .zcode-msg {
+    margin-block-end: 0;
   }
 }
 
@@ -1588,10 +1632,14 @@
 .composer :is(.mode-item, .model-item)[aria-checked="true"] {
   background: var(--accent-subtle);
 }
-.composer :is(.mode-trigger, .model-trigger, .mode-item, .model-item, .model-search input):focus-visible,
+.composer :is(.mode-trigger, .model-trigger, .model-search input):focus-visible,
 .pp-chat :is(summary, .chat-history button):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+.composer :is(.mode-item, .model-item):focus {
+  background: var(--accent-subtle);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 .composer .composer-model-picker {
   position: static;

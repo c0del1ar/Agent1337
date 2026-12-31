@@ -106,7 +106,11 @@ describe("chat conversation ownership", () => {
     expect(screen.getByText("Full text included · 18 bytes")).toBeVisible();
     const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.keyDown(editor, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(editor, { key: "Enter", keyCode: 229 });
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
     expect(submit).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(editor);
     fireEvent.keyDown(editor, { key: "Enter" });
     fireEvent.keyDown(editor, { key: "Enter" });
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
@@ -141,7 +145,18 @@ describe("chat conversation ownership", () => {
 
     const draft = within(screen.getByRole("group", { name: "draft.md" }));
     const include = draft.getByRole("checkbox", { name: "Include text" });
-    expect(include).toHaveAccessibleDescription("Excerpt included · 6 of 128 bytes");
+    const disclosureLabel = "Excerpt included · 6 of 128 bytes";
+    expect(include).toHaveAccessibleDescription(disclosureLabel);
+    const disclosure = draft.getByRole("button", { name: disclosureLabel });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(draft.getByText("é🙂")).not.toBeVisible();
+    fireEvent.click(disclosure);
+    await waitFor(() => expect(disclosure).toHaveAttribute("aria-expanded", "true"));
+    const excerpt = draft.getByRole("region", { name: disclosureLabel });
+    expect(excerpt).toHaveTextContent("é🙂");
+    expect(excerpt).toHaveAttribute("tabindex", "0");
+    fireEvent.click(disclosure);
+    await waitFor(() => expect(disclosure).toHaveAttribute("aria-expanded", "false"));
     fireEvent.click(include);
     expect(include).toHaveAccessibleDescription("Reference only · Text inclusion is off");
     expect(screen.getByText(`File excerpts · 0 of ${(24 * 1024).toLocaleString()} bytes`)).toBeVisible();
@@ -244,6 +259,11 @@ describe("chat conversation ownership", () => {
     const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.change(editor, { target: { value: "$no" } });
     expect(await screen.findByRole("option", { name: /notes/ })).toBeInTheDocument();
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Escape" })).toBe(true);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
+    expect(editor).toHaveValue("$no");
+    fireEvent.compositionEnd(editor);
     fireEvent.keyDown(editor, { key: "Tab" });
     expect(editor).toHaveValue("$notes ");
     fireEvent.change(editor, { target: { value: "$notes Summarize the agenda" } });
@@ -286,6 +306,10 @@ describe("chat conversation ownership", () => {
     const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.change(editor, { target: { value: "/rep" } });
     expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeInTheDocument();
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
+    expect(editor).toHaveValue("/rep");
+    fireEvent.compositionEnd(editor);
     fireEvent.keyDown(editor, { key: "Escape" });
     expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
     expect(editor).toHaveValue("/rep");

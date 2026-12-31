@@ -6,6 +6,7 @@ import { ElapsedTimer } from "../ElapsedTimer";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { useChatFollow } from "./useChatFollow";
+import { CopyWorkLog } from "./CopyWorkLog";
 
 /**
  * useThrottledValue — trailing throttle: nilai baru dirender paling cepat
@@ -127,7 +128,9 @@ export const LiveTurn = memo(function LiveTurn({
 }) {
   const turnSegments = useChatStore((s) => s.turnSegments);
   const messageId = useChatStore((s) => s.streamingMsgId);
-  const workOpen = useChatStore((s) => messageId ? s.workVisibility[messageId] ?? true : true);
+  const savedWorkOpen = useChatStore((s) => messageId ? s.workVisibility[messageId] : undefined);
+  const [unidentifiedWorkOpen, setUnidentifiedWorkOpen] = useState(true);
+  const workOpen = messageId ? savedWorkOpen ?? true : unidentifiedWorkOpen;
   const setWorkVisibility = useChatStore((s) => s.setWorkVisibility);
   const turnThoughts = useChatStore((s) => s.turnThoughts);
   const turnTools = useChatStore((s) => s.turnTools);
@@ -176,6 +179,8 @@ export const LiveTurn = memo(function LiveTurn({
     segment.kind === "tool" ? position : index, -1);
   const work = turnSegments.slice(0, lastTool + 1);
   const response = turnSegments.slice(lastTool + 1);
+  const workLockedOpen = waiting === "approval";
+  const workExpanded = workLockedOpen || workOpen;
   return (
     <div className="zcode-msg zcode-msg--assistant">
       <div className="zcode-assistant-head">
@@ -201,12 +206,20 @@ export const LiveTurn = memo(function LiveTurn({
         {liveStatus}
       </div>
       {(work.length > 0 || (showThinking && turnThoughts)) && (
-        <details className="chat-work" open={waiting === "approval" || workOpen}>
-          <summary onClick={(event) => {
-            if (!messageId) return;
-            event.preventDefault();
-            if (waiting !== "approval") setWorkVisibility(messageId, !workOpen);
-          }}>Work</summary>
+        <details className="chat-work" open={workExpanded}>
+          <summary role="button" aria-expanded={workExpanded} aria-disabled={workLockedOpen || undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              if (workLockedOpen) return;
+              if (messageId) setWorkVisibility(messageId, !workOpen);
+              else setUnidentifiedWorkOpen(!workOpen);
+            }}>Work</summary>
+          {work.length > 0 && <CopyWorkLog getEntries={() => work.map((segment, index) =>
+            segment.kind === "text" ? segment.text : {
+              tool: segment.tool,
+              result: { id: `live-${index}`, status: segment.status ?? "running", taskId: segment.taskId },
+            },
+          )} />}
           {showThinking && turnThoughts && <LiveThoughtBody text={turnThoughts} />}
           {work.map((segment, index) =>
             segment.kind === "text" ? (

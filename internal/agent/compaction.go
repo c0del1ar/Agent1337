@@ -15,6 +15,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ import (
 	"agent1337/internal/llm"
 	"agent1337/internal/store"
 )
+
+var errIncompleteCompaction = errors.New("agent: provider did not complete the context summary")
 
 const (
 	// compactionThresholdPct: kompaksi baru berjalan hanya bila potongan

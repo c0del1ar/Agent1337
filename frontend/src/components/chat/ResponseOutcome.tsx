@@ -1,8 +1,11 @@
+import { workStepStatus } from "./workStepStatus";
 import type { ReactNode } from "react";
 import type { ChatMessageRow, ToolResultRecord } from "../../lib/wails";
 
 const titles = {
   output_limit: "Model output limit reached",
+  context_limit: "Context budget reached",
+  no_progress: "No answer received",
   incomplete_reply: "No complete text reply",
   partial: "Response ended early",
   interrupted: "Response interrupted",
@@ -20,18 +23,12 @@ export function responseOutcome(state: ChatMessageRow["responseState"]): Outcome
 function savedWorkSummary(results: ReadonlyArray<ToolResultRecord | undefined>): string {
   const counts = { completed: 0, unsuccessful: 0, approval: 0, unconfirmed: 0 };
   for (const result of results) {
-    const status = result?.summary?.status || result?.status;
-    switch (status) {
+    switch (workStepStatus(result)) {
       case "completed":
         counts.completed++;
         break;
-      case "ok":
-        if (result?.taskId && !result.summary?.status) counts.unconfirmed++;
-        else counts.completed++;
-        break;
       case "completed_with_errors":
       case "failed":
-      case "error":
       case "rejected":
       case "denied":
       case "canceled":
@@ -69,7 +66,9 @@ export function ResponseOutcome({ outcome, results, hasAnswer, live, action }: R
         {action}
       </div>
       {summary && <p>Recorded work · {summary}</p>}
-      {results && outcome !== "waiting_approval" && (
+      {outcome === "context_limit" && <p>The next request would have exceeded the model’s input budget.</p>}
+      {outcome === "no_progress" && <p>The provider returned no answer. You can send the request again.</p>}
+      {results && outcome !== "waiting_approval" && outcome !== "no_progress" && (
         <p>{hasAnswer ? "The partial response is saved below." : "No final answer was saved for this turn."}</p>
       )}
     </div>

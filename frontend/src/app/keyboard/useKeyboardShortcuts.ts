@@ -1,6 +1,7 @@
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 import type { WorkbenchRequest } from "../../components/WorkbenchPanel";
 import { FONT_SCALE_DEFAULT, stepFontScale } from "../../features/settings/useSettings";
+import { isCompositionKey } from "../../lib/keyboard";
 import type { TaskDTO } from "../../lib/wails";
 
 export interface UseKeyboardShortcutsDeps {
@@ -75,6 +76,7 @@ export function useKeyboardShortcuts({
   // Global Keyboard Shortcuts (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §3)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isCompositionKey(e)) return;
       const activeEl = document.activeElement;
       const isInput =
         activeEl instanceof HTMLInputElement ||

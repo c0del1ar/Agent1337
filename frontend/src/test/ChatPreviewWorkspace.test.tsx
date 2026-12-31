@@ -111,6 +111,7 @@ describe("conversation file preview", () => {
     fireEvent.click(link);
     const inspector = await screen.findByRole("complementary", { name: "agenda.md" });
     expect(container).toContainElement(inspector);
+    expect(within(inspector).getByRole("button", { name: "Close file preview" })).toHaveFocus();
     expect(inspector.querySelector(".chat-preview-highlight")).toHaveTextContent("Review the draft.");
     expect(preview).toHaveBeenCalledWith("notes", "agenda.md");
 
@@ -118,6 +119,13 @@ describe("conversation file preview", () => {
     expect(container.querySelector(".chat-file-inspector")).not.toBeInTheDocument();
     const dialog = document.querySelector("dialog.chat-file-preview") as HTMLDialogElement;
     expect(within(dialog).getByText(/Review the draft/)).toBeInTheDocument();
+    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close file preview"]')!;
+    const content = dialog.querySelector<HTMLElement>('[aria-label="File content"]')!;
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(content).toHaveFocus();
+    fireEvent.keyDown(content, { key: "Tab" });
+    expect(close).toHaveFocus();
     expect(preview).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(dialog).not.toBeInTheDocument();
@@ -204,7 +212,7 @@ describe("conversation file preview", () => {
     expect(screen.queryByRole("button", { name: "Choose file" })).not.toBeInTheDocument();
   });
 
-  it("keeps a saved excerpt readable when its file record is gone", () => {
+  it("keeps a saved excerpt readable when its file record is gone", async () => {
     render(<MessageView showThinking={false} m={{
       id: "sent", conversationId: "notes", role: "user", content: "Review this.", createdAt: 1,
       attachments: ["a_missing"], attachmentReceipts: [],
@@ -214,7 +222,13 @@ describe("conversation file preview", () => {
     expect(screen.getByText(/Excerpt included · 18 bytes/)).toBeInTheDocument();
     expect(screen.getByText(/File unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview notes.md" })).not.toBeInTheDocument();
-    expect(screen.getByText("View included excerpt").closest("details")).toHaveTextContent("The saved excerpt.");
+    const disclosure = screen.getByRole("button", { name: "View included excerpt" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosure);
+    await waitFor(() => expect(disclosure).toHaveAttribute("aria-expanded", "true"));
+    const excerpt = screen.getByRole("region", { name: "View included excerpt" });
+    expect(excerpt).toHaveTextContent("The saved excerpt.");
+    expect(excerpt).toHaveAttribute("tabindex", "0");
   });
 
   it("restores the saved attachment inclusion labels without using the current file size as the amount sent", () => {

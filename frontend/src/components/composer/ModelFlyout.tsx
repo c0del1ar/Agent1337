@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { isCompositionKey } from "../../lib/keyboard";
 import { connectionStatus } from "../../lib/providerStatus";
 import { ProviderState } from "../ProviderState";
 import { CheckIcon, ChevronDownIcon, PlugIcon, SlidersIcon } from "../icons";
@@ -14,6 +15,7 @@ export interface ModelFlyoutProps {
 type Menu = "models" | "effort";
 
 function navigate(e: KeyboardEvent<HTMLDivElement>) {
+  if (isCompositionKey(e.nativeEvent)) return;
   const inSearch = e.target instanceof HTMLInputElement;
   if (inSearch && !["ArrowDown", "ArrowUp"].includes(e.key)) return;
   const items = Array.from(
@@ -127,8 +129,10 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
     }
     function escape(e: globalThis.KeyboardEvent) {
       if (e.key !== "Escape") return;
-      e.preventDefault();
       e.stopPropagation();
+      // Leave the default to the IME and keep the workspace shortcut from blurring search.
+      if (isCompositionKey(e)) return;
+      e.preventDefault();
       setMenu(null);
       pane?.querySelector("button")?.focus();
     }

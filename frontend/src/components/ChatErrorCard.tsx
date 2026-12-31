@@ -32,6 +32,7 @@ export const ERROR_KIND_TITLES: Record<string, string> = {
   auth: "API Key Rejected",
   quota: "Credits Exhausted",
   rate_limit: "Rate Limited",
+  timeout: "Provider Timed Out",
   network: "Connection Lost",
   interrupted: "Turn Stopped",
   provider: "Provider Error",

@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import {
   conversationGet,
+  partialTurnReason,
   type AgentMode,
   type AttachmentInfo,
   type ConversationDetail,
@@ -13,6 +14,7 @@ import {
   type ChatContextEvent,
   type ChatDoneEvent,
   type ChatMessageRow,
+  type PartialTurnReason,
   type ChatResetEvent,
   type MCPElicitEvent,
   type ChatRetryEvent,
@@ -130,7 +132,7 @@ interface ChatState {
    */
   turnThoughts: string;
   /** Giliran terakhir berhenti di tengah jawaban — tawarkan Continue. */
-  turnPartial: false | "partial" | "output_limit" | "incomplete_reply";
+  turnPartial: false | PartialTurnReason;
   partialRunId: string | null;
   contextNotice: ChatContextEvent | null;
   applyContextNotice: (event: ChatContextEvent) => void;
@@ -440,10 +442,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (token !== loadToken) return;
 
       if (detail?.id === id && detail.messages.every((message) => message.conversationId === id)) {
-        const last = detail.messages.at(-1);
-        const response = last?.responseState;
-        const partial = response === "partial" || response === "output_limit" || response === "incomplete_reply"
-          ? response : false;
+        // An acknowledged queue item has not started a new turn yet.
+        const last = detail.messages.findLast((message) => message.submissionState !== "queued");
+        const partial = partialTurnReason(last?.responseState);
         set({
           turnPartial: partial,
           partialRunId: partial ? last?.runId ?? null : null,
@@ -625,6 +626,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (state.activeRunId && e.runId && e.runId !== state.activeRunId) return;
     if (state.streamingMsgId && e.msgId && e.msgId !== state.streamingMsgId) return;
     ++turnCompletionToken;
+    const partial = partialTurnReason(e.reason);
     set((state) => ({
       ...state,
       streaming: false,
@@ -646,10 +648,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         e.reason === "error"
           ? { message: e.error ?? "The turn failed.", kind: e.kind, canContinue: !e.userMessageId, userMessageId: e.userMessageId }
           : null,
-      // Giliran terpotong = tawarkan lanjutan, bukan error.
-      turnPartial: e.reason === "partial" || e.reason === "output_limit" || e.reason === "incomplete_reply"
-        ? e.reason : false,
-      partialRunId: e.reason === "partial" ? e.runId ?? null : null,
+      turnPartial: partial,
+      partialRunId: partial ? e.runId ?? null : null,
       // waiting_approval = giliran berakhir menunggu keputusan gate;
       // lanjutannya otomatis dari backend setelah user memutuskan.
       turnAwaitingGate: e.reason === "waiting_approval",

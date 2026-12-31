@@ -175,3 +175,57 @@ func TestIncompletePlanResponseUsesOneToolFreeRecovery(t *testing.T) {
 		t.Fatalf("unexpected recovery: %d requests, %+v, %v", calls.Load(), rows, err)
 	}
 }
+
+func TestContextBudgetStopKeepsRecordedWork(t *testing.T) {
+	rt, db, events := newTestRuntimeWithLLM(t, "")
+	rt.summarize = nil // Exercise local compaction without an extra provider call.
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) > 1 {
+			t.Error("a provider request was sent over the context budget")
+			writeTextReplyFixture(w, "Unexpected second request", "stop")
+			return
+		}
+		// A newly arrived note cannot be dropped with the tool exchange.
+		// Even after compaction the next request would be over budget.
+		_, recipient := rt.turnCtx()
+		if err := db.InsertAgentMessage(t.Context(), store.AgentMessage{
+			ID: "note", FromAgent: recipient, ToAgent: recipient, Kind: store.AgentMsgMessage,
+			Content: strings.Repeat("workshop notes ", 32<<10), CreatedAt: 1,
+		}); err != nil {
+			t.Error(err)
+		}
+		// Invalid JSON records a rejection without executing a tool.
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, `data: {"choices":[{"delta":{"content":"Checking workspace notes.","tool_calls":[{"index":0,"id":"oversized","type":"function","function":{"name":"workspace_info","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", "{")
+	}))
+	defer server.Close()
+	rt.client = func(context.Context) (*llm.Client, error) {
+		return llm.New(llm.Config{BaseURL: server.URL, Model: "test", MaxInputTokens: 72_000}), nil
+	}
+	ctx := t.Context()
+	// Keep the prompt independent of tools registered by other tests and
+	// machine-local skills and project instructions.
+	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := db.CreatePrivateConversation(ctx, "Workshop notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Send(ctx, conv.ID, "Review the workshop notes", nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(rows) != 2 || rows[1].ResponseState != "context_limit" ||
+		len(rows[1].ToolResults) != 1 || rows[1].ToolResults[0].Status != "rejected" {
+		t.Fatalf("context stop did not preserve the recorded work: %+v, %v", rows, err)
+	}
+	if reasons := doneReasons(events); len(reasons) != 1 || reasons[0] != "context_limit" || requests.Load() != 1 {
+		t.Fatalf("context stop: reasons=%v, requests=%d", reasons, requests.Load())
+	}
+	run, err := db.GetRun(ctx, rows[1].RunID)
+	if err != nil || run.Status != store.RunStatusCapped {
+		t.Fatalf("context stop was not committed to its Run: %+v, %v", run, err)
+	}
+}

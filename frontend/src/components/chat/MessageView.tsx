@@ -1,12 +1,32 @@
-import { memo, Suspense, useCallback, useMemo, useState } from "react";
-import { CheckIcon, CopyIcon, HexagonIcon } from "../icons";
-import { chatRetrySave, type ChatMessageRow } from "../../lib/wails";
+import { memo, Suspense, useMemo, useState } from "react";
+import { HexagonIcon } from "../icons";
+import { chatRetrySave, type ChatMessageRow, type ToolResultRecord } from "../../lib/wails";
 import { useChatStore } from "../../stores/chatStore";
 import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 import { ResponseOutcome, responseOutcome } from "./ResponseOutcome";
 import { MessageInputs } from "./MessageInputs";
+import { useTaskStore } from "../../stores/taskStore";
+import { workStepStatus } from "./workStepStatus";
+import { TranscriptCopy } from "./TranscriptCopy";
+import { CopyWorkLog } from "./CopyWorkLog";
+
+function WorkIssues({ steps }: { steps: { result?: ToolResultRecord }[] }) {
+  const issues = useTaskStore((state) => {
+    let failed = 0;
+    let other = 0;
+    for (const { result } of steps) {
+      const task = result?.taskId ? state.tasks[result.taskId] : undefined;
+      const status = workStepStatus(result, task);
+      if (status === "failed") failed++;
+      else if (status === "rejected" || status === "denied" || status === "canceled" ||
+        status === "completed_with_errors") other++;
+    }
+    return other ? ` · ${other + failed} ended with issues` : failed ? ` · ${failed} failed` : "";
+  });
+  return <>{issues}</>;
+}
 
 /**
  * Kunci render satu baris pesan. Dipakai juga sebagai kunci anchor rail
@@ -39,7 +59,6 @@ export const MessageView = memo(function MessageView({
   onRetry?: (messageId: string) => void;
 }) {
   const openTask = useChatStore((s) => s.onOpenTask);
-  const [copiedMsg, setCopiedMsg] = useState(false);
   const refreshHistory = useChatStore((s) => s.refreshHistory);
   const preferredWorkVisibility = useChatStore((s) => s.workVisibility[m.id]);
   const setWorkVisibility = useChatStore((s) => s.setWorkVisibility);
@@ -67,18 +86,6 @@ export const MessageView = memo(function MessageView({
   const partial = outcome !== undefined && outcome !== "waiting_approval";
   const answer = (!m.responseState || partial) && lastLead === m.content ? "" : m.content;
   const hasWork = toolPairs.length > 0 || Boolean(showThinking && m.reasoning);
-  const failureCount = toolPairs.filter(({ result }) =>
-    result?.status === "error" || result?.status === "failed").length;
-
-  const handleCopyMessage = useCallback(() => {
-    const text = m.role === "user" ? m.content : answer;
-    if (!text) return;
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopiedMsg(true);
-      setTimeout(() => setCopiedMsg(false), 2000);
-    }).catch(() => setCopiedMsg(false));
-  }, [m.role, m.content, answer]);
-
   const timeStr = useMemo(() => {
     if (!m.createdAt) return "";
     const ms = m.createdAt < 1e11 ? m.createdAt * 1000 : m.createdAt;
@@ -134,25 +141,7 @@ export const MessageView = memo(function MessageView({
           <div className="zcode-msg-footer">
             {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
             {m.content && (
-              <button
-                type="button"
-                className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
-                onClick={handleCopyMessage}
-                title="Copy message"
-                aria-label="Copy user message"
-              >
-                {copiedMsg ? (
-                  <>
-                    <CheckIcon size={12} className="text-ok" />
-                    <span>Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <CopyIcon size={12} />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
+              <TranscriptCopy label="Copy" name="Copy user message" success="Message copied" getText={() => m.content} />
             )}
           </div>
         </div>
@@ -175,14 +164,18 @@ export const MessageView = memo(function MessageView({
 
       {hasWork && (
         <details className="chat-work" open={workOpen}>
-          <summary onClick={(event) => {
-            event.preventDefault();
-            if (!approvalPending) setWorkVisibility(m.id, !workOpen);
-          }}>
+          <summary role="button" aria-expanded={workOpen} aria-disabled={approvalPending || undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              if (!approvalPending) setWorkVisibility(m.id, !workOpen);
+            }}>
             Work{toolPairs.length > 0 && ` · ${toolPairs.length} ${toolPairs.length === 1 ? "step" : "steps"}`}
-            {failureCount > 0 && ` · ${failureCount} failed`}
+            {toolPairs.length > 0 && <WorkIssues steps={toolPairs} />}
             {approvalPending && " · Needs approval"}
           </summary>
+          {toolPairs.length > 0 && <CopyWorkLog getEntries={() => toolPairs.flatMap(({ call, result }) => [
+            call.leadText ?? "", { tool: call.name, result },
+          ])} />}
           {showThinking && m.reasoning && (
             <details className="zcode-thoughts">
               <summary className="zcode-thoughts-head">Thought process</summary>
@@ -235,13 +228,7 @@ export const MessageView = memo(function MessageView({
       )}
       <div className="zcode-msg-footer">
         {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
-        {answer && (
-          <button type="button" className="zcode-copy-btn" onClick={handleCopyMessage}>
-            {copiedMsg ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-            Copy response
-          </button>
-        )}
-        <span className="sr-only" role="status">{copiedMsg ? "Response copied" : ""}</span>
+        {answer && <TranscriptCopy label="Copy response" success="Response copied" getText={() => answer} />}
       </div>
     </div>
   );

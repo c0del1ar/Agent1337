@@ -62,6 +62,21 @@ export interface ChatReceipt {
   createdAt: number;
 }
 
+export type PartialTurnReason = "partial" | "output_limit" | "context_limit" | "no_progress" | "incomplete_reply";
+
+export function partialTurnReason(reason: string | undefined): PartialTurnReason | false {
+  switch (reason) {
+    case "partial":
+    case "output_limit":
+    case "context_limit":
+    case "no_progress":
+    case "incomplete_reply":
+      return reason;
+    default:
+      return false;
+  }
+}
+
 export interface ChatMessageRow {
   id: string;
   conversationId: string;
@@ -70,7 +85,7 @@ export interface ChatMessageRow {
   runId?: string;
   submissionId?: string;
   submissionState?: "queued" | "started" | "finished" | "canceled" | "failed" | "interrupted";
-  responseState?: "complete" | "partial" | "waiting_approval" | "unsaved" | "output_limit" | "incomplete_reply" | "provider_error" | "interrupted";
+  responseState?: PartialTurnReason | "complete" | "waiting_approval" | "unsaved" | "provider_error" | "interrupted";
   inputs?: MessageInput[];
   /** Thinking model (reasoning_content) — tampil sebagai blok "Thoughts". */
   reasoning?: string;
@@ -131,9 +146,9 @@ export interface ChatDoneEvent {
   userMessageId?: string;
   msgId?: string;
   /** waiting_approval = giliran berakhir dengan task menunggu keputusan gate. */
-  reason: "complete" | "error" | "partial" | "waiting_approval" | "save_failed" | "output_limit" | "incomplete_reply";
+  reason: PartialTurnReason | "complete" | "error" | "waiting_approval" | "save_failed";
   /**
-   * Klasifikasi error dari backend (auth|quota|rate_limit|network|
+   * Klasifikasi error dari backend (auth|quota|rate_limit|timeout|network|
    * interrupted|provider|unknown) — dipakai judul kartu error supaya UI
    * tidak menebak penyebab dari potongan teks pesan.
    */

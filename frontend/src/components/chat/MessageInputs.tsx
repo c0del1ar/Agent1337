@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { chatInputBytes, includedTextLabel } from "../../lib/chatInputText";
 import type { ChatMessageRow, MessageInput } from "../../lib/wails";
+import { ChatInputDisclosure } from "./ChatInputDisclosure";
 import { OpenChatPreview } from "./PreviewWorkspace";
 
 export function MessageInputs({ message }: { message: ChatMessageRow }) {
@@ -16,10 +17,7 @@ export function MessageInputs({ message }: { message: ChatMessageRow }) {
   const renderInput = (id: string, input?: MessageInput) => {
     if (input?.kind === "paste") {
       return (
-        <details className="chat-input-receipt" key={id}>
-          <summary>{input.name}</summary>
-          <pre>{input.text}</pre>
-        </details>
+        <ChatInputDisclosure className="chat-input-receipt" key={id} label={input.name} text={input.text ?? ""} />
       );
     }
 
@@ -50,10 +48,7 @@ export function MessageInputs({ message }: { message: ChatMessageRow }) {
         {receipt && !receipt.folder && includedBytes === undefined && <span> · {receipt.sizeBytes.toLocaleString()} bytes</span>}
         {unavailable && <span>{name ? " · File unavailable" : "Attachment unavailable"}</span>}
         {input?.kind === "excerpt" && input.text !== undefined && (
-          <details>
-            <summary>{input.truncated ? "View included excerpt" : "View included text"}</summary>
-            <pre>{input.text}</pre>
-          </details>
+          <ChatInputDisclosure label={input.truncated ? "View included excerpt" : "View included text"} text={input.text} />
         )}
       </div>
     );

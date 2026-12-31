@@ -63,6 +63,7 @@ import { ComposerAttachment } from "./composer/ComposerAttachment";
 import { OpenChatPreview } from "./chat/PreviewWorkspace";
 import { ModelFlyout } from "./composer/ModelFlyout";
 import { chatInputBytes } from "../lib/chatInputText";
+import { isCompositionKey } from "../lib/keyboard";
 import { modKeyLabel } from "../lib/platform";
 import { errorText, toast } from "../stores/toastStore";
 
@@ -121,6 +122,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
   const attachmentPickerOpen = useRef(false);
   const [modeError, setModeError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
 
   // Mode otonomi (PLAN/13): per-conversation, default standard.
   const mode = useChatStore((s) => s.autonomyMode);
@@ -175,6 +177,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
   const [mentionItems, setMentionItems] = useState<MentionInfo[]>([]);
   const [mentionRootLoaded, setMentionRootLoaded] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const mentionListId = useId();
   // Escape menutup picker untuk token yang sedang diketik (start token
   // sebagai kunci), tanpa menghapus teks.
   const [mentionDismissed, setMentionDismissed] = useState<number | null>(null);
@@ -884,6 +887,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
                   key={c.name}
                   id={"composer-slash-option-" + i}
                   role="option"
+                  tabIndex={-1}
                   aria-selected={i === slashIndex}
                   className={"slash-item " + (i === slashIndex ? "is-active" : "")}
                   onMouseEnter={() => setSlashIndex(i)}
@@ -900,7 +904,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
             <div className="slash-menu composer-skill-menu">
               <div id="composer-skill-options" role="listbox" aria-label="Installed skills">
                 {skillMatches.map((item, index) => (
-                  <button key={item.name} id={"composer-skill-option-" + index} type="button" role="option" aria-selected={index === skillIndex}
+                  <button key={item.name} id={"composer-skill-option-" + index} type="button" role="option" tabIndex={-1} aria-selected={index === skillIndex}
                     className={"slash-item " + (index === skillIndex ? "is-active" : "")}
                     onMouseEnter={() => setSkillIndex(index)} onClick={() => takeSkill(item)}>
                     <span className="slash-name">{"$" + item.name}</span>
@@ -918,7 +922,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
             </div>
           )}
           {mentionOpen && (
-            <div className="mention-menu" role="listbox" aria-label="Mention files">
+            <div id={mentionListId} className="mention-menu" role="listbox" aria-label="Mention files">
               <div className="mention-menu-header">
                 <span className="mention-menu-title">
                   {mentionRoot ? "Files in " + mentionRoot + "/" : "Files in this conversation"}
@@ -930,7 +934,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
               {mentionMatches.map((m, i) => (
                 <button
                   key={m.ref}
+                  id={mentionListId + "-" + i}
                   role="option"
+                  tabIndex={-1}
                   aria-selected={i === mentionIndex}
                   className={"mention-item " + (i === mentionIndex ? "is-active" : "")}
                   onMouseEnter={() => setMentionIndex(i)}
@@ -979,11 +985,16 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
             rows={1}
             aria-describedby={excerptsOverLimit ? excerptBudgetError : undefined}
             aria-autocomplete="list"
-            aria-controls={slashOpen ? "composer-slash-options" : skillOpen ? "composer-skill-options" : undefined}
-            aria-activedescendant={slashOpen ? "composer-slash-option-" + slashIndex
-              : skillOpen && skillMatches[skillIndex] ? "composer-skill-option-" + skillIndex : undefined}
+            aria-controls={slashOpen ? "composer-slash-options" : skillOpen ? "composer-skill-options"
+              : mentionOpen ? mentionListId : undefined}
+            aria-activedescendant={slashOpen && slashMatches[slashIndex] ? "composer-slash-option-" + slashIndex
+              : skillOpen && skillMatches[skillIndex] ? "composer-skill-option-" + skillIndex
+              : mentionOpen && mentionMatches[mentionIndex] ? mentionListId + "-" + mentionIndex : undefined}
             value={value}
             disabled={disabled}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onBlur={() => { composing.current = false; }}
             onChange={(e) => {
               const next = e.target.value;
               const selected = chosenSkills.current.get(skillScope);
@@ -1008,7 +1019,10 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
               });
             }}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (composing.current || isCompositionKey(e.nativeEvent)) {
+                e.stopPropagation();
+                return;
+              }
               if (slashOpen) {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
@@ -1062,7 +1076,7 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
                   setMentionIndex((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
                   return;
                 }
-                if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                if (!e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
                   e.preventDefault();
                   takeMention(mentionMatches[mentionIndex] ?? mentionMatches[0]);
                   return;

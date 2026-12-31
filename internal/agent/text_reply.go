@@ -52,10 +52,6 @@ func (r *Runtime) prepareTextReply(ctx context.Context, convID, messageID, promp
 // The first draft stays visible until a complete replacement has arrived.
 func (r *Runtime) recoverTextReply(ctx context.Context, client *llm.Client, spec loopSpec, initial []llm.Message, draft string) (string, bool) {
 	const maxDraftBytes = 8 << 10
-	const maxResponseBytes = 64 << 10
-	if ctx.Err() != nil {
-		return "", false
-	}
 	// A text reply is exactly one system message and the user's submission.
 	// Never bring tool results, conversation history, or worker messages into
 	// the recovery request.
@@ -80,7 +76,14 @@ func (r *Runtime) recoverTextReply(ctx context.Context, client *llm.Client, spec
 		Role:    llm.RoleUser,
 		Content: "The first reply did not finish. Write one concise, self-contained answer to my original request using the supplied text.",
 	})
-	if estimateContextTokens(recovery, nil) > client.InputBudget() {
+	return r.synthesizeTextDraft(ctx, client, spec, recovery)
+}
+
+// synthesizeTextDraft makes a single bounded request with no tools or
+// dispatcher. A failed or canceled synthesis leaves the original draft intact.
+func (r *Runtime) synthesizeTextDraft(ctx context.Context, client *llm.Client, spec loopSpec, messages []llm.Message) (string, bool) {
+	const maxResponseBytes = 64 << 10
+	if ctx.Err() != nil || estimateContextTokens(messages, nil) > client.InputBudget() {
 		return "", false
 	}
 
@@ -92,7 +95,7 @@ func (r *Runtime) recoverTextReply(ctx context.Context, client *llm.Client, spec
 	recoveryCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	var responseBytes int
-	result, err := client.StreamChatOnce(recoveryCtx, llm.Request{Messages: recovery}, func(event llm.StreamEvent) error {
+	result, err := client.StreamChatOnce(recoveryCtx, llm.Request{Messages: messages}, func(event llm.StreamEvent) error {
 		responseBytes += len(event.Content)
 		if responseBytes > maxResponseBytes {
 			return errors.New("text recovery exceeded its response size limit")

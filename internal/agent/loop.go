@@ -77,9 +77,8 @@ type loopOutcome struct {
 	toolCalls   []store.ToolCallRecord
 	toolResults []store.ToolResultRecord
 	// interrupted true kalau context dibatalkan (worker/turn dihentikan).
-	interrupted bool
-	partial     bool
-	outputLimit bool
+	interrupted   bool
+	partialReason string
 	// pendingTasks berisi task ID yang hasil tool-nya masih diparkir
 	// menunggu keputusan user (pending_confirmation). Runtime memakai
 	// ini untuk melaporkan akhir giliran sebagai waiting_approval, bukan
@@ -292,7 +291,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 				out.err = errChatInputTooLarge
 				break
 			} else {
-				out.partial = true
+				out.partialReason = "context_limit"
 				break
 			}
 		}
@@ -385,21 +384,29 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			break
 		}
 		if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
-			incomplete := result.FinishReason == "length" ||
-				((result.FinishReason == "stop" || result.FinishReason == "") && strings.TrimSpace(content) == "")
-			if incomplete && spec.textOnly {
-				if recovered, ok := r.recoverTextReply(ctx, client, spec, msgs, content); ok {
-					content = recovered
-					incomplete = false
-				}
-			} else if incomplete && len(toolCalls) == 0 && spec.emit {
-				if recovered, ok := r.finishIncompleteDraft(ctx, client, spec, msgs, content); ok {
-					content = recovered
-					incomplete = false
+			if result.FinishReason == "length" {
+				out.partialReason = "output_limit"
+			} else if result.FinishReason == "content_filter" || result.FinishReason == "tool_calls" {
+				out.partialReason = "partial"
+			} else if strings.TrimSpace(content) == "" {
+				content = ""
+				out.partialReason = "no_progress"
+				if len(toolCalls) != 0 {
+					out.partialReason = "partial"
 				}
 			}
-			out.partial = incomplete
-			out.outputLimit = incomplete && result.FinishReason == "length"
+			canRecover := out.partialReason == "output_limit" || out.partialReason == "no_progress"
+			if canRecover && spec.textOnly {
+				if recovered, ok := r.recoverTextReply(ctx, client, spec, msgs, content); ok {
+					content = recovered
+					out.partialReason = ""
+				}
+			} else if canRecover && len(toolCalls) == 0 && spec.emit {
+				if recovered, ok := r.finishIncompleteDraft(ctx, client, spec, msgs, content); ok {
+					content = recovered
+					out.partialReason = ""
+				}
+			}
 			out.interrupted = ctx.Err() != nil
 			break
 		}
@@ -478,21 +485,9 @@ func (r *Runtime) finishIncompleteDraft(ctx context.Context, client *llm.Client,
 	}
 	recovery = append(recovery, llm.Message{
 		Role:    llm.RoleUser,
-		Content: "The previous draft ended before delivery. Write one complete response to the original request using the information already in this conversation.",
+		Content: "The previous draft ended before delivery. Write one concise, self-contained response to the original request using the information already in this conversation.",
 	})
-	if estimateContextTokens(recovery, nil) > client.InputBudget() {
-		return "", false
-	}
-	result, err := client.StreamChatOnce(ctx, llm.Request{Messages: recovery}, nil)
-	if err != nil || result == nil || result.FinishReason != "stop" ||
-		len(result.ToolCalls) != 0 || strings.TrimSpace(result.Content) == "" {
-		return "", false
-	}
-	if r.emit != nil {
-		r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
-		r.emit.Emit("chat:delta", streamFragmentPayload{ConvID: spec.convID, MsgID: spec.msgID, Delta: result.Content})
-	}
-	return result.Content, true
+	return r.synthesizeTextDraft(ctx, client, spec, recovery)
 }
 
 // joinTurnThought menggabungkan thinking lintas iterasi/percobaan: tiap

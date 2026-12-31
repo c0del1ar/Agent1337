@@ -118,6 +118,10 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 		if err != nil {
 			return "", err
 		}
+		// An incomplete digest must not advance coverage or replace a saved one.
+		if res == nil || len(res.ToolCalls) != 0 || (res.FinishReason != "" && res.FinishReason != "stop") {
+			return "", errIncompleteCompaction
+		}
 		return res.Content, nil
 	}
 	return rt
@@ -195,7 +199,7 @@ type donePayload struct {
 	RunID         string `json:"runId,omitempty"`
 	UserMessageID string `json:"userMessageId,omitempty"`
 	MsgID         string `json:"msgId,omitempty"`
-	// Reason: complete | error | partial | waiting_approval | save_failed.
+	// Reason: complete | error | partial | context_limit | output_limit | no_progress | waiting_approval | save_failed.
 	// waiting_approval = giliran berakhir dengan task masih diparkir
 	// menunggu keputusan user — UI menampilkan "menunggu persetujuan",
 	// bukan kondisi selesai, dan giliran lanjutan akan datang otomatis
@@ -891,13 +895,8 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	// gate BUKAN giliran selesai: laporkan waiting_approval supaya UI
 	// tidak terlihat "sudah dikerjakan" padahal tool-nya belum jalan.
 	reason := "complete"
-	if out.outputLimit {
-		reason = "output_limit"
-	} else if out.partial {
-		reason = "partial"
-		if textOnly {
-			reason = "incomplete_reply"
-		}
+	if out.partialReason != "" {
+		reason = out.partialReason
 	}
 	for _, id := range out.pendingTasks {
 		if st, ok := r.gw.TaskStatus(id); ok && st == "pending_confirmation" {
@@ -910,7 +909,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 	status := store.RunStatusCompleted
 	if reason == "waiting_approval" {
 		status = store.RunStatusWaitingApproval
-	} else if out.partial {
+	} else if reason != "complete" {
 		status = store.RunStatusCapped
 	}
 	final.ResponseState = reason
@@ -1090,8 +1089,11 @@ func friendlyTurnError(err error) string {
 	}
 	// A provider read timeout can arrive as context.DeadlineExceeded even
 	// while the parent turn remains active.
-	if transientLLMErr(err) || timeoutErr(err) {
-		return "The connection to the provider timed out or was interrupted."
+	if timeoutErr(err) {
+		return "The provider did not respond in time."
+	}
+	if transientLLMErr(err) {
+		return "The connection to the provider was interrupted."
 	}
 	return err.Error()
 }
@@ -1131,7 +1133,10 @@ func errorKind(err error) string {
 	if errors.Is(err, context.Canceled) {
 		return "interrupted"
 	}
-	if timeoutErr(err) || transientLLMErr(err) {
+	if timeoutErr(err) {
+		return "timeout"
+	}
+	if transientLLMErr(err) {
 		return "network"
 	}
 	return "unknown"

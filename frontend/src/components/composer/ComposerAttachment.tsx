@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { chatInputBytes, includedTextLabel } from "../../lib/chatInputText";
 import type { AttachmentInfo, ProviderInfo } from "../../lib/wails";
+import { ChatInputDisclosure } from "../chat/ChatInputDisclosure";
 import { FolderIcon, ImageIcon, PaperclipIcon, XIcon } from "../icons";
 
 interface ComposerAttachmentProps {
@@ -29,10 +30,7 @@ export function ComposerAttachment({ attachment, imageInput, onChangeReference, 
       ? `Review paste · ${attachment.lineCount} lines`
       : includedTextLabel(chatInputBytes(excerpt), attachment.excerptTruncated, attachment.sizeBytes);
     disclosure = (
-      <details className="chat-input-receipt">
-        <summary id={statusId}>{label}</summary>
-        <pre>{excerpt}</pre>
-      </details>
+      <ChatInputDisclosure className="chat-input-receipt" summaryId={statusId} label={label} text={excerpt} />
     );
   } else if (isImage) {
     let label = "Reference only · Image sharing is off";

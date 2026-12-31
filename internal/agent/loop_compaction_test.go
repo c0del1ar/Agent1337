@@ -100,7 +100,7 @@ func TestLoopCompactsInTurnAndContinues(t *testing.T) {
 	if out.err != nil {
 		t.Fatalf("runAgentLoop err = %v", out.err)
 	}
-	if out.partial {
+	if out.partialReason != "" {
 		t.Fatal("turn became partial instead of continuing after compaction")
 	}
 	if out.content != "Finished after compaction." {
@@ -219,8 +219,8 @@ func TestLoopCompactionFallsBackWhenSummarizerFails(t *testing.T) {
 		taskConvID: "c2",
 		emit:       false,
 	})
-	if out.err != nil || out.partial {
-		t.Fatalf("out err=%v partial=%v, want continued turn", out.err, out.partial)
+	if out.err != nil || out.partialReason != "" {
+		t.Fatalf("out err=%v partial=%v, want continued turn", out.err, out.partialReason)
 	}
 	if out.content != "Finished with fallback." {
 		t.Fatalf("content = %q", out.content)
