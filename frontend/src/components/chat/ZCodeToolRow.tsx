@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon } from "../icons";
+import { ChevronDownIcon, ChevronRightIcon } from "../icons";
 import {
   taskGet,
   type ToolCallRecord,
@@ -19,6 +19,7 @@ import { ElapsedTimer } from "../ElapsedTimer";
 import { ChatErrorCard } from "../ChatErrorCard";
 import { InvocationLine, ToolInvocationBlock } from "../ToolInvocation";
 import { buildInvocation } from "../../lib/toolInvocation";
+import { TranscriptCopy } from "./TranscriptCopy";
 import { ToolOutput } from "./ToolOutput";
 
 export function ZCodeToolRow({
@@ -37,7 +38,6 @@ export function ZCodeToolRow({
   isLastStep?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [copiedInfo, setCopiedInfo] = useState(false);
   const [gateBusy, setGateBusy] = useState<GateDecision | null>(null);
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateFailed, setGateFailed] = useState<"approved" | "denied" | null>(null);
@@ -115,27 +115,18 @@ export function ZCodeToolRow({
     [handleGateDecision],
   );
 
-  const handleCopyInfo = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      const payload: Record<string, unknown> = {
-        tool: call.name,
-        status,
-      };
-      if (taskId) payload.taskId = taskId;
-      if (call.args) payload.args = call.args;
-      if (result?.error || task?.failReason) payload.error = result?.error || task?.failReason;
-      if (task?.done !== undefined) payload.done = task.done;
-      if (task?.total !== undefined) payload.total = task.total;
-      if (task?.counters && Object.keys(task.counters).length > 0) payload.counters = task.counters;
-
-      navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).then(() => {
-        setCopiedInfo(true);
-        setTimeout(() => setCopiedInfo(false), 2000);
-      });
-    },
-    [call, result, status, task, taskId],
-  );
+  function toolInfo() {
+    return JSON.stringify({
+      tool: call.name,
+      status,
+      taskId,
+      args: call.args,
+      error: result?.error || task?.failReason,
+      done: task?.done,
+      total: task?.total,
+      counters: task?.counters && Object.keys(task.counters).length ? task.counters : undefined,
+    }, null, 2);
+  }
 
   const failureReason = hasIssues ? task?.failReason || result?.error : undefined;
   const [logDetails, setLogDetails] = useState(false);
@@ -394,25 +385,8 @@ export function ZCodeToolRow({
                 Task details ↗
               </button>
             )}
-            <button
-              type="button"
-              className={`btn btn--ghost zcode-foldout-action-btn ${copiedInfo ? "is-copied" : ""}`}
-              onClick={handleCopyInfo}
-              title="Copy tool execution info to clipboard"
-              aria-label="Copy tool execution info"
-            >
-              {copiedInfo ? (
-                <>
-                  <CheckIcon size={12} className="text-ok" />
-                  <span>Copied!</span>
-                </>
-              ) : (
-                <>
-                  <CopyIcon size={12} />
-                  <span>Copy info</span>
-                </>
-              )}
-            </button>
+            <TranscriptCopy label="Copy info" name="Copy tool execution info" success="Tool info copied"
+              className="btn btn--ghost zcode-foldout-action-btn" getText={toolInfo} />
           </div>
         </div>
       )}

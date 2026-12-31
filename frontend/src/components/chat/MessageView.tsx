@@ -1,5 +1,5 @@
-import { memo, Suspense, useCallback, useMemo, useState } from "react";
-import { CheckIcon, CopyIcon, HexagonIcon } from "../icons";
+import { memo, Suspense, useMemo, useState } from "react";
+import { HexagonIcon } from "../icons";
 import { chatRetrySave, type ChatMessageRow, type ToolResultRecord } from "../../lib/wails";
 import { useChatStore } from "../../stores/chatStore";
 import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
@@ -9,6 +9,7 @@ import { ResponseOutcome, responseOutcome } from "./ResponseOutcome";
 import { MessageInputs } from "./MessageInputs";
 import { useTaskStore } from "../../stores/taskStore";
 import { workStepStatus } from "./workStepStatus";
+import { TranscriptCopy } from "./TranscriptCopy";
 import { CopyWorkLog } from "./CopyWorkLog";
 
 function WorkIssues({ steps }: { steps: { result?: ToolResultRecord }[] }) {
@@ -58,7 +59,6 @@ export const MessageView = memo(function MessageView({
   onRetry?: (messageId: string) => void;
 }) {
   const openTask = useChatStore((s) => s.onOpenTask);
-  const [copiedMsg, setCopiedMsg] = useState(false);
   const refreshHistory = useChatStore((s) => s.refreshHistory);
   const preferredWorkVisibility = useChatStore((s) => s.workVisibility[m.id]);
   const setWorkVisibility = useChatStore((s) => s.setWorkVisibility);
@@ -86,15 +86,6 @@ export const MessageView = memo(function MessageView({
   const partial = outcome !== undefined && outcome !== "waiting_approval";
   const answer = (!m.responseState || partial) && lastLead === m.content ? "" : m.content;
   const hasWork = toolPairs.length > 0 || Boolean(showThinking && m.reasoning);
-  const handleCopyMessage = useCallback(() => {
-    const text = m.role === "user" ? m.content : answer;
-    if (!text) return;
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopiedMsg(true);
-      setTimeout(() => setCopiedMsg(false), 2000);
-    }).catch(() => setCopiedMsg(false));
-  }, [m.role, m.content, answer]);
-
   const timeStr = useMemo(() => {
     if (!m.createdAt) return "";
     const ms = m.createdAt < 1e11 ? m.createdAt * 1000 : m.createdAt;
@@ -150,25 +141,7 @@ export const MessageView = memo(function MessageView({
           <div className="zcode-msg-footer">
             {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
             {m.content && (
-              <button
-                type="button"
-                className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
-                onClick={handleCopyMessage}
-                title="Copy message"
-                aria-label="Copy user message"
-              >
-                {copiedMsg ? (
-                  <>
-                    <CheckIcon size={12} className="text-ok" />
-                    <span>Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <CopyIcon size={12} />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
+              <TranscriptCopy label="Copy" name="Copy user message" success="Message copied" getText={() => m.content} />
             )}
           </div>
         </div>
@@ -255,13 +228,7 @@ export const MessageView = memo(function MessageView({
       )}
       <div className="zcode-msg-footer">
         {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
-        {answer && (
-          <button type="button" className="zcode-copy-btn" onClick={handleCopyMessage}>
-            {copiedMsg ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-            Copy response
-          </button>
-        )}
-        <span className="sr-only" role="status">{copiedMsg ? "Response copied" : ""}</span>
+        {answer && <TranscriptCopy label="Copy response" success="Response copied" getText={() => answer} />}
       </div>
     </div>
   );

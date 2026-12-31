@@ -65,3 +65,19 @@ it("does not animate unanswered historical calls as live activity", () => {
   expect(step).toHaveAccessibleDescription("No confirmed result");
   expect(step.querySelector(".chat-progress-indicator, .text-ok")).toBeNull();
 });
+
+it("reports unavailable clipboard access and copies the current task state on retry", async () => {
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: undefined } }));
+  useTaskStore.getState().applyCreated(task);
+  vi.spyOn(wails, "taskLogTail").mockResolvedValue([]);
+  fireEvent.click(showStep({ id: "read", taskId: task.id, status: "ok" }));
+  const copy = screen.getByRole("button", { name: "Copy tool execution info" });
+  fireEvent.click(copy);
+  expect(await screen.findByText("Copy failed. Try again.")).toBeVisible();
+  act(() => useTaskStore.getState().applyStatus({ taskId: task.id, status: "paused" }));
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  fireEvent.click(copy);
+  await screen.findByText("Tool info copied");
+  expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({ status: "paused", taskId: task.id });
+});

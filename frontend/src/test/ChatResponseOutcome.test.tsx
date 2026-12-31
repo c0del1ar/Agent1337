@@ -54,6 +54,27 @@ describe("saved chat outcomes", () => {
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("The final answer."));
   });
 
+  it("reports failed message and response copies, then retries the correct text", async () => {
+    const write = mockClipboard();
+    mountConversation([
+      { id: "prompt", role: "user", conversationId: "notes", content: "Review this.", createdAt: 1 },
+      response("answer", "complete", { content: "Reviewed." }),
+    ]);
+    for (const [name, text] of [["Copy user message", "Review this."], ["Copy response", "Reviewed."]]) {
+      const button = screen.getByRole("button", { name });
+      button.focus();
+      write.mockRejectedValueOnce(new Error("local clipboard error"));
+      fireEvent.click(button);
+      expect(await screen.findByText("Copy failed. Try again.")).toBeVisible();
+      expect(button).toHaveAccessibleDescription("Copy failed. Try again.");
+      expect(button).toHaveFocus();
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.queryByText("Copy failed. Try again.")).toBeNull());
+      expect(write).toHaveBeenLastCalledWith(text);
+    }
+    expect(await screen.findByText("Response copied")).toBeInTheDocument();
+  });
+
   it("copies only the live work snapshot when the answer is still streaming", async () => {
     const writeText = mockClipboard();
     mountConversation([]);

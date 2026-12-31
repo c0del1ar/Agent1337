@@ -809,6 +809,7 @@
 }
 
 .pp-chat .pp-trace .zcode-foldout-footer {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1278,7 +1279,12 @@
 .pp-chat .chat-receipt-link {
   min-height: 32px;
 }
+.pp-chat .chat-copy-error {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
 .pp-chat .zcode-msg-footer {
+  flex-wrap: wrap;
   justify-content: flex-end;
 }
 .pp-chat .chat-tool-failure {
