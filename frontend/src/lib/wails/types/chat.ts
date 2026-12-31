@@ -224,4 +224,17 @@ export interface ChatContextEvent {
     truncated?: boolean;
   }>;
   summaryRefresh?: "failed" | "deferred" | "incompatible" | "budget_skipped";
+  /**
+   * In-turn adjustment (mid-turn tool-exchange compaction). Absent on the
+   * initial history notice and on older payloads. `revision` is monotonic
+   * per run; `exchanges` is the cumulative count of affected tool
+   * exchanges, kept separate from `omittedMessages` (stored history rows).
+   */
+  inTurn?: {
+    revision: number;
+    exchanges: number;
+    disposition: "summary" | "condensed" | "omitted";
+    estimatedTokens: number;
+    inputBudget: number;
+  };
 }

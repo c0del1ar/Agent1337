@@ -33,6 +33,9 @@ type loopSpec struct {
 	// msgID hanya untuk event emit; worker mengosongkannya karena tidak
 	// memancarkan event chat.
 	msgID string
+	// runID mengidentifikasi Run giliran ini di event chat:context in-turn,
+	// supaya UI bisa membuang event dari run lain. Kosong untuk worker.
+	runID string
 	// taskConvID: conversation_id yang ditempelkan ke task. Worker memakai
 	// conversation INDUK di sini supaya hasil worker tetap muncul di report
 	// dan matriks ATT&CK milik user — itu justru alasan worker berguna.
@@ -287,6 +290,17 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 				msgs = compacted
 				r.log.Info("agent: context compacted in-turn",
 					"conv", spec.convID, "exchanges", inTurnCompaction.count)
+				// Beri tahu pembaca bahwa request berikutnya berbeda: hanya
+				// metadata (jumlah pertukaran, disposisi, estimasi), bukan isi.
+				// Giliran yang dibatalkan tidak melaporkan ringkasan sebagai
+				// "terkirim" — event hanya diterbitkan setelah request benar-
+				// benar dibentuk, dan di sini ctx masih hidup.
+				if spec.emit && r.emit != nil && spec.runID != "" && inTurnCompaction.latest != nil && ctx.Err() == nil {
+					r.emit.Emit("chat:context", chatContextPayload{
+						ConvID: spec.convID, RunID: spec.runID,
+						ContextUsage: ContextUsage{InTurn: inTurnCompaction.latest},
+					})
+				}
 			} else if i == 0 {
 				out.err = errChatInputTooLarge
 				break

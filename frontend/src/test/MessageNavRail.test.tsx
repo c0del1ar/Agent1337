@@ -157,6 +157,115 @@ describe("message history rail", () => {
     expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
   });
 
+  it("shows one notice with history and in-turn adjustments, with plain outcomes and a labeled estimate", () => {
+    mount(conversation(3));
+    const store = useChatStore.getState();
+    const base = {
+      convId: "c1", runId: "active", estimatedTokens: 2800, inputBudget: 16000,
+      omittedMessages: 2, compactedMessages: 1, summaryThrough: "u0",
+      omittedRange: { firstMessageId: "u0", lastMessageId: "a0" },
+      currentInputs: [{ name: "notes.md", kind: "excerpt" as const, truncated: true, bytes: 512 }],
+    };
+    act(() => {
+      store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
+      store.applyContextNotice(base);
+      store.applyContextNotice({
+        convId: "c1", runId: "active", estimatedTokens: 9100, inputBudget: 16000,
+        omittedMessages: 0, compactedMessages: 0,
+        inTurn: { revision: 1, exchanges: 2, disposition: "summary", estimatedTokens: 9100, inputBudget: 16000 },
+      });
+    });
+    // Exactly one disclosure, still the same compact summary.
+    expect(screen.getAllByText("Context adjusted for this turn")).toHaveLength(1);
+    fireEvent.click(screen.getByText("Context adjusted for this turn"));
+
+    // In-turn outcome in plain words, distinct from the history omission.
+    // The visible paragraph and the polite announcement say the same thing.
+    const outcomes = screen.getAllByText(/2 earlier exchanges were replaced with a short summary/);
+    expect(outcomes).toHaveLength(2);
+    for (const el of outcomes) expect(el).toHaveTextContent("They remain in the transcript.");
+    expect(screen.getByText(/2 earlier messages were left out of the full-text request/)).toBeInTheDocument();
+    // History links and the saved-summary boundary survive the in-turn merge.
+    expect(screen.getByRole("button", { name: "Show last omitted message" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show last summarized message" })).toBeInTheDocument();
+    expect(screen.getByText(/Excerpt included/)).toHaveTextContent("512 bytes");
+    // The estimate is explicitly labeled and reflects the latest request.
+    expect(screen.getByText(/Estimated input/)).toHaveTextContent("9,100 of 16,000 tokens (estimate).");
+
+    // A repeated update with the same outcome does not re-announce.
+    const statusBefore = screen.getAllByRole("status").map((el) => el.textContent);
+    act(() => store.applyContextNotice({
+      convId: "c1", runId: "active", estimatedTokens: 9400, inputBudget: 16000,
+      omittedMessages: 0, compactedMessages: 0,
+      inTurn: { revision: 1, exchanges: 2, disposition: "summary", estimatedTokens: 9400, inputBudget: 16000 },
+    }));
+    // Stale/duplicate revision is ignored entirely.
+    expect(screen.getByText(/Estimated input/)).toHaveTextContent("9,100 of 16,000");
+    expect(screen.getAllByRole("status").map((el) => el.textContent)).toEqual(statusBefore);
+
+    // Outcome changes: condensed, then omitted.
+    act(() => store.applyContextNotice({
+      convId: "c1", runId: "active", estimatedTokens: 9500, inputBudget: 16000,
+      omittedMessages: 0, compactedMessages: 0,
+      inTurn: { revision: 2, exchanges: 3, disposition: "condensed", estimatedTokens: 9500, inputBudget: 16000 },
+    }));
+    expect(screen.getAllByText(/3 earlier exchanges were shortened for this request/).length).toBe(2);
+    expect(screen.getByText(/local outline of those exchanges/)).toBeInTheDocument();
+    expect(screen.getByText(/Estimated input/)).toHaveTextContent("9,500 of 16,000 tokens (estimate).");
+    // Exactly one polite in-turn announcement, and it carries the changed outcome.
+    // (The history refresh notice is a separate, pre-existing status region.)
+    const live = screen.getAllByRole("status").filter((el) => /earlier exchange/.test(el.textContent ?? ""));
+    expect(live).toHaveLength(1);
+    expect(live[0]).toHaveTextContent("3 earlier exchanges were shortened for this request. They remain in the transcript.");
+    // The superseded outcome is no longer announced or shown.
+    expect(screen.queryByText(/2 earlier exchanges were replaced/)).toBeNull();
+
+    act(() => store.applyContextNotice({
+      convId: "c1", runId: "active", estimatedTokens: 9600, inputBudget: 16000,
+      omittedMessages: 0, compactedMessages: 0,
+      inTurn: { revision: 3, exchanges: 4, disposition: "omitted", estimatedTokens: 9600, inputBudget: 16000 },
+    }));
+    const omitted = screen.getAllByText(/4 earlier exchanges were left out of this request/);
+    expect(omitted.length).toBe(2);
+    for (const el of omitted) expect(el).toHaveTextContent("They remain in the transcript.");
+    expect(screen.getByText(/No summary of those exchanges was included/)).toBeInTheDocument();
+    // History links and receipts are still intact after three merges.
+    expect(screen.getByRole("button", { name: "Show last omitted message" })).toBeInTheDocument();
+    expect(screen.getByText(/Excerpt included/)).toHaveTextContent("512 bytes");
+  });
+
+  it("renders a first in-turn adjustment with no initial notice and keeps the disclosure stable", () => {
+    const { container } = mount(conversation(3));
+    const store = useChatStore.getState();
+    act(() => {
+      store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
+      store.applyContextNotice({
+        convId: "c1", runId: "active", estimatedTokens: 7000, inputBudget: 16000,
+        omittedMessages: 0, compactedMessages: 0,
+        inTurn: { revision: 1, exchanges: 1, disposition: "condensed", estimatedTokens: 7000, inputBudget: 16000 },
+      });
+    });
+    const summary = screen.getByText("Context adjusted for this turn");
+    const details = summary.closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    // Open it, then deliver another update: expansion and scroll stay put.
+    fireEvent.click(summary);
+    expect(details.open).toBe(true);
+    const scroll = container.querySelector(".chat-scroll") as HTMLElement;
+    scroll.scrollTop = 320;
+    act(() => store.applyContextNotice({
+      convId: "c1", runId: "active", estimatedTokens: 8000, inputBudget: 16000,
+      omittedMessages: 0, compactedMessages: 0,
+      inTurn: { revision: 2, exchanges: 2, disposition: "condensed", estimatedTokens: 8000, inputBudget: 16000 },
+    }));
+    expect(details.open).toBe(true);
+    expect(scroll.scrollTop).toBe(320);
+    expect(screen.queryByText(/1 earlier exchange was shortened for this request/)).toBeNull();
+    expect(screen.getAllByText(/2 earlier exchanges were shortened for this request/).length).toBe(2);
+    // No history jumps are invented for an in-turn-only notice.
+    expect(screen.queryByRole("button", { name: /Show (last|first) (omitted|summarized) message/ })).toBeNull();
+  });
+
   it("keeps a stable mark for a user row that has no id yet", () => {
     const rows = [
       msg({ id: "", role: "user", content: "optimistic", createdAt: 1700000000 }),

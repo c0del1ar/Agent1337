@@ -229,3 +229,136 @@ func TestContextBudgetStopKeepsRecordedWork(t *testing.T) {
 		t.Fatalf("context stop was not committed to its Run: %+v, %v", run, err)
 	}
 }
+
+// TestContextBudgetStopEmitsNoSuccessfulAdjustment: saat giliran berakhir
+// dengan "Context budget reached", tidak ada event chat:context in-turn
+// yang mengklaim ringkasan dikirim — request berikutnya tidak pernah
+// terbentuk. Instruksi Stop/Cancel juga tidak dibiarkan melaporkan
+// penyesuaian yang belum selesai.
+func TestContextBudgetStopEmitsNoSuccessfulAdjustment(t *testing.T) {
+	rt, db, events := newTestRuntimeWithLLM(t, "")
+	rt.summarize = nil
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, recipient := rt.turnCtx()
+		if err := db.InsertAgentMessage(t.Context(), store.AgentMessage{
+			ID: "note", FromAgent: recipient, ToAgent: recipient, Kind: store.AgentMsgMessage,
+			Content: strings.Repeat("workshop notes ", 32<<10), CreatedAt: 1,
+		}); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, `data: {"choices":[{"delta":{"content":"Checking workspace notes.","tool_calls":[{"index":0,"id":"oversized","type":"function","function":{"name":"workspace_info","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", "{")
+	}))
+	defer server.Close()
+	rt.client = func(context.Context) (*llm.Client, error) {
+		return llm.New(llm.Config{BaseURL: server.URL, Model: "test", MaxInputTokens: 72_000}), nil
+	}
+	ctx := t.Context()
+	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := db.CreatePrivateConversation(ctx, "Workshop notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Send(ctx, conv.ID, "Review the workshop notes", nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(rows) != 2 || rows[1].ResponseState != "context_limit" {
+		t.Fatalf("fixture did not reach the context stop: %+v, %v", rows, err)
+	}
+	for i, raw := range contextEvents(events, rows[1].RunID) {
+		if raw.InTurn != nil {
+			t.Fatalf("context stop emitted in-turn adjustment %d claiming a digest was sent: %+v", i, raw)
+		}
+	}
+}
+
+// TestSendDisclosesInTurnAdjustmentWithRealRun: giliran nyata lewat Send
+// yang mengompaksi di tengah jalan menerbitkan chat:context in-turn dengan
+// RunID asli run itu, revision monoton, dan hanya metadata. Notice riwayat
+// awal (bila ada) tetap event pertama.
+func TestSendDisclosesInTurnAdjustmentWithRealRun(t *testing.T) {
+	var turn atomic.Int32
+	hugeArgs := "{broken:" + strings.Repeat("x", 12_000)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := int(turn.Add(1))
+		w.Header().Set("Content-Type", "text/event-stream")
+		if n <= 3 {
+			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_%d","type":"function","function":{"name":"workspace_info","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", n, hugeArgs)
+			return
+		}
+		writeTextReplyFixture(w, "Finished after in-turn compaction.", "stop")
+	}))
+	defer server.Close()
+	rt, db, events := newTestRuntimeWithLLM(t, server.URL)
+	rt.summarize = func(context.Context, string) (string, error) {
+		return "The earlier workspace checks were rejected.", nil
+	}
+	ctx := t.Context()
+	// Keep the prompt independent of tools registered by other tests and
+	// machine-local skills and project instructions — set the deny list
+	// BEFORE measuring so the budget is deterministic.
+	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := db.CreatePrivateConversation(ctx, "Workshop notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Measure the real initial request for this conversation, then leave
+	// room for exactly a few oversized exchanges before compaction is needed.
+	msgID, err := rt.persistUserMessage(ctx, conv.ID, "Review the workshop notes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, _, err := rt.prepareChatContext(ctx, conv.ID, "Review the workshop notes", nil, msgID, 1<<30, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := estimateContextTokens(initial, nil) + 9000
+	rt.client = func(context.Context) (*llm.Client, error) {
+		return llm.New(llm.Config{BaseURL: server.URL, Model: "test", MaxInputTokens: budget}), nil
+	}
+	if err := rt.Send(ctx, conv.ID, "Review the workshop notes", nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListMessages(ctx, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply *store.Message
+	for i := range rows {
+		if rows[i].Role == "assistant" {
+			reply = &rows[i]
+		}
+	}
+	if reply == nil || reply.Content != "Finished after in-turn compaction." {
+		t.Fatalf("turn did not finish through in-turn compaction: %+v", rows)
+	}
+	uses := contextEvents(events, reply.RunID)
+	if len(uses) == 0 {
+		t.Fatal("no in-turn chat:context event carried the real run id")
+	}
+	prev := 0
+	for i, usage := range uses {
+		it := usage.InTurn
+		if it == nil {
+			t.Fatalf("event %d is not an in-turn adjustment: %+v", i, usage)
+		}
+		if it.Revision <= prev {
+			t.Fatalf("event %d revision %d not monotonic over %d", i, it.Revision, prev)
+		}
+		prev = it.Revision
+		assertNoSensitiveMarkers(t, usage)
+	}
+	// No event was tagged with any other run id.
+	events.mu.Lock()
+	defer events.mu.Unlock()
+	for _, raw := range events.events["chat:context"] {
+		if p, ok := raw.(chatContextPayload); ok && p.RunID != reply.RunID {
+			t.Fatalf("event tagged with foreign run %q", p.RunID)
+		}
+	}
+}

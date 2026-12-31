@@ -1,0 +1,395 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"agent1337/internal/llm"
+	"agent1337/internal/store"
+)
+
+// contextEvents mengembalikan payload chat:context yang dikumpulkan emitter,
+// dalam urutan pengiriman. Hanya event dengan RunID yang cocok.
+func contextEvents(emit *collectEmitter, runID string) []ContextUsage {
+	emit.mu.Lock()
+	defer emit.mu.Unlock()
+	var out []ContextUsage
+	for _, raw := range emit.events["chat:context"] {
+		p, ok := raw.(chatContextPayload)
+		if !ok || p.RunID != runID {
+			continue
+		}
+		out = append(out, p.ContextUsage)
+	}
+	return out
+}
+
+// inTurnFixture menjalankan satu giliran lewat runAgentLoop dengan runID
+// yang diketahui, budget ketat, dan penjumlah yang bisa dikontrol. Ia
+// mengembalikan request yang diterima provider supaya event bisa
+// dibandingkan dengan isi request yang sebenarnya.
+type inTurnFixture struct {
+	rt       *Runtime
+	emit     *collectEmitter
+	base     []llm.Message
+	requests [][]llm.Message
+	mu       sync.Mutex
+}
+
+func newInTurnFixture(t *testing.T, rounds int, summarizer compactionSummarizer, budgetHeadroom int) *inTurnFixture {
+	t.Helper()
+	f := &inTurnFixture{}
+	var turn int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req llm.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		f.mu.Lock()
+		f.requests = append(f.requests, req.Messages)
+		turn++
+		n := turn
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher := w.(http.Flusher)
+		if n <= rounds {
+			args := fmt.Sprintf("{secret_arg_%d:%q", n, strings.Repeat("x", 12_000))
+			chunk, _ := json.Marshal(map[string]any{
+				"choices": []map[string]any{{
+					"delta": map[string]any{
+						"tool_calls": []map[string]any{{
+							"index": 0, "id": fmt.Sprintf("call_%d", n), "type": "function",
+							"function": map[string]any{"name": "workspace_info", "arguments": args},
+						}},
+					},
+					"finish_reason": "tool_calls",
+				}},
+			})
+			fmt.Fprintf(w, "data: %s\n\n", chunk)
+		} else {
+			c, _ := json.Marshal(map[string]any{
+				"choices": []map[string]any{{
+					"delta":         map[string]any{"content": "Finished."},
+					"finish_reason": "stop",
+				}},
+			})
+			fmt.Fprintf(w, "data: %s\n\n", c)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		flusher.Flush()
+	}))
+	t.Cleanup(srv.Close)
+
+	rt, _, emit := newTestRuntimeWithLLM(t, srv.URL)
+	base := []llm.Message{
+		{Role: llm.RoleSystem, Content: "You are a test agent."},
+		{Role: llm.RoleUser, Content: "SECRET_USER_PROMPT Run the task."},
+	}
+	tools := ToolDefinitions(rt.turnToolsFiltered(context.Background()))
+	budget := estimateContextTokens(base, tools) + budgetHeadroom
+	rt.client = func(context.Context) (*llm.Client, error) {
+		return llm.New(llm.Config{
+			BaseURL: srv.URL, Model: "mock", Timeout: 5 * time.Second,
+			MaxInputTokens: budget,
+		}), nil
+	}
+	if summarizer != nil {
+		rt.summarize = summarizer
+		t.Cleanup(func() { rt.summarize = nil })
+	}
+	f.rt, f.emit = rt, emit
+	f.base = base
+	return f
+}
+
+func (f *inTurnFixture) run(t *testing.T, convID, runID string) loopOutcome {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return f.rt.runAgentLoop(ctx, loopSpec{
+		msgs: f.base, convID: convID, msgID: "m-" + runID, runID: runID, taskConvID: convID, emit: true,
+	})
+}
+
+func (f *inTurnFixture) lastRequest() []llm.Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests[len(f.requests)-1]
+}
+
+// hasInTurnDigest melaporkan apakah request memuat pesan ringkasan in-turn.
+func hasInTurnDigest(msgs []llm.Message) bool {
+	for _, m := range msgs {
+		if isLoopCompactionSummary(m) {
+			return true
+		}
+	}
+	return false
+}
+
+// Sensitive markers that must never appear in a chat:context payload.
+const (
+	sensitiveSummary    = "SECRET_SUMMARY_BODY"
+	sensitiveTranscript = "secret_arg_"
+	sensitivePrompt     = "SECRET_USER_PROMPT"
+)
+
+func assertNoSensitiveMarkers(t *testing.T, usage ContextUsage) {
+	t.Helper()
+	raw, _ := json.Marshal(usage)
+	s := string(raw)
+	for _, marker := range []string{sensitiveSummary, sensitiveTranscript, sensitivePrompt, "/home/", "sk-"} {
+		if strings.Contains(s, marker) {
+			t.Fatalf("chat:context payload leaked %q: %s", marker, s)
+		}
+	}
+}
+
+// TestInTurnEventMatchesRequest_SummaryIncluded: penjumlah berhasil →
+// disposisi "summary", digest model ada di request, dan event cocok.
+func TestInTurnEventMatchesRequest_SummaryIncluded(t *testing.T) {
+	f := newInTurnFixture(t, 3, func(context.Context, string) (string, error) {
+		return sensitiveSummary + " The user chose plan B.", nil
+	}, 2500)
+	if out := f.run(t, "c-sum", "run-sum"); out.err != nil {
+		t.Fatal(out.err)
+	}
+	events := contextEvents(f.emit, "run-sum")
+	if len(events) == 0 {
+		t.Fatal("no in-turn chat:context event was emitted")
+	}
+	last := events[len(events)-1]
+	if last.InTurn == nil {
+		t.Fatalf("in-turn event carries no InTurn section: %+v", last)
+	}
+	it := last.InTurn
+	if it.Disposition != ContextInTurnSummary {
+		t.Fatalf("disposition = %q, want %q", it.Disposition, ContextInTurnSummary)
+	}
+	if it.Revision != len(events) {
+		t.Fatalf("revision = %d, want %d (monotonic, one per adjustment)", it.Revision, len(events))
+	}
+	if it.Exchanges <= 0 {
+		t.Fatalf("exchanges = %d, want > 0", it.Exchanges)
+	}
+	// Metadata must describe the request that was actually sent.
+	req := f.lastRequest()
+	if !hasInTurnDigest(req) || !strings.Contains(digestBody(req), sensitiveSummary) {
+		t.Fatal("request does not contain the generated summary")
+	}
+	if got := estimateContextTokens(req, nil); got > it.InputBudget {
+		t.Fatalf("request (%d tokens) exceeds reported budget %d", got, it.InputBudget)
+	}
+	if it.EstimatedTokens <= 0 || it.EstimatedTokens > it.InputBudget {
+		t.Fatalf("estimated tokens %d not within (0, budget %d]", it.EstimatedTokens, it.InputBudget)
+	}
+	// History fields stay separate from in-turn exchange counts.
+	if last.OmittedMessages != 0 || last.CompactedMessages != 0 {
+		t.Fatalf("in-turn event must not fabricate history counts: %+v", last)
+	}
+	assertNoSensitiveMarkers(t, last)
+}
+
+func digestBody(msgs []llm.Message) string {
+	for _, m := range msgs {
+		if isLoopCompactionSummary(m) {
+			return m.Content
+		}
+	}
+	return ""
+}
+
+// TestInTurnEventMatchesRequest_FallbackIncluded: penjumlah gagal →
+// disposisi "condensed", transkrip ringkas lokal ada di request (tanpa
+// isi ringkasan model), dan event tidak memuat isi apa pun.
+func TestInTurnEventMatchesRequest_FallbackIncluded(t *testing.T) {
+	f := newInTurnFixture(t, 3, func(context.Context, string) (string, error) {
+		return "", errors.New("provider down")
+	}, 2500)
+	if out := f.run(t, "c-fb", "run-fb"); out.err != nil {
+		t.Fatal(out.err)
+	}
+	events := contextEvents(f.emit, "run-fb")
+	if len(events) == 0 {
+		t.Fatal("no in-turn chat:context event was emitted")
+	}
+	it := events[len(events)-1].InTurn
+	if it == nil || it.Disposition != ContextInTurnCondensed {
+		t.Fatalf("want condensed disposition, got %+v", events[len(events)-1])
+	}
+	req := f.lastRequest()
+	if !hasInTurnDigest(req) || !strings.Contains(digestBody(req), "Condensed earlier tool activity") {
+		t.Fatal("request does not contain the local condensed transcript")
+	}
+	assertNoSensitiveMarkers(t, events[len(events)-1])
+}
+
+// TestInTurnEventMatchesRequest_DigestOmitted: budget terlalu ketat untuk
+// digest apa pun → disposisi "omitted", request berikutnya TIDAK memuat
+// pesan ringkasan, dan pertukaran lama tetap hilang dari request.
+func TestInTurnEventMatchesRequest_DigestOmitted(t *testing.T) {
+	// Headroom nol: ringkasan yang dibangkitkan tidak mungkin muat, jadi
+	// loop membuangnya dan melanjutkan tanpa digest.
+	f := newInTurnFixture(t, 1, func(context.Context, string) (string, error) {
+		return strings.Repeat(sensitiveSummary, 400), nil
+	}, 0)
+	if out := f.run(t, "c-omit", "run-omit"); out.err != nil || out.partialReason != "" {
+		t.Fatalf("turn did not continue without digest: err=%v partial=%q", out.err, out.partialReason)
+	}
+	events := contextEvents(f.emit, "run-omit")
+	if len(events) == 0 {
+		t.Fatal("no in-turn chat:context event was emitted")
+	}
+	it := events[len(events)-1].InTurn
+	if it == nil || it.Disposition != ContextInTurnOmitted {
+		t.Fatalf("want omitted disposition, got %+v", events[len(events)-1])
+	}
+	if hasInTurnDigest(f.lastRequest()) {
+		t.Fatal("request carries a digest although the event reported it omitted")
+	}
+	assertNoSensitiveMarkers(t, events[len(events)-1])
+}
+
+// TestInTurnEvent_NoAdjustment: giliran yang tidak pernah melewati budget
+// tidak menerbitkan event in-turn apa pun.
+func TestInTurnEvent_NoAdjustment(t *testing.T) {
+	// No tool rounds: the provider answers immediately, so nothing is compacted.
+	f := newInTurnFixture(t, 0, func(context.Context, string) (string, error) {
+		t.Error("summarizer must not be called when nothing is compacted")
+		return "", nil
+	}, 2500)
+	if out := f.run(t, "c-none", "run-none"); out.err != nil {
+		t.Fatal(out.err)
+	}
+	if got := len(contextEvents(f.emit, "run-none")); got != 0 {
+		t.Fatalf("%d in-turn events emitted for a turn with no adjustment", got)
+	}
+}
+
+// TestInTurnEvent_RevisionMonotonicAndCumulative: beberapa penyesuaian
+// dalam satu giliran menghasilkan revision naik dan jumlah pertukaran
+// kumulatif, bukan per-penyesuaian.
+func TestInTurnEvent_RevisionMonotonicAndCumulative(t *testing.T) {
+	f := newInTurnFixture(t, 8, func(context.Context, string) (string, error) {
+		return "Earlier calls were rejected.", nil
+	}, 2500)
+	if out := f.run(t, "c-multi", "run-multi"); out.err != nil {
+		t.Fatal(out.err)
+	}
+	events := contextEvents(f.emit, "run-multi")
+	if len(events) < 2 {
+		t.Fatalf("want at least 2 adjustments, got %d events", len(events))
+	}
+	prevRev, prevExchanges := 0, 0
+	for i, usage := range events {
+		it := usage.InTurn
+		if it == nil {
+			t.Fatalf("event %d has no InTurn section", i)
+		}
+		if it.Revision <= prevRev {
+			t.Fatalf("event %d revision %d not greater than %d", i, it.Revision, prevRev)
+		}
+		if it.Exchanges <= prevExchanges {
+			t.Fatalf("event %d exchanges %d not cumulative over %d", i, it.Exchanges, prevExchanges)
+		}
+		if it.Exchanges > 8 {
+			t.Fatalf("cumulative exchanges %d exceeds the %d tool rounds", it.Exchanges, 8)
+		}
+		prevRev, prevExchanges = it.Revision, it.Exchanges
+	}
+}
+
+// TestInTurnEvent_TranscriptUnchanged: penyesuaian in-turn tidak menulis
+// apa pun ke riwayat tersimpan — ringkasan in-turn bersifat sementara.
+func TestInTurnEvent_TranscriptUnchanged(t *testing.T) {
+	script := &exchangeScript{rounds: 3}
+	rt, base := inTurnRuntime(t, script)
+	db := rt.db
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Keep", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := []store.Message{
+		{ID: "m_00000001", ConversationID: conv.ID, Role: "user", Content: "first"},
+		{ID: "m_00000002", ConversationID: conv.ID, Role: "assistant", Content: "reply"},
+	}
+	for _, m := range before {
+		if err := db.InsertMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rt.summarize = func(context.Context, string) (string, error) { return "Temporary digest.", nil }
+	if out := runInTurnLoop(rt, base, conv.ID); out.err != nil {
+		t.Fatal(out.err)
+	}
+	after, err := db.ListMessages(ctx, conv.ID)
+	if err != nil || len(after) != len(before) {
+		t.Fatalf("stored transcript changed: %+v, %v", after, err)
+	}
+	for i := range before {
+		if after[i].ID != before[i].ID || after[i].Content != before[i].Content {
+			t.Fatalf("stored row %d changed: %+v", i, after[i])
+		}
+	}
+	if _, ok, err := db.GetCompaction(ctx, conv.ID); err != nil || ok {
+		t.Fatalf("in-turn summary leaked into saved compaction: found %t, err %v", ok, err)
+	}
+}
+
+// TestInTurnEvent_NotEmittedForWorkers: worker (emit=false, runID kosong)
+// tidak menerbitkan event chat:context in-turn — event itu milik giliran
+// user di transcript utama, dan mencampurnya merusak UI.
+func TestInTurnEvent_NotEmittedForWorkers(t *testing.T) {
+	f := newInTurnFixture(t, 3, func(context.Context, string) (string, error) {
+		return "Worker digest.", nil
+	}, 2500)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// Bentuk worker: emit false, runID kosong, convID sendiri.
+	out := f.rt.runAgentLoop(ctx, loopSpec{
+		msgs: f.base, convID: "c-worker", taskConvID: "c-parent", emit: false,
+	})
+	if out.err != nil {
+		t.Fatal(out.err)
+	}
+	if got := f.emit.count("chat:context"); got != 0 {
+		t.Fatalf("worker emitted %d chat:context events, want 0", got)
+	}
+}
+
+// TestInTurnEvent_IgnoresOtherRunAndConversation: event in-turn membawa
+// identitas run dan percakapan yang benar.
+func TestInTurnEvent_CarriesRunAndConversationIdentity(t *testing.T) {
+	f := newInTurnFixture(t, 3, func(context.Context, string) (string, error) {
+		return "Digest.", nil
+	}, 2500)
+	if out := f.run(t, "c-ident", "run-ident"); out.err != nil {
+		t.Fatal(out.err)
+	}
+	f.emit.mu.Lock()
+	defer f.emit.mu.Unlock()
+	n := 0
+	for _, raw := range f.emit.events["chat:context"] {
+		p, ok := raw.(chatContextPayload)
+		if !ok {
+			continue
+		}
+		n++
+		if p.ConvID != "c-ident" || p.RunID != "run-ident" {
+			t.Fatalf("event identity = %s/%s, want c-ident/run-ident", p.ConvID, p.RunID)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no chat:context events recorded")
+	}
+}

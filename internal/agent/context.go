@@ -794,6 +794,35 @@ type ContextUsage struct {
 	OmittedRange      *ContextMessageRange  `json:"omittedRange,omitempty"`
 	CurrentInputs     []ContextInputReceipt `json:"currentInputs,omitempty"`
 	SummaryRefresh    string                `json:"summaryRefresh,omitempty"`
+	// InTurn mendeskripsikan penyesuaian konteks yang terjadi DI DALAM
+	// giliran berjalan (kompaksi pertukaran tool), bila ada. kosong berarti
+	// tidak ada penyesuaian in-turn. Hanya metadata: tidak pernah memuat
+	// isi ringkasan, argumen tool, hasil, atau path.
+	InTurn *ContextInTurn `json:"inTurn,omitempty"`
+}
+
+// Disposisi ringkasan in-turn: apa yang benar-benar dikirim ke model.
+const (
+	// ContextInTurnSummary: ringkasan yang dihasilkan model disertakan.
+	ContextInTurnSummary = "summary"
+	// ContextInTurnCondensed: transkrip ringkas lokal (tanpa panggilan
+	// model) disertakan.
+	ContextInTurnCondensed = "condensed"
+	// ContextInTurnOmitted: pertukaran dibuang tanpa digest apa pun.
+	ContextInTurnOmitted = "omitted"
+)
+
+// ContextInTurn adalah bagian opsional dari notice konteks yang
+// mendeskripsikan satu penyesuaian in-turn. Revision monoton naik per run
+// supaya UI bisa membuang pembaruan basi atau duplikat. Exchanges adalah
+// jumlah kumulatif pertukaran tool yang terdampak sejak awal run —
+// sengaja terpisah dari OmittedMessages, yang menghitung pesan riwayat.
+type ContextInTurn struct {
+	Revision        int    `json:"revision"`
+	Exchanges       int    `json:"exchanges"`
+	Disposition     string `json:"disposition"`
+	EstimatedTokens int    `json:"estimatedTokens"`
+	InputBudget     int    `json:"inputBudget"`
 }
 
 type ContextMessageRange struct {

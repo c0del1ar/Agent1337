@@ -895,6 +895,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 		client:      client,
 		convID:      convID,
 		msgID:       msgID,
+		runID:       runID,
 		taskConvID:  convID,
 		attachments: attachments,
 		emit:        true,

@@ -1,0 +1,150 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { useChatStore } from "../stores/chatStore";
+import type { ChatContextEvent } from "../lib/wails";
+
+/**
+ * chatStore.applyContextNotice: penggabungan notice konteks. Notice riwayat
+ * awal membawa batas riwayat dan tanda terima input; event in-turn membawa
+ * metadata penyesuaian di tengah giliran. Keduanya datang sebagai event
+ * chat:context yang sama dan tidak boleh saling menghapus.
+ */
+const historyNotice: ChatContextEvent = {
+  convId: "c1", runId: "run-1", estimatedTokens: 2800, inputBudget: 16000,
+  omittedMessages: 2, compactedMessages: 1, summaryThrough: "u0",
+  omittedRange: { firstMessageId: "u0", lastMessageId: "a0" },
+  currentInputs: [{ name: "notes.md", kind: "excerpt", truncated: true, bytes: 512 }],
+  summaryRefresh: "failed",
+};
+
+function inTurn(revision: number, disposition: "summary" | "condensed" | "omitted", exchanges: number): ChatContextEvent {
+  return {
+    convId: "c1", runId: "run-1", estimatedTokens: 9000 + revision, inputBudget: 16000,
+    omittedMessages: 0, compactedMessages: 0,
+    inTurn: { revision, exchanges, disposition, estimatedTokens: 9000 + revision, inputBudget: 16000 },
+  };
+}
+
+function startRun(runId: string) {
+  useChatStore.getState().setActive({ id: "c1", title: "T", createdAt: 1, updatedAt: 1, messages: [] });
+  useChatStore.getState().applyTurnStart({ convId: "c1", runId, msgId: "stream" });
+}
+
+describe("context notice merge", () => {
+  beforeEach(() => useChatStore.getState().reset());
+
+  it("merges an in-turn update into the initial notice without erasing history or receipts", () => {
+    startRun("run-1");
+    useChatStore.getState().applyContextNotice(historyNotice);
+    useChatStore.getState().applyContextNotice(inTurn(1, "summary", 2));
+    const notice = useChatStore.getState().contextNotice!;
+    expect(notice.inTurn).toMatchObject({ revision: 1, exchanges: 2, disposition: "summary" });
+    // History boundaries, saved-summary status and input receipts survive.
+    expect(notice.omittedRange).toEqual(historyNotice.omittedRange);
+    expect(notice.summaryThrough).toBe("u0");
+    expect(notice.compactedMessages).toBe(1);
+    expect(notice.summaryRefresh).toBe("failed");
+    expect(notice.currentInputs).toEqual(historyNotice.currentInputs);
+    // The estimate describes the latest request actually sent.
+    expect(notice.estimatedTokens).toBe(9001);
+  });
+
+  it("handles a first in-turn adjustment with no initial notice", () => {
+    startRun("run-1");
+    useChatStore.getState().applyContextNotice(inTurn(1, "condensed", 1));
+    const notice = useChatStore.getState().contextNotice!;
+    expect(notice.inTurn).toMatchObject({ revision: 1, disposition: "condensed" });
+    expect(notice.omittedMessages).toBe(0);
+    expect(notice.compactedMessages).toBe(0);
+    expect(notice.inputBudget).toBe(16000);
+  });
+
+  it("keeps a late initial notice from erasing an earlier in-turn adjustment", () => {
+    // Reordered delivery: the in-turn event arrives before the history notice.
+    startRun("run-1");
+    useChatStore.getState().applyContextNotice(inTurn(2, "summary", 3));
+    useChatStore.getState().applyContextNotice(historyNotice);
+    const notice = useChatStore.getState().contextNotice!;
+    expect(notice.inTurn).toMatchObject({ revision: 2, exchanges: 3 });
+    expect(notice.omittedRange).toEqual(historyNotice.omittedRange);
+    expect(notice.currentInputs).toEqual(historyNotice.currentInputs);
+    // The newer in-turn estimate wins over the initial request's estimate.
+    expect(notice.estimatedTokens).toBe(9002);
+  });
+
+  it("ignores duplicate and stale revisions", () => {
+    startRun("run-1");
+    const apply = useChatStore.getState().applyContextNotice;
+    apply(inTurn(2, "summary", 4));
+    apply(inTurn(2, "omitted", 9)); // duplicate revision, different content
+    apply(inTurn(1, "condensed", 1)); // stale
+    const notice = useChatStore.getState().contextNotice!;
+    expect(notice.inTurn).toMatchObject({ revision: 2, exchanges: 4, disposition: "summary" });
+    expect(notice.estimatedTokens).toBe(9002);
+  });
+
+  it("accepts repeated updates in order and keeps the latest estimate", () => {
+    startRun("run-1");
+    const apply = useChatStore.getState().applyContextNotice;
+    apply(inTurn(1, "condensed", 1));
+    apply(inTurn(2, "condensed", 2));
+    apply(inTurn(3, "summary", 4));
+    const notice = useChatStore.getState().contextNotice!;
+    expect(notice.inTurn).toMatchObject({ revision: 3, exchanges: 4, disposition: "summary" });
+    expect(notice.estimatedTokens).toBe(9003);
+  });
+
+  it("ignores events from other runs or conversations", () => {
+    startRun("run-1");
+    const apply = useChatStore.getState().applyContextNotice;
+    apply({ ...historyNotice, runId: "other-run" });
+    apply({ ...inTurn(5, "summary", 9), runId: "other-run" });
+    apply({ ...inTurn(6, "summary", 9), convId: "c2" });
+    expect(useChatStore.getState().contextNotice).toBeNull();
+  });
+
+  it("keeps old event payloads without inTurn usable", () => {
+    startRun("run-1");
+    useChatStore.getState().applyContextNotice(historyNotice);
+    const notice = useChatStore.getState().contextNotice!;
+    expect(notice.inTurn).toBeUndefined();
+    expect(notice.omittedMessages).toBe(2);
+  });
+
+  it("retains the notice through queue acknowledgement and completion until the next run", () => {
+    startRun("run-1");
+    const store = useChatStore.getState();
+    store.applyContextNotice(historyNotice);
+    store.applyContextNotice(inTurn(1, "summary", 2));
+    // Queue acknowledgement for a later prompt does not start a new turn.
+    store.applyQueueEvent({ id: "q1", convId: "c1", text: "next", position: 1, messageId: "queued-user" });
+    expect(useChatStore.getState().contextNotice?.inTurn).toMatchObject({ revision: 1 });
+    // Completion keeps the notice visible for review.
+    store.applyDone({
+      convId: "c1", runId: "run-1", msgId: "stream", reason: "complete",
+    } as Parameters<typeof store.applyDone>[0]);
+    expect(useChatStore.getState().contextNotice?.inTurn).toMatchObject({ revision: 1 });
+    expect(useChatStore.getState().contextNotice?.currentInputs).toEqual(historyNotice.currentInputs);
+    // A new run in the same chat clears it.
+    useChatStore.getState().applyTurnStart({ convId: "c1", runId: "run-2", msgId: "stream-2" });
+    expect(useChatStore.getState().contextNotice).toBeNull();
+  });
+
+  it("clears the notice when switching conversations and never fabricates one on reopen", async () => {
+    startRun("run-1");
+    useChatStore.getState().applyContextNotice(historyNotice);
+    useChatStore.getState().applyContextNotice(inTurn(1, "summary", 2));
+    await useChatStore.getState().openConversation("c2");
+    expect(useChatStore.getState().contextNotice).toBeNull();
+    // Reopening the original conversation has no evidence of the past
+    // adjustment, so no notice is reconstructed.
+    await useChatStore.getState().openConversation("c1");
+    expect(useChatStore.getState().contextNotice).toBeNull();
+  });
+
+  it("keeps the active run so Continue stays attached to the saved response", () => {
+    startRun("run-1");
+    useChatStore.getState().applyContextNotice(inTurn(1, "omitted", 3));
+    expect(useChatStore.getState().activeRunId).toBe("run-1");
+    expect(useChatStore.getState().contextNotice?.inTurn).toMatchObject({ disposition: "omitted", exchanges: 3 });
+  });
+});

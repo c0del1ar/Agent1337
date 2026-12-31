@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { includedTextLabel } from "../../lib/chatInputText";
 import type { ChatContextEvent } from "../../lib/wails";
 
@@ -7,21 +8,81 @@ interface TurnContextNoticeProps {
   onJump: (id: string) => void;
 }
 
+function countLabel(n: number, singular: string, plural: string): string {
+  return n === 1 ? `1 ${singular}` : `${n.toLocaleString()} ${plural}`;
+}
+
+// Penyesuaian in-turn digambarkan dengan bahasa biasa, bukan istilah teknis.
+// "condensed" = transkrip ringkas lokal; "omitted" = dibuang tanpa digest.
+function inTurnHeadline(exchanges: number, disposition: "summary" | "condensed" | "omitted"): string {
+  const what = countLabel(exchanges, "earlier exchange was", "earlier exchanges were");
+  switch (disposition) {
+    case "summary":
+      return `${what} replaced with a short summary for this request.`;
+    case "condensed":
+      return `${what} shortened for this request.`;
+    default:
+      return `${what} left out of this request.`;
+  }
+}
+
+const IN_TURN_DETAILS: Record<"summary" | "condensed" | "omitted", string> = {
+  summary: "The model continues from a summary it wrote of those exchanges.",
+  condensed: "A local outline of those exchanges is used instead; the model was not asked to summarize them.",
+  omitted: "No summary of those exchanges was included, so the model is working from the most recent results only.",
+};
+
 export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNoticeProps) {
   const first = notice.omittedRange?.firstMessageId;
   const last = notice.omittedRange?.lastMessageId;
   const through = notice.summaryThrough;
   const historyJumps = first && hasMessage(first) || last && last !== first && hasMessage(last);
+  const inTurn = notice.inTurn;
+  // Label summary tetap pendek dan konstan supaya disclosure tertutup tidak
+  // melebar di jendela sempit (520px) dan tidak berubah-ubah saat estimasi
+  // token diperbarui. Hasil penyesuaian ada di dalam dan di pengumuman.
+  const summaryLabel = "Context adjusted for this turn";
+
+  // Pengumuman sopan hanya saat HASIL yang terlihat berubah — bukan setiap
+  // kali estimasi token diperbarui, supaya pembaca layar tidak dibuang.
+  const outcomeKey = inTurn
+    ? `${inTurn.disposition}:${inTurn.exchanges}`
+    : "";
+  const lastAnnounced = useRef<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    if (inTurn && outcomeKey && outcomeKey !== lastAnnounced.current) {
+      lastAnnounced.current = outcomeKey;
+      // Pengumuman menyebut kalimat yang sama dengan yang terlihat, supaya
+      // pembaca layar dan pembaca layar mata menerima hasil yang identik.
+      setAnnouncement(inTurnHeadline(inTurn.exchanges, inTurn.disposition));
+    }
+  }, [outcomeKey, inTurn]);
+
+  // Kalimat penenang yang sama untuk tampilan dan pengumuman.
+  const reassurance = "They remain in the transcript.";
+
   return (
     <details className="chat-work chat-context-notice">
-      <summary>Context adjusted for this turn</summary>
+      <summary>{summaryLabel}</summary>
+      {announcement && (
+        <p role="status" aria-live="polite" className="sr-only">{announcement} {reassurance}</p>
+      )}
       <div className="chat-context-details">
         <p>
-          Estimated input: {notice.estimatedTokens.toLocaleString()} of {notice.inputBudget.toLocaleString()} tokens.
+          {/* Estimasi diberi label eksplisit: ini perkiraan, bukan hitungan
+              token dari provider. */}
+          Estimated input: {notice.estimatedTokens.toLocaleString()} of {notice.inputBudget.toLocaleString()} tokens (estimate).
         </p>
+        {inTurn && (
+          <div className="chat-context-in-turn">
+            <p>{inTurnHeadline(inTurn.exchanges, inTurn.disposition)} {reassurance}</p>
+            <p>{IN_TURN_DETAILS[inTurn.disposition]}</p>
+          </div>
+        )}
         {notice.omittedMessages > 0 && (
           <p>
-            {notice.omittedMessages === 1 ? "1 earlier message was" : `${notice.omittedMessages.toLocaleString()} earlier messages were`} left out of the full-text request. The transcript still contains them.
+            {countLabel(notice.omittedMessages, "earlier message was", "earlier messages were")} left out of the full-text request. The transcript still contains them.
           </p>
         )}
         {historyJumps && (
@@ -38,7 +99,7 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
         )}
         {notice.compactedMessages > 0 && (
           <>
-            <p>A saved summary based on {notice.compactedMessages.toLocaleString()} earlier {notice.compactedMessages === 1 ? "message" : "messages"} was included.</p>
+            <p>A saved summary based on {countLabel(notice.compactedMessages, "message", "messages")} was included.</p>
             {through && hasMessage(through) && (
               <button type="button" className="chat-error-btn" onClick={() => onJump(through)}>Show last summarized message</button>
             )}

@@ -16,6 +16,11 @@ const loopCompactionPrefix = "COMPACTED IN-TURN TOOL HISTORY"
 type loopCompactionState struct {
 	summary string
 	count   int
+	// revision naik sekali per penyesuaian in-turn yang berhasil; dipakai
+	// event chat:context supaya UI bisa membuang pembaruan basi/duplikat.
+	revision int
+	// latest penyesuaian in-turn yang berhasil — nil berarti belum ada.
+	latest *ContextInTurn
 }
 
 func isLoopCompactionSummary(m llm.Message) bool {
@@ -119,6 +124,7 @@ func (r *Runtime) compactLoopContext(
 	}
 
 	nextSummary := ""
+	disposition := ContextInTurnCondensed
 	// Penjumlah dilewati selama jeda setelah kegagalan terakhir (kebijakan
 	// yang sama dengan jalur riwayat tersimpan): provider yang tumbang
 	// tidak menerima satu panggilan ringkasan lagi di setiap kompaksi.
@@ -138,6 +144,7 @@ func (r *Runtime) compactLoopContext(
 				"conv", convID, "err", err)
 		default:
 			nextSummary = truncateStr(strings.TrimSpace(summary), compactionSummaryMaxChars)
+			disposition = ContextInTurnSummary
 		}
 	}
 	if nextSummary == "" {
@@ -185,10 +192,21 @@ func (r *Runtime) compactLoopContext(
 			return msgs, false
 		}
 		out = withoutSummary
+		disposition = ContextInTurnOmitted
 	}
 
 	state.summary = nextSummary
 	state.count = nextCount
+	state.revision++
+	// Laporkan apa yang BENAR-BENAR muat di request ini, bukan apa yang
+	// dicoba: ringkasan bisa jadi dibuang di atas kalau budget terlalu ketat.
+	state.latest = &ContextInTurn{
+		Revision:        state.revision,
+		Exchanges:       nextCount,
+		Disposition:     disposition,
+		EstimatedTokens: estimateContextTokens(out, tools),
+		InputBudget:     budget,
+	}
 	return out, true
 }
 

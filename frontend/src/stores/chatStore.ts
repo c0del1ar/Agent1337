@@ -736,10 +736,52 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set(startTurnState());
   },
 
-  applyContextNotice: (event) => set((state) =>
-    event.convId === state.activeConvId && event.runId === state.activeRunId
-      ? { contextNotice: event } : state,
-  ),
+  applyContextNotice: (event) =>
+    set((state) => {
+      // Event milik run dan percakapan aktif saja; yang lain dibuang.
+      if (event.convId !== state.activeConvId || event.runId !== state.activeRunId) return state;
+      const current = state.contextNotice;
+      // Pembaruan in-turn tidak boleh menghapus batas riwayat, tanda terima
+      // input, atau status ringkasan tersimpan dari notice awal. Revision
+      // monoton per run: duplikat dan revisi basi diabaikan.
+      if (event.inTurn) {
+        const previous = current?.inTurn;
+        if (previous && event.inTurn.revision <= previous.revision) return state;
+        // Notice awal (riwayat) datang dengan runId yang sama; bila belum
+        // ada, penyesuaian in-turn pertama berdiri sendiri.
+        return {
+          contextNotice: {
+            ...(current ?? {
+              convId: event.convId,
+              runId: event.runId,
+              estimatedTokens: 0,
+              inputBudget: event.inTurn.inputBudget,
+              omittedMessages: 0,
+              compactedMessages: 0,
+            }),
+            inTurn: event.inTurn,
+            // Estimasi terbaru menggambarkan request yang benar-benar dikirim.
+            estimatedTokens: event.inTurn.estimatedTokens,
+            inputBudget: event.inTurn.inputBudget,
+          },
+        };
+      }
+      // Notice riwayat awal (atau payload lama tanpa inTurn): timpa utuh,
+      // tapi pertahankan penyesuaian in-turn yang sudah tercatat untuk run
+      // ini — notice awal bisa tiba setelah event in-turn pertama. Estimasi
+      // in-turn lebih baru, jadi ia yang menggambarkan request terkini.
+      if (current?.inTurn) {
+        return {
+          contextNotice: {
+            ...event,
+            inTurn: current.inTurn,
+            estimatedTokens: current.inTurn.estimatedTokens,
+            inputBudget: current.inTurn.inputBudget,
+          },
+        };
+      }
+      return { contextNotice: event };
+    }),
 
   applyTurnStart: (e) => {
     if (e.convId !== get().activeConvId || (e.runId && e.runId === get().activeRunId)) return;

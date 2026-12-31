@@ -232,7 +232,12 @@ export function useRuntimeEvents({
         dispatchTaskEvent({ kind: "recovered", payload: e }),
       ),
       subscribe<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
-      subscribe<ChatContextEvent>("chat:context", (event) => useChatStore.getState().applyContextNotice(event)),
+      subscribe<ChatContextEvent>("chat:context", (event) => {
+        // In-turn adjustments arrive mid-stream: flush the text that came
+        // before them so the notice never renders ahead of earlier output.
+        batcher.flush();
+        useChatStore.getState().applyContextNotice(event);
+      }),
       subscribe<ChatDeltaEvent>("chat:delta", batcher.pushDelta),
       subscribe<ChatThoughtEvent>("chat:thought", batcher.pushThought),
       subscribe<ChatDoneEvent>("chat:done", (e) => {
