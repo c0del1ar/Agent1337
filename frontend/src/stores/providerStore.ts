@@ -401,6 +401,8 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
             current.custom !== infoBefore.custom ||
             current.protocol !== infoBefore.protocol ||
             current.baseUrl !== infoBefore.baseUrl ||
+            current.customName !== infoBefore.customName ||
+            current.keyMask !== infoBefore.keyMask ||
             current.model !== infoBefore.model
           ) {
             set({ modelsLoading: false });
@@ -411,8 +413,17 @@ export const useProviderStore = create<ProviderStoreState>((set, get) => {
             selected && ids.includes(selected)
               ? "endpoint_verified"
               : "model_unavailable";
-          applyInfo({ ...current, models: ids, verification });
+          applyInfo({ ...current, models: ids, verification, reasoningEfforts: null });
           set({ modelsLoading: false });
+          void providerGet().then((reported) => {
+            if (req !== probeSeq || startIdentity !== identitySeq || !reported) return;
+            const latest = get().info;
+            if (latest && latest.custom === reported.custom && latest.protocol === reported.protocol &&
+                latest.baseUrl === reported.baseUrl && latest.model === reported.model &&
+                latest.customName === reported.customName && latest.keyMask === reported.keyMask) {
+              applyInfo({ ...latest, imageInput: reported.imageInput, reasoningEfforts: reported.reasoningEfforts });
+            }
+          }).catch(() => undefined);
           return ids;
         })
         .catch(async (err) => {

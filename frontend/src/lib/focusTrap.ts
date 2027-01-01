@@ -80,7 +80,10 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || e.defaultPrevented) return;
+      // With a Linux screen reader active, WebKitGTK can report Shift+Tab
+      // as Unidentified while preserving its physical Tab code.
+      const isTab = e.key === "Tab" || (e.key === "Unidentified" && e.code === "Tab");
+      if (!isTab || e.defaultPrevented) return;
       if (trapStack[trapStack.length - 1] !== ref) return;
 
       const items = focusableWithin(root);

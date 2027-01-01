@@ -31,8 +31,11 @@ the sanitized endpoint/model and failure classification, never the key.
   settings and conversation/task data remain normal local files; protect the
   workspace directory, key file, and backups with OS permissions.
 - The key is masked in the UI and never returned in full to the frontend.
-- The key is sent as a Bearer token to the configured provider endpoint only;
-  it is never logged and never written to the error text, UI, or audit trail.
+- The key is sent only to the configured provider endpoint, in the header its
+  protocol expects (`Authorization: Bearer` for the managed Developer API and
+  OpenAI-compatible Chat Completions; `x-api-key` for native Anthropic
+  Messages). It is never logged and never written to the error text, UI, or
+  audit trail.
 - Provider HTTP requests reject redirects (including same-host and
   scheme/port downgrade redirects) rather than forwarding credentials.
 - `AGENT1337_API_KEY` provides an environment override for the built-in
@@ -57,6 +60,36 @@ a unique name and enter its own key. The app never retries using another protoco
 Native Messages streams text and tool calls, accepts image inputs, and sends
 tool results on follow-up turns. It requests up to 4,096 output tokens per
 response. The OpenAI thinking effort preference does not apply to Messages.
+
+For Chat Completions, model discovery can report the accepted values in
+`capabilities.reasoning_effort.levels` on each model. Agent1337 applies the
+saved preference when the active model advertises that level in the current
+session. Use **Refresh model capabilities** in the Composer to check again.
+When levels are unavailable, Auto uses the provider’s default.
+
+Model discovery can also report a total context window (`context_length`)
+or an input-only limit (`max_input_tokens`). Agent1337 uses those limits to
+tighten the input budget for the selected model during the current session.
+It reserves space for generation when the provider reports a total window.
+Use **Discover models** or **Test endpoint** to refresh the metadata. If the
+provider leaves limits out, Agent1337 uses its default estimate.
+[OpenRouter model metadata](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties) · [Claude model metadata](https://platform.claude.com/docs/en/api/models/list)
+
+The input budget shown in **Context adjusted for this turn** is an estimate
+derived from these limits, not a token count reported by the provider. When
+a request would exceed the budget, older history is summarized and earlier
+tool exchanges from the current turn are shortened so the turn can continue.
+Summary requests use the route the turn captured when it started, including
+its model and credential; the summarizer never resolves the active provider
+again, so switching providers mid-turn cannot redirect a summary request.
+The new provider applies from the next turn. Existing history, including a
+summary saved under a previous provider, is sent to the new provider as
+context on that next turn. After a failed summary request, further summary
+requests for that conversation pause for one minute.
+
+Model discovery can report image input support. The Composer blocks **Send
+image** only when the active model reports that it cannot accept images, and
+shows the capability as unknown when the provider does not report it.
 
 In **Settings → AI Runtime**, choose **Add provider**.
 

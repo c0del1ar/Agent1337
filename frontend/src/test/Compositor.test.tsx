@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, fireEvent, screen, act } from "@testing-library/react";
+import { render, fireEvent, screen, act, within } from "@testing-library/react";
 import { NavigationRail } from "../components/NavigationRail";
 import { StatusBar } from "../components/StatusBar";
 import { WhichKeyBar } from "../components/WhichKeyBar";
@@ -1115,7 +1115,10 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       expect(inputRow!.querySelector(".btn-send")).toBeNull();
       expect(controls!.querySelector(".mode-trigger")).toBeTruthy();
       expect(controls!.querySelector(".btn-send")).toBeTruthy();
-      expect(controls!.querySelectorAll(".icon-btn").length).toBe(2);
+      const toolbar = within(controls!);
+      expect(toolbar.getByRole("button", { name: /^Attach file$/ })).toBeInTheDocument();
+      expect(toolbar.getByRole("button", { name: "Attach working folder" })).toBeInTheDocument();
+      expect(toolbar.getByRole("button", { name: "Attach file as reference" })).toBeInTheDocument();
     });
 
     it("allows clicking approval mode button, selecting mode, and dismissing via click outside / Escape", async () => {
@@ -1177,7 +1180,7 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
     });
 
     it("navigates the mode menu with arrow keys (roving focus)", async () => {
-      useChatStore.setState({ activeConvId: null });
+      useChatStore.setState({ activeConvId: null, autonomyMode: "standard" });
       let container: HTMLElement;
       await act(async () => {
         const res = render(
@@ -1198,32 +1201,16 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       const items = screen.getAllByRole("menuitemradio") as HTMLButtonElement[];
       expect(items.length).toBe(4);
 
-      // ArrowDown from nothing focused lands on the first item, then steps
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "ArrowDown" });
-      });
-      expect(document.activeElement).toBe(items[0]);
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "ArrowDown" });
-      });
-      expect(document.activeElement).toBe(items[1]);
-
-      // ArrowUp wraps backwards; End/Home jump to extremes
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "ArrowUp" });
-      });
-      expect(document.activeElement).toBe(items[0]);
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "ArrowUp" });
-      });
+      expect(document.activeElement).toBe(items[2]);
+      fireEvent.keyDown(menu, { key: "ArrowDown" });
       expect(document.activeElement).toBe(items[3]);
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "Home" });
-      });
+      fireEvent.keyDown(menu, { key: "ArrowDown" });
       expect(document.activeElement).toBe(items[0]);
-      await act(async () => {
-        fireEvent.keyDown(menu, { key: "End" });
-      });
+      fireEvent.keyDown(menu, { key: "ArrowUp" });
+      expect(document.activeElement).toBe(items[3]);
+      fireEvent.keyDown(menu, { key: "Home" });
+      expect(document.activeElement).toBe(items[0]);
+      fireEvent.keyDown(menu, { key: "End" });
       expect(document.activeElement).toBe(items[3]);
 
       // Clean up the open menu
@@ -1339,6 +1326,41 @@ describe("Compositor: Traffic Lights, Window Chrome & Responsive Canvas (DESIGN/
       expect(container!.querySelector(".mention-menu")).toBeNull();
       expect(useChatStore.getState().composerText).toBe("@");
       spy.mockRestore();
+    });
+
+    it("keeps the active file suggestion stable during composition and allows reverse Tab", async () => {
+      useChatStore.setState({ composerText: "@", activeConvId: null, attachments: [] });
+      const mentions = vi.spyOn(wails, "conversationMentions").mockResolvedValue(mentionItems);
+      render(React.createElement(Composer, { disabled: false, onEnsureConversation: vi.fn() }));
+      const menu = await screen.findByRole("listbox", { name: "Mention files" });
+      const editor = screen.getByRole("textbox", { name: "Message" });
+      const [first, second] = screen.getAllByRole("option");
+      const shortcut = vi.fn();
+      window.addEventListener("keydown", shortcut);
+      try {
+        fireEvent.compositionStart(editor);
+        for (const key of ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"]) {
+          expect(fireEvent.keyDown(editor, { key })).toBe(true);
+        }
+        expect(shortcut).not.toHaveBeenCalled();
+        expect(editor).toHaveValue("@");
+        expect(first).toHaveAttribute("aria-selected", "true");
+        expect(editor).toHaveAttribute("aria-controls", menu.id);
+        expect(editor).toHaveAttribute("aria-activedescendant", first.id);
+
+        fireEvent.compositionEnd(editor);
+        expect(fireEvent.keyDown(editor, { key: "Tab", shiftKey: true })).toBe(true);
+        expect(editor).toHaveValue("@");
+        fireEvent.keyDown(editor, { key: "ArrowDown" });
+        expect(second).toHaveAttribute("aria-selected", "true");
+        expect(editor).toHaveAttribute("aria-activedescendant", second.id);
+        fireEvent.keyDown(editor, { key: "Enter" });
+        expect(editor).toHaveValue("@flag.png ");
+        expect(editor).not.toHaveAttribute("aria-activedescendant");
+      } finally {
+        window.removeEventListener("keydown", shortcut);
+        mentions.mockRestore();
+      }
     });
 
     it("passes staged attachment ids so a just-attached file is mentionable", async () => {

@@ -38,8 +38,6 @@ export function AttachmentPick(arg1:string,arg2:string):Promise<main.AttachmentI
 
 export function AttachmentPickFolder(arg1:string):Promise<main.AttachmentInfo>;
 
-export function AttachmentPreview(arg1:string):Promise<Array<string>>;
-
 export function AuditExport():Promise<string>;
 
 export function AuthProfileVerify(arg1:string,arg2:string,arg3:string):Promise<Record<string, any>>;
@@ -60,17 +58,39 @@ export function BrowserStatus():Promise<browser.StatusInfoAll>;
 
 export function BugHuntingStatus(arg1:string):Promise<main.BugHuntingStatus>;
 
+export function ChatChoosePreview(arg1:string):Promise<main.ChatFilePreview>;
+
 export function ChatContinue(arg1:string):Promise<void>;
+
+export function ChatContinueRun(arg1:string,arg2:string):Promise<void>;
+
+export function ChatDraftAttachmentPreview(arg1:string,arg2:string):Promise<main.ChatFilePreview>;
+
+export function ChatOpenPreview(arg1:string,arg2:string):Promise<void>;
+
+export function ChatPreview(arg1:string,arg2:string):Promise<main.ChatFilePreview>;
 
 export function ChatQueueList():Promise<Array<agent.QueueInfo>>;
 
 export function ChatQueueRemove(arg1:string):Promise<boolean>;
 
+export function ChatReleaseDraftAttachmentPreview(arg1:string,arg2:string):Promise<void>;
+
 export function ChatRetry(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
+
+export function ChatRetryMessage(arg1:string,arg2:string):Promise<void>;
+
+export function ChatRetrySave(arg1:string,arg2:string):Promise<void>;
 
 export function ChatSend(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
 
+export function ChatSkills(arg1:string,arg2:string):Promise<Array<main.ChatSkillInfo>>;
+
 export function ChatStop(arg1:string):Promise<void>;
+
+export function ChatStopRun(arg1:string,arg2:string):Promise<void>;
+
+export function ChatSubmit(arg1:agent.Submission):Promise<agent.SubmissionReceipt>;
 
 export function ConversationCreate(arg1:string):Promise<store.Conversation>;
 

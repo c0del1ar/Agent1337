@@ -36,7 +36,7 @@ tool metadata is sourced from the registry manifests and the in-app Tools
 catalog rather than this document. Completed areas include:
 
 - **Core runtime** — Wails desktop shell, chat streaming, parallel tool calls,
-  task chaining (`task:<id>`), iteration cap with Continue, message queueing,
+  task chaining (`task:<id>`), Continue from partial responses, message queueing,
   multi-agent workers with per-agent cancel, context compaction, persistent
   per-conversation todo list (`todo_read`/`todo_write`), and `ask_user`.
 - **Safety and policy** — autonomy modes (`plan`/`cautious`/`standard`/`full`),

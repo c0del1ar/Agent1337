@@ -8,6 +8,7 @@ interface BasicSettingsTabProps {
   copiedPath: boolean;
   workspaceError: string;
   onCopyPath: () => void;
+  onManageSkills?: () => void;
   onToggleTheme: () => void;
   onToggleShowThinking: () => void;
 }
@@ -25,6 +26,7 @@ export function BasicSettingsTab({
   copiedPath,
   workspaceError,
   onCopyPath,
+  onManageSkills,
   onToggleTheme,
   onToggleShowThinking,
 }: BasicSettingsTabProps) {
@@ -92,6 +94,17 @@ export function BasicSettingsTab({
           </>
         ) : (
           !workspaceError && <p role="status">Loading workspace…</p>
+        )}
+        {onManageSkills && (
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-title">Skills</div>
+              <div className="settings-row-desc">View installed skills and manage which ones are enabled.</div>
+            </div>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={onManageSkills}>
+              Manage skills
+            </button>
+          </div>
         )}
       </section>
     </>

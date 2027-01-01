@@ -19,6 +19,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"agent1337/internal/gateway"
 	"agent1337/internal/store"
 )
 
@@ -26,12 +27,14 @@ import (
 
 // AttachmentInfo payload AttachmentPick.
 type AttachmentInfo struct {
-	ID        string `json:"id"`
-	Filename  string `json:"filename"`
-	Path      string `json:"path"`
-	SizeBytes int64  `json:"sizeBytes"`
-	LineCount int64  `json:"lineCount"`
-	Kind      string `json:"kind,omitempty"` // targets | sample (M-A)
+	ID               string `json:"id"`
+	Filename         string `json:"filename"`
+	Path             string `json:"path"`
+	SizeBytes        int64  `json:"sizeBytes"`
+	LineCount        int64  `json:"lineCount"`
+	Kind             string `json:"kind,omitempty"` // targets | sample (M-A)
+	Excerpt          string `json:"excerpt,omitempty"`
+	ExcerptTruncated bool   `json:"excerptTruncated,omitempty"`
 }
 
 // maxImageAttachmentBytes membatasi ukuran lampiran gambar: gambar
@@ -49,21 +52,22 @@ var imageMIMEByExt = map[string]bool{
 // AttachmentPick membuka file dialog, mendaftarkan file sebagai
 // live-reference ke path aslinya (tidak menyalin — D3), dan merekamnya.
 // kind: "auto" (deteksi dari isi file — tombol attach global) atau
-// targets|sample|image secara eksplisit. convID mengarahkan penyimpanan
-// ke folder proyek percakapan tersebut (multi-workspace); kosong =
-// workspace utama.
+// targets|sample|image secara eksplisit. Reference mode stages a file without
+// preparing an excerpt or image payload. convID scopes the draft preview to
+// the conversation that opened the picker. It is empty for a new chat draft.
 func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 	auto := kind == "auto"
-	if kind != "targets" && kind != "sample" && kind != "image" && !auto {
+	if kind != "targets" && kind != "sample" && kind != "image" && kind != "reference" && !auto {
 		kind = "targets"
 	}
 	var filters []wailsruntime.FileFilter
 	title := "Attach target file"
 	switch kind {
-	case "auto":
-		// Tombol attach global: user melampirkan apa pun, jenisnya
-		// dideteksi dari file setelah dipilih.
+	case "auto", "reference":
 		title = "Attach file"
+		if kind == "reference" {
+			title = "Attach file as reference"
+		}
 		filters = []wailsruntime.FileFilter{
 			{DisplayName: "All files", Pattern: "*"},
 		}
@@ -96,12 +100,24 @@ func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 		return nil, nil // user cancel
 	}
 	if auto {
-		kind, err = classifyAttachment(path)
+		canonical, err := filepath.EvalSymlinks(path)
+		if err != nil || gateway.DeniedPath(a.ctx, a.db, path) != "" || gateway.DeniedPath(a.ctx, a.db, canonical) != "" {
+			return nil, fmt.Errorf("the selected file is unavailable or protected")
+		}
+		kind, err = classifyAttachment(canonical)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return a.registerAttachment(path, kind)
+	return a.registerPickedAttachment(path, kind, convID)
+}
+
+func (a *App) registerPickedAttachment(path, kind, convID string) (*AttachmentInfo, error) {
+	attachment, err := a.registerAttachment(path, kind)
+	if err == nil && attachment.Kind != "folder" {
+		a.draftPreviewOwners.Store(attachment.ID, convID)
+	}
+	return attachment, err
 }
 
 // AttachmentPickFolder membuka dialog folder dan mendaftarkannya sebagai
@@ -175,11 +191,21 @@ func looksLikeText(b []byte) bool {
 // bisa menyebut attachment lewat nama/att:<id> (himpunan tertutup yang
 // di-resolve gateway) — path asli tidak pernah masuk konteks model.
 func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
+	referenceOnly := kind == "reference"
+	if referenceOnly {
+		kind = "sample"
+	}
 	abs, err := filepath.Abs(src)
 	if err != nil {
 		return nil, err
 	}
-	src = abs
+	src, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, err
+	}
+	if gateway.DeniedPath(a.ctx, a.db, abs) != "" || gateway.DeniedPath(a.ctx, a.db, src) != "" {
+		return nil, fmt.Errorf("this path is protected in Security & Privacy")
+	}
 	st, err := os.Stat(src)
 	if err != nil {
 		return nil, err
@@ -230,8 +256,7 @@ func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
 		}
 		if kind == "image" {
 			if size > maxImageAttachmentBytes {
-				return nil, fmt.Errorf("gambar terlalu besar (%d MB, maksimal %d MB) — request vision akan melampaui batas provider",
-					size>>20, maxImageAttachmentBytes>>20)
+				return nil, fmt.Errorf("the image exceeds the %d MiB sharing limit. Choose Attach file as reference to attach it", maxImageAttachmentBytes>>20)
 			}
 			if !imageMIMEByExt[strings.ToLower(filepath.Ext(src))] {
 				return nil, fmt.Errorf("format gambar tidak didukung (png/jpeg/webp/gif)")
@@ -248,5 +273,12 @@ func (a *App) registerAttachment(src, kind string) (*AttachmentInfo, error) {
 	if err := a.db.InsertAttachment(a.ctx, att); err != nil {
 		return nil, err
 	}
-	return &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount, Kind: att.Kind}, nil
+	info := &AttachmentInfo{ID: att.ID, Filename: att.Filename, Path: att.Path, SizeBytes: att.SizeBytes, LineCount: att.LineCount, Kind: att.Kind}
+	if !referenceOnly && !st.IsDir() && kind != "image" && supportsChatTextFilename(src) {
+		excerpt, truncated, err := a.readChatText(src, maxChatExcerpt)
+		if err == nil {
+			info.Excerpt, info.ExcerptTruncated = excerpt, truncated
+		}
+	}
+	return info, nil
 }

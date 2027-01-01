@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 )
@@ -195,8 +196,10 @@ func readAnthropicSSE(r io.Reader, emit func(StreamEvent) error) (*StreamResult,
 				return result, invalid
 			}
 			switch e.Delta.StopReason {
-			case "end_turn", "stop_sequence", "refusal":
+			case "end_turn", "stop_sequence":
 				result.FinishReason = "stop"
+			case "refusal":
+				result.FinishReason = "refusal"
 			case "max_tokens", "model_context_window_exceeded":
 				result.FinishReason = "length"
 			case "tool_use":
@@ -232,6 +235,9 @@ func readAnthropicSSE(r io.Reader, emit func(StreamEvent) error) (*StreamResult,
 				return nil, err
 			}
 		}
+	}
+	if err := sc.Err(); err != nil {
+		return result, fmt.Errorf("llm: Anthropic stream read: %w", err)
 	}
 	return result, errors.New("llm: incomplete Anthropic stream")
 }

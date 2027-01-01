@@ -15,12 +15,56 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"agent1337/internal/llm"
 	"agent1337/internal/store"
 )
+
+var errIncompleteCompaction = errors.New("agent: provider did not complete the context summary")
+
+// errSummaryCanceled: ringkasan dibatalkan (Stop) sebelum jawaban. Bukan
+// kegagalan provider — tidak memulai jeda dan tidak dilaporkan sebagai gagal.
+var errSummaryCanceled = errors.New("agent: context summary canceled")
+
+// errSummaryTooLarge: permintaan ringkasan ditolak di lokal karena tidak muat
+// di budget. Provider tidak dihubungi; bukan kegagalan provider.
+var errSummaryTooLarge = errors.New("agent: context summary request does not fit the budget")
+
+// classifySummaryError memetakan error ringkasan ke tiga kelas yang berbeda
+// bagi pengguna: dibatalkan, ditolak lokal (budget), atau kegagalan provider.
+// Hanya kelas terakhir yang memulai jeda satu menit.
+func classifySummaryError(ctx context.Context, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errNoSummaryClient):
+		return err
+	case isUserCancel(ctx, err):
+		return errSummaryCanceled
+	case errors.Is(err, errChatInputTooLarge):
+		return fmt.Errorf("%w: %v", errSummaryTooLarge, err)
+	default:
+		return err
+	}
+}
+
+// isUserCancel melaporkan apakah error ini adalah pembatalan oleh user
+// (Stop), bukan kegagalan provider. Hanya context.Canceled yang dihitung:
+// context.DeadlineExceeded pada ctx giliran berarti giliran kehabisan waktu
+// (timeout), yang produk perlakukan sebagai KEGAGALAN (lihat
+// endInterruptedTurn) — jadi ia tetap memulai jeda seperti kegagalan lain.
+func isUserCancel(ctx context.Context, err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, errSummaryCanceled) {
+		return true
+	}
+	// The turn's own context is gone because the user stopped it (not a
+	// deadline): a store or client error caused by that is a cancellation.
+	return errors.Is(ctx.Err(), context.Canceled)
+}
 
 const (
 	// compactionThresholdPct: kompaksi baru berjalan hanya bila potongan
@@ -50,7 +94,7 @@ const (
 // payload ringkas yang benar-benar dikirim ke model (toolResultPayload) —
 // bukan dari teks mentah yang tersimpan.
 func storeRowCost(m store.Message) int {
-	c := len(m.Content)
+	c := len(messageBody(m.Content, m.Inputs))
 	for _, tc := range m.ToolCalls {
 		args, _ := json.Marshal(tc.Args)
 		c += len(tc.Name) + len(args)
@@ -138,14 +182,15 @@ func uncoveredMessages(history []store.Message, coveredUntil string) []store.Mes
 // transkrip teks untuk penjumlah, dibatasi compactionTranscriptMaxChars.
 // Mengembalikan transkrip, ID pesan tersimpan TERAKHIR yang masuk, dan
 // jumlah pesannya.
-func compactionTranscript(history []store.Message) (text, lastID string, count int) {
+func compactionTranscript(history []store.Message, limit int) (text, lastID string, count int) {
 	var b strings.Builder
 	included := 0
+	const separator = "\n\n"
 	for _, m := range history {
 		var block string
 		switch m.Role {
 		case "user":
-			block = "[user] " + m.Content
+			block = "[user] " + messageBody(m.Content, m.Inputs)
 		case "assistant":
 			if len(m.ToolCalls) == 0 {
 				block = "[assistant] " + m.Content
@@ -166,11 +211,15 @@ func compactionTranscript(history []store.Message) (text, lastID string, count i
 		default:
 			continue
 		}
-		if b.Len()+len(block) > compactionTranscriptMaxChars && b.Len() > 0 {
-			break
+		if b.Len()+len(block)+len(separator) > limit {
+			const marker = "\n[Long message excerpt]"
+			if b.Len() > 0 || limit <= len(marker)+len(separator) {
+				break
+			}
+			block = strings.ToValidUTF8(block[:limit-len(marker)-len(separator)], "") + marker
 		}
 		b.WriteString(block)
-		b.WriteString("\n\n")
+		b.WriteString(separator)
 		included++
 		lastID = m.ID
 	}
@@ -178,11 +227,26 @@ func compactionTranscript(history []store.Message) (text, lastID string, count i
 }
 
 // compactionSummarizer adalah seam test: satu panggilan LLM murah yang
-// mengubah transkrip menjadi ringkasan. Runtime mengisinya dari
-// ClientFunc; test menukarnya dengan fungsi palsu.
-type compactionSummarizer func(ctx context.Context, transcript string) (string, error)
+// mengubah transkrip menjadi ringkasan. Pemanggil selalu menyerahkan client
+// giliran yang SUDAH ditangkap (route + kredensial yang sama dengan chat);
+// penjumlah tidak pernah menyelesaikan ulang route sendiri. Ia mengembalikan
+// errNoSummaryClient bila client nil — ringkasan dilewati, bukan dikirim ke
+// route lain. Test menukarnya dengan fungsi palsu.
+type compactionSummarizer func(ctx context.Context, client *llm.Client, transcript string) (string, error)
+
+// errNoSummaryClient: tidak ada client giliran untuk penjumlahan (mis. worker
+// tanpa emitter). Ringkasan dilewati supaya isi percakapan tidak pernah
+// dikirim ke route yang diselesaikan ulang dari settings.
+var errNoSummaryClient = errors.New("agent: no turn client available for the context summary")
 
 const compactionSystemPrompt = `You summarize the earlier history of a security-scanning agent's conversation, for the agent's own context (its budget had to drop these messages). Write a compact factual digest of at most 400 words: the user's goals, decisions made, tools invoked with their key parameters, task IDs worth chaining (as task:<id>), findings with their numbers, errors, and anything left unresolved. Bullet style, no padding, no advice to the agent. Never invent anything that is not in the transcript. If a previous summary is provided, extend it — do not repeat it verbatim.`
+
+func compactionRequestMessages(prompt string) []llm.Message {
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: compactionSystemPrompt},
+		{Role: llm.RoleUser, Content: prompt},
+	}
+}
 
 // buildCompactionPrompt menyusun pesan user untuk panggilan penjumlah.
 // Ringkasan sebelumnya ikut supaya hasilnya kumulatif.
@@ -207,23 +271,46 @@ func buildCompactionPrompt(prevSummary, transcript string) string {
 // Jalur giliran memuat riwayat sekali lalu memakai snapshot yang sama untuk
 // kompaksi dan perakitan konteks (contextForTurn). Riwayat tidak berubah di
 // antara keduanya: kompaksi hanya menulis tabel compactions, bukan messages.
-func (r *Runtime) compactHistory(ctx context.Context, convID string, history []store.Message) error {
-	if r.summarize == nil {
-		return nil
-	}
+func (r *Runtime) compactHistory(ctx context.Context, client *llm.Client, convID string, history []store.Message) error {
 	rows := compactableHistory(history)
 	kept, dropped, total := historyTrim(rows, HistoryBudgetChars)
 	if total == 0 || dropped*100 <= compactionThresholdPct*total {
 		return nil
 	}
+	return r.summarizeDroppedHistory(ctx, client, convID, rows[:len(rows)-len(kept)], 0)
+}
 
-	prev, hasPrev, err := r.db.GetCompaction(ctx, convID)
+func (r *Runtime) summarizeDroppedHistory(ctx context.Context, client *llm.Client, convID string, droppedRows []store.Message, budget int) error {
+	if r.summarize == nil {
+		return nil
+	}
+	if client == nil {
+		// Tidak ada client giliran: lewati tanpa dianggap gagal. Isi
+		// percakapan tidak pernah dikirim ke route yang diselesaikan ulang.
+		return errNoSummaryClient
+	}
+	// Pembatalan oleh user kapan pun — termasuk sebelum provider dihubungi —
+	// bukan kegagalan provider. Bungkus seluruh fungsi supaya error store
+	// yang muncul karena ctx dibatalkan pun diklasifikasikan sebagai cancel.
+	if isUserCancel(ctx, ctx.Err()) {
+		return errSummaryCanceled
+	}
+	return r.summarizeDroppedHistoryLive(ctx, client, convID, droppedRows, budget)
+}
+
+func (r *Runtime) summarizeDroppedHistoryLive(ctx context.Context, client *llm.Client, convID string, droppedRows []store.Message, budget int) error {
+	prev, hasPrev, err := r.loadCompaction(ctx, convID)
 	if err != nil {
-		return err
+		// Gagal baca lokal sebelum provider dihubungi: bukan kegagalan
+		// provider. Stop tetap Stop; selain itu "tidak tersedia".
+		return classifyReadError(ctx, err)
 	}
 	prevSummary := ""
 	prevCount := 0
 	if hasPrev {
+		if prev.FormatVersion != store.CurrentCompactionFormat {
+			return fmt.Errorf("agent: unsupported saved compaction format %d", prev.FormatVersion)
+		}
 		prevSummary = prev.Summary
 		prevCount = prev.MessageCount
 	}
@@ -231,7 +318,6 @@ func (r *Runtime) compactHistory(ctx context.Context, convID string, history []s
 	// Yang perlu diringkas HANYA bagian yang jatuh keluar budget dan
 	// belum tercakup ringkasan lama. Pesan yang masih di dalam budget
 	// tidak perlu — model tetap melihat teks aslinya.
-	droppedRows := rows[:len(rows)-len(kept)]
 	toSummarize := uncoveredMessages(droppedRows, prevCoveredUntil(hasPrev, prev))
 	if len(toSummarize) == 0 {
 		// Ambang kena tapi tidak ada pesan baru di luar cakupan (semua
@@ -240,28 +326,82 @@ func (r *Runtime) compactHistory(ctx context.Context, convID string, history []s
 		return nil
 	}
 
-	transcript, lastID, included := compactionTranscript(toSummarize)
-	if lastID == "" {
-		return nil
+	if budget <= 0 {
+		budget = llm.ChatInputBudget(0)
 	}
-	summary, err := r.summarize(ctx, buildCompactionPrompt(prevSummary, transcript))
+	overhead := estimateContextTokens(compactionRequestMessages(buildCompactionPrompt(prevSummary, "")), nil)
+	remaining := budget - overhead
+	if remaining <= 0 {
+		return fmt.Errorf("%w: no room for the summary request", errSummaryTooLarge)
+	}
+	// The text estimator charges one token per three bytes, rounded up
+	// per message. The two wrapper messages are already accounted for.
+	limit := min(remaining, compactionTranscriptMaxChars/3) * 3
+	transcript, lastID, included := compactionTranscript(toSummarize, limit)
+	if lastID == "" {
+		return fmt.Errorf("%w: no transcript fits", errSummaryTooLarge)
+	}
+	summary, err := r.summarize(ctx, client, buildCompactionPrompt(prevSummary, transcript))
 	if err != nil {
+		if classified := classifySummaryError(ctx, err); classified != err {
+			return classified
+		}
 		return fmt.Errorf("agent: compaction summarizer: %w", err)
 	}
-	if summary == "" {
-		// Penjumlah kosong: simpan ringkasan lama apa adanya supaya
-		// cakupan tetap maju dan kompaksi tidak mencoba blok yang sama
-		// berulang-ulang.
-		summary = prevSummary
+	if strings.TrimSpace(summary) == "" {
+		return fmt.Errorf("agent: compaction returned an empty summary")
 	}
 	summary = truncateStr(summary, compactionSummaryMaxChars)
-	return r.db.SaveCompaction(ctx, store.CompactionRow{
+	// Penyimpanan adalah bagian dari penjumlahan, bukan langkah terpisah:
+	// Stop atau batas waktu yang jatuh saat MENULIS harus diklasifikasikan
+	// persis seperti saat meminta ke provider. Sebaliknya, kegagalan
+	// penyimpanan lokal (disk penuh, dsb.) bukan kegagalan provider —
+	// provider sudah menjawab dengan baik.
+	if err := r.db.SaveCompaction(ctx, store.CompactionRow{
 		ConversationID: convID,
 		Summary:        summary,
+		FormatVersion:  store.CurrentCompactionFormat,
 		CoveredUntil:   lastID,
 		MessageCount:   prevCount + included,
 		UpdatedAt:      time.Now().Unix(),
-	})
+	}); err != nil {
+		return classifyPersistenceError(ctx, err)
+	}
+	return nil
+}
+
+// classifyPersistenceError membedakan apa yang bisa gagal saat MENYIMPAN
+// ringkasan yang sudah berhasil dibuat:
+//   - Stop (context.Canceled dari user) → errSummaryCanceled. Bukan kegagalan
+//     provider; tidak ada jeda.
+//   - apa pun lain (disk penuh, batas waktu giliran, dsb.) → errSummaryStore.
+//     Provider SUDAH menjawab dengan baik — penyimpanan lokal yang gagal —
+//     jadi ini tidak boleh memulai jeda provider.
+var errSummaryStore = errors.New("agent: context summary could not be saved")
+
+// errSummaryUnavailable: ringkasan tersimpan TIDAK BISA DIBACA dari
+// penyimpanan lokal SEBELUM provider dihubungi. Bukan kegagalan provider
+// (tidak ada yang dikirim), bukan Stop, dan bukan gagal simpan. Tidak ada
+// jeda; tapi riwayat yang tidak bisa diakses tidak boleh dianggap "tidak
+// ada ringkasan" lalu dibuang diam-diam.
+var errSummaryUnavailable = errors.New("agent: saved context summary could not be read")
+
+// classifyReadError menglasifikasikan kegagalan baca lokal SEBELUM ada
+// percobaan ke provider. Stop tetap Stop (bukan kegagalan); batas waktu
+// giliran dan error store lain adalah "tidak tersedia" — provider sehat,
+// tidak ada jeda.
+func classifyReadError(ctx context.Context, err error) error {
+	if isUserCancel(ctx, err) || errors.Is(err, context.Canceled) {
+		return errSummaryCanceled
+	}
+	return fmt.Errorf("%w: %v", errSummaryUnavailable, err)
+}
+
+func classifyPersistenceError(ctx context.Context, err error) error {
+	if isUserCancel(ctx, err) || errors.Is(err, context.Canceled) {
+		return errSummaryCanceled
+	}
+	return fmt.Errorf("%w: %v", errSummaryStore, err)
 }
 
 // prevCoveredUntil mengekstrak penanda cakupan dari baris yang sudah

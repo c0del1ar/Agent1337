@@ -7,13 +7,14 @@ package store
 // dibaca dengan benar.
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-const latestMigrationVersion = 20
+const latestMigrationVersion = 22
 
 func openAtPath(t *testing.T, path string) *DB {
 	t.Helper()
@@ -118,6 +119,47 @@ func TestMigrationReopenIsNoOp(t *testing.T) {
 	}
 }
 
+func TestMigration22VersionsExistingCompaction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { legacy.Close() })
+	migrations, err := pendingMigrations(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := &DB{DB: legacy}
+	for _, migration := range migrations {
+		if migration.version >= 22 {
+			break
+		}
+		if err := db.apply(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := legacy.Exec(`
+		INSERT INTO compaction (conversation_id, summary, covered_until, message_count, updated_at)
+		VALUES ('workshop', 'Keep the notes.', 'm_old', 3, 100)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded := openAtPath(t, path)
+	defer upgraded.Close()
+	row, ok, err := upgraded.GetCompaction(t.Context(), "workshop")
+	want := CompactionRow{
+		ConversationID: "workshop", Summary: "Keep the notes.", CoveredUntil: "m_old",
+		MessageCount: 3, UpdatedAt: 100, FormatVersion: 1,
+	}
+	if err != nil || !ok || row != want {
+		t.Fatalf("migrated compaction = %+v, found %t, error %v; want %+v", row, ok, err, want)
+	}
+}
+
 func TestPendingMigrationsOrderingAndNames(t *testing.T) {
 	all, err := pendingMigrations(0)
 	if err != nil {
@@ -126,7 +168,7 @@ func TestPendingMigrationsOrderingAndNames(t *testing.T) {
 	if len(all) != latestMigrationVersion {
 		t.Fatalf("jumlah migrasi = %d, ingin %d", len(all), latestMigrationVersion)
 	}
-	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction", "workspaces", "reasoning", "reports", "findings", "findings_lifecycle", "traffic", "graph", "findings_retest", "private_sessions", "message_error_kind", "runs", "evidence_lookup", "investigation_links", "run_runtime"}
+	wantNames := []string{"init", "detection", "gate", "agents", "samples", "compaction", "workspaces", "reasoning", "reports", "findings", "findings_lifecycle", "traffic", "graph", "findings_retest", "private_sessions", "message_error_kind", "runs", "evidence_lookup", "investigation_links", "run_runtime", "chat_submissions", "compaction_format_version"}
 	for i, m := range all {
 		if m.version != i+1 {
 			t.Errorf("migrasi[%d].version = %d, ingin %d (harus terurut naik)", i, m.version, i+1)

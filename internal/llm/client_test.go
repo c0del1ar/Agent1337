@@ -313,6 +313,28 @@ func TestStreamChatCapturesReasoningBothStyles(t *testing.T) {
 	}
 }
 
+func TestModelInputBudgetHonorsAdvertisedLimits(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		config Config
+		budget int
+	}{
+		{"unknown", Config{}, 126976},
+		{"window includes output", Config{ContextWindowTokens: 8192}, 4096},
+		{"input cap excludes output", Config{MaxInputTokens: 4096}, 4096},
+		{"smaller input-only cap", Config{ContextWindowTokens: 8192, MaxInputTokens: 3000}, 3000},
+		{"smaller total window", Config{ContextWindowTokens: 8192, MaxInputTokens: 8000}, 4096},
+		{"published window cannot raise app ceiling", Config{ContextWindowTokens: 1000000}, 126976},
+		{"very small window remains bounded", Config{ContextWindowTokens: 1}, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := New(test.config).InputBudget(); got != test.budget {
+				t.Fatalf("input budget = %d, want %d", got, test.budget)
+			}
+		})
+	}
+}
+
 // TestReasoningEffortSentOnlyWhenSet: field reasoning_effort hanya ikut
 // request bila diisi (Auto = kosong) — endpoint ketat menolak param tak
 // dikenal, jadi ketidakhadirannya harus terjamin.

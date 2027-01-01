@@ -1,19 +1,12 @@
 // File/folder attachment and mention bindings.
 
 import { asArray, callBinding, hasBackend } from "./core";
-import type { AttachmentInfo, MentionInfo } from "./types/attachments";
-
-export async function attachmentPreview(
-  attachmentId: string,
-): Promise<string[]> {
-  if (!hasBackend()) return [];
-  return asArray(await callBinding<string[] | null>("AttachmentPreview", attachmentId));
-}
+import type { AttachmentInfo, ChatFilePreview, MentionInfo } from "./types/attachments";
 
 export async function attachmentPick(
   // "auto": satu tombol attach global — backend mendeteksi jenis dari
   // isi file (image → vision, teks → targets, biner → sample).
-  kind: "auto" | "targets" | "sample" | "image",
+  kind: "auto" | "targets" | "sample" | "image" | "reference",
   convId = "",
 ): Promise<AttachmentInfo | null> {
   if (!hasBackend()) return null;
@@ -42,4 +35,25 @@ export async function conversationMentions(
 ): Promise<MentionInfo[]> {
   if (!hasBackend()) return [];
   return asArray(await callBinding<MentionInfo[] | null>("ConversationMentions", convId, root, stagedIds));
+}
+
+
+export function chatPreview(conversationId: string, reference: string): Promise<ChatFilePreview> {
+  return callBinding<ChatFilePreview>("ChatPreview", conversationId, reference);
+}
+
+export function chatDraftAttachmentPreview(conversationId: string, attachmentId: string): Promise<ChatFilePreview> {
+  return callBinding<ChatFilePreview>("ChatDraftAttachmentPreview", conversationId, attachmentId);
+}
+
+export function chatReleaseDraftAttachmentPreview(conversationId: string, attachmentId: string): Promise<void> {
+  return callBinding<void>("ChatReleaseDraftAttachmentPreview", conversationId, attachmentId);
+}
+
+export function chatChoosePreview(conversationId: string): Promise<ChatFilePreview | null> {
+  return callBinding<ChatFilePreview | null>("ChatChoosePreview", conversationId);
+}
+
+export function chatOpenPreview(conversationId: string, reference: string): Promise<void> {
+  return callBinding<void>("ChatOpenPreview", conversationId, reference);
 }

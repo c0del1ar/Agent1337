@@ -34,9 +34,6 @@ const (
 	MaxConcurrentWorkers = 10
 	MaxAgentDepth        = 3
 
-	// Batas per-worker supaya objective yang macet tidak memakai token
-	// tanpa henti.
-	WorkerMaxIterations = 12
 	// Worker yang tidak menjawab dalam batas ini ditutup supaya collect
 	// tidak menggantung selamanya.
 	WorkerTimeout = 10 * time.Minute
@@ -361,7 +358,6 @@ func (r *Runtime) runWorker(ctx context.Context, cancel context.CancelFunc, agen
 		convID:     workConvID,
 		taskConvID: taskConvID,
 		agentID:    agentID,
-		maxIter:    WorkerMaxIterations,
 		emit:       false, // worker bukan giliran user
 		// Worker juga menjalankan tool call paralel: batas Smart Agent
 		// berlaku sama di sini, kalau tidak worker bisa menumpuk beban
@@ -863,12 +859,21 @@ func (r *Runtime) CancelAgent(ctx context.Context, agentID string) error {
 // rantai cancel ke worker sengaja diputus (worker hidup melewati akhir
 // giliran, lihat opSpawn), jadi Stop harus membatalk mereka eksplisit.
 func (r *Runtime) StopTurn(ctx context.Context, convID string) error {
+	return r.StopRun(ctx, convID, "")
+}
+
+// StopRun ignores a stale stop request after its run has already ended.
+func (r *Runtime) StopRun(ctx context.Context, convID, runID string) error {
 	r.turnStateMu.Lock()
-	tc := r.turnCancels[convID]
-	r.turnStateMu.Unlock()
-	if tc != nil {
-		tc()
+	turn := r.turnCancels[convID]
+	if runID != "" && turn.runID != runID {
+		r.turnStateMu.Unlock()
+		return nil
 	}
+	if turn.cancel != nil {
+		turn.cancel()
+	}
+	r.turnStateMu.Unlock()
 	agents, err := r.db.ListAgentsByConversation(ctx, convID)
 	if err != nil {
 		return err
@@ -876,6 +881,9 @@ func (r *Runtime) StopTurn(ctx context.Context, convID string) error {
 	r.cancelsMu.Lock()
 	var cancels []context.CancelFunc
 	for _, a := range agents {
+		if runID != "" && a.RunID != runID {
+			continue
+		}
 		if c := r.cancels[a.ID]; c != nil {
 			cancels = append(cancels, c)
 		}
@@ -914,6 +922,9 @@ func (r *Runtime) setTurnCtx(convID, orchID string) {
 // canceled. Tanpa ini cap "worker aktif" terkunci selamanya setelah aplikasi
 // ditutup di tengah giliran.
 func (r *Runtime) Recovery(ctx context.Context) error {
+	if err := r.db.InterruptChatSubmissions(ctx); err != nil {
+		return err
+	}
 	stale, err := r.db.ListUnfinishedAgents(ctx)
 	if err != nil {
 		return err

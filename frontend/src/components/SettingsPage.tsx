@@ -238,6 +238,7 @@ export function SettingsPage({
                 copiedPath={workspace.copiedPath}
                 workspaceError={workspace.workspaceError}
                 onCopyPath={workspace.copyPath}
+                onManageSkills={onOpenLibrarySkills}
                 onToggleTheme={onToggleTheme}
                 onToggleShowThinking={onToggleShowThinking}
               />

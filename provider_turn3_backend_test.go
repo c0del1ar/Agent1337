@@ -1062,15 +1062,15 @@ func TestSameRouteModelCacheRejectsLateWrites(t *testing.T) {
 	cfg := providerRouteConfig{Fingerprint: "same"}
 	old := app.beginProviderVerification()
 	newer := app.beginProviderVerification()
-	app.setModelsCacheAt(newer, cfg, []string{"new"})
-	app.setModelsCacheAt(old, cfg, []string{"old"})
-	if got := app.cachedModels(cfg); len(got) != 1 || got[0] != "new" {
+	app.setModelsCacheAt(newer, cfg, []providerapi.ModelInfo{{ID: "new"}})
+	app.setModelsCacheAt(old, cfg, []providerapi.ModelInfo{{ID: "old"}})
+	if got, _ := app.cachedModels(cfg); len(got) != 1 || got[0] != "new" {
 		t.Fatalf("late result replaced newer models: %v", got)
 	}
 	pending := app.beginProviderVerification()
 	app.clearModelsCache()
-	app.setModelsCacheAt(pending, cfg, []string{"stale"})
-	if got := app.cachedModels(cfg); len(got) != 0 {
+	app.setModelsCacheAt(pending, cfg, []providerapi.ModelInfo{{ID: "stale"}})
+	if got, _ := app.cachedModels(cfg); len(got) != 0 {
 		t.Fatalf("late result repopulated cleared cache: %v", got)
 	}
 }

@@ -19,6 +19,7 @@ const EXPECTED_EVENTS = [
   "task:gate_decision",
   "workspace:recovered",
   "chat:turn_start",
+  "chat:context",
   "chat:delta",
   "chat:thought",
   "chat:done",
@@ -147,14 +148,14 @@ afterEach(() => {
 });
 
 describe("useRuntimeEvents", () => {
-  it("registers all 25 central events once in the preserved order", () => {
+  it("registers all 26 central events once in the preserved order", () => {
     const h = createHarness();
     renderHook(() => useRuntimeEvents(h.deps));
 
-    expect(h.subscriptions).toHaveLength(25);
-    expect(h.active()).toHaveLength(25);
+    expect(h.subscriptions).toHaveLength(26);
+    expect(h.active()).toHaveLength(26);
     expect(h.subscriptions.map((s) => s.name)).toEqual(EXPECTED_EVENTS);
-    expect(new Set(h.subscriptions.map((s) => s.name)).size).toBe(25);
+    expect(new Set(h.subscriptions.map((s) => s.name)).size).toBe(26);
   });
 
   it("routes every direct event payload to the matching bound callback", async () => {
@@ -326,6 +327,55 @@ describe("useRuntimeEvents", () => {
     expect(state.turnRetrying).toEqual({ attempt: 1, max: 3, error: "connection reset" });
   });
 
+  it("flushes pending stream data before an in-turn chat:context notice", () => {
+    const frames = stubAnimationFrames();
+    useChatStore.getState().setActive({
+      id: "c1",
+      title: "T",
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [],
+    });
+    const h = createHarness();
+    h.deps.applyDelta = useChatStore.getState().applyDelta;
+    renderHook(() => useRuntimeEvents(h.deps));
+    act(() => {
+      useChatStore.getState().applyTurnStart({ convId: "c1", runId: "run-1", msgId: "m1" });
+    });
+
+    // Text streams first, then the loop compacts in-turn and reports it.
+    h.fire("chat:delta", { convId: "c1", msgId: "m1", delta: "Checking the workspace. " });
+    expect(useChatStore.getState().turnSegments).toEqual([]);
+    h.fire("chat:context", {
+      convId: "c1", runId: "run-1", estimatedTokens: 9000, inputBudget: 16000,
+      omittedMessages: 0, compactedMessages: 0,
+      inTurn: { revision: 1, exchanges: 2, disposition: "condensed", estimatedTokens: 9000, inputBudget: 16000 },
+    });
+
+    // The earlier text is in the timeline before the notice is applied.
+    let state = useChatStore.getState();
+    expect(state.turnSegments).toEqual([{ kind: "text", text: "Checking the workspace. " }]);
+    expect(state.contextNotice?.inTurn).toMatchObject({ revision: 1, exchanges: 2, disposition: "condensed" });
+
+    // A second in-turn update for the same run merges; a stale one is dropped.
+    h.fire("chat:context", {
+      convId: "c1", runId: "run-1", estimatedTokens: 9500, inputBudget: 16000,
+      omittedMessages: 0, compactedMessages: 0,
+      inTurn: { revision: 2, exchanges: 4, disposition: "summary", estimatedTokens: 9500, inputBudget: 16000 },
+    });
+    h.fire("chat:context", {
+      convId: "c1", runId: "run-1", estimatedTokens: 8000, inputBudget: 16000,
+      omittedMessages: 0, compactedMessages: 0,
+      inTurn: { revision: 1, exchanges: 1, disposition: "omitted", estimatedTokens: 8000, inputBudget: 16000 },
+    });
+    state = useChatStore.getState();
+    expect(state.contextNotice?.inTurn).toMatchObject({ revision: 2, exchanges: 4, disposition: "summary" });
+    expect(state.contextNotice?.estimatedTokens).toBe(9500);
+
+    frames.run();
+    expect(useChatStore.getState().contextNotice?.inTurn).toMatchObject({ revision: 2 });
+  });
+
   it("flushes pending stream data before unsubscribing and offs every subscription once", () => {
     stubAnimationFrames();
     const h = createHarness();
@@ -347,7 +397,7 @@ describe("useRuntimeEvents", () => {
     const first = renderHook(() => useRuntimeEvents(h.deps), { wrapper });
 
     // StrictMode may run setup -> cleanup -> setup; only one active copy may remain.
-    expect(h.active()).toHaveLength(25);
+    expect(h.active()).toHaveLength(26);
     expect(h.active().map((s) => s.name)).toEqual(EXPECTED_EVENTS);
     expect(h.subscriptions.every((s) => (s.active ? s.offCalls === 0 : s.offCalls === 1))).toBe(true);
     await act(async () => {
@@ -363,7 +413,7 @@ describe("useRuntimeEvents", () => {
 
     // Remount after cleanup: old handlers stay removed, new set is not duplicated.
     const second = renderHook(() => useRuntimeEvents(h.deps), { wrapper });
-    expect(h.active()).toHaveLength(25);
+    expect(h.active()).toHaveLength(26);
     expect(h.active().map((s) => s.name)).toEqual(EXPECTED_EVENTS);
     expect(h.subscriptions.every((s) => (s.active ? s.offCalls === 0 : s.offCalls === 1))).toBe(true);
     await act(async () => {
@@ -402,8 +452,8 @@ describe("useRuntimeEvents", () => {
     renderHook(() => useRuntimeEvents(h.deps));
 
     expect(starts).toEqual(["taskList", "conversationList"]);
-    expect(subsAtTaskList).toBe(25);
-    expect(subsAtConversationList).toBe(25);
+    expect(subsAtTaskList).toBe(26);
+    expect(subsAtConversationList).toBe(26);
     expect(h.deps.hydrateTasks).not.toHaveBeenCalled();
     expect(h.deps.setConversations).not.toHaveBeenCalled();
 
@@ -446,13 +496,13 @@ describe("useRuntimeEvents", () => {
   it("does not resubscribe or rehydrate on rerender with stable dependencies", () => {
     const h = createHarness();
     const { rerender } = renderHook(() => useRuntimeEvents(h.deps));
-    expect(h.subscriptions).toHaveLength(25);
+    expect(h.subscriptions).toHaveLength(26);
     expect(h.deps.taskList).toHaveBeenCalledTimes(1);
     expect(h.deps.conversationList).toHaveBeenCalledTimes(1);
 
     rerender();
 
-    expect(h.subscriptions).toHaveLength(25);
+    expect(h.subscriptions).toHaveLength(26);
     expect(h.deps.taskList).toHaveBeenCalledTimes(1);
     expect(h.deps.conversationList).toHaveBeenCalledTimes(1);
   });

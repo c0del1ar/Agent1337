@@ -9,6 +9,9 @@ import { EmptyState } from "./chat/EmptyState";
 import { MessageErrorBoundary } from "./chat/MessageErrorBoundary";
 import { MessageView, messageKey } from "./chat/MessageView";
 import { LiveTurn } from "./chat/LiveTurn";
+import { ContextAnnouncer, TurnContextNotice } from "./chat/TurnContextNotice";
+import { ResponseOutcome } from "./chat/ResponseOutcome";
+import { useChatFollow } from "./chat/useChatFollow";
 import { AskUserCard, ElicitForm } from "./chat/UserPrompts";
 import { AssessmentSummaryCard } from "./chat/AssessmentSummaryCard";
 
@@ -18,7 +21,7 @@ export { ZCodeToolRow } from "./chat/ZCodeToolRow";
 
 export interface ChatAreaProps {
   busy: boolean;
-  onRetry: (text: string) => void;
+  onRetry: (messageId: string) => void;
   onContinue: () => void;
   /**
    * Tampilkan blok "Thought process" (live dan di riwayat). Dimatikan lewat
@@ -49,25 +52,29 @@ export function ChatArea({
 }: ChatAreaProps) {
   const activeConvId = useChatStore((s) => s.activeConvId);
   const loadingConv = useChatStore((s) => s.loadingConv);
+  const historyError = useChatStore((s) => s.historyError);
+  const refreshHistory = useChatStore((s) => s.refreshHistory);
   const messages = useChatStore((s) => s.messages);
   const conversations = useChatStore((s) => s.conversations);
   const streaming = useChatStore((s) => s.streaming);
   const finalizing = useChatStore((s) => s.finalizing);
   const chatError = useChatStore((s) => s.chatError);
   const dismissChatError = useChatStore((s) => s.dismissChatError);
-  const turnCapped = useChatStore((s) => s.turnCapped);
+  const turnPartial = useChatStore((s) => s.turnPartial);
+  const partialRunId = useChatStore((s) => s.partialRunId);
+  const contextNotice = useChatStore((s) => s.contextNotice);
+  const contextAnnouncement = useChatStore((s) => s.contextAnnouncement);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
   const elicitations = useChatStore((s) => s.elicitations);
   const asks = useChatStore((s) => s.asks);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const prevConvIdRef = useRef<string | null>(activeConvId);
-  const prevMsgCountRef = useRef<number>(messages.length);
+  const showTranscript = !loadingConv && historyError !== "load" &&
+    (messages.length > 0 || busy || streaming || finalizing);
+  const follow = useChatFollow(activeConvId, showTranscript);
+  const { scrollRef, onActivity: followStream } = follow;
   // Kunci pesan → elemen di timeline, untuk lompatan dari rail riwayat.
   const anchorsRef = useRef(new Map<string, HTMLElement>());
 
-  const [isPinned, setIsPinned] = useState(true);
-  const [hasNewMessages, setHasNewMessages] = useState(false);
   const [dismissedErrorKeys, setDismissedErrorKeys] = useState<Set<string>>(() => new Set());
   const taskMap = useTaskStore((s) => s.tasks);
   const pendingGateTasks = useMemo(
@@ -80,116 +87,27 @@ export function ChatArea({
       ),
     [taskMap, activeConvId],
   );
-  const isPinnedRef = useRef(true);
-  // Follow stream ter-batch rAF: satu penulisan scrollTop per frame,
-  // bukan per fragmen (kontrak scroll DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §4.1).
-  const followRafRef = useRef(0);
-
-  const FOLLOW_THRESHOLD = 120;
-
-  // Satu-satunya evaluator keadaan pin. Scroll dari elemen DALAM container
-  // (thought box, code block) bubble ke sini dan SELALU diabaikan — mereka
-  // punya kepemilikan scroll sendiri.
-  const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    const el = scrollRef.current;
-    if (!el || e.target !== el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const pinned = distanceFromBottom <= FOLLOW_THRESHOLD;
-    isPinnedRef.current = pinned;
-    setIsPinned(pinned);
-    if (pinned) {
-      setHasNewMessages(false);
-    }
-  }, []);
-
-  // Wheel ke atas adalah NIAT membaca ke belakang: lepas pin seketika,
-  // sebelum event scroll (dan fragmen stream berikutnya) sempat membalikkan
-  // keadaan. Inilah yang membunuh "nyangkut ke bawah mulu".
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.deltaY < 0 && isPinnedRef.current) {
-      isPinnedRef.current = false;
-      setIsPinned(false);
-    }
-  }, []);
-
-  // When changing conversation, reset pinning state and immediately jump to bottom
+  useEffect(() => setDismissedErrorKeys(new Set()), [activeConvId]);
+  const lastMessage = messages.at(-1);
+  const lastMessageId = lastMessage ? messageKey(lastMessage, messages.length - 1) : null;
+  const lastActivity = useRef<{
+    conversationId: string | null;
+    messageId: string | null;
+    pending: number;
+  } | null>(null);
+  const pendingCount = pendingGateTasks.length + elicitations.length + asks.length;
   useEffect(() => {
-    if (prevConvIdRef.current !== activeConvId) {
-      prevConvIdRef.current = activeConvId;
-      setDismissedErrorKeys(new Set());
-      isPinnedRef.current = true;
-      setIsPinned(true);
-      setHasNewMessages(false);
-      prevMsgCountRef.current = messages.length;
-      if (scrollRef.current) {
-        // EmptyState (no messages) starts at the top so its posture bar and
-        // scope hint are visible; conversations with messages jump to bottom.
-        scrollRef.current.scrollTop =
-          messages.length === 0 ? 0 : scrollRef.current.scrollHeight;
-      }
+    const previous = lastActivity.current;
+    lastActivity.current = showTranscript
+      ? { conversationId: activeConvId, messageId: lastMessageId, pending: pendingCount }
+      : null;
+    if (showTranscript && previous?.conversationId === activeConvId &&
+        (previous.messageId !== lastMessageId || previous.pending < pendingCount)) {
+      followStream();
     }
-  }, [activeConvId, messages.length]);
+  }, [showTranscript, activeConvId, lastMessageId, pendingCount, followStream]);
 
-  // When messages or live stream content arrives:
-  // If user is pinned to bottom: smoothly maintain bottom scroll
-  // If user scrolled up to read earlier messages: NEVER hijack scroll, flag hasNewMessages
-  //
-  // Teks live TIDAK menambah messages (baris DB baru ditulis saat
-  // chat:done), jadi LiveTurn melapor lewat onActivity tiap fragmen
-  // terkumpul. Callback-nya imperatif: tidak ada state yang ditulis di sini,
-  // sehingga langganan state stream tetap terkunci di leaf LiveTurn.
-  const followStream = useCallback(() => {
-    if (!isPinnedRef.current) {
-      setHasNewMessages(true);
-      return;
-    }
-    if (followRafRef.current) return;
-    followRafRef.current = requestAnimationFrame(() => {
-      followRafRef.current = 0;
-      const el = scrollRef.current;
-      if (el && isPinnedRef.current) el.scrollTop = el.scrollHeight;
-    });
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (followRafRef.current) cancelAnimationFrame(followRafRef.current);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (prevConvIdRef.current !== activeConvId) return;
-
-    if (isPinnedRef.current) {
-      if (scrollRef.current) {
-        if (messages.length === 0 && !streaming) {
-          scrollRef.current.scrollTop = 0;
-        } else {
-          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-        }
-      }
-    } else {
-      if (messages.length > prevMsgCountRef.current || streaming) {
-        setHasNewMessages(true);
-      }
-    }
-    prevMsgCountRef.current = messages.length;
-  }, [activeConvId, messages, streaming]);
-
-  const scrollToBottom = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    // behavior:"smooth" in scrollTo options ignores CSS scroll-behavior, so
-    // reduced motion must be checked here (DESIGN/history/visual/UI_OBSIDIAN_SOLID.md §2).
-    const reduceMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    el.scrollTo({ top: el.scrollHeight, behavior: reduceMotion ? "auto" : "smooth" });
-    isPinnedRef.current = true;
-    setIsPinned(true);
-    setHasNewMessages(false);
-  }, []);
+  const pendingGateIds = useMemo(() => new Set(pendingGateTasks.map((task) => task.id)), [pendingGateTasks]);
 
   // Satu tanda per pesan user di rail riwayat. Teksnya dirapatkan supaya
   // tooltip tetap satu baris walau pesannya multi-baris.
@@ -203,20 +121,28 @@ export function ChatArea({
   );
 
   const renderedMessages = useMemo(() => {
-    const list: Array<{ m: (typeof messages)[number]; key: string; retryText?: string }> = [];
-    let lastUser = "";
+    const list: Array<{ m: (typeof messages)[number]; key: string }> = [];
     messages.forEach((m, idx) => {
       if (!m) return;
-      if (m.role === "user") lastUser = m.content;
       const key = messageKey(m, idx);
       const isActiveError = Boolean(
         chatError && m.role === "system_error" && m.content === chatError.message,
       );
       if (m.role === "system_error" && (isActiveError || dismissedErrorKeys.has(key))) return;
-      list.push({ m, key, retryText: m.role === "system_error" ? lastUser : undefined });
+      list.push({ m, key });
     });
     return list;
   }, [messages, chatError, dismissedErrorKeys]);
+
+  const liveOutcome = turnPartial || undefined;
+  const canContinue = liveOutcome === "partial" || liveOutcome === "context_limit";
+  const latestResponse = useMemo(
+    () => [...renderedMessages].reverse().find(({ m }) => m.role === "assistant"),
+    [renderedMessages],
+  );
+  const outcomeRowKey = !streaming && !finalizing && liveOutcome && latestResponse?.m.responseState === liveOutcome &&
+      (!partialRunId || latestResponse.m.runId === partialRunId)
+    ? latestResponse.key : undefined;
 
   const dismissStickyError = useCallback(() => {
     if (!chatError) return;
@@ -236,25 +162,33 @@ export function ChatArea({
 
   // Panel sticky dirender di SEMUA jalur (percakapan kosong, memuat,
   // normal) supaya satu kegagalan tidak berpindah tempat atau hilang.
+  const historyNotice = historyError ? (
+    <div className="chat-error-dock" role="alert">
+      <p>{historyError === "load" ? "Could not load this conversation." : "Could not refresh conversation history."}</p>
+      <button type="button" className="chat-error-btn" onClick={() => void refreshHistory()}>
+        Retry history
+      </button>
+    </div>
+  ) : null;
   const stickyError = chatError ? (
     <ChatErrorPanel
       error={chatError}
       onDismiss={dismissStickyError}
       onContinue={onContinue}
       onRetry={onRetry}
-      hasUserMessage={messages.some((m) => m.role === "user")}
     />
   ) : null;
 
-  if (loadingConv) {
+  if (loadingConv || historyError === "load") {
     return (
       <div className="chat-area-wrapper pp-chat">
         <div className="chat-scroll" ref={scrollRef} key="loading">
           <div className="chat-inner">
-            <div className="zcode-loading-convo">
+            {loadingConv && <div className="zcode-loading-convo" role="status">
               <span className="zcode-spin">⟳</span>
               <span>Loading conversation…</span>
-            </div>
+            </div>}
+            {historyNotice}
           </div>
         </div>
         {stickyError}
@@ -285,6 +219,7 @@ export function ChatArea({
               </div>
             </div>
           </div>
+          {historyError === "refresh" && historyNotice}
           {stickyError}
         </div>
       );
@@ -304,6 +239,7 @@ export function ChatArea({
             />
           </div>
         </div>
+        {historyError === "refresh" && historyNotice}
         {stickyError}
       </div>
     );
@@ -324,18 +260,29 @@ export function ChatArea({
           tabIndex={0}
           aria-label="Chat messages history"
           ref={scrollRef}
-          onScroll={handleScroll}
-          onWheel={handleWheel}
+          onScroll={follow.onScroll}
+          onWheel={follow.onWheel}
+          onKeyDown={follow.onKeyDown}
+          onFocus={(event) => {
+            // Cancel any pending transcript jump before the browser scrolls
+            // a nested reader into view. End then belongs to that reader.
+            const transcript = event.currentTarget;
+            if (transcript.scrollHeight > transcript.clientHeight &&
+                event.target.matches(".zcode-foldout-terminal, .chat-input-receipt pre")) {
+              follow.pause();
+            }
+          }}
           key={activeConvId || "active"}
         >
           <div className="chat-inner">
-            {renderedMessages.map(({ m, key, retryText }) => (
+            {renderedMessages.map(({ m, key }) => (
               // Anchor rail riwayat: pembungkus ini satu-satunya
               // penanda posisi pesan di DOM. Dibersihkan saat elemen
               // dilepas supaya peta tidak menahan node mati.
               <div
                 key={key}
                 data-nav-anchor={key}
+                tabIndex={-1}
                 ref={(el) => {
                   if (el) anchorsRef.current.set(key, el);
                   else anchorsRef.current.delete(key);
@@ -345,8 +292,10 @@ export function ChatArea({
                   <MessageView
                     m={m}
                     showThinking={showThinking}
-                    onRetry={onRetry}
-                    retryText={retryText}
+                    approvalPending={m.toolResults?.some((result) => result.taskId && pendingGateIds.has(result.taskId))}
+                    announceOutcome={key === outcomeRowKey}
+                    onContinue={key === outcomeRowKey && canContinue ? onContinue : undefined}
+                    onRetry={chatError?.userMessageId === m.id ? undefined : onRetry}
                   />
                 </MessageErrorBoundary>
               </div>
@@ -354,8 +303,32 @@ export function ChatArea({
             {/* finalizing = giliran sudah selesai, riwayat DB belum tiba:
                 timeline live tetap tampil (tanpa spinner) sampai baris
                 final menggantikannya dalam satu update. */}
+            {/* Live region for in-turn adjustments. Mounted for the whole
+                active turn, BEFORE any adjustment, so the first announcement
+                is a change inside an existing region. Empty text = silent. */}
             {(streaming || finalizing) && (
-              <LiveTurn showThinking={showThinking} onActivity={followStream} />
+              <ContextAnnouncer text={contextAnnouncement} />
+            )}
+            {contextNotice && (
+              <TurnContextNotice
+                notice={contextNotice}
+                hasMessage={(id) => renderedMessages.some(({ key }) => key === id)}
+                onJump={(id) => {
+                  const anchor = anchorsRef.current.get(id);
+                  const transcript = scrollRef.current;
+                  if (!anchor || !transcript) return;
+                  follow.pause();
+                  anchor.focus({ preventScroll: true });
+                  transcript.scrollTop += anchor.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 12;
+                }}
+              />
+            )}
+            {(streaming || finalizing) && (
+              <LiveTurn
+                showThinking={showThinking}
+                onActivity={followStream}
+                waiting={pendingGateTasks.length ? "approval" : (asks.length || elicitations.length) ? "input" : undefined}
+              />
             )}
             {elicitations.map((e) => (
               <MessageErrorBoundary key={e.id}>
@@ -367,14 +340,10 @@ export function ChatArea({
                 <AskUserCard e={e} />
               </MessageErrorBoundary>
             ))}
-            {turnCapped && !streaming && (
-              <div className="banner banner--info" role="status">
-                The agent hit the iteration cap and stopped mid-task. Its partial work is kept in
-                this conversation.
-                <button className="btn btn--ghost" onClick={onContinue}>
-                  Continue
-                </button>
-              </div>
+            {liveOutcome && !streaming && !outcomeRowKey && (
+              <ResponseOutcome outcome={liveOutcome} live
+                action={canContinue && <button type="button" className="btn btn--ghost" onClick={onContinue}>Continue</button>}
+              />
             )}
             {!streaming && (turnAwaitingGate || pendingGateTasks.length > 0) && (
               <div className="banner banner--warn gate-paused-banner" role="status">
@@ -403,23 +372,24 @@ export function ChatArea({
           items={navItems}
           scrollRef={scrollRef}
           anchors={anchorsRef}
+          onJump={follow.pause}
         />
 
-        {!isPinned && (
+        {!follow.isPinned && (
           <button
             type="button"
-            className={`chat-scroll-bottom-btn ${hasNewMessages ? "chat-scroll-bottom-btn--unread" : ""}`}
-            onClick={scrollToBottom}
-            title="Scroll to bottom"
-            aria-label="Scroll to latest messages"
+            className={`chat-scroll-bottom-btn ${follow.hasNewActivity ? "chat-scroll-bottom-btn--unread" : ""}`}
+            onClick={follow.jumpToLatest}
+            aria-label="Jump to latest messages"
           >
             <ArrowDownIcon size={14} />
-            <span>{hasNewMessages ? "New messages ↓" : "Scroll to bottom"}</span>
+            <span>{follow.hasNewActivity ? "New activity · Jump to latest" : "Jump to latest"}</span>
           </button>
         )}
       </div>
 
-      {stickyError}
+      {historyError === "refresh" && historyNotice}
+        {stickyError}
     </div>
   );
 }

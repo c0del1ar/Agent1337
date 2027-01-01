@@ -54,10 +54,6 @@ export function AttachmentPickFolder(arg1) {
   return window['go']['main']['App']['AttachmentPickFolder'](arg1);
 }
 
-export function AttachmentPreview(arg1) {
-  return window['go']['main']['App']['AttachmentPreview'](arg1);
-}
-
 export function AuditExport() {
   return window['go']['main']['App']['AuditExport']();
 }
@@ -98,8 +94,28 @@ export function BugHuntingStatus(arg1) {
   return window['go']['main']['App']['BugHuntingStatus'](arg1);
 }
 
+export function ChatChoosePreview(arg1) {
+  return window['go']['main']['App']['ChatChoosePreview'](arg1);
+}
+
 export function ChatContinue(arg1) {
   return window['go']['main']['App']['ChatContinue'](arg1);
+}
+
+export function ChatContinueRun(arg1, arg2) {
+  return window['go']['main']['App']['ChatContinueRun'](arg1, arg2);
+}
+
+export function ChatDraftAttachmentPreview(arg1, arg2) {
+  return window['go']['main']['App']['ChatDraftAttachmentPreview'](arg1, arg2);
+}
+
+export function ChatOpenPreview(arg1, arg2) {
+  return window['go']['main']['App']['ChatOpenPreview'](arg1, arg2);
+}
+
+export function ChatPreview(arg1, arg2) {
+  return window['go']['main']['App']['ChatPreview'](arg1, arg2);
 }
 
 export function ChatQueueList() {
@@ -110,16 +126,40 @@ export function ChatQueueRemove(arg1) {
   return window['go']['main']['App']['ChatQueueRemove'](arg1);
 }
 
+export function ChatReleaseDraftAttachmentPreview(arg1, arg2) {
+  return window['go']['main']['App']['ChatReleaseDraftAttachmentPreview'](arg1, arg2);
+}
+
 export function ChatRetry(arg1, arg2, arg3) {
   return window['go']['main']['App']['ChatRetry'](arg1, arg2, arg3);
+}
+
+export function ChatRetryMessage(arg1, arg2) {
+  return window['go']['main']['App']['ChatRetryMessage'](arg1, arg2);
+}
+
+export function ChatRetrySave(arg1, arg2) {
+  return window['go']['main']['App']['ChatRetrySave'](arg1, arg2);
 }
 
 export function ChatSend(arg1, arg2, arg3) {
   return window['go']['main']['App']['ChatSend'](arg1, arg2, arg3);
 }
 
+export function ChatSkills(arg1, arg2) {
+  return window['go']['main']['App']['ChatSkills'](arg1, arg2);
+}
+
 export function ChatStop(arg1) {
   return window['go']['main']['App']['ChatStop'](arg1);
+}
+
+export function ChatStopRun(arg1, arg2) {
+  return window['go']['main']['App']['ChatStopRun'](arg1, arg2);
+}
+
+export function ChatSubmit(arg1) {
+  return window['go']['main']['App']['ChatSubmit'](arg1);
 }
 
 export function ConversationCreate(arg1) {

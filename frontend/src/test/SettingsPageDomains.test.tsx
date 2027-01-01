@@ -39,6 +39,13 @@ afterEach(() => {
 });
 
 describe("SettingsPage lifecycle and navigation", () => {
+  it("opens the canonical Skills library from General", () => {
+    const onOpenLibrarySkills = vi.fn();
+    renderSettings({ onOpenLibrarySkills });
+    fireEvent.click(screen.getByRole("button", { name: "Manage skills" }));
+    expect(onOpenLibrarySkills).toHaveBeenCalledOnce();
+  });
+
   it("resolves provider identity before requesting managed balance on open", async () => {
     const calls: string[] = [];
     vi.spyOn(wails, "providerGet").mockImplementation(async () => {

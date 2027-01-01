@@ -7,12 +7,19 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"agent1337/internal/llm"
+	"agent1337/internal/providerapi"
 	"agent1337/internal/store"
 )
 
@@ -104,5 +111,86 @@ func TestBuildContextHistoryDoesNotResendImages(t *testing.T) {
 		if len(m.Images) > 0 {
 			t.Errorf("pesan[%d] membawa gambar saat pemutaran ulang riwayat — image harus turn-scoped", i)
 		}
+	}
+}
+
+func TestApprovedImageRejectsChangedContentDuringRetry(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "")
+	ctx := t.Context()
+	conversation, err := db.CreateConversation(ctx, "Diagram notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := writeTestImage(t, "diagram.png")
+	image.SHA256 = fmt.Sprintf("%x", sha256.Sum256(tinyPNG))
+	message := store.Message{
+		ID: "image-message", ConversationID: conversation.ID, Role: "user", Content: "Describe the diagram",
+		SubmissionID: "approved-image", Attachments: []string{image.ID},
+		Inputs: []store.MessageInput{{ID: image.ID, Name: image.Filename, Kind: "image"}},
+	}
+	if err := db.InsertMessage(ctx, message); err != nil {
+		t.Fatal(err)
+	}
+	attached := []store.Attachment{image}
+	budget := llm.ChatInputBudget(0)
+	msgs, _, err := rt.prepareChatContext(ctx, rt.testSummaryClient(), conversation.ID, message.Content, attached, message.ID, budget, false)
+	if err != nil || len(msgs) == 0 || len(msgs[len(msgs)-1].Images) != 1 {
+		t.Fatalf("approved image was not prepared: %v", err)
+	}
+	if err := os.WriteFile(image.Path, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRedit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	msgs, _, err = rt.prepareChatContext(ctx, rt.testSummaryClient(), conversation.ID, message.Content, attached, message.ID, budget, false)
+	if !errors.Is(err, errChatImageChanged) || len(msgs) != 0 {
+		t.Fatalf("retry accepted modified image content: %v", err)
+	}
+	if err := os.Remove(image.Path); err != nil {
+		t.Fatal(err)
+	}
+	msgs, _, err = rt.prepareChatContext(ctx, rt.testSummaryClient(), conversation.ID, message.Content, attached, message.ID, budget, false)
+	if !errors.Is(err, errChatImageUnavailable) || len(msgs) != 0 {
+		t.Fatalf("retry accepted a missing image: %v", err)
+	}
+}
+
+func TestRetryBlocksAnImageWhenTheSelectedModelRejectsIt(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("the provider received a request for an unsupported image")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	rt, db, events := newTestRuntimeWithLLM(t, server.URL)
+	rt.client = func(context.Context) (*llm.Client, error) {
+		return llm.New(llm.Config{
+			BaseURL: server.URL, Model: "text-only", ImageInput: providerapi.ImageUnsupported,
+		}), nil
+	}
+	ctx := t.Context()
+	conversation, err := db.CreateConversation(ctx, "Diagram notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := writeTestImage(t, "diagram.png")
+	image.SHA256 = fmt.Sprintf("%x", sha256.Sum256(tinyPNG))
+	if err := db.InsertAttachment(ctx, image); err != nil {
+		t.Fatal(err)
+	}
+	message := store.Message{
+		ID: "image-message", ConversationID: conversation.ID, Role: "user", Content: "Describe the diagram",
+		SubmissionID: "approved-image", SubmissionState: "failed", Attachments: []string{image.ID},
+		Inputs: []store.MessageInput{{ID: image.ID, Name: image.Filename, Kind: "image"}},
+	}
+	if err := db.InsertMessage(ctx, message); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.RetryMessage(ctx, conversation.ID, message.ID); err != nil {
+		t.Fatal(err)
+	}
+	if reasons := doneReasons(events); len(reasons) != 1 || reasons[0] != "error" {
+		t.Fatalf("unexpected terminal reasons: %v", reasons)
+	}
+	rows, err := db.ListMessages(ctx, conversation.ID)
+	if err != nil || len(rows) != 2 || !strings.Contains(rows[1].Content, "does not accept images") {
+		t.Fatalf("image rejection was not stored: %+v, %v", rows, err)
 	}
 }

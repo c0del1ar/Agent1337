@@ -96,13 +96,16 @@ describe("useFocusTrap", () => {
     expect(document.activeElement).toBe(getByText("First"));
   });
 
-  it("wraps Shift+Tab from the first control to the last", () => {
+  it.each([
+    { key: "Tab" },
+    { key: "Unidentified", code: "Tab" },
+  ])("wraps Shift+Tab from the first control to the last for %j", (tab) => {
     const { getByText } = render(<Harness />);
     fireEvent.click(getByText("Open dialog"));
 
     const first = getByText("First");
     first.focus();
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    fireEvent.keyDown(document, { ...tab, shiftKey: true });
 
     expect(document.activeElement).toBe(getByText("Last"));
   });

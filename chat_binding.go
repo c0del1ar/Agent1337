@@ -22,6 +22,14 @@ func (a *App) ChatStop(convID string) error {
 	return a.agent.StopTurn(a.ctx, convID)
 }
 
+func (a *App) ChatStopRun(convID, runID string) error {
+	return a.agent.StopRun(a.ctx, convID, runID)
+}
+
+func (a *App) ChatRetrySave(convID, messageID string) error {
+	return a.agent.RetryChatResponseSave(a.ctx, convID, messageID)
+}
+
 // ChatSend menjalankan satu giliran agent di goroutine terpisah; UI
 // mengikuti lewat event chat:delta / chat:tool / chat:done. Return
 // error hanya untuk kegagalan awal (mis. giliran lain berjalan).
@@ -37,6 +45,36 @@ func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
 			if a.ctx != nil && a.ctx.Value("events") != nil {
 				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
 					"convId": convID, "reason": "error", "error": err.Error(),
+				})
+			}
+		}
+	}()
+	return nil
+}
+
+// ChatSubmit acknowledges a persisted draft before the runtime processes it.
+func (a *App) ChatSubmit(input agent.Submission) (agent.SubmissionReceipt, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := a.validateChatInputs(ctx, &input); err != nil {
+		return agent.SubmissionReceipt{}, err
+	}
+	return a.agent.Submit(ctx, input)
+}
+
+func (a *App) ChatRetryMessage(convID, messageID string) error {
+	if convID == "" || messageID == "" {
+		return fmt.Errorf("the original message is required")
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		if err := a.agent.RetryMessage(ctx, convID, messageID); err != nil {
+			a.logger.Warn("app: chat retry failed", "err", err)
+			if a.ctx != nil && a.ctx.Value("events") != nil {
+				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
+					"convId": convID, "reason": "error", "userMessageId": messageID,
+					"error": "Could not retry this message. Wait for the current turn to finish.",
 				})
 			}
 		}
@@ -65,18 +103,22 @@ func (a *App) ChatRetry(convID, text string, attachmentIDs []string) error {
 	return nil
 }
 
-// ChatContinue melanjutkan giliran yang berhenti karena iteration cap
+// ChatContinue melanjutkan giliran yang berhenti di tengah pekerjaan
 // (tombol "Continue" di UI) tanpa menambah pesan user baru. UI mengikuti
 // lewat event chat:delta / chat:tool / chat:done, sama seperti ChatSend.
 func (a *App) ChatContinue(convID string) error {
+	return a.ChatContinueRun(convID, "")
+}
+
+func (a *App) ChatContinueRun(convID, runID string) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
-		if err := a.agent.Continue(ctx, convID); err != nil {
+		if err := a.agent.ContinueRun(ctx, convID, runID); err != nil {
 			a.logger.Warn("app: chat continue failed", "err", err)
 			if a.ctx != nil && a.ctx.Value("events") != nil {
 				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
-					"convId": convID, "reason": "error", "error": err.Error(),
+					"convId": convID, "reason": "error", "error": "Could not continue this turn. Refresh history and try again.",
 				})
 			}
 		}

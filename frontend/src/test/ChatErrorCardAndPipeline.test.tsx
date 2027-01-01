@@ -100,12 +100,16 @@ describe("ZCodeToolRow Approval Non-Stuck Gate Lifecycle", () => {
     const call = { id: "call-gate", name: "shell_run", args: { command: "rm -rf /tmp/test" } };
     const result = { id: "res-gate", status: "pending_confirmation", taskId };
 
-    const { rerender } = render(<ZCodeToolRow call={call} result={result} />);
+    const { container, rerender } = render(<ZCodeToolRow call={call} result={result} />);
 
     // Initially should show Needs approval and Allow / Deny buttons
     expect(screen.getByText("Needs approval")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
+    const allow = screen.getByRole("button", { name: "Allow" });
+    const deny = screen.getByRole("button", { name: "Deny" });
+    expect(container.querySelector(".chat-gate-approval")).toContainElement(allow);
+    expect(container.querySelector(".chat-gate-approval")).toContainElement(deny);
+    expect(container.querySelector(".zcode-tool-header")).not.toContainElement(allow);
 
     // User approves the task from the task menu!
     act(() => {
@@ -130,7 +134,7 @@ describe("ZCodeToolRow Approval Non-Stuck Gate Lifecycle", () => {
     rerender(<ZCodeToolRow call={call} result={result} />);
 
     // Done state
-    expect(screen.getByText("completed")).toBeInTheDocument();
+    expect(screen.getByText("Completed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
   });
 });

@@ -11,6 +11,7 @@ Curated screenshots live in [`docs/screenshots/showcase/`](./screenshots/showcas
 ### Compositor root
 
 - `#root` mounts the React compositor; `data-theme` is `dark` or `light`.
+- The desktop window can resize to 520px wide. At 860px and below, the sidebar opens as a drawer and the split workspace stacks Chat above Tasks and Agents.
 - Every screen sits inside the compositor chrome:
   - **Navigation rail** (`52px` wide, left edge) — persistent primary navigation.
   - **Sidebar drawer** — conversations and projects; expanded/collapsed, overlay or pinned.
@@ -135,30 +136,45 @@ Captured rail states: Home, Project, Operations, Library, Chat with sidebar, lig
 - Empty state: Home/New Mission surface when no active conversation.
 - Active conversation:
   - Scrollable message list with markdown rendering, user/assistant/system_error/private states.
-  - Live turn timeline: streaming assistant text, thinking/reasoning blocks, tool pipeline rail, active turn strip/animation, bounded live output/results.
-  - Message navigation rail with anchors and scroll-synced active marker.
+  - **Work** groups progress, tool calls and thinking output. **Copy work log** copies progress narration and the same status shown for each step. A background task acknowledgement alone shows **No confirmed result** until a status arrives. **Canceled** and **Denied by user** are distinct. The **Response** has its own timestamp and copy action. Copy individual logs from their tool rows. If a clipboard write fails, the action shows an error and remains available for retry.
+  - Tool rows use a short status and a separate failure summary. Expanded live output shows plain text by default with optional log details.
+  - Local file links open a read-only preview for conversation attachments and artifacts. A wide chat tile docks the preview beside the thread. A compact tile opens a dialog. Resizing keeps the current file open, and closing it returns focus to its link. Registered PDFs can be opened explicitly in the system viewer. For an unregistered link, **Choose file** opens the OS picker. Selecting a file moves keyboard focus to its preview. Cancel leaves focus on **Choose file**.
+  - Attachment receipts appear above the user’s message with the filename and a preview action for files. Older messages show the saved filename when available. A missing file shows an unavailable state, and the message still retains any excerpt saved with it.
+  - A failed history read has a dedicated retry. A response remains visible during history refresh, and a failed save can be retried while its buffer is available.
+  - Saved context summaries have a format version. When Agent1337 can’t read a saved summary, it keeps the original summary and transcript and uses the recent history that fits the request. If a provider reports that a summary ended early, Agent1337 keeps the last usable summary and shows the refresh failure. When space is tight, the current prompt and latest message take priority over the summary. The context notice reports when the summary is omitted for space. After a failed summary request, whether for saved history or for in-turn compaction, further summary requests for that conversation pause for one minute and the notice reports the pause. Stopping a turn during a summary does not start a pause.
+  - Message navigation rail with anchors and a scroll-synced active marker. Reading earlier messages pauses automatic following. The transcript keeps its following state when the Composer changes height. Nested output panes scroll independently. **Jump to latest** resumes following, and switching conversations restores the previous reading position.
   - Gate/approval prompts inline on tool rows; approval inbox modal also available.
-  - Capped-turn banner with **Continue** action; terminal error card with Retry/Continue where applicable.
+  - Saved partial responses show why the turn ended and the recorded tool outcomes. The active partial response offers **Continue**. Earlier turns retain their outcome when you reopen the conversation. Provider failures, output limits, and failed saves have distinct feedback. Automatic draft recovery is narrow and runs at most once, only for an output limit or an empty answer: a text-only `/reply` whose context is just the system message and the submission (no history, tools or images), or a Plan-mode turn whose conversation and turn contain no tool calls, tool results or images. Bug Hunting mode disables the Plan-mode recovery. **Response ended early** and **Context budget reached** are never auto-recovered; any turn that used tools relies on **Retry** or **Continue**. The `/reply` recovery uses its original prompt, approved text inputs, and a bounded draft excerpt, and keeps the first draft visible until a complete replacement arrives. **Context adjusted for this turn** is one disclosure that shows the full-text history boundary, the saved summary boundary, and included input receipts. When the turn itself shortens its earlier tool exchanges to stay within the model's context window, the same disclosure reports what actually fit in the next request: a summary the model wrote, a local condensed outline, or omission without a digest. The estimate is labeled as an estimate. A brief announcement is made only when the visible outcome changes, and expansion and scroll position stay stable. Queuing a message leaves the notice visible until the next turn starts. Use the links to inspect the original messages in the transcript.
+  - **Context budget reached** means the next request would have exceeded the model’s input budget. The turn retains its recorded work. **Continue** stays on the active response when you reopen a chat with a queued message. **No answer received** identifies an empty provider reply when the turn has no recorded tool work.
   - `Ask User` and MCP elicitation cards appear inline when active.
   - Assessment summary card and task sidebar surface live progress.
 - Streaming behavior:
   - Deltas coalesced (50ms / 4KB default, Smart Agent adjusts interval).
-  - Retry emits reset/retry events so partial text does not duplicate.
+  - Expanded tool output follows new lines until you scroll back. It holds the displayed lines while you read and reports when new output is available. **Jump to latest** resumes following, and **Copy output** copies the displayed plain text. **Log details** reveals timestamps and levels. If saved output cannot be read, **Retry loading output** reads the log again without rerunning the task. New live lines take precedence over delayed history.
+  - Before any text or reasoning streams, a `/reply` request can retry transient provider failures up to ten times. The first two waits are 10 and 30 seconds, followed by 10-second increases through 110 seconds. Provider retry guidance and the turn deadline still apply. The live status shows the attempt and the scheduled retry.
+  - Chat distinguishes provider timeouts, connection loss, context limits, and output limits. If `/reply` stops after streaming text, the partial reply stays in the conversation. In short tiles, the error dock can scroll for long messages and leaves room for the transcript when space allows.
   - Stop cancels active turn and worker cancel tree; queued input remains available.
 
 ### Composer
 
 - Multiline textarea (`#chat-composer-input`), Enter sends, Shift+Enter inserts newline; Ctrl/Cmd+Enter also sends.
 - Disabled while unavailable; streaming placeholder queues input instead of rejecting.
-- Slash commands: `/` opens filtered command menu; Tab/Enter completes; Esc dismisses.
+- `/` opens filtered commands. Tab or Enter completes a command, and Escape dismisses the menu while keeping the draft. `/reply <message>` sends an explicit text-only request with the draft and its approved text excerpts or pasted blocks.
+- `$` opens enabled skills for the current conversation. Selecting a skill adds a reference to the draft. **Manage skills** opens Library Skills from the picker and from Settings → General.
 - Mentions: `@` opens attachments/file picker; lazy folder expansion; exact filename/path resolution matches gateway closed set.
-- Attach button opens OS picker; auto-detects folder/image/text target/sample; attachment errors surface.
+- The OS picker stages files. Attaching a file or working folder returns focus to the current draft and preserves its text selection. Cancel leaves focus on the button that opened the picker. Supported text attachments include a reviewable excerpt by default, up to 8 KiB per file and 24 KiB total. Turn off **Include text** to leave a reference. Choose **Send image** to submit image bytes. The Composer blocks image inclusion when the selected model reports that it cannot accept images, and identifies unknown capability when the provider does not supply it. If the image changes after attachment, attach it again in a new message. Retrying an existing message checks the original image fingerprint. Large pastes appear as removable blocks. Sent input blocks appear above the user’s message.
+- Common project files such as `README`, `LICENSE`, `Makefile`, and `Dockerfile` support plain-text previews and excerpts when they contain valid UTF-8 text. Attachments with unsupported names or unreadable text remain available by reference.
+- Attachment rows show **Full text included**, **Excerpt included**, or **Reference only** before Send. The text labels show the UTF-8 byte count, and expanding the label reveals the exact text selected for the message. The disclosure announces whether it is expanded. Tab moves into the text so it can be scrolled with the keyboard. Reference-only attachments explain why text is excluded. After Send, the transcript keeps the inclusion label and the saved text for review.
+- Select a staged file’s name to open the read-only file preview. The inspector shows the local file and checks its availability again. Expand the inclusion label to review the saved text selected for Send. Closing the preview returns focus to the file name.
+- **Attach file as reference** stages the selected file without preparing a text excerpt or image for the message. Use it when you want the file attached by reference from the start, including images above the image sharing limit. The file name still opens the local preview where supported.
+- The Composer shows how many bytes the selected file excerpts use out of the 24 KiB file-excerpt limit. If the total is over the limit, turn off **Include text** on one or more files to send them by reference. Pasted text uses the model’s context budget separately.
 - Controls:
   - Autonomy mode selector (plan / cautious / standard / full) with mode-specific styling.
-  - The model menu changes only the active connection’s saved model for future turns across conversations. Manage providers opens AI Runtime. Thinking effort is available on supported routes.
+  - The searchable model picker shows full model IDs, wrapping long names to fit the chat tile. Changing the model saves it on the active connection for future turns across conversations. Manage providers opens AI Runtime. Thinking effort offers Auto and the active model’s advertised levels. Use **Refresh model capabilities** if the route hasn’t reported levels in this session.
+  - While an input method is composing text, the Composer and model search leave composition keys to it. The Composer resumes Send and suggestion shortcuts when composition ends. In model search, the arrow keys move to models and Escape restores focus to the picker button after composition ends.
   - Send/Stop button; Stop cancels active work.
-  - Queue UI shows pending turns, allows remove/requeue.
-- Chat/private banner and shortcut hints reflect current context.
+  - Send clears the accepted draft after the runtime confirms it was saved. The collapsible queue supports canceling a pending message without disturbing the active response.
+- The private session banner reflects the current conversation. Keyboard shortcuts are available through the workspace shortcut dialog.
 
 See the curated showcase for the narrow compositor and pending-approval states: [`showcase/20-narrow-compositor.png`](./screenshots/showcase/20-narrow-compositor.png), [`showcase/19-pending-approval.png`](./screenshots/showcase/19-pending-approval.png).
 

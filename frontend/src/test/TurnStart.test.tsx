@@ -28,7 +28,7 @@ describe("turn start from a non-composer trigger", () => {
 
   it("turns the working state on and clears the previous turn's banners", () => {
     useChatStore.setState({
-      turnCapped: true,
+      turnPartial: "partial",
       turnAwaitingGate: true,
       chatError: { message: "boom", kind: "network", canContinue: true },
     });
@@ -39,7 +39,7 @@ describe("turn start from a non-composer trigger", () => {
 
     const s = useChatStore.getState();
     expect(s.streaming).toBe(true);
-    expect(s.turnCapped).toBe(false);
+    expect(s.turnPartial).toBe(false);
     expect(s.turnAwaitingGate).toBe(false);
     expect(s.chatError).toBeNull();
     expect(s.turnSegments).toHaveLength(0);
@@ -68,8 +68,8 @@ describe("turn start from a non-composer trigger", () => {
     expect(screen.queryByText(/What do you want/i)).toBeNull();
   });
 
-  it("keeps the indicator after the iteration-cap banner is dismissed by a Continue", () => {
-    useChatStore.setState({ turnCapped: true });
+  it("keeps the indicator after the partial-response banner is dismissed by a Continue", () => {
+    useChatStore.setState({ turnPartial: "partial" });
     act(() => {
       useChatStore.getState().applyTurnStart({ convId: "conv-1" });
     });
@@ -78,7 +78,7 @@ describe("turn start from a non-composer trigger", () => {
       <ChatArea busy={false} onRetry={() => undefined} onContinue={() => undefined} />,
     );
 
-    expect(screen.queryByText(/hit the iteration cap/i)).toBeNull();
+    expect(screen.queryByText(/Partial work was saved/i)).toBeNull();
     expect(container.querySelector(".zcode-turn-strip")).not.toBeNull();
   });
 });

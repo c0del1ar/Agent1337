@@ -18,11 +18,14 @@ import (
 
 // Config client provider.
 type Config struct {
-	Protocol string
-	BaseURL  string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
-	APIKey   string
-	Model    string
-	Timeout  time.Duration // per request (default 120s)
+	Protocol            string
+	BaseURL             string // contoh: https://api.openai.com/v1 (tanpa /chat/completions)
+	APIKey              string
+	Model               string
+	ContextWindowTokens int // optional model limit supplied by the route
+	MaxInputTokens      int // optional input-only limit, with no output reserve to subtract
+	ImageInput          providerapi.ImageSupport
+	Timeout             time.Duration // per request (default 120s)
 	// ReasoningEffort low|medium|high — kosong = auto (field tidak
 	// dikirim). Hanya model reasoning yang menerimanya; endpoint lain
 	// bisa menolak param tak dikenal dan error-nya terlihat jujur di
@@ -49,6 +52,29 @@ func New(cfg Config) *Client {
 			},
 		},
 	}
+}
+
+// DefaultChatContextWindow is the estimated window when model capacity is unknown.
+const DefaultChatContextWindow = 131_072
+
+func ChatInputBudget(window int) int {
+	if window <= 0 {
+		window = DefaultChatContextWindow
+	}
+	return max(1, window-4096, window/2)
+}
+
+// InputBudget leaves headroom for generation and applies tighter provider limits.
+func (c *Client) InputBudget() int {
+	budget := min(ChatInputBudget(c.cfg.ContextWindowTokens), ChatInputBudget(0))
+	if c.cfg.MaxInputTokens > 0 {
+		budget = min(budget, c.cfg.MaxInputTokens)
+	}
+	return budget
+}
+
+func (c *Client) RejectsImageInput() bool {
+	return c.cfg.ImageInput == providerapi.ImageUnsupported
 }
 
 var errRedirectBlocked = errors.New("llm: provider request redirect blocked")
@@ -108,9 +134,13 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 			partial = res
 		}
 		lastErr = err
-		switch err.(type) {
-		case *ErrAuth, *ErrStatus, *ErrRedirect:
-			return nil, err // tidak di-retry
+		switch failure := err.(type) {
+		case *ErrAuth, *ErrRedirect:
+			return nil, err
+		case *ErrStatus:
+			if failure.Status < 500 {
+				return nil, err
+			}
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -130,11 +160,20 @@ func (c *Client) StreamChatWithRetry(ctx context.Context, req Request, onEvent f
 	return partial, fmt.Errorf("llm: gagal setelah retry: %w", lastErr)
 }
 
+// StreamChatOnce performs a single request without transport retries.
+func (c *Client) StreamChatOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
+	req.Stream = true
+	if onEvent == nil {
+		onEvent = func(StreamEvent) error { return nil }
+	}
+	return c.streamOnce(ctx, req, onEvent)
+}
+
 func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(StreamEvent) error) (*StreamResult, error) {
 	if req.Model == "" {
 		req.Model = c.cfg.Model
 	}
-	if req.ReasoningEffort == "" {
+	if req.ReasoningEffort == "" && req.Model == c.cfg.Model {
 		req.ReasoningEffort = c.cfg.ReasoningEffort
 	}
 	var body []byte
@@ -175,10 +214,7 @@ func (c *Client) streamOnce(ctx context.Context, req Request, onEvent func(Strea
 	case resp.StatusCode >= 400:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		body := providerapi.RedactAndTruncate(string(b), 300, c.cfg.APIKey)
-		if resp.StatusCode >= 500 {
-			return nil, fmt.Errorf("llm: server error HTTP %d: %s", resp.StatusCode, body)
-		}
-		return nil, &ErrStatus{Status: resp.StatusCode, Body: body}
+		return nil, &ErrStatus{Status: resp.StatusCode, Body: body, RetryAfter: resp.Header.Get("Retry-After")}
 	}
 
 	if c.cfg.Protocol == providerapi.ProtocolAnthropic {

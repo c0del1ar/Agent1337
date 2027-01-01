@@ -1,17 +1,14 @@
 package main
 
 // artifacts_binding.go — binding inspeksi artifact: jendela hexdump,
-// preview PNG artifact di dalam workspace, dan preview baris awal file
-// attachment. Semua baca-only dan ter-bound.
+// dan preview PNG artifact di dalam workspace. Semua baca-only dan ter-bound.
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -130,29 +127,4 @@ func (a *App) ArtifactPreview(path string) (string, error) {
 		return "", fmt.Errorf("file terlalu besar untuk preview (maks 5 MB)")
 	}
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
-}
-
-// AttachmentPreview mengembalikan maks 200 baris pertama file attachment
-// (PLAN/05 §4.3 flyout preview) sebagai array string.
-func (a *App) AttachmentPreview(attachmentID string) ([]string, error) {
-	att, err := a.db.GetAttachment(a.ctx, attachmentID)
-	if err != nil {
-		return nil, err
-	}
-	f, err := os.Open(att.Path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	out := make([]string, 0, 200)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() && len(out) < 200 {
-		line := sc.Text()
-		if len(line) > 200 {
-			line = line[:200]
-		}
-		out = append(out, line)
-	}
-	return out, sc.Err()
 }

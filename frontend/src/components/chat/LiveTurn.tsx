@@ -1,10 +1,12 @@
-import { Suspense, memo, useEffect, useRef, useCallback, useState } from "react";
+import { Suspense, memo, useEffect, useRef, useState } from "react";
 import { ChevronRightIcon, HexagonIcon } from "../icons";
 import { useChatStore } from "../../stores/chatStore";
 import { toolDisplayName } from "../TaskCard";
 import { ElapsedTimer } from "../ElapsedTimer";
 import { ZCodeToolRow } from "./ZCodeToolRow";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
+import { useChatFollow } from "./useChatFollow";
+import { CopyWorkLog } from "./CopyWorkLog";
 
 /**
  * useThrottledValue — trailing throttle: nilai baru dirender paling cepat
@@ -65,44 +67,13 @@ function LiveMarkdownBody({ text }: { text: string }) {
   );
 }
 
-const FOLLOW_THRESHOLD = 120;
-
-/**
- * LiveThoughtBody — "thinking" yang sedang mengalir (chat:thought).
- *
- * Kontrak §4.2: teks LENGKAP (tail-crop dihapus — memotong kalimat di
- * tengah terbaca sebagai glitch), tertutup secara default, dan box
- * internal-nya hanya auto-follow saat benar-benar pinned; wheel ke atas
- * MEMBEBASKAN pin seketika — user tidak pernah "nyangkut" ke bawah.
- */
+// Thought output has its own scrolling and does not move the transcript.
 function LiveThoughtBody({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const pinnedRef = useRef(true);
-  const rafRef = useRef(0);
-
-  // Auto-follow ter-batch rAF; hanya saat pinned (kontrak §4.1).
+  const { scrollRef, onActivity, onScroll, onWheel, onKeyDown } = useChatFollow(null, open);
   useEffect(() => {
-    if (!open || !pinnedRef.current) return;
-    if (rafRef.current) return;
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = 0;
-      const el = bodyRef.current;
-      if (el && pinnedRef.current) el.scrollTop = el.scrollHeight;
-    });
-  }, [text, open]);
-
-  const onScroll = useCallback(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_THRESHOLD;
-  }, []);
-
-  // Wheel ke atas = niat membaca ke belakang — unpin seketika, sebelum
-  // scroll event berikutnya sempat membalikkan keadaan.
-  const onWheel = useCallback((e: React.WheelEvent) => {
-    if (e.deltaY < 0) pinnedRef.current = false;
-  }, []);
+    if (open) onActivity();
+  }, [open, text, onActivity]);
 
   return (
     <div className={`zcode-thinking ${open ? "zcode-thinking--open" : ""}`}>
@@ -118,9 +89,13 @@ function LiveThoughtBody({ text }: { text: string }) {
       {open && (
         <div
           className="zcode-thoughts-body mono"
-          ref={bodyRef}
+          ref={scrollRef}
+          tabIndex={0}
+          role="region"
+          aria-label="Thought output"
           onScroll={onScroll}
           onWheel={onWheel}
+          onKeyDown={onKeyDown}
         >
           {text}
         </div>
@@ -145,11 +120,18 @@ function LiveThoughtBody({ text }: { text: string }) {
 export const LiveTurn = memo(function LiveTurn({
   showThinking,
   onActivity,
+  waiting,
 }: {
   showThinking: boolean;
   onActivity: () => void;
+  waiting?: "approval" | "input";
 }) {
   const turnSegments = useChatStore((s) => s.turnSegments);
+  const messageId = useChatStore((s) => s.streamingMsgId);
+  const savedWorkOpen = useChatStore((s) => messageId ? s.workVisibility[messageId] : undefined);
+  const [unidentifiedWorkOpen, setUnidentifiedWorkOpen] = useState(true);
+  const workOpen = messageId ? savedWorkOpen ?? true : unidentifiedWorkOpen;
+  const setWorkVisibility = useChatStore((s) => s.setWorkVisibility);
   const turnThoughts = useChatStore((s) => s.turnThoughts);
   const turnTools = useChatStore((s) => s.turnTools);
   const turnRetrying = useChatStore((s) => s.turnRetrying);
@@ -168,18 +150,37 @@ export const LiveTurn = memo(function LiveTurn({
         seg.kind === "tool" &&
         (!seg.status || seg.status === "running" || seg.status === "queued"),
     );
-  const liveStatus = turnRetrying
-    ? `Connection lost — retrying (${turnRetrying.attempt}/${turnRetrying.max})`
-    : finalizing
-      ? "Finalizing response"
-      : activeToolSeg && activeToolSeg.kind === "tool"
-        ? `Running ${toolDisplayName(activeToolSeg.tool)}`
-        : showThinking && turnThoughts && turnSegments.length === 0
-          ? "Thinking"
-          : turnTools.length > 0
-            ? `Working — ${turnTools.length} tool${turnTools.length === 1 ? "" : "s"}`
-            : "Working";
+  const retryPhase = turnRetrying?.kind === "text_recovery" ? "recovering" : "retrying";
+  const phase = waiting ?? (finalizing ? "saving" : turnRetrying ? retryPhase :
+    activeToolSeg ? "tool" : turnSegments.length || turnThoughts ? "responding" : "preparing");
+  const labels = {
+    approval: "Waiting for approval",
+    input: "Waiting for your reply",
+    saving: "Loading saved response",
+    recovering: "Finishing text reply",
+    retrying: turnRetrying ? `Retrying provider (${turnRetrying.attempt}/${turnRetrying.max})` : "Retrying provider",
+    tool: activeToolSeg?.kind === "tool" ? `Running ${toolDisplayName(activeToolSeg.tool)}` : "Running a tool",
+    responding: "Responding",
+    preparing: "Preparing response",
+  };
+  const activePhase = phase === "preparing" || phase === "responding" || phase === "tool" || phase === "recovering";
+  const retryAt = phase === "retrying" ? turnRetrying?.retryAt : undefined;
+  const [lastStartedRetry, setLastStartedRetry] = useState<number>();
+  useEffect(() => {
+    if (!retryAt) return;
+    const timer = window.setTimeout(() => setLastStartedRetry(retryAt), Math.max(0, retryAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [retryAt]);
+  const nextRetry = retryAt && retryAt !== lastStartedRetry
+    ? new Date(retryAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) : null;
+  const liveStatus = nextRetry ? labels[phase] + " · Next at " + nextRetry : labels[phase];
 
+  const lastTool = turnSegments.reduce((index, segment, position) =>
+    segment.kind === "tool" ? position : index, -1);
+  const work = turnSegments.slice(0, lastTool + 1);
+  const response = turnSegments.slice(lastTool + 1);
+  const workLockedOpen = waiting === "approval";
+  const workExpanded = workLockedOpen || workOpen;
   return (
     <div className="zcode-msg zcode-msg--assistant">
       <div className="zcode-assistant-head">
@@ -191,39 +192,52 @@ export const LiveTurn = memo(function LiveTurn({
       {/* Strip aktivitas (vibe goal-header): status + jumlah tool + jam
           berjalan — pekerjaan agen terukur, bukan spinner kosong. */}
       <div className="zcode-turn-strip mono">
-        <span className="zcode-turn-strip-dot" />
+        <span className="zcode-turn-strip-dot" data-active={activePhase || undefined} aria-hidden="true" />
         <span className="zcode-turn-strip-label">{liveStatus}</span>
         {turnTools.length > 0 && (
           <span className="zcode-turn-strip-stat">
             {turnTools.length} {turnTools.length === 1 ? "tool" : "tools"}
           </span>
         )}
-        <ElapsedTimer startedAt={turnStartedAt} active className="zcode-turn-strip-timer" />
+        {phase !== "approval" && phase !== "input" && phase !== "saving" &&
+          <ElapsedTimer startedAt={turnStartedAt} active className="zcode-turn-strip-timer" />}
       </div>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveStatus}
       </div>
-      {showThinking && turnThoughts && <LiveThoughtBody text={turnThoughts} />}
-      {/* Timeline live terjalin: teks dan tool row bergantian
-          persis urutan kejadian — status tool mengikuti event
-          chat:tool dan taskStore (task ber-gate tampil dengan
-          tombol approve/deny di tempat). */}
-      {turnSegments.map((seg, i) =>
-        seg.kind === "text" ? (
-          <LiveMarkdownBody key={`live-text-${i}`} text={seg.text} />
-        ) : (
-          <ZCodeToolRow
-            key={`live-tool-${i}`}
-            call={{ id: `live-${i}`, name: seg.tool, args: seg.args }}
-            result={{
-              id: `live-${i}`,
-              status: seg.status ?? "running",
-              taskId: seg.taskId,
-            }}
-            onOpenTask={openTask}
-          />
-        ),
+      {(work.length > 0 || (showThinking && turnThoughts)) && (
+        <details className="chat-work" open={workExpanded}>
+          <summary role="button" aria-expanded={workExpanded} aria-disabled={workLockedOpen || undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              if (workLockedOpen) return;
+              if (messageId) setWorkVisibility(messageId, !workOpen);
+              else setUnidentifiedWorkOpen(!workOpen);
+            }}>Work</summary>
+          {work.length > 0 && <CopyWorkLog getEntries={() => work.map((segment, index) =>
+            segment.kind === "text" ? segment.text : {
+              tool: segment.tool,
+              result: { id: `live-${index}`, status: segment.status ?? "running", taskId: segment.taskId },
+            },
+          )} />}
+          {showThinking && turnThoughts && <LiveThoughtBody text={turnThoughts} />}
+          {work.map((segment, index) =>
+            segment.kind === "text" ? (
+              <LiveMarkdownBody key={`live-text-${index}`} text={segment.text} />
+            ) : (
+              <ZCodeToolRow
+                key={`live-tool-${index}`}
+                call={{ id: `live-${index}`, name: segment.tool, args: segment.args }}
+                result={{ id: `live-${index}`, status: segment.status ?? "running", taskId: segment.taskId }}
+                onOpenTask={openTask}
+              />
+            ),
+          )}
+        </details>
       )}
+      {response.map((segment, index) => segment.kind === "text" &&
+        <LiveMarkdownBody key={`live-response-${index}`} text={segment.text} />)}
+
     </div>
   );
 });

@@ -550,87 +550,6 @@
   }
 }
 
-/* Rail riwayat: satu tanda per pesan user, mengambang di kanan kolom pesan.
-   Garisnya putus-putus supaya terbaca sebagai penanda posisi, bukan kontrol
-   yang menuntut perhatian.
-
-   Kontrasnya sengaja cukup tinggi: tanda setipis ini dengan warna border
-   (#2b3140 di atas latar #0a0b0f) praktis tidak terlihat — fitur yang
-   ada tapi tidak pernah ditemukan user sama saja dengan tidak ada.
-
-   Posisi horizontal mengikuti kolom pesan, bukan tepi pane. Pesan dibatasi
-   --chat-max-w lalu di-center; kalau rail ditempel ke tepi pane, di jendela
-   lebar ia melayang ratusan piksel dari teks dan tidak lagi terbaca sebagai
-   bagian percakapan. 46px = lebar rail terlebar (tanda 22px + padding +
-   border) + 8px jarak; di pane yang lebih sempit dari kolom, rail jatuh ke
-   8px dan hanya menempati padding kanan chat-inner. */
-.chat-nav-rail {
-  position: absolute;
-  top: 50%;
-  right: max(8px, calc((100% - var(--chat-max-w)) / 2 - 46px));
-  transform: translateY(-50%);
-  z-index: 14;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  padding: 9px 7px;
-  border-radius: 9999px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(10px);
-  opacity: 0.9;
-  transition: opacity var(--dur-fast) var(--ease);
-  /* Percakapan panjang bisa punya puluhan pesan user; rail tidak boleh
-     memanjang melewati area chat. Digulir sendiri, scrollbar disembunyikan
-     karena posisinya sudah menyatakan dirinya sebagai daftar. */
-  max-height: calc(100% - var(--space-8));
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.chat-nav-rail::-webkit-scrollbar {
-  display: none;
-}
-
-.chat-nav-rail:hover,
-.chat-nav-rail:focus-within {
-  opacity: 1;
-}
-
-.chat-nav-mark {
-  width: 16px;
-  height: 4px;
-  padding: 0;
-  border: none;
-  border-radius: 2px;
-  /* Tanda putus-putus: garis terpisah, bukan batang penuh. Terbaca
-     sebagai penanda posisi, bukan kontrol yang menuntut perhatian. */
-  background: repeating-linear-gradient(
-    to right,
-    var(--text-muted) 0 4px,
-    transparent 4px 7px
-  );
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease);
-}
-
-.chat-nav-mark:hover {
-  background: var(--accent-hover);
-  width: 22px;
-}
-
-.chat-nav-mark--active {
-  background: var(--accent);
-  width: 22px;
-}
-
-.chat-nav-mark:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .chat-inner {
   max-width: var(--chat-max-w);
   margin: 0 auto;
@@ -3485,7 +3404,7 @@ textarea.input {
   font-size: var(--text-sm);
 }
 
-/* iteration cap notice (PLAN/02 §8): informatif, bukan error */
+/* partial-response notice: informatif, bukan error */
 .banner--info {
   background: var(--bg-surface);
   color: var(--text-secondary);
@@ -4204,25 +4123,6 @@ input.input {
 .attach-chip--clickable:hover {
   border-color: var(--accent);
   color: var(--text-primary);
-}
-
-.attach-preview {
-  width: 100%;
-  max-width: var(--composer-max-w);
-  max-height: 220px;
-  overflow-y: auto;
-  background: var(--bg-inset);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2);
-  font-size: var(--text-xs);
-}
-
-.attach-preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-1);
 }
 
 /* virtualized log line: nowrap + tetap terbaca saat terpotong */

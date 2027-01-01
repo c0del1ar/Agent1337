@@ -59,7 +59,7 @@ function installBaseMocks(conversations: Conversation[] = [c1, c2]) {
   vi.spyOn(wails, "chatQueueList").mockResolvedValue([]);
   vi.spyOn(wails, "agentModeGet").mockResolvedValue("standard");
   vi.spyOn(wails, "agentModeSet").mockImplementation(async (_id, mode) => mode);
-  vi.spyOn(wails, "chatSend").mockResolvedValue(undefined);
+  vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "m_sent", createdAt: 2 });
 }
 
 async function renderApp() {
@@ -83,18 +83,56 @@ beforeEach(() => {
 });
 
 describe("App chat async lifecycle ownership", () => {
+  it("keeps an open file preview and its focus target when the split changes orientation", async () => {
+    const narrow = Object.assign(new EventTarget(), { matches: false });
+    const medium = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", (query: string) => query === "(max-width: 860px)" ? narrow : medium);
+    try {
+      installBaseMocks();
+      useChatStore.getState().setActive(detail("c1", [
+        { id: "m1", conversationId: "c1", role: "assistant", content: "[Workshop notes](notes.md#L2)", createdAt: 1 },
+      ]));
+      const preview = vi.spyOn(wails, "chatPreview").mockResolvedValue({
+        name: "notes.md", format: "markdown", text: "First line\nReview the draft.",
+      });
+
+      await renderApp();
+      const link = await screen.findByRole("button", { name: "Workshop notes" });
+      expect(link.closest(".compositor-split-group--horizontal")).toBeInTheDocument();
+      fireEvent.click(link);
+      await screen.findByText(/Review the draft/);
+
+      act(() => {
+        narrow.matches = true;
+        narrow.dispatchEvent(Object.assign(new Event("change"), { matches: true }));
+      });
+      expect(link.closest(".compositor-split-group--vertical")).toBeInTheDocument();
+      const dialog = document.querySelector("dialog.chat-file-preview") as HTMLDialogElement;
+      expect(dialog).toHaveTextContent("Review the draft.");
+      expect(preview).toHaveBeenCalledExactlyOnceWith("c1", "notes.md");
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(dialog).not.toBeInTheDocument();
+      expect(link).toHaveFocus();
+
+      fireEvent.click(screen.getByRole("button", { name: "Toggle tasks tile" }));
+      expect(document.querySelector(".sidebar-drawer-overlay")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("ignores a stale retry failure after switching conversations", async () => {
     installBaseMocks();
     useChatStore.getState().setActive(detail("c1", [
       { id: "m1", conversationId: "c1", role: "user", content: "retry me", createdAt: 1 },
     ]));
-    useChatStore.setState({ chatError: { message: "failed", canContinue: false } });
+    useChatStore.setState({ chatError: { message: "failed", canContinue: false, userMessageId: "m1" } });
     const retry = deferred<void>();
-    const retrySpy = vi.spyOn(wails, "chatRetry").mockReturnValue(retry.promise);
+    const retrySpy = vi.spyOn(wails, "chatRetryMessage").mockReturnValue(retry.promise);
 
     await renderApp();
-    fireEvent.click(await screen.findByRole("button", { name: "Retry last message" }));
-    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "retry me", []));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry this message" }));
+    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "m1"));
 
     act(() => {
       useChatStore.getState().setActive(detail("c2"));
@@ -116,13 +154,13 @@ describe("App chat async lifecycle ownership", () => {
     useChatStore.getState().setActive(detail("c1", [
       { id: "m1", conversationId: "c1", role: "user", content: "retry me", createdAt: 1 },
     ]));
-    useChatStore.setState({ chatError: { message: "failed", canContinue: false } });
+    useChatStore.setState({ chatError: { message: "failed", canContinue: false, userMessageId: "m1" } });
     const retry = deferred<void>();
-    const retrySpy = vi.spyOn(wails, "chatRetry").mockReturnValue(retry.promise);
+    const retrySpy = vi.spyOn(wails, "chatRetryMessage").mockReturnValue(retry.promise);
 
     await renderApp();
-    fireEvent.click(await screen.findByRole("button", { name: "Retry last message" }));
-    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "retry me", []));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry this message" }));
+    await waitFor(() => expect(retrySpy).toHaveBeenCalledWith("c1", "m1"));
 
     act(() => {
       useChatStore.getState().beginTurn("c1");
@@ -143,7 +181,7 @@ describe("App chat async lifecycle ownership", () => {
     useChatStore.getState().setActive(detail("c1", [
       { id: "m1", conversationId: "c1", role: "user", content: "continue me", createdAt: 1 },
     ]));
-    useChatStore.setState({ turnCapped: true });
+    useChatStore.setState({ turnPartial: "partial" });
     const cont = deferred<void>();
     const continueSpy = vi.spyOn(wails, "chatContinue").mockReturnValue(cont.promise);
 
@@ -338,7 +376,7 @@ describe("App chat async lifecycle ownership", () => {
     const createSpy = vi
       .spyOn(wails, "conversationCreate")
       .mockReturnValue(created.promise);
-    const chatSend = vi.spyOn(wails, "chatSend").mockResolvedValue(undefined);
+    const chatSend = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "m_sent", createdAt: 2 });
 
     await renderApp();
     const input = document.getElementById("chat-composer-input") as HTMLTextAreaElement;
@@ -354,7 +392,7 @@ describe("App chat async lifecycle ownership", () => {
       await Promise.resolve();
     });
     await waitFor(() =>
-      expect(chatSend).toHaveBeenCalledWith("c_new", "hello new chat", []),
+      expect(chatSend).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c_new", text: "hello new chat", attachmentIds: [] })),
     );
 
     const state = useChatStore.getState();

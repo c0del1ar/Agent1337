@@ -33,6 +33,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     placeholder: "plan|cautious|standard|full",
     hint: "Switch this conversation's approval mode",
   },
+  { name: "reply", placeholder: "<message>", hint: "Send a text-only reply request with provider retries" },
   { name: "help", placeholder: "", hint: "List all slash commands" },
 ];
 
@@ -146,6 +147,9 @@ export function expandSlash(name: string, arg: string): SlashOutcome {
       }
       return { kind: "mode", mode: m as AgentMode };
     }
+    case "reply":
+      return arg ? { kind: "message", text: "/reply " + arg }
+        : { kind: "error", text: "Usage: /reply <message>" };
     case "help":
       return {
         kind: "message",

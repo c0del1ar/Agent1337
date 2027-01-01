@@ -86,6 +86,9 @@ type App struct {
 	modeSeq       uint64
 	modeLocks     map[string]*sync.Mutex
 	modeLatestSeq map[string]uint64
+	// Only attachments selected in this session can be previewed before
+	// submission. The value is the conversation the picker was opened for.
+	draftPreviewOwners sync.Map
 }
 
 // Deps menyimpan layanan yang disiapkan main.go sebelum Wails berjalan,

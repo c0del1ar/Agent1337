@@ -1074,6 +1074,7 @@
 }
 
 .composer-controls-right {
+  position: relative;
   margin-left: auto;
   justify-content: flex-end;
 }

@@ -1,10 +1,32 @@
-import { memo, Suspense, useCallback, useMemo, useState } from "react";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, HexagonIcon } from "../icons";
-import type { ChatMessageRow, ToolCallRecord, ToolResultRecord } from "../../lib/wails";
+import { memo, Suspense, useMemo, useState } from "react";
+import { HexagonIcon } from "../icons";
+import { chatRetrySave, type ChatMessageRow, type ToolResultRecord } from "../../lib/wails";
 import { useChatStore } from "../../stores/chatStore";
 import { ChatErrorCard, ERROR_KIND_TITLES } from "../ChatErrorCard";
 import { MarkdownBody, PlainTextBody } from "./MarkdownText";
 import { ZCodeToolRow } from "./ZCodeToolRow";
+import { ResponseOutcome, responseOutcome } from "./ResponseOutcome";
+import { MessageInputs } from "./MessageInputs";
+import { useTaskStore } from "../../stores/taskStore";
+import { workStepStatus } from "./workStepStatus";
+import { TranscriptCopy } from "./TranscriptCopy";
+import { CopyWorkLog } from "./CopyWorkLog";
+
+function WorkIssues({ steps }: { steps: { result?: ToolResultRecord }[] }) {
+  const issues = useTaskStore((state) => {
+    let failed = 0;
+    let other = 0;
+    for (const { result } of steps) {
+      const task = result?.taskId ? state.tasks[result.taskId] : undefined;
+      const status = workStepStatus(result, task);
+      if (status === "failed") failed++;
+      else if (status === "rejected" || status === "denied" || status === "canceled" ||
+        status === "completed_with_errors") other++;
+    }
+    return other ? ` · ${other + failed} ended with issues` : failed ? ` · ${failed} failed` : "";
+  });
+  return <>{issues}</>;
+}
 
 /**
  * Kunci render satu baris pesan. Dipakai juga sebagai kunci anchor rail
@@ -24,17 +46,25 @@ export function messageKey(m: ChatMessageRow, idx: number): string {
 export const MessageView = memo(function MessageView({
   m,
   showThinking,
+  approvalPending,
+  announceOutcome = false,
+  onContinue,
   onRetry,
-  retryText,
 }: {
   m: ChatMessageRow;
   showThinking: boolean;
-  onRetry?: (text: string) => void;
-  retryText?: string;
+  approvalPending?: boolean;
+  announceOutcome?: boolean;
+  onContinue?: () => void;
+  onRetry?: (messageId: string) => void;
 }) {
   const openTask = useChatStore((s) => s.onOpenTask);
-  const [copiedMsg, setCopiedMsg] = useState(false);
-  const [thoughtsOpen, setThoughtsOpen] = useState(false);
+  const refreshHistory = useChatStore((s) => s.refreshHistory);
+  const preferredWorkVisibility = useChatStore((s) => s.workVisibility[m.id]);
+  const setWorkVisibility = useChatStore((s) => s.setWorkVisibility);
+  const workOpen = Boolean(approvalPending) || (preferredWorkVisibility ?? m.responseState === "waiting_approval");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   const toolPairs = useMemo(() => {
     const calls = Array.isArray(m.toolCalls) ? m.toolCalls : [];
@@ -51,55 +81,11 @@ export const MessageView = memo(function MessageView({
     return pairs;
   }, [m.toolCalls, m.toolResults]);
 
-  /**
-   * Timeline terjalin (chatflow ala agent modern): teks narasi model,
-   * baris tool, teks lagi — persis urutan keputusan model. Teks antar
-   * langkah dibaca dari leadText yang dipersist backend pada call
-   * pertama tiap iterasi; jawaban final adalah segmen teks terakhir.
-   */
-  const timeline = useMemo(() => {
-    const segs: Array<
-      | { kind: "text"; text: string }
-      | { kind: "tool"; call: ToolCallRecord; result?: ToolResultRecord }
-    > = [];
-    let lastLead: string | undefined;
-    for (const { call, result } of toolPairs) {
-      if (call.leadText && call.leadText !== lastLead) {
-        segs.push({ kind: "text", text: call.leadText });
-        lastLead = call.leadText;
-      }
-      segs.push({ kind: "tool", call, result });
-    }
-    // Content = jawaban final; kalau turn berhenti kena iteration cap,
-    // backend menyimpan teks iterasi terakhir di content SEKALIGUS
-    // sebagai leadText call terakhir — render salah satu saja.
-    if (m.content && m.content !== lastLead) {
-      segs.push({ kind: "text", text: m.content });
-    }
-    return segs;
-  }, [toolPairs, m.content]);
-
-  const fullText = useMemo(
-    () =>
-      timeline
-        .filter((s) => s.kind === "text")
-        .map((s) => (s.kind === "text" ? s.text : ""))
-        .join("\n\n") || m.content,
-    [timeline, m.content],
-  );
-
-  const handleCopyMessage = useCallback(
-    (e?: React.MouseEvent) => {
-      e?.stopPropagation();
-      if (!fullText) return;
-      navigator.clipboard?.writeText(fullText).then(() => {
-        setCopiedMsg(true);
-        setTimeout(() => setCopiedMsg(false), 2000);
-      });
-    },
-    [fullText],
-  );
-
+  const lastLead = [...toolPairs].reverse().find(({ call }) => call.leadText)?.call.leadText;
+  const outcome = responseOutcome(m.responseState);
+  const partial = outcome !== undefined && outcome !== "waiting_approval";
+  const answer = (!m.responseState || partial) && lastLead === m.content ? "" : m.content;
+  const hasWork = toolPairs.length > 0 || Boolean(showThinking && m.reasoning);
   const timeStr = useMemo(() => {
     if (!m.createdAt) return "";
     const ms = m.createdAt < 1e11 ? m.createdAt * 1000 : m.createdAt;
@@ -121,19 +107,7 @@ export const MessageView = memo(function MessageView({
           title={title}
           message={m.content}
           live={false}
-          extraActions={
-            onRetry && retryText ? (
-              <button
-                type="button"
-                className="chat-error-btn chat-error-btn--retry"
-                onClick={() => onRetry(retryText)}
-                title="Retry last message"
-                aria-label="Retry last message"
-              >
-                Retry
-              </button>
-            ) : undefined
-          }
+
         />
       </div>
     );
@@ -149,29 +123,25 @@ export const MessageView = memo(function MessageView({
         data-message-role="user"
       >
         <div className="zcode-user-bubble">
+          <MessageInputs message={m} />
           <div className="zcode-user-text">{m.content}</div>
+          {(m.submissionState === "canceled" || m.submissionState === "interrupted" ||
+            m.submissionState === "failed" || m.submissionState === "queued") && (
+            <div className="chat-submission-state">
+              {m.submissionState === "canceled" ? "Canceled before starting"
+                : m.submissionState === "interrupted" ? "Interrupted"
+                : m.submissionState === "failed" ? "Turn failed" : "Queued"}
+              {onRetry && (m.submissionState === "failed" || m.submissionState === "interrupted") && (
+                <button type="button" className="chat-error-btn" onClick={() => onRetry(m.id)}>
+                  Retry this message
+                </button>
+              )}
+            </div>
+          )}
           <div className="zcode-msg-footer">
             {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
             {m.content && (
-              <button
-                type="button"
-                className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
-                onClick={handleCopyMessage}
-                title="Copy message"
-                aria-label="Copy user message"
-              >
-                {copiedMsg ? (
-                  <>
-                    <CheckIcon size={12} className="text-ok" />
-                    <span>Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <CopyIcon size={12} />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
+              <TranscriptCopy label="Copy" name="Copy user message" success="Message copied" getText={() => m.content} />
             )}
           </div>
         </div>
@@ -190,63 +160,76 @@ export const MessageView = memo(function MessageView({
           <HexagonIcon size={14} className="logo-mark" />
           Agent1337
         </span>
-        <div className="zcode-assistant-actions">
-          {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
-          {fullText && (
-            <button
-              type="button"
-              className={`zcode-copy-btn ${copiedMsg ? "is-copied" : ""}`}
-              onClick={handleCopyMessage}
-              title="Copy response (Markdown)"
-              aria-label="Copy assistant response"
-            >
-              {copiedMsg ? (
-                <>
-                  <CheckIcon size={12} className="text-ok" />
-                  <span>Copied response!</span>
-                </>
-              ) : (
-                <>
-                  <CopyIcon size={12} />
-                  <span>Copy response</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
       </div>
 
-      {showThinking && m.reasoning && (
-        <div className="zcode-thoughts">
-          <button
-            type="button"
-            className="zcode-thoughts-head"
-            onClick={() => setThoughtsOpen((v) => !v)}
-            aria-expanded={thoughtsOpen}
-          >
-            {thoughtsOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-            <span className="zcode-thoughts-label">Thought process</span>
-          </button>
-          {thoughtsOpen && <div className="zcode-thoughts-body mono">{m.reasoning}</div>}
+      {hasWork && (
+        <details className="chat-work" open={workOpen}>
+          <summary role="button" aria-expanded={workOpen} aria-disabled={approvalPending || undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              if (!approvalPending) setWorkVisibility(m.id, !workOpen);
+            }}>
+            Work{toolPairs.length > 0 && ` · ${toolPairs.length} ${toolPairs.length === 1 ? "step" : "steps"}`}
+            {toolPairs.length > 0 && <WorkIssues steps={toolPairs} />}
+            {approvalPending && " · Needs approval"}
+          </summary>
+          {toolPairs.length > 0 && <CopyWorkLog getEntries={() => toolPairs.flatMap(({ call, result }) => [
+            call.leadText ?? "", { tool: call.name, result },
+          ])} />}
+          {showThinking && m.reasoning && (
+            <details className="zcode-thoughts">
+              <summary className="zcode-thoughts-head">Thought process</summary>
+              <div className="zcode-thoughts-body mono">{m.reasoning}</div>
+            </details>
+          )}
+          {toolPairs.map(({ call, result }, index) => (
+            <div key={call.id || index}>
+              {call.leadText && (
+                <div className="zcode-msg-body md">
+                  <Suspense fallback={<PlainTextBody text={call.leadText} />}>
+                    <MarkdownBody text={call.leadText} />
+                  </Suspense>
+                </div>
+              )}
+              <ZCodeToolRow call={call} result={result} onOpenTask={openTask} />
+            </div>
+          ))}
+        </details>
+      )}
+      {outcome && (
+        <ResponseOutcome outcome={outcome} results={toolPairs.map(({ result }) => result)}
+          hasAnswer={Boolean(answer)} live={announceOutcome}
+          action={onContinue && <button type="button" className="btn btn--ghost" onClick={onContinue}>Continue</button>}
+        />
+      )}
+      {answer && (
+        <div className="zcode-msg-body md chat-response">
+          <Suspense fallback={<PlainTextBody text={answer} />}>
+            <MarkdownBody text={answer} conversationId={m.conversationId} />
+          </Suspense>
         </div>
       )}
-
-      {timeline.map((seg, idx) =>
-        seg.kind === "text" ? (
-          <div className="zcode-msg-body md" key={`seg-text-${idx}`}>
-            <Suspense fallback={<PlainTextBody text={seg.text} />}>
-              <MarkdownBody text={seg.text} />
-            </Suspense>
-          </div>
-        ) : (
-          <ZCodeToolRow
-            key={seg.call.id || `seg-tool-${idx}`}
-            call={seg.call}
-            result={seg.result}
-            onOpenTask={openTask}
-          />
-        ),
+      {m.responseState === "unsaved" && (
+        <div className="chat-submission-state" role="alert">
+          {saveError ? "The response still could not be saved." : "Response not saved."}
+          <button className="chat-error-btn" type="button" disabled={saving} onClick={async () => {
+            setSaving(true);
+            setSaveError(false);
+            try {
+              await chatRetrySave(m.conversationId, m.id);
+              await refreshHistory();
+            } catch {
+              setSaveError(true);
+            } finally {
+              setSaving(false);
+            }
+          }}>{saving ? "Saving…" : "Retry save"}</button>
+        </div>
       )}
+      <div className="zcode-msg-footer">
+        {timeStr && <span className="zcode-msg-time mono">{timeStr}</span>}
+        {answer && <TranscriptCopy label="Copy response" success="Response copied" getText={() => answer} />}
+      </div>
     </div>
   );
 });

@@ -124,6 +124,20 @@ func (s *Service) Start(ctx context.Context, runID string) (store.Run, error) {
 	return updated, err
 }
 
+// CommitChatResponse publishes the Run only after its final message is durable.
+func (s *Service) CommitChatResponse(ctx context.Context, message store.Message, status string) error {
+	if err := s.db.CommitChatResponse(ctx, message, status); err != nil {
+		return err
+	}
+	if message.RunID != "" {
+		_, _ = s.AddEvent(ctx, message.RunID, "status", "Run "+status, "", "", map[string]any{"status": status})
+		if run, err := s.db.GetRun(ctx, message.RunID); err == nil {
+			s.emitRun(run)
+		}
+	}
+	return nil
+}
+
 // Transition updates a non-terminal Run to a new lifecycle state.
 func (s *Service) Transition(ctx context.Context, runID, status, errorKind string, outcome map[string]any) (store.Run, error) {
 	if runID == "" {

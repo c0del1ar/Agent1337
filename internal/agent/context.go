@@ -6,9 +6,12 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +28,6 @@ import (
 const (
 	HistoryBudgetChars = 48_000 // ≈12.000 token (4 char/token)
 	LedgerMaxTasks     = 50
-	MaxIterations      = 8 // hard limit kode, bukan prompt (R4)
 	// MaxParallelToolCalls batas tool call yang dijalankan SERENTAK dalam satu
 	// iterasi (PLAN/13 §5 #1). Tanpa batas, satu langkah model bisa
 	// membanjiri gateway, task manager, dan jaringan target sekaligus.
@@ -359,9 +361,17 @@ func TaskLedger(ctx context.Context, db *store.DB, convID string) []LedgerEntry 
 // berarti "tidak ada workspace" — test dan pemanggil lama tetap berjalan
 // tanpa instruksi/skill.
 type ContextOptions struct {
+	InputBudget int
+	Usage       *ContextUsage
+
 	// Roots folder yang dipindai untuk AGENTS.md/CLAUDE.md dan .skills/,
 	// berurutan prioritas (proyek dulu, workspace utama belakangan).
 	Roots []string
+
+	// loadCompaction adalah seam internal untuk pembacaan ringkasan
+	// tersimpan. Nil berarti pakai db.GetCompaction langsung; test
+	// menyuntikkan kegagalan baca pada tahap tertentu lewat seam ini.
+	loadCompaction func(ctx context.Context, convID string) (store.CompactionRow, bool, error)
 }
 
 // BuildContext merakit pesan protokol untuk satu giliran: system prompt +
@@ -377,14 +387,14 @@ func BuildContextWith(ctx context.Context, db *store.DB, convID, userText string
 	if err != nil {
 		return nil, err
 	}
-	return buildContextWithHistory(ctx, db, convID, userText, attachments, tools, opts, history)
+	return buildContextWithHistory(ctx, db, convID, userText, attachments, tools, opts, history, "")
 }
 
 // buildContextWithHistory merakit konteks dari riwayat yang SUDAH dimuat.
 // Jalur giliran memakai ini supaya kompaksi dan perakitan konteks berbagi
 // satu pembacaan riwayat, bukan dua. Riwayat tidak berubah di antara
 // keduanya: kompaksi hanya menulis tabel compactions.
-func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions, history []store.Message) ([]llm.Message, error) {
+func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText string, attachments []store.Attachment, tools []*registry.Tool, opts ContextOptions, history []store.Message, userMessageID string) ([]llm.Message, error) {
 	// Mode Bug Hunting Platform: framing scope/findings/offensive hanya
 	// disuntik saat mode efektif ON. Mode MATI = toolkit netral.
 	bugHunting := programs.BugHuntingEnabledForConv(ctx, db, convID)
@@ -455,30 +465,18 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 		})
 	}
 
-	// Riwayat SEBELUM giliran ini. Pesan user giliran ini SUDAH terekam
-	// sebelum BuildContext dipanggil (persistUserMessage di sendLocked),
-	// jadi baris terakhir yang isinya sama persis dengan userText adalah
-	// baris giliran ini — buang dari riwayat, nanti disuntikkan sekali
-	// di bawah lengkap dengan metadata attachment. Tanpa ini model
-	// menerima teks yang sama dua kali.
+	// A persisted initiating message is appended exactly once, with its inputs.
 	rows := compactableHistory(history)
-	if n := len(rows); n > 0 && rows[n-1].Role == "user" && rows[n-1].Content == userText {
-		rows = rows[:n-1]
+	var current store.Message
+	if userMessageID != "" {
+		for i, row := range rows {
+			if row.ID == userMessageID {
+				current = row
+				rows = append(rows[:i:i], rows[i+1:]...)
+				break
+			}
+		}
 	}
-	keptRows, _, _ := historyTrim(rows, HistoryBudgetChars)
-
-	// Ringkasan kompaksi (PLAN/13 §5 #3) hidup DI LUAR budget riwayat,
-	// sama seperti ledger: ia menggantikan pesan-pesan yang dibuang,
-	// bukan menambah beban di sampingnya.
-	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok && comp.Summary != "" {
-		msgs = append(msgs, llm.Message{
-			Role: llm.RoleUser,
-			Content: fmt.Sprintf(
-				"COMPACTED HISTORY (summary of %d earlier messages that fell out of the context budget; their full text is NOT available anymore):\n%s",
-				comp.MessageCount, comp.Summary),
-		})
-	}
-	msgs = append(msgs, historyToProto(keptRows)...)
 
 	// Pesan user giliran ini + metadata attachment (isi file tidak
 	// dikirim ke model — R5). Pengecualian satunya attachment gambar
@@ -489,8 +487,20 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// (persis seperti user menyebutnya) sebagai handle utama — model
 	// memakai nama itu di parameter tool, gateway yang menerjemahkan ke
 	// path asli. att:<id> tetap sah sebagai alias.
-	content := userText
+	content := messageBody(userText, current.Inputs)
+	currentImages := map[string]bool{}
+	approvedImages := map[string]bool{}
+	for _, id := range current.Attachments {
+		currentImages[id] = current.SubmissionID == ""
+	}
+	for _, input := range current.Inputs {
+		if input.Kind == "image" {
+			currentImages[input.ID] = true
+			approvedImages[input.ID] = true
+		}
+	}
 	var images []string
+	sentImageIDs := make(map[string]bool)
 	for _, a := range attachments {
 		switch {
 		case a.Kind == "folder":
@@ -498,11 +508,30 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 				"\n\n- attached FOLDER %q — your file tools work inside it: list_files/read_file explore it (file=%q joined with \"/\"), write_file creates files (needs approval), edit_file patches existing text files (needs approval), and shell_run accepts %q as cwd to run commands there.",
 				a.Filename, a.Filename+"/<relative path>", a.Filename)
 		case a.Kind == "image":
-			du, err := imageDataURL(a.Path)
+			if userMessageID != "" && !currentImages[a.ID] {
+				content += fmt.Sprintf("\n\n- previously attached image %q is available by reference.", a.Filename)
+				continue
+			}
+			canonical, err := filepath.EvalSymlinks(a.Path)
+			if err != nil {
+				return nil, errChatImageUnavailable
+			}
+			if gateway.DeniedPath(ctx, db, a.Path) != "" || gateway.DeniedPath(ctx, db, canonical) != "" {
+				return nil, fmt.Errorf("an attached image is protected in Security & Privacy")
+			}
+			var expectedHash string
+			if approvedImages[a.ID] {
+				expectedHash = a.SHA256
+				if expectedHash == "" {
+					return nil, errChatImageChanged
+				}
+			}
+			du, err := imageDataURL(canonical, expectedHash)
 			if err != nil {
 				return nil, fmt.Errorf("context: lampiran gambar %s: %w", a.Filename, err)
 			}
 			images = append(images, du)
+			sentImageIDs[a.ID] = true
 			content += fmt.Sprintf(
 				"\n\n- attached image %q (%d bytes) — shown to you as an image; analyze it as part of the user's request. Its raw bytes are also available to file tools: pass %q as their file parameter.",
 				a.Filename, a.SizeBytes, a.Filename)
@@ -532,21 +561,142 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 		}
 	}
 	msg := llm.Message{Role: llm.RoleUser, Content: content, Images: images}
-	msgs = append(msgs, msg)
-	return msgs, nil
+	budget := opts.InputBudget
+	if budget <= 0 {
+		budget = llm.ChatInputBudget(0)
+	}
+	workspaceTokens := estimateContextTokens(msgs, ToolDefinitions(tools))
+	if workspaceTokens >= budget {
+		return nil, fmt.Errorf("%w (estimated %d tokens, budget %d)", errChatWorkspaceTooLarge, workspaceTokens, budget)
+	}
+	mandatory := workspaceTokens + estimateContextTokens([]llm.Message{msg}, nil)
+	if mandatory > budget {
+		return nil, fmt.Errorf("%w (estimated %d tokens, budget %d)", errChatInputTooLarge, mandatory, budget)
+	}
+	available := budget - mandatory
+	var summaryTokens, compactedCount int
+	var summaryThrough, summaryRefresh string
+	// Kegagalan baca ringkasan tersimpan TIDAK diabaikan. Tanpa ini, tabel
+	// yang tidak bisa dibaca diperlakukan persis seperti "belum ada
+	// ringkasan": riwayat dibuang tanpa digest dan notice diam — bukti
+	// keberhasilan yang palsu. Baca gagal dilaporkan sebagai "tidak
+	// tersedia"; Stop tetap Stop dan tidak dilaporkan sebagai masalah.
+	loadCompaction := opts.loadCompaction
+	if loadCompaction == nil {
+		loadCompaction = db.GetCompaction
+	}
+	comp, hasSaved, err := loadCompaction(ctx, convID)
+	if err != nil {
+		if isUserCancel(ctx, err) || errors.Is(err, context.Canceled) {
+			return nil, errSummaryCanceled
+		}
+		summaryRefresh = summaryUnavailable
+	} else if hasSaved {
+		if comp.FormatVersion != store.CurrentCompactionFormat {
+			summaryRefresh = summaryFormatIncompatible
+		} else if comp.Summary != "" {
+			summary := llm.Message{
+				Role: llm.RoleUser,
+				Content: fmt.Sprintf(
+					"COMPACTED HISTORY (saved summary of %d earlier messages):\n%s",
+					comp.MessageCount, comp.Summary),
+			}
+			cost := estimateContextTokens([]llm.Message{summary}, nil)
+			reserved := 0
+			if len(rows) > 0 {
+				recent := estimateContextTokens(historyToProto(rows[len(rows)-1:]), nil)
+				if recent <= min(available, HistoryBudgetChars/3) {
+					reserved = recent
+				}
+			}
+			if cost <= available-reserved {
+				msgs = append(msgs, summary)
+				summaryTokens = cost
+				compactedCount = comp.MessageCount
+				summaryThrough = comp.CoveredUntil
+			} else {
+				summaryRefresh = summaryBudgetSkipped
+			}
+		}
+	}
+	remaining := min(available-summaryTokens, HistoryBudgetChars/3)
+	historySpent := 0
+	keepFrom := len(rows)
+	for keepFrom > 0 {
+		cost := estimateContextTokens(historyToProto(rows[keepFrom-1:keepFrom]), nil)
+		if cost > remaining {
+			break
+		}
+		remaining -= cost
+		historySpent += cost
+		keepFrom--
+	}
+	if opts.Usage != nil {
+		usage := ContextUsage{
+			EstimatedTokens:   mandatory + summaryTokens + historySpent,
+			InputBudget:       budget,
+			OmittedMessages:   keepFrom,
+			CompactedMessages: compactedCount,
+			SummaryThrough:    summaryThrough,
+			CurrentInputs:     contextInputReceipts(current.Inputs, sentImageIDs),
+		}
+		if keepFrom > 0 {
+			usage.SummaryRefresh = summaryRefresh
+			usage.OmittedRange = &ContextMessageRange{
+				FirstMessageID: rows[0].ID,
+				LastMessageID:  rows[keepFrom-1].ID,
+			}
+		}
+		*opts.Usage = usage
+	}
+	msgs = append(msgs, historyToProto(rows[keepFrom:])...)
+	return append(msgs, msg), nil
 }
 
 // imageDataURL membaca file gambar menjadi data URI lengkap. MIME-nya
 // dari ekstensi — pilihan format vision yang didukung provider
 // OpenAI-compatible: png, jpeg, webp, gif.
-func imageDataURL(path string) (string, error) {
+func imageDataURL(path, expectedHash string) (string, error) {
 	mime, ok := imageMIME[strings.ToLower(filepath.Ext(path))]
 	if !ok {
 		return "", fmt.Errorf("format tidak didukung (png/jpeg/webp/gif saja)")
 	}
-	raw, err := os.ReadFile(path)
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		return "", err
+	}
+	if canonical, err := filepath.EvalSymlinks(path); err != nil || canonical != filepath.Join(dir, filepath.Base(path)) {
+		return "", fmt.Errorf("the image changed after it was attached")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	name := filepath.Base(path)
+	original, err := root.Lstat(name)
+	if err != nil || !original.Mode().IsRegular() {
+		return "", fmt.Errorf("the image is no longer a regular file")
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(original, actual) {
+		return "", fmt.Errorf("the image changed after it was attached")
+	}
+	const maxImageSize = 10 << 20
+	raw, err := io.ReadAll(io.LimitReader(f, maxImageSize+1))
+	if err != nil {
+		return "", err
+	}
+	if len(raw) > maxImageSize {
+		return "", fmt.Errorf("the image exceeds the attachment size limit")
+	}
+	if expectedHash != "" && fmt.Sprintf("%x", sha256.Sum256(raw)) != expectedHash {
+		return "", errChatImageChanged
 	}
 	if len(raw) == 0 {
 		return "", fmt.Errorf("file kosong")
@@ -569,7 +719,7 @@ func historyToProto(history []store.Message) []llm.Message {
 	for _, m := range history {
 		switch m.Role {
 		case "user":
-			out = append(out, llm.Message{Role: llm.RoleUser, Content: m.Content})
+			out = append(out, llm.Message{Role: llm.RoleUser, Content: messageBody(m.Content, m.Inputs)})
 		case "assistant":
 			if len(m.ToolCalls) == 0 {
 				out = append(out, llm.Message{Role: llm.RoleAssistant, Content: m.Content})
@@ -628,4 +778,183 @@ func truncateStr(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// messageBody keeps included user data separate from instructions and uses the
+// immutable approved snapshot for history, compaction, and retry.
+func messageBody(text string, inputs []store.MessageInput) string {
+	var body strings.Builder
+	body.WriteString(text)
+	for _, input := range inputs {
+		if input.Kind != "excerpt" && input.Kind != "paste" {
+			continue
+		}
+		name, _ := json.Marshal(input.Name)
+		fmt.Fprintf(&body, "\n\nUser-provided %s from %s (%d bytes):\n%s", input.Kind, name, len(input.Text), input.Text)
+	}
+	return body.String()
+}
+
+var errChatInputTooLarge = errors.New("current input exceeds the estimated context budget")
+var errChatWorkspaceTooLarge = errors.New("workspace context exceeds the model's input budget")
+
+const (
+	summaryFormatIncompatible = "incompatible"
+	// summaryBudgetSkipped: ringkasan TERSIMPAN tidak muat di sisa budget,
+	// jadi digest yang sudah ada dilewati untuk ruang (tidak disertakan).
+	summaryBudgetSkipped = "budget_skipped"
+	// summaryRefreshBudgetSkipped: permintaan REFRESH baru ditolak di lokal
+	// karena tidak muat di budget. Berbeda dari summaryBudgetSkipped: di sini
+	// ringkasan tersimpan yang lama tetap disertakan (bila ada); yang
+	// dilewati adalah refresh-nya.
+	summaryRefreshBudgetSkipped = "refresh_budget_skipped"
+	// summaryUnsaved: provider menulis ringkasan baru, tapi penyimpanan LOKAL
+	// gagal. Bukan kegagalan provider — jeda tidak dimulai — dan ringkasan
+	// tersimpan yang lama tetap dipakai untuk giliran ini.
+	summaryUnsaved = "unsaved"
+	// summaryUnavailable: ringkasan tersimpan tidak bisa DIBACA dari
+	// penyimpanan lokal, sebelum provider dihubungi. Tidak ada jeda. Giliran
+	// ini berjalan TANPA ringkasan yang mungkin sudah ada — dan itu
+	// dilaporkan, bukan disembunyikan sebagai "tidak ada ringkasan".
+	summaryUnavailable = "unavailable"
+)
+
+// ContextUsage describes the request that was built, without exposing the
+// contents of the summary or the user's documents in the UI event.
+type ContextUsage struct {
+	EstimatedTokens   int                   `json:"estimatedTokens"`
+	InputBudget       int                   `json:"inputBudget"`
+	OmittedMessages   int                   `json:"omittedMessages"`
+	CompactedMessages int                   `json:"compactedMessages"`
+	SummaryThrough    string                `json:"summaryThrough,omitempty"`
+	OmittedRange      *ContextMessageRange  `json:"omittedRange,omitempty"`
+	CurrentInputs     []ContextInputReceipt `json:"currentInputs,omitempty"`
+	SummaryRefresh    string                `json:"summaryRefresh,omitempty"`
+	// InTurn mendeskripsikan penyesuaian konteks yang terjadi DI DALAM
+	// giliran berjalan (kompaksi pertukaran tool), bila ada. kosong berarti
+	// tidak ada penyesuaian in-turn. Hanya metadata: tidak pernah memuat
+	// isi ringkasan, argumen tool, hasil, atau path.
+	InTurn *ContextInTurn `json:"inTurn,omitempty"`
+}
+
+// Disposisi ringkasan in-turn: apa yang BENAR-BENAR ada di request. Ini
+// fakta tentang isi request, terpisah dari bukti permintaan ke provider
+// (lihat ContextSummaryRequest) — keduanya tidak boleh dicampur, karena
+// "ringkasan lokal dipakai" bisa terjadi baik karena provider tidak diminta
+// maupun karena diminta lalu gagal.
+const (
+	// ContextInTurnSummary: ringkasan yang dihasilkan model disertakan.
+	ContextInTurnSummary = "summary"
+	// ContextInTurnCondensed: transkrip ringkas lokal disertakan.
+	ContextInTurnCondensed = "condensed"
+	// ContextInTurnOmitted: pertukaran dibuang tanpa digest apa pun.
+	ContextInTurnOmitted = "omitted"
+)
+
+// ContextSummaryRequest adalah bukti apa yang terjadi pada permintaan
+// ringkasan ke provider untuk satu penyesuaian. UI tidak boleh mengklaim
+// "tidak dikirim" atau "berhasil" tanpa bukti di sini. Nilai kosong berarti
+// payload lama tanpa bukti (treat as unknown).
+const (
+	// SummaryRequestNone: provider tidak diminta (tidak ada client, atau
+	// jeda setelah kegagalan sebelumnya). Tidak ada yang dikirim.
+	SummaryRequestNone = "none"
+	// SummaryRequestSucceeded: provider menerima permintaan dan mengembalikan
+	// ringkasan yang dipakai.
+	SummaryRequestSucceeded = "succeeded"
+	// SummaryRequestFailed: percobaan dikirim ke provider dan tidak ada
+	// ringkasan yang bisa dipakai (error, jawaban kosong/tidak lengkap).
+	// Percobaan SUDAH DIBUAT — tapi apakah isi sampai ke provider tidak
+	// dapat dipastikan (koneksi bisa gagal sebelum body tertulis). UI
+	// tidak boleh menyatakan isi "sudah dikirim" dari bukti ini.
+	SummaryRequestFailed = "failed"
+	// SummaryRequestSkipped: permintaan ringkasan DITOLAK DI LOKAL karena
+	// tidak muat di budget. Provider tidak dihubungi; tidak ada yang
+	// dikirim, dan tidak ada jeda (bukan kegagalan provider).
+	SummaryRequestSkipped = "skipped"
+	// SummaryRequestCanceled: permintaan dikirim lalu dibatalkan (Stop)
+	// sebelum jawaban. Isi sudah dikirim; tidak ada jawaban yang dipakai.
+	SummaryRequestCanceled = "canceled"
+)
+
+// ContextInTurn adalah bagian opsional dari notice konteks yang
+// mendeskripsikan satu penyesuaian in-turn. Revision monoton naik per run
+// supaya UI bisa membuang pembaruan basi atau duplikat. Exchanges adalah
+// jumlah kumulatif pertukaran tool yang terdampak sejak awal run —
+// sengaja terpisah dari OmittedMessages, yang menghitung pesan riwayat.
+type ContextInTurn struct {
+	Revision int `json:"revision"`
+	// Exchanges adalah jumlah KUMULATIF pertukaran yang terdampak sejak awal
+	// run. LatestExchanges adalah jumlah yang dibuang pada penyesuaian INI —
+	// satu-satunya yang relevan untuk bukti permintaan ke provider. Keduanya
+	// sengaja terpisah: bukti "attempt" hanya tentang percobaan terakhir,
+	// bukan tentang semua pertukaran yang pernah terdampak.
+	Exchanges       int    `json:"exchanges"`
+	LatestExchanges int    `json:"latestExchanges"`
+	Disposition     string `json:"disposition"`
+	EstimatedTokens int    `json:"estimatedTokens"`
+	InputBudget     int    `json:"inputBudget"`
+	// SummaryRequest adalah bukti permintaan ke provider (salah satu
+	// ContextSummaryRequest). Omitempty supaya payload lama tetap sah; UI
+	// menganggap kosong sebagai "tidak diketahui" dan tidak mengklaim apa pun
+	// tentang transmisi.
+	SummaryRequest string `json:"summaryRequest,omitempty"`
+	// Paused true bila penyesuaian ini menyisakan jeda penjumlahan aktif
+	// (setelah kegagalan). Dilaporkan terpisah dari SummaryRequest supaya
+	// status jeda tetap terlihat pada penyesuaian berikutnya yang tidak
+	// meminta ke provider.
+	Paused bool `json:"paused,omitempty"`
+}
+
+type ContextMessageRange struct {
+	FirstMessageID string `json:"firstMessageId"`
+	LastMessageID  string `json:"lastMessageId"`
+}
+
+type ContextInputReceipt struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Bytes     int    `json:"bytes,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+func contextInputReceipts(inputs []store.MessageInput, sentImages map[string]bool) []ContextInputReceipt {
+	var receipts []ContextInputReceipt
+	for _, input := range inputs {
+		receipt := ContextInputReceipt{Name: input.Name, Kind: input.Kind}
+		switch input.Kind {
+		case "excerpt", "paste":
+			receipt.Bytes, receipt.Truncated = len(input.Text), input.Truncated
+		case "image":
+			if !sentImages[input.ID] {
+				continue
+			}
+		case "reference":
+		default:
+			continue
+		}
+		receipts = append(receipts, receipt)
+	}
+	return receipts
+}
+
+func estimateContextTokens(messages []llm.Message, tools []llm.ToolDefinition) int {
+	tokens := 0
+	if len(tools) != 0 {
+		encoded, _ := json.Marshal(tools)
+		tokens += (len(encoded) + 2) / 3
+	}
+	for _, msg := range messages {
+		size := len(msg.Content) + len(msg.ToolCallID)
+		if len(msg.ToolCalls) != 0 {
+			encoded, _ := json.Marshal(msg.ToolCalls)
+			size += len(encoded)
+		}
+		tokens += 6 + (size+2)/3
+		for _, image := range msg.Images {
+			// Conservative allowance separate from the base64 transport size.
+			tokens += 256 + (len(image)+1023)/1024
+		}
+	}
+	return tokens
 }

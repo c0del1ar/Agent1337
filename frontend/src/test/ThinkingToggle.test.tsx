@@ -55,12 +55,15 @@ describe("ChatArea — thinking output toggle", () => {
     expect(toggle?.textContent).toContain("Thought process");
     fireEvent.click(toggle!);
     expect(container.querySelector(".zcode-thoughts-body")).toBeTruthy();
-    expect(container.querySelector(".zcode-thoughts-body")?.textContent).toContain(
+    expect(toggle?.closest(".zcode-thinking")?.querySelector(".zcode-thoughts-body")?.textContent).toContain(
       "menimbang langkah berikutnya",
     );
 
     // Blok riwayat collapsed by default — expand it to see the stored text.
-    const head = container.querySelector<HTMLButtonElement>(".zcode-thoughts-head");
+    const work = container.querySelector<HTMLDetailsElement>(".zcode-msg:has(.chat-response) .chat-work");
+    expect(work?.open).toBe(false);
+    fireEvent.click(work!.querySelector("summary")!);
+    const head = work?.querySelector<HTMLElement>(".zcode-thoughts-head");
     expect(head).toBeTruthy();
     fireEvent.click(head!);
     expect(container.textContent).toContain("pikiran yang tersimpan");

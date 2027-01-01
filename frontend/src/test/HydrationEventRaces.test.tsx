@@ -445,7 +445,7 @@ describe("hydration lifecycle ownership", () => {
 
     expect(useTaskStore.getState().tasks.t1.status).toBe("completed");
     expect(useChatStore.getState().conversations[0].title).toBe("New title");
-    expect(hub.active()).toHaveLength(25);
+    expect(hub.active()).toHaveLength(26);
   });
 
   it("keeps only the remounted StrictMode hydration result", async () => {
@@ -482,7 +482,7 @@ describe("hydration lifecycle ownership", () => {
 
     expect(taskCalls.length).toBeGreaterThanOrEqual(2);
     expect(convCalls.length).toBeGreaterThanOrEqual(2);
-    expect(hub.active()).toHaveLength(25);
+    expect(hub.active()).toHaveLength(26);
 
     const newestTask = taskCalls[taskCalls.length - 1];
     const newestConv = convCalls[convCalls.length - 1];
@@ -498,7 +498,7 @@ describe("hydration lifecycle ownership", () => {
 
     expect(useTaskStore.getState().tasks.t1.status).toBe("completed");
     expect(useChatStore.getState().conversations[0].title).toBe("Strict new");
-    expect(hub.active()).toHaveLength(25);
+    expect(hub.active()).toHaveLength(26);
   });
 
   it("has no duplicate listeners or stale handler processing after remount", async () => {
@@ -513,7 +513,7 @@ describe("hydration lifecycle ownership", () => {
     renderRuntime(secondDeps);
     await flushPromises();
 
-    expect(hub.active()).toHaveLength(25);
+    expect(hub.active()).toHaveLength(26);
     act(() => {
       useTaskStore.getState().applyCreated(task("t1", { status: "running" }));
     });

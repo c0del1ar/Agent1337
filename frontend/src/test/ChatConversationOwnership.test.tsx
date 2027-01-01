@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Composer } from "../components/Composer";
 import { useChatStore } from "../stores/chatStore";
+import { useProviderStore } from "../stores/providerStore";
 import { useToastStore } from "../stores/toastStore";
 import * as wails from "../lib/wails";
 import type { ConversationDetail } from "../lib/wails";
@@ -45,6 +46,7 @@ async function waitForModeReady(name: RegExp = /Agent mode: Standard/i) {
 beforeEach(() => {
   vi.restoreAllMocks();
   useChatStore.getState().reset();
+  useProviderStore.getState().reset();
   useChatStore.setState({ drafts: {} });
   useToastStore.getState().clear();
   vi.spyOn(wails, "chatQueueList").mockResolvedValue([]);
@@ -53,6 +55,273 @@ beforeEach(() => {
 });
 
 describe("chat conversation ownership", () => {
+  it("clears the previous transcript during a failed switch and retries the destination", async () => {
+    const previous = conv("c1");
+    previous.messages = [{ id: "old", conversationId: "c1", role: "user", content: "Earlier conversation only", createdAt: 1 }];
+    useChatStore.getState().setActive(previous);
+    const failed = deferred<ConversationDetail | null>();
+    const fetch = vi.spyOn(wails, "conversationGet").mockReturnValueOnce(failed.promise).mockResolvedValueOnce(conv("c2"));
+
+    const opening = useChatStore.getState().openConversation("c2");
+    expect(useChatStore.getState().messages).toEqual([]);
+    failed.resolve(null);
+    await opening;
+    expect(useChatStore.getState().historyError).toBe("load");
+
+    await useChatStore.getState().refreshHistory();
+    expect(fetch).toHaveBeenNthCalledWith(2, "c2");
+    expect(useChatStore.getState().historyError).toBeNull();
+  });
+
+  it("keeps the streamed response readable after a failed history refresh", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const done = { convId: "c1", msgId: "reply", runId: "run", reason: "complete" as const };
+    useChatStore.getState().applyTurnStart(done);
+    useChatStore.getState().applyDelta({ ...done, msgId: "reply", delta: "Your notes are ready." });
+    const destination = conv("c1");
+    destination.messages = [{ id: "reply", conversationId: "c1", role: "assistant", content: "Your notes are ready.", createdAt: 1 }];
+    vi.spyOn(wails, "conversationGet").mockResolvedValueOnce(null).mockResolvedValueOnce(destination);
+    await useChatStore.getState().applyDone(done);
+    expect(useChatStore.getState()).toMatchObject({
+      historyError: "refresh", streaming: false, finalizing: true,
+      turnSegments: [{ kind: "text", text: "Your notes are ready." }],
+    });
+    await useChatStore.getState().refreshHistory();
+    expect(useChatStore.getState().messages).toEqual(destination.messages);
+    expect(useChatStore.getState().turnSegments).toEqual([]);
+  });
+
+  it("sends an approved excerpt once without requiring an @ mention", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Summarize this file");
+    useChatStore.getState().addAttachment({
+      id: "file", filename: "notes.md", path: "/tmp/notes.md", sizeBytes: 18, lineCount: 1,
+      excerpt: "Review the outline", draftPreviewConversationId: "c1",
+    });
+    const receipt = deferred<wails.ChatReceipt>();
+    const submit = vi.spyOn(wails, "chatSubmit").mockReturnValue(receipt.promise);
+    const release = vi.spyOn(wails, "chatReleaseDraftAttachmentPreview").mockResolvedValue(undefined);
+    renderComposer(async () => "c1");
+    expect(screen.getByRole("checkbox", { name: "Include text" })).toBeChecked();
+    expect(screen.getByText("Full text included · 18 bytes")).toBeVisible();
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.keyDown(editor, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(editor, { key: "Enter", keyCode: 229 });
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(editor);
+    fireEvent.keyDown(editor, { key: "Enter" });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      text: "Summarize this file",
+      inputs: [expect.objectContaining({ kind: "excerpt", text: "Review the outline", id: "file" })],
+    }));
+    act(() => {
+      useChatStore.getState().applyTurnStart({ convId: "c1", msgId: "active", runId: "run" });
+      useChatStore.getState().applyDelta({ convId: "c1", msgId: "active", delta: "Answer in progress" });
+    });
+    await act(async () => receipt.resolve({ messageId: "sent", createdAt: 2 }));
+    expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "Answer in progress" }]);
+    expect(useChatStore.getState().messages.find((message) => message.id === "sent")?.attachmentReceipts)
+      .toEqual([{ id: "file", name: "notes.md", sizeBytes: 18, folder: false }]);
+    expect(release).toHaveBeenCalledExactlyOnceWith("c1", "file");
+  });
+
+  it("shows the exact excerpt size and explains reference-only attachments", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Review these documents");
+    useChatStore.getState().addAttachment({
+      id: "draft", filename: "draft.md", path: "/tmp/draft.md", sizeBytes: 128, lineCount: 10,
+      excerpt: "é🙂", excerptTruncated: true,
+    });
+    useChatStore.getState().addAttachment({
+      id: "outline", filename: "outline.pdf", path: "/tmp/outline.pdf", sizeBytes: 64, lineCount: 0,
+    });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const draft = within(screen.getByRole("group", { name: "draft.md" }));
+    const include = draft.getByRole("checkbox", { name: "Include text" });
+    const disclosureLabel = "Excerpt included · 6 of 128 bytes";
+    expect(include).toHaveAccessibleDescription(disclosureLabel);
+    const disclosure = draft.getByRole("button", { name: disclosureLabel });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(draft.getByText("é🙂")).not.toBeVisible();
+    fireEvent.click(disclosure);
+    await waitFor(() => expect(disclosure).toHaveAttribute("aria-expanded", "true"));
+    const excerpt = draft.getByRole("region", { name: disclosureLabel });
+    expect(excerpt).toHaveTextContent("é🙂");
+    expect(excerpt).toHaveAttribute("tabindex", "0");
+    fireEvent.click(disclosure);
+    await waitFor(() => expect(disclosure).toHaveAttribute("aria-expanded", "false"));
+    fireEvent.click(include);
+    expect(include).toHaveAccessibleDescription("Reference only · Text inclusion is off");
+    expect(screen.getByText(`File excerpts · 0 of ${(24 * 1024).toLocaleString()} bytes`)).toBeVisible();
+    expect(draft.queryByText("é🙂")).not.toBeInTheDocument();
+    fireEvent.click(include);
+    expect(include).toHaveAccessibleDescription("Excerpt included · 6 of 128 bytes");
+
+    const outline = within(screen.getByRole("group", { name: "outline.pdf" }));
+    expect(outline.getByText("Reference only · No text excerpt available")).toBeVisible();
+    expect(outline.queryByRole("checkbox", { name: "Include text" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      inputs: [
+        { id: "draft", name: "draft.md", kind: "excerpt", text: "é🙂", truncated: true },
+        { id: "outline", name: "outline.pdf", kind: "reference" },
+      ],
+    })));
+  });
+
+  it("counts only selected file text and lets the user recover from the byte limit", async () => {
+    const store = useChatStore.getState();
+    store.setActive(conv("c1"));
+    store.setComposerText("Review these documents");
+    const excerpt = "a".repeat(8 * 1024);
+    const limit = (24 * 1024).toLocaleString();
+    for (const name of ["agenda", "outline", "schedule"]) {
+      store.addAttachment({ id: name, filename: `${name}.md`, path: `/tmp/${name}.md`,
+        sizeBytes: 10 * 1024, lineCount: 20, excerpt, excerptTruncated: true });
+    }
+    store.addAttachment({ id: "paste", filename: "Pasted text", kind: "paste", path: "",
+      sizeBytes: 12, lineCount: 1, excerpt: "Workshop day" });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const send = screen.getByRole("button", { name: "Send message" });
+    expect(screen.getByText(`File excerpts · ${limit} of ${limit} bytes`)).toBeVisible();
+    expect(send).toBeEnabled();
+
+    act(() => store.addAttachment({ id: "notes", filename: "notes.txt", path: "/tmp/notes.txt",
+      sizeBytes: 6, lineCount: 1, excerpt: "é🙂" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("6 bytes over. Turn off Include text.");
+    expect(send).toBeDisabled();
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    expect(editor).toHaveAccessibleDescription(/6 bytes over/);
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(submit).not.toHaveBeenCalled();
+
+    const notes = within(screen.getByRole("group", { name: "notes.txt" }));
+    fireEvent.click(notes.getByRole("checkbox", { name: "Include text" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]?.[0].inputs?.map(({ id, kind }) => [id, kind])).toEqual([
+      ["agenda", "excerpt"], ["outline", "excerpt"], ["schedule", "excerpt"], ["paste", "paste"], ["notes", "reference"],
+    ]);
+  });
+
+  it("preserves an image draft if the selected model changes to text-only", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Describe the diagram");
+    useChatStore.getState().addAttachment({
+      id: "image", filename: "diagram.png", path: "/tmp/diagram.png",
+      sizeBytes: 18, lineCount: 0, kind: "image", referenceOnly: false,
+    });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    const sendImage = screen.getByRole("checkbox", { name: "Send image" });
+    expect(sendImage).toBeChecked();
+    expect(screen.getByText(/has not reported image support/)).toBeInTheDocument();
+
+    act(() => useProviderStore.getState().applyInfo({
+      baseUrl: "https://provider.example/v1", hasKey: true, model: "text-only", imageInput: "unsupported",
+    }));
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(submit).not.toHaveBeenCalled();
+    expect(editor).toHaveValue("Describe the diagram");
+    expect(sendImage).toBeEnabled();
+    expect(sendImage).toBeChecked();
+
+    fireEvent.click(sendImage);
+    expect(sendImage).toBeDisabled();
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      inputs: [expect.objectContaining({ id: "image", kind: "reference" })],
+    })));
+  });
+
+  it("selects a conversation skill and preserves the draft if the skill is disabled before send", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const catalog = vi.spyOn(wails, "chatSkills")
+      .mockResolvedValueOnce([{ name: "notes", description: "Summarize meeting notes" }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ name: "notes", description: "Summarize meeting notes" }]);
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(editor, { target: { value: "$no" } });
+    expect(await screen.findByRole("option", { name: /notes/ })).toBeInTheDocument();
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Escape" })).toBe(true);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
+    expect(editor).toHaveValue("$no");
+    fireEvent.compositionEnd(editor);
+    fireEvent.keyDown(editor, { key: "Tab" });
+    expect(editor).toHaveValue("$notes ");
+    fireEvent.change(editor, { target: { value: "$notes Summarize the agenda" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(useChatStore.getState().chatError?.message).toMatch(/selected skill is unavailable/i));
+    expect(submit).not.toHaveBeenCalled();
+    expect(editor).toHaveValue("$notes Summarize the agenda");
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ skill: "notes" })));
+    expect(catalog).toHaveBeenLastCalledWith("c1");
+    await waitFor(() => expect(useChatStore.getState().messages[0]?.inputs).toEqual([
+      { id: "skill:notes", name: "notes", kind: "skill" },
+    ]));
+  });
+
+  it("recognizes a fully typed skill and leaves dollar amounts as text", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const catalog = vi.spyOn(wails, "chatSkills").mockResolvedValue([{ name: "notes", description: "Take notes" }]);
+    const submit = vi.spyOn(wails, "chatSubmit")
+      .mockResolvedValueOnce({ messageId: "skill", createdAt: 2 })
+      .mockResolvedValueOnce({ messageId: "currency", createdAt: 3 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(editor, { target: { value: "$notes Summarize the agenda" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(editor).toHaveValue(""));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ skill: "notes" }));
+    fireEvent.change(editor, { target: { value: "$25 budget" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(editor).toHaveValue(""));
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[1]?.[0]).toMatchObject({ text: "$25 budget" });
+    expect(submit.mock.calls[1]?.[0]).not.toHaveProperty("skill");
+  });
+
+  it("dismisses slash suggestions without editing and sends an explicit text reply", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    renderComposer(async () => "c1");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(editor, { target: { value: "/rep" } });
+    expect(screen.getByRole("listbox", { name: "Slash commands" })).toBeInTheDocument();
+    fireEvent.compositionStart(editor);
+    expect(fireEvent.keyDown(editor, { key: "Enter" })).toBe(true);
+    expect(editor).toHaveValue("/rep");
+    fireEvent.compositionEnd(editor);
+    fireEvent.keyDown(editor, { key: "Escape" });
+    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+    expect(editor).toHaveValue("/rep");
+    fireEvent.change(editor, { target: { value: "/repl" } });
+    fireEvent.keyDown(editor, { key: "Tab" });
+    expect(editor).toHaveValue("/reply ");
+    expect(screen.queryByRole("listbox", { name: "Slash commands" })).not.toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: "/reply Explain this note" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: "/reply Explain this note" })));
+  });
+
   it("applyLocalUser ignores a conversation that is no longer active", () => {
     useChatStore.getState().setActive(conv("c1"));
     useChatStore.getState().applyLocalUser("c2", "wrong conversation");
@@ -78,8 +347,8 @@ describe("chat conversation ownership", () => {
 
     const modeSet = deferred<"standard">();
     vi.spyOn(wails, "agentModeSet").mockReturnValue(modeSet.promise);
-    const send = deferred<void>();
-    const chatSend = vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    const chatSubmit = vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     const ensure = vi.fn(async () => "c1");
     renderComposer(ensure);
     await waitForModeReady();
@@ -94,7 +363,7 @@ describe("chat conversation ownership", () => {
       modeSet.resolve("standard");
       await Promise.resolve();
     });
-    await waitFor(() => expect(chatSend).toHaveBeenCalledWith("c1", "from A", ["a1"]));
+    await waitFor(() => expect(chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", text: "from A", attachmentIds: ["a1"] })));
 
     let state = useChatStore.getState();
     expect(state.activeConvId).toBe("c2");
@@ -104,7 +373,7 @@ describe("chat conversation ownership", () => {
     expect(state.attachments.map((a) => a.id)).toEqual(["b1"]);
 
     await act(async () => {
-      send.resolve(undefined);
+      send.resolve({ messageId: "m_sent", createdAt: 2 });
       await Promise.resolve();
     });
     state = useChatStore.getState();
@@ -114,15 +383,15 @@ describe("chat conversation ownership", () => {
     expect(state.drafts.c1).toEqual({ text: "", attachments: [] });
   });
 
-  it("keeps the newer conversation turn untouched when an old chatSend rejects", async () => {
+  it("keeps the newer conversation turn untouched when an old chatSubmit rejects", async () => {
     useChatStore.getState().setActive(conv("c1"));
     useChatStore.getState().setComposerText("fail in A");
-    const send = deferred<void>();
-    vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     renderComposer(async () => "c1");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(wails.chatSend).toHaveBeenCalledWith("c1", "fail in A", []));
+    await waitFor(() => expect(wails.chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", text: "fail in A", attachmentIds: [] })));
 
     act(() => {
       useChatStore.getState().setActive(conv("c2"));
@@ -187,6 +456,95 @@ describe("chat conversation ownership", () => {
     expect(useChatStore.getState().autonomyMode).toBe("standard");
   });
 
+  it("restores the draft caret after attaching and opens only one native picker", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Workshop draft");
+    const pick = deferred<Awaited<ReturnType<typeof wails.attachmentPick>>>();
+    const filePicker = vi.spyOn(wails, "attachmentPick").mockReturnValue(pick.promise);
+    const folderPicker = vi.spyOn(wails, "attachmentPickFolder").mockResolvedValue(null);
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
+    editor.focus();
+    editor.setSelectionRange(3, 8);
+    const attachFile = screen.getByRole("button", { name: "Attach file" });
+    const attachFolder = screen.getByRole("button", { name: "Attach working folder" });
+    attachFile.focus();
+    fireEvent.click(attachFile);
+    fireEvent.click(attachFile);
+    fireEvent.click(attachFolder);
+    expect(filePicker).toHaveBeenCalledExactlyOnceWith("auto", "c1");
+    expect(folderPicker).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pick.resolve({ id: "a1", filename: "workshop.md", path: "/tmp/workshop.md", sizeBytes: 10, lineCount: 2 });
+    });
+    expect(useChatStore.getState().attachments.map((attachment) => attachment.id)).toEqual(["a1"]);
+    expect(editor).toHaveValue("Workshop draft");
+    expect(editor).toHaveFocus();
+    expect(editor.selectionStart).toBe(3);
+    expect(editor.selectionEnd).toBe(8);
+
+    attachFolder.focus();
+    await act(async () => { fireEvent.click(attachFolder); });
+    expect(folderPicker).toHaveBeenCalledExactlyOnceWith("c1");
+    expect(attachFolder).toHaveFocus();
+    expect(useChatStore.getState().attachments.map((attachment) => attachment.id)).toEqual(["a1"]);
+  });
+
+  it("keeps focus on a different control when an attachment picker returns", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    const pick = deferred<Awaited<ReturnType<typeof wails.attachmentPick>>>();
+    vi.spyOn(wails, "attachmentPick").mockReturnValue(pick.promise);
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const attachFile = screen.getByRole("button", { name: "Attach file" });
+    const mode = screen.getByRole("button", { name: /Agent mode: Standard/i });
+    attachFile.focus();
+    fireEvent.click(attachFile);
+    mode.focus();
+    await act(async () => {
+      pick.resolve({ id: "a1", filename: "workshop.md", path: "/tmp/workshop.md", sizeBytes: 10, lineCount: 2 });
+    });
+
+    expect(useChatStore.getState().attachments.map((attachment) => attachment.id)).toEqual(["a1"]);
+    expect(mode).toHaveFocus();
+  });
+
+  it("stages an explicit reference without selecting text or image content", async () => {
+    useChatStore.getState().setActive(conv("c1"));
+    useChatStore.getState().setComposerText("Review the workshop outline");
+    const pick = vi.spyOn(wails, "attachmentPick").mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: "reference", filename: "README", path: "/tmp/README", kind: "sample", sizeBytes: 10, lineCount: 0,
+      excerpt: "Unexpected text from an older picker",
+    });
+    const submit = vi.spyOn(wails, "chatSubmit").mockResolvedValue({ messageId: "sent", createdAt: 2 });
+    vi.spyOn(wails, "chatReleaseDraftAttachmentPreview").mockResolvedValue(undefined);
+    renderComposer(async () => "c1");
+    await waitForModeReady();
+
+    const reference = screen.getByRole("button", { name: "Attach file as reference" });
+    reference.focus();
+    await act(async () => { fireEvent.click(reference); });
+    expect(reference).toHaveFocus();
+    expect(screen.queryByRole("group", { name: "README" })).not.toBeInTheDocument();
+
+    fireEvent.click(reference);
+    const file = within(await screen.findByRole("group", { name: "README" }));
+    expect(file.getByText("Reference only · Text inclusion is off")).toBeVisible();
+    expect(file.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/File excerpts/)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    expect(pick.mock.calls).toEqual([["reference", "c1"], ["reference", "c1"]]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      attachmentIds: ["reference"], inputs: [{ id: "reference", name: "README", kind: "reference" }],
+    })));
+  });
+
   it("does not attach a late picked file to a different conversation", async () => {
     useChatStore.getState().setActive(conv("c1"));
     const pick = deferred<Awaited<ReturnType<typeof wails.attachmentPick>>>();
@@ -213,24 +571,25 @@ describe("chat conversation ownership", () => {
   it("does not let an old send failure cancel a newer turn in the same conversation", async () => {
     useChatStore.getState().setActive(conv("c1"));
     useChatStore.getState().setComposerText("first turn");
-    const first = deferred<void>();
-    const second = deferred<void>();
-    const chatSend = vi
-      .spyOn(wails, "chatSend")
+    const first = deferred<wails.ChatReceipt>();
+    const second = deferred<wails.ChatReceipt>();
+    const chatSubmit = vi
+      .spyOn(wails, "chatSubmit")
       .mockImplementationOnce(() => first.promise)
       .mockImplementationOnce(() => second.promise);
     renderComposer(async () => "c1");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(chatSend).toHaveBeenCalledTimes(1));
-    expect(chatSend).toHaveBeenNthCalledWith(1, "c1", "first turn", []);
+    await waitFor(() => expect(chatSubmit).toHaveBeenCalledTimes(1));
+    expect(chatSubmit).toHaveBeenNthCalledWith(1, expect.objectContaining({ conversationId: "c1", text: "first turn", attachmentIds: [] }));
 
     fireEvent.change(screen.getByLabelText("Message"), {
       target: { value: "second turn" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(chatSend).toHaveBeenCalledTimes(2));
-    expect(chatSend).toHaveBeenNthCalledWith(2, "c1", "second turn", []);
+    await waitFor(() => expect(chatSubmit).toHaveBeenCalledTimes(2));
+    expect(chatSubmit).toHaveBeenNthCalledWith(2, expect.objectContaining({ conversationId: "c1", text: "second turn", attachmentIds: [] }));
+    act(() => useChatStore.getState().applyTurnStart({ convId: "c1", msgId: "reply_second", runId: "run_second" }));
     expect(useChatStore.getState().streaming).toBe(true);
 
     await act(async () => {
@@ -241,10 +600,10 @@ describe("chat conversation ownership", () => {
     expect(state.activeConvId).toBe("c1");
     expect(state.streaming).toBe(true);
     expect(state.chatError).toBeNull();
-    expect(state.messages.map((m) => m.content)).toEqual(["first turn", "second turn"]);
+    expect(state.messages).toEqual([]);
 
     await act(async () => {
-      second.resolve(undefined);
+      second.resolve({ messageId: "m_second", createdAt: 2 });
       await Promise.resolve();
     });
     state = useChatStore.getState();
@@ -258,26 +617,26 @@ describe("chat conversation ownership", () => {
       id: "a1", filename: "targets.txt", path: "/tmp/targets.txt",
       sizeBytes: 10, lineCount: 2,
     });
-    const send = deferred<void>();
-    vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     renderComposer(async () => "c1");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() =>
-      expect(wails.chatSend).toHaveBeenCalledWith("c1", "normal hello", ["a1"]),
+      expect(wails.chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", text: "normal hello", attachmentIds: ["a1"] })),
     );
     let state = useChatStore.getState();
-    expect(state.messages).toHaveLength(1);
-    expect(state.messages[0].content).toBe("normal hello");
-    expect(state.streaming).toBe(true);
+    expect(state.messages).toHaveLength(0);
+    expect(state.streaming).toBe(false);
     expect(state.composerText).toBe("normal hello");
     expect(state.attachments.map((a) => a.id)).toEqual(["a1"]);
 
     await act(async () => {
-      send.resolve(undefined);
+      send.resolve({ messageId: "m_sent", createdAt: 2 });
       await Promise.resolve();
     });
     state = useChatStore.getState();
+    expect(state.messages[0]).toMatchObject({ id: "m_sent", content: "normal hello" });
     expect(state.composerText).toBe("");
     expect(state.attachments).toEqual([]);
     expect(state.drafts.c1).toEqual({ text: "", attachments: [] });
@@ -1042,19 +1401,19 @@ describe("chat conversation ownership", () => {
       .spyOn(wails, "agentModeGet")
       .mockRejectedValue(new Error("backend offline"));
     const setSpy = vi.spyOn(wails, "agentModeSet").mockResolvedValue("standard");
-    const send = deferred<void>();
-    const chatSend = vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    const chatSubmit = vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     renderComposer(async () => "c1");
     await waitFor(() => expect(getSpy).toHaveBeenCalledWith("c1"));
     await screen.findByRole("alert");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() =>
-      expect(chatSend).toHaveBeenCalledWith("c1", "send while mode read failed", []),
+      expect(chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", text: "send while mode read failed", attachmentIds: [] })),
     );
     expect(setSpy).not.toHaveBeenCalled();
     await act(async () => {
-      send.resolve(undefined);
+      send.resolve({ messageId: "m_sent", createdAt: 2 });
       await Promise.resolve();
     });
   });
@@ -1181,12 +1540,12 @@ describe("chat conversation ownership", () => {
     useChatStore.getState().addAttachment({
       id: "a1", filename: "a.txt", path: "/tmp/a.txt", sizeBytes: 1, lineCount: 1,
     });
-    const send = deferred<void>();
-    vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     renderComposer(async () => "c1");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(wails.chatSend).toHaveBeenCalledWith("c1", "keep this draft", ["a1"]));
+    await waitFor(() => expect(wails.chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", text: "keep this draft", attachmentIds: ["a1"] })));
     await act(async () => {
       send.reject(new Error("send failed"));
       await Promise.resolve();
@@ -1214,17 +1573,17 @@ describe("chat conversation ownership", () => {
     });
     useChatStore.getState().setActive(conv("c1"));
 
-    const send = deferred<void>();
-    vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     renderComposer(async () => "c1");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(wails.chatSend).toHaveBeenCalledWith("c1", "pending in A", ["a1"]));
+    await waitFor(() => expect(wails.chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", text: "pending in A", attachmentIds: ["a1"] })));
     act(() => {
       useChatStore.getState().setActive(conv("c2"));
     });
     await act(async () => {
-      send.resolve(undefined);
+      send.resolve({ messageId: "m_sent", createdAt: 2 });
       await Promise.resolve();
     });
 
@@ -1249,12 +1608,12 @@ describe("chat conversation ownership", () => {
     useChatStore.getState().setComposerText("other draft");
     useChatStore.getState().setActive(conv("c1"));
 
-    const send = deferred<void>();
-    vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     renderComposer(async () => "c1");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(wails.chatSend).toHaveBeenCalledWith("c1", "first message", ["old"]));
+    await waitFor(() => expect(wails.chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", text: "first message", attachmentIds: ["old"] })));
 
     fireEvent.change(screen.getByLabelText("Message"), {
       target: { value: "newer message" },
@@ -1265,7 +1624,7 @@ describe("chat conversation ownership", () => {
       });
     });
     await act(async () => {
-      send.resolve(undefined);
+      send.resolve({ messageId: "m_sent", createdAt: 2 });
       await Promise.resolve();
     });
 
@@ -1289,12 +1648,12 @@ describe("chat conversation ownership", () => {
     useChatStore.getState().setComposerText("keep B");
     useChatStore.getState().setActive(conv("c1"));
 
-    const send = deferred<void>();
-    vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     renderComposer(async () => "c1");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(wails.chatSend).toHaveBeenCalledWith("c1", "failed offscreen", ["a1"]));
+    await waitFor(() => expect(wails.chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", text: "failed offscreen", attachmentIds: ["a1"] })));
     act(() => {
       useChatStore.getState().setActive(conv("c2"));
     });
@@ -1313,7 +1672,7 @@ describe("chat conversation ownership", () => {
   });
 
 
-  it("consumes a new conversation's moved draft after switching away before chatSend", async () => {
+  it("consumes a new conversation's moved draft after switching away before chatSubmit", async () => {
     useChatStore.setState({ activeConvId: null });
     useChatStore.getState().setComposerText("new conversation message");
     useChatStore.getState().addAttachment({
@@ -1321,8 +1680,8 @@ describe("chat conversation ownership", () => {
     });
     const modeSet = deferred<"standard">();
     vi.spyOn(wails, "agentModeSet").mockReturnValue(modeSet.promise);
-    const send = deferred<void>();
-    const chatSend = vi.spyOn(wails, "chatSend").mockReturnValue(send.promise);
+    const send = deferred<wails.ChatReceipt>();
+    const chatSubmit = vi.spyOn(wails, "chatSubmit").mockReturnValue(send.promise);
     renderComposer(async () => {
       useChatStore.getState().setActive(conv("c_new"));
       return "c_new";
@@ -1341,10 +1700,10 @@ describe("chat conversation ownership", () => {
       await Promise.resolve();
     });
     await waitFor(() =>
-      expect(chatSend).toHaveBeenCalledWith("c_new", "new conversation message", ["n1"]),
+      expect(chatSubmit).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c_new", text: "new conversation message", attachmentIds: ["n1"] })),
     );
     await act(async () => {
-      send.resolve(undefined);
+      send.resolve({ messageId: "m_sent", createdAt: 2 });
       await Promise.resolve();
     });
 

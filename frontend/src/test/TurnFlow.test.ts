@@ -276,6 +276,21 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
     expect(state.messages[0].content).toBe("current conv-1");
   });
 
+  it("replaces a text recovery draft in one update and ignores stale replacements", () => {
+    setActiveConv();
+    const store = useChatStore.getState();
+    store.applyTurnStart({ convId: "conv-1", msgId: "original", runId: "run" });
+    store.applyDelta({ convId: "conv-1", msgId: "original", delta: "First draft" });
+    store.applyRetry({ convId: "conv-1", msgId: "original", attempt: 1, max: 1, kind: "text_recovery" });
+    expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "First draft" }]);
+    expect(useChatStore.getState().turnRetrying?.kind).toBe("text_recovery");
+    store.applyReset({ convId: "conv-1", msgId: "stale", replacement: "Wrong turn" });
+    expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "First draft" }]);
+    store.applyReset({ convId: "conv-1", msgId: "original", replacement: "Complete answer" });
+    expect(useChatStore.getState().turnSegments).toEqual([{ kind: "text", text: "Complete answer" }]);
+    expect(useChatStore.getState().turnRetrying).toBeNull();
+  });
+
   it("chat:reset drops the in-flight text; chat:retry shows reconnecting and a delta clears it", () => {
     useChatStore.getState().beginTurn("conv-1");
     // Generasi pertama mengalir sebagian lalu putus.
@@ -298,7 +313,7 @@ describe("turn flow — optimistic start, tool trail, cleanup", () => {
 
     // Tool row setelah teks: reset hanya membuang teks EKOR (generasi
     // in-flight) — teks di depan tool row adalah leadText-nya, tetap.
-    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m", tool: "port_scan", taskId: "t1", status: "completed" });
+    useChatStore.getState().applyToolEvent({ convId: "conv-1", msgId: "m-1", tool: "port_scan", taskId: "t1", status: "completed" });
     useChatStore.getState().applyDelta({ convId: "conv-1", msgId: "m-1", delta: "in-flight again" });
     useChatStore.getState().applyReset({ convId: "conv-1", msgId: "m-1" });
     expect(useChatStore.getState().turnSegments).toEqual([

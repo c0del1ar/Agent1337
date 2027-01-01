@@ -81,40 +81,42 @@ describe("Command palette filter", () => {
   });
 });
 
-describe("chatStore: iteration-cap notice + provider heartbeat", () => {
+describe("chatStore: partial-response notice + provider heartbeat", () => {
   beforeEach(() => {
     useChatStore.getState().reset();
   });
 
-  it("sets turnCapped only for iteration_cap done events of the active conversation", async () => {
+  it("sets turnPartial only for partial done events of the active conversation", async () => {
     useChatStore.setState({ activeConvId: "conv-1" });
     await useChatStore.getState().applyDone({
       convId: "conv-1",
-      reason: "iteration_cap",
+      reason: "partial",
+      runId: "run-1",
     });
-    expect(useChatStore.getState().turnCapped).toBe(true);
+    expect(useChatStore.getState().turnPartial).toBe("partial");
+    expect(useChatStore.getState().partialRunId).toBe("run-1");
 
     await useChatStore.getState().applyDone({ convId: "conv-1", reason: "complete" });
-    expect(useChatStore.getState().turnCapped).toBe(false);
+    expect(useChatStore.getState().turnPartial).toBe(false);
 
     await useChatStore.getState().applyDone({ convId: "conv-1", reason: "error", error: "x" });
-    expect(useChatStore.getState().turnCapped).toBe(false);
+    expect(useChatStore.getState().turnPartial).toBe(false);
   });
 
   it("ignores done events from other conversations", async () => {
     useChatStore.setState({ activeConvId: "conv-1" });
-    await useChatStore.getState().applyDone({ convId: "other", reason: "iteration_cap" });
-    expect(useChatStore.getState().turnCapped).toBe(false);
+    await useChatStore.getState().applyDone({ convId: "other", reason: "partial" });
+    expect(useChatStore.getState().turnPartial).toBe(false);
   });
 
-  it("clears turnCapped when a new message is sent or the conversation changes", () => {
-    useChatStore.setState({ activeConvId: "conv-1", turnCapped: true });
+  it("clears turnPartial when a new message is sent or the conversation changes", () => {
+    useChatStore.setState({ activeConvId: "conv-1", turnPartial: "partial" });
     useChatStore.getState().applyLocalUser("conv-1", "go on");
-    expect(useChatStore.getState().turnCapped).toBe(false);
+    expect(useChatStore.getState().turnPartial).toBe(false);
 
-    useChatStore.setState({ turnCapped: true });
+    useChatStore.setState({ turnPartial: "partial" });
     useChatStore.getState().reset();
-    expect(useChatStore.getState().turnCapped).toBe(false);
+    expect(useChatStore.getState().turnPartial).toBe(false);
   });
 
   it("stores provider status with a receive timestamp", () => {

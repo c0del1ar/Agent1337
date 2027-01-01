@@ -12,6 +12,9 @@ export interface ProviderInfo {
   fromEnv?: boolean;
   /** Daftar model yang ditawarkan gateway — untuk picker pilihan user. */
   models?: string[];
+  imageInput?: "supported" | "unsupported";
+  /** Levels explicitly advertised for the selected model. Null means unreported. */
+  reasoningEfforts?: string[] | null;
   custom?: boolean;
   customName?: string;
   /** Session-only verification evidence for the active route. */

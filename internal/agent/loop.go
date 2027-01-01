@@ -3,6 +3,7 @@ package agent
 import (
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
+	"agent1337/internal/programs"
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
 	"agent1337/internal/taskmgr"
@@ -18,12 +19,13 @@ import (
 //
 // loopOutcome sengaja dipisah dari loopSpec supaya orchestrator dan worker
 // memakai loop yang PERSIS sama. Saat dulu keduanya akan ditulis dua kali
-// dan GuaranteedMd berjalur — worker jadi lupa soal iteration cap, atau
-// lupa tidak memanggil TaskSummary untuk pending_confirmation, dan bug
-// seperti itu hanya muncul di jalur worker yang lebih jarang diuji.
+// dan GuaranteedMd berjalur — worker jadi lupa tidak memanggil TaskSummary
+// untuk pending_confirmation, dan bug seperti itu hanya muncul di jalur
+// worker yang lebih jarang diuji.
 type loopSpec struct {
-	msgs   []llm.Message
-	client *llm.Client
+	msgs     []llm.Message
+	client   *llm.Client
+	textOnly bool
 
 	// convID: tempat pesan orkestrator/worker disimpan (worker punya
 	// conversation sendiri).
@@ -31,6 +33,9 @@ type loopSpec struct {
 	// msgID hanya untuk event emit; worker mengosongkannya karena tidak
 	// memancarkan event chat.
 	msgID string
+	// runID mengidentifikasi Run giliran ini di event chat:context in-turn,
+	// supaya UI bisa membuang event dari run lain. Kosong untuk worker.
+	runID string
 	// taskConvID: conversation_id yang ditempelkan ke task. Worker memakai
 	// conversation INDUK di sini supaya hasil worker tetap muncul di report
 	// dan matriks ATT&CK milik user — itu justru alasan worker berguna.
@@ -39,8 +44,6 @@ type loopSpec struct {
 	taskConvID  string
 	attachments []store.Attachment
 
-	// maxIter default ke MaxIterations bila 0.
-	maxIter int
 	// agentID: baris agen yang menjalankan loop ini (orchestrator turn atau
 	// worker). Kalau terisi, ctx setiap tool call dilampiri identitas ini
 	// (caller.go) supaya operasi multi-agent tahu SIAPA yang memanggil —
@@ -77,13 +80,8 @@ type loopOutcome struct {
 	toolCalls   []store.ToolCallRecord
 	toolResults []store.ToolResultRecord
 	// interrupted true kalau context dibatalkan (worker/turn dihentikan).
-	interrupted bool
-	// capped true kalau loop berhenti karena iteration cap tercapai
-	// padahal model masih meminta tool call (PLAN/02 §8: berhenti +
-	// tawarkan lanjut). Berbeda dari interrupted: ini bukan kegagalan,
-	// tapi batas desain — pemanggil melaporkannya sebagai
-	// iteration_cap, bukan complete/error.
-	capped bool
+	interrupted   bool
+	partialReason string
 	// pendingTasks berisi task ID yang hasil tool-nya masih diparkir
 	// menunggu keputusan user (pending_confirmation). Runtime memakai
 	// ini untuk melaporkan akhir giliran sebagai waiting_approval, bukan
@@ -124,7 +122,7 @@ func transientLLMErr(err error) bool {
 	}
 	var st *llm.ErrStatus
 	if errors.As(err, &st) {
-		return st.Status == 429
+		return st.Status == 429 || st.Status >= 500
 	}
 	var redirect *llm.ErrRedirect
 	return !errors.As(err, &redirect)
@@ -200,14 +198,11 @@ func (c *streamCoalescer) discard() {
 	c.last = time.Now()
 }
 
-// runAgentLoop menjalankan loop tool-calling sampai model menjawab final atau
-// kena iteration cap.
+// runAgentLoop menjalankan loop tool-calling sampai model menjawab final,
+// dibatalkan, atau gagal. Tidak ada batas jumlah iterasi: agen boleh terus
+// memanggil tool sampai pekerjaannya selesai.
 func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	var out loopOutcome
-	maxIter := spec.maxIter
-	if maxIter <= 0 {
-		maxIter = MaxIterations
-	}
 	client := spec.client
 	if client == nil {
 		c, err := r.client(ctx)
@@ -223,9 +218,12 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		turnReasoning string
 		toolCalls     []store.ToolCallRecord
 		toolResults   []store.ToolResultRecord
-		final         bool
 	)
 	msgs := spec.msgs
+	// Prefix awal (system + riwayat + prompt user) tidak pernah
+	// dikompaksi di tengah giliran; hanya pesan yang ditambahkan loop.
+	baseLen := len(msgs)
+	var inTurnCompaction loopCompactionState
 
 	// Identitas pemanggil dilampirkan SEKALI di awal, bukan per Execute:
 	// seluruh tool call dalam loop ini milik agen yang sama.
@@ -233,7 +231,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		ctx = withAgentCaller(ctx, agentCaller{AgentID: spec.agentID, ConvID: spec.taskConvID})
 	}
 
-	for i := 0; i < maxIter; i++ {
+	for i := 0; ; i++ {
 		if err := ctx.Err(); err != nil {
 			out.interrupted = true
 			break
@@ -281,56 +279,97 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		// mematikan giliran di tengah pekerjaan. Tiap attempt baru
 		// meregenerasi jawaban dari awal — chat:reset diberitahu ke UI
 		// supaya teks in-flight attempt putus tidak menggandakan.
-		for outer := 0; ; outer++ {
-			result, err = client.StreamChatWithRetry(ctx, llm.Request{
-				Model:    "", // client cfg
-				Messages: msgs,
-				Tools:    ToolDefinitions(r.turnToolsFiltered(ctx)),
-			}, func(e llm.StreamEvent) error {
-				switch {
-				case e.Type == "delta" && e.Content != "":
-					// Pikiran yang tertahan harus tampil SEBELUM jawaban.
-					thoughts.flush()
-					deltas.add(e.Content)
-				case e.Type == "reasoning" && e.Content != "":
-					// Teks yang sudah tertahan mendahului pikiran ini —
-					// tanpa flush di sini, ambang waktu coalescer bisa
-					// memancarkan pikiran sebelum jawaban yang lebih awal.
-					deltas.flush()
-					// Thinking model: fragmen reasoning dikirim sebagai event
-					// terpisah supaya UI bisa menampilkannya sebagai "thoughts",
-					// bukan mencampurnya ke jawaban.
-					thoughts.add(e.Content)
-				case e.Type == "finish":
-					flushStream()
+		var tools []llm.ToolDefinition
+		if !spec.textOnly {
+			tools = ToolDefinitions(r.turnToolsFiltered(ctx))
+		}
+		if estimateContextTokens(msgs, tools) > client.InputBudget() {
+			if compacted, ok := r.compactLoopContext(
+				ctx, client, spec.convID, msgs, baseLen, tools, client.InputBudget(), &inTurnCompaction,
+			); ok {
+				msgs = compacted
+				r.log.Info("agent: context compacted in-turn",
+					"conv", spec.convID, "exchanges", inTurnCompaction.count)
+				// Beri tahu pembaca bahwa request berikutnya berbeda: hanya
+				// metadata (jumlah pertukaran, disposisi, estimasi), bukan isi.
+				// Giliran yang dibatalkan tidak melaporkan ringkasan sebagai
+				// "terkirim" — event hanya diterbitkan setelah request benar-
+				// benar dibentuk, dan di sini ctx masih hidup.
+				if spec.emit && r.emit != nil && spec.runID != "" && inTurnCompaction.latest != nil && ctx.Err() == nil {
+					r.emit.Emit("chat:context", chatContextPayload{
+						ConvID: spec.convID, RunID: spec.runID,
+						ContextUsage: ContextUsage{InTurn: inTurnCompaction.latest},
+					})
 				}
-				return nil
-			}, func(int, error) {
-				// Attempt baru mulai dari nol: buang sisa fragmen attempt
-				// yang putus sebelum UI menyusun ulang.
-				thoughts.discard()
-				deltas.discard()
-				if spec.emit {
-					r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
-				}
-			})
-			// Iterasi berakhir (normal, error, atau akan retry): sisa buffer
-			// tidak boleh menggantung sampai iterasi berikutnya — dan event
-			// tool di bawah harus datang SETELAH teks yang mendahuluinya.
-			flushStream()
-			if err == nil || !transientLLMErr(err) || ctx.Err() != nil || outer >= streamOuterRetries {
+			} else if i == 0 {
+				out.err = errChatInputTooLarge
+				break
+			} else {
+				out.partialReason = "context_limit"
 				break
 			}
-			if spec.emit {
-				r.emit.Emit("chat:retry", retryPayload{
-					ConvID: spec.convID, MsgID: spec.msgID,
-					Attempt: outer + 1, Max: streamOuterRetries, Error: err.Error(),
-				})
+		}
+		request := llm.Request{Messages: msgs, Tools: tools}
+		onStream := func(e llm.StreamEvent) error {
+			switch {
+			case e.Type == "delta" && e.Content != "":
+				// Pikiran yang tertahan harus tampil SEBELUM jawaban.
+				thoughts.flush()
+				deltas.add(e.Content)
+			case e.Type == "reasoning" && e.Content != "":
+				// Teks yang sudah tertahan mendahului pikiran ini —
+				// tanpa flush di sini, ambang waktu coalescer bisa
+				// memancarkan pikiran sebelum jawaban yang lebih awal.
+				deltas.flush()
+				// Thinking model: fragmen reasoning dikirim sebagai event
+				// terpisah supaya UI bisa menampilkannya sebagai "thoughts",
+				// bukan mencampurnya ke jawaban.
+				thoughts.add(e.Content)
+			case e.Type == "finish":
+				flushStream()
 			}
-			r.log.Warn("agent: stream terputus, mencoba ulang", "conv", spec.convID, "attempt", outer+1, "err", err)
-			select {
-			case <-ctx.Done():
-			case <-time.After(streamOuterBackoff[outer]):
+			return nil
+		}
+		if spec.textOnly {
+			result, err = client.StreamTextWithRetry(ctx, request, onStream, func(retry llm.TextRetryNotice) {
+				if spec.emit && r.emit != nil {
+					r.emit.Emit("chat:retry", retryPayload{
+						ConvID: spec.convID, MsgID: spec.msgID,
+						Attempt: retry.Attempt, Max: retry.Max,
+						RetryAt: retry.RetryAt.UnixMilli(), Error: friendlyTurnError(retry.Cause),
+					})
+				}
+			})
+			flushStream()
+		} else {
+			for outer := 0; ; outer++ {
+				result, err = client.StreamChatWithRetry(ctx, request, onStream, func(int, error) {
+					// Attempt baru mulai dari nol: buang sisa fragmen attempt
+					// yang putus sebelum UI menyusun ulang.
+					thoughts.discard()
+					deltas.discard()
+					if spec.emit {
+						r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
+					}
+				})
+				// Iterasi berakhir (normal, error, atau akan retry): sisa buffer
+				// tidak boleh menggantung sampai iterasi berikutnya — dan event
+				// tool di bawah harus datang SETELAH teks yang mendahuluinya.
+				flushStream()
+				if err == nil || !transientLLMErr(err) || ctx.Err() != nil || outer >= streamOuterRetries {
+					break
+				}
+				if spec.emit {
+					r.emit.Emit("chat:retry", retryPayload{
+						ConvID: spec.convID, MsgID: spec.msgID,
+						Attempt: outer + 1, Max: streamOuterRetries, Error: err.Error(),
+					})
+				}
+				r.log.Warn("agent: stream terputus, mencoba ulang", "conv", spec.convID, "attempt", outer+1, "err", err)
+				select {
+				case <-ctx.Done():
+				case <-time.After(streamOuterBackoff[outer]):
+				}
 			}
 		}
 		if err != nil {
@@ -354,9 +393,36 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		content = result.Content
 		turnReasoning = joinTurnThought(turnReasoning, result.Reasoning)
 
+		if spec.textOnly && (result.FinishReason == "tool_calls" || len(result.ToolCalls) != 0) {
+			out.err = errTextReplyTool
+			break
+		}
 		if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
-			final = true
-			break // jawaban final
+			if result.FinishReason == "length" {
+				out.partialReason = "output_limit"
+			} else if result.FinishReason == "content_filter" || result.FinishReason == "tool_calls" {
+				out.partialReason = "partial"
+			} else if strings.TrimSpace(content) == "" {
+				content = ""
+				out.partialReason = "no_progress"
+				if len(toolCalls) != 0 {
+					out.partialReason = "partial"
+				}
+			}
+			canRecover := out.partialReason == "output_limit" || out.partialReason == "no_progress"
+			if canRecover && spec.textOnly {
+				if recovered, ok := r.recoverTextReply(ctx, client, spec, msgs, content); ok {
+					content = recovered
+					out.partialReason = ""
+				}
+			} else if canRecover && len(toolCalls) == 0 && spec.emit {
+				if recovered, ok := r.finishIncompleteDraft(ctx, client, spec, msgs, content); ok {
+					content = recovered
+					out.partialReason = ""
+				}
+			}
+			out.interrupted = ctx.Err() != nil
+			break
 		}
 
 		calls := result.ToolCalls
@@ -413,8 +479,29 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	out.reasoning = turnReasoning
 	out.toolCalls = toolCalls
 	out.toolResults = toolResults
-	out.capped = !final && out.err == nil && !out.interrupted
 	return out
+}
+
+// finishIncompleteDraft is limited to text generation in Plan mode. The
+// recovery request has no tools or dispatch path, and never restarts a run.
+func (r *Runtime) finishIncompleteDraft(ctx context.Context, client *llm.Client, spec loopSpec, messages []llm.Message, draft string) (string, bool) {
+	if gateway.ModeFor(ctx, r.db, spec.convID) != gateway.ModePlan || programs.BugHuntingEnabledForConv(ctx, r.db, spec.convID) {
+		return "", false
+	}
+	for _, message := range messages {
+		if len(message.ToolCalls) > 0 || message.Role == llm.RoleTool || len(message.Images) > 0 {
+			return "", false
+		}
+	}
+	recovery := append([]llm.Message(nil), messages...)
+	if draft != "" {
+		recovery = append(recovery, llm.Message{Role: llm.RoleAssistant, Content: draft})
+	}
+	recovery = append(recovery, llm.Message{
+		Role:    llm.RoleUser,
+		Content: "The previous draft ended before delivery. Write one concise, self-contained response to the original request using the information already in this conversation.",
+	})
+	return r.synthesizeTextDraft(ctx, client, spec, recovery)
 }
 
 // joinTurnThought menggabungkan thinking lintas iterasi/percobaan: tiap

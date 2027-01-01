@@ -6,12 +6,15 @@
 import { create } from "zustand";
 import {
   conversationGet,
+  partialTurnReason,
   type AgentMode,
   type AttachmentInfo,
   type ConversationDetail,
   type ChatDeltaEvent,
+  type ChatContextEvent,
   type ChatDoneEvent,
   type ChatMessageRow,
+  type PartialTurnReason,
   type ChatResetEvent,
   type MCPElicitEvent,
   type ChatRetryEvent,
@@ -23,6 +26,7 @@ import {
   type ProviderStatusEvent,
   type QueuedMessage,
 } from "../lib/wails";
+import { contextAnnouncementFor, contextOutcomeKey } from "../lib/contextNoticeText";
 
 /**
  * Satu kegagalan giliran, sudah diklasifikasikan backend (`kind`) supaya
@@ -32,6 +36,7 @@ export interface ChatError {
   message: string;
   kind?: string;
   canContinue: boolean;
+  userMessageId?: string;
 }
 
 /** Draft composer (teks + attachment) per percakapan (F20). */
@@ -67,9 +72,13 @@ interface ChatState {
   conversations: Conversation[];
   activeConvId: string | null;
   loadingConv: boolean;
+  historyError: "load" | "refresh" | null;
+  refreshHistory: () => Promise<void>;
+  finalMessageId: string | null;
   messages: ChatMessageRow[];
   streaming: boolean;
   streamingMsgId: string | null;
+  activeRunId: string | null;
   /**
    * Tool call yang diumumkan backend (chat:tool) selama giliran berjalan,
    * terbaru di ekor — UI menampilkan aktivitas nyata di fase tool, bukan
@@ -98,7 +107,7 @@ interface ChatState {
    * (chat:retry). Ditampilkan sebagai status "reconnecting", bukan
    * error — delta berikutnya otomatis membersihkannya.
    */
-  turnRetrying: { attempt: number; max: number; error?: string } | null;
+  turnRetrying: Omit<ChatRetryEvent, "convId" | "msgId"> | null;
   /**
    * Error giliran terakhir, ditampilkan SEKALI di panel sticky di atas
    * composer. Baris `system_error` yang sama tidak dirender lagi di
@@ -123,8 +132,18 @@ interface ChatState {
    * dibaca dari kolom reasoning baris pesan (DB), bukan dari buffer ini.
    */
   turnThoughts: string;
-  /** Giliran terakhir berhenti karena iteration cap — tawarkan Continue. */
-  turnCapped: boolean;
+  /** Giliran terakhir berhenti di tengah jawaban — tawarkan Continue. */
+  turnPartial: false | PartialTurnReason;
+  partialRunId: string | null;
+  contextNotice: ChatContextEvent | null;
+  applyContextNotice: (event: ChatContextEvent) => void;
+  /**
+   * Teks pengumuman sopan terakhir untuk penyesuaian in-turn (pembaca
+   * layar). Disimpan di store supaya live region yang selalu terpasang
+   * selama giliran aktif bisa membacanya; region harus SUDAH ada di DOM
+   * sebelum isi pertama tiba, kalau tidak pembaca layar tidak mengumumkan.
+   */
+  contextAnnouncement: string;
   /**
    * Giliran terakhir berakhir dengan task masih diparkir di confirmation
    * gate — tampilkan "menunggu persetujuan", bukan kondisi selesai.
@@ -145,9 +164,11 @@ interface ChatState {
   /** Pesan user yang menunggu giliran (PLAN/13 §5 #2). */
   queue: QueuedMessage[];
   onOpenTask: ((taskId: string) => void) | null;
+  workVisibility: Record<string, boolean>;
+  setWorkVisibility: (messageId: string, open: boolean) => void;
 
   setConversations: (list: Conversation[]) => void;
-  applyLocalUser: (convId: string, text: string) => void;
+  applyLocalUser: (convId: string, text: string, receipt?: Partial<ChatMessageRow>) => void;
   setActive: (conv: ConversationDetail) => void;
   openConversation: (id: string) => Promise<void>;
   reset: () => void;
@@ -183,6 +204,7 @@ interface ChatState {
   dismissChatError: () => void;
   addAttachment: (a: AttachmentInfo) => void;
   removeAttachment: (id: string) => void;
+  setAttachmentReference: (id: string, referenceOnly: boolean) => void;
   setComposerText: (text: string) => void;
   /**
    * consumeSubmittedDraft menghapus hanya snapshot teks/attachment yang
@@ -191,7 +213,7 @@ interface ChatState {
    */
   consumeSubmittedDraft: (
     draftKey: string,
-    submitted: { text: string; attachmentIds: string[] },
+    submitted: { text: string; attachmentIds: string[]; references?: Map<string, boolean | undefined> },
   ) => void;
   /**
    * Proyek yang percakapan BARU berikutnya ikuti (multi-workspace):
@@ -250,12 +272,16 @@ function startTurnState() {
   return {
     streaming: true,
     streamingMsgId: null,
+    activeRunId: null,
     turnSegments: [] as TurnSegment[],
     turnThoughts: "",
     turnTools: [] as { tool: string; taskId?: string }[],
     turnRetrying: null,
     chatError: null,
-    turnCapped: false,
+    turnPartial: false as const,
+    partialRunId: null,
+    contextNotice: null,
+    contextAnnouncement: "",
     turnAwaitingGate: false,
     finalizing: false,
     turnStartedAt: Date.now(),
@@ -266,9 +292,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   conversations: [],
   activeConvId: null,
   loadingConv: false,
+  historyError: null,
+  finalMessageId: null,
   messages: [],
   streaming: false,
   streamingMsgId: null,
+  activeRunId: null,
   turnTools: [],
   turnSegments: [],
   turnStartedAt: 0,
@@ -278,7 +307,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   elicitations: [],
   asks: [],
   turnThoughts: "",
-  turnCapped: false,
+  turnPartial: false,
+  partialRunId: null,
+  contextNotice: null,
+  contextAnnouncement: "",
   turnAwaitingGate: false,
   providerStatus: null,
   providerConfigured: null,
@@ -290,18 +322,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
   pendingWorkspaceId: null,
   queue: [],
   onOpenTask: null,
+  workVisibility: {},
+  setWorkVisibility: (messageId, open) => set((state) => ({
+    workVisibility: { ...state.workVisibility, [messageId]: open },
+  })),
 
   setConversations: (list) => {
     invalidateConversationListRequests();
     set({ conversations: list });
   },
 
-  // Bubble user muncul seketika saat dikirim; DB reload menyusul di done.
-  applyLocalUser: (convId, text) =>
+  // User receipts can arrive after a run starts or while another run is active.
+  // Context notices belong to the run and reset when the next run starts.
+  applyLocalUser: (convId, text, receipt) =>
     set((state) => {
-      if (convId !== state.activeConvId) return state;
+      if (convId !== state.activeConvId || state.loadingConv ||
+          state.messages.some((message) => receipt?.id && message.id === receipt.id)) return state;
       return {
-        turnCapped: false,
+        turnPartial: false,
+        partialRunId: null,
         turnAwaitingGate: false,
         messages: [
           ...state.messages,
@@ -311,6 +350,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             role: "user",
             content: text,
             createdAt: Math.floor(Date.now() / 1000),
+            ...receipt,
           },
         ],
       };
@@ -338,15 +378,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
         activeConvId: conv.id,
         messages: Array.isArray(conv.messages) ? conv.messages : [],
         loadingConv: false,
+        historyError: null,
+        finalMessageId: null,
         streaming: false,
         streamingMsgId: null,
+        activeRunId: null,
         turnTools: [],
         turnSegments: [],
         finalizing: false,
         turnRetrying: null,
         chatError: null,
         turnThoughts: "",
-        turnCapped: false,
+        turnPartial: false,
+        partialRunId: null,
+        contextNotice: null,
+        contextAnnouncement: "",
         turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: nextDraft.text,
@@ -358,7 +404,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   openConversation: async (id: string) => {
-    if (get().activeConvId === id && !get().loadingConv) {
+    if (get().activeConvId === id && !get().loadingConv && !get().historyError) {
       return;
     }
 
@@ -374,15 +420,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return {
         activeConvId: id,
         loadingConv: true,
+        historyError: null,
+        finalMessageId: null,
+        messages: [],
+        elicitations: [],
         streaming: false,
         streamingMsgId: null,
+        activeRunId: null,
         turnTools: [],
         turnSegments: [],
         finalizing: false,
         turnRetrying: null,
         chatError: null,
         turnThoughts: "",
-        turnCapped: false,
+        turnPartial: false,
+        partialRunId: null,
+        contextNotice: null,
+        contextAnnouncement: "",
         turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: nextDraft.text,
@@ -399,26 +453,57 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Discard stale out-of-order fetch if user moved to another chat
       if (token !== loadToken) return;
 
-      if (detail) {
+      if (detail?.id === id && detail.messages.every((message) => message.conversationId === id)) {
+        // An acknowledged queue item has not started a new turn yet.
+        const last = detail.messages.findLast((message) => message.submissionState !== "queued");
+        const partial = partialTurnReason(last?.responseState);
         set({
-          activeConvId: detail.id,
+          turnPartial: partial,
+          partialRunId: partial ? last?.runId ?? null : null,
+          ...(detail.activeTurn && !get().activeRunId && !detail.messages.some((message) => message.id === detail.activeTurn?.messageId) ? {
+            streaming: true,
+            activeRunId: detail.activeTurn.runId,
+            streamingMsgId: detail.activeTurn.messageId,
+            turnStartedAt: detail.activeTurn.startedAt,
+          } : {}),
           messages: Array.isArray(detail.messages) ? detail.messages : [],
           loadingConv: false,
           chatError: null,
         });
       } else {
-        set({
-          loadingConv: false,
-          chatError: { message: "Conversation not found or failed to load.", canContinue: false },
-        });
+        set({ loadingConv: false, historyError: "load" });
       }
-    } catch (err) {
+    } catch {
       if (token !== loadToken) return;
-      set({
-        loadingConv: false,
-        chatError: { message: `Failed to load conversation: ${String(err)}`, canContinue: false },
-      });
+      set({ loadingConv: false, historyError: "load" });
     }
+  },
+
+  refreshHistory: async () => {
+    const { activeConvId, historyError, finalMessageId, streaming } = get();
+    if (!activeConvId) return;
+    if (historyError === "load") {
+      await get().openConversation(activeConvId);
+      return;
+    }
+    const navigation = loadToken;
+    const completion = turnCompletionToken;
+    const detail = await conversationGet(activeConvId).catch(() => null);
+    if (navigation !== loadToken || completion !== turnCompletionToken) return;
+    if (
+      detail?.id !== activeConvId ||
+      detail.messages.some((message) => message.conversationId !== activeConvId) ||
+      (finalMessageId && !detail.messages.some((message) => message.id === finalMessageId))
+    ) {
+      set({ historyError: "refresh" });
+      return;
+    }
+    set({
+      messages: detail.messages,
+      historyError: null,
+      finalMessageId: null,
+      ...(streaming ? {} : { turnSegments: [], turnThoughts: "", finalizing: false }),
+    });
   },
 
   reset: () => {
@@ -432,16 +517,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return {
         activeConvId: null,
         loadingConv: false,
+        historyError: null,
+        finalMessageId: null,
         messages: [],
         streaming: false,
         streamingMsgId: null,
+        activeRunId: null,
         turnTools: [],
         turnSegments: [],
         finalizing: false,
         turnRetrying: null,
         chatError: null,
         turnThoughts: "",
-        turnCapped: false,
+        turnPartial: false,
+        partialRunId: null,
+        contextNotice: null,
+        contextAnnouncement: "",
         turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: "",
@@ -454,7 +545,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyDelta: (e) =>
     set((state) => {
-      if (e.convId !== state.activeConvId) return state;
+      if (e.convId !== state.activeConvId ||
+          (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       // Teks mengalir lagi setelah fase tool — bersihkan jejak tool sekali
       // (delta berikutnya melihat array sudah kosong, tanpa churn state).
       const toolsCleared = state.turnTools.length > 0 ? { turnTools: [] } : null;
@@ -482,22 +574,34 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyReset: (e) =>
     set((state) => {
-      if (e.convId !== state.activeConvId) return state;
+      if (e.convId !== state.activeConvId ||
+          (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       // Attempt baru meregenerasi dari awal: buang SEMUA segmen teks
       // di ekor timeline (generasi in-flight) — tool row dipertahankan.
       const segs = [...state.turnSegments];
       let cut = segs.length;
       while (cut > 0 && segs[cut - 1].kind === "text") cut--;
-      if (cut === segs.length) return state;
+      if (e.replacement && state.streaming && e.msgId === state.streamingMsgId) {
+        return {
+          ...state, turnRetrying: null,
+          turnSegments: [...segs.slice(0, cut), { kind: "text", text: e.replacement }],
+        };
+      }
+      if (e.replacement || cut === segs.length) return state;
       return { ...state, turnSegments: segs.slice(0, cut) };
     }),
 
   applyRetry: (e) =>
     set((state) => {
-      if (e.convId !== state.activeConvId) return state;
+      if (e.convId !== state.activeConvId ||
+          (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       return {
         ...state,
-        turnRetrying: { attempt: e.attempt, max: e.max, error: e.error },
+        turnRetrying: {
+          attempt: e.attempt, max: e.max, error: e.error,
+          ...(e.retryAt ? { retryAt: e.retryAt } : {}),
+          ...(e.kind ? { kind: e.kind } : {}),
+        },
       };
     }),
 
@@ -530,12 +634,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })),
 
   applyDone: async (e) => {
-    if (e.convId !== get().activeConvId) return;
-    const completion = ++turnCompletionToken;
+    const state = get();
+    if (e.convId !== state.activeConvId) return;
+    if (state.activeRunId && e.runId && e.runId !== state.activeRunId) return;
+    if (state.streamingMsgId && e.msgId && e.msgId !== state.streamingMsgId) return;
+    ++turnCompletionToken;
+    const partial = partialTurnReason(e.reason);
     set((state) => ({
       ...state,
       streaming: false,
       streamingMsgId: null,
+      activeRunId: null,
+      finalMessageId: e.reason !== "error" ? e.msgId ?? null : null,
       turnTools: [],
       turnRetrying: null,
       // Giliran selesai = tidak ada pertanyaan yang masih bisa dijawab.
@@ -549,39 +659,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // menandai partial work sudah tersimpan dan bisa dilanjutkan.
       chatError:
         e.reason === "error"
-          ? { message: e.error ?? "unknown error", kind: e.kind, canContinue: true }
+          ? { message: e.error ?? "The turn failed.", kind: e.kind, canContinue: !e.userMessageId, userMessageId: e.userMessageId }
           : null,
-      // Cap = tawarkan lanjutan (PLAN/02 §8), bukan error.
-      turnCapped: e.reason === "iteration_cap",
+      turnPartial: partial,
+      partialRunId: partial ? e.runId ?? null : null,
       // waiting_approval = giliran berakhir menunggu keputusan gate;
       // lanjutannya otomatis dari backend setelah user memutuskan.
       turnAwaitingGate: e.reason === "waiting_approval",
     }));
-    // Muat ulang pesan dari DB agar tool call/result chips tampil.
-    const detail = await conversationGet(e.convId).catch(() => null);
-    // Only the latest completion for the same active conversation may
-    // replace history or clear live buffers; a newer turn, conversation
-    // switch/reset, or newer completion invalidates this request.
-    if (get().activeConvId !== e.convId || completion !== turnCompletionToken) return;
-    if (detail) {
-      // Riwayat DB dan pembuangan buffer live terjadi dalam SATU update,
-      // jadi tidak ada frame kosong di antara keduanya.
-      set({
-        messages: Array.isArray(detail.messages) ? detail.messages : [],
-        turnSegments: [],
-        turnThoughts: "",
-        finalizing: false,
-      });
-    } else {
-      // Reload gagal: jangan biarkan buffer live selamanya di layar
-      // seolah giliran masih berjalan.
-      set({ turnSegments: [], turnThoughts: "", finalizing: false });
-    }
+    await get().refreshHistory();
   },
 
   applyThought: (e) =>
     set((state) => {
-      if (e.convId !== state.activeConvId) return state;
+      if (e.convId !== state.activeConvId ||
+          (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       const next = state.turnThoughts + e.delta;
       // Buffer live hanya untuk tampilan; teks lengkap dipersist backend
       // dan dibaca dari riwayat setelah giliran selesai. Menyimpan
@@ -596,7 +688,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyToolEvent: (e) =>
     set((state) => {
-      if (e.convId !== state.activeConvId) return state;
+      if (e.convId !== state.activeConvId ||
+          (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       // Timeline live: event pengumuman (tanpa status) membuka baris;
       // event penyelesaian (ber-status) MEMPERBARUI baris yang sama —
       // dicocokkan lewat taskId, atau baris terakhir tool yang sama
@@ -656,14 +749,75 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set(startTurnState());
   },
 
+  applyContextNotice: (event) =>
+    set((state) => {
+      // Event milik run dan percakapan aktif saja; yang lain dibuang.
+      if (event.convId !== state.activeConvId || event.runId !== state.activeRunId) return state;
+      const current = state.contextNotice;
+      // Pembaruan in-turn tidak boleh menghapus batas riwayat, tanda terima
+      // input, atau status ringkasan tersimpan dari notice awal. Revision
+      // monoton per run: duplikat dan revisi basi diabaikan.
+      if (event.inTurn) {
+        const previous = current?.inTurn;
+        if (previous && event.inTurn.revision <= previous.revision) return state;
+        // Announce only when the visible OUTCOME changes: disposition,
+        // exchange count, or provider evidence — never the estimate alone.
+        const changed = contextOutcomeKey(event.inTurn) !== contextOutcomeKey(previous);
+        const announcement = changed ? contextAnnouncementFor(event.inTurn) : state.contextAnnouncement;
+        // Notice awal (riwayat) datang dengan runId yang sama; bila belum
+        // ada, penyesuaian in-turn pertama berdiri sendiri.
+        return {
+          contextNotice: {
+            ...(current ?? {
+              convId: event.convId,
+              runId: event.runId,
+              estimatedTokens: 0,
+              inputBudget: event.inTurn.inputBudget,
+              omittedMessages: 0,
+              compactedMessages: 0,
+            }),
+            inTurn: event.inTurn,
+            // Estimasi terbaru menggambarkan request yang benar-benar dikirim.
+            estimatedTokens: event.inTurn.estimatedTokens,
+            inputBudget: event.inTurn.inputBudget,
+          },
+          contextAnnouncement: announcement,
+        };
+      }
+      // Notice riwayat awal (atau payload lama tanpa inTurn): timpa utuh,
+      // tapi pertahankan penyesuaian in-turn yang sudah tercatat untuk run
+      // ini — notice awal bisa tiba setelah event in-turn pertama. Estimasi
+      // in-turn lebih baru, jadi ia yang menggambarkan request terkini.
+      if (current?.inTurn) {
+        return {
+          contextNotice: {
+            ...event,
+            inTurn: current.inTurn,
+            estimatedTokens: current.inTurn.estimatedTokens,
+            inputBudget: current.inTurn.inputBudget,
+          },
+        };
+      }
+      return { contextNotice: event };
+    }),
+
   applyTurnStart: (e) => {
-    if (e.convId !== get().activeConvId) return;
+    if (e.convId !== get().activeConvId || (e.runId && e.runId === get().activeRunId)) return;
     // Sama dengan beginTurn: giliran baru selalu mulai dari buffer
-    // kosong. Ini juga membersihkan banner iteration cap / gate dan
-    // kartu error dari giliran sebelumnya, yang tanpa sinyal ini tetap
-    // terlihat seolah giliran belum berjalan.
+    // kosong. Ini juga membersihkan banner parsial / gate dan kartu error
+    // dari giliran sebelumnya, yang tanpa sinyal ini tetap terlihat
+    // seolah giliran belum berjalan.
     turnCompletionToken++;
-    set(startTurnState());
+    set((state) => ({
+      ...startTurnState(),
+      activeRunId: e.runId ?? null,
+      streamingMsgId: e.msgId ?? null,
+      messages: state.messages.map((message) =>
+        message.id === e.userMessageId && message.submissionState === "queued"
+          ? { ...message, submissionState: "started" }
+          : message,
+      ),
+    }));
   },
 
   cancelPendingTurn: () =>
@@ -691,6 +845,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
         attachments,
         drafts: { ...state.drafts, [key]: { text: state.composerText, attachments } },
       };
+    }),
+
+  setAttachmentReference: (id, referenceOnly) =>
+    set((state) => {
+      const attachments = state.attachments.map((item) =>
+        item.id === id ? { ...item, referenceOnly } : item,
+      );
+      const key = state.activeConvId ?? "__new__";
+      return { attachments, drafts: { ...state.drafts, [key]: { text: state.composerText, attachments } } };
     }),
 
   removeAttachment: (id) =>
@@ -724,7 +887,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         : existing!;
       const nextText = current.text === submitted.text ? "" : current.text;
       const submittedIds = new Set(submitted.attachmentIds);
-      const nextAttachments = current.attachments.filter((a) => !submittedIds.has(a.id));
+      const nextAttachments = current.attachments.filter((attachment) =>
+        !submittedIds.has(attachment.id) ||
+        (submitted.references && submitted.references.get(attachment.id) !== attachment.referenceOnly),
+      );
       if (nextText === current.text && nextAttachments.length === current.attachments.length) {
         return state;
       }
@@ -748,8 +914,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
   applyQueueEvent: (e) =>
     set((state) => {
       const rest = state.queue.filter((q) => q.id !== e.id);
-      if (!e.position) return { ...state, queue: rest };
-      return { ...state, queue: [...rest, { ...e, position: rest.length + 1 }] };
+      if (!e.position) {
+        return {
+          queue: rest.map((item, index) => ({ ...item, position: index + 1 })),
+          messages: e.state ? state.messages.map((message) =>
+            message.id === e.messageId ? { ...message, submissionState: e.state } : message,
+          ) : state.messages,
+        };
+      }
+      return { queue: [...rest, { ...e, position: rest.length + 1 }] };
     }),
 
   dropQueued: (id) =>

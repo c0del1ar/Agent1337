@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { isCompositionKey } from "../../lib/keyboard";
 import { connectionStatus } from "../../lib/providerStatus";
 import { ProviderState } from "../ProviderState";
 import { CheckIcon, ChevronDownIcon, PlugIcon, SlidersIcon } from "../icons";
@@ -14,7 +15,9 @@ export interface ModelFlyoutProps {
 type Menu = "models" | "effort";
 
 function navigate(e: KeyboardEvent<HTMLDivElement>) {
-  if (e.target instanceof HTMLInputElement) return;
+  if (isCompositionKey(e.nativeEvent)) return;
+  const inSearch = e.target instanceof HTMLInputElement;
+  if (inSearch && !["ArrowDown", "ArrowUp"].includes(e.key)) return;
   const items = Array.from(
     e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role^="menuitem"]:enabled'),
   );
@@ -49,38 +52,46 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
   const mutating = useProviderStore((s) => s.mutating);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [failure, setFailure] = useState("");
-  const [effort, setEffort] = useState("");
-  const [effortCustom, setEffortCustom] = useState("");
+  const [effort, setEffort] = useState<string | null>(null);
+  const [effortRead, setEffortRead] = useState(0);
+  const [search, setSearch] = useState("");
   const [effortError, setEffortError] = useState("");
   const [savingEffort, setSavingEffort] = useState(false);
   const modelSelectRef = useRef<HTMLDivElement>(null);
   const effortSelectRef = useRef<HTMLDivElement>(null);
   const models = info?.models ?? [];
+  const matchedModels = models.filter((id) => id.toLowerCase().includes(search.trim().toLowerCase()));
   const model = info?.model;
   const providerLabel = info?.custom ? info.customName || "Custom provider" : "Agent1337";
   const configured = info && (info.custom || info.hasKey);
   const effortMenuOpen = menu === "effort";
   const modelMenuOpen = menu === "models";
   const active = menu === "effort" ? effortSelectRef : modelSelectRef;
-  const maySetEffort = !!models.length && info?.protocol !== "anthropic";
+  const maySetEffort = Boolean(configured && model && !identityError && info?.protocol !== "anthropic");
+  const effortLevels = info?.reasoningEfforts ?? null;
+  const selectedEffort = effort && effortLevels?.includes(effort) ? effort : "";
+  const effortChoices = effortMenuOpen ? JSON.stringify(effortLevels) : "";
   const route = JSON.stringify([info?.customName, info?.protocol, info?.baseUrl, info?.keyMask, model]);
   const request = useRef(0);
 
   useEffect(() => {
     const store = useProviderStore.getState();
     if (store.identityStatus === "uninitialized") void store.loadIdentity();
+  }, []);
+
+  useEffect(() => {
     let alive = true;
     getSettings()
       .then((settings) => {
         if (alive) setEffort((settings["provider.reasoning_effort"] ?? "").replace(/^"|"$/g, ""));
       })
       .catch(() => {
-        if (alive) setEffortError("Could not load thinking effort. Reopen the workspace to retry.");
+        if (alive) setEffortError("Could not load the saved thinking effort.");
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [effortRead]);
 
   useEffect(() => {
     request.current++;
@@ -88,6 +99,8 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
   }, [route]);
 
   const waitingForModels = modelMenuOpen && (loading || modelsLoading);
+  const waitingForEffort = effortMenuOpen && effort === null && !effortError;
+  const checkingEffortCapabilities = effortMenuOpen && modelsLoading;
 
   function close(restore = true) {
     setMenu(null);
@@ -100,14 +113,15 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       return;
     }
     const pane = active.current;
-    const popup = pane?.querySelector<HTMLElement>('[role="menu"]');
+    const popup = pane?.querySelector<HTMLElement>('.model-menu');
     // Keep the keyboard inside the menu during discovery. When results
     // arrive, respect any explicit move to another item while waiting.
     if (!popup?.contains(document.activeElement) || document.activeElement === popup) {
-      const first = waitingForModels
+      const searchField = popup?.querySelector<HTMLInputElement>('input[type="search"]');
+      const first = searchField ?? (waitingForModels || waitingForEffort
         ? popup
         : popup?.querySelector<HTMLButtonElement>('[aria-checked="true"]:enabled') ??
-          popup?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:enabled');
+          popup?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:enabled'));
       first?.focus();
     }
     function outside(e: Event) {
@@ -115,8 +129,10 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
     }
     function escape(e: globalThis.KeyboardEvent) {
       if (e.key !== "Escape") return;
-      e.preventDefault();
       e.stopPropagation();
+      // Leave the default to the IME and keep the workspace shortcut from blurring search.
+      if (isCompositionKey(e)) return;
+      e.preventDefault();
       setMenu(null);
       pane?.querySelector("button")?.focus();
     }
@@ -128,7 +144,8 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       document.removeEventListener("focusin", outside);
       document.removeEventListener("keydown", escape, true);
     };
-  }, [menu, disabled, active, waitingForModels, menu === "effort" && maySetEffort]);
+  }, [menu, disabled, active, waitingForModels, waitingForEffort, checkingEffortCapabilities, effortChoices,
+    menu === "effort" && maySetEffort]);
 
   async function discover() {
     const state = useProviderStore.getState();
@@ -151,7 +168,8 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       return;
     }
     setMenu(next);
-    if (next === "models" && configured && !models.length && !loading && !identityError) void discover();
+    if (next === "models") setSearch("");
+    if (configured && !models.length && !loading && !identityError) void discover();
   }
 
   async function selectModel(next: string) {
@@ -165,14 +183,16 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
     setFailure("");
     try {
       await store.setModel(next);
-      if (modelSelectRef.current?.querySelector('[role="menu"]')) close();
+      if (modelSelectRef.current?.querySelector('.model-menu')) close();
     } catch (error) {
       if (seq === request.current) setFailure(providerChangeError(error));
     }
   }
 
   async function selectEffort(next: string) {
-    if (savingEffort) return;
+    const current = useProviderStore.getState();
+    if (effort === null || savingEffort || !maySetEffort || current.info !== info ||
+        current.mutating || (next && !effortLevels?.includes(next))) return;
     if (effort === next) {
       close();
       return;
@@ -182,7 +202,6 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
     try {
       await saveSettings({ "provider.reasoning_effort": next });
       setEffort(next);
-      setEffortCustom("");
       if (effortSelectRef.current?.querySelector('[role="menu"]')) close();
     } catch {
       setEffortError("Thinking effort was not saved. Try again.");
@@ -190,11 +209,8 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
       setSavingEffort(false);
     }
   }
-  const applyCustomEffort = () => {
-    if (effortCustom.trim()) void selectEffort(effortCustom.trim().toLowerCase());
-  };
   const effortLabel = (v: string) =>
-    !v ? "Auto" : v === "xhigh" ? "X-High" : v[0].toUpperCase() + v.slice(1);
+    !v ? "Auto" : v === "xhigh" ? "Extra high" : v[0].toUpperCase() + v.slice(1);
   const label = identityError
     ? "Status unavailable"
     : !info
@@ -208,7 +224,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
 
   return (
     <>
-      <div className="model-select" ref={modelSelectRef}>
+      <div className="model-select composer-model-picker" ref={modelSelectRef}>
         <button
           type="button"
           className={
@@ -226,7 +242,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
           disabled={disabled}
           title={[info && providerLabel, label, status].filter(Boolean).join(" · ")}
           aria-description={status}
-          aria-haspopup="menu"
+          aria-haspopup="dialog"
           aria-expanded={modelMenuOpen}
           aria-busy={modelsLoading || loading}
         >
@@ -237,7 +253,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
           <ChevronDownIcon size={13} className="model-trigger-chevron" />
         </button>
         {modelMenuOpen && (
-          <div className="model-menu" role="menu" tabIndex={-1} aria-label="Provider and model" onKeyDown={navigate}>
+          <div className="model-menu" role="dialog" tabIndex={-1} aria-label="Choose model" onKeyDown={navigate}>
             <div className="model-menu-header">
               <strong>{info ? providerLabel : "AI Runtime"}</strong>
               {info && !identityError && <ProviderState info={info} />}
@@ -247,18 +263,26 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                 </span>
               )}
             </div>
+            {configured && !identityError && (
+              <div className="model-search" role="none">
+                <input type="search" aria-label="Search models" placeholder="Search models"
+                  value={search} onChange={(event) => setSearch(event.target.value)} />
+              </div>
+            )}
             {(identityError || failure) && (
               <div role="alert" className="model-menu-error">
                 {identityError ? "Could not refresh the active provider." : failure}
               </div>
             )}
+            <div role="menu" aria-label="Provider and model">
             {loading || modelsLoading ? (
               <div className="model-menu-empty" role="status">
                 Loading models…
               </div>
             ) : !identityError && configured && models.length > 0 ? (
-              <div className="model-menu-list">
-                {models.map((m) => (
+              <div className="model-menu-list" role="group">
+                {matchedModels.length === 0 && <div role="status" className="model-menu-empty">No matching models.</div>}
+                {matchedModels.map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -268,8 +292,8 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                     aria-disabled={!!mutating}
                     onClick={() => void selectModel(m)}
                   >
-                    <span className="model-item-label mono">{m}</span>
-                    {m === model && <CheckIcon size={14} />}
+                    <span className="model-item-label model-option-id mono">{m}</span>
+                    {m === model && <CheckIcon size={14} className="model-item-check" aria-hidden="true" />}
                   </button>
                 ))}
               </div>
@@ -307,6 +331,7 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                 Manage providers
               </button>
             )}
+            </div>
           </div>
         )}
       </div>
@@ -316,50 +341,57 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
             type="button"
             className={"model-trigger" + (effortMenuOpen ? " is-open" : "")}
             onClick={() => open("effort")}
+            onKeyDown={(e) => {
+              if (!menu && ["ArrowDown", "ArrowUp"].includes(e.key)) {
+                e.preventDefault();
+                open("effort");
+              }
+            }}
             disabled={disabled}
-            title="Thinking effort — only reasoning models accept it; Auto never sends the field"
-            aria-label={"Thinking effort: " + (effort || "auto")}
+            aria-label={"Thinking effort: " + effortLabel(selectedEffort)}
             aria-haspopup="menu"
             aria-expanded={effortMenuOpen}
+            aria-busy={effort === null && !effortError}
           >
             <SlidersIcon size={14} className="model-trigger-icon" />
-            <span className="model-trigger-label">{effortLabel(effort)}</span>
+            <span className="model-trigger-label">{effortLabel(selectedEffort)}</span>
             <ChevronDownIcon size={13} className="model-trigger-chevron" />
           </button>
           {effortMenuOpen && (
-            <div className="model-menu" role="menu" onKeyDown={navigate} aria-label="Thinking effort">
+            <div className="model-menu" role="menu" tabIndex={-1} onKeyDown={navigate} aria-label="Thinking effort">
+              <div className="model-menu-header">
+                <strong>Thinking effort</strong>
+                <span className="model-menu-sub">
+                  {effortLevels?.length ? "Applies to new turns. Auto uses the provider’s default." : "Auto uses the provider’s default."}
+                </span>
+                {effort && !selectedEffort && <span className="model-menu-sub">Saved preference is {effortLabel(effort)}.</span>}
+              </div>
               {effortError && (
                 <div className="model-menu-error" role="alert">
                   {effortError}
                 </div>
               )}
-              <div className="model-menu-header">
-                <span className="model-menu-title">Thinking effort</span>
-                <span className="model-menu-sub">
-                  Auto omits the effort setting. Available levels depend on the model.
-                </span>
-              </div>
-              <div className="model-menu-list">
-                {[
-                  ["", "Auto"],
-                  ["minimal", "Minimal"],
-                  ["low", "Low"],
-                  ["medium", "Medium"],
-                  ["high", "High"],
-                  ["xhigh", "X-High"],
-                  ["max", "Max"],
-                ].map(([value, label]) => (
+              {waitingForEffort && <div role="status" className="model-menu-empty">Loading saved preference…</div>}
+              {effort === null && effortError && (
+                <button type="button" role="menuitem" className="model-item" onClick={() => {
+                  setEffortError("");
+                  setEffortRead((previous) => previous + 1);
+                }}>Retry loading preference</button>
+              )}
+              <div className="model-menu-list" role="group">
+                {["", ...(effortLevels ?? [])].map((value) => (
                   <button
                     key={label}
                     type="button"
-                    className={"model-item" + (effort === value ? " is-active" : "")}
+                    className={"model-item" + (selectedEffort === value ? " is-active" : "")}
                     role="menuitemradio"
-                    aria-checked={effort === value}
+                    aria-checked={selectedEffort === value}
+                    disabled={effort === null || !!mutating}
                     aria-disabled={savingEffort}
                     onClick={() => void selectEffort(value)}
                   >
-                    <span className="model-item-label">{label}</span>
-                    {effort === value && (
+                    <span className="model-item-label">{effortLabel(value)}</span>
+                    {selectedEffort === value && (
                       <span className="model-item-check" aria-hidden="true">
                         <CheckIcon size={14} />
                       </span>
@@ -367,30 +399,22 @@ export function ModelFlyout({ onOpenSettings, disabled }: ModelFlyoutProps) {
                   </button>
                 ))}
               </div>
-              <div className="model-menu-divider" />
-              <div className="effort-custom-row">
-                <input
-                  className="input settings-input mono"
-                  placeholder="Custom value (none, provider-specific…)"
-                  aria-label="Custom thinking effort"
-                  value={effortCustom}
-                  onChange={(e) => setEffortCustom(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      applyCustomEffort();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  disabled={savingEffort || !effortCustom.trim()}
-                  onClick={() => void applyCustomEffort()}
-                >
-                  Set
-                </button>
-              </div>
+              {effortLevels === null && (
+                <>
+                  {!modelsLoading && (
+                    <button type="button" role="menuitem" className="model-item"
+                      disabled={!!mutating} onClick={() => void discover()}>Refresh model capabilities</button>
+                  )}
+                  <div className="model-menu-empty" role="status">
+                    {modelsLoading ? "Checking model capabilities…" : "The provider hasn’t reported effort levels."}
+                  </div>
+                  {failure && <div role="alert" className="model-menu-error">{failure}</div>}
+                </>
+              )}
+              {effortLevels?.length === 0 && (
+                <div className="model-menu-empty">This model uses the provider’s default effort.</div>
+              )}
+              {savingEffort && <div role="status">Saving effort…</div>}
             </div>
           )}
         </div>
