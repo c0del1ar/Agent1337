@@ -4,6 +4,7 @@ import {
   REASSURANCE,
   inTurnHeadline,
   summaryEvidenceSentenceFor,
+  summaryPauseSentence,
 } from "../../lib/contextNoticeText";
 import type { ChatContextEvent } from "../../lib/wails";
 
@@ -49,6 +50,9 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
   const evidence = inTurn
     ? summaryEvidenceSentenceFor(inTurn.summaryRequest, inTurn.paused, { latest: inTurn.latestExchanges, cumulative: inTurn.exchanges })
     : "";
+  // Independent of disposition and of the evidence sentence: the pause is
+  // shown and announced whenever the backend reports one.
+  const pause = inTurn ? summaryPauseSentence(inTurn.paused) : "";
 
   return (
     <details className="chat-work chat-context-notice">
@@ -62,7 +66,7 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
         {inTurn && (
           <div className="chat-context-in-turn">
             <p>{headline} {REASSURANCE}</p>
-            <p>{CONSEQUENCE[inTurn.disposition]} {evidence}</p>
+            <p>{CONSEQUENCE[inTurn.disposition]} {evidence} {pause}</p>
           </div>
         )}
         {notice.omittedMessages > 0 && (

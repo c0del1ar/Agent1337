@@ -249,36 +249,42 @@ describe("message history rail", () => {
     // attempt proves an attempt was MADE, not that the exchanges arrived: the
     // copy must never claim they "were sent" as a settled fact, and must
     // never say "the model was not asked" either.
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 3, disposition: "condensed", summaryRequest: "failed", paused: true })));
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 3, latestExchanges: 1, disposition: "condensed", summaryRequest: "failed", paused: true })));
     expect(screen.getAllByText(/3 earlier exchanges were shortened for this request/).length).toBe(2);
-    expect(screen.getAllByText(/An attempt was made to send those exchanges to the provider to summarize, but no usable summary came back/).length).toBe(2);
+    expect(screen.getAllByText(/An attempt was made to send the 1 exchange from this adjustment to the provider to summarize, but no usable summary came back/).length).toBe(2);
     expect(screen.queryByText(/was not asked to summarize/)).toBeNull();
     // Delivery is NOT inferred from a failed attempt.
     expect(screen.queryByText(/were sent to the provider/)).toBeNull();
     expect(screen.getByText(/A local outline of those exchanges is used instead/)).toBeInTheDocument();
     expect(screen.getByText(/Estimated input/)).toHaveTextContent(`${fmt(9003)} of ${fmt(16000)} tokens (estimate).`);
     expect(liveRegion()!.textContent).not.toBe(announcedBefore);
-    expect(liveRegion()!.textContent).toContain("An attempt was made to send those exchanges to the provider to summarize");
+    expect(liveRegion()!.textContent).toContain("An attempt was made to send the 1 exchange from this adjustment to the provider to summarize");
     expect(liveRegion()!.textContent).not.toContain("were sent");
+    // The pause is shown AND announced on the failing adjustment itself.
+    expect(screen.getAllByText(/Further summary requests pause for one minute\./).length).toBe(2);
+    expect(liveRegion()!.textContent).toContain("Further summary requests pause for one minute.");
 
     // Deferred: a later adjustment while paused. Not asked, and says why.
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 4, exchanges: 4, disposition: "condensed", summaryRequest: "none", paused: true })));
-    expect(screen.getAllByText(/was not asked to summarize them because an earlier summary request failed/).length).toBe(2);
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 4, exchanges: 4, latestExchanges: 1, disposition: "condensed", summaryRequest: "none", paused: true })));
+    expect(screen.getAllByText(/was not asked to summarize the 1 exchange from this adjustment because an earlier summary request failed/).length).toBe(2);
     expect(screen.queryByText(/were sent to the provider/)).toBeNull();
+    expect(liveRegion()!.textContent).toContain("Further summary requests pause for one minute.");
 
     // Skipped: refused locally for budget before any connection. Nothing left
     // this machine — stated as "not asked", never as a failed provider request.
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 5, exchanges: 5, disposition: "condensed", summaryRequest: "skipped", paused: false })));
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 5, exchanges: 5, latestExchanges: 1, disposition: "condensed", summaryRequest: "skipped", paused: false })));
     expect(screen.getAllByText(/5 earlier exchanges were shortened for this request/).length).toBe(2);
-    expect(screen.getAllByText(/The provider was not asked to summarize them; the request would not have fit the model's context budget\./).length).toBe(2);
+    expect(screen.getAllByText(/The provider was not asked to summarize the 1 exchange from this adjustment; the request would not have fit the model's context budget\./).length).toBe(2);
     expect(screen.queryByText(/An attempt was made/)).toBeNull();
     expect(screen.queryByText(/no usable summary came back/)).toBeNull();
-    expect(liveRegion()!.textContent).toContain("The provider was not asked to summarize them");
+    expect(liveRegion()!.textContent).toContain("The provider was not asked to summarize the 1 exchange from this adjustment");
+    // Cooldown expiry (paused false): no pause sentence any more.
+    expect(screen.queryByText(/Further summary requests pause for one minute/)).toBeNull();
 
     // Canceled: an attempt was made, then stopped. Not described as a
     // failure, and not claimed as delivered.
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 6, exchanges: 6, disposition: "condensed", summaryRequest: "canceled" })));
-    expect(screen.getAllByText(/An attempt was made to send those exchanges to the provider to summarize, but it was stopped before a summary came back/).length).toBe(2);
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 6, exchanges: 6, latestExchanges: 1, disposition: "condensed", summaryRequest: "canceled" })));
+    expect(screen.getAllByText(/An attempt was made to send the 1 exchange from this adjustment to the provider to summarize, but it was stopped before a summary came back/).length).toBe(2);
     expect(screen.queryByText(/were sent to the provider/)).toBeNull();
 
     // Omitted for budget: a successful summary was produced, then dropped.
@@ -303,15 +309,15 @@ describe("message history rail", () => {
     act(() => store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" }));
 
     // Adjustment 1: 2 exchanges, the attempt to summarize THEM failed.
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 2, disposition: "condensed", summaryRequest: "failed", paused: true })));
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 2, latestExchanges: 2, disposition: "condensed", summaryRequest: "failed", paused: true })));
     // The failing event itself already carries the pause — it must show now,
     // not only on a later event.
     const visible = (re: RegExp) => screen.getAllByText(re).find((el) => !el.closest(".chat-context-announce"))!;
-    // The failing event itself already carries the pause — it must show now,
-    // not only on a later event. Latest (2) equals cumulative (2) here, so the
-    // plain sentence is exact and names the whole set.
+    // Latest (2) equals cumulative (2) here, so the plain sentence is exact
+    // and names the whole set. The pause is shown and announced with it.
     let outcome = visible(/2 earlier exchanges were shortened for this request/).parentElement!;
     expect(outcome).toHaveTextContent("An attempt was made to send those exchanges to the provider to summarize, but no usable summary came back.");
+    expect(outcome).toHaveTextContent("Further summary requests pause for one minute.");
     expect(outcome).toHaveTextContent("A local outline of those exchanges is used instead.");
 
     // Adjustment 2: 5 cumulative exchanges, of which 3 were dropped here.
@@ -338,10 +344,13 @@ describe("message history rail", () => {
     outcome = visible(/4 earlier exchanges were shortened for this request/).parentElement!;
     expect(outcome).toHaveTextContent("not asked to summarize them because an earlier summary request failed");
 
-    // Older payload with no latestExchanges: no narrower claim is invented.
+    // Older payload with no latestExchanges: the claim is scoped to this
+    // adjustment without a count, so it never implies the whole cumulative
+    // batch was (or was not) sent.
     act(() => store.applyContextNotice(inTurnEvent({ revision: 10, exchanges: 6, latestExchanges: undefined, disposition: "condensed", summaryRequest: "failed", paused: true })));
     outcome = visible(/6 earlier exchanges were shortened for this request/).parentElement!;
-    expect(outcome).toHaveTextContent("An attempt was made to send those exchanges to the provider");
+    expect(outcome).toHaveTextContent("An attempt was made to send the exchanges from this adjustment to the provider");
+    expect(outcome).not.toHaveTextContent("send those exchanges");
   });
 
   it("announces when the pause state changes on its own", () => {
@@ -364,6 +373,58 @@ describe("message history rail", () => {
     const announced = liveRegion()!.textContent;
     act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 2, disposition: "condensed", summaryRequest: "none", paused: true })));
     expect(liveRegion()!.textContent).toBe(announced);
+  });
+
+  it("shows and announces the pause from the first failure through deferrals and expiry, while collapsed", () => {
+    mount(conversation(3));
+    const store = useChatStore.getState();
+    act(() => {
+      store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
+      store.applyContextNotice(historyNotice);
+    });
+    const details = document.querySelector("details.chat-context-notice") as HTMLDetailsElement;
+    const region = liveRegion()!;
+    expect(details.open).toBe(false);
+
+    // The actual first failure: ONE exchange affected. The pause must be both
+    // shown and announced on this very event (not only on a later one), and
+    // singular wording is used for one exchange.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 1, exchanges: 1, latestExchanges: 1, disposition: "condensed", summaryRequest: "failed", paused: true })));
+    expect(details.open).toBe(false);
+    expect(region.textContent).toContain("1 earlier exchange was shortened for this request");
+    expect(region.textContent).toContain("An attempt was made to send those exchanges to the provider to summarize, but no usable summary came back.");
+    expect(region.textContent).toContain("Further summary requests pause for one minute.");
+    expect(details.textContent).toContain("Further summary requests pause for one minute.");
+
+    // Estimate-only update: same outcome, only the token estimate changed —
+    // the live region does not re-announce.
+    const announced = region.textContent;
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 2, exchanges: 1, latestExchanges: 1, disposition: "condensed", summaryRequest: "failed", paused: true })));
+    expect(region.textContent).toBe(announced);
+
+    // Later deferral while the cooldown is active: scoped to the latest
+    // adjustment (3 new exchanges of 4 cumulative), still paused.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 3, exchanges: 4, latestExchanges: 3, disposition: "condensed", summaryRequest: "none", paused: true })));
+    expect(details.open).toBe(false);
+    expect(region.textContent).toContain("4 earlier exchanges were shortened for this request");
+    expect(region.textContent).toContain("The provider was not asked to summarize the 3 exchanges from this adjustment because an earlier summary request failed.");
+    expect(region.textContent).toContain("Further summary requests pause for one minute.");
+
+    // Cooldown expiry: the pause is gone, the claim is no longer tied to a
+    // failure, and the announcement changed.
+    const duringPause = region.textContent;
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 4, exchanges: 5, latestExchanges: 1, disposition: "condensed", summaryRequest: "none", paused: false })));
+    expect(region.textContent).not.toBe(duringPause);
+    expect(region.textContent).toContain("The provider was not asked to summarize the 1 exchange from this adjustment.");
+    expect(region.textContent).not.toContain("Further summary requests pause");
+    expect(region.textContent).not.toContain("because an earlier summary request failed");
+
+    // Pause is independent of disposition: an omitted digest after a failed
+    // attempt still announces the pause.
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 5, exchanges: 6, latestExchanges: 1, disposition: "omitted", summaryRequest: "failed", paused: true })));
+    expect(details.textContent).toContain("No summary of those exchanges is included");
+    expect(region.textContent).toContain("6 earlier exchanges were left out of this request");
+    expect(region.textContent).toContain("Further summary requests pause for one minute.");
   });
 
   it("keeps the live announcement accessible while the disclosure is collapsed", () => {
@@ -457,13 +518,13 @@ describe("message history rail", () => {
     expect(details.open).toBe(true);
     const scroll = container.querySelector(".chat-scroll") as HTMLElement;
     scroll.scrollTop = 320;
-    act(() => store.applyContextNotice(inTurnEvent({ revision: 2, exchanges: 2, disposition: "condensed", summaryRequest: "none", paused: false })));
+    act(() => store.applyContextNotice(inTurnEvent({ revision: 2, exchanges: 2, latestExchanges: 1, disposition: "condensed", summaryRequest: "none", paused: false })));
     expect(details.open).toBe(true);
     expect(scroll.scrollTop).toBe(320);
     expect(screen.queryByText(/1 earlier exchange was shortened for this request/)).toBeNull();
     expect(screen.getAllByText(/2 earlier exchanges were shortened for this request/).length).toBe(2);
-    // Not asked, and no pause: stated plainly.
-    expect(screen.getAllByText(/The provider was not asked to summarize them\./).length).toBe(2);
+    // Not asked, scoped to this adjustment, and no pause: stated plainly.
+    expect(screen.getAllByText(/The provider was not asked to summarize the 1 exchange from this adjustment\./).length).toBe(2);
     // No history jumps are invented for an in-turn-only notice.
     expect(screen.queryByRole("button", { name: /Show (last|first) (omitted|summarized) message/ })).toBeNull();
   });
