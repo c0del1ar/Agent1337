@@ -117,6 +117,12 @@
     saved on this device (for example the disk is full or the turn ran out
     of time). The turn uses the previous saved summary; the provider is
     healthy, so nothing is paused.
+  - **Could not be read.** A saved summary exists in storage but could not
+    be read from this device. The provider is never asked, nothing is
+    paused, and the turn runs **without** the saved summary — the notice
+    says so rather than treating an unreadable summary as if none existed.
+    Your transcript is unaffected, and the summary is used again as soon as
+    it can be read.
 
 ## Autonomy modes
 

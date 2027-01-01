@@ -161,6 +161,15 @@ describe("message history rail", () => {
     act(() => store.applyContextNotice({ ...notice, summaryRefresh: "budget_skipped", compactedMessages: 0 }));
     expect(screen.getByText(/wasn’t room for the saved summary/)).toBeInTheDocument();
 
+    // The saved summary could not be READ from local storage before the
+    // provider was contacted. Honest: nothing was asked of the provider, no
+    // pause is promised, and it is NOT described as a failed request.
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "unavailable", compactedMessages: 0 }));
+    expect(screen.getByText(/could not be read from this device/)).toHaveTextContent("Nothing was asked of the provider.");
+    expect(screen.queryByText(/could not be refreshed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/paused briefly/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not be saved on this device/)).not.toBeInTheDocument();
+
     // The provider wrote a new summary but the local save failed (Stop,
     // disk full). Honest: not a provider failure, no pause promised, and the
     // previous saved summary is what the turn still uses.

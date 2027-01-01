@@ -171,7 +171,10 @@ containing the assembled conversation context and tool definitions:
     reported as skipped for room and does not pause. If the provider wrote a
     summary that could not be saved on this device (Stop, disk full, or the
     turn ran out of time), the notice says so; the previous saved summary is
-    still used and nothing is paused. Pressing Stop during a summary is not a
+    still used and nothing is paused. If the saved summary cannot be READ
+    from this device, the provider is never asked, nothing is paused, and
+    the turn runs without it — the notice says that too, instead of quietly
+    treating an unreadable summary as if there were none. Pressing Stop during a summary is not a
     failure and does not pause later requests.
   - **In-turn tool exchanges** (earlier exchanges from the current turn,
     shortened so the turn keeps going). These are **temporary**: nothing is

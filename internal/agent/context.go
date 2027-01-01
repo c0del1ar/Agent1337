@@ -571,7 +571,18 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	available := budget - mandatory
 	var summaryTokens, compactedCount int
 	var summaryThrough, summaryRefresh string
-	if comp, ok, err := db.GetCompaction(ctx, convID); err == nil && ok {
+	// Kegagalan baca ringkasan tersimpan TIDAK diabaikan. Tanpa ini, tabel
+	// yang tidak bisa dibaca diperlakukan persis seperti "belum ada
+	// ringkasan": riwayat dibuang tanpa digest dan notice diam — bukti
+	// keberhasilan yang palsu. Baca gagal dilaporkan sebagai "tidak
+	// tersedia"; Stop tetap Stop dan tidak dilaporkan sebagai masalah.
+	comp, hasSaved, err := db.GetCompaction(ctx, convID)
+	if err != nil {
+		if isUserCancel(ctx, err) || errors.Is(err, context.Canceled) {
+			return nil, errSummaryCanceled
+		}
+		summaryRefresh = summaryUnavailable
+	} else if hasSaved {
 		if comp.FormatVersion != store.CurrentCompactionFormat {
 			summaryRefresh = summaryFormatIncompatible
 		} else if comp.Summary != "" {
@@ -785,6 +796,11 @@ const (
 	// gagal. Bukan kegagalan provider — jeda tidak dimulai — dan ringkasan
 	// tersimpan yang lama tetap dipakai untuk giliran ini.
 	summaryUnsaved = "unsaved"
+	// summaryUnavailable: ringkasan tersimpan tidak bisa DIBACA dari
+	// penyimpanan lokal, sebelum provider dihubungi. Tidak ada jeda. Giliran
+	// ini berjalan TANPA ringkasan yang mungkin sudah ada — dan itu
+	// dilaporkan, bukan disembunyikan sebagai "tidak ada ringkasan".
+	summaryUnavailable = "unavailable"
 )
 
 // ContextUsage describes the request that was built, without exposing the

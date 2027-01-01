@@ -551,3 +551,240 @@ func TestSavedHistoryDeadlineBeforeProviderAttempt(t *testing.T) {
 		t.Fatal("a deadline before any provider attempt started the provider cooldown")
 	}
 }
+
+// TestSavedHistoryStorageReadFailureIsNotAProviderFailure: kegagalan baca
+// LOKAL (GetCompaction) SEBELUM provider dihubungi. Probe review: dengan
+// tabel compaction tidak bisa dibaca, refresh="failed" dan paused=true
+// padahal provider TIDAK PERNAH diminta. Itu bukan kegagalan provider:
+//   - tidak ada jeda (kalau tidak, satu disk rusak mematikan penjumlahan
+//     selama satu menit padahal provider sehat);
+//   - refresh tidak menyebut "failed";
+//   - riwayat yang TIDAK BISA DIAKSES tidak boleh dianggap "tidak ada
+//     ringkasan" lalu dibuang diam-diam — itu "bukti keberhasilan" palsu.
+//
+// Lalu, saat penyimpanan kembali tersedia, giliran berikutnya pulih.
+func TestSavedHistoryStorageReadFailureIsNotAProviderFailure(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "Fresh summary.")
+	useFakeClock(t, rt)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := bigHistory(t, db, conv.ID, 20, 4000)
+	saved := store.CompactionRow{ConversationID: conv.ID, Summary: "Kept summary.", CoveredUntil: rows[0].ID, MessageCount: 1, UpdatedAt: 1, FormatVersion: store.CurrentCompactionFormat}
+	if err := db.SaveCompaction(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	current := store.Message{ID: ulidish(908), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+
+	// Make the summary storage UNREADABLE while every other table works.
+	if _, err := db.ExecContext(ctx, `ALTER TABLE compaction RENAME TO unavailable_compaction`); err != nil {
+		t.Fatal(err)
+	}
+	restore := func() {
+		if _, err := db.ExecContext(context.Background(), `ALTER TABLE unavailable_compaction RENAME TO compaction`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		// Best effort: if a test already restored it, the rename fails harmlessly.
+		_, _ = db.ExecContext(context.Background(), `ALTER TABLE unavailable_compaction RENAME TO compaction`)
+	})
+
+	var calls atomic.Int32
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
+		calls.Add(1)
+		return "Fresh summary.", nil
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+	client := rt.testSummaryClient()
+
+	_, usage, err := rt.prepareChatContext(ctx, client, conv.ID, "Summarize", nil, current.ID, client.InputBudget(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("provider was asked %d time(s) although the saved summary could not be read", got)
+	}
+	if rt.summaryPaused(conv.ID) {
+		t.Fatalf("a LOCAL read failure started the provider cooldown (refresh=%q); the provider was never contacted", usage.SummaryRefresh)
+	}
+	if usage.SummaryRefresh == "failed" {
+		t.Fatalf("a LOCAL read failure was reported as a failed provider request (refresh=%q)", usage.SummaryRefresh)
+	}
+
+	// Storage is available again: the next turn recovers — the saved summary
+	// is intact, coverage is preserved, and nothing is paused.
+	restore()
+	if rt.summaryPaused(conv.ID) {
+		t.Fatal("pause survived into recovery; it must never have started")
+	}
+	stored, ok, err := db.GetCompaction(ctx, conv.ID)
+	if err != nil || !ok {
+		t.Fatalf("saved summary lost after recovery: ok=%t err=%v", ok, err)
+	}
+	if stored.Summary != "Kept summary." || stored.CoveredUntil != saved.CoveredUntil || stored.MessageCount != saved.MessageCount {
+		t.Fatalf("saved summary changed while storage was unreadable: %+v", stored)
+	}
+	next := store.Message{ID: ulidish(909), ConversationID: conv.ID, Role: "user", Content: "Again"}
+	if err := db.InsertMessage(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	_, usage2, err := rt.prepareChatContext(ctx, client, conv.ID, "Again", nil, next.ID, client.InputBudget(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage2.SummaryRefresh == "failed" || rt.summaryPaused(conv.ID) {
+		t.Fatalf("recovery turn: refresh=%q paused=%t, want a healthy turn", usage2.SummaryRefresh, rt.summaryPaused(conv.ID))
+	}
+}
+
+// TestSavedHistoryStorageReadFailureIsDisclosedByTheBuilder: pembangun
+// konteks (buildContextWithHistory) membaca ringkasan tersimpan SEBELUM
+// penjumlahan. Di HEAD yang ditinjau, error baca itu DIABAIKAN
+// (context.go: `err == nil && ok`): tabel yang tidak bisa dibaca diperlakukan
+// seperti "belum ada ringkasan", riwayat dibuang tanpa digest, dan notice
+// diam — itu bukti keberhasilan palsu. Harusnya: dilaporkan "unavailable",
+// dan bukan "failed" (provider tidak diminta apa pun di sini).
+func TestSavedHistoryStorageReadFailureIsDisclosedByTheBuilder(t *testing.T) {
+	_, db, _ := newCompactionRuntime(t, "unused")
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bigHistory(t, db, conv.ID, 20, 4000)
+	current := store.Message{ID: ulidish(910), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE compaction RENAME TO unavailable_compaction`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `ALTER TABLE unavailable_compaction RENAME TO compaction`)
+	})
+
+	history, err := db.ListMessages(ctx, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The budget must admit the system prompt and the current message but
+	// NOT the 20 large history pairs, so some rows are genuinely left out.
+	// Size it from the real prompt rather than a guessed constant.
+	base, err := buildContextWithHistory(ctx, db, conv.ID, "Summarize", nil, nil, ContextOptions{}, history[:0], current.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := estimateContextTokens(base, nil) + 600
+	var usage ContextUsage
+	_, err = buildContextWithHistory(ctx, db, conv.ID, "Summarize", nil, nil, ContextOptions{Usage: &usage, InputBudget: budget}, history, current.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.OmittedMessages == 0 {
+		t.Fatal("fixture: nothing was left out, so a silent omission could not be observed")
+	}
+	if usage.SummaryRefresh != summaryUnavailable {
+		t.Fatalf("unreadable saved summary reported refresh=%q, want %q — an inaccessible summary must not pass for 'no summary'", usage.SummaryRefresh, summaryUnavailable)
+	}
+	if usage.CompactedMessages != 0 {
+		t.Fatalf("compactedMessages=%d although the summary could not be read", usage.CompactedMessages)
+	}
+}
+
+// TestSavedHistoryStopAtBuilderRead: Stop yang jatuh TEPAT saat pembangun
+// konteks membaca ringkasan tersimpan tetap Stop — bukan kegagalan, tanpa
+// jeda — setelah jalur baca yang dulu diabaikan itu mulai dilaporkan.
+func TestSavedHistoryStopAtBuilderRead(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "Fresh summary.")
+	useFakeClock(t, rt)
+	conv, err := db.CreateConversation(context.Background(), "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bigHistory(t, db, conv.ID, 20, 4000)
+	current := store.Message{ID: ulidish(911), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(context.Background(), current); err != nil {
+		t.Fatal(err)
+	}
+	// The summarizer is never reached: the turn is already stopped.
+	var calls atomic.Int32
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
+		calls.Add(1)
+		return "never", nil
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+	sctx, cancel := context.WithCancel(context.Background())
+	client := rt.testSummaryClient()
+	// Cancel BEFORE preparation so the builder's read observes the Stop.
+	cancel()
+	_, _, err = rt.prepareChatContext(sctx, client, conv.ID, "Summarize", nil, current.ID, client.InputBudget(), false)
+	if err == nil {
+		t.Fatal("a stopped turn produced no error from preparation")
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("provider was asked %d time(s) on a stopped turn", got)
+	}
+	if rt.summaryPaused(conv.ID) {
+		t.Fatal("a Stop at the builder read started the provider cooldown")
+	}
+	if !errors.Is(err, errSummaryCanceled) && !errors.Is(err, context.Canceled) {
+		t.Fatalf("stopped turn reported %v, want a cancellation", err)
+	}
+}
+
+// TestSavedHistoryReadFailureClassification: klasifikasi kegagalan baca di
+// summarizeDroppedHistoryLive — jalur yang dicapai bila ringkasan dibaca
+// LANGSUNG (compactHistory), tanpa melewati pembangun konteks. Stop tetap
+// Stop; error store lain jadi errSummaryUnavailable, bukan provider gagal.
+func TestSavedHistoryReadFailureClassification(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "Fresh summary.")
+	useFakeClock(t, rt)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := bigHistory(t, db, conv.ID, 20, 4000)
+	if _, err := db.ExecContext(ctx, `ALTER TABLE compaction RENAME TO unavailable_compaction`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `ALTER TABLE unavailable_compaction RENAME TO compaction`)
+	})
+	client := rt.testSummaryClient()
+
+	// Direct read path: the typed error says "unavailable", not a bare store
+	// error that a caller would have to classify by string.
+	err = rt.summarizeDroppedHistory(ctx, client, conv.ID, rows, 0)
+	if !errors.Is(err, errSummaryUnavailable) {
+		t.Fatalf("read failure produced %v, want errSummaryUnavailable", err)
+	}
+	for _, forbidden := range []error{errSummaryCanceled, errSummaryStore, errSummaryTooLarge} {
+		if errors.Is(err, forbidden) {
+			t.Fatalf("read failure also matched %v; the states must stay distinct", forbidden)
+		}
+	}
+	// A caller that treats "not one of the known benign kinds" as a provider
+	// failure would pause here. The typed error is what lets it not.
+	if rt.summaryPaused(conv.ID) {
+		t.Fatal("summarizeDroppedHistory itself started a cooldown; classification is the caller's job")
+	}
+	// In isolation: Stop is Stop, a deadline is NOT Stop, a store error is unavailable.
+	if got := classifyReadError(context.Background(), context.Canceled); !errors.Is(got, errSummaryCanceled) || errors.Is(got, errSummaryUnavailable) {
+		t.Fatalf("classifyReadError(canceled) = %v, want only errSummaryCanceled", got)
+	}
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if got := classifyReadError(expired, fmt.Errorf("store: %w", context.DeadlineExceeded)); !errors.Is(got, errSummaryUnavailable) || errors.Is(got, errSummaryCanceled) {
+		t.Fatalf("classifyReadError(deadline) = %v, want errSummaryUnavailable and not a Stop", got)
+	}
+	if got := classifyReadError(context.Background(), errors.New("no such table")); !errors.Is(got, errSummaryUnavailable) || errors.Is(got, errSummaryCanceled) {
+		t.Fatalf("classifyReadError(no such table) = %v, want errSummaryUnavailable", got)
+	}
+}

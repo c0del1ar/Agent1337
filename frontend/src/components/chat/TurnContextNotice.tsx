@@ -98,6 +98,9 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
         {notice.summaryRefresh === "budget_skipped" && (
           <p role="status">There wasn’t room for the saved summary after including your prompt and recent context.</p>
         )}
+        {notice.summaryRefresh === "unavailable" && (
+          <p role="status">The saved summary could not be read from this device, so this turn runs without it. Nothing was asked of the provider.</p>
+        )}
         {notice.summaryRefresh === "unsaved" && (
           <p role="status">The provider wrote a new summary, but it could not be saved on this device. This turn uses the previous saved summary.</p>
         )}

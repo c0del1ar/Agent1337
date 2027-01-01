@@ -301,10 +301,9 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, client *llm.Clien
 func (r *Runtime) summarizeDroppedHistoryLive(ctx context.Context, client *llm.Client, convID string, droppedRows []store.Message, budget int) error {
 	prev, hasPrev, err := r.db.GetCompaction(ctx, convID)
 	if err != nil {
-		if isUserCancel(ctx, ctx.Err()) {
-			return errSummaryCanceled
-		}
-		return err
+		// Gagal baca lokal sebelum provider dihubungi: bukan kegagalan
+		// provider. Stop tetap Stop; selain itu "tidak tersedia".
+		return classifyReadError(ctx, err)
 	}
 	prevSummary := ""
 	prevCount := 0
@@ -379,6 +378,24 @@ func (r *Runtime) summarizeDroppedHistoryLive(ctx context.Context, client *llm.C
 //     Provider SUDAH menjawab dengan baik — penyimpanan lokal yang gagal —
 //     jadi ini tidak boleh memulai jeda provider.
 var errSummaryStore = errors.New("agent: context summary could not be saved")
+
+// errSummaryUnavailable: ringkasan tersimpan TIDAK BISA DIBACA dari
+// penyimpanan lokal SEBELUM provider dihubungi. Bukan kegagalan provider
+// (tidak ada yang dikirim), bukan Stop, dan bukan gagal simpan. Tidak ada
+// jeda; tapi riwayat yang tidak bisa diakses tidak boleh dianggap "tidak
+// ada ringkasan" lalu dibuang diam-diam.
+var errSummaryUnavailable = errors.New("agent: saved context summary could not be read")
+
+// classifyReadError menglasifikasikan kegagalan baca lokal SEBELUM ada
+// percobaan ke provider. Stop tetap Stop (bukan kegagalan); batas waktu
+// giliran dan error store lain adalah "tidak tersedia" — provider sehat,
+// tidak ada jeda.
+func classifyReadError(ctx context.Context, err error) error {
+	if isUserCancel(ctx, err) || errors.Is(err, context.Canceled) {
+		return errSummaryCanceled
+	}
+	return fmt.Errorf("%w: %v", errSummaryUnavailable, err)
+}
 
 func classifyPersistenceError(ctx context.Context, err error) error {
 	if isUserCancel(ctx, err) || errors.Is(err, context.Canceled) {
