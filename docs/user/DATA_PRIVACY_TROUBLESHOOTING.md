@@ -179,11 +179,14 @@ containing the assembled conversation context and tool definitions:
   - **Saved history** (older messages, summarized once and kept with the
     conversation). Only a **failed provider request** reports **failed** and
     pauses further summary requests for that conversation for one minute. A
-    request refused locally because it would not fit the context budget is
-    reported as skipped for room and does not pause. If the provider wrote a
-    summary that could not be saved on this device (Stop, disk full, or the
-    turn ran out of time), the notice says so; the previous saved summary is
-    still used and nothing is paused. If the saved summary cannot be READ
+    new refresh refused locally because it would not fit the context budget
+    is reported as skipped and does not pause; the earlier saved summary
+    stays included if it fit, and skipping a saved summary for space is
+    reported separately. If the provider wrote a summary that could not be
+    saved on this device (Stop, disk full, or the turn ran out of time), the
+    notice says so; a previous saved summary is still used if it was
+    included, and a first save that fails leaves no saved summary in that
+    turn. Nothing is paused in either case. If the saved summary cannot be READ
     from this device, the provider is never asked, nothing is paused, and
     the turn runs without it — the notice says that too, instead of quietly
     treating an unreadable summary as if there were none. Pressing Stop during a summary is not a

@@ -111,12 +111,17 @@
   do not pause later requests:
   - **Stopped.** Pressing Stop during a summary — while the provider is
     working, or while a finished summary is being saved — is not a failure.
-  - **Refused for budget.** A request that would not fit the context budget
-    is refused on this device before the provider is contacted.
+  - **Refused for budget.** A new refresh request that would not fit the
+    context budget is refused on this device before the provider is
+    contacted. If an earlier saved summary was included, it stays included;
+    only the refresh was skipped. This is reported separately from a saved
+    summary that did not fit in the remaining budget and was skipped for
+    space.
   - **Not saved.** The provider wrote a new summary, but it could not be
     saved on this device (for example the disk is full or the turn ran out
-    of time). The turn uses the previous saved summary; the provider is
-    healthy, so nothing is paused.
+    of time). If a previous saved summary was included, the turn uses it; a
+    first-ever summary that failed to save leaves the turn with no saved
+    summary included. The provider is healthy, so nothing is paused.
   - **Could not be read.** A saved summary exists in storage but could not
     be read from this device. The provider is never asked, nothing is
     paused, and the turn runs **without** the saved summary — the notice

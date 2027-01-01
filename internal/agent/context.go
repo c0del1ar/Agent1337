@@ -791,7 +791,14 @@ var errChatWorkspaceTooLarge = errors.New("workspace context exceeds the model's
 
 const (
 	summaryFormatIncompatible = "incompatible"
-	summaryBudgetSkipped      = "budget_skipped"
+	// summaryBudgetSkipped: ringkasan TERSIMPAN tidak muat di sisa budget,
+	// jadi digest yang sudah ada dilewati untuk ruang (tidak disertakan).
+	summaryBudgetSkipped = "budget_skipped"
+	// summaryRefreshBudgetSkipped: permintaan REFRESH baru ditolak di lokal
+	// karena tidak muat di budget. Berbeda dari summaryBudgetSkipped: di sini
+	// ringkasan tersimpan yang lama tetap disertakan (bila ada); yang
+	// dilewati adalah refresh-nya.
+	summaryRefreshBudgetSkipped = "refresh_budget_skipped"
 	// summaryUnsaved: provider menulis ringkasan baru, tapi penyimpanan LOKAL
 	// gagal. Bukan kegagalan provider — jeda tidak dimulai — dan ringkasan
 	// tersimpan yang lama tetap dipakai untuk giliran ini.

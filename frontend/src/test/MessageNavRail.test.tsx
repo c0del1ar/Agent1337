@@ -183,6 +183,46 @@ describe("message history rail", () => {
     expect(screen.queryByText("Context adjusted for this turn")).not.toBeInTheDocument();
   });
 
+  it("conditions the unsaved and budget notices on the actual payload", () => {
+    mount(conversation(3));
+    const store = useChatStore.getState();
+    const notice = {
+      convId: "c1", runId: "active", estimatedTokens: 2800, inputBudget: 16000,
+      omittedMessages: 3, compactedMessages: 0,
+      summaryRefresh: "failed" as const,
+    };
+    act(() => {
+      store.applyTurnStart({ convId: "c1", runId: "active", msgId: "stream" });
+      // First-ever save failed: no prior saved summary exists (compactedMessages=0).
+      store.applyContextNotice({ ...notice, summaryRefresh: "unsaved", compactedMessages: 0 });
+    });
+    fireEvent.click(screen.getByText("Context adjusted for this turn"));
+    expect(screen.getByText(/could not be saved on this device/)).toHaveTextContent("This turn has no saved summary included.");
+    expect(screen.getByText(/could not be saved on this device/)).not.toHaveTextContent("previous saved summary");
+    expect(screen.queryByText(/A saved summary based on/)).not.toBeInTheDocument();
+
+    // A save failed after a prior saved summary was actually included.
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "unsaved", compactedMessages: 2 }));
+    expect(screen.getByText(/could not be saved on this device/)).toHaveTextContent("This turn uses the previous saved summary.");
+    expect(screen.getByText(/A saved summary based on 2 messages was included/)).toBeInTheDocument();
+
+    // Skipping a previous digest for space: no digest was included.
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "budget_skipped", compactedMessages: 0 }));
+    expect(screen.getByText(/wasn’t room for the saved summary/)).toBeInTheDocument();
+
+    // A budget rejection of a NEW refresh while an older summary IS included:
+    // the saved summary is still included; only the refresh was skipped.
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "refresh_budget_skipped", compactedMessages: 2 }));
+    expect(screen.getByText(/wasn’t room to refresh the saved summary/)).toHaveTextContent("the previous saved summary is still included");
+    expect(screen.getByText(/A saved summary based on 2 messages was included/)).toBeInTheDocument();
+    expect(screen.queryByText(/There wasn’t room for the saved summary after including/)).not.toBeInTheDocument();
+
+    // A budget rejection of a new refresh with no prior summary included.
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "refresh_budget_skipped", compactedMessages: 0 }));
+    expect(screen.getByText(/wasn’t room to create a saved summary/)).toBeInTheDocument();
+    expect(screen.queryByText(/still included/)).not.toBeInTheDocument();
+  });
+
   const inTurnEvent = (
     over: Partial<ChatContextEvent["inTurn"]> & { revision: number },
     runId = "active",

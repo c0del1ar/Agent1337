@@ -788,3 +788,74 @@ func TestSavedHistoryReadFailureClassification(t *testing.T) {
 		t.Fatalf("classifyReadError(no such table) = %v, want errSummaryUnavailable", got)
 	}
 }
+
+// TestSavedHistoryRefreshBudgetRejectionIsDistinctFromSkippingPriorDigest:
+// dua keadaan budget yang berbeda tidak boleh berbagi nilai yang sama.
+//   - ringkasan TERSIMPAN tidak muat di sisa budget → digest lama DILEWATI
+//     untuk ruang (builder: summaryBudgetSkipped, compactedMessages=0);
+//   - permintaan REFRESH baru ditolak untuk budget → ringkasan lama (bila
+//     ada) tetap DISERTAKAN; hanya refresh-nya yang dilewati
+//     (summaryRefreshBudgetSkipped).
+func TestSavedHistoryRefreshBudgetRejectionIsDistinctFromSkippingPriorDigest(t *testing.T) {
+	ctx := context.Background()
+	client := (&Runtime{}).testSummaryClient()
+
+	// 1. Budget rejection of a NEW refresh with an older summary still included.
+	rt, db, _ := newCompactionRuntime(t, "unused")
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := bigHistory(t, db, conv.ID, 20, 4000)
+	saved := store.CompactionRow{ConversationID: conv.ID, Summary: "Prior digest.", CoveredUntil: rows[0].ID, MessageCount: 1, UpdatedAt: 1, FormatVersion: store.CurrentCompactionFormat}
+	if err := db.SaveCompaction(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	cur := store.Message{ID: ulidish(920), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
+		return "", errSummaryTooLarge
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+	_, usage, err := rt.prepareChatContext(ctx, client, conv.ID, "Summarize", nil, cur.ID, client.InputBudget(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.CompactedMessages != 1 {
+		t.Fatalf("fixture: prior summary was not included (compacted=%d); the test cannot tell the states apart", usage.CompactedMessages)
+	}
+	if usage.SummaryRefresh != summaryRefreshBudgetSkipped {
+		t.Fatalf("refresh budget rejection with prior summary included reported %q, want %q", usage.SummaryRefresh, summaryRefreshBudgetSkipped)
+	}
+	if usage.SummaryRefresh == summaryBudgetSkipped {
+		t.Fatal("a new refresh rejected for budget was reported as the previous digest being skipped for space")
+	}
+	if rt.summaryPaused(conv.ID) {
+		t.Fatal("local refresh budget rejection started the provider cooldown")
+	}
+
+	// 2. Budget rejection of a NEW refresh with no prior summary to include.
+	rt2, db2, _ := newCompactionRuntime(t, "unused")
+	conv2, err := db2.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bigHistory(t, db2, conv2.ID, 20, 4000)
+	cur2 := store.Message{ID: ulidish(921), ConversationID: conv2.ID, Role: "user", Content: "Summarize"}
+	if err := db2.InsertMessage(ctx, cur2); err != nil {
+		t.Fatal(err)
+	}
+	rt2.summarize = func(context.Context, *llm.Client, string) (string, error) {
+		return "", errSummaryTooLarge
+	}
+	t.Cleanup(func() { rt2.summarize = nil })
+	_, usage2, err := rt2.prepareChatContext(ctx, client, conv2.ID, "Summarize", nil, cur2.ID, client.InputBudget(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage2.CompactedMessages != 0 || usage2.SummaryRefresh != summaryRefreshBudgetSkipped {
+		t.Fatalf("no prior summary: compacted=%d refresh=%q, want 0 and %q", usage2.CompactedMessages, usage2.SummaryRefresh, summaryRefreshBudgetSkipped)
+	}
+}

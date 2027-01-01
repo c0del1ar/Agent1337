@@ -577,11 +577,12 @@ func (r *Runtime) prepareChatContext(ctx context.Context, client *llm.Client, co
 			r.log.Info("agent: context summary canceled", "conv", convID)
 			return msgs, usage, nil
 		case errors.Is(err, errSummaryTooLarge):
-			// Ditolak di lokal karena budget, provider tidak dihubungi. Bukan
-			// kegagalan: dilaporkan sebagai summary yang dilewati untuk ruang,
-			// konsisten dengan ringkasan tersimpan yang tidak muat.
+			// Permintaan REFRESH baru ditolak di lokal karena budget; provider
+			// tidak dihubungi. Bukan kegagalan. Berbeda dari ringkasan
+			// tersimpan yang dilewati untuk ruang: ringkasan lama (bila
+			// disertakan) tetap ada; hanya refresh-nya yang dilewati.
 			r.log.Info("agent: context summary request does not fit the budget", "conv", convID)
-			usage.SummaryRefresh = summaryBudgetSkipped
+			usage.SummaryRefresh = summaryRefreshBudgetSkipped
 			return msgs, usage, nil
 		case errors.Is(err, errSummaryStore):
 			// Provider SUDAH menjawab, hanya penyimpanan lokal yang gagal.

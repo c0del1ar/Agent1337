@@ -223,7 +223,14 @@ export interface ChatContextEvent {
     bytes?: number;
     truncated?: boolean;
   }>;
-  summaryRefresh?: "failed" | "deferred" | "incompatible" | "budget_skipped" | "unsaved" | "unavailable";
+  summaryRefresh?:
+    | "failed"
+    | "deferred"
+    | "incompatible"
+    | "budget_skipped"
+    | "refresh_budget_skipped"
+    | "unsaved"
+    | "unavailable";
   /**
    * In-turn adjustment (mid-turn tool-exchange compaction). Absent on the
    * initial history notice and on older payloads. `revision` is monotonic
