@@ -85,8 +85,8 @@ the main workspace; projects are data roots, not separate databases.
 - **Attachment receipts.** What a sent message stores is the input kind
   (**excerpt**, **reference**, **image**, **skill**, or **paste**), the
   filename, the approved excerpt text (for **excerpt** and **paste**), the
-  **truncated** flag, and an attachment receipt with the file's name and
-  size. What the draft Composer showed before sending is richer than what is
+  **truncated** flag, and an attachment receipt with the file's name, size
+  and (for folders) a folder flag. What the draft Composer showed before sending is richer than what is
   stored; reopening renders from the stored receipt, so the wording differs:
   - **Excerpt included** — the same as in the draft: **Full text included ·
     N bytes**, or **Excerpt included · X of Y bytes** when the file was
@@ -95,8 +95,11 @@ the main workspace; projects are data roots, not separate databases.
   - **Image** — **Image requested · N bytes**. The draft's **Image selected
     for this message.** (and its image-support caveat) is not stored.
   - **Reference only** — a bare **Reference only · N bytes**. The draft's
-    reason (**Text inclusion is off**, **Image sharing is off**, **Folder**)
-    is not stored, so reopening does not repeat it.
+    reason (**Text inclusion is off**, **Image sharing is off**) is not
+    stored, so reopening does not repeat it.
+  - **Folder** — the receipt keeps its folder flag, so reopening shows
+    **· Folder** after **Reference only** with no byte count. The draft
+    said **Reference only · Folder**.
   - A file whose attachment receipt is no longer available shows **File
     unavailable**.
   The draft labels, the stored receipt reopening shows, and the provider

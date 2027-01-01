@@ -18,21 +18,12 @@ import type { ChatMessageRow } from "../lib/wails";
  * It also documents the difference so docs/user/DATA_PRIVACY_TROUBLESHOOTING
  * stays truthful about what is stored and what is displayed on reopen.
  */
-import fixture from "./testdata/composer_submission.json";
+import {
+  composerCases as cases,
+  composerFixture as fixture,
+} from "./composerSubmissionFixture";
 
 const fmt = (n: number) => n.toLocaleString();
-const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
-
-type CaseName = keyof typeof fixture.cases;
-type Case = {
-  filename: string;
-  fileText?: string;
-  approvedText?: string;
-  fileBytes?: number;
-  truncated?: boolean;
-};
-
-const cases = fixture.cases as unknown as Record<CaseName, Case>;
 
 function reopenedMessage(): ChatMessageRow {
   const full = cases.full_text_on;
@@ -54,11 +45,11 @@ function reopenedMessage(): ChatMessageRow {
       { id: "imgref", name: imgOff.filename, kind: "reference" },
     ],
     attachmentReceipts: [
-      { id: "full", name: full.filename, sizeBytes: bytes(full.approvedText!) },
-      { id: "excerpt", name: excerpt.filename, sizeBytes: excerpt.fileBytes! },
-      { id: "off", name: off.filename, sizeBytes: bytes(off.fileText!) },
-      { id: "img", name: imgOn.filename, sizeBytes: 64 },
-      { id: "imgref", name: imgOff.filename, sizeBytes: 64 },
+      { id: "full", name: full.filename, sizeBytes: full.sizeBytes },
+      { id: "excerpt", name: excerpt.filename, sizeBytes: excerpt.sizeBytes },
+      { id: "off", name: off.filename, sizeBytes: off.sizeBytes },
+      { id: "img", name: imgOn.filename, sizeBytes: imgOn.sizeBytes },
+      { id: "imgref", name: imgOff.filename, sizeBytes: imgOff.sizeBytes },
     ],
   };
 }
@@ -67,7 +58,7 @@ describe("reopened message inputs (ConversationGet shape)", () => {
   it("shows the stored excerpt labels, text and truncated flag", () => {
     const full = cases.full_text_on;
     const excerpt = cases.excerpt_on;
-    const fullBytes = bytes(full.approvedText!);
+    const fullBytes = full.sizeBytes;
 
     const { container } = render(<MessageInputs message={reopenedMessage()} />);
     const receipts = [...container.querySelectorAll(".chat-input-receipt")];
@@ -93,12 +84,12 @@ describe("reopened message inputs (ConversationGet shape)", () => {
   it("shows Image requested — NOT the draft label — for a sent image", () => {
     const { container } = render(<MessageInputs message={reopenedMessage()} />);
     // Draft said "Image selected for this message."; reopening only stores the
-    // kind, so it says "Image requested · 64 bytes".
+    // kind, so it says "Image requested · N bytes" with the shared image size.
     const receipts = [...container.querySelectorAll(".chat-input-receipt")];
     const imageReceipts = receipts.filter((r) => r.textContent?.includes("Image requested"));
     expect(imageReceipts.length).toBe(1);
     expect(imageReceipts[0].textContent).toContain("Image requested");
-    expect(imageReceipts[0].textContent).toContain("64 bytes");
+    expect(imageReceipts[0].textContent).toContain(`${fmt(cases.image_on.sizeBytes)} bytes`);
     expect(container.textContent).not.toContain("Image selected for this message");
   });
 
@@ -108,10 +99,28 @@ describe("reopened message inputs (ConversationGet shape)", () => {
     const outline = receipts.find((r) => r.textContent?.includes(cases.text_off.filename));
     const imageRef = receipts.find((r) => r.textContent?.includes(cases.image_off.filename) && r.textContent?.includes("Reference only"));
     expect(outline).toHaveTextContent("Reference only");
-    expect(outline).toHaveTextContent(`${fmt(bytes(cases.text_off.fileText!))} bytes`);
+    expect(outline).toHaveTextContent(`${fmt(cases.text_off.sizeBytes)} bytes`);
     expect(outline).not.toHaveTextContent("Text inclusion is off");
     expect(imageRef).toHaveTextContent("Reference only");
     expect(imageRef).not.toHaveTextContent("Image sharing is off");
+  });
+
+  it("a folder receipt reopens as Reference only with a Folder marker, not omitted", () => {
+    const message: ChatMessageRow = {
+      id: "m-folder", conversationId: "c1", role: "user", content: "Use the folder.",
+      submissionState: "finished", createdAt: 2,
+      inputs: [{ id: "folder-1", name: "proj", kind: "reference" }],
+      attachmentReceipts: [{ id: "folder-1", name: "proj", sizeBytes: 0, folder: true }],
+    };
+    const { container } = render(<MessageInputs message={message} />);
+    const receipts = [...container.querySelectorAll(".chat-input-receipt")];
+    expect(receipts.length).toBe(1);
+    const folder = receipts[0].textContent ?? "";
+    expect(folder).toContain("proj");
+    expect(folder).toContain("Reference only");
+    expect(folder).toContain("Folder");
+    // Folders have no byte count on reopen.
+    expect(folder).not.toContain("bytes");
   });
 
   it("a reference or image input carries no stored text and no excerpt disclosure", () => {

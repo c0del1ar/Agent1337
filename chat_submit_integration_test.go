@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,14 +93,24 @@ type composerSubmissionCase struct {
 	FileText      string   `json:"fileText"`
 	ApprovedText  string   `json:"approvedText"`
 	FileBytes     int      `json:"fileBytes"`
+	SizeBytes     int      `json:"sizeBytes"`
 	Truncated     bool     `json:"truncated"`
 	ExpectedKind  string   `json:"expectedKind"`
 	ImageParts    *int     `json:"imageParts"`
 	MustNotAppear []string `json:"mustNotAppear"`
 }
 
+// composerSubmissionImage is the shared image identity: the same bytes Go
+// writes to disk and the same size both frontend tests render.
+type composerSubmissionImage struct {
+	Filename  string `json:"filename"`
+	SizeBytes int    `json:"sizeBytes"`
+	BytesHex  string `json:"bytesHex"`
+}
+
 type composerSubmissionFixture struct {
 	MaxExcerptBytes int                               `json:"maxExcerptBytes"`
+	Image           composerSubmissionImage           `json:"image"`
 	Cases           map[string]composerSubmissionCase `json:"cases"`
 }
 
@@ -120,9 +131,20 @@ func loadComposerSubmission(t *testing.T) composerSubmissionFixture {
 	if f.MaxExcerptBytes != maxChatExcerpt {
 		t.Fatalf("fixture maxExcerptBytes=%d does not match the backend's maxChatExcerpt=%d", f.MaxExcerptBytes, maxChatExcerpt)
 	}
+	imageBytes, err := hex.DecodeString(f.Image.BytesHex)
+	if err != nil || len(imageBytes) != f.Image.SizeBytes {
+		t.Fatalf("fixture image bytesHex decodes to %d bytes (err=%v), want %d", len(imageBytes), err, f.Image.SizeBytes)
+	}
 	for _, k := range []string{"full_text_on", "excerpt_on", "text_off", "image_on", "image_off"} {
-		if _, ok := f.Cases[k]; !ok {
+		c, ok := f.Cases[k]
+		if !ok {
 			t.Fatalf("fixture lacks %q (have %v)", k, f.Cases)
+		}
+		if c.SizeBytes <= 0 {
+			t.Fatalf("fixture %q lacks sizeBytes", k)
+		}
+		if strings.HasSuffix(c.Filename, ".png") && (c.Filename != f.Image.Filename || c.SizeBytes != f.Image.SizeBytes) {
+			t.Fatalf("image case %q inconsistent with fixture image %q (%d bytes)", k, f.Image.Filename, f.Image.SizeBytes)
 		}
 	}
 	return f
@@ -189,7 +211,10 @@ func newChatHarnessAt(t *testing.T, root string) *chatHarness {
 // bukan sekadar potongan.
 func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T) {
 	fixture := loadComposerSubmission(t)
-	const pngBytes = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest"
+	imageBytes, err := hex.DecodeString(fixture.Image.BytesHex)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"full_text_on", "excerpt_on", "text_off", "image_on", "image_off"} {
 		c := fixture.Cases[name]
 		t.Run(name, func(t *testing.T) {
@@ -204,7 +229,7 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 			path := filepath.Join(root, c.Filename)
 			fileBody := c.FileText
 			if strings.HasSuffix(c.Filename, ".png") {
-				fileBody = pngBytes
+				fileBody = string(imageBytes)
 			}
 			if err := os.WriteFile(path, []byte(fileBody), 0600); err != nil {
 				t.Fatal(err)
@@ -216,6 +241,9 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 			att, err := app.registerAttachment(path, kind)
 			if err != nil {
 				t.Fatalf("register %s: %v", c.Filename, err)
+			}
+			if att.SizeBytes != int64(c.SizeBytes) {
+				t.Fatalf("%s registered size=%d, fixture sizeBytes=%d", c.Filename, att.SizeBytes, c.SizeBytes)
 			}
 
 			// Build the submission EXACTLY as the real Composer does (see
@@ -317,6 +345,9 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 			if reopened == nil {
 				t.Fatalf("no reopened input for %s", c.Filename)
 			}
+			if reopened.ID != att.ID {
+				t.Fatalf("reopened input id=%q, want attachment id %q", reopened.ID, att.ID)
+			}
 			if reopened.Kind != c.ExpectedKind {
 				t.Fatalf("reopened kind=%q, want %q", reopened.Kind, c.ExpectedKind)
 			}
@@ -337,14 +368,20 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 			} else if reopened.Text != "" {
 				t.Fatalf("reopened %s input carried text (%d bytes); it must carry none", c.ExpectedKind, len(reopened.Text))
 			}
-			foundReceipt := false
-			for _, r := range detail.AttachmentReceipts {
-				if r.Name == c.Filename {
-					foundReceipt = true
+			var receiptRow *store.AttachmentReceipt
+			for i := range detail.AttachmentReceipts {
+				if detail.AttachmentReceipts[i].ID == att.ID {
+					receiptRow = &detail.AttachmentReceipts[i]
 				}
 			}
-			if !foundReceipt {
-				t.Fatalf("attachment receipt for %s missing on reopen", c.Filename)
+			if receiptRow == nil {
+				t.Fatalf("attachment receipt for %s (%s) missing on reopen", c.Filename, att.ID)
+			}
+			if receiptRow.Name != c.Filename {
+				t.Fatalf("attachment receipt name=%q, want %q", receiptRow.Name, c.Filename)
+			}
+			if receiptRow.SizeBytes != int64(c.SizeBytes) {
+				t.Fatalf("attachment receipt size=%d, want %d", receiptRow.SizeBytes, c.SizeBytes)
 			}
 		})
 	}

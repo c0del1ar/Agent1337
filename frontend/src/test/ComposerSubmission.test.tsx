@@ -21,22 +21,13 @@ import type { ConversationDetail, MessageInput } from "../lib/wails";
  * fixture, submits the same bytes, and matches the DECODED provider text
  * exactly. Neither side re-derives the other's behaviour.
  */
-import fixture from "./testdata/composer_submission.json";
-
-type CaseName = keyof typeof fixture.cases;
-// The JSON cases are heterogeneous; name the optional fields once here.
-type Case = {
-  filename: string;
-  fileText?: string;
-  approvedText?: string;
-  fileBytes?: number;
-  truncated?: boolean;
-  expectedKind: "excerpt" | "reference" | "image";
-  imageParts?: number;
-  mustNotAppear?: string[];
-  label?: string;
-};
-const cases = fixture.cases as unknown as Record<CaseName, Case>;
+import {
+  composerCaseNames,
+  composerCases as cases,
+  composerFixture as fixture,
+  type ComposerCaseName as CaseName,
+  type ComposerSubmissionCase as Case,
+} from "./composerSubmissionFixture";
 
 const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
 
@@ -51,13 +42,14 @@ function textAttachment(c: Case): wails.AttachmentInfo {
   // checkbox, so the choice is made exactly as in the app.
   return {
     id: "a-1", filename: c.filename, path: `/synthetic/${c.filename}`, kind: "sample",
-    sizeBytes: c.fileBytes ?? bytes(text), lineCount: 3,
+    sizeBytes: c.sizeBytes, lineCount: 3,
     excerpt, excerptTruncated: c.truncated, referenceOnly: true,
   };
 }
 
 function imageAttachment(c: Case): wails.AttachmentInfo {
-  return { id: "a-1", filename: c.filename, path: `/synthetic/${c.filename}`, kind: "image", sizeBytes: 64, lineCount: 0, referenceOnly: true };
+  // The shared fixture's image size (the same bytes Go writes and reopens).
+  return { id: "a-1", filename: c.filename, path: `/synthetic/${c.filename}`, kind: "image", sizeBytes: c.sizeBytes, lineCount: 0, referenceOnly: true };
 }
 
 /** The exact input the real Composer must hand to Go for this choice. */
@@ -134,7 +126,7 @@ beforeEach(() => {
 
 describe("Composer submission contract (real component, Wails boundary)", () => {
   it("the fixture covers every choice and nothing else", () => {
-    expect(Object.keys(fixture.cases).sort()).toEqual(["excerpt_on", "full_text_on", "image_off", "image_on", "text_off"].sort());
+    expect(Object.keys(cases).sort()).toEqual([...composerCaseNames].sort());
   });
 
   it("full text on: the WHOLE approved text is submitted, with its exact bytes", async () => {
@@ -185,7 +177,7 @@ describe("Composer submission contract (real component, Wails boundary)", () => 
   });
 
   it("every payload goes through the real chatSubmit binding with the attachment attached", async () => {
-    for (const name of Object.keys(cases) as CaseName[]) {
+    for (const name of composerCaseNames) {
       // One mounted Composer at a time: unmount the previous iteration's tree.
       cleanup();
       useChatStore.getState().reset();
