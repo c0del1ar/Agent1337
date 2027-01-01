@@ -158,6 +158,58 @@ func TestTaskGateDetectionAndStatusUpdates(t *testing.T) {
 	}
 }
 
+func TestUpdateTaskStatusIfNonTerminalRejectsTerminalDowngrade(t *testing.T) {
+	db := openRTDB(t)
+	ctx := context.Background()
+
+	for _, terminal := range []string{"canceled", "completed", "completed_with_errors", "failed"} {
+		t.Run(terminal, func(t *testing.T) {
+			id := "task_guard_" + terminal
+			if err := db.CreateTask(ctx, Task{
+				ID: id, Tool: "guard", Status: "running", CreatedAt: 1,
+			}); err != nil {
+				t.Fatalf("CreateTask: %v", err)
+			}
+			updated, err := db.UpdateTaskStatusIfNonTerminal(ctx, id, terminal, strp("done"), nil, i64p(20))
+			if err != nil || !updated {
+				t.Fatalf("transition to %s = updated %v, err %v; want true/nil", terminal, updated, err)
+			}
+			for _, stale := range []string{"canceling", "running", "paused", "queued", "completed"} {
+				if stale == terminal {
+					continue
+				}
+				updated, err := db.UpdateTaskStatusIfNonTerminal(ctx, id, stale, nil, nil, nil)
+				if err != nil {
+					t.Fatalf("stale transition to %s: %v", stale, err)
+				}
+				if updated {
+					t.Fatalf("terminal %s row accepted stale transition to %s", terminal, stale)
+				}
+				got, err := db.GetTask(ctx, id)
+				if err != nil {
+					t.Fatalf("GetTask: %v", err)
+				}
+				if got.Status != terminal {
+					t.Fatalf("status after rejected %s -> %s = %s, want %s", terminal, stale, got.Status, terminal)
+				}
+			}
+		})
+	}
+
+	// Nonterminal transitions remain allowed in sequence.
+	if err := db.CreateTask(ctx, Task{
+		ID: "task_guard_chain", Tool: "guard", Status: "queued", CreatedAt: 1,
+	}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	for _, next := range []string{"running", "paused", "running", "canceling", "canceled"} {
+		updated, err := db.UpdateTaskStatusIfNonTerminal(ctx, "task_guard_chain", next, nil, nil, nil)
+		if err != nil || !updated {
+			t.Fatalf("nonterminal chain step %s = updated %v, err %v", next, updated, err)
+		}
+	}
+}
+
 func TestListTasksFiltersAndTerminalSplit(t *testing.T) {
 	db := openRTDB(t)
 	ctx := context.Background()
