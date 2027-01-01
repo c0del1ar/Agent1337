@@ -583,9 +583,7 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// tersedia"; Stop tetap Stop dan tidak dilaporkan sebagai masalah.
 	loadCompaction := opts.loadCompaction
 	if loadCompaction == nil {
-		loadCompaction = func(c context.Context, id string) (store.CompactionRow, bool, error) {
-			return db.GetCompaction(c, id)
-		}
+		loadCompaction = db.GetCompaction
 	}
 	comp, hasSaved, err := loadCompaction(ctx, convID)
 	if err != nil {

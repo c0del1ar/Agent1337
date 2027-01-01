@@ -192,14 +192,21 @@ containing the assembled conversation context and tool definitions:
     saved on this device (Stop, disk full, or the turn ran out of time), the
     notice says so; a previous saved summary is still used if it was
     included, and a first save that fails leaves no saved summary in that
-    turn. Nothing is paused in either case. If the saved summary cannot be
-    READ from this device, the notice reports the device read failure and
-    nothing is paused; it does not claim whether the provider was contacted.
-    Whether a saved summary was included in this turn is reported separately.
-    Depending on when the read failed, a previously included saved summary
-    may still be in the request, and a summary refresh may already have been
-    attempted. Pressing Stop during a summary is not a failure and does not
-    pause later requests.
+    turn. Nothing is paused in either case. If reading the saved summary
+    from this device fails, the notice reports the device read failure and
+    nothing is paused; a read error does not prove that a saved summary
+    exists, and the notice does not claim whether the provider was
+    contacted. Whether a saved summary was included in this turn is
+    reported separately. Depending on when the read failed, a previously
+    included saved summary may still be in the request, and a summary
+    refresh may already have been attempted. When reading succeeds again,
+    the saved summary is considered again only if its format is compatible
+    and the context budget allows it. Pressing Stop during a summary is not
+    a failure and does not pause later requests. Storage notices such as
+    **Not saved** are shown only when the turn reaches the context-notice
+    step; if Stop or a turn deadline ends the turn before that notice is
+    emitted, no such notice appears, and no further request is sent for
+    that stopped turn.
   - **In-turn tool exchanges** (earlier exchanges from the current turn,
     shortened so the turn keeps going). These are **temporary**: nothing is
     saved, and the next turn starts from the full transcript again. When the

@@ -130,14 +130,16 @@
     of time). If a previous saved summary was included, the turn uses it; a
     first-ever summary that failed to save leaves the turn with no saved
     summary included. The provider is healthy, so nothing is paused.
-  - **Could not be read.** A saved summary exists in storage but could not
-    be read from this device. Nothing is paused. The notice reports the
-    device read failure and, separately, whether a saved summary was
-    included in this turn — it does not claim whether the provider was
-    contacted. Depending on when the read failed, an already-included saved
-    summary may still be in the request, and a summary refresh may already
-    have been attempted. Your transcript is unaffected, and the summary is
-    used again as soon as it can be read.
+  - **Could not be read.** Reading the saved summary from this device
+    failed. A read error does not prove that a saved summary exists, and
+    nothing is paused. The notice reports the device read failure and,
+    separately, whether a saved summary was included in this turn — it does
+    not claim whether the provider was contacted. Depending on when the read
+    failed, an already-included saved summary may still be in the request,
+    and a summary refresh may already have been attempted. Your transcript
+    is unaffected. When reading succeeds again, the saved summary is
+    considered again, but inclusion still depends on its compatibility and
+    on the context budget (it may be skipped for space or incompatible).
 
 ## Autonomy modes
 

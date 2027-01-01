@@ -902,6 +902,40 @@ func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
 		t.Fatalf("ChatSubmit: %v", err)
 	}
 	awaitMessageRunTerminal(t, db, conv.ID, receipt.MessageID)
+
+	// Reopen the conversation: the folder submission carries a matching
+	// attachment receipt with its ID, name and folder flag.
+	detail, err := app.ConversationGet(conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var folderReceipt *store.AttachmentReceipt
+	for i := range detail.AttachmentReceipts {
+		if detail.AttachmentReceipts[i].ID == proj.ID {
+			folderReceipt = &detail.AttachmentReceipts[i]
+		}
+	}
+	if folderReceipt == nil {
+		t.Fatalf("folder receipt %q (%s) missing on reopen (have %v)", proj.Filename, proj.ID, detail.AttachmentReceipts)
+	}
+	if folderReceipt.Name != proj.Filename || !folderReceipt.Folder {
+		t.Fatalf("folder receipt = %+v, want name=%q folder=true", *folderReceipt, proj.Filename)
+	}
+	var folderInput *store.MessageInput
+	for i := range detail.Messages {
+		if detail.Messages[i].ID != receipt.MessageID {
+			continue
+		}
+		for j := range detail.Messages[i].Inputs {
+			if detail.Messages[i].Inputs[j].ID == proj.ID {
+				folderInput = &detail.Messages[i].Inputs[j]
+			}
+		}
+	}
+	if folderInput == nil || folderInput.Kind != "reference" || folderInput.Name != proj.Filename {
+		t.Fatalf("reopened folder input = %+v, want kind=reference name=%q", folderInput, proj.Filename)
+	}
+
 	all := recorder.snapshot()
 	if len(all) != 1 {
 		t.Fatalf("provider received %d requests, want 1", len(all))
