@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,14 +126,7 @@ func (p *loopbackProvider) summaryBodyExcerpt() string {
 // berarti OpenAI-compatible; "anthropic" memilih Messages API.
 func activateCustomProvider(t *testing.T, db *store.DB, id, name, baseURL, model, key, protocol string) {
 	t.Helper()
-	ctx := context.Background()
-	customs, _ := json.Marshal([]map[string]any{{
-		"id": id, "name": name, "baseUrl": baseURL, "model": model, "apiKey": key, "protocol": protocol,
-	}})
-	if err := db.SetSetting(ctx, "provider.custom", string(customs)); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SetSetting(ctx, "provider.custom_active", id); err != nil {
+	if err := activateCustomProviderErr(db, id, name, baseURL, model, key, protocol); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -154,6 +148,47 @@ func routeResolver(db *store.DB, maxInput int) ClientFunc {
 		cp, _ := providerapi.ActiveCustom(settings)
 		return llm.New(llm.Config{BaseURL: base, APIKey: key, Model: cp.Model, MaxInputTokens: maxInput, Timeout: 5 * time.Second}), nil
 	}
+}
+
+// switchingResolver menyelesaikan route seperti produksi, lalu — SETELAH
+// client ditangkap dan SEBELUM penjumlah bisa menyelesaikan apa pun —
+// mengganti route aktif ke provider B. Ini jendela yang tepat dieksploitasi
+// mutasi "resolve ulang sebelum ringkasan": bila penjumlah menyelesaikan
+// ulang client-nya sendiri, ia akan mendapat B, bukan A yang ditangkap.
+// Perubahan dilakukan DI SINI, di goroutine tes, bukan di handler HTTP —
+// jadi tidak ada t.Fatal dari goroutine server dan tidak ada state bersama
+// yang tidak disinkronkan.
+func switchingResolver(db *store.DB, maxInput int, b *loopbackProvider, switched *atomic.Int32) ClientFunc {
+	inner := routeResolver(db, maxInput)
+	return func(ctx context.Context) (*llm.Client, error) {
+		c, err := inner(ctx) // resolves the ACTIVE route: A on the first turn
+		if err != nil {
+			return nil, err
+		}
+		if switched.Add(1) == 1 {
+			// The turn now holds A. Flip the active route underneath it.
+			if err := activateCustomProviderErr(db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", ""); err != nil {
+				return nil, err
+			}
+		}
+		return c, nil
+	}
+}
+
+// activateCustomProviderErr is activateCustomProvider without t.Fatal, for
+// callers that do not run on the test goroutine.
+func activateCustomProviderErr(db *store.DB, id, name, baseURL, model, key, protocol string) error {
+	ctx := context.Background()
+	customs, err := json.Marshal([]map[string]any{{
+		"id": id, "name": name, "baseUrl": baseURL, "model": model, "apiKey": key, "protocol": protocol,
+	}})
+	if err != nil {
+		return err
+	}
+	if err := db.SetSetting(ctx, "provider.custom", string(customs)); err != nil {
+		return err
+	}
+	return db.SetSetting(ctx, "provider.custom_active", id)
 }
 
 // toolExchangeReply memainkan `rounds` pertukaran tool dengan argumen besar
@@ -179,11 +214,15 @@ func toolExchangeReply(rounds int) func(http.ResponseWriter, int) {
 func TestSummaryRequestStaysOnCapturedRoute_F1(t *testing.T) {
 	var db *store.DB
 	var b *loopbackProvider
+	// The switch runs on the HTTP handler goroutine, where t.Fatal is not
+	// allowed (it would Goexit the wrong goroutine). Record the outcome and
+	// assert it on the test goroutine.
+	var switchErr atomic.Value
 	a := newLoopbackProvider(t, "A", func(w http.ResponseWriter, n int) {
 		// Setelah respons PERTAMA A, route aktif diganti ke B di bawah
 		// giliran yang sedang berjalan — persis skenario reviewer.
 		if n == 1 {
-			activateCustomProvider(t, db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", "")
+			switchErr.Store(activateCustomProviderErr(db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", ""))
 		}
 		toolExchangeReply(3)(w, n)
 	})
@@ -206,6 +245,11 @@ func TestSummaryRequestStaysOnCapturedRoute_F1(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The route really changed under the running turn (asserted here, on the
+	// test goroutine, not from the handler).
+	if v := switchErr.Load(); v != nil && v.(error) != nil {
+		t.Fatalf("switching the route mid-turn: %v", v.(error))
+	}
 	// The summary was produced (so the scenario really summarised) and it
 	// went to A — the route the conversation is on — never to B.
 	if got := len(a.summaryHits()); got == 0 {
@@ -236,11 +280,12 @@ func TestSummaryRequestStaysOnCapturedRoute_F1(t *testing.T) {
 func TestSavedHistorySummaryStaysOnCapturedRoute(t *testing.T) {
 	a := newLoopbackProvider(t, "A", nil)
 	b := newLoopbackProvider(t, "B", nil)
-	switched := 0
-	var switchedOnSummary bool
 
 	rt, db, _ := newTestRuntimeWithLLM(t, a.url())
-	rt.client = routeResolver(db, 10_000)
+	var switched atomic.Int32
+	// The switch happens between capture and summary: the resolver returns A
+	// to the turn and ONLY THEN moves the active route to B.
+	rt.client = switchingResolver(db, 10_000, b, &switched)
 	ctx := context.Background()
 	// Keep the prompt independent of tools registered by other tests so the
 	// budget is deterministic in the full suite.
@@ -259,38 +304,38 @@ func TestSavedHistorySummaryStaysOnCapturedRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The hook fires for every request, so it also fires for the summary —
-	// unlike reply, which the summary branch bypasses.
-	a.onRequest = func(n int, isSummary bool) {
-		if isSummary && switched == 0 {
-			switched = n
-			switchedOnSummary = isSummary
-			activateCustomProvider(t, db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", "")
-		}
-	}
-
 	if err := rt.Send(ctx, conv.ID, "Continue the work", nil); err != nil {
 		t.Fatal(err)
 	}
-	// The switch really happened, and it happened on the summary request.
-	if switched == 0 || !switchedOnSummary {
-		t.Fatalf("the route was never switched on the summary request (switched=%d, onSummary=%t); the test proves nothing", switched, switchedOnSummary)
+	// The active route was ALREADY B when the summary was produced. If the
+	// summarizer had re-resolved the client, the summary would be on B.
+	if got := switched.Load(); got != 1 {
+		t.Fatalf("resolver ran %d time(s) in the first turn, want exactly 1 (one capture)", got)
 	}
+	// Prove the scenario really summarised — on A, the captured route.
 	if got := len(a.summaryHits()); got != 1 {
-		t.Fatalf("A served %d summary requests, want 1", got)
+		t.Fatalf("A served %d summary requests, want 1 (A total=%d B total=%d)", got, a.totalHits(), b.totalHits())
 	}
-	// This turn stays on A: both its summary and its chat request.
-	if got := b.totalHits(); got != 0 {
-		t.Fatalf("Provider B received %d request(s) during a turn that started on A", got)
+	if a.summaryHits()[0].auth != "Bearer key-A-SECRET" || a.summaryHits()[0].model != "model-a" {
+		t.Fatalf("summary on A used auth=%q model=%q, want A's own route", a.summaryHits()[0].auth, a.summaryHits()[0].model)
+	}
+	// The summary request reached A AFTER the route said B. That is the whole
+	// property: captured beats active for the rest of the turn.
+	if b.totalHits() != 0 {
+		t.Fatalf("F-01 reproduced on the saved-history path: Provider B received %d request(s) while the turn was on A; excerpt=%.160s",
+			b.totalHits(), b.summaryBodyExcerpt())
 	}
 	if a.totalHits() != 2 {
 		t.Fatalf("A served %d requests, want the summary and the chat request", a.totalHits())
 	}
 
-	// The active route is now B. The NEXT turn resolves B — a change of
-	// provider applies from the next turn, never mid-turn.
+	// The active route is B. The NEXT turn resolves B — a change of provider
+	// applies from the next turn, never mid-turn.
 	if err := rt.Send(ctx, conv.ID, "And the next step?", nil); err != nil {
 		t.Fatal(err)
+	}
+	if got := switched.Load(); got != 2 {
+		t.Fatalf("resolver ran %d time(s) across two turns, want 2", got)
 	}
 	if b.totalHits() == 0 {
 		t.Fatal("the turn after a route change did not use Provider B")
@@ -341,12 +386,12 @@ func TestSummarySkippedWithoutTurnClient(t *testing.T) {
 // tempat lain. Perilaku fail-closed berlaku untuk giliran BERIKUTNYA.
 func TestSummaryIgnoresRouteBecomingInvalidMidTurn(t *testing.T) {
 	var db *store.DB
+	// Handler goroutine: record the outcome, assert it on the test goroutine.
+	var breakErr atomic.Value
 	a := newLoopbackProvider(t, "A", func(w http.ResponseWriter, n int) {
 		if n == 1 {
 			// Break the active route underneath the running turn.
-			if err := db.SetSetting(context.Background(), "provider.custom_active", "missing-provider"); err != nil {
-				t.Error(err)
-			}
+			breakErr.Store(db.SetSetting(context.Background(), "provider.custom_active", "missing-provider"))
 		}
 		toolExchangeReply(3)(w, n)
 	})
@@ -364,6 +409,9 @@ func TestSummaryIgnoresRouteBecomingInvalidMidTurn(t *testing.T) {
 	}
 	if err := rt.Send(ctx, conv.ID, "Work on this", nil); err != nil {
 		t.Fatal(err)
+	}
+	if v := breakErr.Load(); v != nil && v.(error) != nil {
+		t.Fatalf("breaking the route mid-turn: %v", v.(error))
 	}
 	if len(a.summaryHits()) == 0 {
 		t.Fatalf("fixture did not summarise: A total=%d", a.totalHits())
@@ -448,9 +496,10 @@ func TestSummaryCanceledMidTurnDoesNotLeakOrPause(t *testing.T) {
 func TestSummaryProviderErrorDoesNotLeakOrRetry(t *testing.T) {
 	var b *loopbackProvider
 	var db *store.DB
+	var switchErr atomic.Value // handler goroutine: no t.Fatal here
 	a := newLoopbackProvider(t, "A", func(w http.ResponseWriter, n int) {
 		if n == 1 {
-			activateCustomProvider(t, db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", "")
+			switchErr.Store(activateCustomProviderErr(db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", ""))
 		}
 		toolExchangeReply(3)(w, n)
 	})
@@ -476,6 +525,9 @@ func TestSummaryProviderErrorDoesNotLeakOrRetry(t *testing.T) {
 	}
 	if err := rt.Send(ctx, conv.ID, "Work on this", nil); err != nil {
 		t.Fatal(err)
+	}
+	if v := switchErr.Load(); v != nil && v.(error) != nil {
+		t.Fatalf("switching the route mid-turn: %v", v.(error))
 	}
 	if calls != 1 {
 		t.Fatalf("summarizer called %d times, want exactly 1 (no automatic resubmission)", calls)
