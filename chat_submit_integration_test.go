@@ -128,6 +128,56 @@ func loadComposerSubmission(t *testing.T) composerSubmissionFixture {
 	return f
 }
 
+// chatHarness bundles the real app wiring the integration tests share: a
+// temporary workspace, store, audit log, task manager, gateway, loopback
+// provider, runtime and the App bridge. Every field is the real object;
+// nothing is stubbed except the provider endpoint (a local loopback).
+type chatHarness struct {
+	root     string
+	ctx      context.Context
+	db       *store.DB
+	gw       *gateway.Gateway
+	rt       *agent.Runtime
+	app      *App
+	recorder *chatRecorder
+}
+
+// newChatHarness sets all of that up in a fresh temporary workspace.
+func newChatHarness(t *testing.T) *chatHarness {
+	t.Helper()
+	return newChatHarnessAt(t, t.TempDir())
+}
+
+// newChatHarnessAt is newChatHarness for a caller-chosen root (for example
+// one whose path contains characters json.Marshal escapes).
+func newChatHarnessAt(t *testing.T, root string) *chatHarness {
+	t.Helper()
+	db, err := store.Open(filepath.Join(root, "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	ctx := context.Background()
+	aud, err := audit.Open(root, db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks := taskmgr.New(db, root, nil)
+	t.Cleanup(tasks.Stop)
+	gw := gateway.New(db, aud, tasks, nil)
+	gw.SetContext(gateway.ContextProvider{WorkspacePath: root})
+	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
+		t.Fatal(err)
+	}
+	recorder := &chatRecorder{}
+	provider := recorder.server(t)
+	rt := agent.New(gw, db, func(context.Context) (*llm.Client, error) {
+		return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
+	}, nil, nil)
+	app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
+	return &chatHarness{root: root, ctx: ctx, db: db, gw: gw, rt: rt, app: app, recorder: recorder}
+}
+
 // TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt: bukti
 // integrasi untuk jalur submit nyata, untuk SETIAP pilihan Composer. Data
 // konkret (teks yang disetujui, byte, flag truncated, jumlah image part)
@@ -143,30 +193,8 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 	for _, name := range []string{"full_text_on", "excerpt_on", "text_off", "image_on", "image_off"} {
 		c := fixture.Cases[name]
 		t.Run(name, func(t *testing.T) {
-			root := t.TempDir()
-			db, err := store.Open(filepath.Join(root, "app.db"), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { db.Close() })
-			ctx := context.Background()
-			aud, err := audit.Open(root, db, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			tasks := taskmgr.New(db, root, nil)
-			t.Cleanup(tasks.Stop)
-			gw := gateway.New(db, aud, tasks, nil)
-			gw.SetContext(gateway.ContextProvider{WorkspacePath: root})
-			if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
-				t.Fatal(err)
-			}
-			recorder := &chatRecorder{}
-			provider := recorder.server(t)
-			rt := agent.New(gw, db, func(context.Context) (*llm.Client, error) {
-				return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
-			}, nil, nil)
-			app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
+			h := newChatHarness(t)
+			root, ctx, db, app, recorder := h.root, h.ctx, h.db, h.app, h.recorder
 			conv, err := db.CreateConversation(ctx, "Composer "+name, "")
 			if err != nil {
 				t.Fatal(err)
@@ -329,30 +357,8 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 // membuktikan urutannya: giliran gambar HARUS mendahului giliran berikutnya,
 // jika tidak klaim "tidak dikirim ulang" tidak bermakna.
 func TestSelectedImageIsSentOnlyInItsOwnTurn(t *testing.T) {
-	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "app.db"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	ctx := context.Background()
-	aud, err := audit.Open(root, db, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tasks := taskmgr.New(db, root, nil)
-	t.Cleanup(tasks.Stop)
-	gw := gateway.New(db, aud, tasks, nil)
-	gw.SetContext(gateway.ContextProvider{WorkspacePath: root})
-	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
-		t.Fatal(err)
-	}
-	recorder := &chatRecorder{}
-	provider := recorder.server(t)
-	rt := agent.New(gw, db, func(context.Context) (*llm.Client, error) {
-		return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
-	}, nil, nil)
-	app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
+	h := newChatHarness(t)
+	root, ctx, db, app, recorder := h.root, h.ctx, h.db, h.app, h.recorder
 	conv, err := db.CreateConversation(ctx, "Image turns", "")
 	if err != nil {
 		t.Fatal(err)
@@ -379,8 +385,7 @@ func TestSelectedImageIsSentOnlyInItsOwnTurn(t *testing.T) {
 	// ran. Establish completion explicitly before sending the next turn.
 	awaitMessageRunTerminal(t, db, conv.ID, receipt.MessageID)
 	const laterPrompt = "Thanks, that is all for now."
-	laterMsg := sendAndAwait(t, rt, db, conv.ID, laterPrompt)
-	awaitMessageRunTerminal(t, db, conv.ID, laterMsg)
+	sendAndAwait(t, h.rt, db, conv.ID, laterPrompt)
 
 	all := recorder.snapshot()
 	if len(all) != 2 {
@@ -432,30 +437,8 @@ func TestSelectedImageIsSentOnlyInItsOwnTurn(t *testing.T) {
 // lewat jalur retry nyata (RetryMessage → sendLocked → context). Tidak ada
 // bytes gambar yang dikirim ke provider.
 func TestChangedOrMissingImageIsRejectedOnRetry(t *testing.T) {
-	root := t.TempDir()
-	db, err := store.Open(filepath.Join(root, "app.db"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	ctx := context.Background()
-	aud, err := audit.Open(root, db, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tasks := taskmgr.New(db, root, nil)
-	t.Cleanup(tasks.Stop)
-	gw := gateway.New(db, aud, tasks, nil)
-	gw.SetContext(gateway.ContextProvider{WorkspacePath: root})
-	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
-		t.Fatal(err)
-	}
-	recorder := &chatRecorder{}
-	provider := recorder.server(t)
-	rt := agent.New(gw, db, func(context.Context) (*llm.Client, error) {
-		return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
-	}, nil, nil)
-	app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
+	h := newChatHarness(t)
+	root, ctx, db, app, recorder, rt := h.root, h.ctx, h.db, h.app, h.recorder, h.rt
 	conv, err := db.CreateConversation(ctx, "Image check", "")
 	if err != nil {
 		t.Fatal(err)
@@ -642,9 +625,11 @@ func awaitMessageRunTerminal(t *testing.T, db *store.DB, convID, messageID strin
 	}
 }
 
-// sendAndAwait sends a turn synchronously and returns the persisted user
-// message id. Send may enqueue instead of running when another turn holds
-// the lock, so the caller must still await the run.
+// sendAndAwait sends a turn, waits until the run linked to that message
+// reaches a terminal status, and returns the persisted user message id. Send
+// may enqueue instead of running when another turn holds the lock, so the
+// wait is what makes the name true; provider requests for the turn have
+// landed by the time it returns.
 func sendAndAwait(t *testing.T, rt *agent.Runtime, db *store.DB, convID, text string) string {
 	t.Helper()
 	if err := rt.Send(context.Background(), convID, text, nil); err != nil {
@@ -656,6 +641,7 @@ func sendAndAwait(t *testing.T, rt *agent.Runtime, db *store.DB, convID, text st
 	}
 	for i := len(rows) - 1; i >= 0; i-- {
 		if rows[i].Role == "user" && rows[i].Content == text {
+			awaitMessageRunTerminal(t, db, convID, rows[i].ID)
 			return rows[i].ID
 		}
 	}
@@ -801,29 +787,8 @@ func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
 	}
 	root = escaped
 
-	db, err := store.Open(filepath.Join(root, "app.db"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	ctx := context.Background()
-	aud, err := audit.Open(root, db, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tasks := taskmgr.New(db, root, nil)
-	t.Cleanup(tasks.Stop)
-	gw := gateway.New(db, aud, tasks, nil)
-	gw.SetContext(gateway.ContextProvider{WorkspacePath: root})
-	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
-		t.Fatal(err)
-	}
-	recorder := &chatRecorder{}
-	provider := recorder.server(t)
-	rt := agent.New(gw, db, func(context.Context) (*llm.Client, error) {
-		return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
-	}, nil, nil)
-	app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
+	h := newChatHarnessAt(t, root)
+	ctx, db, app, recorder := h.ctx, h.db, h.app, h.recorder
 
 	// Every file creation is checked: a silently missing file would make a
 	// "content was not sent" assertion pass for the wrong reason.
