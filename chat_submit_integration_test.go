@@ -774,14 +774,90 @@ func retryWhenIdle(ctx context.Context, rt *agent.Runtime, convID, messageID str
 	}
 }
 
+// decodedRequest is the provider request body after JSON decoding, with
+// every message's text content resolved. Raw-body substring checks are not
+// portable: Go's json.Marshal HTML-escapes &, < and > as \u00XX and Windows
+// paths arrive with doubled backslashes, so a path is only ever compared on
+// DECODED text.
+type decodedRequest struct {
+	raw      string
+	messages []decodedMessage
+	images   int
+}
+
+type decodedMessage struct {
+	role    string
+	content string // concatenation of every text part
+}
+
+// decodeRequest parses a captured body. Text parts of array-form content are
+// joined; image parts are counted, not decoded.
+func decodeRequest(t *testing.T, c capturedChatRequest) decodedRequest {
+	t.Helper()
+	var req struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(c.body), &req); err != nil {
+		t.Fatalf("provider body is not valid JSON: %v", err)
+	}
+	out := decodedRequest{raw: c.body, images: c.images}
+	for _, m := range req.Messages {
+		dm := decodedMessage{role: m.Role}
+		var asString string
+		if err := json.Unmarshal(m.Content, &asString); err == nil {
+			dm.content = asString
+		} else {
+			var parts []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			}
+			if err := json.Unmarshal(m.Content, &parts); err != nil {
+				t.Fatalf("message content is neither a string nor an array of parts: %v", err)
+			}
+			for _, p := range parts {
+				if p.Type == "text" {
+					dm.content += p.Text
+				}
+			}
+		}
+		out.messages = append(out.messages, dm)
+	}
+	return out
+}
+
+// text returns every message's decoded content joined with a separator, so a
+// check can assert on the whole request without caring where a string sits.
+func (r decodedRequest) text() string {
+	parts := make([]string, len(r.messages))
+	for i, m := range r.messages {
+		parts[i] = m.role + "\x00" + m.content
+	}
+	return strings.Join(parts, "\x01")
+}
+
 // TestProviderBoundaryMatchesDocumentedDisclosure: setiap baris tabel
 // "Provider boundary" (DESIGN/SECURITY.md §7) diperiksa terhadap body
-// permintaan yang BENAR-BENAR dikirim. Dokumen tidak boleh menyatakan
-// "tidak pernah dikirim" untuk sesuatu yang dikirim, dan tidak boleh
-// menyembunyikan sesuatu yang dikirim. Fixture sintetis; tidak ada data
-// user.
+// permintaan yang BENAR-BENAR dikirim, setelah DIDEKODE. Dokumen tidak boleh
+// menyatakan "tidak pernah dikirim" untuk sesuatu yang dikirim, dan tidak
+// boleh menyembunyikan sesuatu yang dikirim. Fixture sintetis; tidak ada data
+// user. Jalankan juga dengan TMPDIR yang memuat karakter yang di-escape JSON
+// ('&', '<', spasi) supaya perbandingan path terbukti portabel.
 func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
-	root := t.TempDir()
+	// A root whose path contains characters json.Marshal escapes. Decoding
+	// must recover the path exactly; a raw-body search cannot.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	escaped := filepath.Join(root, "temp&root <prod> area")
+	if err := os.Mkdir(escaped, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root = escaped
+
 	db, err := store.Open(filepath.Join(root, "app.db"), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -806,23 +882,38 @@ func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
 	}, nil, nil)
 	app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
 
-	// A project instruction file in the workspace root, with a marker.
+	// Every file creation is checked: a silently missing file would make a
+	// "content was not sent" assertion pass for the wrong reason.
 	const instrMarker = "TEAM-RULE-MARKER: always cite evidence."
-	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(instrMarker+"\n"), 0600); err != nil {
+	write := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(root, name)
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return p
+	}
+	instrPath := write("AGENTS.md", instrMarker+"\n")
+	write("notes.md", "INCLUDED-TEXT-MARKER\n")
+	write("secret.md", "REFERENCE-CONTENT-MARKER must stay local.\n")
+	write("figure.png", "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest")
+	write("hosts.txt", "10.0.0.1\n10.0.0.2\n")
+	if err := os.Mkdir(filepath.Join(root, "proj"), 0700); err != nil {
 		t.Fatal(err)
 	}
-
-	// One attachment per row of the §7 table.
-	os.WriteFile(filepath.Join(root, "notes.md"), []byte("INCLUDED-TEXT-MARKER\n"), 0600)
-	os.WriteFile(filepath.Join(root, "secret.md"), []byte("REFERENCE-CONTENT-MARKER must stay local.\n"), 0600)
-	os.WriteFile(filepath.Join(root, "figure.png"), []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest"), 0600)
-	os.WriteFile(filepath.Join(root, "hosts.txt"), []byte("10.0.0.1\n10.0.0.2\n"), 0600)
-	os.Mkdir(filepath.Join(root, "proj"), 0700)
-	notes, _ := app.registerAttachment(filepath.Join(root, "notes.md"), "sample")
-	secret, _ := app.registerAttachment(filepath.Join(root, "secret.md"), "sample")
-	figure, _ := app.registerAttachment(filepath.Join(root, "figure.png"), "image")
-	hosts, _ := app.registerAttachment(filepath.Join(root, "hosts.txt"), "targets")
-	proj, _ := app.registerAttachment(filepath.Join(root, "proj"), "folder")
+	register := func(name, kind string) *AttachmentInfo {
+		t.Helper()
+		a, err := app.registerAttachment(filepath.Join(root, name), kind)
+		if err != nil {
+			t.Fatalf("register %s as %s: %v", name, kind, err)
+		}
+		return a
+	}
+	notes := register("notes.md", "sample")
+	secret := register("secret.md", "sample")
+	figure := register("figure.png", "image")
+	hosts := register("hosts.txt", "targets")
+	proj := register("proj", "folder")
 
 	conv, err := db.CreateConversation(ctx, "Boundary", "")
 	if err != nil {
@@ -842,53 +933,98 @@ func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("provider received %d requests, want 1", len(all))
 	}
-	body := all[0].body
+	req := decodeRequest(t, all[0])
+	text := req.text()
+
+	// Locate the sections so each assertion is about the RIGHT message, not
+	// just "somewhere in the body".
+	var instruction, current *decodedMessage
+	for i := range req.messages {
+		m := &req.messages[i]
+		switch {
+		case strings.Contains(m.content, "PROJECT INSTRUCTIONS"):
+			instruction = m
+		case strings.HasPrefix(m.content, "probe"):
+			current = m
+		}
+	}
+	if instruction == nil || current == nil {
+		t.Fatalf("could not identify the instruction and current-user messages among %d", len(req.messages))
+	}
 
 	// Project instructions: content AND the absolute path header are sent.
-	if !strings.Contains(body, instrMarker) {
+	// Compare the path the product would canonically use, on decoded text.
+	canonicalInstr, err := filepath.EvalSymlinks(instrPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(instruction.content, instrMarker) {
 		t.Fatal("project instruction content was not sent (docs say it is)")
 	}
-	if !strings.Contains(body, filepath.Join(root, "AGENTS.md")) {
-		t.Fatal("project instruction ABSOLUTE PATH header was not sent (docs say it is)")
+	if !strings.Contains(instruction.content, "--- "+canonicalInstr+" ---") {
+		t.Fatalf("project instruction ABSOLUTE PATH header was not sent (docs say it is); want %q in %q", canonicalInstr, instruction.content)
 	}
+
 	// Text file, Include text on: approved excerpt + filename + size + id.
-	if !strings.Contains(body, "INCLUDED-TEXT-MARKER") || !strings.Contains(body, "notes.md") ||
-		!strings.Contains(body, "att:"+notes.ID) {
+	if !strings.Contains(current.content, "INCLUDED-TEXT-MARKER") || !strings.Contains(current.content, "notes.md") ||
+		!strings.Contains(current.content, "att:"+notes.ID) {
 		t.Fatal("Include text on: excerpt/filename/attachment id missing")
 	}
 	// Text file, Include text off: filename + size + id, NO content.
-	if !strings.Contains(body, "secret.md") || !strings.Contains(body, "att:"+secret.ID) {
+	if !strings.Contains(current.content, "secret.md") || !strings.Contains(current.content, "att:"+secret.ID) {
 		t.Fatal("Include text off: filename/attachment id missing")
 	}
-	if strings.Contains(body, "REFERENCE-CONTENT-MARKER") {
+	if strings.Contains(text, "REFERENCE-CONTENT-MARKER") {
 		t.Fatal("Include text off: file content was sent (docs say never)")
 	}
 	// Image, Send image off: filename only; no bytes.
-	if !strings.Contains(body, "figure.png") {
+	if !strings.Contains(current.content, "figure.png") {
 		t.Fatal("Send image off: filename missing")
 	}
-	if all[0].images != 0 || strings.Contains(body, "data:image") {
+	if req.images != 0 || strings.Contains(req.raw, "data:image") {
 		t.Fatal("Send image off: image bytes were sent (docs say never)")
 	}
 	// Target list: filename + entry count; contents are NOT sent as text.
-	if !strings.Contains(body, "hosts.txt") || !strings.Contains(body, "(2 entries)") {
+	if !strings.Contains(current.content, "hosts.txt") || !strings.Contains(current.content, "(2 entries)") {
 		t.Fatal("Target list: filename/entry count missing")
 	}
-	if strings.Contains(body, "10.0.0.1") {
+	if strings.Contains(text, "10.0.0.1") {
 		t.Fatal("Target list: contents were sent as text (docs say the gateway reads them)")
 	}
-	// Folder: name only; its absolute path is never sent for the attachment.
-	if !strings.Contains(body, "proj") {
-		t.Fatal("Folder: name missing")
+	// Folder: the exact announcement line, by name only. A bare substring
+	// "proj" would also match the word "project" in the instructions.
+	folderLine := fmt.Sprintf(`- attached FOLDER "proj" — your file tools work inside it`)
+	if !strings.Contains(current.content, folderLine) {
+		t.Fatalf("Folder: announcement line missing; current message:\n%s", current.content)
 	}
-	// Absolute paths: the ONLY ones in the body are the instruction header.
-	// No attachment's path is ever sent.
+	if strings.Contains(current.content, `attached FOLDER "`+proj.Path) {
+		t.Fatalf("Folder: announcement carries the absolute path %q", proj.Path)
+	}
+
+	// Absolute paths: the ONLY one anywhere in the decoded request is the
+	// instruction header. No attachment's canonical path is ever sent, and
+	// the workspace root appears exactly once.
 	for _, a := range []*AttachmentInfo{notes, secret, figure, hosts, proj} {
-		if a.Path != "" && a.Path != root && strings.Contains(body, a.Path) {
+		if a.Path != "" && strings.Contains(text, a.Path) {
 			t.Fatalf("attachment %s leaked its absolute path %q", a.Filename, a.Path)
 		}
 	}
-	if strings.Count(body, root) != 1 {
-		t.Fatalf("the workspace root appears %d times in the body, want exactly 1 (the instruction header)", strings.Count(body, root))
+	// The folder's path ends at the root's child, so the ROOT itself is a
+	// prefix of it; count the root in messages other than the header only.
+	for i := range req.messages {
+		if &req.messages[i] == instruction {
+			continue
+		}
+		if strings.Contains(req.messages[i].content, root) {
+			t.Fatalf("message %d [%s] carries the workspace root outside the instruction header", i, req.messages[i].role)
+		}
+	}
+	if n := strings.Count(instruction.content, root); n != 1 {
+		t.Fatalf("the workspace root appears %d times in the instruction header, want exactly 1", n)
+	}
+	// Decoding really recovered the escaped characters: the raw body cannot
+	// contain the literal '&' path, the decoded text does.
+	if strings.Contains(req.raw, root) && strings.Contains(root, "&") {
+		t.Fatalf("expected json.Marshal to escape '&' in the raw body; raw search would have been misleading")
 	}
 }
