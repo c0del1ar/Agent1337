@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -84,205 +83,66 @@ func (r *chatRecorder) snapshot() []capturedChatRequest {
 	return append([]capturedChatRequest(nil), r.requests...)
 }
 
-// composerDisclosures memuat kontrak label yang SAMA dengan yang
-// memverifikasi Composer sungguhan: frontend/src/test/ComposerAttachment.test.tsx
-// me-render komponen React asli untuk setiap pilihan dan GAGAL bila fixture
-// ini melenceng dari layar. Go tidak pernah meniru label itu di sini. Go
-// hanya membuktikan bahwa payload yang diterima provider dan tanda terima
-// yang tersimpan sepakat dengan pilihan yang dilambangkan setiap label.
-type composerDisclosures map[string]string
-
-func loadComposerDisclosures(t *testing.T) composerDisclosures {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("frontend", "src", "test", "testdata", "composer_disclosure.json"))
-	if err != nil {
-		t.Fatalf("composer disclosure fixture: %v — it is pinned to the real ComposerAttachment by ComposerAttachment.test.tsx", err)
-	}
-	var fixture struct {
-		Cases map[string]string `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range []string{"full_text_on", "excerpt_on", "text_off", "image_on", "image_off"} {
-		if fixture.Cases[k] == "" {
-			t.Fatalf("fixture lacks %q (have %v)", k, fixture.Cases)
-		}
-	}
-	return fixture.Cases
+// composerSubmissionCase adalah satu pilihan Composer dari fixture BERSAMA
+// yang juga dibaca ComposerSubmission.test.tsx (frontend). Data konkret —
+// teks, jumlah byte, flag truncated — dipakai kedua sisi, bukan hanya regex
+// label.
+type composerSubmissionCase struct {
+	Filename      string   `json:"filename"`
+	FileText      string   `json:"fileText"`
+	ApprovedText  string   `json:"approvedText"`
+	FileBytes     int      `json:"fileBytes"`
+	Truncated     bool     `json:"truncated"`
+	ExpectedKind  string   `json:"expectedKind"`
+	ImageParts    *int     `json:"imageParts"`
+	MustNotAppear []string `json:"mustNotAppear"`
 }
 
-// disclosureCase adalah satu pilihan Composer, dinyatakan sebagai APA YANG
-// DIKIRIMKAN Composer (inputs) dan APA YANG HARUS TERLIHAT di kabel.
-type disclosureCase struct {
-	name string
-	// build membuat file sintetis, mendaftarkannya lewat registerAttachment
-	// (kontrak picker nyata), dan mengembalikan lampiran + inputs Composer.
-	build func(t *testing.T, app *App, root string) (atts []*AttachmentInfo, inputs []store.MessageInput)
-	// checkWire memeriksa payload yang diterima provider.
-	checkWire func(t *testing.T, body string, images int)
-	// wantKinds: nama file → kind tanda terima yang HARUS tersimpan saat dibuka ulang.
-	// File tanpa entri di sini tidak boleh punya tanda terima input sama sekali.
-	wantKinds map[string]string
+type composerSubmissionFixture struct {
+	MaxExcerptBytes int                               `json:"maxExcerptBytes"`
+	Cases           map[string]composerSubmissionCase `json:"cases"`
+}
+
+// loadComposerSubmission memuat kontrak pengiriman yang SAMA dengan yang
+// dibuktikan ComposerSubmission.test.tsx: komponen Composer asli di-render,
+// checkbox asli diklik, dan payload chatSubmit ditangkap di batas Wails. Go
+// mengirim byte yang sama dan mencocokkan teks yang DIDEKODE persis.
+func loadComposerSubmission(t *testing.T) composerSubmissionFixture {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("frontend", "src", "test", "testdata", "composer_submission.json"))
+	if err != nil {
+		t.Fatalf("composer submission fixture: %v — it is pinned to the real Composer by ComposerSubmission.test.tsx", err)
+	}
+	var f composerSubmissionFixture
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.MaxExcerptBytes != maxChatExcerpt {
+		t.Fatalf("fixture maxExcerptBytes=%d does not match the backend's maxChatExcerpt=%d", f.MaxExcerptBytes, maxChatExcerpt)
+	}
+	for _, k := range []string{"full_text_on", "excerpt_on", "text_off", "image_on", "image_off"} {
+		if _, ok := f.Cases[k]; !ok {
+			t.Fatalf("fixture lacks %q (have %v)", k, f.Cases)
+		}
+	}
+	return f
 }
 
 // TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt: bukti
-// integrasi untuk jalur submit nyata, untuk SETIAP pilihan Composer —
-// terpisah satu per satu, bukan digabung dalam satu pesan. Lampiran
-// didaftarkan lewat registerAttachment, divalidasi dan dipersist lewat
-// ChatSubmit (kontrak Composer → backend), dikirim ke loopback provider,
-// lalu percakapan dibuka ulang lewat ConversationGet. Tiga tampilan harus
-// sepakat: label yang dirender Composer ASLI (fixture), payload yang
-// diterima provider, dan tanda terima yang tersimpan.
+// integrasi untuk jalur submit nyata, untuk SETIAP pilihan Composer. Data
+// konkret (teks yang disetujui, byte, flag truncated, jumlah image part)
+// berasal dari fixture BERSAMA dengan ComposerSubmission.test.tsx, yang
+// menjalankan Composer asli sampai batas Wails. Lampiran didaftarkan lewat
+// registerAttachment, divalidasi dan dipersist lewat ChatSubmit, dikirim ke
+// loopback provider, lalu percakapan dibuka ulang lewat ConversationGet.
+// Teks yang diterima provider dicocokkan PERSIS dengan teks yang disetujui —
+// bukan sekadar potongan.
 func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T) {
-	labels := loadComposerDisclosures(t)
-	// The labels are the real component's. A bare Go-side guess must never
-	// satisfy one of them (proves the fixture is not a restatement of Go).
-	for name, re := range labels {
-		if ok, _ := regexp.MatchString(re, "Reference only"); ok && name != "text_off" && name != "image_off" {
-			t.Fatalf("fixture %q accepts the bare Go label — it is not the real component's", name)
-		}
-	}
-
-	const decision = "CONFIRMED: the workshop ships on Friday."
-	// A >8 KiB text file. The marker sits AFTER the cut so the excerpt path is
-	// proven to send only what it promises, and the filler proves the excerpt
-	// itself was sent.
-	const filler = "Filler line that carries no decision.\n"
-	longBody := strings.Repeat(filler, (maxChatExcerpt/len(filler))+3) + decision + "\n"
-
-	register := func(t *testing.T, app *App, path, kind string) *AttachmentInfo {
-		t.Helper()
-		att, err := app.registerAttachment(path, kind)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return att
-	}
-	writeFile := func(t *testing.T, path string, body string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	cases := []disclosureCase{
-		{
-			name: "full_text_on",
-			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
-				path := filepath.Join(root, "notes.md")
-				writeFile(t, path, "# Notes\n"+decision+"\n")
-				att := register(t, app, path, "sample")
-				if att.ExcerptTruncated {
-					t.Fatal("fixture: a short file was reported as a truncated excerpt")
-				}
-				return []*AttachmentInfo{att}, []store.MessageInput{{ID: att.ID, Kind: "excerpt", Text: att.Excerpt}}
-			},
-			checkWire: func(t *testing.T, body string, _ int) {
-				// "Full text included": the WHOLE file is sent — both lines.
-				if !strings.Contains(body, "# Notes") || !strings.Contains(body, decision) {
-					t.Fatal("Full text included: the file's full text was not sent")
-				}
-			},
-			wantKinds: map[string]string{"notes.md": "excerpt"},
-		},
-		{
-			name: "excerpt_on",
-			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
-				path := filepath.Join(root, "long.md")
-				writeFile(t, path, longBody)
-				att := register(t, app, path, "sample")
-				// This is a REAL truncated excerpt, produced by the backend's
-				// own 8 KiB cut — the "x of y bytes" the label promises.
-				if !att.ExcerptTruncated {
-					t.Fatal("fixture: a >8 KiB file did not produce a truncated excerpt")
-				}
-				if len(att.Excerpt) > maxChatExcerpt {
-					t.Fatalf("excerpt is %d bytes, want at most %d", len(att.Excerpt), maxChatExcerpt)
-				}
-				if strings.Contains(att.Excerpt, decision) {
-					t.Fatal("fixture: the decision marker must sit after the 8 KiB cut")
-				}
-				return []*AttachmentInfo{att}, []store.MessageInput{{ID: att.ID, Kind: "excerpt", Text: att.Excerpt}}
-			},
-			checkWire: func(t *testing.T, body string, _ int) {
-				// The body is JSON, so a newline in the excerpt appears as the
-				// two characters "\n". Match a newline-free fragment of the
-				// filler — the excerpt IS sent…
-				const fragment = "Filler line that carries no decision."
-				if !strings.Contains(body, fragment) {
-					t.Fatal("Excerpt included: the excerpt itself was not sent")
-				}
-				// …and ONLY the excerpt: the marker beyond the 8 KiB cut is not.
-				if strings.Contains(body, decision) {
-					t.Fatal("Excerpt included: text beyond the 8 KiB excerpt was sent")
-				}
-			},
-			wantKinds: map[string]string{"long.md": "excerpt"},
-		},
-		{
-			name: "text_off",
-			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
-				path := filepath.Join(root, "outline.md")
-				writeFile(t, path, "REFERENCE-ONLY-CONTENT must never be sent.\n")
-				att := register(t, app, path, "sample")
-				// Include text OFF: the Composer attaches it with NO input.
-				return []*AttachmentInfo{att}, nil
-			},
-			checkWire: func(t *testing.T, body string, _ int) {
-				// "Reference only · Text inclusion is off": named, never read.
-				if !strings.Contains(body, "outline.md") {
-					t.Fatal("Reference only: the file was not introduced by filename")
-				}
-				if strings.Contains(body, "REFERENCE-ONLY-CONTENT") {
-					t.Fatal("Reference only: the file's content was sent")
-				}
-			},
-			wantKinds: map[string]string{"outline.md": "reference"},
-		},
-		{
-			name: "image_on",
-			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
-				path := filepath.Join(root, "figure.png")
-				writeFile(t, path, "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest")
-				att := register(t, app, path, "image")
-				return []*AttachmentInfo{att}, []store.MessageInput{{ID: att.ID, Kind: "image"}}
-			},
-			checkWire: func(t *testing.T, body string, images int) {
-				// "Image selected for this message.": exactly one image part.
-				if images != 1 {
-					t.Fatalf("Image selected: provider received %d image parts, want 1", images)
-				}
-			},
-			wantKinds: map[string]string{"figure.png": "image"},
-		},
-		{
-			name: "image_off",
-			build: func(t *testing.T, app *App, root string) ([]*AttachmentInfo, []store.MessageInput) {
-				path := filepath.Join(root, "figure.png")
-				writeFile(t, path, "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest")
-				att := register(t, app, path, "image")
-				// Send image OFF: the Composer attaches it with NO input.
-				return []*AttachmentInfo{att}, nil
-			},
-			checkWire: func(t *testing.T, body string, images int) {
-				// "Reference only · Image sharing is off": no image bytes leave.
-				if images != 0 {
-					t.Fatalf("Image sharing off: provider received %d image parts, want 0", images)
-				}
-				if !strings.Contains(body, "figure.png") {
-					t.Fatal("Image sharing off: the file was not introduced by filename")
-				}
-			},
-			wantKinds: map[string]string{"figure.png": "reference"},
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if labels[tc.name] == "" {
-				t.Fatalf("no Composer label pinned for choice %q", tc.name)
-			}
+	fixture := loadComposerSubmission(t)
+	const pngBytes = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRtest"
+	for _, name := range []string{"full_text_on", "excerpt_on", "text_off", "image_on", "image_off"} {
+		c := fixture.Cases[name]
+		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			db, err := store.Open(filepath.Join(root, "app.db"), nil)
 			if err != nil {
@@ -307,36 +167,106 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 				return llm.New(llm.Config{BaseURL: provider.URL, Model: "test"}), nil
 			}, nil, nil)
 			app := &App{ctx: ctx, workspace: root, db: db, agent: rt, gateway: gw}
-			conv, err := db.CreateConversation(ctx, "Disclosure "+tc.name, "")
+			conv, err := db.CreateConversation(ctx, "Composer "+name, "")
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			atts, inputs := tc.build(t, app, root)
-			ids := make([]string, len(atts))
-			for i, a := range atts {
-				ids[i] = a.ID
+			// The fixture's file on disk — the same bytes the frontend test uses.
+			path := filepath.Join(root, c.Filename)
+			fileBody := c.FileText
+			if strings.HasSuffix(c.Filename, ".png") {
+				fileBody = pngBytes
 			}
-			// ChatSubmit is the Composer's real contract: it validates the
-			// inputs against the registered attachments and persists the
-			// message with its receipts.
+			if err := os.WriteFile(path, []byte(fileBody), 0600); err != nil {
+				t.Fatal(err)
+			}
+			kind := "sample"
+			if strings.HasSuffix(c.Filename, ".png") {
+				kind = "image"
+			}
+			att, err := app.registerAttachment(path, kind)
+			if err != nil {
+				t.Fatalf("register %s: %v", c.Filename, err)
+			}
+
+			// Build the submission EXACTLY as the real Composer does (see
+			// Composer.tsx inputs useMemo): an excerpt with its text and the
+			// truncated flag always present; an explicit reference; an image.
+			var inputs []store.MessageInput
+			switch c.ExpectedKind {
+			case "excerpt":
+				// The backend's own excerpt must match the fixture's approved text.
+				if att.ExcerptTruncated != c.Truncated {
+					t.Fatalf("%s: backend ExcerptTruncated=%t, fixture truncated=%t", c.Filename, att.ExcerptTruncated, c.Truncated)
+				}
+				if att.Excerpt != c.FileText[:min(len(c.FileText), fixture.MaxExcerptBytes)] {
+					t.Fatalf("%s: backend excerpt differs from the fixture's first %d bytes", c.Filename, fixture.MaxExcerptBytes)
+				}
+				inputs = []store.MessageInput{{
+					ID: att.ID, Name: c.Filename, Kind: "excerpt",
+					Text: att.Excerpt, Truncated: c.Truncated,
+				}}
+			case "reference":
+				// Include text off / Send image off: the real Composer sends an
+				// explicit reference input, not an omitted one.
+				inputs = []store.MessageInput{{ID: att.ID, Name: c.Filename, Kind: "reference"}}
+			case "image":
+				inputs = []store.MessageInput{{ID: att.ID, Name: c.Filename, Kind: "image"}}
+			default:
+				t.Fatalf("unknown expectedKind %q", c.ExpectedKind)
+			}
+			const userText = "Use the attached file."
 			receipt, err := app.ChatSubmit(agent.Submission{
-				ID: "stable-submission", ConversationID: conv.ID, Text: "Use the attached file.",
-				AttachmentIDs: ids, Inputs: inputs,
+				ID: "stable-submission", ConversationID: conv.ID, Text: userText,
+				AttachmentIDs: []string{att.ID}, Inputs: inputs,
 			})
 			if err != nil {
 				t.Fatalf("ChatSubmit: %v", err)
 			}
 			awaitMessageRunTerminal(t, db, conv.ID, receipt.MessageID)
 
-			// 1. The provider's request agrees with the choice.
+			// 1. The DECODED provider request agrees with the approved text
+			//    exactly — not a fragment, not "some line".
 			all := recorder.snapshot()
 			if len(all) != 1 {
 				t.Fatalf("provider received %d requests, want 1", len(all))
 			}
-			tc.checkWire(t, all[0].body, all[0].images)
+			req := decodeRequest(t, all[0])
+			decoded := req.text()
+			wantImages := 0
+			if c.ImageParts != nil {
+				wantImages = *c.ImageParts
+			}
+			if req.images != wantImages {
+				t.Fatalf("provider received %d image parts, want %d", req.images, wantImages)
+			}
+			for _, bad := range c.MustNotAppear {
+				if strings.Contains(decoded, bad) {
+					t.Fatalf("%s was present in the decoded provider request; it must not be sent", bad)
+				}
+			}
+			if c.ExpectedKind == "excerpt" {
+				// The exact approved block, with its byte count, appears once.
+				block := fmt.Sprintf("User-provided excerpt from %q (%d bytes):\n%s", c.Filename, len(c.ApprovedText), c.ApprovedText)
+				if c.ApprovedText == "" {
+					// fixture may omit approvedText for the truncated case; derive it
+					block = fmt.Sprintf("User-provided excerpt from %q (%d bytes):\n%s", c.Filename, fixture.MaxExcerptBytes, c.FileText[:fixture.MaxExcerptBytes])
+				}
+				if strings.Count(decoded, block) != 1 {
+					t.Fatalf("decoded request does not contain the exact approved excerpt block (count=%d)", strings.Count(decoded, block))
+				}
+				if c.ApprovedText != "" && !strings.Contains(decoded, c.ApprovedText) {
+					t.Fatal("approved text missing from decoded provider request")
+				}
+			} else {
+				if !strings.Contains(decoded, c.Filename) {
+					t.Fatalf("%s was not named in the decoded provider request", c.Filename)
+				}
+			}
 
-			// 2. The reopened conversation agrees with the choice.
+			// 2. The reopened conversation agrees with the choice: same kind,
+			//    same exact text, same truncated flag, same visible receipt.
 			detail, err := app.ConversationGet(conv.ID)
 			if err != nil {
 				t.Fatal(err)
@@ -350,30 +280,43 @@ func TestComposerDisclosureMatchesProviderPayloadAndReopenedReceipt(t *testing.T
 			if user == nil {
 				t.Fatalf("submitted message %s not found on reopen", receipt.MessageID)
 			}
-			kinds := map[string]string{}
-			for _, in := range user.Inputs {
-				kinds[in.Name] = in.Kind
-			}
-			for _, a := range atts {
-				want, included := tc.wantKinds[a.Filename]
-				if !included {
-					if k, ok := kinds[a.Filename]; ok {
-						t.Fatalf("%s reopened with an input receipt %q, want none", a.Filename, k)
-					}
-					continue
-				}
-				if kinds[a.Filename] != want {
-					t.Fatalf("%s reopened as %q, want %q", a.Filename, kinds[a.Filename], want)
+			var reopened *store.MessageInput
+			for i := range user.Inputs {
+				if user.Inputs[i].ID == att.ID {
+					reopened = &user.Inputs[i]
 				}
 			}
-			receiptNames := map[string]bool{}
+			if reopened == nil {
+				t.Fatalf("no reopened input for %s", c.Filename)
+			}
+			if reopened.Kind != c.ExpectedKind {
+				t.Fatalf("reopened kind=%q, want %q", reopened.Kind, c.ExpectedKind)
+			}
+			if reopened.Name != c.Filename {
+				t.Fatalf("reopened name=%q, want %q", reopened.Name, c.Filename)
+			}
+			if c.ExpectedKind == "excerpt" {
+				want := c.ApprovedText
+				if want == "" {
+					want = c.FileText[:fixture.MaxExcerptBytes]
+				}
+				if reopened.Text != want {
+					t.Fatalf("reopened input text differs from the approved excerpt (%d vs %d bytes)", len(reopened.Text), len(want))
+				}
+				if reopened.Truncated != c.Truncated {
+					t.Fatalf("reopened truncated=%t, want %t", reopened.Truncated, c.Truncated)
+				}
+			} else if reopened.Text != "" {
+				t.Fatalf("reopened %s input carried text (%d bytes); it must carry none", c.ExpectedKind, len(reopened.Text))
+			}
+			foundReceipt := false
 			for _, r := range detail.AttachmentReceipts {
-				receiptNames[r.Name] = true
-			}
-			for _, a := range atts {
-				if !receiptNames[a.Filename] {
-					t.Fatalf("attachment receipt for %s missing on reopen (have %v)", a.Filename, receiptNames)
+				if r.Name == c.Filename {
+					foundReceipt = true
 				}
+			}
+			if !foundReceipt {
+				t.Fatalf("attachment receipt for %s missing on reopen", c.Filename)
 			}
 		})
 	}
