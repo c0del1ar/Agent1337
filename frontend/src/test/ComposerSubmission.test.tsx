@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../components/Composer";
 import { useChatStore } from "../stores/chatStore";
 import { useProviderStore } from "../stores/providerStore";
@@ -77,10 +77,18 @@ async function submitAndCapture(c: Case, attachment: wails.AttachmentInfo) {
   useChatStore.getState().setComposerText("Use the attached file");
   useChatStore.getState().addAttachment(attachment);
   let captured: wails.ChatSubmission | undefined;
-  vi.spyOn(wails, "chatSubmit").mockImplementation(async (input) => {
-    captured = input;
-    return { messageId: "sent", createdAt: 2 };
-  });
+  // Intercept at the Wails boundary itself — window.go.main.App.ChatSubmit —
+  // so the real wails.chatSubmit wrapper and callBinding are exercised.
+  const backend = {
+    ChatSubmit: vi.fn(async (input: wails.ChatSubmission) => {
+      captured = input;
+      return { messageId: "sent", createdAt: 2 };
+    }),
+    ChatSkills: vi.fn(async () => []),
+    ConversationMentions: vi.fn(async () => []),
+    GetSettings: vi.fn(async () => ({})),
+  };
+  (window as unknown as Record<string, unknown>).go = { main: { App: backend } };
   vi.spyOn(wails, "chatReleaseDraftAttachmentPreview").mockResolvedValue(undefined);
   render(<Composer disabled={false} onEnsureConversation={async () => "c1"} />);
   await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
@@ -99,6 +107,11 @@ async function submitAndCapture(c: Case, attachment: wails.AttachmentInfo) {
   await waitFor(() => expect(captured).toBeDefined());
   return { captured: captured!, labelBeforeSend };
 }
+
+afterEach(() => {
+  delete (window as unknown as Record<string, unknown>).go;
+  cleanup();
+});
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -175,7 +188,6 @@ describe("Composer submission contract (real component, Wails boundary)", () => 
     for (const name of Object.keys(cases) as CaseName[]) {
       // One mounted Composer at a time: unmount the previous iteration's tree.
       cleanup();
-      vi.spyOn(wails, "chatSubmit").mockRestore();
       useChatStore.getState().reset();
       useChatStore.setState({ drafts: {} });
       const c = cases[name];
