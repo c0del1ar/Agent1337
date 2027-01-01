@@ -584,6 +584,13 @@ func (r *Runtime) prepareChatContext(ctx context.Context, client *llm.Client, co
 			r.log.Info("agent: context summary request does not fit the budget", "conv", convID)
 			usage.SummaryRefresh = summaryRefreshBudgetSkipped
 			return msgs, usage, nil
+		case errors.Is(err, errSummaryUnavailable):
+			// Ringkasan tidak bisa dibaca SEBELUM provider dihubungi pada
+			// pembacaan kedua (pembangun sempat berhasil). Bukan kegagalan
+			// provider: tidak ada jeda; dilaporkan sebagai tidak tersedia.
+			r.log.Warn("agent: saved context summary could not be read", "conv", convID, "err", err)
+			usage.SummaryRefresh = summaryUnavailable
+			return msgs, usage, nil
 		case errors.Is(err, errSummaryStore):
 			// Provider SUDAH menjawab, hanya penyimpanan lokal yang gagal.
 			// Bukan kegagalan provider: tidak ada jeda. Ringkasan lama tetap
