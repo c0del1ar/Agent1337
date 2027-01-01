@@ -32,7 +32,7 @@ function conversation(n: number): ChatMessageRow[] {
 }
 
 function mount(rows: ChatMessageRow[]) {
-  useChatStore.getState().reset();
+  useChatStore.setState(useChatStore.getInitialState(), true);
   useChatStore.getState().setActive({
     id: "c1",
     title: "T",

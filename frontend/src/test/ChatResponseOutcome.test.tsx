@@ -18,7 +18,7 @@ function mountConversation(messages: ChatMessageRow[], onContinue = vi.fn()) {
   return { ...view, onContinue };
 }
 
-beforeEach(() => useChatStore.getState().reset());
+beforeEach(() => useChatStore.setState(useChatStore.getInitialState(), true));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

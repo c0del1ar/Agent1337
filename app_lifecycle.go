@@ -39,6 +39,7 @@ func (a *App) startup(ctx context.Context) {
 	sink := wailsSink{ctx: ctx, app: a}
 	a.tasks.SetSink(sink)
 	a.agent.SetEmitter(sink)
+	a.agent.RefreshConversationLimit(ctx)
 	// Multi-workspace (PLAN/08 post-MVP): task percakapan terikat proyek
 	// menulis Results di folder proyeknya.
 	a.tasks.SetWorkspaceResolver(a.workspaceForConversation)
@@ -137,6 +138,9 @@ func (a *App) beforeClose(ctx context.Context) bool {
 
 func (a *App) shutdown(ctx context.Context) {
 	a.logger.Info("app: shutdown")
+	if a.agent != nil {
+		a.agent.Shutdown()
+	}
 	// Server MCP adalah proses milik aplikasi: harus ditutup saat
 	// shutdown, kalau tidak ia ikut mati bersama parent — atau lebih
 	// buruk, selamat sebagai proses yatim yang masih memegang stdio.

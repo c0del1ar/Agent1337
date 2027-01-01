@@ -5,9 +5,11 @@ package main
 // private_session.go (create private + purge).
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
+	"time"
 
 	"agent1337/internal/agent"
 	"agent1337/internal/store"
@@ -102,15 +104,20 @@ type ConversationDetail struct {
 // Untuk percakapan Private/Ephemeral, seluruh state + artifact ikut
 // dibersihkan.
 func (a *App) ConversationDelete(id string) error {
-	// Giliran antrean untuk percakapan ini dibuang lebih dulu: kalau
-	// tidak, giliran tertunda bisa menyala untuk percakapan yang sudah
-	// dihapus.
+	remove := func() error {
+		if conv, err := a.db.GetConversation(a.ctx, id); err == nil && conv.Ephemeral {
+			return a.purgeEphemeralConversation(a.ctx, id)
+		}
+		if a.agent != nil {
+			a.agent.DropUnsavedChatResponses(id)
+			a.agent.DropConversationContext(id)
+		}
+		return a.db.DeleteConversation(a.ctx, id)
+	}
 	if a.agent != nil {
-		a.agent.QueueDropConversation(a.ctx, id)
-		a.agent.DropUnsavedChatResponses(id)
+		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+		defer cancel()
+		return a.agent.CloseConversation(ctx, id, remove)
 	}
-	if conv, err := a.db.GetConversation(a.ctx, id); err == nil && conv.Ephemeral {
-		return a.purgeEphemeralConversation(a.ctx, id)
-	}
-	return a.db.DeleteConversation(a.ctx, id)
+	return remove()
 }

@@ -69,15 +69,7 @@ async function renderApp() {
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  useChatStore.getState().reset();
-  useChatStore.setState({
-    activeConvId: null,
-    conversations: [],
-    drafts: {},
-    providerConfigured: null,
-    providerStatus: null,
-    queue: [],
-  });
+  useChatStore.setState(useChatStore.getInitialState(), true);
   useTaskStore.setState({ tasks: {}, order: [], unread: {} });
   localStorage.clear();
 });

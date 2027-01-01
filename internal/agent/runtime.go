@@ -41,29 +41,22 @@ type Runtime struct {
 	client ClientFunc
 	emit   Emitter
 	runs   *runstate.Service
-	turnMu sync.Mutex // satu giliran aktif global di MVP
 
 	// summarize menjalankan SATU panggilan LLM murah untuk kompaksi
 	// konteks (compaction.go). Diisi dari client() yang sama — model dan
 	// API key sama dengan giliran chat, hanya prompt-nya berbeda.
 	summarize compactionSummarizer
 
-	// Antrean giliran (queue.go): pesan user yang dikirim saat giliran
-	// lain masih berjalan. Satu antrean global, karena turnMu juga
-	// global — dua giliran dari dua percakapan tidak bisa jalan
-	// bersamaan juga.
-	queueMu sync.Mutex
-	queue   []queuedTurn
+	// queueMu owns admission, the pending queue and slot ownership. The
+	// global capacity is shared, with at most one slot per conversation.
+	queueMu              sync.Mutex
+	queue                []queuedTurn
+	scheduled            map[string]*turnSlot
+	closingConversations map[string]bool
+	shuttingDown         bool
+	conversationLimit    int
 
-	// Giliran yang sedang berjalan. Operasi multi-agent butuh tahu
-	// conversation mana dan siapa orchestrator-nya; itu konteks giliran,
-	// bukan parameter tool (parameter tool divalidasi dan nama tak dikenal
-	// akan ditolak). turnMu menjamin hanya ada satu giliran, jadi
-	// turnStateMu hanya menjaga pembacaan dari goroutine worker.
 	turnStateMu sync.Mutex
-	curConvID   string
-	curOrchID   string
-
 	// turnCancels: cancel func giliran per conversation, dipakai StopTurn
 	// (tombol Stop). Dijaga turnStateMu karena selalu disentuh bersama
 	// konteks giliran.
@@ -72,8 +65,7 @@ type Runtime struct {
 	unsavedResponses map[string]unsavedResponse
 	// compactionRetryAfter menyimpan, per conversation, kapan penjumlah
 	// konteks boleh dicoba lagi setelah satu kegagalan. Dijaga mutex sendiri
-	// karena dibaca dari giliran user (memegang turnMu) DAN dari worker yang
-	// berjalan di goroutine lain tanpa turnMu. Tidak pernah dipegang saat
+	// karena dibaca oleh giliran user maupun worker yang berjalan independen. Tidak pernah dipegang saat
 	// provider I/O.
 	compactionMu         sync.Mutex
 	compactionRetryAfter map[string]time.Time
@@ -92,7 +84,7 @@ type Runtime struct {
 	// StopTurn. Kunci ke agent id, bukan conversation, supaya membatalk
 	// SATU worker (dan sub-pohonnya) tidak menyentuh worker lain.
 	cancelsMu sync.Mutex
-	cancels   map[string]context.CancelFunc
+	cancels   map[string]workerSlot
 
 	// pendingAsks: pertanyaan ask_user yang menunggu jawaban user, dikunci
 	// per id. Dipisah dari turnStateMu (askMu) supaya jawaban dari UI tidak
@@ -106,7 +98,7 @@ func New(gw *gateway.Gateway, db *store.DB, client ClientFunc, emit Emitter, log
 	if logger == nil {
 		logger = slog.Default()
 	}
-	rt := &Runtime{gw: gw, db: db, client: client, emit: emit, log: logger}
+	rt := &Runtime{gw: gw, db: db, client: client, emit: emit, log: logger, conversationLimit: 2}
 	rt.runs = runstate.New(db, logger)
 	rt.runs.SetEmitter(func(event string, payload any) {
 		if rt.emit != nil {
@@ -178,9 +170,10 @@ var errChatImageUnsupported = errors.New("the selected model does not accept ima
 // streamFragmentPayload adalah bentuk JSON bersama chat:delta dan
 // chat:thought: keduanya fragmen teks untuk pesan giliran yang sama.
 type streamFragmentPayload struct {
-	ConvID string `json:"convId"`
-	MsgID  string `json:"msgId"`
-	Delta  string `json:"delta"`
+	Sequence int    `json:"sequence,omitempty"`
+	ConvID   string `json:"convId"`
+	MsgID    string `json:"msgId"`
+	Delta    string `json:"delta"`
 }
 
 // thoughtPayload membawa fragmen thinking model (reasoning_content) —
@@ -218,12 +211,13 @@ func perfStreamInterval(ctx context.Context, db *store.DB) time.Duration {
 }
 
 type toolPayload struct {
-	ConvID string         `json:"convId"`
-	MsgID  string         `json:"msgId"`
-	Tool   string         `json:"tool"`
-	Args   map[string]any `json:"args,omitempty"`
-	TaskID string         `json:"taskId,omitempty"`
-	Status string         `json:"status,omitempty"`
+	Sequence int            `json:"sequence,omitempty"`
+	ConvID   string         `json:"convId"`
+	MsgID    string         `json:"msgId"`
+	Tool     string         `json:"tool"`
+	Args     map[string]any `json:"args,omitempty"`
+	TaskID   string         `json:"taskId,omitempty"`
+	Status   string         `json:"status,omitempty"`
 }
 
 type donePayload struct {
@@ -265,6 +259,7 @@ func (r *Runtime) emitDone(payload donePayload) {
 // dari awal setelah stream putus — UI membuang teks in-flight agar
 // tidak menggandakan.
 type resetPayload struct {
+	Sequence    int    `json:"sequence,omitempty"`
 	ConvID      string `json:"convId"`
 	MsgID       string `json:"msgId,omitempty"`
 	Replacement string `json:"replacement,omitempty"`
@@ -274,13 +269,14 @@ type resetPayload struct {
 // loop menunggu backoff sebelum mencoba ulang. UI menampilkan status
 // "reconnecting" alih-alih diam atau langsung error.
 type retryPayload struct {
-	ConvID  string `json:"convId"`
-	MsgID   string `json:"msgId,omitempty"`
-	Attempt int    `json:"attempt"`
-	Max     int    `json:"max"`
-	RetryAt int64  `json:"retryAt,omitempty"`
-	Kind    string `json:"kind,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Sequence int    `json:"sequence,omitempty"`
+	ConvID   string `json:"convId"`
+	MsgID    string `json:"msgId,omitempty"`
+	Attempt  int    `json:"attempt"`
+	Max      int    `json:"max"`
+	RetryAt  int64  `json:"retryAt,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // providerStatusPayload event provider:status (PLAN/01 §5) — detak
@@ -321,15 +317,19 @@ func (r *Runtime) emitAgent(a store.Agent) {
 }
 
 type activeTurn struct {
-	status ActiveChatTurn
-	runID  string
-	cancel context.CancelFunc
+	status        ActiveChatTurn
+	playback      []liveChatEvent
+	playbackBytes int
+	sequence      int
+	runID         string
+	cancel        context.CancelFunc
 }
 
 type ActiveChatTurn struct {
-	RunID     string `json:"runId"`
-	MessageID string `json:"messageId"`
-	StartedAt int64  `json:"startedAt"`
+	RunID     string          `json:"runId"`
+	MessageID string          `json:"messageId"`
+	StartedAt int64           `json:"startedAt"`
+	Playback  []liveChatEvent `json:"playback,omitempty"`
 }
 
 func (r *Runtime) ActiveChatTurn(convID string) *ActiveChatTurn {
@@ -339,7 +339,9 @@ func (r *Runtime) ActiveChatTurn(convID string) *ActiveChatTurn {
 	if !ok {
 		return nil
 	}
-	return &turn.status
+	status := turn.status
+	status.Playback = slices.Clone(turn.playback)
+	return &status
 }
 
 func (r *Runtime) activateTurn(convID, runID, messageID string, cancel context.CancelFunc) {
@@ -362,9 +364,11 @@ func (r *Runtime) deactivateTurn(convID string) {
 // giliran selesai; UI mengikuti lewat event. Kegagalan LLM tidak
 // membatalkan task yang sudah jalan (prinsip 6 PLAN/00 §7).
 func (r *Runtime) Send(ctx context.Context, convID, text string, attachmentIDs []string) error {
-	if r.turnMu.TryLock() {
-		defer r.pump()
-		return r.sendLocked(ctx, convID, text, attachmentIDs, "", store.RunTriggerUserMessage, "")
+	if turnCtx, release, err := r.tryStartTurn(ctx, convID); err == nil {
+		defer release()
+		return r.sendLocked(turnCtx, convID, text, attachmentIDs, "", store.RunTriggerUserMessage, "")
+	} else if !errors.Is(err, ErrTurnInProgress) {
+		return err
 	}
 	// Giliran lain sedang berjalan: antrekan, jangan ditolak. Pesan
 	// yang hilang begitu saja adalah bug — user sudah mengetik dan
@@ -411,7 +415,7 @@ func (r *Runtime) widenConversationAttachments(ctx context.Context, convID strin
 }
 
 // sendLocked menyimpan pesan user lalu menjalankan satu giliran.
-// turnMu harus dipegang pemanggil. persistedMsgID terisi untuk giliran
+// Caller must own the conversation slot. persistedMsgID terisi untuk giliran
 // dari antrean: pesan sudah ditulis saat diantre dan baru dihubungkan ke
 // Run ketika eksekusi benar-benar dimulai (tidak ada Run untuk antrean).
 func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmentIDs []string, persistedMsgID, trigger, parentRunID string) error {
@@ -453,6 +457,9 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 		r.emit.Emit("chat:turn_start", turnStartPayload{ConvID: convID, RunID: runID, MsgID: msgID, UserMessageID: userMessageID})
 	}
 	client, err := r.client(ctx)
+	if err == nil && client == nil {
+		err = errors.New("the provider is unavailable")
+	}
 	if ctx.Err() != nil {
 		r.endInterruptedTurn(ctx, convID, msgID, runID)
 		return nil
@@ -462,6 +469,12 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 		r.finishRun(context.WithoutCancel(ctx), runID, store.RunStatusFailed, kind, map[string]any{"reason": "provider"})
 		r.emitProviderStatus(false, 0, err.Error())
 		r.failTurn(context.WithoutCancel(ctx), convID, msgID, runID, kind, friendlyTurnError(err))
+		return nil
+	}
+	if !matchesApprovedDestination(ctx, client) {
+		r.failExecutionBeforeTurn(ctx, runID, "provider_changed")
+		r.failTurn(context.WithoutCancel(ctx), convID, msgID, runID, "preparation",
+			"The provider changed while this message was queued. Review the provider in Settings and retry to confirm sharing the attachments.")
 		return nil
 	}
 	var msgs []llm.Message
@@ -501,7 +514,7 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 		return nil
 	}
 	if r.emit != nil && (usage.OmittedMessages > 0 || usage.CompactedMessages > 0) {
-		r.emit.Emit("chat:context", chatContextPayload{ConvID: convID, RunID: runID, ContextUsage: usage})
+		r.emitLive("chat:context", chatContextPayload{ConvID: convID, RunID: runID, ContextUsage: usage})
 	}
 	return r.runTurn(ctx, convID, msgs, attachments, runID, msgID, client, textOnly)
 }
@@ -517,8 +530,9 @@ func (r *Runtime) endInterruptedTurn(ctx context.Context, convID, msgID, runID s
 }
 
 type chatContextPayload struct {
-	ConvID string `json:"convId"`
-	RunID  string `json:"runId"`
+	Sequence int    `json:"sequence,omitempty"`
+	ConvID   string `json:"convId"`
+	RunID    string `json:"runId"`
 	ContextUsage
 }
 
@@ -743,10 +757,11 @@ func (r *Runtime) Continue(ctx context.Context, convID string) error {
 }
 
 func (r *Runtime) ContinueRun(ctx context.Context, convID, parent string) error {
-	if !r.turnMu.TryLock() {
-		return ErrTurnInProgress
+	ctx, release, err := r.tryStartTurn(ctx, convID)
+	if err != nil {
+		return err
 	}
-	defer r.pump()
+	defer release()
 
 	latest := r.latestRunID(ctx, convID)
 	if parent == "" {
@@ -771,119 +786,99 @@ func (r *Runtime) Retry(ctx context.Context, convID, text string, attachmentIDs 
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("pesan kosong")
 	}
-	if !r.turnMu.TryLock() {
-		return ErrTurnInProgress
+	ctx, release, err := r.tryStartTurn(ctx, convID)
+	if err != nil {
+		return err
 	}
-	defer r.pump()
+	defer release()
 	parent := r.latestRunID(ctx, convID)
 	return r.sendLocked(ctx, convID, text, attachmentIDs, "", store.RunTriggerRetry, parent)
 }
 
-// gateResumeWait batas menunggu giliran lain selesai sebelum resume
-// gate menyerah. Panjangnya sengaja selaras ApprovalTimeout taskmgr:
-// melebihi itu, keputusan gate sendiri sudah kedaluwarsa.
-const gateResumeWait = 10 * time.Minute
-
-// gateResumePoll jeda antar percobaan TryLock saat giliran lain
-// sedang berjalan. Resume berjalan di goroutine sendiri, jadi tidur
-// di sini tidak memblokir siapa pun.
-const gateResumePoll = 2 * time.Second
-
-// ResumeAfterGate melanjutkan percakapan setelah user memutuskan satu
-// confirmation gate. Dipanggil dari callback taskmgr (goroutine worker/
-// timer), jadi giliran lanjutan dijalankan di goroutine sendiri. Late
-// decisions create a new gate_resume Run carrying parent_run_id and
-// resumed_task_id while the original task keeps its original run_id.
+// ResumeAfterGate sends late decisions through the same conversation queue
+// as user messages. The active loop handles decisions for its own Run.
 func (r *Runtime) ResumeAfterGate(taskID, convID, tool string, approved bool, denyReason string) {
 	if convID == "" {
 		return
 	}
-	// Giliran yang sedang berjalan untuk percakapan ini sedang
-	// MENUNGGU keputusan gate di dalam loop (awaitGateDecision) —
-	// ia yang akan mengonsumsi hasilnya sendiri.
-	if r.currentConv() == convID {
+	task, err := r.db.GetTask(context.Background(), taskID)
+	if err != nil || task.ConversationID == nil || *task.ConversationID != convID {
 		return
 	}
-	go func() {
-		instr := r.gateInstruction(taskID, tool, approved, denyReason)
-		deadline := time.Now().Add(gateResumeWait)
-		for {
-			if r.turnMu.TryLock() {
-				func() {
-					defer r.pump()
-					ctx, cancel := context.WithTimeout(context.Background(), queuedTurnTimeout)
-					defer cancel()
-					parentRunID := ""
-					if task, err := r.db.GetTask(ctx, taskID); err == nil {
-						parentRunID = task.RunID
-					}
-					// Repeated late-approval notifications for the same parked
-					// task must never create duplicate continuation Runs.
-					if existing, ok, err := r.db.FindGateResumeRun(ctx, taskID); err == nil && ok {
-						_ = existing
-						if parentRunID != "" {
-							if parent, perr := r.db.GetRun(ctx, parentRunID); perr == nil &&
-								parent.Status == store.RunStatusWaitingApproval {
-								r.finishRun(ctx, parentRunID, store.RunStatusCompleted, "",
-									map[string]any{"reason": "gate_resolved", "taskId": taskID, "approved": approved})
-								r.addRunEvent(ctx, parentRunID, "gate.resolved",
-									"Gate resolved; continuing in a resumed run", taskID, "",
-									map[string]any{"approved": approved})
-							}
-						}
-						return
-					}
-					// A prior attempt that ended waiting for this gate is
-					// terminal now: continuation lives in the new Run. A Run
-					// that was already terminal (e.g. canceled by Stop) keeps
-					// its terminal status but still gets a clear resolution event.
-					if parentRunID != "" {
-						if parent, err := r.db.GetRun(ctx, parentRunID); err == nil {
-							if parent.Status == store.RunStatusWaitingApproval {
-								r.finishRun(ctx, parentRunID, store.RunStatusCompleted, "",
-									map[string]any{"reason": "gate_resolved", "taskId": taskID, "approved": approved})
-							}
-							r.addRunEvent(ctx, parentRunID, "gate.resolved",
-								"Gate resolved; continuing in a resumed run", taskID, "",
-								map[string]any{"approved": approved})
-						}
-					}
-					runCtx, runID, err := r.startExecutionRun(ctx, store.Run{
-						ConversationID: convID, Trigger: store.RunTriggerGateResume,
-						ParentRunID: parentRunID, ResumedTaskID: taskID,
-					})
-					if err != nil {
-						r.log.Warn("agent: create gate resume run", "conv", convID, "task", taskID, "err", err)
-						return
-					}
-					r.addRunEvent(runCtx, runID, "gate.resume",
-						"Resuming conversation after gate decision", taskID, "",
-						map[string]any{"approved": approved})
-					if err := r.runResumeTurn(runCtx, convID, instr, runID); err != nil {
-						r.log.Warn("agent: gate resume turn failed", "conv", convID, "task", taskID, "err", err)
-					}
-				}()
-				return
-			}
-			// Giliran lain sedang berjalan (user mengetik sambil gate
-			// pending). Tunggu; resume tetap wajib jalan setelahnya.
-			if time.Now().After(deadline) {
-				r.log.Warn("agent: gate resume ditinggalkan — turnMu tidak kunjung bebas", "task", taskID, "conv", convID)
-				return
-			}
-			time.Sleep(gateResumePoll)
+	if active := r.ActiveChatTurn(convID); active != nil && (active.RunID == task.RunID || task.RunID == "") {
+		return
+	}
+	r.queueMu.Lock()
+	if r.turnAdmissionErrorLocked(convID) != nil {
+		r.queueMu.Unlock()
+		return
+	}
+	for _, item := range r.queue {
+		if item.resume != nil && item.resume.taskID == taskID {
+			r.queueMu.Unlock()
+			return
 		}
-	}()
+	}
+	r.queue = append(r.queue, queuedTurn{convID: convID, ready: true, resume: &gateResume{
+		taskID: taskID, parentRunID: task.RunID, tool: tool, approved: approved, denyReason: denyReason,
+	}})
+	r.queueMu.Unlock()
+	r.dispatchQueued()
 }
 
-// currentConv membaca conversation milik giliran yang sedang berjalan
-// ("" bila tidak ada). Dipakai ResumeAfterGate supaya keputusan gate
-// yang sedang dikonsumsi giliran hidup tidak memicu giliran resume
-// redundan.
-func (r *Runtime) currentConv() string {
-	r.turnStateMu.Lock()
-	defer r.turnStateMu.Unlock()
-	return r.curConvID
+type gateResume struct {
+	taskID, parentRunID, tool, denyReason string
+	approved                              bool
+}
+
+func (r *Runtime) executeGateResume(ctx context.Context, convID string, resume gateResume) {
+	taskID, parentRunID, tool, approved := resume.taskID, resume.parentRunID, resume.tool, resume.approved
+	instr := r.gateInstruction(taskID, tool, approved, resume.denyReason)
+	// Repeated late-approval notifications for the same parked
+	// task must never create duplicate continuation Runs.
+	if existing, ok, err := r.db.FindGateResumeRun(ctx, taskID); err == nil && ok {
+		_ = existing
+		if parentRunID != "" {
+			if parent, perr := r.db.GetRun(ctx, parentRunID); perr == nil &&
+				parent.Status == store.RunStatusWaitingApproval {
+				r.finishRun(ctx, parentRunID, store.RunStatusCompleted, "",
+					map[string]any{"reason": "gate_resolved", "taskId": taskID, "approved": approved})
+				r.addRunEvent(ctx, parentRunID, "gate.resolved",
+					"Gate resolved; continuing in a resumed run", taskID, "",
+					map[string]any{"approved": approved})
+			}
+		}
+		return
+	}
+	// A prior attempt that ended waiting for this gate is
+	// terminal now: continuation lives in the new Run. A Run
+	// that was already terminal (e.g. canceled by Stop) keeps
+	// its terminal status but still gets a clear resolution event.
+	if parentRunID != "" {
+		if parent, err := r.db.GetRun(ctx, parentRunID); err == nil {
+			if parent.Status == store.RunStatusWaitingApproval {
+				r.finishRun(ctx, parentRunID, store.RunStatusCompleted, "",
+					map[string]any{"reason": "gate_resolved", "taskId": taskID, "approved": approved})
+			}
+			r.addRunEvent(ctx, parentRunID, "gate.resolved",
+				"Gate resolved; continuing in a resumed run", taskID, "",
+				map[string]any{"approved": approved})
+		}
+	}
+	runCtx, runID, err := r.startExecutionRun(ctx, store.Run{
+		ConversationID: convID, Trigger: store.RunTriggerGateResume,
+		ParentRunID: parentRunID, ResumedTaskID: taskID,
+	})
+	if err != nil {
+		r.log.Warn("agent: create gate resume run", "conv", convID, "task", taskID, "err", err)
+		return
+	}
+	r.addRunEvent(runCtx, runID, "gate.resume",
+		"Resuming conversation after gate decision", taskID, "",
+		map[string]any{"approved": approved})
+	if err := r.runResumeTurn(runCtx, convID, instr, runID); err != nil {
+		r.log.Warn("agent: gate resume turn failed", "conv", convID, "task", taskID, "err", err)
+	}
 }
 
 // gateInstruction merakit pesan synthetic untuk giliran lanjutan.
@@ -929,8 +924,7 @@ func (r *Runtime) runResumeTurn(ctx context.Context, convID, instruction, runID 
 }
 
 // runTurn mengeksekusi satu giliran dengan konteks yang sudah siap.
-// turnMu harus dipegang pemanggil (Send/Continue/Retry/Resume) supaya dua
-// giliran tidak bercampur di satu conversation.
+// The caller owns the conversation slot throughout the Run.
 func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message, attachments []store.Attachment, runID, msgID string, client *llm.Client, textOnly bool) error {
 	if runID != "" {
 		ctx = gateway.WithRunID(ctx, runID)
@@ -949,18 +943,7 @@ func (r *Runtime) runTurn(ctx context.Context, convID string, msgs []llm.Message
 			r.log.Error("agent: begin orchestrator turn", "err", err)
 		}
 	}
-	r.setTurnCtx(convID, orchID)
-	defer func() {
-		r.endTurn(context.WithoutCancel(ctx), orchID)
-		r.setTurnCtx("", "")
-	}()
-
-	// Identitas pemanggil untuk operasi multi-agent dari giliran ini: baris
-	// orchestrator (bukan variabel global) — supaya worker yang memanggil
-	// operasi yang sama dibedakan lewat caller.go, bukan saling menimpa.
-	if orchID != "" {
-		ctx = withAgentCaller(ctx, agentCaller{AgentID: orchID, ConvID: convID})
-	}
+	defer r.endTurn(context.WithoutCancel(ctx), orchID)
 
 	// 3. Loop tool-calling tanpa batas iterasi; 1 tool call per langkah.
 	// Loop-nya diekstrak ke runAgentLoop supaya worker memakai kode yang
@@ -1112,7 +1095,7 @@ func (r *Runtime) failTurn(ctx context.Context, convID, msgID, runID, kind, errM
 }
 
 func (r *Runtime) rejectTool(callID, reason, convID, msgID, tool string, args map[string]any) store.ToolResultRecord {
-	r.emit.Emit("chat:tool", toolPayload{ConvID: convID, MsgID: msgID, Tool: tool, Args: args, Status: "rejected"})
+	r.emitLive("chat:tool", toolPayload{ConvID: convID, MsgID: msgID, Tool: tool, Args: args, Status: "rejected"})
 	return store.ToolResultRecord{ID: callID, Status: "rejected", Error: reason}
 }
 

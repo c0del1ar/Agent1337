@@ -31,7 +31,10 @@ function startRun(runId: string) {
 }
 
 describe("context notice merge", () => {
-  beforeEach(() => useChatStore.getState().reset());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    useChatStore.setState(useChatStore.getInitialState(), true);
+  });
 
   it("merges an in-turn update into the initial notice without erasing history or receipts", () => {
     startRun("run-1");
@@ -130,16 +133,15 @@ describe("context notice merge", () => {
     expect(useChatStore.getState().contextNotice).toBeNull();
   });
 
-  it("clears the notice when switching conversations and never fabricates one on reopen", async () => {
+  it("keeps a live notice scoped to its conversation when switching chats", async () => {
     startRun("run-1");
     useChatStore.getState().applyContextNotice(historyNotice);
     useChatStore.getState().applyContextNotice(inTurn(1, "summary", 2));
     await useChatStore.getState().openConversation("c2");
     expect(useChatStore.getState().contextNotice).toBeNull();
-    // Reopening the original conversation has no evidence of the past
-    // adjustment, so no notice is reconstructed.
+    // The first conversation is still working and owns its in-turn notice.
     await useChatStore.getState().openConversation("c1");
-    expect(useChatStore.getState().contextNotice).toBeNull();
+    expect(useChatStore.getState().contextNotice?.inTurn).toMatchObject({ revision: 1 });
   });
 
   it("keeps the active run so Continue stays attached to the saved response", () => {

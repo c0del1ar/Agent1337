@@ -11,6 +11,7 @@ import (
 
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
+	"agent1337/internal/perf"
 	"agent1337/internal/providerapi"
 	"agent1337/internal/store"
 )
@@ -61,6 +62,9 @@ func (a *App) SettingsSave(patch map[string]string) (map[string]string, error) {
 	}
 	if err := a.db.ApplySettings(a.ctx, patch, nil); err != nil {
 		return nil, err
+	}
+	if _, changed := patch[perf.SettingSmartAgent]; changed && a.agent != nil {
+		a.agent.RefreshConversationLimit(a.ctx)
 	}
 	if err := a.audit.Record(audit.EventSettingsChange, "", "", audit.Detail{
 		"keys": keysOf(patch),

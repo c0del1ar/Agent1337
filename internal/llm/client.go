@@ -64,6 +64,11 @@ func ChatInputBudget(window int) int {
 	return max(1, window-4096, window/2)
 }
 
+// Destination identifies where input is sent. It never contains the API key.
+func (c *Client) Destination() string {
+	return c.cfg.Protocol + "\x00" + strings.TrimRight(c.cfg.BaseURL, "/")
+}
+
 // InputBudget leaves headroom for generation and applies tighter provider limits.
 func (c *Client) InputBudget() int {
 	budget := min(ChatInputBudget(c.cfg.ContextWindowTokens), ChatInputBudget(0))

@@ -45,7 +45,7 @@ async function waitForModeReady(name: RegExp = /Agent mode: Standard/i) {
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  useChatStore.getState().reset();
+  useChatStore.setState(useChatStore.getInitialState(), true);
   useProviderStore.getState().reset();
   useChatStore.setState({ drafts: {} });
   useToastStore.getState().clear();

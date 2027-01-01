@@ -276,9 +276,8 @@ func TestSendRejectsConcurrentTurn(t *testing.T) {
 
 	// Giliran pertama berjalan (mock slow via busy loop is overkill —
 	// pakai TryLock langsung).
-	rt.turnMu.Lock()
+	rt.conversationLimit = 0
 	err = rt.Send(context.Background(), conv.ID, "second turn", nil)
-	rt.turnMu.Unlock()
 	if err != nil {
 		t.Fatalf("Send saat giliran lain berjalan harus mengantre, bukan error: %v", err)
 	}

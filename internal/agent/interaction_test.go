@@ -194,8 +194,6 @@ func TestAskUserRejectedForWorker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
 	}
-	rt.setTurnCtx(conv.ID, "ag_orchestrator")
-	t.Cleanup(func() { rt.setTurnCtx("", "") })
 
 	workerCtx := withAgentCaller(ctx, agentCaller{AgentID: "ag_worker", ConvID: conv.ID})
 	_, err = rt.AskUser(workerCtx, registry.AskRequest{

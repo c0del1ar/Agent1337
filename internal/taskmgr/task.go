@@ -74,6 +74,13 @@ type Task struct {
 	// tools.requireAuthResolved).
 	extra map[string]any
 
+	// lifecycleMu guards transitions, persistence, and event queue order.
+	// Acquire it before mu, gateMu, pauseMu, cancelMu, or manager.mu.
+	lifecycleMu    sync.Mutex
+	events         []taskEvent
+	drainingEvents bool
+	finished       *taskCompletion
+
 	mu         sync.Mutex // melindungi status, failReason, started
 	status     Status
 	failReason string
@@ -166,10 +173,12 @@ func (t *Task) setStatus(s Status, failReason string) Status {
 	return prev
 }
 
-// setStarted mencatat waktu mulai task di bawah mu yang sama dengan
-// status — SnapshotDTO membaca keduanya, jadi tulis harus se-lock.
-func (t *Task) setStarted(started time.Time) {
+// setStatusAndStarted records status and start time under the same lock so
+// SnapshotDTO never observes running without its started timestamp.
+func (t *Task) setStatusAndStarted(s Status, failReason string, started time.Time) {
 	t.mu.Lock()
+	t.status = s
+	t.failReason = failReason
 	t.started = started
 	t.mu.Unlock()
 }
@@ -216,13 +225,26 @@ func (t *Task) SetCancel(fn contextCancelFunc) {
 	t.cancelMu.Unlock()
 }
 
-// Cancel meminta pembatalan task; mengembalikan status sebelum request.
-func (t *Task) Cancel() Status {
-	prev := t.GetStatus()
-	t.canceling.Store(true)
+func (t *Task) currentCancelFunc() contextCancelFunc {
 	t.cancelMu.Lock()
-	fn := t.cancelFn
-	t.cancelMu.Unlock()
+	defer t.cancelMu.Unlock()
+	return t.cancelFn
+}
+
+// Cancel meminta pembatalan task; mengembalikan status sebelum request.
+// Manager.Cancel performs the lifecycle transition itself; this low-level
+// helper still refuses to touch a terminal task so a late cancellation can
+// never mutate a finished result.
+func (t *Task) Cancel() Status {
+	t.lifecycleMu.Lock()
+	prev := t.GetStatus()
+	if prev.Terminal() {
+		t.lifecycleMu.Unlock()
+		return prev
+	}
+	t.canceling.Store(true)
+	fn := t.currentCancelFunc()
+	t.lifecycleMu.Unlock()
 	if fn != nil {
 		fn()
 	}

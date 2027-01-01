@@ -59,9 +59,8 @@ func TestSendQueuesWhileTurnBusy(t *testing.T) {
 	rt, db, _ := newTestRuntimeWithLLM(t, mockCapLLM(t, 0).URL)
 	conv, _ := db.CreateConversation(context.Background(), "", "")
 
-	rt.turnMu.Lock() // giliran lain sedang berjalan
+	rt.conversationLimit = 0
 	err := rt.Send(context.Background(), conv.ID, "queued while busy", nil)
-	rt.turnMu.Unlock()
 	if err != nil {
 		t.Fatalf("Send saat giliran berjalan harus mengantre, bukan error: %v", err)
 	}
@@ -79,11 +78,10 @@ func TestQueuedMessagePersistedImmediately(t *testing.T) {
 	ctx := context.Background()
 	conv, _ := db.CreateConversation(ctx, "", "")
 
-	rt.turnMu.Lock()
+	rt.conversationLimit = 0
 	if err := rt.Send(ctx, conv.ID, "typed but not yet run", nil); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	rt.turnMu.Unlock()
 
 	msgs, err := db.ListMessages(ctx, conv.ID)
 	if err != nil {
@@ -98,23 +96,27 @@ func TestQueuedMessagePersistedImmediately(t *testing.T) {
 // hanya satu kali.
 func TestQueueDrainsInOrder(t *testing.T) {
 	srv, rec := mockQueueLLM(t)
-	rt, db, _ := newTestRuntimeWithLLM(t, srv.URL)
+	rt, db, emit := newTestRuntimeWithLLM(t, srv.URL)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	conv, _ := db.CreateConversation(ctx, "", "")
 
-	rt.turnMu.Lock()
+	rt.conversationLimit = 0
 	for _, text := range []string{"first", "second", "third"} {
 		if err := rt.Send(ctx, conv.ID, text, nil); err != nil {
 			t.Fatalf("Send %q: %v", text, err)
 		}
 	}
-	rt.turnMu.Unlock()
 
 	if got := len(rt.Queue()); got != 3 {
 		t.Fatalf("antrean = %d, want 3", got)
 	}
-	rt.ensurePump()
+	rt.queueMu.Lock()
+	rt.conversationLimit = 2
+	rt.queueMu.Unlock()
+	t.Cleanup(rt.Shutdown)
+	rt.dispatchQueued()
+	waitForDone(t, emit, 3, "queue did not drain")
 
 	if got := len(rt.Queue()); got != 0 {
 		t.Fatalf("antrean tidak kosong setelah drain: %d", got)
@@ -151,11 +153,10 @@ func TestQueueRemoveDeletesMessage(t *testing.T) {
 	ctx := context.Background()
 	conv, _ := db.CreateConversation(ctx, "", "")
 
-	rt.turnMu.Lock()
+	rt.conversationLimit = 0
 	if err := rt.Send(ctx, conv.ID, "cancel me", nil); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	rt.turnMu.Unlock()
 
 	id := rt.Queue()[0].ID
 	if !rt.QueueRemove(ctx, id) {
@@ -184,11 +185,10 @@ func TestQueueDropConversation(t *testing.T) {
 	keep, _ := db.CreateConversation(ctx, "keep", "")
 	drop, _ := db.CreateConversation(ctx, "drop", "")
 
-	rt.turnMu.Lock()
+	rt.conversationLimit = 0
 	_ = rt.Send(ctx, keep.ID, "keep me", nil)
 	_ = rt.Send(ctx, drop.ID, "drop me", nil)
 	_ = rt.Send(ctx, drop.ID, "drop me too", nil)
-	rt.turnMu.Unlock()
 
 	if n := rt.QueueDropConversation(ctx, drop.ID); n != 2 {
 		t.Fatalf("dropped = %d, want 2", n)
@@ -210,11 +210,10 @@ func TestQueueEventsEmitted(t *testing.T) {
 	ctx := context.Background()
 	conv, _ := db.CreateConversation(ctx, "", "")
 
-	rt.turnMu.Lock()
+	rt.conversationLimit = 0
 	if err := rt.Send(ctx, conv.ID, "watch me", nil); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	rt.turnMu.Unlock()
 	rt.QueueRemove(ctx, rt.Queue()[0].ID)
 
 	emit.mu.Lock()
@@ -237,20 +236,24 @@ func TestQueueEventsEmitted(t *testing.T) {
 // pemanggil yang sudah selesai — kalau begitu dia mati seketika.
 func TestQueuedTurnUsesOwnContext(t *testing.T) {
 	srv, rec := mockQueueLLM(t)
-	rt, db, _ := newTestRuntimeWithLLM(t, srv.URL)
+	rt, db, emit := newTestRuntimeWithLLM(t, srv.URL)
 	conv, _ := db.CreateConversation(context.Background(), "", "")
 
 	// Konteks pemanggil yang dibatalkan segera setelah Send kembali.
 	ctx, cancel := context.WithCancel(context.Background())
 
-	rt.turnMu.Lock()
+	rt.conversationLimit = 0
 	if err := rt.Send(ctx, conv.ID, "survives the caller", nil); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	rt.turnMu.Unlock()
 	cancel()
 
-	rt.ensurePump()
+	rt.queueMu.Lock()
+	rt.conversationLimit = 2
+	rt.queueMu.Unlock()
+	t.Cleanup(rt.Shutdown)
+	rt.dispatchQueued()
+	waitForDone(t, emit, 1, "queued request did not finish")
 	if seen := rec.last(); len(seen) != 1 {
 		t.Fatalf("giliran antrean tidak jalan setelah ctx pemanggil dibatalkan: %v", seen)
 	}

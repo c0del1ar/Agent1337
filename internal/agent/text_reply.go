@@ -88,7 +88,7 @@ func (r *Runtime) synthesizeTextDraft(ctx context.Context, client *llm.Client, s
 	}
 
 	if spec.emit && r.emit != nil {
-		r.emit.Emit("chat:retry", retryPayload{
+		r.emitLive("chat:retry", retryPayload{
 			ConvID: spec.convID, MsgID: spec.msgID, Attempt: 1, Max: 1, Kind: "text_recovery",
 		})
 	}
@@ -107,7 +107,7 @@ func (r *Runtime) synthesizeTextDraft(ctx context.Context, client *llm.Client, s
 		return "", false
 	}
 	if spec.emit && r.emit != nil {
-		r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID, Replacement: result.Content})
+		r.emitLive("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID, Replacement: result.Content})
 	}
 	return result.Content, true
 }

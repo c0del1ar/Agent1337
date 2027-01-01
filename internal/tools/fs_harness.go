@@ -510,62 +510,29 @@ func WriteFile() *registry.Tool {
 	}
 }
 
-func runWriteFile(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+func runWriteFile(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
 	content, _ := in.Params["content"].(string)
 	if int64(len(content)) > fsWriteMaxBytes {
 		return registry.Output{}, fmt.Errorf("content %d MB melebihi batas %d MB", len(content)>>20, fsWriteMaxBytes>>20)
 	}
 
-	fileRef, _ := in.Params["file"].(string)
-	rootRef, _ := in.Params["root"].(string)
-	relPath, _ := in.Params["rel_path"].(string)
-
-	var target string
-	switch {
-	case fileRef != "":
-		if rootRef != "" || relPath != "" {
-			return registry.Output{}, fmt.Errorf("pakai file ATAU root+rel_path, bukan keduanya")
-		}
-		target = fileRef // sudah di-resolve gateway ke path terdaftar
-	case rootRef != "":
-		if relPath == "" {
-			return registry.Output{}, fmt.Errorf("root dipakai tanpa rel_path")
-		}
-		root := rootRef // resolved gateway; wajib folder terdaftar
-		st, err := os.Stat(root)
-		if err != nil {
-			return registry.Output{}, fmt.Errorf("root tidak bisa dibaca: %w", err)
-		}
-		if !st.IsDir() {
-			return registry.Output{}, fmt.Errorf("root %s bukan folder", filepath.Base(root))
-		}
-		cleanRel := filepath.Clean(relPath)
-		// IsLocal menolak absolut, rooted (mis. \etc\evil di Windows),
-		// drive-relative (C:foo), reserved names, dan ".." — lebih ketat
-		// dari cek IsAbs+prefix yang dulu lolos untuk path rooted Windows.
-		if cleanRel == "." || !filepath.IsLocal(cleanRel) {
-			return registry.Output{}, fmt.Errorf("rel_path %q harus di dalam root (tanpa \"..\", tanpa path absolut)", relPath)
-		}
-		target = filepath.Join(root, cleanRel)
-	default:
-		return registry.Output{}, fmt.Errorf("isi param file (overwrite) atau root+rel_path (buat baru)")
+	target, err := writeTarget(in.Params)
+	if err != nil {
+		return registry.Output{}, err
 	}
-
-	// Re-verify target tetap di bawah root ketika menulis via folder —
-	// bela dua lapis terhadap symlink/kenaikan direktori.
-	if rootRef != "" {
-		if rel, err := filepath.Rel(rootRef, target); err != nil || rel == ".." ||
-			strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return registry.Output{}, fmt.Errorf("target keluar dari root")
+	err = withFileMutation(ctx, target, in.Extra, func() error {
+		if dir := filepath.Dir(target); dir != "" {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return fmt.Errorf("siapkan folder: %w", err)
+			}
 		}
-	}
-	if dir := filepath.Dir(target); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return registry.Output{}, fmt.Errorf("siapkan folder: %w", err)
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+			return fmt.Errorf("tulis file: %w", err)
 		}
-	}
-	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
-		return registry.Output{}, fmt.Errorf("tulis file: %w", err)
+		return nil
+	})
+	if err != nil {
+		return registry.Output{}, err
 	}
 
 	sum := sha256.Sum256([]byte(content))
@@ -584,6 +551,53 @@ func runWriteFile(_ context.Context, in registry.Input, ev registry.Emitter) (re
 		Samples:  []string{fmt.Sprintf("%s: %d bytes written", filepath.Base(target), len(content))},
 		Notes:    []string{string(payload)},
 	}}, nil
+}
+
+func writeTarget(params map[string]any) (string, error) {
+	fileRef, _ := params["file"].(string)
+	rootRef, _ := params["root"].(string)
+	relPath, _ := params["rel_path"].(string)
+
+	var target string
+	switch {
+	case fileRef != "":
+		if rootRef != "" || relPath != "" {
+			return "", fmt.Errorf("pakai file ATAU root+rel_path, bukan keduanya")
+		}
+		target = fileRef // sudah di-resolve gateway ke path terdaftar
+	case rootRef != "":
+		if relPath == "" {
+			return "", fmt.Errorf("root dipakai tanpa rel_path")
+		}
+		root := rootRef // resolved gateway; wajib folder terdaftar
+		st, err := os.Stat(root)
+		if err != nil {
+			return "", fmt.Errorf("root tidak bisa dibaca: %w", err)
+		}
+		if !st.IsDir() {
+			return "", fmt.Errorf("root %s bukan folder", filepath.Base(root))
+		}
+		cleanRel := filepath.Clean(relPath)
+		// IsLocal menolak absolut, rooted (mis. \etc\evil di Windows),
+		// drive-relative (C:foo), reserved names, dan ".." — lebih ketat
+		// dari cek IsAbs+prefix yang dulu lolos untuk path rooted Windows.
+		if cleanRel == "." || !filepath.IsLocal(cleanRel) {
+			return "", fmt.Errorf("rel_path %q harus di dalam root (tanpa \"..\", tanpa path absolut)", relPath)
+		}
+		target = filepath.Join(root, cleanRel)
+	default:
+		return "", fmt.Errorf("isi param file (overwrite) atau root+rel_path (buat baru)")
+	}
+
+	// Re-verify target tetap di bawah root ketika menulis via folder —
+	// bela dua lapis terhadap symlink/kenaikan direktori.
+	if rootRef != "" {
+		if rel, err := filepath.Rel(rootRef, target); err != nil || rel == ".." ||
+			strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("target keluar dari root")
+		}
+	}
+	return target, nil
 }
 
 // editFileMaxBytes membatasi ukuran file yang bisa diedit: edit membaca
@@ -618,7 +632,7 @@ func EditFile() *registry.Tool {
 	}
 }
 
-func runEditFile(_ context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
+func runEditFile(ctx context.Context, in registry.Input, ev registry.Emitter) (registry.Output, error) {
 	path, _ := in.Params["file"].(string)
 	if path == "" {
 		return registry.Output{}, fmt.Errorf("file kosong — isi param file dengan nama file yang dilampirkan user")
@@ -630,36 +644,44 @@ func runEditFile(_ context.Context, in registry.Input, ev registry.Emitter) (reg
 		return registry.Output{}, fmt.Errorf("old_string kosong — isi teks yang mau diganti persis seperti di file")
 	}
 
-	f, err := os.Open(path)
-	if err != nil {
-		return registry.Output{}, fmt.Errorf("buka file: %w", err)
-	}
-	st, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return registry.Output{}, fmt.Errorf("stat file: %w", err)
-	}
-	if st.Size() > editFileMaxBytes {
-		f.Close()
-		return registry.Output{}, fmt.Errorf("file %d MB melebihi batas edit %d MB", st.Size()>>20, editFileMaxBytes>>20)
-	}
-	mode := st.Mode().Perm()
-	content, err := io.ReadAll(f)
-	f.Close()
-	if err != nil {
-		return registry.Output{}, fmt.Errorf("baca file: %w", err)
-	}
-	if !utf8.Valid(content) || strings.ContainsRune(string(content), 0) {
-		return registry.Output{}, fmt.Errorf("%s adalah file biner — edit_file hanya untuk teks; pakai write_file untuk menulis ulang", filepath.Base(path))
-	}
-
 	name := filepath.Base(path)
-	updated, n, err := applyEdit(string(content), oldStr, newStr, replaceAll, name)
+	var updated string
+	var n int
+	err := withFileMutation(ctx, path, in.Extra, func() error {
+		f, err := os.Open(path)
+		if err != nil {
+			return fmt.Errorf("buka file: %w", err)
+		}
+		st, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return fmt.Errorf("stat file: %w", err)
+		}
+		if st.Size() > editFileMaxBytes {
+			f.Close()
+			return fmt.Errorf("file %d MB melebihi batas edit %d MB", st.Size()>>20, editFileMaxBytes>>20)
+		}
+		mode := st.Mode().Perm()
+		content, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("baca file: %w", err)
+		}
+		if !utf8.Valid(content) || strings.ContainsRune(string(content), 0) {
+			return fmt.Errorf("%s adalah file biner — edit_file hanya untuk teks; pakai write_file untuk menulis ulang", filepath.Base(path))
+		}
+
+		updated, n, err = applyEdit(string(content), oldStr, newStr, replaceAll, name)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(updated), mode); err != nil {
+			return fmt.Errorf("tulis file: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return registry.Output{}, err
-	}
-	if err := os.WriteFile(path, []byte(updated), mode); err != nil {
-		return registry.Output{}, fmt.Errorf("tulis file: %w", err)
 	}
 
 	sum := sha256.Sum256([]byte(updated))
@@ -705,53 +727,6 @@ func applyEdit(content, oldStr, newStr string, replaceAll bool, name string) (st
 // harness, file tidak terbaca, atau tidak ada perubahan). Best-effort:
 // kegagalan baca tidak boleh menghalangi persetujuan itu sendiri.
 func ApprovalDiff(toolName string, clean map[string]any) string {
-	switch toolName {
-	case "edit_file":
-		path, _ := clean["file"].(string)
-		oldStr, _ := clean["old_string"].(string)
-		newStr, _ := clean["new_string"].(string)
-		replaceAll := boolParam(clean, "replace_all", false)
-		if path == "" || oldStr == "" {
-			return ""
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return ""
-		}
-		content, err := io.ReadAll(io.LimitReader(f, editFileMaxBytes))
-		f.Close()
-		if err != nil {
-			return ""
-		}
-		updated, _, err := applyEdit(string(content), oldStr, newStr, replaceAll, filepath.Base(path))
-		if err != nil {
-			return ""
-		}
-		return DiffPreview(filepath.Base(path), string(content), updated)
-
-	case "write_file":
-		content, _ := clean["content"].(string)
-		fileRef, _ := clean["file"].(string)
-		rootRef, _ := clean["root"].(string)
-		relPath, _ := clean["rel_path"].(string)
-		var target string
-		switch {
-		case fileRef != "":
-			target = fileRef // sudah di-resolve gateway
-		case rootRef != "" && relPath != "":
-			cleanRel := filepath.Clean(relPath)
-			if cleanRel == "." || !filepath.IsLocal(cleanRel) {
-				return ""
-			}
-			target = filepath.Join(rootRef, cleanRel)
-		default:
-			return ""
-		}
-		var old string
-		if b, err := os.ReadFile(target); err == nil {
-			old = string(b)
-		}
-		return DiffPreview(filepath.Base(target), old, content)
-	}
-	return ""
+	diff, _, _ := PrepareFileApproval(toolName, clean)
+	return diff
 }

@@ -12,6 +12,7 @@ import {
   type ConversationDetail,
   type ChatDeltaEvent,
   type ChatContextEvent,
+  type ChatPlaybackEvent,
   type ChatDoneEvent,
   type ChatMessageRow,
   type PartialTurnReason,
@@ -70,6 +71,9 @@ const LIVE_THOUGHT_BUFFER_MAX = 20000;
 
 interface ChatState {
   conversations: Conversation[];
+  backgroundTurns: Record<string, LiveTurn>;
+  finishedStreams: Record<string, string>;
+  livePlayback: ChatPlaybackEvent[];
   activeConvId: string | null;
   loadingConv: boolean;
   historyError: "load" | "refresh" | null;
@@ -282,14 +286,132 @@ function startTurnState() {
     partialRunId: null,
     contextNotice: null,
     contextAnnouncement: "",
+    livePlayback: [] as ChatPlaybackEvent[],
     turnAwaitingGate: false,
     finalizing: false,
     turnStartedAt: Date.now(),
   };
 }
 
-export const useChatStore = create<ChatState>((set, get) => ({
+const emptyLiveTurn = {
+  ...startTurnState(),
+  streaming: false,
+  turnStartedAt: 0,
+  finalMessageId: null as string | null,
+  asks: [] as AskUserEvent[],
+  elicitations: [] as MCPElicitEvent[],
+};
+
+type LiveTurn = Pick<ChatState, keyof typeof emptyLiveTurn>;
+
+function liveTurnOf(state: LiveTurn): LiveTurn {
+  const keys = Object.keys(emptyLiveTurn) as (keyof LiveTurn)[];
+  return Object.fromEntries(keys.map((key) => [key, state[key]])) as LiveTurn;
+}
+
+function switchLiveTurn(state: ChatState, to: string | null) {
+  const backgroundTurns = { ...state.backgroundTurns };
+  if (state.activeConvId && state.activeConvId !== to) {
+    if (state.streaming || state.turnAwaitingGate || state.chatError || state.asks.length || state.elicitations.length) {
+      backgroundTurns[state.activeConvId] = liveTurnOf(state);
+    } else {
+      delete backgroundTurns[state.activeConvId];
+    }
+  }
+  const incoming = to ? backgroundTurns[to] : undefined;
+  if (to) delete backgroundTurns[to];
+  return { ...emptyLiveTurn, ...incoming, backgroundTurns };
+}
+
+function queuePositions(queue: QueuedMessage[]) {
+  const positions = new Map<string, number>();
+  return queue.map((item) => {
+    const position = (positions.get(item.convId) ?? 0) + 1;
+    positions.set(item.convId, position);
+    return item.position === position ? item : { ...item, position };
+  });
+}
+
+export const useChatStore = create<ChatState>((set, get) => {
+  // Project inactive chats onto the existing live renderer's state shape.
+  // Only the conversation-owned fields are saved from a background reducer.
+  const setTurn = (
+    convId: string | undefined,
+    update: (state: ChatState) => Partial<ChatState>,
+    msgId?: string | null,
+    playback?: ChatPlaybackEvent,
+  ) => set((state) => {
+    if (convId && msgId && state.finishedStreams[convId] === msgId) return state;
+    const visible = !convId || convId === state.activeConvId;
+    const view = visible ? state : {
+      ...state,
+      ...emptyLiveTurn,
+      ...state.backgroundTurns[convId],
+      activeConvId: convId,
+      messages: [],
+    };
+    if (playback && msgId && view.streamingMsgId && msgId !== view.streamingMsgId) return state;
+    if (playback?.sequence && view.livePlayback.some((event) => event.sequence === playback.sequence)) return state;
+    const patch = update(view);
+    const record = playback?.sequence &&
+      (playback.name !== "chat:context" || playback.payload.runId === view.activeRunId);
+    if (patch === view && !record) return state;
+    const next = record && playback
+      ? { ...(patch === view ? {} : patch), livePlayback: [...view.livePlayback, playback].slice(-384) }
+      : patch;
+    if (visible) return next;
+    return {
+      finishedStreams: next.finishedStreams ?? state.finishedStreams,
+      backgroundTurns: {
+        ...state.backgroundTurns,
+        [convId]: liveTurnOf({ ...view, ...next }),
+      },
+    };
+  });
+
+  const restorePlayback = (convId: string, active: NonNullable<ConversationDetail["activeTurn"]>) => {
+    const state = get();
+    if (state.activeConvId !== convId || state.finishedStreams[convId] === active.messageId ||
+        (state.activeRunId && state.activeRunId !== active.runId) ||
+        (state.streamingMsgId && state.streamingMsgId !== active.messageId)) return;
+    const snapshot = active.playback ?? [];
+    const local = state.livePlayback;
+    if (!snapshot.some((event) => !local.some((received) => received.sequence === event.sequence))) return;
+    const all = new Map<number, ChatPlaybackEvent>();
+    for (const event of [...snapshot, ...local]) all.set(event.sequence, event);
+    set({
+      ...startTurnState(),
+      activeRunId: active.runId,
+      streamingMsgId: active.messageId,
+      turnStartedAt: active.startedAt,
+    });
+    for (const item of [...all.values()].sort((a, b) => a.sequence - b.sequence)) {
+      switch (item.name) {
+        case "chat:delta": state.applyDelta(item.payload); break;
+        case "chat:thought": state.applyThought(item.payload); break;
+        case "chat:tool": state.applyToolEvent(item.payload); break;
+        case "chat:reset": state.applyReset(item.payload); break;
+        case "chat:retry": state.applyRetry(item.payload); break;
+        case "chat:context": state.applyContextNotice(item.payload); break;
+      }
+    }
+  };
+
+  const closePrompt = (key: "asks" | "elicitations", id: string) => set((state) => {
+    const backgroundTurns = { ...state.backgroundTurns };
+    for (const [convId, turn] of Object.entries(backgroundTurns)) {
+      if (turn[key].some((prompt) => prompt.id === id)) {
+        backgroundTurns[convId] = { ...turn, [key]: turn[key].filter((prompt) => prompt.id !== id) };
+      }
+    }
+    return { [key]: state[key].filter((prompt) => prompt.id !== id), backgroundTurns };
+  });
+
+  return {
   conversations: [],
+  backgroundTurns: {},
+  finishedStreams: {},
+  livePlayback: [],
   activeConvId: null,
   loadingConv: false,
   historyError: null,
@@ -375,25 +497,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       if (!nextDraft) nextDraft = { text: "", attachments: [] };
       return {
+        ...switchLiveTurn(state, conv.id),
         activeConvId: conv.id,
         messages: Array.isArray(conv.messages) ? conv.messages : [],
         loadingConv: false,
         historyError: null,
-        finalMessageId: null,
-        streaming: false,
-        streamingMsgId: null,
-        activeRunId: null,
-        turnTools: [],
-        turnSegments: [],
-        finalizing: false,
-        turnRetrying: null,
-        chatError: null,
-        turnThoughts: "",
-        turnPartial: false,
-        partialRunId: null,
-        contextNotice: null,
-        contextAnnouncement: "",
-        turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: nextDraft.text,
         attachments: nextDraft.attachments,
@@ -418,38 +526,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
       drafts[prevKey] = { text: state.composerText, attachments: state.attachments };
       const nextDraft = drafts[id] ?? { text: "", attachments: [] };
       return {
+        ...switchLiveTurn(state, id),
         activeConvId: id,
         loadingConv: true,
         historyError: null,
-        finalMessageId: null,
         messages: [],
-        elicitations: [],
-        streaming: false,
-        streamingMsgId: null,
-        activeRunId: null,
-        turnTools: [],
-        turnSegments: [],
-        finalizing: false,
-        turnRetrying: null,
-        chatError: null,
-        turnThoughts: "",
-        turnPartial: false,
-        partialRunId: null,
-        contextNotice: null,
-        contextAnnouncement: "",
-        turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: nextDraft.text,
         attachments: nextDraft.attachments,
         drafts,
-        asks: [],
         // Percakapan lain dibuka → rencana "chat baru di proyek X" batal.
         pendingWorkspaceId: null,
       };
     });
 
     try {
-      const detail = await conversationGet(id);
+      const startedAt = turnCompletionToken;
+      let detail = await conversationGet(id);
+      if (token === loadToken && startedAt !== turnCompletionToken && !get().streaming) {
+        detail = await conversationGet(id);
+      }
       // Discard stale out-of-order fetch if user moved to another chat
       if (token !== loadToken) return;
 
@@ -457,19 +553,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // An acknowledged queue item has not started a new turn yet.
         const last = detail.messages.findLast((message) => message.submissionState !== "queued");
         const partial = partialTurnReason(last?.responseState);
+        const activeTurn = detail.activeTurn;
+        const active = activeTurn && !detail.messages.some((message) => message.id === activeTurn.messageId)
+          ? activeTurn
+          : undefined;
         set({
-          turnPartial: partial,
-          partialRunId: partial ? last?.runId ?? null : null,
-          ...(detail.activeTurn && !get().activeRunId && !detail.messages.some((message) => message.id === detail.activeTurn?.messageId) ? {
+          turnPartial: get().streaming ? false : partial,
+          partialRunId: !get().streaming && partial ? last?.runId ?? null : null,
+          ...(active && !get().activeRunId && get().finishedStreams[id] !== active.messageId ? {
             streaming: true,
-            activeRunId: detail.activeTurn.runId,
-            streamingMsgId: detail.activeTurn.messageId,
-            turnStartedAt: detail.activeTurn.startedAt,
+            activeRunId: active.runId,
+            streamingMsgId: active.messageId,
+            turnStartedAt: active.startedAt,
           } : {}),
           messages: Array.isArray(detail.messages) ? detail.messages : [],
           loadingConv: false,
           chatError: null,
         });
+        if (active) restorePlayback(id, active);
       } else {
         set({ loadingConv: false, historyError: "load" });
       }
@@ -515,25 +616,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         drafts[state.activeConvId] = { text: state.composerText, attachments: state.attachments };
       }
       return {
+        ...switchLiveTurn(state, null),
         activeConvId: null,
         loadingConv: false,
         historyError: null,
-        finalMessageId: null,
         messages: [],
-        streaming: false,
-        streamingMsgId: null,
-        activeRunId: null,
-        turnTools: [],
-        turnSegments: [],
-        finalizing: false,
-        turnRetrying: null,
-        chatError: null,
-        turnThoughts: "",
-        turnPartial: false,
-        partialRunId: null,
-        contextNotice: null,
-        contextAnnouncement: "",
-        turnAwaitingGate: false,
         autonomyMode: "standard",
         composerText: "",
         attachments: [],
@@ -544,7 +631,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   applyDelta: (e) =>
-    set((state) => {
+    setTurn(e.convId, (state) => {
       if (e.convId !== state.activeConvId ||
           (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       // Teks mengalir lagi setelah fase tool — bersihkan jejak tool sekali
@@ -570,10 +657,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         turnRetrying: null,
         turnSegments: segs,
       };
-    }),
+    }, e.msgId, { name: "chat:delta", payload: e, sequence: e.sequence ?? 0 }),
 
   applyReset: (e) =>
-    set((state) => {
+    setTurn(e.convId, (state) => {
       if (e.convId !== state.activeConvId ||
           (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       // Attempt baru meregenerasi dari awal: buang SEMUA segmen teks
@@ -589,10 +676,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       if (e.replacement || cut === segs.length) return state;
       return { ...state, turnSegments: segs.slice(0, cut) };
-    }),
+    }, e.msgId, { name: "chat:reset", payload: e, sequence: e.sequence ?? 0 }),
 
   applyRetry: (e) =>
-    set((state) => {
+    setTurn(e.convId, (state) => {
       if (e.convId !== state.activeConvId ||
           (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       return {
@@ -603,10 +690,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ...(e.kind ? { kind: e.kind } : {}),
         },
       };
-    }),
+    }, e.msgId, { name: "chat:retry", payload: e, sequence: e.sequence ?? 0 }),
 
   applyElicit: (e) =>
-    set((state) => {
+    setTurn(e.convId, (state) => {
       // Elicitation tanpa convId (call di luar giliran) tetap tampil —
       // hanya saja tidak difilter per percakapan.
       if (e.convId && e.convId !== state.activeConvId) return state;
@@ -614,64 +701,63 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return { ...state, elicitations: [...state.elicitations, e] };
     }),
 
-  applyElicitClosed: (e) =>
-    set((state) => ({
-      ...state,
-      elicitations: state.elicitations.filter((x) => x.id !== e.id),
-    })),
+  applyElicitClosed: (e) => closePrompt("elicitations", e.id),
 
   applyAsk: (e) =>
-    set((state) => {
+    setTurn(e.convId, (state) => {
       if (e.convId && e.convId !== state.activeConvId) return state;
       if (state.asks.some((x) => x.id === e.id)) return state;
       return { ...state, asks: [...state.asks, e] };
     }),
 
-  applyAskClosed: (e) =>
-    set((state) => ({
-      ...state,
-      asks: state.asks.filter((x) => x.id !== e.id),
-    })),
+  applyAskClosed: (e) => closePrompt("asks", e.id),
 
   applyDone: async (e) => {
-    const state = get();
-    if (e.convId !== state.activeConvId) return;
-    if (state.activeRunId && e.runId && e.runId !== state.activeRunId) return;
-    if (state.streamingMsgId && e.msgId && e.msgId !== state.streamingMsgId) return;
-    ++turnCompletionToken;
-    const partial = partialTurnReason(e.reason);
-    set((state) => ({
-      ...state,
-      streaming: false,
-      streamingMsgId: null,
-      activeRunId: null,
-      finalMessageId: e.reason !== "error" ? e.msgId ?? null : null,
-      turnTools: [],
-      turnRetrying: null,
-      // Giliran selesai = tidak ada pertanyaan yang masih bisa dijawab.
-      asks: [],
-      // Timeline live TETAP tampil sampai riwayat DB tiba (finalizing):
-      // kalau dibuang sekarang, jawaban yang sudah terbaca menghilang
-      // sekejap lalu muncul lagi — terlihat seperti pesan hantu.
-      finalizing: state.turnSegments.length > 0 || state.turnThoughts !== "",
-      // Satu kegagalan = satu kartu. `kind` datang dari backend, jadi
-      // judul kartu tidak lagi ditebak dari teks pesan; `canContinue`
-      // menandai partial work sudah tersimpan dan bisa dilanjutkan.
-      chatError:
-        e.reason === "error"
-          ? { message: e.error ?? "The turn failed.", kind: e.kind, canContinue: !e.userMessageId, userMessageId: e.userMessageId }
-          : null,
-      turnPartial: partial,
-      partialRunId: partial ? e.runId ?? null : null,
-      // waiting_approval = giliran berakhir menunggu keputusan gate;
-      // lanjutannya otomatis dari backend setelah user memutuskan.
-      turnAwaitingGate: e.reason === "waiting_approval",
-    }));
-    await get().refreshHistory();
+    const visible = e.convId === get().activeConvId;
+    let applied = false;
+    setTurn(e.convId, (state) => {
+      if (state.activeRunId && e.runId && e.runId !== state.activeRunId) return state;
+      if (state.streamingMsgId && e.msgId && e.msgId !== state.streamingMsgId) return state;
+      const finished = e.msgId ?? state.streamingMsgId;
+      applied = true;
+      if (visible) ++turnCompletionToken;
+      const partial = partialTurnReason(e.reason);
+      return {
+        ...(finished ? { finishedStreams: { ...state.finishedStreams, [e.convId]: finished } } : {}),
+        streaming: false,
+        streamingMsgId: null,
+        activeRunId: null,
+        finalMessageId: e.reason !== "error" ? e.msgId ?? null : null,
+        turnTools: [],
+        turnRetrying: null,
+        // Giliran selesai = tidak ada pertanyaan yang masih bisa dijawab.
+        asks: [],
+        elicitations: [],
+        livePlayback: [],
+        // Timeline live TETAP tampil sampai riwayat DB tiba (finalizing):
+        // kalau dibuang sekarang, jawaban yang sudah terbaca menghilang
+        // sekejap lalu muncul lagi — terlihat seperti pesan hantu.
+        finalizing: visible && (state.turnSegments.length > 0 || state.turnThoughts !== ""),
+        ...(visible ? {} : { turnSegments: [], turnThoughts: "" }),
+        // Satu kegagalan = satu kartu. `kind` datang dari backend, jadi
+        // judul kartu tidak lagi ditebak dari teks pesan; `canContinue`
+        // menandai partial work sudah tersimpan dan bisa dilanjutkan.
+        chatError:
+          e.reason === "error"
+            ? { message: e.error ?? "The turn failed.", kind: e.kind, canContinue: !e.userMessageId, userMessageId: e.userMessageId }
+            : null,
+        turnPartial: partial,
+        partialRunId: partial ? e.runId ?? null : null,
+        // waiting_approval = giliran berakhir menunggu keputusan gate;
+        // lanjutannya otomatis dari backend setelah user memutuskan.
+        turnAwaitingGate: e.reason === "waiting_approval",
+      };
+    });
+    if (visible && applied) await get().refreshHistory();
   },
 
   applyThought: (e) =>
-    set((state) => {
+    setTurn(e.convId, (state) => {
       if (e.convId !== state.activeConvId ||
           (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       const next = state.turnThoughts + e.delta;
@@ -684,10 +770,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return { ...state, turnThoughts: next.slice(next.length - LIVE_THOUGHT_BUFFER_MAX) };
       }
       return { ...state, turnThoughts: next };
-    }),
+    }, e.msgId, { name: "chat:thought", payload: e, sequence: e.sequence ?? 0 }),
 
   applyToolEvent: (e) =>
-    set((state) => {
+    setTurn(e.convId, (state) => {
       if (e.convId !== state.activeConvId ||
           (e.msgId && state.streamingMsgId && e.msgId !== state.streamingMsgId)) return state;
       // Timeline live: event pengumuman (tanpa status) membuka baris;
@@ -741,7 +827,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
       }
       return { ...state, turnTools, turnSegments: segs };
-    }),
+    }, e.msgId, { name: "chat:tool", payload: e, sequence: e.sequence ?? 0 }),
 
   beginTurn: (convId) => {
     if (get().activeConvId !== convId) return;
@@ -750,7 +836,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   applyContextNotice: (event) =>
-    set((state) => {
+    setTurn(event.convId, (state) => {
       // Event milik run dan percakapan aktif saja; yang lain dibuang.
       if (event.convId !== state.activeConvId || event.runId !== state.activeRunId) return state;
       const current = state.contextNotice;
@@ -799,25 +885,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
         };
       }
       return { contextNotice: event };
-    }),
+    }, undefined, { name: "chat:context", payload: event, sequence: event.sequence ?? 0 }),
 
   applyTurnStart: (e) => {
-    if (e.convId !== get().activeConvId || (e.runId && e.runId === get().activeRunId)) return;
-    // Sama dengan beginTurn: giliran baru selalu mulai dari buffer
-    // kosong. Ini juga membersihkan banner parsial / gate dan kartu error
-    // dari giliran sebelumnya, yang tanpa sinyal ini tetap terlihat
-    // seolah giliran belum berjalan.
-    turnCompletionToken++;
-    set((state) => ({
-      ...startTurnState(),
-      activeRunId: e.runId ?? null,
-      streamingMsgId: e.msgId ?? null,
-      messages: state.messages.map((message) =>
-        message.id === e.userMessageId && message.submissionState === "queued"
-          ? { ...message, submissionState: "started" }
-          : message,
-      ),
-    }));
+    setTurn(e.convId, (state) => {
+      if (e.runId && e.runId === state.activeRunId) return state;
+      if (e.convId === get().activeConvId) turnCompletionToken++;
+      return {
+        ...startTurnState(),
+        activeRunId: e.runId ?? null,
+        streamingMsgId: e.msgId ?? null,
+        messages: state.messages.map((message) =>
+          message.id === e.userMessageId && message.submissionState === "queued"
+            ? { ...message, submissionState: "started" }
+            : message,
+        ),
+      };
+    }, e.msgId);
   },
 
   cancelPendingTurn: () =>
@@ -909,24 +993,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ queue: [...list].sort((a, b) => a.position - b.position) }),
 
   // position 0 berarti keluar dari antrean: dikirim, atau dibatalkan
-  // user. Selain itu item masuk, selalu di ekor — urutan antrean global
-  // dijaga backend, jadi UI tidak perlu menebak.
+  // user. Posisi item dihitung dalam antrean percakapannya sendiri.
   applyQueueEvent: (e) =>
     set((state) => {
       const rest = state.queue.filter((q) => q.id !== e.id);
       if (!e.position) {
         return {
-          queue: rest.map((item, index) => ({ ...item, position: index + 1 })),
+          queue: queuePositions(rest),
           messages: e.state ? state.messages.map((message) =>
             message.id === e.messageId ? { ...message, submissionState: e.state } : message,
           ) : state.messages,
         };
       }
-      return { queue: [...rest, { ...e, position: rest.length + 1 }] };
+      return { queue: queuePositions([...rest, e]) };
     }),
 
   dropQueued: (id) =>
-    set((state) => ({ ...state, queue: state.queue.filter((q) => q.id !== id) })),
+    set((state) => ({ ...state, queue: queuePositions(state.queue.filter((q) => q.id !== id)) })),
 
   setOpenTaskHandler: (fn) => set({ onOpenTask: fn }),
 
@@ -934,9 +1017,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((state) => {
       const drafts = { ...state.drafts };
       delete drafts[convId];
-      return { drafts };
+      const backgroundTurns = { ...state.backgroundTurns };
+      const finishedStreams = { ...state.finishedStreams };
+      delete backgroundTurns[convId];
+      delete finishedStreams[convId];
+      return { drafts, backgroundTurns, finishedStreams, queue: state.queue.filter((item) => item.convId !== convId) };
     }),
-}));
+  };
+});
 
 /**
  * Ambil daftar percakapan dari backend dengan ownership request.

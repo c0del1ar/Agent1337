@@ -65,10 +65,11 @@ func (r *Runtime) UnsavedChatResponses(convID string) []store.Message {
 // RetryMessage uses the original conversation-scoped inputs and links the
 // retry to that message's last run. A retry never adds a duplicate user row.
 func (r *Runtime) RetryMessage(ctx context.Context, convID, messageID string) error {
-	if !r.turnMu.TryLock() {
-		return ErrTurnInProgress
+	ctx, release, err := r.tryStartTurn(ctx, convID)
+	if err != nil {
+		return err
 	}
-	defer r.pump()
+	defer release()
 	messages, err := r.db.ListMessages(ctx, convID)
 	if err != nil {
 		return err

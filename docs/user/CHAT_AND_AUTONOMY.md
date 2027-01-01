@@ -2,8 +2,16 @@
 
 ## Chat and composer
 
-- Enter sends; **Shift+Enter** inserts a newline. Stop cancels the active turn
-  and its worker tree; input typed while streaming is queued.
+- **Enter** sends and **Shift+Enter** inserts a newline. Messages sent to the
+  same conversation wait in send order while its turn runs.
+- Two conversations can run at once, including chats in the same project or
+  chats without a project. Smart Agent limits new turns to one active
+  conversation. Switching chats keeps the work running and the sidebar shows
+  conversations that are running, queued, or waiting for input.
+- **Stop** cancels the displayed run and its worker tree. Other conversations
+  keep running. Cancel a queued message separately from its queue entry.
+- If another edit changes a file while its approval is pending, Agent1337
+  asks for a fresh edit request against the current file before applying it.
 - `/` opens slash commands; `@` attaches files/folders using the attachment
   and mention pipeline; `$` selects a Library Skill.
 - Attachments reference files you select on disk rather than copying them
