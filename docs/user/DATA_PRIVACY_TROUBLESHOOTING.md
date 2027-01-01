@@ -82,16 +82,28 @@ the main workspace; projects are data roots, not separate databases.
     as text.
   Tools may read attachments and their bounded summaries/samples/results
   can enter model context.
-- **Attachment receipts.** The inclusion label you see before sending is
-  saved with the message and shown again when you reopen the conversation, so
-  you can verify later what was sent. The labels are exact: **Full text
-  included · N bytes**, **Excerpt included · X of Y bytes** when the file was
-  longer than the excerpt, **Image selected for this message.**, **Reference
-  only · Text inclusion is off**, and **Reference only · Image sharing is
-  off**. These are checked against the real Composer component and against
-  captured provider requests, so the label, what the provider receives, and
-  what a reopened conversation shows cannot drift apart silently. An image attached to an earlier message is not re-sent as bytes in
-  later turns; it stays available by reference.
+- **Attachment receipts.** What a sent message stores is the input kind
+  (**excerpt**, **reference**, **image**, **skill**, or **paste**), the
+  filename, the approved excerpt text (for **excerpt** and **paste**), the
+  **truncated** flag, and an attachment receipt with the file's name and
+  size. What the draft Composer showed before sending is richer than what is
+  stored; reopening renders from the stored receipt, so the wording differs:
+  - **Excerpt included** — the same as in the draft: **Full text included ·
+    N bytes**, or **Excerpt included · X of Y bytes** when the file was
+    longer than the excerpt, with **View included text** / **View included
+    excerpt** opening the exact stored text.
+  - **Image** — **Image requested · N bytes**. The draft's **Image selected
+    for this message.** (and its image-support caveat) is not stored.
+  - **Reference only** — a bare **Reference only · N bytes**. The draft's
+    reason (**Text inclusion is off**, **Image sharing is off**, **Folder**)
+    is not stored, so reopening does not repeat it.
+  - A file whose attachment receipt is no longer available shows **File
+    unavailable**.
+  The draft labels, the stored receipt reopening shows, and the provider
+  request are checked against the real Composer component and captured
+  requests, so they cannot drift apart silently. An image attached to an
+  earlier message is not re-sent as bytes in later turns; it stays available
+  by reference.
 - **Local previews are local.** Opening a file preview reads it from disk and
   renders it inside the app. A preview never contacts the provider, loads
   remote content, or runs scripts. It is not a transmission.
