@@ -121,6 +121,10 @@ func (e *taskEmitter) Row(r registry.Row) {
 // flush menulis buffer ke DB + file + mengirim event batch. Aman dipanggil
 // konkuren (batchLoop + finalize); idempotent.
 func (e *taskEmitter) flush() {
+	e.flushTo(e.m.emit)
+}
+
+func (e *taskEmitter) flushTo(emit func(string, any)) {
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()
@@ -152,7 +156,7 @@ func (e *taskEmitter) flush() {
 				logFile.WriteString(string(line))
 			}
 		}
-		e.m.emit("task:log", logPayload{TaskID: e.t.ID, Lines: logs})
+		emit("task:log", logPayload{TaskID: e.t.ID, Lines: logs})
 	}
 	if len(rows) > 0 {
 		if err := e.m.db.InsertResults(ctx, e.t.ID, rows); err != nil {
@@ -166,12 +170,12 @@ func (e *taskEmitter) flush() {
 		if len(live) > LiveRowBatchMax {
 			live = live[len(live)-LiveRowBatchMax:]
 		}
-		e.m.emit("task:results", resultsPayload{TaskID: e.t.ID, Rows: live})
+		emit("task:results", resultsPayload{TaskID: e.t.ID, Rows: live})
 	}
 	if sendProgress {
 		done, total := e.t.DoneTotal()
-		e.m.emit("task:progress", progressPayload{TaskID: e.t.ID, Done: done, Total: total, Counters: e.t.CountersSnapshot()})
-		e.m.emit("task:counters", countersPayload{TaskID: e.t.ID, Counters: e.t.CountersSnapshot()})
+		emit("task:progress", progressPayload{TaskID: e.t.ID, Done: done, Total: total, Counters: e.t.CountersSnapshot()})
+		emit("task:counters", countersPayload{TaskID: e.t.ID, Counters: e.t.CountersSnapshot()})
 	}
 }
 

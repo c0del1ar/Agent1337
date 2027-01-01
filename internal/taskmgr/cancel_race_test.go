@@ -147,9 +147,10 @@ func TestCancelDoesNotPublishCancelingAfterFinalize(t *testing.T) {
 	if origCancel == nil {
 		t.Fatal("task cancel func was not installed before running")
 	}
+	terminalSeen := make(chan bool, 1)
 	task.SetCancel(func() {
 		origCancel()
-		sink.waitForStatus(task.ID, func(p statusPayload) bool {
+		terminalSeen <- sink.waitForStatus(task.ID, func(p statusPayload) bool {
 			return Status(p.Status).Terminal()
 		}, 5*time.Second)
 	})
@@ -158,6 +159,10 @@ func TestCancelDoesNotPublishCancelingAfterFinalize(t *testing.T) {
 	go func() { cancelErr <- m.Cancel(task.ID) }()
 	if err := <-cancelErr; err != nil {
 		t.Fatalf("Cancel: %v", err)
+	}
+
+	if !<-terminalSeen {
+		t.Fatal("worker did not publish a terminal event during cancellation")
 	}
 
 	if got := task.GetStatus(); got != StatusCanceled {
@@ -452,6 +457,7 @@ func TestCancelDuringWorkerStartup(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
+		m.workers = 1
 		m.Start(ctx)
 		t.Cleanup(func() { m.Stop() })
 
@@ -484,7 +490,7 @@ func TestCancelDuringWorkerStartup(t *testing.T) {
 		sink := newLifecycleSink()
 		m, db := startedTestManager(t, sink)
 		started := make(chan struct{})
-		release := make(chan struct{})
+		release, unblock := taskTestBarrier(t)
 		tool := newRegisteredTool("startup_running", func(ctx context.Context, _ registry.Input, _ registry.Emitter) (registry.Output, error) {
 			close(started)
 			<-release
@@ -502,7 +508,7 @@ func TestCancelDuringWorkerStartup(t *testing.T) {
 		if err := m.Cancel(task.ID); err != nil {
 			t.Fatalf("Cancel: %v", err)
 		}
-		close(release)
+		unblock()
 		waitTerminalStatusEvent(t, sink, task.ID, 5*time.Second)
 		assertTaskStatus(t, m, db, task.ID, StatusCanceled)
 		assertNoNonTerminalAfterTerminal(t, sink, task.ID)
@@ -549,7 +555,7 @@ func TestNaturalCompletionRacingCancel(t *testing.T) {
 		sink := newLifecycleSink()
 		m, db := startedTestManager(t, sink)
 		started := make(chan struct{})
-		release := make(chan struct{})
+		release, unblock := taskTestBarrier(t)
 		tool := newRegisteredTool("natural_race_cancel", func(context.Context, registry.Input, registry.Emitter) (registry.Output, error) {
 			close(started)
 			<-release
@@ -564,7 +570,7 @@ func TestNaturalCompletionRacingCancel(t *testing.T) {
 		if err := m.Cancel(task.ID); err != nil {
 			t.Fatalf("Cancel: %v", err)
 		}
-		close(release)
+		unblock()
 		waitTerminalStatusEvent(t, sink, task.ID, 5*time.Second)
 		assertTaskStatus(t, m, db, task.ID, StatusCanceled)
 		for _, p := range sink.statusesFor(task.ID) {
@@ -579,7 +585,7 @@ func TestNaturalCompletionRacingCancel(t *testing.T) {
 		sink := newLifecycleSink()
 		m, db := startedTestManager(t, sink)
 		started := make(chan struct{})
-		release := make(chan struct{})
+		release, unblock := taskTestBarrier(t)
 		tool := newRegisteredTool("natural_race_complete", func(context.Context, registry.Input, registry.Emitter) (registry.Output, error) {
 			close(started)
 			<-release
@@ -591,7 +597,7 @@ func TestNaturalCompletionRacingCancel(t *testing.T) {
 		}
 		waitStatus(t, m, task.ID, StatusRunning)
 		<-started
-		close(release)
+		unblock()
 		if !sink.waitForStatus(task.ID, func(p statusPayload) bool {
 			return Status(p.Status) == StatusCompleted
 		}, 5*time.Second) {
@@ -614,7 +620,7 @@ func TestPauseResumeCannotOverwriteTerminalStatus(t *testing.T) {
 	sink := newLifecycleSink()
 	m, db := startedTestManager(t, sink)
 	started := make(chan struct{})
-	release := make(chan struct{})
+	release, unblock := taskTestBarrier(t)
 	tool := newRegisteredTool("pause_finalize_race", func(context.Context, registry.Input, registry.Emitter) (registry.Output, error) {
 		close(started)
 		<-release
@@ -634,7 +640,7 @@ func TestPauseResumeCannotOverwriteTerminalStatus(t *testing.T) {
 
 	// Tool finishes naturally despite the pause gate (it does not emit at a
 	// checkpoint). Terminal commit must remain final and refuse Resume/Pause.
-	close(release)
+	unblock()
 	if !sink.waitForStatus(task.ID, func(p statusPayload) bool {
 		return Status(p.Status) == StatusCompleted
 	}, 5*time.Second) {
@@ -824,8 +830,8 @@ func TestCancelingOneTaskDoesNotSerializeOtherTasks(t *testing.T) {
 		t.Fatalf("Cancel did not publish canceling status; statuses=%+v", sink.statusesFor(slowTask.ID))
 	}
 
-	// The slow task's lifecycleMu is held while its event publication is
-	// blocked. An unrelated task must still be able to start and complete.
+	// The slow task's sink is blocked. An unrelated task must still be
+	// able to start and complete.
 	otherTool := newRegisteredTool("unrelated_task", func(context.Context, registry.Input, registry.Emitter) (registry.Output, error) {
 		return registry.Output{}, nil
 	})
@@ -855,4 +861,15 @@ func TestCancelingOneTaskDoesNotSerializeOtherTasks(t *testing.T) {
 	assertTaskStatus(t, m, db, otherTask.ID, StatusCompleted)
 	assertNoNonTerminalAfterTerminal(t, sink, slowTask.ID)
 	assertNoNonTerminalAfterTerminal(t, sink, otherTask.ID)
+}
+
+// taskTestBarrier releases a blocked worker before manager teardown even
+// when a test fails before its explicit release.
+func taskTestBarrier(t *testing.T) (<-chan struct{}, func()) {
+	t.Helper()
+	ch := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(ch) }) }
+	t.Cleanup(release)
+	return ch, release
 }

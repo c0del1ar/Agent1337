@@ -108,6 +108,22 @@ func (d *DB) UpdateTaskStatusIfNonTerminal(ctx context.Context, id, status strin
 	return n > 0, nil
 }
 
+// ResolveTaskGate records the decision and its status together. A failed
+// write leaves the pending gate available to retry.
+func (d *DB) ResolveTaskGate(ctx context.Context, id, decision, status string, reason *string, at int64, finishedAt *int64) (bool, error) {
+	res, err := d.ExecContext(ctx, `
+		UPDATE tasks SET gate_decision = ?, gate_decided_at = ?, status = ?,
+			fail_reason = COALESCE(?, fail_reason),
+			finished_at = COALESCE(?, finished_at)
+		WHERE id = ? AND status = 'pending_confirmation' AND COALESCE(gate_decision, '') = ''`,
+		decision, at, status, reason, finishedAt, id)
+	if err != nil {
+		return false, fmt.Errorf("store: resolve task gate: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // GetTask mengembalikan satu task.
 func (d *DB) GetTask(ctx context.Context, id string) (Task, error) {
 	t, err := scanTask(d.QueryRowContext(ctx, taskSelect()+` WHERE id = ?`, id))

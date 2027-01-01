@@ -74,14 +74,12 @@ type Task struct {
 	// tools.requireAuthResolved).
 	extra map[string]any
 
-	// lifecycleMu serializes every status transition together with its
-	// persistence and task:status publication. It is per-task so cancelling or
-	// finalizing one task never blocks unrelated tasks. Lock order:
-	// lifecycleMu -> {mu, gateMu, pauseMu, cancelMu, manager.mu}. Gate
-	// notifications and cancelFunc are invoked only after releasing
-	// lifecycleMu; pause/resume toggle the pause gate under it so pause state
-	// and status move together.
-	lifecycleMu sync.Mutex
+	// lifecycleMu guards transitions, persistence, and event queue order.
+	// Acquire it before mu, gateMu, pauseMu, cancelMu, or manager.mu.
+	lifecycleMu    sync.Mutex
+	events         []taskEvent
+	drainingEvents bool
+	finished       *taskCompletion
 
 	mu         sync.Mutex // melindungi status, failReason, started
 	status     Status
