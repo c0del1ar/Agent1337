@@ -59,9 +59,7 @@ var (
 // Metodanya menempel pada *Runtime karena itu satu-satunya yang bisa
 // menjalankan LLM loop DAN menulis ke DB.
 //
-// Identitas pemanggil dibaca dari ctx (lihat caller.go) dengan fallback ke
-// r.curConvID/r.curOrchID untuk giliran orchestrator. Parameter tool
-// melewati ValidateParams dan akan ditolak kalau namanya tidak dikenal.
+// Identitas pemanggil dibaca dari context (caller.go).
 // ---------------------------------------------------------------------------
 
 // Op menjalankan satu operasi multi-agent.
@@ -194,7 +192,21 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 	// bisa dilanggar oleh race bukan cap. Spawn jarang dibanding latensi
 	// LLM, jadi mutex di sini tidak pernah jadi bottleneck.
 	r.spawnMu.Lock()
-	defer r.spawnMu.Unlock()
+	spawnLocked := true
+	defer func() {
+		if spawnLocked {
+			r.spawnMu.Unlock()
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	r.queueMu.Lock()
+	err := r.turnAdmissionErrorLocked(convID)
+	r.queueMu.Unlock()
+	if err != nil {
+		return nil, nil, err
+	}
 
 	if err := r.checkCaps(ctx, convID, parentID); err != nil {
 		return nil, nil, err
@@ -269,7 +281,9 @@ func (r *Runtime) opSpawn(ctx context.Context, args map[string]any) (*registry.S
 		runCtx = context.WithoutCancel(ctx)
 	}
 	workerCtx, cancel := context.WithTimeout(runCtx, WorkerTimeout)
-	r.registerCancel(id, cancel)
+	r.registerCancel(id, convID, runID, cancel)
+	r.spawnMu.Unlock()
+	spawnLocked = false
 
 	go r.runWorker(workerCtx, cancel, id, workConv.ID, convID, parentID, msgs)
 	r.emitAgent(a)
@@ -484,7 +498,7 @@ func (r *Runtime) finishWorker(ctx context.Context, agentID, parentID, status, r
 // ---------------------------------------------------------------------------
 
 func (r *Runtime) opSend(ctx context.Context, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
-	_, fromID := r.resolveCaller(ctx)
+	convID, fromID := r.resolveCaller(ctx)
 	toID := strings.TrimSpace(strArg(args, "agent_id"))
 	text := strings.TrimSpace(strArg(args, "text"))
 	if toID == "" || text == "" {
@@ -497,18 +511,14 @@ func (r *Runtime) opSend(ctx context.Context, args map[string]any) (*registry.Su
 	if err != nil {
 		return nil, nil, err
 	}
+	if target.ConversationID != convID {
+		return nil, nil, errors.New("the agent belongs to another conversation")
+	}
 	if target.Terminal() {
 		return nil, nil, fmt.Errorf("agent %s sudah selesai (%s) dan tidak bisa menerima pesan lagi", toID, target.Status)
 	}
-	// from_agent punya FK ke agents(id), jadi pengirim harus baris agen yang
-	// nyata. Untuk giliran orchestrator itu baris orchestrator giliran ini;
-	// jalur dev tanpa giliran memakai orchestrator giliran aktif.
 	if fromID == "" {
-		if _, orchID := r.turnCtx(); orchID != "" {
-			fromID = orchID
-		} else {
-			return nil, nil, errors.New("tidak ada giliran aktif — agent_send hanya bisa dipanggil dari dalam percakapan")
-		}
+		return nil, nil, errors.New("tidak ada giliran aktif — agent_send hanya bisa dipanggil dari dalam percakapan")
 	}
 	msg := store.AgentMessage{
 		ID:        "am_" + ulid.Make().String(),
@@ -612,7 +622,7 @@ func msgKey(m store.AgentMessage) string {
 // "pesan baru dari target ke aku setelah pertanyaan ini". Tidak ada tabel
 // state tambahan: mailbox yang sama, dibaca dua cara.
 func (r *Runtime) opAsk(ctx context.Context, args map[string]any) (*registry.SummarySpec, []registry.ArtifactRef, error) {
-	_, fromID := r.resolveCaller(ctx)
+	convID, fromID := r.resolveCaller(ctx)
 	if fromID == "" {
 		return nil, nil, errors.New("tidak ada giliran aktif — agent_ask hanya bisa dipanggil dari dalam percakapan")
 	}
@@ -630,6 +640,9 @@ func (r *Runtime) opAsk(ctx context.Context, args map[string]any) (*registry.Sum
 	target, err := r.db.GetAgent(ctx, toID)
 	if err != nil {
 		return nil, nil, err
+	}
+	if target.ConversationID != convID {
+		return nil, nil, errors.New("the agent belongs to another conversation")
 	}
 	if target.Terminal() {
 		return nil, nil, fmt.Errorf("agent %s sudah selesai (%s) — ambil hasilnya dengan agent_collect", toID, target.Status)
@@ -699,11 +712,7 @@ func (r *Runtime) opBroadcast(ctx context.Context, args map[string]any) (*regist
 		return nil, nil, errors.New("tidak ada giliran aktif — broadcast hanya bisa dipanggil dari dalam percakapan")
 	}
 	if fromID == "" {
-		if _, orchID := r.turnCtx(); orchID != "" {
-			fromID = orchID
-		} else {
-			return nil, nil, errors.New("tidak ada giliran aktif — broadcast hanya bisa dipanggil dari dalam percakapan")
-		}
+		return nil, nil, errors.New("tidak ada giliran aktif — broadcast hanya bisa dipanggil dari dalam percakapan")
 	}
 	text := strings.TrimSpace(strArg(args, "text"))
 	if text == "" {
@@ -766,6 +775,10 @@ func (r *Runtime) opCollect(ctx context.Context, args map[string]any) (*registry
 	if err != nil {
 		return nil, nil, err
 	}
+	convID, _ := r.resolveCaller(ctx)
+	if convID == "" || a.ConversationID != convID {
+		return nil, nil, errors.New("the agent belongs to another conversation")
+	}
 	result, has, err := r.db.WorkerResult(ctx, id)
 	if err != nil {
 		return nil, nil, err
@@ -803,19 +816,56 @@ func (r *Runtime) opCollect(ctx context.Context, args map[string]any) (*registry
 // Anak dari worker ini diturunkan dari ctx worker (bukan WithoutCancel,
 // lihat opSpawn), jadi memanggil cancel di sini mematikan SELURUH
 // sub-pohonnya — itulah "cancel tree".
-func (r *Runtime) registerCancel(agentID string, cancel context.CancelFunc) {
+type workerSlot struct {
+	convID, runID string
+	cancel        context.CancelFunc
+	done          chan struct{}
+}
+
+func (r *Runtime) registerCancel(agentID, convID, runID string, cancel context.CancelFunc) {
 	r.cancelsMu.Lock()
 	defer r.cancelsMu.Unlock()
 	if r.cancels == nil {
-		r.cancels = map[string]context.CancelFunc{}
+		r.cancels = make(map[string]workerSlot)
 	}
-	r.cancels[agentID] = cancel
+	r.cancels[agentID] = workerSlot{convID: convID, runID: runID, cancel: cancel, done: make(chan struct{})}
 }
 
 func (r *Runtime) unregisterCancel(agentID string) {
 	r.cancelsMu.Lock()
 	defer r.cancelsMu.Unlock()
-	delete(r.cancels, agentID)
+	if worker, ok := r.cancels[agentID]; ok {
+		close(worker.done)
+		delete(r.cancels, agentID)
+	}
+}
+
+// stopWorkers snapshots ownership after any already admitted spawn has
+// registered. It never waits for a worker while holding a runtime lock.
+func (r *Runtime) stopWorkers(ctx context.Context, convID, runID string, wait bool) error {
+	r.spawnMu.Lock()
+	r.cancelsMu.Lock()
+	var workers []workerSlot
+	for _, worker := range r.cancels {
+		if (convID == "" || worker.convID == convID) && (runID == "" || worker.runID == runID) {
+			workers = append(workers, worker)
+		}
+	}
+	r.cancelsMu.Unlock()
+	r.spawnMu.Unlock()
+	for _, worker := range workers {
+		worker.cancel()
+	}
+	if wait {
+		for _, worker := range workers {
+			select {
+			case <-worker.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
+	return nil
 }
 
 // CancelAgent membatalkan satu worker beserta seluruh sub-pohonnya.
@@ -831,7 +881,7 @@ func (r *Runtime) CancelAgent(ctx context.Context, agentID string) error {
 		return fmt.Errorf("agent %s sudah selesai (%s)", agentID, a.Status)
 	}
 	r.cancelsMu.Lock()
-	cancel := r.cancels[agentID]
+	cancel := r.cancels[agentID].cancel
 	r.cancelsMu.Unlock()
 	if cancel == nil {
 		// Baris aktif tanpa goroutine hidup: sisa restart sebelum Recovery
@@ -864,37 +914,39 @@ func (r *Runtime) StopTurn(ctx context.Context, convID string) error {
 
 // StopRun ignores a stale stop request after its run has already ended.
 func (r *Runtime) StopRun(ctx context.Context, convID, runID string) error {
+	if convID == "" {
+		return errors.New("the conversation is unavailable")
+	}
+	// Capture the slot before requesting cancellation. The current turn
+	// can finish and release its slot as soon as its context is canceled.
+	var slot *turnSlot
+	if runID == "" {
+		r.queueMu.Lock()
+		slot = r.scheduled[convID]
+	}
 	r.turnStateMu.Lock()
 	turn := r.turnCancels[convID]
+	r.turnStateMu.Unlock()
+	if runID == "" {
+		r.queueMu.Unlock()
+	}
 	if runID != "" && turn.runID != runID {
-		r.turnStateMu.Unlock()
 		return nil
+	}
+	if slot != nil {
+		slot.cancel()
 	}
 	if turn.cancel != nil {
 		turn.cancel()
 	}
-	r.turnStateMu.Unlock()
-	agents, err := r.db.ListAgentsByConversation(ctx, convID)
-	if err != nil {
+	if runID == "" {
+		runID = turn.runID
+	}
+	if err := r.stopWorkers(ctx, convID, runID, false); err != nil {
 		return err
 	}
-	r.cancelsMu.Lock()
-	var cancels []context.CancelFunc
-	for _, a := range agents {
-		if runID != "" && a.RunID != runID {
-			continue
-		}
-		if c := r.cancels[a.ID]; c != nil {
-			cancels = append(cancels, c)
-		}
-	}
-	r.cancelsMu.Unlock()
-	for _, c := range cancels {
-		c()
-	}
 	r.gw.RecordAgentEvent(audit.EventAgentCancel, "agent",
-		audit.Detail{"conversation": convID, "how": "stop-turn", "workers": len(cancels)},
-		audit.OutcomeOk)
+		audit.Detail{"conversation": convID, "how": "stop-turn"}, audit.OutcomeOk)
 	return nil
 }
 
@@ -902,20 +954,6 @@ func (r *Runtime) StopRun(ctx context.Context, convID, runID string) error {
 func strArg(args map[string]any, key string) string {
 	v, _ := args[key].(string)
 	return v
-}
-
-// turnCtx mengembalikan conversation + orchestrator id untuk giliran yang
-// sedang berjalan.
-func (r *Runtime) turnCtx() (convID, orchID string) {
-	r.turnStateMu.Lock()
-	defer r.turnStateMu.Unlock()
-	return r.curConvID, r.curOrchID
-}
-
-func (r *Runtime) setTurnCtx(convID, orchID string) {
-	r.turnStateMu.Lock()
-	defer r.turnStateMu.Unlock()
-	r.curConvID, r.curOrchID = convID, orchID
 }
 
 // Recovery menandai worker yang masih aktif dari proses sebelumnya sebagai

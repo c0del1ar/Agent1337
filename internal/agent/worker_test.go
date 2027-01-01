@@ -416,8 +416,8 @@ func TestOrchestratorSurvivesWorkerFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
-	if _, _, err := rt.Op(ctx, "agent_spawn", map[string]any{
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
+	if _, _, err := rt.Op(withAgentCaller(ctx, caller), "agent_spawn", map[string]any{
 		"objective": "pekerjaan yang pasti gagal", "role": "scout",
 	}); err != nil {
 		t.Fatalf("agent_spawn: %v", err)
@@ -445,7 +445,7 @@ func TestOrchestratorSurvivesWorkerFailure(t *testing.T) {
 	}
 
 	// Parent harus tetap bisa mengoleksi —dan itu harus melaporkan kegagalan.
-	out, _, err := rt.Op(ctx, "agent_collect", map[string]any{"agent_id": wID})
+	out, _, err := rt.Op(withAgentCaller(ctx, caller), "agent_collect", map[string]any{"agent_id": wID})
 	if err != nil {
 		t.Fatalf("collect pada worker gagal: %v", err)
 	}
@@ -468,7 +468,7 @@ func TestOrchestratorSurvivesWorkerFailure(t *testing.T) {
 
 	// Kegagalan worker harus membebaskan budget: cap=1, jadi spawn berikutnya
 	// harus diterima.
-	if _, _, err := rt.Op(ctx, "agent_spawn", map[string]any{
+	if _, _, err := rt.Op(withAgentCaller(ctx, caller), "agent_spawn", map[string]any{
 		"objective": "pekerjaan kedua", "role": "scout",
 	}); err != nil {
 		t.Errorf("worker gagal tidak membebaskan budget worker: %v", err)
@@ -575,9 +575,9 @@ func TestMailboxMessageReadByWorker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
 
-	if _, _, err := rt.Op(context.Background(), "agent_spawn", map[string]any{
+	if _, _, err := rt.Op(withAgentCaller(context.Background(), caller), "agent_spawn", map[string]any{
 		"objective": "Periksa satu hal.", "role": "scout",
 	}); err != nil {
 		t.Fatalf("agent_spawn: %v", err)
@@ -588,7 +588,7 @@ func TestMailboxMessageReadByWorker(t *testing.T) {
 	}
 	workerID := kids[0].ID
 
-	if _, _, err := rt.Op(context.Background(), "agent_send", map[string]any{
+	if _, _, err := rt.Op(withAgentCaller(context.Background(), caller), "agent_send", map[string]any{
 		"agent_id": workerID, "text": "FOKUS: port 443 saja",
 	}); err != nil {
 		t.Fatalf("agent_send: %v", err)
@@ -695,9 +695,9 @@ func TestMailboxPersistsToDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
 
-	if _, _, err := rt.Op(context.Background(), "agent_spawn", map[string]any{
+	if _, _, err := rt.Op(withAgentCaller(context.Background(), caller), "agent_spawn", map[string]any{
 		"objective": "x", "role": "scout",
 	}); err != nil {
 		t.Fatalf("agent_spawn: %v", err)
@@ -707,7 +707,7 @@ func TestMailboxPersistsToDB(t *testing.T) {
 		t.Fatal("tidak ada worker")
 	}
 	w := kids[0].ID
-	if _, _, err := rt.Op(context.Background(), "agent_send", map[string]any{
+	if _, _, err := rt.Op(withAgentCaller(context.Background(), caller), "agent_send", map[string]any{
 		"agent_id": w, "text": "pesan untuk worker",
 	}); err != nil {
 		t.Fatalf("agent_send: %v", err)
@@ -749,17 +749,17 @@ func TestSpawnRespectsConcurrentWorkerCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
 
 	for i := 0; i < MaxConcurrentWorkers; i++ {
-		if _, _, err := rt.Op(context.Background(), "agent_spawn", map[string]any{
+		if _, _, err := rt.Op(withAgentCaller(context.Background(), caller), "agent_spawn", map[string]any{
 			"objective": fmt.Sprintf("worker %d", i), "role": "scout",
 		}); err != nil {
 			t.Fatalf("spawn ke-%d ditolak padahal masih di bawah cap: %v", i+1, err)
 		}
 	}
 	// Satu lagi harus ditolak karena cap penuh.
-	_, _, err = rt.Op(context.Background(), "agent_spawn", map[string]any{
+	_, _, err = rt.Op(withAgentCaller(context.Background(), caller), "agent_spawn", map[string]any{
 		"objective": "kelebihan", "role": "scout",
 	})
 	if err == nil {
@@ -951,7 +951,7 @@ func TestAgentOpErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
 
 	cases := []struct {
 		name string
@@ -966,7 +966,7 @@ func TestAgentOpErrors(t *testing.T) {
 		{"send ke id tak ada", "agent_send", map[string]any{"agent_id": "ag_nope", "text": "hi"}},
 	}
 	for _, c := range cases {
-		if _, _, err := rt.Op(context.Background(), c.op, c.args); err == nil {
+		if _, _, err := rt.Op(withAgentCaller(context.Background(), caller), c.op, c.args); err == nil {
 			t.Errorf("%s: Op(%s) tidak mengembalikan error", c.name, c.op)
 		}
 	}
@@ -1008,8 +1008,8 @@ func TestAgentOpsCreateNoTasks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
-	if _, _, err := rt.Op(context.Background(), "agent_spawn", map[string]any{
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
+	if _, _, err := rt.Op(withAgentCaller(context.Background(), caller), "agent_spawn", map[string]any{
 		"objective": "x", "role": "scout",
 	}); err != nil {
 		t.Fatalf("agent_spawn: %v", err)
@@ -1065,8 +1065,8 @@ func TestWorkerTasksLandInParentConversation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
-	if _, _, err := rt.Op(context.Background(), "agent_spawn", map[string]any{
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
+	if _, _, err := rt.Op(withAgentCaller(context.Background(), caller), "agent_spawn", map[string]any{
 		"objective": "Cari host hidup di 127.0.0.1", "role": "scout",
 	}); err != nil {
 		t.Fatalf("agent_spawn: %v", err)
@@ -1173,10 +1173,10 @@ func TestEveryAgentMessageIsAudited(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
 	// Lewati gateway, sama seperti model: gateway yang mengaudit pemanggilan
 	// tool, jadi spawn harus lewat sana supaya agent.spawn masuk audit.
-	if res := rt.gw.Execute(context.Background(), "agent_spawn", map[string]any{
+	if res := rt.gw.Execute(withAgentCaller(context.Background(), caller), "agent_spawn", map[string]any{
 		"objective": "kerjakan ini", "role": "scout",
 	}, convID, nil); res.Error != "" {
 		t.Fatalf("agent_spawn lewat gateway: %s", res.Error)
@@ -1329,7 +1329,7 @@ func TestTerminalStatusNeverPrecedesResult(t *testing.T) {
 	}
 
 	// Dan collect tidak boleh menuntut parent menebak-nebak.
-	sum, _, err := rt.Op(ctx, "agent_collect", map[string]any{"agent_id": "ag_w"})
+	sum, _, err := rt.Op(withAgentCaller(ctx, agentCaller{AgentID: "ag_o", ConvID: convID}), "agent_collect", map[string]any{"agent_id": "ag_w"})
 	if err != nil {
 		t.Fatalf("collect: %v", err)
 	}
@@ -1366,7 +1366,7 @@ func TestCollectOnRunningWorkerIsNotAnError(t *testing.T) {
 	rt := New(gateway.New(db, nil, taskmgr.New(db, d, nil), nil), db,
 		func(context.Context) (*llm.Client, error) { return nil, nil }, nil, nil)
 
-	sum, _, err := rt.Op(ctx, "agent_collect", map[string]any{"agent_id": "ag_w"})
+	sum, _, err := rt.Op(withAgentCaller(ctx, agentCaller{AgentID: "ag_o", ConvID: convID}), "agent_collect", map[string]any{"agent_id": "ag_w"})
 	if err != nil {
 		t.Fatalf("collect pada worker berjalan harusnya bukan error: %v", err)
 	}
@@ -1496,8 +1496,8 @@ func TestWorkerPartialResultStillReported(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
-	if _, _, err := rt.Op(ctx, "agent_spawn", map[string]any{
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
+	if _, _, err := rt.Op(withAgentCaller(ctx, caller), "agent_spawn", map[string]any{
 		"objective": "petakan port terbuka", "role": "scout",
 	}); err != nil {
 		t.Fatalf("agent_spawn: %v", err)

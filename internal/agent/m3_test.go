@@ -531,7 +531,7 @@ func TestConcurrentSpawnsRespectCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("beginTurn: %v", err)
 	}
-	rt.setTurnCtx(convID, orchID)
+	caller := agentCaller{ConvID: convID, AgentID: orchID, Orchestrator: true}
 
 	const attempts = 20
 	var wg sync.WaitGroup
@@ -540,7 +540,7 @@ func TestConcurrentSpawnsRespectCap(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, _, err := rt.Op(context.Background(), "agent_spawn", map[string]any{
+			_, _, err := rt.Op(withAgentCaller(context.Background(), caller), "agent_spawn", map[string]any{
 				"objective": fmt.Sprintf("race worker %d", i), "role": "scout",
 			})
 			if err != nil {
@@ -946,10 +946,10 @@ func TestAgentAskToTerminalTargetFails(t *testing.T) {
 	mustAgent(t, db, "ag_dead", convID, store.AgentRoleWorker, store.AgentStatusDone)
 	rt := New(gateway.New(db, nil, taskmgr.New(db, d, nil), nil), db,
 		func(context.Context) (*llm.Client, error) { return nil, nil }, nil, nil)
-	rt.setTurnCtx(convID, "ag_orch")
+	caller := agentCaller{ConvID: convID, AgentID: "ag_orch", Orchestrator: true}
 
 	start := time.Now()
-	_, _, err = rt.Op(context.Background(), "agent_ask", map[string]any{
+	_, _, err = rt.Op(withAgentCaller(context.Background(), caller), "agent_ask", map[string]any{
 		"agent_id": "ag_dead", "question": "halo?",
 	})
 	if err == nil {
@@ -976,9 +976,9 @@ func TestAgentAskSelfFails(t *testing.T) {
 	mustAgent(t, db, "ag_orch", convID, store.AgentRoleOrchestrator, store.AgentStatusRunning)
 	rt := New(gateway.New(db, nil, taskmgr.New(db, d, nil), nil), db,
 		func(context.Context) (*llm.Client, error) { return nil, nil }, nil, nil)
-	rt.setTurnCtx(convID, "ag_orch")
+	caller := agentCaller{ConvID: convID, AgentID: "ag_orch", Orchestrator: true}
 
-	_, _, err = rt.Op(context.Background(), "agent_ask", map[string]any{
+	_, _, err = rt.Op(withAgentCaller(context.Background(), caller), "agent_ask", map[string]any{
 		"agent_id": "ag_orch", "question": "hello me?",
 	})
 	if err == nil {
@@ -1099,7 +1099,6 @@ func TestBroadcastSkipsSelfAndTerminal(t *testing.T) {
 	mustAgent(t, db, "ag_dead", convID, store.AgentRoleWorker, store.AgentStatusDone)
 	rt := New(gateway.New(db, nil, taskmgr.New(db, d, nil), nil), db,
 		func(context.Context) (*llm.Client, error) { return nil, nil }, nil, nil)
-	rt.setTurnCtx(convID, "ag_orch")
 
 	ctx := withAgentCaller(context.Background(), agentCaller{AgentID: "ag_me", ConvID: convID})
 	sum, _, err := rt.Op(ctx, "broadcast", map[string]any{"text": "halo semua"})
@@ -1131,12 +1130,9 @@ func TestResolveCallerPrecedence(t *testing.T) {
 	defer db.Close()
 	rt := New(gateway.New(db, nil, taskmgr.New(db, d, nil), nil), db,
 		func(context.Context) (*llm.Client, error) { return nil, nil }, nil, nil)
-	rt.setTurnCtx("conv_turn", "ag_turn_orch")
-
-	// Tanpa caller identity: fallback ke konteks giliran.
 	conv, ag := rt.resolveCaller(context.Background())
-	if conv != "conv_turn" || ag != "ag_turn_orch" {
-		t.Errorf("fallback turnCtx = (%q,%q), ingin (conv_turn,ag_turn_orch)", conv, ag)
+	if conv != "" || ag != "" {
+		t.Errorf("unscoped caller = (%q,%q), want empty identity", conv, ag)
 	}
 
 	// Dengan caller identity (worker): identity MENANG — inilah yang

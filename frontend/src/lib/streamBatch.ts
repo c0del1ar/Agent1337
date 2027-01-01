@@ -62,6 +62,7 @@ export function createStreamBatcher(opts: StreamBatcherOptions): StreamBatcher {
     const last = queue[queue.length - 1];
     if (
       last &&
+      !last.event.sequence && !item.event.sequence &&
       last.kind === item.kind &&
       last.event.convId === item.event.convId &&
       last.event.msgId === item.event.msgId

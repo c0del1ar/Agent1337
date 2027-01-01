@@ -100,7 +100,7 @@ export interface ChatMessageRow {
 
 export interface ConversationDetail extends Conversation {
   messages: ChatMessageRow[];
-  activeTurn?: { runId: string; messageId: string; startedAt: number };
+  activeTurn?: { runId: string; messageId: string; startedAt: number; playback?: ChatPlaybackEvent[] };
 }
 
 // ---- chat events ----
@@ -119,6 +119,7 @@ export interface ChatTurnStartEvent {
 }
 
 export interface ChatDeltaEvent {
+  sequence?: number;
   convId: string;
   msgId: string;
   delta: string;
@@ -126,12 +127,14 @@ export interface ChatDeltaEvent {
 
 /** Fragmen thinking model (reasoning_content/reasoning) selama giliran. */
 export interface ChatThoughtEvent {
+  sequence?: number;
   convId: string;
   msgId: string;
   delta: string;
 }
 
 export interface ChatToolEvent {
+  sequence?: number;
   convId: string;
   msgId: string;
   tool: string;
@@ -158,6 +161,7 @@ export interface ChatDoneEvent {
 
 /** Stream putus di tengah: attempt baru meregenerasi dari awal — UI membuang teks in-flight. */
 export interface ChatResetEvent {
+  sequence?: number;
   convId: string;
   msgId?: string;
   replacement?: string;
@@ -165,6 +169,7 @@ export interface ChatResetEvent {
 
 /** Koneksi provider terputus; loop menunggu backoff sebelum mencoba ulang. */
 export interface ChatRetryEvent {
+  sequence?: number;
   convId: string;
   msgId?: string;
   attempt: number;
@@ -209,6 +214,7 @@ export interface AskUserEvent {
 
 
 export interface ChatContextEvent {
+  sequence?: number;
   convId: string;
   runId: string;
   estimatedTokens: number;
@@ -261,3 +267,14 @@ export interface ChatContextEvent {
     paused?: boolean;
   };
 }
+
+
+// A bounded snapshot of events for a single active response.
+export type ChatPlaybackEvent = { sequence: number } & (
+  | { name: "chat:delta"; payload: ChatDeltaEvent }
+  | { name: "chat:thought"; payload: ChatThoughtEvent }
+  | { name: "chat:tool"; payload: ChatToolEvent }
+  | { name: "chat:reset"; payload: ChatResetEvent }
+  | { name: "chat:retry"; payload: ChatRetryEvent }
+  | { name: "chat:context"; payload: ChatContextEvent }
+);

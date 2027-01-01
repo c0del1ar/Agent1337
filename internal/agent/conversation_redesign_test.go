@@ -27,8 +27,7 @@ func TestChatReceiptIsDurableAndQueuedInputStaysOutOfActiveContext(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt.turnMu.Lock()
-	defer rt.turnMu.Unlock()
+	rt.conversationLimit = 0
 
 	submission := Submission{ID: "stable", ConversationID: conv.ID, Text: "Future request",
 		Inputs: []store.MessageInput{{ID: "paste", Name: "Pasted text", Kind: "paste", Text: "FUTURE BODY"}}}
@@ -180,6 +179,10 @@ func TestContextBudgetStopKeepsRecordedWork(t *testing.T) {
 	rt, db, events := newTestRuntimeWithLLM(t, "")
 	rt.summarize = nil // Exercise local compaction without an extra provider call.
 	var requests atomic.Int32
+	conv, err := db.CreatePrivateConversation(t.Context(), "Workshop notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if requests.Add(1) > 1 {
 			t.Error("a provider request was sent over the context budget")
@@ -188,7 +191,12 @@ func TestContextBudgetStopKeepsRecordedWork(t *testing.T) {
 		}
 		// A newly arrived note cannot be dropped with the tool exchange.
 		// Even after compaction the next request would be over budget.
-		_, recipient := rt.turnCtx()
+		agents, err := db.ListAgentsByConversation(t.Context(), conv.ID)
+		if err != nil || len(agents) != 1 {
+			t.Errorf("fixture orchestrator: got %d agents, error %v", len(agents), err)
+			return
+		}
+		recipient := agents[0].ID
 		if err := db.InsertAgentMessage(t.Context(), store.AgentMessage{
 			ID: "note", FromAgent: recipient, ToAgent: recipient, Kind: store.AgentMsgMessage,
 			Content: strings.Repeat("workshop notes ", 32<<10), CreatedAt: 1,
@@ -209,10 +217,7 @@ func TestContextBudgetStopKeepsRecordedWork(t *testing.T) {
 	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
 		t.Fatal(err)
 	}
-	conv, err := db.CreatePrivateConversation(ctx, "Workshop notes", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	if err := rt.Send(ctx, conv.ID, "Review the workshop notes", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -238,8 +243,17 @@ func TestContextBudgetStopKeepsRecordedWork(t *testing.T) {
 func TestContextBudgetStopEmitsNoSuccessfulAdjustment(t *testing.T) {
 	rt, db, events := newTestRuntimeWithLLM(t, "")
 	rt.summarize = nil
+	conv, err := db.CreatePrivateConversation(t.Context(), "Workshop notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, recipient := rt.turnCtx()
+		agents, err := db.ListAgentsByConversation(t.Context(), conv.ID)
+		if err != nil || len(agents) != 1 {
+			t.Errorf("fixture orchestrator: got %d agents, error %v", len(agents), err)
+			return
+		}
+		recipient := agents[0].ID
 		if err := db.InsertAgentMessage(t.Context(), store.AgentMessage{
 			ID: "note", FromAgent: recipient, ToAgent: recipient, Kind: store.AgentMsgMessage,
 			Content: strings.Repeat("workshop notes ", 32<<10), CreatedAt: 1,
@@ -257,10 +271,7 @@ func TestContextBudgetStopEmitsNoSuccessfulAdjustment(t *testing.T) {
 	if err := db.SetSetting(ctx, gateway.SettingToolDeny, `".*"`); err != nil {
 		t.Fatal(err)
 	}
-	conv, err := db.CreatePrivateConversation(ctx, "Workshop notes", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	if err := rt.Send(ctx, conv.ID, "Review the workshop notes", nil); err != nil {
 		t.Fatal(err)
 	}

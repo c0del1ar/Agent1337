@@ -413,11 +413,12 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		}
 	}
 	if gated && (mode == ModeCautious || verdict.NeedsApproval()) {
-		// Preview diff untuk tool file-harness (edit_file/write_file):
-		// user melihat APA yang berubah sebelum menyetujui. Best-effort —
-		// tanpa diff, kartu tetap menampilkan params seperti biasa.
-		if d := tools.ApprovalDiff(tool.Name, clean); d != "" {
-			clean["diff"] = d
+		diff, fileApproval, err := tools.PrepareFileApproval(tool.Name, clean)
+		if err != nil {
+			return Result{Status: "error", Error: err.Error()}
+		}
+		if diff != "" {
+			clean["diff"] = diff
 		}
 		// Extra jalur parkir harus sama lengkapnya dengan jalur langsung:
 		// task kelas offensive (template_scan dsb.) disetujui user lalu
@@ -425,7 +426,7 @@ func (g *Gateway) Execute(ctx context.Context, toolName string, args map[string]
 		// target terbuang hilang diam-diam.
 		t, err := g.tasks.SubmitPendingExtraWithRun(tool, clean, convID,
 			RunIDFromContext(ctx), verdict,
-			g.taskExtras(ctx, convID, authHdr, hasAuth, sv.omitted))
+			mergeExtra(g.taskExtras(ctx, convID, authHdr, hasAuth, sv.omitted), fileApproval))
 		if err != nil {
 			g.log.Error("gateway: submit pending task", "err", err)
 			return Result{Status: "error", Error: "gagal membuat task tertunda: " + err.Error()}

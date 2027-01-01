@@ -82,6 +82,22 @@ export interface SidebarProps {
   devPanel?: ReactNode;
 }
 
+function ConversationActivity({ id }: { id: string }) {
+  const pendingApproval = useTaskStore((state) => Object.values(state.tasks).some(
+    (task) => task.conversationId === id && task.status === "pending_confirmation",
+  ));
+  const activity = useChatStore((state) => {
+    const turn = state.activeConvId === id ? state : state.backgroundTurns[id];
+    if (turn?.asks.length || turn?.elicitations.length) return "Needs input";
+    if (pendingApproval) return "Needs approval";
+    if (turn?.streaming) return "Running";
+    if (state.queue.some((item) => item.convId === id)) return "Queued";
+    if (turn?.chatError) return "Failed";
+    return "";
+  });
+  return activity ? <span className="conv-activity" title={activity}>{activity}</span> : null;
+}
+
 export function Sidebar({
   collapsed,
   open,
@@ -249,11 +265,16 @@ export function Sidebar({
       ? "Close this private session? Its history, artifacts, traffic, and browser profile will be discarded."
       : `Delete conversation "${label}"? This cannot be undone.`;
     if (!window.confirm(message)) return;
-    await conversationDelete(id);
+    try {
+      await conversationDelete(id);
+    } catch (error) {
+      toast.error("Could not delete conversation", errorText(error));
+      return;
+    }
+    if (useChatStore.getState().activeConvId === id) reset();
     dropDraft(id);
     const latest = useChatStore.getState().conversations;
     setConversations(latest.filter((c) => c.id !== id));
-    if (useChatStore.getState().activeConvId === id) reset();
   };
 
   const newChatIn = (wsId: string | null) => {
@@ -474,6 +495,7 @@ export function Sidebar({
                 aria-current={c.id === activeConvId ? "page" : undefined}
               >
                 <span className="task-list-name">{c.title || "New chat"}</span>
+                <ConversationActivity id={c.id} />
                 {hasDraft && (
                   <span className="conv-draft-dot" title="Unsent draft" aria-label="Has unsent draft" />
                 )}

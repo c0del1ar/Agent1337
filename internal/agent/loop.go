@@ -198,12 +198,17 @@ func (c *streamCoalescer) discard() {
 	c.last = time.Now()
 }
 
+type turnClientKey struct{}
+
 // runAgentLoop menjalankan loop tool-calling sampai model menjawab final,
 // dibatalkan, atau gagal. Tidak ada batas jumlah iterasi: agen boleh terus
 // memanggil tool sampai pekerjaannya selesai.
 func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	var out loopOutcome
 	client := spec.client
+	if client == nil {
+		client, _ = ctx.Value(turnClientKey{}).(*llm.Client)
+	}
 	if client == nil {
 		c, err := r.client(ctx)
 		if err != nil {
@@ -212,6 +217,8 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		}
 		client = c
 	}
+	// Detached workers keep the provider selected by their parent Run.
+	ctx = context.WithValue(ctx, turnClientKey{}, client)
 
 	var (
 		content       string
@@ -228,7 +235,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 	// Identitas pemanggil dilampirkan SEKALI di awal, bukan per Execute:
 	// seluruh tool call dalam loop ini milik agen yang sama.
 	if spec.agentID != "" {
-		ctx = withAgentCaller(ctx, agentCaller{AgentID: spec.agentID, ConvID: spec.taskConvID})
+		ctx = withAgentCaller(ctx, agentCaller{AgentID: spec.agentID, ConvID: spec.taskConvID, Orchestrator: spec.emit})
 	}
 
 	for i := 0; ; i++ {
@@ -260,9 +267,9 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 			thoughts *streamCoalescer
 		)
 		if spec.emit {
-			deltas = newStreamCoalescer(r.emit, "chat:delta", spec.convID, spec.msgID, spec.streamInterval)
+			deltas = newStreamCoalescer(chatEmitter(r.emitLive), "chat:delta", spec.convID, spec.msgID, spec.streamInterval)
 			if spec.showThoughts {
-				thoughts = newStreamCoalescer(r.emit, "chat:thought", spec.convID, spec.msgID, spec.streamInterval)
+				thoughts = newStreamCoalescer(chatEmitter(r.emitLive), "chat:thought", spec.convID, spec.msgID, spec.streamInterval)
 			}
 		}
 		flushStream := func() {
@@ -296,7 +303,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 				// "terkirim" — event hanya diterbitkan setelah request benar-
 				// benar dibentuk, dan di sini ctx masih hidup.
 				if spec.emit && r.emit != nil && spec.runID != "" && inTurnCompaction.latest != nil && ctx.Err() == nil {
-					r.emit.Emit("chat:context", chatContextPayload{
+					r.emitLive("chat:context", chatContextPayload{
 						ConvID: spec.convID, RunID: spec.runID,
 						ContextUsage: ContextUsage{InTurn: inTurnCompaction.latest},
 					})
@@ -333,7 +340,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 		if spec.textOnly {
 			result, err = client.StreamTextWithRetry(ctx, request, onStream, func(retry llm.TextRetryNotice) {
 				if spec.emit && r.emit != nil {
-					r.emit.Emit("chat:retry", retryPayload{
+					r.emitLive("chat:retry", retryPayload{
 						ConvID: spec.convID, MsgID: spec.msgID,
 						Attempt: retry.Attempt, Max: retry.Max,
 						RetryAt: retry.RetryAt.UnixMilli(), Error: friendlyTurnError(retry.Cause),
@@ -349,7 +356,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 					thoughts.discard()
 					deltas.discard()
 					if spec.emit {
-						r.emit.Emit("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
+						r.emitLive("chat:reset", resetPayload{ConvID: spec.convID, MsgID: spec.msgID})
 					}
 				})
 				// Iterasi berakhir (normal, error, atau akan retry): sisa buffer
@@ -360,7 +367,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 					break
 				}
 				if spec.emit {
-					r.emit.Emit("chat:retry", retryPayload{
+					r.emitLive("chat:retry", retryPayload{
 						ConvID: spec.convID, MsgID: spec.msgID,
 						Attempt: outer + 1, Max: streamOuterRetries, Error: err.Error(),
 					})
@@ -449,7 +456,7 @@ func (r *Runtime) runAgentLoop(ctx context.Context, spec loopSpec) loopOutcome {
 				// Semua call diumumkan sebelum satu pun dijalankan, supaya
 				// UI menunjukkan langkah yang sebenarnya sedang berjalan —
 				// bukan cuma yang kebetulan selesai duluan.
-				r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, Args: args[i]})
+				r.emitLive("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, Args: args[i]})
 			}
 		}
 
@@ -603,7 +610,7 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 			tr.Summary = marshalJSON(summary)
 			tr.Artifacts = arts
 			if spec.emit {
-				r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: summary.Status})
+				r.emitLive("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID, Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: summary.Status})
 			}
 		} else {
 			tr.Error = "menunggu task: " + waitErr.Error()
@@ -614,7 +621,7 @@ func (r *Runtime) executeToolCall(ctx context.Context, spec loopSpec, call llm.T
 		if spec.emit {
 			// Utility sinkron juga wajib menutup baris timeline-nya —
 			// tanpa event ini baris "Running…" tidak pernah selesai.
-			r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+			r.emitLive("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
 				Tool: call.Function.Name, Args: args, Status: res.Summary.Status})
 		}
 	}
@@ -658,7 +665,7 @@ func (r *Runtime) awaitGateDecision(ctx context.Context, spec loopSpec, call llm
 	// pending (Allow/Deny inline), lalu status berikutnya mengalir
 	// lewat taskStore join tanpa event tambahan.
 	if spec.emit {
-		r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+		r.emitLive("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
 			Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: "pending_confirmation"})
 	}
 
@@ -701,7 +708,7 @@ func (r *Runtime) awaitGateDecision(ctx context.Context, spec loopSpec, call llm
 		tr.Error = "the user did not approve this call (denied or canceled) — do not retry it; " +
 			"continue the job another way or ask the user how to proceed"
 		if spec.emit {
-			r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+			r.emitLive("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
 				Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: "rejected"})
 		}
 		return tr
@@ -718,7 +725,7 @@ func (r *Runtime) awaitGateDecision(ctx context.Context, spec loopSpec, call llm
 	tr.Summary = marshalJSON(summary)
 	tr.Artifacts = arts
 	if spec.emit {
-		r.emit.Emit("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
+		r.emitLive("chat:tool", toolPayload{ConvID: spec.convID, MsgID: spec.msgID,
 			Tool: call.Function.Name, Args: args, TaskID: res.TaskID, Status: summary.Status})
 	}
 	return tr

@@ -762,6 +762,9 @@ export function Composer({ disabled, onEnsureConversation, onOpenSettings, onMan
       {queuedHere.length > 0 && (
         <details className="composer-queue-disclosure">
           <summary>Queue · {queuedHere.length}</summary>
+          <span className="composer-queue-reason">
+            {streaming ? "Waiting for this conversation" : "Waiting for a conversation slot"}
+          </span>
           <div className="composer-queue">
           {queuedHere.map((q) => (
             <span key={q.id} className="queue-chip" title={q.text}>

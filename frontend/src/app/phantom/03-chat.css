@@ -1805,3 +1805,17 @@
 .pp-chat .chat-response-outcome p {
   margin: var(--space-1) 0 0;
 }
+
+.conv-activity {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.composer-queue-reason {
+  display: block;
+  margin-block: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}

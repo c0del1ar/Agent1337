@@ -36,7 +36,7 @@ function deferred<T>(): Deferred<T> {
 
 describe("turn flow — optimistic start, tool trail, cleanup", () => {
   beforeEach(() => {
-    useChatStore.getState().reset();
+    useChatStore.setState(useChatStore.getInitialState(), true);
     vi.restoreAllMocks();
     setActiveConv();
   });

@@ -22,7 +22,7 @@ const setActiveConv = (messages: unknown[] = []) =>
 
 describe("turn start from a non-composer trigger", () => {
   beforeEach(() => {
-    useChatStore.getState().reset();
+    useChatStore.setState(useChatStore.getInitialState(), true);
     setActiveConv();
   });
 
@@ -85,7 +85,7 @@ describe("turn start from a non-composer trigger", () => {
 
 describe("hand-off from live turn to persisted history", () => {
   beforeEach(() => {
-    useChatStore.getState().reset();
+    useChatStore.setState(useChatStore.getInitialState(), true);
     setActiveConv();
     vi.restoreAllMocks();
   });

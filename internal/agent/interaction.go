@@ -204,8 +204,7 @@ func (r *Runtime) isOrchestratorCall(ctx context.Context) bool {
 	if !ok || c.AgentID == "" {
 		return true
 	}
-	_, orchID := r.turnCtx()
-	return orchID == "" || c.AgentID == orchID
+	return c.Orchestrator
 }
 
 // todoContextBlock merakit bagian konteks untuk daftar kerja yang sudah

@@ -20,6 +20,7 @@ export function PerformanceSettingsTab({ smartAgent, onToggleSmartAgent }: Props
         <summary>Current resource limits</summary>
         <div className="settings-kv-list">
           {[
+            ["Active conversations", smartAgent ? "1" : "2"],
             ["Per-tool concurrency", smartAgent ? "2" : "Tool default"],
             ["Parallel tool calls", smartAgent ? "2" : "4"],
             ["Live agents", smartAgent ? "3" : "10"],
