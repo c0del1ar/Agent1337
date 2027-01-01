@@ -767,13 +767,41 @@ func (r decodedRequest) text() string {
 	return strings.Join(parts, "\x01")
 }
 
+// TestDecodedRequestRecoversEscapedCharacters: karakter yang di-escape JSON
+// oleh encoding/json (Ia memakai escaping HTML default: & < > menjadi
+// \u0026 \u003c \u003e) dan backslash path Windows harus pulih persis
+// setelah decodeRequest. Karakter ini TIDAK dipakai di nama folder nyata
+// karena '<' '>' bukan nama yang sah di Win32; ini contoh JSON in-memory.
+func TestDecodedRequestRecoversEscapedCharacters(t *testing.T) {
+	original := "--- C:\\work\\temp&root <prod> \"quoted\" ---\n"
+	bodyBytes, err := json.Marshal(map[string]any{
+		"messages": []map[string]any{{"role": "user", "content": original}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(bodyBytes)
+	// json.Marshal HTML-escapes these; the raw body no longer contains the
+	// literal characters, which is exactly why comparisons must be decoded.
+	if !strings.Contains(body, `\u0026`) || !strings.Contains(body, `\u003c`) || !strings.Contains(body, `\\`) {
+		t.Fatalf("fixture did not JSON-escape the characters as expected: %s", body)
+	}
+	decoded := decodeRequest(t, capturedChatRequest{body: body})
+	if got := decoded.messages[0].content; got != original {
+		t.Fatalf("decoded content = %q, want %q", got, original)
+	}
+}
+
 // TestProviderBoundaryMatchesDocumentedDisclosure: setiap baris tabel
 // "Provider boundary" (DESIGN/SECURITY.md §7) diperiksa terhadap body
 // permintaan yang BENAR-BENAR dikirim, setelah DIDEKODE. Dokumen tidak boleh
 // menyatakan "tidak pernah dikirim" untuk sesuatu yang dikirim, dan tidak
 // boleh menyembunyikan sesuatu yang dikirim. Fixture sintetis; tidak ada data
-// user. Jalankan juga dengan TMPDIR yang memuat karakter yang di-escape JSON
-// ('&', '<', spasi) supaya perbandingan path terbukti portabel.
+// user. Folder kerja memakai '&' dan spasi — keduanya valid di Win32 dan
+// keduanya cukup untuk membuktikan perbandingan path tidak boleh lewat body
+// mentah (json.Marshal meng-escape '&' menjadi \u0026). Karakter ter-escape
+// lain ('<', '>', '"', backslash) diuji di TestDecodedRequestRecoversEscaped
+// Characters tanpa membuat direktori dengan nama yang tidak valid di Windows.
 func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
 	// A root whose path contains characters json.Marshal escapes. Decoding
 	// must recover the path exactly; a raw-body search cannot.
@@ -781,7 +809,7 @@ func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	escaped := filepath.Join(root, "temp&root <prod> area")
+	escaped := filepath.Join(root, "temp&root prod area")
 	if err := os.Mkdir(escaped, 0700); err != nil {
 		t.Fatal(err)
 	}
