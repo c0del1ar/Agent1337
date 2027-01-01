@@ -48,10 +48,15 @@
   what happened at the provider is reported for **this adjustment only** —
   after a failed attempt, later adjustments say the provider was not asked
   about the exchanges they just dropped, without implying the earlier ones
-  were never sent. A failure pauses further summary requests for the rest
-  of the turn; the notice says so on the failing adjustment itself. The
-  estimate is labeled as an estimate; it is not the provider's token count.
-  Your transcript keeps everything that was left out of a request.
+  were never sent. A failed provider request starts a one-minute pause on
+  further summary requests for that **conversation** — a time-based pause,
+  not tied to the turn: it can expire part-way through a turn (later
+  adjustments then ask the provider again) and it can still be in effect
+  when the next turn starts (which then makes no summary request until it
+  expires). The notice says so on the failing adjustment itself and on any
+  adjustment made while the pause is active. The estimate is labeled as an
+  estimate; it is not the provider's token count. Your transcript keeps
+  everything that was left out of a request.
 - **Private sessions** are ephemeral: state is discarded when the session is
   closed or on startup/shutdown. See
   [DATA_PRIVACY_TROUBLESHOOTING.md](DATA_PRIVACY_TROUBLESHOOTING.md).
@@ -105,6 +110,9 @@
 - **Summary refresh outcomes.** Only a **failed provider request** pauses
   further summary requests for that conversation for one minute
   (**paused briefly**), and only that case is reported as **failed**. The
+  pause is conversation-level and time-based: it can expire mid-turn, and
+  it can still be active on the next turn, which then asks the provider for
+  no summary until it expires. The
   last usable saved summary, its format version and coverage boundary are
   kept. A summary the provider left incomplete is never saved over a good
   one. Three other outcomes are deliberately **not** provider failures and

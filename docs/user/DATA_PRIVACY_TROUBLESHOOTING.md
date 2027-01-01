@@ -178,7 +178,10 @@ containing the assembled conversation context and tool definitions:
   fail differently:
   - **Saved history** (older messages, summarized once and kept with the
     conversation). Only a **failed provider request** reports **failed** and
-    pauses further summary requests for that conversation for one minute. A
+    pauses further summary requests for that conversation for one minute.
+    The pause is conversation-level and time-based: it can expire mid-turn
+    and can still be active on the next turn, which then asks the provider
+    for no summary until it expires. A
     new refresh refused locally because it would not fit the context budget
     is reported as skipped and does not pause; the earlier saved summary
     stays included if it fit, and skipping a saved summary for space is
@@ -201,9 +204,12 @@ containing the assembled conversation context and tool definitions:
     what happened at the provider for that adjustment: not asked, refused
     locally for budget, succeeded, an attempt that failed, or stopped. A
     failed or stopped attempt means an attempt was **made**; it does not prove
-    the exchanges reached the provider. A failure pauses further in-turn
-    summary requests for the rest of the turn, and the pause shows on the
-    failing adjustment itself.
+    the exchanges reached the provider. A failed provider request starts a
+    one-minute pause on further summary requests for that **conversation**
+    (the same pause as for saved history). It is time-based, not tied to the
+    turn: it can expire mid-turn so later adjustments ask again, and it can
+    still be active when the next turn starts. The pause shows on the failing
+    adjustment itself and on adjustments made while it is active.
 - **Context notices** shown in the chat (**Context adjusted for this turn**)
   contain only counts, boundaries, input receipts and estimates. They never
   include message bodies, summary text, tool arguments, outputs or file
