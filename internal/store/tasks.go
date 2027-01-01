@@ -87,6 +87,27 @@ func (d *DB) UpdateTaskStatus(ctx context.Context, id, status string, failReason
 	return nil
 }
 
+// UpdateTaskStatusIfNonTerminal is UpdateTaskStatus guarded so an already
+// terminal row can never be moved back to a nonterminal (or different)
+// status by a stale lifecycle write. It reports whether the row changed.
+func (d *DB) UpdateTaskStatusIfNonTerminal(ctx context.Context, id, status string, failReason *string, startedAt, finishedAt *int64) (bool, error) {
+	res, err := d.ExecContext(ctx, `
+		UPDATE tasks SET status = ?,
+			fail_reason = COALESCE(?, fail_reason),
+			started_at  = COALESCE(?, started_at),
+			finished_at = COALESCE(?, finished_at)
+		WHERE id = ? AND status NOT IN ('completed','completed_with_errors','failed','canceled')`,
+		status, failReason, startedAt, finishedAt, id)
+	if err != nil {
+		return false, fmt.Errorf("store: update task status: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("store: update task status: %w", err)
+	}
+	return n > 0, nil
+}
+
 // GetTask mengembalikan satu task.
 func (d *DB) GetTask(ctx context.Context, id string) (Task, error) {
 	t, err := scanTask(d.QueryRowContext(ctx, taskSelect()+` WHERE id = ?`, id))

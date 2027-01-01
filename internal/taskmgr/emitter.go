@@ -53,6 +53,10 @@ func (e *taskEmitter) waitResume() {
 
 func (e *taskEmitter) Log(level, msg string) {
 	e.waitResume()
+	e.logNoWait(level, msg)
+}
+
+func (e *taskEmitter) logNoWait(level, msg string) {
 	seq := e.t.logSeq.Add(1)
 	row := store.LogRow{Seq: seq, TS: time.Now().Unix(), Level: level, Msg: truncate(msg, 2048)}
 	e.t.ring.Add(row)
@@ -64,6 +68,11 @@ func (e *taskEmitter) Log(level, msg string) {
 }
 
 func (e *taskEmitter) logErr(msg string) { e.Log("error", msg) }
+
+// logFinal menulis error finalisasi tanpa menunggu pause gate: worker yang
+// sudah kembali tidak boleh tertahan di gate pause saat status terminal akan
+// dikunci (Pause/Resume memerlukan lifecycle lock task yang sama).
+func (e *taskEmitter) logFinal(level, msg string) { e.logNoWait(level, msg) }
 
 func (e *taskEmitter) Counter(key string, delta int64) {
 	e.waitResume()

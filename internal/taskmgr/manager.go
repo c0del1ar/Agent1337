@@ -327,34 +327,44 @@ func (m *Manager) stopWithStatus(final Status, fail string) {
 			m.cancel()
 		}
 		m.mu.Lock()
+		tasks := make([]*Task, 0, len(m.tasks))
 		for _, t := range m.tasks {
-			if !t.GetStatus().Terminal() {
-				t.Cancel()
-			}
+			tasks = append(tasks, t)
 		}
 		m.mu.Unlock()
+		for _, t := range tasks {
+			t.lifecycleMu.Lock()
+			if t.GetStatus().Terminal() {
+				t.lifecycleMu.Unlock()
+				continue
+			}
+			t.canceling.Store(true)
+			fn := t.currentCancelFunc()
+			t.lifecycleMu.Unlock()
+			if fn != nil {
+				fn()
+			}
+		}
 		m.limMu.Lock()
 		m.limStopped = true
 		m.limMu.Unlock()
 		m.limCond.Broadcast()
 		m.wg.Wait()
-		ctxB := context.Background()
 		now := time.Now().Unix()
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		for _, t := range m.tasks {
+		for _, t := range tasks {
+			t.lifecycleMu.Lock()
 			if t.GetStatus().Terminal() {
+				t.lifecycleMu.Unlock()
 				continue
 			}
-			if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(final), &fail, nil, &now); err != nil {
-				m.logger.Error("taskmgr: finalize shutdown task", "err", err)
+			if !m.setStatusLocked(t, final, fail, nil, &now) {
+				t.lifecycleMu.Unlock()
+				continue
 			}
-			t.setStatus(final, fail)
 			m.finalizeDir(t)
-			if t.RunID != "" {
-				m.runs.TaskFinished(ctxB, t.RunID, t.ID, t.Tool, string(final), fail)
-			}
-			m.emit("task:status", statusPayload{t.ID, string(final), fail})
+			m.recordTaskFinishedLocked(t, final, fail)
+			m.emitStatusLocked(t, final, fail)
+			t.lifecycleMu.Unlock()
 		}
 		// Shutdown ends bounded execution attempts; no Run stays active in
 		// a closed process. Startup recovery remains idempotent for crashes.
@@ -488,11 +498,11 @@ func (m *Manager) SubmitPendingExtraWithRun(tool *registry.Tool, params map[stri
 	// Status diparkir di memori DAN di DB supaya restart tidak
 	// resurrected menjadi running.
 	ctxB := context.Background()
-	t.setStatus(StatusPendingConfirmation, "")
-	if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusPendingConfirmation), nil, nil, nil); err != nil {
-		m.logger.Error("taskmgr: park task", "err", err)
+	t.lifecycleMu.Lock()
+	if !m.setStatusLocked(t, StatusPendingConfirmation, "", nil, nil) {
+		t.lifecycleMu.Unlock()
+		return nil, fmt.Errorf("taskmgr: task %s status %s tidak bisa diparkir", t.ID, t.GetStatus())
 	}
-
 	if runID != "" {
 		m.runs.PendingGateAdded(ctxB, runID, t.ID, tool.Name)
 	}
@@ -515,6 +525,7 @@ func (m *Manager) SubmitPendingExtraWithRun(tool *registry.Tool, params map[stri
 		}
 	})
 	t.gateMu.Unlock()
+	t.lifecycleMu.Unlock()
 	return t, nil
 }
 
@@ -526,27 +537,30 @@ func (m *Manager) Approve(id string) error {
 	if !ok {
 		return errTaskNotFound{id}
 	}
-	if !t.decideGate("approved") {
-		// Sudah diputuskan (deny/timeout) atau bukan task ber-gate.
-		return fmt.Errorf("taskmgr: task %s sudah diputuskan atau tidak ber-gate", id)
-	}
 
-	m.stopGateTimer(t)
 	ctxB := context.Background()
 	now := time.Now().Unix()
+
+	t.lifecycleMu.Lock()
+	if t.GetStatus() != StatusPendingConfirmation || !t.decideGate("approved") {
+		// Sudah diputuskan (deny/timeout/cancel) atau bukan task ber-gate.
+		t.lifecycleMu.Unlock()
+		return fmt.Errorf("taskmgr: task %s sudah diputuskan atau tidak ber-gate", id)
+	}
+	m.stopGateTimer(t)
 	if err := m.db.SetGateDecision(ctxB, id, "approved", now); err != nil {
 		m.logger.Error("taskmgr: record approval", "err", err)
 	}
-	if err := m.db.UpdateTaskStatus(ctxB, id, string(StatusQueued), nil, nil, nil); err != nil {
-		m.logger.Error("taskmgr: un-park task", "err", err)
+	if !m.setStatusLocked(t, StatusQueued, "", nil, nil) {
+		t.lifecycleMu.Unlock()
+		return fmt.Errorf("taskmgr: task %s sudah diputuskan atau tidak ber-gate", id)
 	}
-
 	if t.RunID != "" {
 		m.runs.PendingGateResolved(ctxB, t.RunID, id, t.Tool, "approved", "")
 	}
-	t.setStatus(StatusQueued, "")
 	m.emit("task:gate_decision", gateDecisionPayload{TaskID: id, Decision: "approved"})
-	m.emit("task:status", statusPayload{id, string(StatusQueued), ""})
+	m.emitStatusLocked(t, StatusQueued, "")
+	t.lifecycleMu.Unlock()
 	m.queue <- t
 	return nil
 }
@@ -555,57 +569,60 @@ func (m *Manager) Approve(id string) error {
 // canceled dengan alasan "denied_by_user" supaya agent tahu jawabannya
 // dan bisa menjelaskannya ke user.
 func (m *Manager) Deny(id, reason string) error {
-	m.mu.Lock()
-	t, ok := m.tasks[id]
-	m.mu.Unlock()
-	if !ok {
-		return errTaskNotFound{id}
+	applied, err := m.resolveDenial(id, reason)
+	if err != nil {
+		return err
 	}
-	if !t.decideGate("denied") {
+	if !applied {
 		return fmt.Errorf("taskmgr: task %s sudah diputuskan atau tidak ber-gate", id)
 	}
-	m.stopGateTimer(t)
-	m.finishDenied(t, reason)
 	return nil
 }
 
 // autoDeny menolak task yang menunggu persetujuan terlalu lama.
 func (m *Manager) autoDeny(id string) error {
+	_, err := m.resolveDenial(id, "approval_timeout")
+	return err
+}
+
+// resolveDenial menutup task ber-gate yang belum diputuskan sebagai canceled.
+// Keputusan gate, transisi status, persistence, dan notifikasi diserialisasi
+// per task; pengembalian applied=false berarti sudah diputuskan/terminal.
+func (m *Manager) resolveDenial(id, reason string) (bool, error) {
 	m.mu.Lock()
 	t, ok := m.tasks[id]
 	m.mu.Unlock()
 	if !ok {
-		return errTaskNotFound{id}
+		return false, errTaskNotFound{id}
 	}
-	if !t.decideGate("denied") {
-		return nil // user sudah memutuskan duluan
-	}
-	m.finishDenied(t, "approval_timeout")
-	return nil
-}
-
-// finishDenied menutup task yang ditolak: status canceled, fail_reason
-// dicatat, artifact folder ditutup supaya tidak ada .tmp yatim.
-func (m *Manager) finishDenied(t *Task, reason string) {
 	ctxB := context.Background()
 	now := time.Now().Unix()
+
+	t.lifecycleMu.Lock()
+	if t.GetStatus() != StatusPendingConfirmation || !t.decideGate("denied") {
+		t.lifecycleMu.Unlock()
+		return false, nil
+	}
+	m.stopGateTimer(t)
 	if err := m.db.SetGateDecision(ctxB, t.ID, "denied", now); err != nil {
 		m.logger.Error("taskmgr: record denial", "err", err)
 	}
-	fail := reason
-	if err := m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusCanceled), &fail, nil, &now); err != nil {
-		m.logger.Error("taskmgr: cancel denied task", "err", err)
+	if !m.setStatusLocked(t, StatusCanceled, reason, nil, &now) {
+		t.lifecycleMu.Unlock()
+		return false, nil
 	}
 	if t.RunID != "" {
 		m.runs.PendingGateResolved(ctxB, t.RunID, t.ID, t.Tool, "denied", reason)
 	}
-	t.setStatus(StatusCanceled, reason)
+	m.recordTaskFinishedLocked(t, StatusCanceled, reason)
 	m.finalizeDir(t)
 	m.emit("task:gate_decision", gateDecisionPayload{TaskID: t.ID, Decision: "denied", Reason: reason})
-	m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), reason})
+	m.emitStatusLocked(t, StatusCanceled, reason)
+	t.lifecycleMu.Unlock()
 	// Penolakan juga wajib sampai ke model — tanpa ini agent menutup
 	// giliran sebagai "menunggu" dan tidak pernah tahu jawabannya.
 	m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Reason: reason})
+	return true, nil
 }
 
 func (m *Manager) stopGateTimer(t *Task) {
@@ -615,6 +632,70 @@ func (m *Manager) stopGateTimer(t *Task) {
 		t.gateTimer = nil
 	}
 	t.gateMu.Unlock()
+}
+
+// updateStatusDBLocked persists one status transition while t.lifecycleMu is
+// held. The conditional SQL guard refuses to overwrite a persisted terminal
+// row; on refusal memory is reconciled to the persisted terminal state and
+// false is returned so the caller does not publish a stale transition.
+func (m *Manager) updateStatusDBLocked(t *Task, status Status, fail *string, startedAt, finishedAt *int64) bool {
+	ctxB := context.Background()
+	updated, err := m.db.UpdateTaskStatusIfNonTerminal(ctxB, t.ID, string(status), fail, startedAt, finishedAt)
+	if err != nil {
+		m.logger.Error("taskmgr: update task status", "task", t.ID, "status", status, "err", err)
+		return true
+	}
+	if updated {
+		return true
+	}
+	m.logger.Warn("taskmgr: refused stale task status transition", "task", t.ID, "status", status)
+	if row, gerr := m.db.GetTask(ctxB, t.ID); gerr == nil && Status(row.Status).Terminal() {
+		reason := ""
+		if row.FailReason != nil {
+			reason = *row.FailReason
+		}
+		t.setStatus(Status(row.Status), reason)
+	}
+	return false
+}
+
+// setStatusLocked updates SQLite and memory in one lifecycle step. Caller
+// holds t.lifecycleMu.
+func (m *Manager) setStatusLocked(t *Task, status Status, failReason string, startedAt, finishedAt *int64) bool {
+	var fail *string
+	if status.Terminal() && failReason != "" {
+		fail = &failReason
+	}
+	if !m.updateStatusDBLocked(t, status, fail, startedAt, finishedAt) {
+		return false
+	}
+	t.setStatus(status, failReason)
+	return true
+}
+
+// setStatusAndStartedLocked starts a task atomically with its persisted start
+// timestamp. Caller holds t.lifecycleMu.
+func (m *Manager) setStatusAndStartedLocked(t *Task, status Status, failReason string, started time.Time) bool {
+	startTS := started.Unix()
+	if !m.updateStatusDBLocked(t, status, nil, &startTS, nil) {
+		return false
+	}
+	t.setStatusAndStarted(status, failReason, started)
+	return true
+}
+
+// emitStatusLocked publishes a status event while the caller still holds
+// t.lifecycleMu so status events for one task are observed in transition
+// order and never reorder past a terminal event.
+func (m *Manager) emitStatusLocked(t *Task, status Status, failReason string) {
+	m.emit("task:status", statusPayload{t.ID, string(status), failReason})
+}
+
+func (m *Manager) recordTaskFinishedLocked(t *Task, status Status, failReason string) {
+	if t.RunID == "" {
+		return
+	}
+	m.runs.TaskFinished(context.Background(), t.RunID, t.ID, t.Tool, string(status), failReason)
 }
 
 // Get mengembalikan task aktif/tercatat di memori.
@@ -633,63 +714,98 @@ func (m *Manager) Cancel(id string) error {
 	if !ok {
 		return errTaskNotFound{id}
 	}
-	prev := t.Cancel()
+
+	ctxB := context.Background()
+	now := time.Now().Unix()
+
+	t.lifecycleMu.Lock()
+	prev := t.GetStatus()
 	switch {
 	case prev == StatusPendingConfirmation:
 		// Belum ada yang berjalan; cukup batalkan tanpa sentuhan worker.
 		// CAS gate pertama-menang: cancel mengunci keputusan sehingga
 		// approve/deny yang datang belakangan (UI basi/timer) ditolak.
 		if !t.decideGate("denied") {
+			t.lifecycleMu.Unlock()
 			return fmt.Errorf("taskmgr: task %s sudah diputuskan", id)
 		}
 		m.stopGateTimer(t)
-		ctx := context.Background()
-		fin := time.Now().Unix()
-		_ = m.db.SetGateDecision(ctx, id, "denied", fin)
-		t.setStatus(StatusCanceled, "canceled_by_user")
-		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceled), strPtr("canceled_by_user"), nil, &fin)
+		_ = m.db.SetGateDecision(ctxB, id, "denied", now)
+		reason := "canceled_by_user"
+		if !m.setStatusLocked(t, StatusCanceled, reason, nil, &now) {
+			t.lifecycleMu.Unlock()
+			return fmt.Errorf("taskmgr: task %s status %s tidak bisa dibatalkan", id, prev)
+		}
+		t.canceling.Store(true)
 		m.finalizeDir(t)
 		if t.RunID != "" {
-			m.runs.PendingGateResolved(ctx, t.RunID, t.ID, t.Tool, "canceled", "canceled_by_user")
+			m.runs.PendingGateResolved(ctxB, t.RunID, t.ID, t.Tool, "canceled", reason)
 		}
-		m.emit("task:gate_decision", gateDecisionPayload{TaskID: id, Decision: "denied", Reason: "canceled_by_user"})
-		m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), "canceled_by_user"})
+		m.recordTaskFinishedLocked(t, StatusCanceled, reason)
+		m.emit("task:gate_decision", gateDecisionPayload{TaskID: id, Decision: "denied", Reason: reason})
+		m.emitStatusLocked(t, StatusCanceled, reason)
+		level, _, _, _ := t.GateSnapshot()
+		t.lifecycleMu.Unlock()
 		// Task ber-gate dibatalkan sebelum diputuskan: model tetap harus
 		// diberi tahu, kalau tidak giliran lanjutannya tidak pernah tahu.
-		if level, _, _, _ := t.GateSnapshot(); level != "" {
-			m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Reason: "canceled_by_user"})
+		if level != "" {
+			m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Reason: reason})
 		}
 		return nil
 	case prev == StatusQueued:
 		// Belum pernah jalan → langsung canceled tanpa masuk worker.
-		t.setStatus(StatusCanceled, "")
-		ctx := context.Background()
-		fin := time.Now().Unix()
-		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceled), nil, nil, &fin)
+		if !m.setStatusLocked(t, StatusCanceled, "", nil, &now) {
+			t.lifecycleMu.Unlock()
+			return fmt.Errorf("taskmgr: task %s status %s tidak bisa dibatalkan", id, prev)
+		}
+		t.canceling.Store(true)
 		m.finalizeDir(t)
-		m.emit("task:status", statusPayload{t.ID, string(StatusCanceled), ""})
+		m.recordTaskFinishedLocked(t, StatusCanceled, "")
+		m.emitStatusLocked(t, StatusCanceled, "")
+		notifyGate := false
+		if _, _, _, decision := t.GateSnapshot(); decision == "approved" {
+			notifyGate = true
+		}
+		t.lifecycleMu.Unlock()
 		// Task ber-gate yang SUDAH diapprove tapi dibatalkan sebelum
 		// sempat jalan tidak pernah melewati finalize — kabari di sini.
-		if _, _, _, decision := t.GateSnapshot(); decision == "approved" {
+		if notifyGate {
 			m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Reason: "canceled_by_user"})
 		}
 		return nil
 	case prev == StatusPaused:
-		// Tool sedang tidur di gate — bangunkan supaya bisa melihat
-		// cancel; finalize di worker yang mengunci status canceled.
-		t.setStatus(StatusCanceling, "")
-		ctx := context.Background()
-		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceling), nil, nil, nil)
-		m.emit("task:status", statusPayload{t.ID, string(StatusCanceling), ""})
+		// Tool sedang tidur di gate — publikasikan intent cancel lebih dulu,
+		// lalu bangunkan supaya finalize di worker mengunci status canceled.
+		if !m.setStatusLocked(t, StatusCanceling, "", nil, nil) {
+			t.lifecycleMu.Unlock()
+			return fmt.Errorf("taskmgr: task %s status %s tidak bisa dibatalkan", id, prev)
+		}
+		t.canceling.Store(true)
+		m.emitStatusLocked(t, StatusCanceling, "")
+		fn := t.currentCancelFunc()
+		t.lifecycleMu.Unlock()
+		if fn != nil {
+			fn()
+		}
 		t.resume()
 		return nil
 	case prev == StatusRunning:
-		t.setStatus(StatusCanceling, "")
-		ctx := context.Background()
-		_ = m.db.UpdateTaskStatus(ctx, id, string(StatusCanceling), nil, nil, nil)
-		m.emit("task:status", statusPayload{t.ID, string(StatusCanceling), ""})
+		// Transition first, notify worker second: finalize can only publish
+		// the terminal state after "canceling" is already persisted/emitted.
+		if !m.setStatusLocked(t, StatusCanceling, "", nil, nil) {
+			t.lifecycleMu.Unlock()
+			return fmt.Errorf("taskmgr: task %s status %s tidak bisa dibatalkan", id, prev)
+		}
+		t.canceling.Store(true)
+		m.emitStatusLocked(t, StatusCanceling, "")
+		fn := t.currentCancelFunc()
+		t.lifecycleMu.Unlock()
+		if fn != nil {
+			fn()
+		}
 		return nil
 	default:
+		t.lifecycleMu.Unlock()
 		return fmt.Errorf("taskmgr: task %s status %s tidak bisa dibatalkan", id, prev)
 	}
 }
@@ -736,20 +852,27 @@ func (m *Manager) Pause(id string) error {
 	if !ok {
 		return errTaskNotFound{id}
 	}
+	ctxB := context.Background()
+	t.lifecycleMu.Lock()
 	prev := t.GetStatus()
 	if prev != StatusRunning {
+		t.lifecycleMu.Unlock()
 		return fmt.Errorf("taskmgr: task %s status %s tidak bisa dijeda", id, prev)
 	}
 	if !t.pause() {
+		t.lifecycleMu.Unlock()
 		return fmt.Errorf("taskmgr: task %s sudah paused", id)
 	}
-	ctxB := context.Background()
-	t.setStatus(StatusPaused, "")
-	_ = m.db.UpdateTaskStatus(ctxB, id, string(StatusPaused), nil, nil, nil)
+	if !m.setStatusLocked(t, StatusPaused, "", nil, nil) {
+		t.resume()
+		t.lifecycleMu.Unlock()
+		return fmt.Errorf("taskmgr: task %s status %s tidak bisa dijeda", id, prev)
+	}
 	if t.RunID != "" && !m.runHasActiveUnpausedTask(t.RunID, t.ID) {
 		m.runs.PauseForRun(ctxB, t.RunID)
 	}
-	m.emit("task:status", statusPayload{t.ID, string(StatusPaused), ""})
+	m.emitStatusLocked(t, StatusPaused, "")
+	t.lifecycleMu.Unlock()
 	return nil
 }
 
@@ -761,21 +884,27 @@ func (m *Manager) Resume(id string) error {
 	if !ok {
 		return errTaskNotFound{id}
 	}
+	ctxB := context.Background()
+	t.lifecycleMu.Lock()
 	prev := t.GetStatus()
 	if prev != StatusPaused {
+		t.lifecycleMu.Unlock()
 		return fmt.Errorf("taskmgr: task %s status %s tidak bisa di-resume", id, prev)
 	}
 	if !t.resume() {
+		t.lifecycleMu.Unlock()
 		return fmt.Errorf("taskmgr: task %s tidak dalam keadaan paused", id)
 	}
-	ctxB := context.Background()
-	t.setStatus(StatusRunning, "")
+	if !m.setStatusLocked(t, StatusRunning, "", nil, nil) {
+		t.lifecycleMu.Unlock()
+		return fmt.Errorf("taskmgr: task %s status %s tidak bisa di-resume", id, prev)
+	}
 	// started_at tidak dioverwrite: ini kelanjutan, bukan mulai baru.
-	_ = m.db.UpdateTaskStatus(ctxB, id, string(StatusRunning), nil, nil, nil)
 	if t.RunID != "" {
 		m.runs.ResumeForRun(ctxB, t.RunID)
 	}
-	m.emit("task:status", statusPayload{t.ID, string(StatusRunning), ""})
+	m.emitStatusLocked(t, StatusRunning, "")
+	t.lifecycleMu.Unlock()
 	return nil
 }
 
@@ -805,24 +934,25 @@ func (m *Manager) workerLoop() {
 }
 
 func (m *Manager) runTask(t *Task) {
-	// Task yang di-cancel saat queued sudah terminal — skip.
-	if t.GetStatus().Terminal() {
-		return
-	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	defer cancel()
-	t.SetCancel(cancel)
 
 	started := time.Now()
-	t.setStarted(started)
-	t.setStatus(StatusRunning, "")
-	ctxB := context.Background()
-	startTS := started.Unix()
-	_ = m.db.UpdateTaskStatus(ctxB, t.ID, string(StatusRunning), nil, &startTS, nil)
-	if t.RunID != "" {
-		m.runs.TaskStarted(ctxB, t.RunID, t.ID, t.Tool)
+	t.lifecycleMu.Lock()
+	if t.GetStatus() != StatusQueued {
+		t.lifecycleMu.Unlock()
+		return
 	}
-	m.emit("task:status", statusPayload{t.ID, string(StatusRunning), ""})
+	t.SetCancel(cancel)
+	if !m.setStatusAndStartedLocked(t, StatusRunning, "", started) {
+		t.lifecycleMu.Unlock()
+		return
+	}
+	if t.RunID != "" {
+		m.runs.TaskStarted(context.Background(), t.RunID, t.ID, t.Tool)
+	}
+	m.emitStatusLocked(t, StatusRunning, "")
+	t.lifecycleMu.Unlock()
 
 	em := newTaskEmitter(m, t)
 	// t.em dibaca batchLoop di bawah m.mu — tulis dengan lock yang sama.
@@ -876,6 +1006,15 @@ const errMsgNoteMax = 500
 func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskEmitter) {
 	em.flush()
 
+	// Serialize terminal decision/publication with every other lifecycle
+	// transition. Cancellation and pause/resume cannot interleave here, and a
+	// terminal commit can never be overwritten by a later stale transition.
+	t.lifecycleMu.Lock()
+	if t.GetStatus().Terminal() {
+		t.lifecycleMu.Unlock()
+		return
+	}
+
 	status := StatusCompleted
 	failReason := ""
 	switch {
@@ -894,15 +1033,12 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 			errMsg = errMsg[:errMsgNoteMax] + "…"
 		}
 		out.Summary.Notes = append(out.Summary.Notes, "error: "+errMsg)
-		em.logErr("tool gagal: " + errMsg)
+		em.logFinal("error", "tool gagal: "+errMsg)
 	default:
 		if t.Counter("errors", 0) > 0 {
 			status = StatusCompletedWithErrors
 		}
 	}
-	// Sinkronkan status in-memory sebelum DB/event agar TaskGet yang
-	// membaca memori melihat terminal state yang sama.
-	t.setStatus(status, failReason)
 
 	out.Summary.Tool = t.Tool
 	out.Summary.Status = string(status)
@@ -916,7 +1052,8 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 	if err := writeJSONFile(summaryPath, out.Summary); err != nil {
 		status = StatusFailed
 		failReason = "disk"
-		em.logErr("gagal menulis summary.json: " + err.Error())
+		out.Summary.Status = string(status)
+		em.logFinal("error", "gagal menulis summary.json: "+err.Error())
 	}
 
 	// Flush terakhir + tutup file log SEBELUM rename folder. Di Windows,
@@ -947,21 +1084,25 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 	if err := m.db.UpsertCounters(ctxB, t.ID, out.Summary.Counters); err != nil {
 		m.logger.Error("taskmgr: upsert counters", "err", err)
 	}
-	var fail *string
-	if failReason != "" {
-		fail = &failReason
+
+	if !m.setStatusLocked(t, status, failReason, nil, &fin) {
+		t.lifecycleMu.Unlock()
+		return
 	}
-	_ = m.db.UpdateTaskStatus(ctxB, t.ID, string(status), fail, nil, &fin)
-	if t.RunID != "" {
-		m.runs.TaskFinished(ctxB, t.RunID, t.ID, t.Tool, string(status), failReason)
-	}
+	m.recordTaskFinishedLocked(t, status, failReason)
 
 	m.emit("task:counters", countersPayload{t.ID, out.Summary.Counters})
-	m.emit("task:status", statusPayload{t.ID, string(status), failReason})
+	m.emitStatusLocked(t, status, failReason)
 
 	// Task ber-gate yang disetujui dan sudah selesai dijalankan wajib
 	// dilaporkan ke runtime agent — inilah pemicu giliran lanjutan.
+	notifyApproved := false
 	if _, _, _, decision := t.GateSnapshot(); decision == "approved" {
+		notifyApproved = true
+	}
+	t.lifecycleMu.Unlock()
+
+	if notifyApproved {
 		m.notifyGate(GateResolution{TaskID: t.ID, ConvID: t.ConvID, Tool: t.Tool, Approved: true})
 	}
 }
@@ -1068,13 +1209,6 @@ func convIDPtr(convID string) *string {
 		return nil
 	}
 	return &convID
-}
-
-func strPtr(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }
 
 func writeJSONFile(path string, v any) error {

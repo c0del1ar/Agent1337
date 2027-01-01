@@ -29,8 +29,13 @@ func (m *Manager) Recover() []string {
 		// pernah menyetujuinya. Tutup sebagai denied agar tidak menggantung.
 		if row.Status == string(StatusPendingConfirmation) {
 			reason := "not_approved_app_closed"
-			if err := m.db.UpdateTaskStatus(ctx, row.ID, string(StatusCanceled), &reason, nil, &fin); err != nil {
+			updated, err := m.db.UpdateTaskStatusIfNonTerminal(ctx, row.ID, string(StatusCanceled), &reason, nil, &fin)
+			if err != nil {
 				m.logger.Error("taskmgr: recovery close pending gate", "task", row.ID, "err", err)
+				continue
+			}
+			if !updated {
+				m.logger.Warn("taskmgr: recovery skipped already-terminal task", "task", row.ID)
 				continue
 			}
 			if err := m.db.SetGateDecision(ctx, row.ID, "denied", fin); err != nil {
@@ -52,8 +57,13 @@ func (m *Manager) Recover() []string {
 			continue
 		}
 		reason := "interrupted"
-		if err := m.db.UpdateTaskStatus(ctx, row.ID, string(StatusFailed), &reason, nil, &fin); err != nil {
+		updated, err := m.db.UpdateTaskStatusIfNonTerminal(ctx, row.ID, string(StatusFailed), &reason, nil, &fin)
+		if err != nil {
 			m.logger.Error("taskmgr: recovery update", "task", row.ID, "err", err)
+			continue
+		}
+		if !updated {
+			m.logger.Warn("taskmgr: recovery skipped already-terminal task", "task", row.ID)
 			continue
 		}
 		if row.RunID != "" {
