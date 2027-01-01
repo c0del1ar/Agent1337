@@ -161,14 +161,34 @@ describe("message history rail", () => {
     act(() => store.applyContextNotice({ ...notice, summaryRefresh: "budget_skipped", compactedMessages: 0 }));
     expect(screen.getByText(/wasn’t room for the saved summary/)).toBeInTheDocument();
 
-    // The saved summary could not be READ from local storage before the
-    // provider was contacted. Honest: nothing was asked of the provider, no
-    // pause is promised, and it is NOT described as a failed request.
+    // The saved summary could not be READ from local storage. The notice
+    // reports the device read failure without claiming whether the provider
+    // was contacted or whether a summary was included; those are separate
+    // facts (the builder may already have included a previous digest, or a
+    // summary call may already have happened). No pause, no failed-request copy.
     act(() => store.applyContextNotice({ ...notice, summaryRefresh: "unavailable", compactedMessages: 0 }));
-    expect(screen.getByText(/could not be read from this device/)).toHaveTextContent("Nothing was asked of the provider.");
+    const unreadable = screen.getByText(/could not be read from this device/);
+    expect(unreadable).toHaveTextContent("The saved summary could not be read from this device for this turn.");
+    expect(unreadable).not.toHaveTextContent("Nothing was asked of the provider");
+    expect(unreadable).not.toHaveTextContent("runs without it");
     expect(screen.queryByText(/could not be refreshed/)).not.toBeInTheDocument();
     expect(screen.queryByText(/paused briefly/)).not.toBeInTheDocument();
     expect(screen.queryByText(/could not be saved on this device/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/A saved summary based on/)).not.toBeInTheDocument();
+
+    // Counterexample timing: a failure on the second read (after the builder
+    // already included the previous digest) reports the same read failure,
+    // and inclusion is communicated separately by the counts.
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "unavailable", compactedMessages: 1 }));
+    expect(screen.getByText(/could not be read from this device/)).not.toHaveTextContent("Nothing was asked of the provider");
+    expect(screen.getByText(/A saved summary based on 1 message was included/)).toBeInTheDocument();
+
+    // Counterexample timing: a failure rebuilding after a successful summary
+    // call has no included summary (compactedMessages=0) but the provider was
+    // still called for the refresh; the notice must not claim otherwise.
+    act(() => store.applyContextNotice({ ...notice, summaryRefresh: "unavailable", compactedMessages: 0 }));
+    expect(screen.getByText(/could not be read from this device/)).not.toHaveTextContent("runs without the saved summary");
+    expect(screen.queryByText(/A saved summary based on/)).not.toBeInTheDocument();
 
     // The provider wrote a new summary but the local save failed (Stop,
     // disk full). Honest: not a provider failure, no pause promised, and the

@@ -367,6 +367,11 @@ type ContextOptions struct {
 	// Roots folder yang dipindai untuk AGENTS.md/CLAUDE.md dan .skills/,
 	// berurutan prioritas (proyek dulu, workspace utama belakangan).
 	Roots []string
+
+	// loadCompaction adalah seam internal untuk pembacaan ringkasan
+	// tersimpan. Nil berarti pakai db.GetCompaction langsung; test
+	// menyuntikkan kegagalan baca pada tahap tertentu lewat seam ini.
+	loadCompaction func(ctx context.Context, convID string) (store.CompactionRow, bool, error)
 }
 
 // BuildContext merakit pesan protokol untuk satu giliran: system prompt +
@@ -576,7 +581,13 @@ func buildContextWithHistory(ctx context.Context, db *store.DB, convID, userText
 	// ringkasan": riwayat dibuang tanpa digest dan notice diam — bukti
 	// keberhasilan yang palsu. Baca gagal dilaporkan sebagai "tidak
 	// tersedia"; Stop tetap Stop dan tidak dilaporkan sebagai masalah.
-	comp, hasSaved, err := db.GetCompaction(ctx, convID)
+	loadCompaction := opts.loadCompaction
+	if loadCompaction == nil {
+		loadCompaction = func(c context.Context, id string) (store.CompactionRow, bool, error) {
+			return db.GetCompaction(c, id)
+		}
+	}
+	comp, hasSaved, err := loadCompaction(ctx, convID)
 	if err != nil {
 		if isUserCancel(ctx, err) || errors.Is(err, context.Canceled) {
 			return nil, errSummaryCanceled

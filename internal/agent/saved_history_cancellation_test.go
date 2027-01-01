@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -616,6 +617,9 @@ func TestSavedHistoryStorageReadFailureIsNotAProviderFailure(t *testing.T) {
 	if usage.SummaryRefresh == "failed" {
 		t.Fatalf("a LOCAL read failure was reported as a failed provider request (refresh=%q)", usage.SummaryRefresh)
 	}
+	if usage.SummaryRefresh != summaryUnavailable {
+		t.Fatalf("a LOCAL read failure reported refresh=%q, want %q", usage.SummaryRefresh, summaryUnavailable)
+	}
 
 	// Storage is available again: the next turn recovers — the saved summary
 	// is intact, coverage is preserved, and nothing is paused.
@@ -857,5 +861,134 @@ func TestSavedHistoryRefreshBudgetRejectionIsDistinctFromSkippingPriorDigest(t *
 	}
 	if usage2.CompactedMessages != 0 || usage2.SummaryRefresh != summaryRefreshBudgetSkipped {
 		t.Fatalf("no prior summary: compacted=%d refresh=%q, want 0 and %q", usage2.CompactedMessages, usage2.SummaryRefresh, summaryRefreshBudgetSkipped)
+	}
+}
+
+// TestSavedHistoryUnavailableTimings: kegagalan baca ringkasan tersimpan
+// pada TIGA saat berbeda lewat seam pembacaan:
+//   - read 1 (pembangun pertama): belum ada digest yang disertakan.
+//   - read 2 (sebelum refresh): digest lama SUDAH disertakan di request dan
+//     tetap ada; provider tidak dipanggil untuk refresh.
+//   - read 3 (rebuild setelah refresh sukses): provider SUDAH dipanggil
+//     sekali; rebuild tidak menyertakan digest apa pun.
+//
+// Semuanya berstatus unavailable, tanpa jeda dan tanpa transmisi tambahan.
+func TestSavedHistoryUnavailableTimings(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name       string
+		failAt     int
+		wantCalls  int32
+		wantIncl   int
+		wantOldDgt bool
+	}{
+		{name: "first read", failAt: 1, wantCalls: 0, wantIncl: 0, wantOldDgt: false},
+		{name: "second read before refresh", failAt: 2, wantCalls: 0, wantIncl: 1, wantOldDgt: true},
+		{name: "rebuild after refresh", failAt: 3, wantCalls: 1, wantIncl: 0, wantOldDgt: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, db, _ := newCompactionRuntime(t, "unused")
+			useFakeClock(t, rt)
+			conv, err := db.CreateConversation(ctx, "Workshop", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := bigHistory(t, db, conv.ID, 20, 4000)
+			kept := store.CompactionRow{ConversationID: conv.ID, Summary: "Earlier summary.", CoveredUntil: rows[0].ID, MessageCount: 1, UpdatedAt: 1, FormatVersion: store.CurrentCompactionFormat}
+			if err := db.SaveCompaction(ctx, kept); err != nil {
+				t.Fatal(err)
+			}
+			cur := store.Message{ID: ulidish(930 + tc.failAt), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+			if err := db.InsertMessage(ctx, cur); err != nil {
+				t.Fatal(err)
+			}
+			var calls, reads atomic.Int32
+			rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
+				calls.Add(1)
+				return "Fresh summary", nil
+			}
+			t.Cleanup(func() { rt.summarize = nil })
+			rt.compactionRead = func(c context.Context, convID string) (store.CompactionRow, bool, error) {
+				if int(reads.Add(1)) == tc.failAt {
+					return store.CompactionRow{}, false, errors.New("storage read failed")
+				}
+				return db.GetCompaction(c, convID)
+			}
+			t.Cleanup(func() { rt.compactionRead = nil })
+			client := rt.testSummaryClient()
+			msgs, usage, err := rt.prepareChatContext(ctx, client, conv.ID, "Summarize", nil, cur.ID, client.InputBudget(), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if usage.SummaryRefresh != summaryUnavailable {
+				t.Fatalf("refresh=%q, want %q", usage.SummaryRefresh, summaryUnavailable)
+			}
+			if got := calls.Load(); got != tc.wantCalls {
+				t.Fatalf("summary calls=%d, want %d (no extra transmission)", got, tc.wantCalls)
+			}
+			if usage.CompactedMessages != tc.wantIncl {
+				t.Fatalf("compactedMessages=%d, want %d", usage.CompactedMessages, tc.wantIncl)
+			}
+			oldInRequest := false
+			for _, m := range msgs {
+				if strings.Contains(m.Content, "Earlier summary.") {
+					oldInRequest = true
+				}
+			}
+			if oldInRequest != tc.wantOldDgt {
+				t.Fatalf("old digest in request=%t, want %t", oldInRequest, tc.wantOldDgt)
+			}
+			if rt.summaryPaused(conv.ID) {
+				t.Fatal("unreadable summary started the provider cooldown")
+			}
+		})
+	}
+}
+
+// TestSavedHistoryStopAtGetCompaction: Stop terjadi tepat pada pembacaan
+// GetCompaction (setelah ListMessages sukses), bukan sebelum persiapan.
+// Pembacaan mengembalikan context.Canceled → Stop, bukan kegagalan; tanpa
+// jeda dan tanpa panggilan provider.
+func TestSavedHistoryStopAtGetCompaction(t *testing.T) {
+	rt, db, _ := newCompactionRuntime(t, "unused")
+	useFakeClock(t, rt)
+	ctx := context.Background()
+	conv, err := db.CreateConversation(ctx, "Workshop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bigHistory(t, db, conv.ID, 20, 4000)
+	cur := store.Message{ID: ulidish(940), ConversationID: conv.ID, Role: "user", Content: "Summarize"}
+	if err := db.InsertMessage(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	rt.summarize = func(context.Context, *llm.Client, string) (string, error) {
+		calls.Add(1)
+		return "never", nil
+	}
+	t.Cleanup(func() { rt.summarize = nil })
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var reads atomic.Int32
+	rt.compactionRead = func(c context.Context, convID string) (store.CompactionRow, bool, error) {
+		reads.Add(1)
+		cancel() // Stop arrives exactly at GetCompaction, after ListMessages.
+		return db.GetCompaction(c, convID)
+	}
+	t.Cleanup(func() { rt.compactionRead = nil })
+	client := rt.testSummaryClient()
+	_, _, err = rt.prepareChatContext(sctx, client, conv.ID, "Summarize", nil, cur.ID, client.InputBudget(), false)
+	if got := reads.Load(); got != 1 {
+		t.Fatalf("GetCompaction was reached %d time(s), want 1; ListMessages should have succeeded first", got)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("provider was asked %d time(s) on a stopped turn", got)
+	}
+	if rt.summaryPaused(conv.ID) {
+		t.Fatal("Stop at GetCompaction started the provider cooldown")
+	}
+	if !errors.Is(err, errSummaryCanceled) && !errors.Is(err, context.Canceled) {
+		t.Fatalf("stopped turn at GetCompaction reported %v, want a cancellation", err)
 	}
 }

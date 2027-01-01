@@ -189,11 +189,14 @@ containing the assembled conversation context and tool definitions:
     saved on this device (Stop, disk full, or the turn ran out of time), the
     notice says so; a previous saved summary is still used if it was
     included, and a first save that fails leaves no saved summary in that
-    turn. Nothing is paused in either case. If the saved summary cannot be READ
-    from this device, the provider is never asked, nothing is paused, and
-    the turn runs without it — the notice says that too, instead of quietly
-    treating an unreadable summary as if there were none. Pressing Stop during a summary is not a
-    failure and does not pause later requests.
+    turn. Nothing is paused in either case. If the saved summary cannot be
+    READ from this device, the notice reports the device read failure and
+    nothing is paused; it does not claim whether the provider was contacted.
+    Whether a saved summary was included in this turn is reported separately.
+    Depending on when the read failed, a previously included saved summary
+    may still be in the request, and a summary refresh may already have been
+    attempted. Pressing Stop during a summary is not a failure and does not
+    pause later requests.
   - **In-turn tool exchanges** (earlier exchanges from the current turn,
     shortened so the turn keeps going). These are **temporary**: nothing is
     saved, and the next turn starts from the full transcript again. When the

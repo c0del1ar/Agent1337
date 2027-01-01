@@ -78,6 +78,10 @@ type Runtime struct {
 	compactionMu         sync.Mutex
 	compactionRetryAfter map[string]time.Time
 	compactionNow        func() time.Time
+	// compactionRead adalah seam test untuk pembacaan ringkasan tersimpan
+	// (nil = db.GetCompaction). Dipakai hanya oleh test untuk
+	// mensimulasikan kegagalan baca pada tahap yang dipilih.
+	compactionRead func(ctx context.Context, convID string) (store.CompactionRow, bool, error)
 
 	// spawnMu membuat pasangan checkCaps+insert di opSpawn atomik (M-3:
 	// 10 worker bisa spawn di detik yang sama; tanpa mutex, dua spawn
@@ -550,6 +554,7 @@ func (r *Runtime) prepareChatContext(ctx context.Context, client *llm.Client, co
 	})
 	options := r.contextOptions(convID)
 	options.Usage, options.InputBudget = &usage, budget
+	options.loadCompaction = r.loadCompaction
 	tools := r.turnToolsFiltered(ctx)
 	msgs, err := buildContextWithHistory(ctx, r.db, convID, userText, attachments, tools, options, history, userMessageID)
 	if err == nil && rejectImages && slices.ContainsFunc(msgs, func(msg llm.Message) bool { return len(msg.Images) > 0 }) {
@@ -609,6 +614,14 @@ func (r *Runtime) prepareChatContext(ctx context.Context, client *llm.Client, co
 	// request after any saved summary was included.
 	msgs, err = buildContextWithHistory(ctx, r.db, convID, userText, attachments, tools, options, history, userMessageID)
 	return msgs, usage, err
+}
+
+// loadCompaction membaca ringkasan tersimpan lewat seam test bila ada.
+func (r *Runtime) loadCompaction(ctx context.Context, convID string) (store.CompactionRow, bool, error) {
+	if r.compactionRead != nil {
+		return r.compactionRead(ctx, convID)
+	}
+	return r.db.GetCompaction(ctx, convID)
 }
 
 // compactionPause adalah jeda setelah satu kegagalan penjumlah. Sebuah

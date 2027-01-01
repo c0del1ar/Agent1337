@@ -110,7 +110,7 @@ export function TurnContextNotice({ notice, hasMessage, onJump }: TurnContextNot
           </p>
         )}
         {notice.summaryRefresh === "unavailable" && (
-          <p role="status">The saved summary could not be read from this device, so this turn runs without it. Nothing was asked of the provider.</p>
+          <p role="status">The saved summary could not be read from this device for this turn.</p>
         )}
         {notice.summaryRefresh === "unsaved" && (
           <p role="status">

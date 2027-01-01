@@ -299,7 +299,7 @@ func (r *Runtime) summarizeDroppedHistory(ctx context.Context, client *llm.Clien
 }
 
 func (r *Runtime) summarizeDroppedHistoryLive(ctx context.Context, client *llm.Client, convID string, droppedRows []store.Message, budget int) error {
-	prev, hasPrev, err := r.db.GetCompaction(ctx, convID)
+	prev, hasPrev, err := r.loadCompaction(ctx, convID)
 	if err != nil {
 		// Gagal baca lokal sebelum provider dihubungi: bukan kegagalan
 		// provider. Stop tetap Stop; selain itu "tidak tersedia".
