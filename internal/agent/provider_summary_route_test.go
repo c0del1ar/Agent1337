@@ -28,11 +28,7 @@ type loopbackProvider struct {
 	mu    sync.Mutex
 	hits  []capturedRequest
 	reply func(w http.ResponseWriter, n int)
-	// onRequest, bila diisi, dipanggil untuk SETIAP permintaan — termasuk
-	// permintaan ringkasan, yang jika tidak akan mem-bypass reply. Dipakai
-	// test untuk mengubah route tepat saat provider menerima permintaan.
-	onRequest func(n int, isSummary bool)
-	srv       *httptest.Server
+	srv   *httptest.Server
 }
 
 type capturedRequest struct {
@@ -71,11 +67,7 @@ func newLoopbackProvider(t *testing.T, name string, reply func(w http.ResponseWr
 			body: body, model: req.Model, isSummary: isSummary,
 		})
 		k := len(p.hits)
-		hook := p.onRequest
 		p.mu.Unlock()
-		if hook != nil {
-			hook(k, isSummary)
-		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher := w.(http.Flusher)
 		if isSummary {
@@ -109,6 +101,43 @@ func (p *loopbackProvider) totalHits() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.hits)
+}
+
+func (p *loopbackProvider) chatHits() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, h := range p.hits {
+		if !h.isSummary {
+			n++
+		}
+	}
+	return n
+}
+
+// hookResult is sent from an HTTP handler goroutine to the test goroutine.
+// A buffered channel (not atomic.Value) is used because a successful callback
+// carries a nil error, and atomic.Value.Store(nil) panics.
+func hookResult(t *testing.T, results <-chan error, what string) {
+	t.Helper()
+	select {
+	case err := <-results:
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s never ran", what)
+	}
+}
+
+// activeCustomProvider returns the persisted active custom provider id.
+func activeCustomProvider(t *testing.T, db *store.DB) string {
+	t.Helper()
+	v, _, err := db.GetSetting(context.Background(), "provider.custom_active")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Trim(v, `"`)
 }
 
 // summaryBodyExcerpt mengembalikan cuplikan body permintaan ringkasan
@@ -215,16 +244,22 @@ func TestSummaryRequestStaysOnCapturedRoute_F1(t *testing.T) {
 	var db *store.DB
 	var b *loopbackProvider
 	// The switch runs on the HTTP handler goroutine, where t.Fatal is not
-	// allowed (it would Goexit the wrong goroutine). Record the outcome and
-	// assert it on the test goroutine.
-	var switchErr atomic.Value
+	// allowed (it would Goexit the wrong goroutine). A buffered channel
+	// carries the outcome; a nil error is a valid success value here unlike
+	// in atomic.Value.
+	hook := make(chan error, 1)
+	var replies, firstReplies atomic.Int32
 	a := newLoopbackProvider(t, "A", func(w http.ResponseWriter, n int) {
 		// Setelah respons PERTAMA A, route aktif diganti ke B di bawah
 		// giliran yang sedang berjalan — persis skenario reviewer.
 		if n == 1 {
-			switchErr.Store(activateCustomProviderErr(db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", ""))
+			hook <- activateCustomProviderErr(db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", "")
 		}
 		toolExchangeReply(3)(w, n)
+		replies.Add(1)
+		if n == 1 {
+			firstReplies.Add(1)
+		}
 	})
 	b = newLoopbackProvider(t, "B", toolExchangeReply(3))
 
@@ -247,8 +282,28 @@ func TestSummaryRequestStaysOnCapturedRoute_F1(t *testing.T) {
 
 	// The route really changed under the running turn (asserted here, on the
 	// test goroutine, not from the handler).
-	if v := switchErr.Load(); v != nil && v.(error) != nil {
-		t.Fatalf("switching the route mid-turn: %v", v.(error))
+	hookResult(t, hook, "switching the route mid-turn")
+	// The switch really happened: active route is B even though the running
+	// turn stays on captured A. A no-op callback fails here.
+	if got := activeCustomProvider(t, db); got != "pb" {
+		t.Fatalf("active provider after the hook = %q, want pb (the callback did not switch)", got)
+	}
+	// The first response completed without an unintended transport retry:
+	// the n==1 reply finished once, every chat hit produced exactly one
+	// completed reply, and the number of chat requests is the expected loop
+	// count. A handler panic would abort the reply (and make the client
+	// retry), which shows up as replies < chatHits or a higher chat count.
+	if got := firstReplies.Load(); got != 1 {
+		t.Fatalf("first response completed %d times, want 1", got)
+	}
+	if got, chat := replies.Load(), a.chatHits(); got != int32(chat) {
+		t.Fatalf("handler completed %d replies for %d chat requests; a panic or failed response makes replies < chat", got, chat)
+	}
+	if got := a.chatHits(); got != 3 {
+		t.Fatalf("A received %d chat requests, want 3 (two tool rounds + final); an unintended transport retry adds one", got)
+	}
+	if got := a.totalHits(); got != a.chatHits()+len(a.summaryHits()) {
+		t.Fatalf("A received %d total requests but only %d chat + %d summary", got, a.chatHits(), len(a.summaryHits()))
 	}
 	// The summary was produced (so the scenario really summarised) and it
 	// went to A — the route the conversation is on — never to B.
@@ -387,13 +442,18 @@ func TestSummarySkippedWithoutTurnClient(t *testing.T) {
 func TestSummaryIgnoresRouteBecomingInvalidMidTurn(t *testing.T) {
 	var db *store.DB
 	// Handler goroutine: record the outcome, assert it on the test goroutine.
-	var breakErr atomic.Value
+	hook := make(chan error, 1)
+	var replies, firstReplies atomic.Int32
 	a := newLoopbackProvider(t, "A", func(w http.ResponseWriter, n int) {
 		if n == 1 {
 			// Break the active route underneath the running turn.
-			breakErr.Store(db.SetSetting(context.Background(), "provider.custom_active", "missing-provider"))
+			hook <- db.SetSetting(context.Background(), "provider.custom_active", "missing-provider")
 		}
 		toolExchangeReply(3)(w, n)
+		replies.Add(1)
+		if n == 1 {
+			firstReplies.Add(1)
+		}
 	})
 	rt, db_, _ := newTestRuntimeWithLLM(t, a.url())
 	db = db_
@@ -410,8 +470,15 @@ func TestSummaryIgnoresRouteBecomingInvalidMidTurn(t *testing.T) {
 	if err := rt.Send(ctx, conv.ID, "Work on this", nil); err != nil {
 		t.Fatal(err)
 	}
-	if v := breakErr.Load(); v != nil && v.(error) != nil {
-		t.Fatalf("breaking the route mid-turn: %v", v.(error))
+	hookResult(t, hook, "breaking the route mid-turn")
+	if got := activeCustomProvider(t, db); got != "missing-provider" {
+		t.Fatalf("active provider after the hook = %q, want missing-provider (the callback was a no-op)", got)
+	}
+	if got := firstReplies.Load(); got != 1 {
+		t.Fatalf("first response completed %d times, want 1", got)
+	}
+	if got, chat := replies.Load(), a.chatHits(); got != int32(chat) {
+		t.Fatalf("handler completed %d replies for %d chat requests; a panic or failed response makes replies < chat", got, chat)
 	}
 	if len(a.summaryHits()) == 0 {
 		t.Fatalf("fixture did not summarise: A total=%d", a.totalHits())
@@ -496,12 +563,17 @@ func TestSummaryCanceledMidTurnDoesNotLeakOrPause(t *testing.T) {
 func TestSummaryProviderErrorDoesNotLeakOrRetry(t *testing.T) {
 	var b *loopbackProvider
 	var db *store.DB
-	var switchErr atomic.Value // handler goroutine: no t.Fatal here
+	hook := make(chan error, 1) // handler goroutine: no t.Fatal here
+	var replies, firstReplies atomic.Int32
 	a := newLoopbackProvider(t, "A", func(w http.ResponseWriter, n int) {
 		if n == 1 {
-			switchErr.Store(activateCustomProviderErr(db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", ""))
+			hook <- activateCustomProviderErr(db, "pb", "Provider B", b.url(), "model-b", "key-B-SECRET", "")
 		}
 		toolExchangeReply(3)(w, n)
+		replies.Add(1)
+		if n == 1 {
+			firstReplies.Add(1)
+		}
 	})
 	b = newLoopbackProvider(t, "B", toolExchangeReply(3))
 	rt, db_, _ := newTestRuntimeWithLLM(t, a.url())
@@ -526,8 +598,15 @@ func TestSummaryProviderErrorDoesNotLeakOrRetry(t *testing.T) {
 	if err := rt.Send(ctx, conv.ID, "Work on this", nil); err != nil {
 		t.Fatal(err)
 	}
-	if v := switchErr.Load(); v != nil && v.(error) != nil {
-		t.Fatalf("switching the route mid-turn: %v", v.(error))
+	hookResult(t, hook, "switching the route mid-turn")
+	if got := activeCustomProvider(t, db); got != "pb" {
+		t.Fatalf("active provider after the hook = %q, want pb (the callback did not switch)", got)
+	}
+	if got := firstReplies.Load(); got != 1 {
+		t.Fatalf("first response completed %d times, want 1", got)
+	}
+	if got, chat := replies.Load(), a.chatHits(); got != int32(chat) {
+		t.Fatalf("handler completed %d replies for %d chat requests; a panic or failed response makes replies < chat", got, chat)
 	}
 	if calls != 1 {
 		t.Fatalf("summarizer called %d times, want exactly 1 (no automatic resubmission)", calls)
