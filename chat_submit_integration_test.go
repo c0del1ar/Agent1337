@@ -901,7 +901,7 @@ func TestProviderBoundaryMatchesDocumentedDisclosure(t *testing.T) {
 	}
 	// Folder: the exact announcement line, by name only. A bare substring
 	// "proj" would also match the word "project" in the instructions.
-	folderLine := fmt.Sprintf(`- attached FOLDER "proj" — your file tools work inside it`)
+	const folderLine = `- attached FOLDER "proj" — your file tools work inside it`
 	if !strings.Contains(current.content, folderLine) {
 		t.Fatalf("Folder: announcement line missing; current message:\n%s", current.content)
 	}
