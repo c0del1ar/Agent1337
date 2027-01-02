@@ -6,9 +6,11 @@ includes:
 tasks:
   build:
     cmds:
+      - defer: rm -f agent1337_windows_{{.ARCH | default ARCH}}.syso
+      - wails3 generate syso -arch {{.ARCH | default ARCH}} -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info "{{.WAILS_WIN_INFO | default "build/windows/info.json"}}" -out agent1337_windows_{{.ARCH | default ARCH}}.syso
       - task: common:compile
         vars:
-          GOOS: windows
+          TARGET_OS: windows
           DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}.exe'
           LDFLAGS: '-H windowsgui'
   run:

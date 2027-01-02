@@ -8,7 +8,7 @@ tasks:
     cmds:
       - task: common:compile
         vars:
-          GOOS: linux
+          TARGET_OS: linux
           DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}'
           LDFLAGS: ''
   run:

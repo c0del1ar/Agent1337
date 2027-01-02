@@ -28,7 +28,4 @@ tasks:
       - test -f frontend/dist/index.html || echo '<!doctype html>' > frontend/dist/index.html
       - wails3 generate bindings -ts -i -d frontend/bindings -f '{{.FLAGS}}'
       - npm --prefix frontend run build
-      - cmd: go build {{.FLAGS}} {{if ne .DEV "true"}}-trimpath -ldflags="-s -w {{.LDFLAGS}}"{{end}} -o "{{.OUTPUT | default .DEFAULT_OUTPUT}}" .
-        env:
-          GOOS: '{{.GOOS}}'
-          GOARCH: '{{.ARCH | default ARCH}}'
+      - cmd: GOOS={{.TARGET_OS}} GOARCH={{.ARCH | default ARCH}} go build {{.FLAGS}} {{if ne .DEV "true"}}-trimpath -ldflags="-s -w {{.LDFLAGS}}"{{end}} -o "{{.OUTPUT | default .DEFAULT_OUTPUT}}" .

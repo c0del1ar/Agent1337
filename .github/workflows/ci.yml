@@ -1,27 +1,11 @@
-# CI Agent1337 — Lean CI untuk push ke main & PR.
-# - Lint & Security (ubuntu-22.04): filename GOOS lint + full-module Windows/Darwin
-#   cross-compile + doccheck + gofmt + go vet + staticcheck + govulncheck.
-#   Jalan lebih dulu sebagai gerbang cepat sebelum backend dijalankan.
-# - Frontend (ubuntu-latest): vitest + npm audit + tsc + vite build, lalu upload
-#   artifact frontend-dist (retensi 1 hari) untuk dipakai kedua backend runner.
-#   Bila kuota storage artifact penuh, frontend/dist disimpan/dipulihkan via
-#   Actions cache sebagai fallback (cache dihapus otomatis saat tidak terpakai).
-# - Backend (ubuntu-22.04, windows-latest): restore frontend-dist + go test -race
-#   + go build. fail-fast=true membatalkan runner sebelah saat satu gagal.
-# - macOS runner hanya dijalankan di release.yml.
-# - push main dipertahankan: branch protection/rulesets tidak tersedia untuk
-#   diverifikasi di repo private Free plan.
-# - Tag v* tidak memicu workflow ini — lihat .github/workflows/release.yml.
-# - Fuzzing penuh terjadwal mingguan/manual — lihat .github/workflows/fuzz.yml
-#   (regression seed di testdata/fuzz tetap otomatis di-replay oleh `go test`).
-
 name: ci
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, integration/wails-v3]
   pull_request:
-    branches: [main]
+    branches: [main, integration/wails-v3]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -29,15 +13,14 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint & Security (ubuntu-22.04)
-    runs-on: ubuntu-22.04
+    name: Lint & Security (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-go@v5
+      - uses: ./.github/actions/setup-desktop
         with:
-          go-version: "1.27"
-          cache: true
+          cli: 'false'
 
       - name: Documentation link check
         run: go run ./cmd/doccheck .
@@ -61,20 +44,14 @@ jobs:
         run: GOOS=windows CGO_ENABLED=0 go build ./...
 
       - name: Darwin cross-compile check (full module)
-        run: GOOS=darwin CGO_ENABLED=0 go build ./...
-
-      - name: Install Linux WebView dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+        run: GOOS=darwin CGO_ENABLED=0 go build -tags purego ./...
 
       - name: gofmt check
         shell: bash
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
 
       - name: go vet
-        run: go vet -tags webkit2_41 ./...
+        run: go vet ./...
 
       # Gerbang keras: staticcheck mendeteksi bug nyata (SA1012, slice tak terpakai, dll.).
       - name: staticcheck
@@ -94,61 +71,78 @@ jobs:
     needs: [lint, frontend]
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest]
+        include:
+          - os: ubuntu-24.04
+          - os: ubuntu-22.04
+            tags: gtk3
+          - os: windows-latest
+          - os: macos-latest
+    env:
+      TAGS: ${{ matrix.tags || '' }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-desktop
         with:
-          go-version: "1.27"
-          cache: true
+          gtk: ${{ matrix.tags == 'gtk3' && '3' || '4' }}
+          cli: ${{ matrix.tags == 'gtk3' && 'true' || 'false' }}
 
       - name: Download frontend dist
         id: download-frontend-dist
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         continue-on-error: true
         with:
-          name: frontend-dist
+          name: ${{ needs.frontend.outputs.bundle }}
           path: frontend/dist
 
       - name: Restore frontend dist from cache fallback
         if: steps.download-frontend-dist.outcome != 'success'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: frontend/dist
-          key: frontend-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ needs.frontend.outputs.bundle }}
           fail-on-cache-miss: true
           enableCrossOsArchive: true
 
-      - name: Verify frontend dist
+      - name: Verify frontend commit and bundle
         shell: bash
-        run: test -f frontend/dist/index.html
-
-      # Wails di Linux butuh header GTK/WebKit untuk compile main package.
-      - name: Install Linux WebView dependencies
-        if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+          test "$(cat frontend/dist/ci-commit.txt)" = "$GITHUB_SHA"
+          rm frontend/dist/ci-commit.txt
+          test -s frontend/dist/index.html
+          test -d frontend/dist/assets
 
-      # Mencakup unit test, E2E suite, scope bypass, dan replay fuzz seeds.
-      - name: go test -race
-        run: go test -race -tags webkit2_41 ./...
+      - name: Verify GTK3 generated contracts
+        if: matrix.tags == 'gtk3'
+        run: bash build/check-bindings.sh gtk3
 
-      # Compile binary desktop dengan frontend/dist asli dari artifact.
-      - name: go build
-        run: go build -tags webkit2_41 ./...
+      - name: Race tests and full-module production build
+        shell: bash
+        run: |
+          go test -race ${TAGS:+-tags=$TAGS} ./...
+          go build -tags "production${TAGS:+,$TAGS}" ./...
+          go test -tags "production${TAGS:+,$TAGS}" . -run '^TestProductionDesktopServesEmbeddedIndexWithCSP$'
+
+      - name: Launch native macOS desktop with isolated data
+        if: runner.os == 'macOS'
+        run: |
+          go build -tags production -o "$RUNNER_TEMP/agent1337" .
+          python3 build/darwin/smoke.py "$RUNNER_TEMP/agent1337"
 
   frontend:
+    outputs:
+      bundle: ${{ steps.bundle.outputs.key }}
     name: Frontend (vitest + tsc + vite build)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup-desktop
+      - name: Verify generated Wails contracts before frontend
+        run: bash build/check-bindings.sh
+
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
@@ -171,20 +165,26 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      - name: Identify the exact source commit
+        id: bundle
+        run: |
+          echo "$GITHUB_SHA" > frontend/dist/ci-commit.txt
+          echo "key=frontend-dist-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
       - name: Upload frontend dist
         id: upload-frontend-dist
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         continue-on-error: true
         with:
-          name: frontend-dist
+          name: ${{ steps.bundle.outputs.key }}
           path: frontend/dist/
           if-no-files-found: error
           retention-days: 1
 
       - name: Cache frontend dist fallback
         if: steps.upload-frontend-dist.outcome != 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: frontend/dist
-          key: frontend-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ steps.bundle.outputs.key }}
           enableCrossOsArchive: true

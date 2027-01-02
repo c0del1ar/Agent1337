@@ -1,77 +1,78 @@
-﻿# Release build Agent1337 (Windows) — build rilis Wails dengan symbol stripping
-# (-ldflags "-s -w") + NSIS installer + code signing (PLAN/07 §6.2).
-#
-# ============ packaging & signing (semua OPSIONAL) ============
-# Tanpa env di bawah, build tetap jalan sebagai UNSIGNED dengan
-# peringatan keras — jangan pernah rilis publik tanpa tanda tangan
-# (SmartScreen akan memblokir binary unsigned).
-#
-#   RELEASE_NSIS=1                  bangun NSIS installer (butuh makensis di PATH)
-#   RELEASE_VERSION                 versi untuk penamaan (default 0.0.0-dev)
-#   WINDOWS_PFX_FILE                path ke sertifikat .pfx (code signing)
-#   WINDOWS_PFX_PASSWORD            password .pfx
-#
-# .pfx TIDAK di-commit; di CI di-decode dari secret WINDOWS_PFX_BASE64.
-
+# Wails v3 on Windows x64. Sign the application before NSIS and ZIP consume it.
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
-
-if (-not (Get-Command wails -ErrorAction SilentlyContinue)) {
-    throw "error: wails CLI not in PATH"
+if ($args.Count) { throw "Use RELEASE_VERSION and RELEASE_NSIS instead of CLI flags" }
+function Invoke-Checked([string]$Program, [string[]]$Arguments) {
+    & $Program @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Program failed with exit code $LASTEXITCODE" }
 }
 
 $version = if ($env:RELEASE_VERSION) { $env:RELEASE_VERSION } else { "0.0.0-dev" }
-New-Item -ItemType Directory -Force -Path build/bin | Out-Null
-Write-Host "[release] version: $version"
+if ($version -notmatch '^v?([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$') {
+    throw "Expected a version such as v1.2.3-beta"
+}
+$numeric = $Matches[1]
+$originalDir = $env:WAILS_BIN_DIR
+$originalInfo = $env:WAILS_WIN_INFO
+$out = if ($originalDir) { $originalDir } else { "build/bin" }
+$out = (New-Item -ItemType Directory -Force -Path $out).FullName
+$work = (New-Item -ItemType Directory -Path (Join-Path $out ([guid]::NewGuid().ToString()))).FullName
 
-$wailsArgs = @("build", "-ldflags", "-s -w", "-trimpath")
-if ($env:RELEASE_NSIS -eq "1") {
-    if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-        Write-Warning "RELEASE_NSIS=1 tapi makensis tidak ada di PATH — installer dilewati (binary tetap dibangun)."
-    } else {
-        $wailsArgs += "-nsis"
+function Sign-Binary([string]$Path) {
+    if ($env:WINDOWS_PFX_FILE) {
+        Invoke-Checked $signtool.FullName @("sign", "/fd", "SHA256", "/tr", "http://timestamp.digicert.com",
+            "/td", "SHA256", "/f", $env:WINDOWS_PFX_FILE, "/p", $env:WINDOWS_PFX_PASSWORD, $Path)
+        Invoke-Checked $signtool.FullName @("verify", "/pa", $Path)
     }
 }
-wails @wailsArgs @args
 
-Set-Content -NoNewline -Path build/bin/agent1337.seed -Value "standard-release"
-
-# ============ code signing (signtool, opsi) ============
-if ($env:WINDOWS_PFX_FILE -and $env:WINDOWS_PFX_PASSWORD) {
-    $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
-        Sort-Object FullName -Descending | Select-Object -First 1
-    if (-not $signtool) {
-        Write-Warning "signtool.exe tidak ditemukan di Windows Kits — binary tetap unsigned."
+try {
+    if ($env:WINDOWS_PFX_FILE) {
+        if (!$env:WINDOWS_PFX_PASSWORD) { throw "Missing PFX password" }
+        $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        if (!$signtool) { throw "Signing requires signtool.exe" }
     } else {
-        $targets = @(Get-ChildItem build/bin -Filter "agent1337*.exe") +
-                   @(Get-ChildItem build/bin -Filter "*installer*.exe")
-        foreach ($t in ($targets | Sort-Object FullName -Unique)) {
-            Write-Host "[release] signing: $($t.Name)"
-            & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
-                /f $env:WINDOWS_PFX_FILE /p $env:WINDOWS_PFX_PASSWORD $t.FullName
-            if ($LASTEXITCODE -ne 0) { throw "signtool gagal untuk $($t.Name)" }
-        }
+        Write-Warning "Unsigned Windows build for testing only."
     }
-} else {
-    Write-Warning "WINDOWS_PFX_FILE/WINDOWS_PFX_PASSWORD tidak diset — build UNSIGNED. SmartScreen akan memblokir; jangan distribusikan tanpa tanda tangan."
-}
 
-# Standardized binary and installer naming for release matching
-$installer = Get-ChildItem build/bin -Filter "*installer*.exe" | Select-Object -First 1
-if ($installer) {
-    Copy-Item $installer.FullName -Destination "build/bin/agent1337-windows-x64.exe" -Force
-} elseif (Test-Path "build/bin/agent1337.exe") {
-    Copy-Item "build/bin/agent1337.exe" -Destination "build/bin/agent1337-windows-x64.exe" -Force
-}
+    $env:WAILS_BIN_DIR = $work.Replace('\', '/')
+    $env:WAILS_WIN_INFO = "$env:WAILS_BIN_DIR/info.json"
+    $info = Get-Content -Raw build/windows/info.json | ConvertFrom-Json
+    $info.fixed.file_version = "$numeric.0"
+    $info.fixed.product_version = "$numeric.0"
+    $info.info.'0000'.FileVersion = "$numeric.0"
+    $info.info.'0000'.ProductVersion = "$numeric.0"
+    $info | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $env:WAILS_WIN_INFO
+    Invoke-Checked wails3 @("build")
+    $exe = Join-Path $work "agent1337.exe"
+    $metadata = (Get-Item $exe).VersionInfo
+    if ($metadata.ProductName -ne "Agent1337" -or $metadata.FileVersion -ne "$numeric.0") {
+        throw "Missing Windows resources or incorrect file version"
+    }
+    Sign-Binary $exe
+    $zip = Join-Path $work "agent1337-windows-x86_64.zip"
+    Compress-Archive -LiteralPath $exe -DestinationPath $zip
+    Expand-Archive -LiteralPath $zip -DestinationPath "$work/check"
+    if ((Get-FileHash $exe).Hash -ne (Get-FileHash "$work/check/agent1337.exe").Hash) {
+        throw "ZIP did not preserve the executable"
+    }
 
-# Portable zip package
-if (Test-Path "build/bin/agent1337.exe") {
-    Compress-Archive -Path "build/bin/agent1337.exe" -DestinationPath "build/bin/agent1337-windows-x86_64.zip" -Force
+    if ($env:RELEASE_NSIS -eq "1") {
+        $installer = Join-Path $work "agent1337-amd64-installer.exe"
+        Invoke-Checked wails3 @("generate", "webview2bootstrapper", "-dir", $work)
+        $bootstrap = Join-Path $work "MicrosoftEdgeWebview2Setup.exe"
+        Invoke-Checked makensis @("/DARG_WAILS_AMD64_BINARY=$exe", "/DINFO_PRODUCTVERSION=$numeric",
+            "/DWEBVIEW_BOOTSTRAPPER=$bootstrap", "/DINSTALLER_OUTPUT=$installer", "build/windows/installer/project.nsi")
+        if ((Get-Item $installer).Length -eq 0) { throw "Empty NSIS installer" }
+        Sign-Binary $installer
+        Copy-Item $installer "$out/agent1337-windows-x64.exe" -Force
+        Copy-Item $installer $out -Force
+    }
+    Copy-Item $exe, $zip -Destination $out -Force
+    Set-Content -NoNewline -Encoding ascii -Path "$out/agent1337-windows.seed" -Value "standard-release"
+} finally {
+    $env:WAILS_BIN_DIR = $originalDir
+    $env:WAILS_WIN_INFO = $originalInfo
+    Remove-Item -LiteralPath $work -Recurse -Force
 }
-
-if (Test-Path "build/bin/agent1337.seed") {
-    Copy-Item "build/bin/agent1337.seed" -Destination "build/bin/agent1337-windows.seed" -Force
-    Remove-Item "build/bin/agent1337.seed" -Force -ErrorAction SilentlyContinue
-}
-
-Write-Host "[release] done: build/bin/agent1337.exe & agent1337-windows-x64.exe (seed tersimpan di build/bin/agent1337-windows.seed)"
