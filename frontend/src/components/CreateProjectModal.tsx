@@ -23,6 +23,7 @@ export interface CreateProjectModalProps {
  */
 export function CreateProjectModal({ open, onClose, onCreated }: CreateProjectModalProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
   useFocusTrap(panelRef, open);
   const [name, setName] = useState("");
@@ -39,6 +40,8 @@ export function CreateProjectModal({ open, onClose, onCreated }: CreateProjectMo
 
   useEffect(() => {
     if (!open) return;
+    // Let the focus trap remember the trigger before focusing the field.
+    nameRef.current?.focus();
     setName("");
     setBusy(null);
     setError("");
@@ -141,7 +144,7 @@ export function CreateProjectModal({ open, onClose, onCreated }: CreateProjectMo
             <span>Project name</span>
             <input
               className="input"
-              autoFocus
+              ref={nameRef}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Acme Q4 engagement"
