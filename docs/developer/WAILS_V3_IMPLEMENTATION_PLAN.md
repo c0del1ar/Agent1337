@@ -1,8 +1,8 @@
 # Rencana implementasi Wails v3 untuk Agent1337
 
-**Status per 2 Januari 2027** · M2 lulus untuk melanjutkan ke M3 di `integration/wails-v3`. Rilis tetap memakai v2 sampai penerimaan M6. Acuan terakhir M1 di `prep/wails-v3-baseline` adalah `2589ab7`.
+**Status per 2 Januari 2027** · Kontrak M3 diimplementasikan di `integration/wails-v3` pada `6e468e8`. Verifikasi desktop lintas platform masih terbuka. Rilis tetap memakai v2 sampai penerimaan M6. Acuan terakhir M1 di `prep/wails-v3-baseline` adalah `2589ab7`.
 
-[Blueprint](WAILS_V3_BLUEPRINT.md) · [Inventaris metode dan event](WAILS_V3_CONTRACTS.md) · [Hasil M0](WAILS_V3_M0_BASELINE.md) · [Hasil M1](WAILS_V3_M1_DESKTOP_ADAPTER.md) · [Hasil M2](WAILS_V3_M2_NATIVE.md) · [Aturan CI](../../AGENTS.md)
+[Blueprint](WAILS_V3_BLUEPRINT.md) · [Inventaris metode dan event](WAILS_V3_CONTRACTS.md) · [Hasil M0](WAILS_V3_M0_BASELINE.md) · [Hasil M1](WAILS_V3_M1_DESKTOP_ADAPTER.md) · [Hasil M2](WAILS_V3_M2_NATIVE.md) · [Hasil M3](WAILS_V3_M3_CONTRACTS.md) · [Aturan CI](../../AGENTS.md)
 
 ## Kriteria desain lintas tahap
 
@@ -94,14 +94,15 @@ Jalankan `wails3 dev` terpisah untuk pengujian interaktif. Jika Taskfile juga me
 
 ## M3 · Migrasikan seluruh kontrak
 
-- [ ] Uji ulang temuan [M2](WAILS_V3_M2_NATIVE.md) pada status Stop dan event pemulihan sebelum webview siap. Bedakan Stop yang disengaja dari kegagalan provider di sidebar serta pesan pengguna.
+[Bukti M3](WAILS_V3_M3_CONTRACTS.md) memisahkan tes kontrak, uji aplikasi Linux dan skenario native yang belum dijalankan. Centang menandai pekerjaan implementasi pada branch integrasi.
 
-- [ ] Pindahkan seluruh modul di [inventaris](WAILS_V3_CONTRACTS.md) ke pemetaan binding hasil generator. Gunakan fungsi hasil generator secara langsung atau peta statis bertipe. Tambahkan pemeriksaan parameter di tempat pemanggilan. Hilangkan pencarian fungsi global dengan string bebas.
-- [ ] Urutkan review mulai dari chat, antrean, workspace, lampiran dan preview. Lanjutkan ke task, Run, desktop dan settings, kemudian provider, MCP, playbook, skills dan modul lain sampai seluruh tabel tercakup.
-- [ ] Normalisasi error di satu tempat tanpa kehilangan kode domain. Uji respons kosong, error Go, error transport, hasil terlambat setelah pindah chat, dan perubahan tujuan provider saat lampiran menunggu. Jangan menampilkan stack atau credential.
-- [ ] Adaptasi event v3 ke payload domain. Pertahankan urutan flush, drop saat reset per percakapan, dan deduplikasi playback dengan event live. Sediakan cara mengambil kembali state interaktif yang terlewat ketika frontend belum siap. Catat setiap API tambahan dalam inventaris.
-- [ ] Perbarui tes yang sebelumnya memalsukan global v2. Intersep panggilan di sisi runtime yang benar-benar dipakai binding generated. Pertahankan tes lintas Composer → input Go → loopback → receipt setelah reopen. Tambahkan satu smoke test yang melewati IPC desktop asli.
-- [ ] Pastikan tidak ada dependensi runtime v2 di binary atau bundle kandidat. Tes harus gagal jika sebuah metode hilang, data dibungkus dua kali, sebuah unsubscribe menghapus pelanggan lain atau event lama menimpa Run baru.
+- [x] Uji ulang temuan [M2](WAILS_V3_M2_NATIVE.md) pada status Stop dan event pemulihan sebelum webview siap. Bedakan Stop yang disengaja dari kegagalan provider di sidebar serta pesan pengguna.
+- [x] Pindahkan seluruh modul di [inventaris](WAILS_V3_CONTRACTS.md) ke pemetaan binding hasil generator. Gunakan fungsi hasil generator secara langsung atau peta statis bertipe. Tambahkan pemeriksaan parameter di tempat pemanggilan. Hilangkan pencarian fungsi global dengan string bebas.
+- [x] Urutkan review mulai dari chat, antrean, workspace, lampiran dan preview. Lanjutkan ke task, Run, desktop dan settings, kemudian provider, MCP, playbook, skills dan modul lain sampai seluruh tabel tercakup.
+- [x] Normalisasi error di satu tempat tanpa kehilangan kode domain. Uji respons kosong, error Go, error transport, hasil terlambat setelah pindah chat, dan perubahan tujuan provider saat lampiran menunggu. Jangan menampilkan stack atau credential.
+- [x] Adaptasi event v3 ke payload domain. Pertahankan urutan flush, drop saat reset per percakapan, dan deduplikasi playback dengan event live. Sediakan cara mengambil kembali state interaktif yang terlewat ketika frontend belum siap. Catat setiap API tambahan dalam inventaris.
+- [x] Perbarui tes yang sebelumnya memalsukan global v2. Intersep panggilan di sisi runtime yang benar-benar dipakai binding generated. Pertahankan tes lintas Composer → input Go → loopback → receipt setelah reopen. Tambahkan satu smoke test yang melewati IPC desktop asli.
+- [x] Pastikan tidak ada dependensi runtime v2 di binary atau bundle kandidat. Tes harus gagal jika sebuah metode hilang, data dibungkus dua kali, sebuah unsubscribe menghapus pelanggan lain atau event lama menimpa Run baru.
 
 **Lulus** bila seluruh metode dan event dapat dipertanggungjawabkan, T02–T08 lulus dan bundle desktop tidak pernah masuk ke mode browser secara diam-diam. Bila gagal, perbaiki adapter pada branch integrasi. Jangan mengirim sebagian domain ke v2 dalam proses v3 yang sama.
 

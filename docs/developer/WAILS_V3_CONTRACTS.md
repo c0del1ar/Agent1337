@@ -4,7 +4,18 @@
 
 Pembanding yang dapat dijalankan dan hasilnya dicatat dalam [baseline M0](WAILS_V3_M0_BASELINE.md).
 
-Snapshot [`main` pada `b61766a`](https://github.com/c0del1ar/Agent1337/commit/b61766acd497b18602efa3c2de527db83a654f92), 1 Januari 2027. Commit hasil merge PR #122 dan kepala PR `a1a723a` memiliki Git tree yang identik (`5dccc8776826ad15c7ffbecfc0218dd5640418db`). Inventaris nama dan pemilik tetap berlaku. Serialisasi v3 masih harus diuji.
+Snapshot [`main` pada `b61766a`](https://github.com/c0del1ar/Agent1337/commit/b61766acd497b18602efa3c2de527db83a654f92), 1 Januari 2027. Commit hasil merge PR #122 dan kepala PR `a1a723a` memiliki Git tree yang identik (`5dccc8776826ad15c7ffbecfc0218dd5640418db`). Tabel metode di bawah tetap merekam pembanding v2. Perubahan untuk branch integrasi dicatat terpisah.
+
+## Perubahan v3 di M3
+
+Pada `6e468e8`, [service hasil generator](../../frontend/bindings/agent1337/app.ts) memiliki **157 metode**. Seluruh 156 signature Go pada [fixture v2](../../frontend/src/test/fixtures/wails-v2/signatures.txt) dipertahankan. Satu penambahan adalah [DesktopSnapshot() DesktopSnapshotView](../../desktop_binding.go) melalui [settings.ts](../../frontend/src/lib/wails/settings.ts). Adapter domain memanggil 156 metode. `DesktopAction` tetap dipanggil dari Go.
+
+- `DesktopSnapshot` mengembalikan `recoveredTaskIds`, `asks` dan `elicitations`. Frontend mengubah slice nil menjadi daftar kosong. Hasil hanya berisi ID pemulihan dan formulir terbuka. Jawaban pengguna dan keputusan approval tidak disalin. `TaskList` tetap menjadi sumber approval.
+- **29 nama event** tetap sama. Runtime meneruskan `event.data` sekali. `chat:turn_start.order` dan `activeTurn.order` mengurutkan giliran dalam satu proses. Nomor ini tidak menggantikan ID Run yang tersimpan. `activeTurn.playbackTruncated` menandai replay yang tidak lengkap.
+- `chat:done` dengan `reason=error` dan `kind=stopped` menyatakan Stop. Run tersimpan sebagai `canceled` dan submission sebagai `interrupted`, sehingga Retry tersedia. Kegagalan provider mempertahankan klasifikasi error sendiri.
+- Error Go terpilih membawa `cause.code`. [Adapter error](../../frontend/src/lib/wails/error.ts) meneruskan kode ke domain, menghapus cause dan menyaring pesan sebelum ditampilkan. `ChatSubmit` tanpa `messageId` menghasilkan `missing_receipt`.
+
+Lihat [bukti dan batas pengujian M3](WAILS_V3_M3_CONTRACTS.md).
 
 ## Panggilan frontend ke Go
 
