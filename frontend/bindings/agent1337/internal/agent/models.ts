@@ -3,16 +3,33 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as registry$0 from "../registry/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as json$0 from "../../../encoding/json/models.js";
 
 export interface ActiveChatTurn {
+    "order"?: number;
+    "playbackTruncated"?: boolean;
     "runId": string;
     "messageId": string;
     "startedAt": number;
     "playback"?: liveChatEvent[] | null;
+}
+
+/**
+ * AskUserPayload → event chat:ask: pertanyaan yang harus dijawab user.
+ */
+export interface AskUserPayload {
+    "id": string;
+    "convId": string;
+    "question": string;
+    "header": string;
+    "options": registry$0.AskOption[] | null;
+    "multiSelect": boolean;
 }
 
 export interface QueueInfo {

@@ -1,5 +1,8 @@
+import { DesktopError, desktopError } from "./error";
+
 type Service = typeof import("../../../bindings/agent1337/app");
 type Method = keyof Service;
+type BindingCall = { [K in Method]: [method: K, ...args: Parameters<Service[K]>] }[Method];
 
 interface DesktopBackend {
   methods: Partial<Record<Method, unknown>>;
@@ -28,10 +31,14 @@ export const desktopTransport = {
     return backend !== undefined;
   },
 
-  async invoke<T>(method: Method, ...args: unknown[]): Promise<T> {
+  async invoke<T>(...[method, ...args]: BindingCall): Promise<T> {
     const fn = backend?.methods[method];
-    if (typeof fn !== "function") throw new Error(`wails: binding ${method} unavailable`);
-    return fn(...args);
+    if (typeof fn !== "function") throw new DesktopError("missing_binding", `wails: binding ${method} unavailable`);
+    try {
+      return await fn(...args);
+    } catch (error) {
+      throw desktopError(error);
+    }
   },
 
   subscribe<T>(name: string, receive: (payload: T) => void): () => void {

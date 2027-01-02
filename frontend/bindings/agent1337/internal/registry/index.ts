@@ -7,6 +7,7 @@ export {
 
 export type {
     ArtifactRef,
+    AskOption,
     Param,
     SummarySpec
 } from "./models.js";

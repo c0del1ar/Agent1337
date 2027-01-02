@@ -79,6 +79,7 @@ import {
   runGet,
   taskCancel,
   taskGet,
+  desktopSnapshot,
   taskList,
   workspaceList,
   type WorkspaceEntry,
@@ -355,6 +356,7 @@ export default function App() {
   useRuntimeEvents({
     showThinkingRef,
     onEvent,
+    desktopSnapshot,
     taskList,
     hydrateTasks,
     conversationList,

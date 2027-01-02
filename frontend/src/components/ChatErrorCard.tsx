@@ -34,7 +34,8 @@ export const ERROR_KIND_TITLES: Record<string, string> = {
   rate_limit: "Rate Limited",
   timeout: "Provider Timed Out",
   network: "Connection Lost",
-  interrupted: "Turn Stopped",
+  stopped: "Turn Stopped",
+  interrupted: "Response Interrupted",
   provider: "Provider Error",
   unknown: "Turn Failed",
 };

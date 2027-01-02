@@ -158,7 +158,7 @@ func linuxOptions() application.LinuxWindow {
 
 func (h *wailsDesktop) run(app *App) error {
 	h.bridge = app
-	h.native.RegisterService(application.NewService(app))
+	h.native.RegisterService(application.NewServiceWithOptions(app, application.ServiceOptions{MarshalError: marshalDesktopError}))
 	closeApp := sync.OnceFunc(func() {
 		h.window.Store(nil)
 		app.shutdown()

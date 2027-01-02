@@ -111,12 +111,12 @@ type callRes struct {
 
 // waitForElicit menunggu event mcp:elicit dan mengembalikan payloadnya.
 // Bila call justru selesai/gagal lebih dulu, error-nya yang dilaporkan.
-func waitForElicit(t *testing.T, em *emitCollector, done chan callRes, minCount int) elicitPayload {
+func waitForElicit(t *testing.T, em *emitCollector, done chan callRes, minCount int) ElicitPayload {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if evs := em.of("mcp:elicit"); len(evs) >= minCount {
-			return evs[len(evs)-1].(elicitPayload)
+			return evs[len(evs)-1].(ElicitPayload)
 		}
 		select {
 		case r := <-done:
@@ -126,7 +126,7 @@ func waitForElicit(t *testing.T, em *emitCollector, done chan callRes, minCount 
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("event mcp:elicit tidak muncul")
-	return elicitPayload{}
+	return ElicitPayload{}
 }
 
 func TestElicitationAcceptRoundTrip(t *testing.T) {
@@ -157,6 +157,9 @@ func TestElicitationAcceptRoundTrip(t *testing.T) {
 		t.Fatalf("schema tidak membawa properti scope: %s", ev.Schema)
 	}
 
+	if pending := m.PendingElicitations(); len(pending) != 1 || pending[0].ID != ev.ID || string(pending[0].Schema) != string(ev.Schema) {
+		t.Fatalf("snapshot missing active form: %+v", pending)
+	}
 	// User menjawab accept + isi form.
 	if err := m.ElicitRespond(ev.ID, "accept", map[string]any{"scope": "10.0.0.0/24"}); err != nil {
 		t.Fatalf("ElicitRespond: %v", err)
@@ -164,6 +167,9 @@ func TestElicitationAcceptRoundTrip(t *testing.T) {
 
 	select {
 	case r := <-done:
+		if len(m.PendingElicitations()) != 0 {
+			t.Fatal("snapshot contains completed form")
+		}
 		if r.err != nil {
 			t.Fatalf("Call: %v", r.err)
 		}

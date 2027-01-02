@@ -25,7 +25,8 @@ afterEach(() => installDesktop());
 
 describe("Wails v3 against the v2 desktop contract", () => {
   it("exposes the baseline methods to every domain adapter", () => {
-    const methods = goSignatures.trim().split(/\r?\n/).map(line => line.split("(")[0]).sort();
+    const baseline = goSignatures.trim().split(/\r?\n/).map(line => line.split("(")[0]);
+    const methods = [...baseline, "DesktopSnapshot"].sort();
     const generated = ts.createSourceFile("app.ts", declarations, ts.ScriptTarget.Latest);
     expect(generated.statements.flatMap(node =>
       ts.isFunctionDeclaration(node) && node.name ? [node.name.text] : [],
@@ -97,4 +98,9 @@ describe("Wails v3 against the v2 desktop contract", () => {
     off();
     expect(dispose).toHaveBeenCalledTimes(1);
   });
+});
+
+it("never treats a missing submit receipt as success", async () => {
+  installBackend({ ChatSubmit: async () => null });
+  await expect(chatSubmit(fixture.submit as ChatSubmission)).rejects.toMatchObject({ code: "missing_receipt" });
 });

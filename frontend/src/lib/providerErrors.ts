@@ -2,6 +2,7 @@
 // failureKind values; UI copy stays consistent across Settings, ModelFlyout,
 // and Library Integrations.
 
+import { DesktopError } from "./wails/error";
 import type { ProviderFailureKind } from "./wails";
 
 export interface ProviderFailureGuidance {
@@ -72,6 +73,7 @@ export function providerErrorText(
 
 // Never display Wails rejections directly. They can include endpoint or storage details.
 export function providerReadError(error: unknown): string {
+  if (error instanceof DesktopError && providerFailureGuidance(error.code)) return providerErrorText(error.code, null);
   if (/db locked|database is locked/i.test(String(error))) return "Storage is busy. Retry in a moment.";
   if (/active custom provider|invalid configuration/i.test(String(error)))
     return "Review the invalid route in AI Runtime.";
@@ -82,6 +84,7 @@ export function providerReadError(error: unknown): string {
 export class ProviderGuardError extends Error {}
 
 export function providerChangeError(error: unknown): string {
+  if (error instanceof DesktopError && providerFailureGuidance(error.code)) return providerErrorText(error.code, null);
   if (error instanceof ProviderGuardError) return error.message;
   const text = String(error);
   if (/catalog changed|revision|stale|no longer in the loaded catalog/i.test(text))
@@ -113,5 +116,6 @@ function classifiedProbeFailure(text: string): string | null {
 }
 
 export function discoveryFailure(error: unknown): string {
+  if (error instanceof DesktopError && providerFailureGuidance(error.code)) return providerErrorText(error.code, null);
   return classifiedProbeFailure(String(error)) ?? providerErrorText("connection_failed", null);
 }

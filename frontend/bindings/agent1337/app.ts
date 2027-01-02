@@ -517,6 +517,13 @@ export function DesktopSave(prefs: desktop$0.Preferences): $CancellablePromise<d
 }
 
 /**
+ * DesktopSnapshot lets a newly subscribed webview recover missed startup events.
+ */
+export function DesktopSnapshot(): $CancellablePromise<$models.DesktopSnapshotView> {
+    return $Call.ByID(857514331);
+}
+
+/**
  * DesktopWindowState mencatat fokus/visibilitas jendela dari frontend.
  * Notifikasi OS hanya dibunyikan saat jendela tersembunyi ATAU tidak fokus.
  */

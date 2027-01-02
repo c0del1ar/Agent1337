@@ -22,6 +22,7 @@ export type {
     ConversationDetail,
     CustomProvidersSaveRequest,
     CustomProvidersView,
+    DesktopSnapshotView,
     DesktopView,
     EvidenceRef,
     FindingDetailView,

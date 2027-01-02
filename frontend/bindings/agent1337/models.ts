@@ -206,6 +206,16 @@ export interface CustomProvidersView {
     "activeError"?: string;
 }
 
+/**
+ * DesktopSnapshotView is transient. It contains no answers, approval decisions
+ * or saved history. TaskList and ConversationGet own those snapshots.
+ */
+export interface DesktopSnapshotView {
+    "recoveredTaskIds": string[] | null;
+    "asks": agent$0.AskUserPayload[] | null;
+    "elicitations": mcp$0.ElicitPayload[] | null;
+}
+
 export interface DesktopView {
     "preferences": desktop$0.Preferences;
     "status": desktop$0.Status;

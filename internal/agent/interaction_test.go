@@ -114,7 +114,7 @@ func TestAskUserBlocksUntilAnswered(t *testing.T) {
 		emit.mu.Lock()
 		evs := emit.events["chat:ask"]
 		if len(evs) > 0 {
-			p, _ := evs[0].(askUserPayload)
+			p, _ := evs[0].(AskUserPayload)
 			id = p.ID
 			if p.Header != "Scope" || len(p.Options) != 2 || p.ConvID != conv.ID {
 				emit.mu.Unlock()
@@ -130,6 +130,9 @@ func TestAskUserBlocksUntilAnswered(t *testing.T) {
 	if id == "" {
 		t.Fatal("event chat:ask tidak muncul")
 	}
+	if pending := rt.PendingAsks(); len(pending) != 1 || pending[0].ID != id || pending[0].ConvID != conv.ID {
+		t.Fatalf("missing open question: %+v", pending)
+	}
 	if err := rt.AskRespond(id, []string{"DMZ"}, false); err != nil {
 		t.Fatalf("AskRespond: %v", err)
 	}
@@ -144,6 +147,9 @@ func TestAskUserBlocksUntilAnswered(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("AskUser tidak kembali setelah dijawab")
+	}
+	if len(rt.PendingAsks()) != 0 {
+		t.Fatal("snapshot contains answered question")
 	}
 	if emit.count("chat:ask_closed") != 1 {
 		t.Fatalf("chat:ask_closed = %d", emit.count("chat:ask_closed"))

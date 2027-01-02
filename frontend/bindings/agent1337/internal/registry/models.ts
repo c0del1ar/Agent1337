@@ -16,6 +16,20 @@ export interface ArtifactRef {
 }
 
 /**
+ * AskOption satu pilihan pada pertanyaan ask_user.
+ */
+export interface AskOption {
+    "label": string;
+    "description"?: string;
+
+    /**
+     * Preview teks monospace opsional (mis. potongan kode/konfigurasi)
+     * yang membantu user memilih.
+     */
+    "preview"?: string;
+}
+
+/**
  * Param adalah definisi satu parameter tool — dipakai LLM (manifest),
  * gateway (validasi), dan UI (form).
  */

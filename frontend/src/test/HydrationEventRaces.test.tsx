@@ -80,6 +80,7 @@ function makeDeps(
   return {
     showThinkingRef: { current: true },
     onEvent: hub.onEvent,
+    desktopSnapshot: vi.fn(async () => ({ recoveredTaskIds: [], asks: [], elicitations: [] })),
     taskList: vi.fn(async () => [] as TaskDTO[]),
     hydrateTasks: (tasks) => useTaskStore.getState().hydrate(tasks),
     conversationList: vi.fn(async () => [] as Conversation[]),

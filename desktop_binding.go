@@ -6,7 +6,9 @@ import (
 	"os"
 	"runtime"
 
+	"agent1337/internal/agent"
 	"agent1337/internal/desktop"
+	"agent1337/internal/mcp"
 )
 
 const (
@@ -142,4 +144,24 @@ func (a *App) desktopEvent(event string, payload any) {
 // DesktopAction meneruskan aksi tray / klik notifikasi ke frontend.
 func (a *App) DesktopAction(action, taskID string) {
 	a.desktop.emit("desktop:action", map[string]string{"action": action, "taskId": taskID})
+}
+
+// DesktopSnapshotView is transient. It contains no answers, approval decisions
+// or saved history. TaskList and ConversationGet own those snapshots.
+type DesktopSnapshotView struct {
+	RecoveredTaskIDs []string               `json:"recoveredTaskIds"`
+	Asks             []agent.AskUserPayload `json:"asks"`
+	Elicitations     []mcp.ElicitPayload    `json:"elicitations"`
+}
+
+// DesktopSnapshot lets a newly subscribed webview recover missed startup events.
+func (a *App) DesktopSnapshot() DesktopSnapshotView {
+	snapshot := DesktopSnapshotView{RecoveredTaskIDs: a.recovered}
+	if a.agent != nil {
+		snapshot.Asks = a.agent.PendingAsks()
+	}
+	if a.mcp != nil {
+		snapshot.Elicitations = a.mcp.PendingElicitations()
+	}
+	return snapshot
 }

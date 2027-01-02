@@ -100,7 +100,7 @@ export interface ChatMessageRow {
 
 export interface ConversationDetail extends Conversation {
   messages: ChatMessageRow[];
-  activeTurn?: { runId: string; messageId: string; startedAt: number; playback?: ChatPlaybackEvent[] };
+  activeTurn?: { order?: number; playbackTruncated?: boolean; runId: string; messageId: string; startedAt: number; playback?: ChatPlaybackEvent[] };
 }
 
 // ---- chat events ----
@@ -112,6 +112,7 @@ export interface ConversationDetail extends Conversation {
  * mengosongkan buffer giliran sebelumnya dengan aman.
  */
 export interface ChatTurnStartEvent {
+  order?: number;
   convId: string;
   runId?: string;
   msgId?: string;
@@ -152,7 +153,7 @@ export interface ChatDoneEvent {
   reason: PartialTurnReason | "complete" | "error" | "waiting_approval" | "save_failed";
   /**
    * Klasifikasi error dari backend (auth|quota|rate_limit|timeout|network|
-   * interrupted|provider|unknown) — dipakai judul kartu error supaya UI
+   * interrupted|stopped|provider|unknown) — dipakai judul kartu error supaya UI
    * tidak menebak penyebab dari potongan teks pesan.
    */
   kind?: string;

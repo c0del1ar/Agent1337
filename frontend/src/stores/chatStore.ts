@@ -73,6 +73,8 @@ interface ChatState {
   conversations: Conversation[];
   backgroundTurns: Record<string, LiveTurn>;
   finishedStreams: Record<string, string>;
+  turnOrders: Record<string, number>;
+  playbackTruncated: boolean;
   livePlayback: ChatPlaybackEvent[];
   activeConvId: string | null;
   loadingConv: boolean;
@@ -286,6 +288,7 @@ function startTurnState() {
     partialRunId: null,
     contextNotice: null,
     contextAnnouncement: "",
+    playbackTruncated: false,
     livePlayback: [] as ChatPlaybackEvent[],
     turnAwaitingGate: false,
     finalizing: false,
@@ -351,6 +354,10 @@ export const useChatStore = create<ChatState>((set, get) => {
       messages: [],
     };
     if (playback && msgId && view.streamingMsgId && msgId !== view.streamingMsgId) return state;
+    // Even after eviction from the replay tail an old packet is not new text.
+    if (playback?.sequence && view.livePlayback.length &&
+        (view.livePlayback.length >= 384 || view.playbackTruncated) &&
+        playback.sequence < view.livePlayback[0].sequence) return state;
     if (playback?.sequence && view.livePlayback.some((event) => event.sequence === playback.sequence)) return state;
     const patch = update(view);
     const record = playback?.sequence &&
@@ -361,6 +368,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       : patch;
     if (visible) return next;
     return {
+      turnOrders: next.turnOrders ?? state.turnOrders,
       finishedStreams: next.finishedStreams ?? state.finishedStreams,
       backgroundTurns: {
         ...state.backgroundTurns,
@@ -374,6 +382,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     if (state.activeConvId !== convId || state.finishedStreams[convId] === active.messageId ||
         (state.activeRunId && state.activeRunId !== active.runId) ||
         (state.streamingMsgId && state.streamingMsgId !== active.messageId)) return;
+    if (active.order && active.order < (state.turnOrders[convId] ?? 0)) return;
     const snapshot = active.playback ?? [];
     const local = state.livePlayback;
     if (!snapshot.some((event) => !local.some((received) => received.sequence === event.sequence))) return;
@@ -381,6 +390,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     for (const event of [...snapshot, ...local]) all.set(event.sequence, event);
     set({
       ...startTurnState(),
+      playbackTruncated: !!active.playbackTruncated,
       activeRunId: active.runId,
       streamingMsgId: active.messageId,
       turnStartedAt: active.startedAt,
@@ -411,6 +421,8 @@ export const useChatStore = create<ChatState>((set, get) => {
   conversations: [],
   backgroundTurns: {},
   finishedStreams: {},
+  turnOrders: {},
+  playbackTruncated: false,
   livePlayback: [],
   activeConvId: null,
   loadingConv: false,
@@ -554,7 +566,9 @@ export const useChatStore = create<ChatState>((set, get) => {
         const last = detail.messages.findLast((message) => message.submissionState !== "queued");
         const partial = partialTurnReason(last?.responseState);
         const activeTurn = detail.activeTurn;
-        const active = activeTurn && !detail.messages.some((message) => message.id === activeTurn.messageId)
+        const active = activeTurn &&
+          (!activeTurn.order || activeTurn.order >= (get().turnOrders[id] ?? 0)) &&
+          !detail.messages.some((message) => message.id === activeTurn.messageId)
           ? activeTurn
           : undefined;
         set({
@@ -562,6 +576,8 @@ export const useChatStore = create<ChatState>((set, get) => {
           partialRunId: !get().streaming && partial ? last?.runId ?? null : null,
           ...(active && !get().activeRunId && get().finishedStreams[id] !== active.messageId ? {
             streaming: true,
+            ...(active.order ? { turnOrders: { ...get().turnOrders, [id]: active.order } } : {}),
+            playbackTruncated: !!active.playbackTruncated,
             activeRunId: active.runId,
             streamingMsgId: active.messageId,
             turnStartedAt: active.startedAt,
@@ -889,10 +905,12 @@ export const useChatStore = create<ChatState>((set, get) => {
 
   applyTurnStart: (e) => {
     setTurn(e.convId, (state) => {
+      if (e.order && e.order <= (state.turnOrders[e.convId] ?? 0)) return state;
       if (e.runId && e.runId === state.activeRunId) return state;
       if (e.convId === get().activeConvId) turnCompletionToken++;
       return {
         ...startTurnState(),
+        ...(e.order ? { turnOrders: { ...state.turnOrders, [e.convId]: e.order } } : {}),
         activeRunId: e.runId ?? null,
         streamingMsgId: e.msgId ?? null,
         messages: state.messages.map((message) =>
@@ -1019,9 +1037,11 @@ export const useChatStore = create<ChatState>((set, get) => {
       delete drafts[convId];
       const backgroundTurns = { ...state.backgroundTurns };
       const finishedStreams = { ...state.finishedStreams };
+      const turnOrders = { ...state.turnOrders };
       delete backgroundTurns[convId];
       delete finishedStreams[convId];
-      return { drafts, backgroundTurns, finishedStreams, queue: state.queue.filter((item) => item.convId !== convId) };
+      delete turnOrders[convId];
+      return { drafts, backgroundTurns, finishedStreams, turnOrders, queue: state.queue.filter((item) => item.convId !== convId) };
     }),
   };
 });

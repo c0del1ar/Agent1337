@@ -73,3 +73,31 @@ it("handles HTTP links through the runtime when available", () => {
   expect(openExternalURL("https://example.test")).toBe(true);
   expect(open).toHaveBeenCalledExactlyOnceWith("https://example.test");
 });
+
+it("preserves domain codes while dropping unsafe details and transport exceptions", async () => {
+  const secret = "hidden-credential";
+  const failure = Object.assign(new Error("API key: " + secret), {
+    name: "RuntimeError", cause: { code: "auth_failed", trace: secret },
+  });
+  const load = vi.fn()
+    .mockRejectedValueOnce(failure)
+    .mockRejectedValueOnce(new TypeError("invalid body " + secret))
+    .mockRejectedValueOnce("panic: internal\n at " + secret)
+    .mockRejectedValueOnce(Object.assign(new Error("The catalog changed."), { name: "RuntimeError" }));
+  installDesktop({ methods: { SettingsGet: load } });
+  for (const code of ["auth_failed", "transport", "domain"]) {
+    const error = await getSettings().catch(error => error);
+    expect(error.code).toBe(code);
+    expect(String(error)).not.toContain(secret);
+    expect(error.cause).toBeUndefined();
+  }
+  await expect(getSettings()).rejects.toThrow("The catalog changed.");
+});
+
+// Checked by tsc. The generated service owns argument types and arity.
+if (false) {
+  // @ts-expect-error Both conversation and Run identity are mandatory.
+  void callBinding<void>("ChatStopRun", "chat-a");
+  // @ts-expect-error A submission must not be a string.
+  void callBinding<void>("ChatSubmit", "text");
+}

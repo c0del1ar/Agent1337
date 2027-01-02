@@ -3,6 +3,7 @@
 
 export type {
     ActiveChatTurn,
+    AskUserPayload,
     QueueInfo,
     Submission,
     SubmissionReceipt

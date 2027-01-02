@@ -62,6 +62,7 @@ export function ChatArea({
   const dismissChatError = useChatStore((s) => s.dismissChatError);
   const turnPartial = useChatStore((s) => s.turnPartial);
   const partialRunId = useChatStore((s) => s.partialRunId);
+  const playbackTruncated = useChatStore((s) => s.playbackTruncated);
   const contextNotice = useChatStore((s) => s.contextNotice);
   const contextAnnouncement = useChatStore((s) => s.contextAnnouncement);
   const turnAwaitingGate = useChatStore((s) => s.turnAwaitingGate);
@@ -308,6 +309,11 @@ export function ChatArea({
                 is a change inside an existing region. Empty text = silent. */}
             {(streaming || finalizing) && (
               <ContextAnnouncer text={contextAnnouncement} />
+            )}
+            {streaming && playbackTruncated && (
+              <p role="status" className="chat-submission-state">
+                Only part of the live response could be restored. Saved messages will refresh when the turn ends.
+              </p>
             )}
             {contextNotice && (
               <TurnContextNotice

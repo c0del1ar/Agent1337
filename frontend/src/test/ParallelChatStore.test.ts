@@ -85,3 +85,43 @@ describe("parallel chat turn state", () => {
     ]);
   });
 });
+
+it("keeps a newer Run when an older start, reset and completion arrive late", async () => {
+  useChatStore.setState(useChatStore.getInitialState(), true);
+  const state = useChatStore.getState();
+  state.setActive(conversation("a"));
+  state.applyTurnStart({ convId: "a", order: 8, msgId: "new", runId: "new-run" });
+  state.applyDelta({ convId: "a", msgId: "new", delta: "kept", sequence: 1 });
+  const stale = { convId: "a", order: 7, msgId: "old", runId: "old-run" };
+  state.applyTurnStart(stale);
+  state.applyReset(stale);
+  await state.applyDone({ ...stale, reason: "error" });
+  expect(useChatStore.getState()).toMatchObject({
+    activeRunId: "new-run", streaming: true, turnSegments: [{ kind: "text", text: "kept" }],
+  });
+});
+
+it("marks a bounded replay as partial and clears that notice for the next Run", async () => {
+  useChatStore.setState(useChatStore.getInitialState(), true);
+  const state = useChatStore.getState();
+  const fetch = vi.spyOn(wails, "conversationGet").mockResolvedValue({
+    ...conversation("a"), activeTurn: {
+      order: 2, runId: "current", messageId: "new", startedAt: 123, playbackTruncated: true,
+      playback: [{ name: "chat:delta", sequence: 5, payload: {
+        convId: "a", msgId: "new", sequence: 5, delta: "Tail.",
+      } }],
+    },
+  });
+  try {
+    await state.openConversation("a");
+    state.applyDelta({ convId: "a", msgId: "new", sequence: 4, delta: "Stale prefix" });
+    state.applyTurnStart({ convId: "a", order: 1, runId: "older", msgId: "old" });
+    expect(useChatStore.getState()).toMatchObject({
+      playbackTruncated: true, activeRunId: "current", turnSegments: [{ kind: "text", text: "Tail." }],
+    });
+    state.applyTurnStart({ convId: "a", order: 3, runId: "next", msgId: "next" });
+    expect(useChatStore.getState().playbackTruncated).toBe(false);
+  } finally {
+    fetch.mockRestore();
+  }
+});

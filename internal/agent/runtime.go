@@ -57,6 +57,7 @@ type Runtime struct {
 	conversationLimit    int
 
 	turnStateMu sync.Mutex
+	turnOrder   uint64 // process-local generation, protected by turnStateMu
 	// turnCancels: cancel func giliran per conversation, dipakai StopTurn
 	// (tombol Stop). Dijaga turnStateMu karena selalu disentuh bersama
 	// konteks giliran.
@@ -232,7 +233,7 @@ type donePayload struct {
 	// dari ResumeAfterGate setelah user memutuskan.
 	Reason string `json:"reason"`
 	// Kind mengklasifikasikan error untuk UI (auth|quota|rate_limit|
-	// network|interrupted|provider|unknown). UI memakai ini untuk judul
+	// network|interrupted|stopped|provider|unknown). UI memakai ini untuk judul
 	// kartu error supaya tidak perlu menebak dari teks pesan.
 	Kind  string `json:"kind,omitempty"`
 	Error string `json:"error,omitempty"`
@@ -243,6 +244,7 @@ type donePayload struct {
 // memakai ini untuk menampilkan indikator "thinking" tanpa menunggu
 // token pertama.
 type turnStartPayload struct {
+	Order         uint64 `json:"order"`
 	ConvID        string `json:"convId"`
 	RunID         string `json:"runId"`
 	MsgID         string `json:"msgId"`
@@ -326,10 +328,12 @@ type activeTurn struct {
 }
 
 type ActiveChatTurn struct {
-	RunID     string          `json:"runId"`
-	MessageID string          `json:"messageId"`
-	StartedAt int64           `json:"startedAt"`
-	Playback  []liveChatEvent `json:"playback,omitempty"`
+	Order             uint64          `json:"order,omitempty"`
+	PlaybackTruncated bool            `json:"playbackTruncated,omitempty"`
+	RunID             string          `json:"runId"`
+	MessageID         string          `json:"messageId"`
+	StartedAt         int64           `json:"startedAt"`
+	Playback          []liveChatEvent `json:"playback,omitempty"`
 }
 
 func (r *Runtime) ActiveChatTurn(convID string) *ActiveChatTurn {
@@ -341,16 +345,19 @@ func (r *Runtime) ActiveChatTurn(convID string) *ActiveChatTurn {
 	}
 	status := turn.status
 	status.Playback = slices.Clone(turn.playback)
+	status.PlaybackTruncated = turn.sequence > len(turn.playback)
 	return &status
 }
 
-func (r *Runtime) activateTurn(convID, runID, messageID string, cancel context.CancelFunc) {
+func (r *Runtime) activateTurn(convID, runID, messageID string, cancel context.CancelFunc) uint64 {
 	r.turnStateMu.Lock()
 	defer r.turnStateMu.Unlock()
 	if r.turnCancels == nil {
 		r.turnCancels = make(map[string]activeTurn)
 	}
-	r.turnCancels[convID] = activeTurn{runID: runID, cancel: cancel, status: ActiveChatTurn{RunID: runID, MessageID: messageID, StartedAt: time.Now().UnixMilli()}}
+	r.turnOrder++
+	r.turnCancels[convID] = activeTurn{runID: runID, cancel: cancel, status: ActiveChatTurn{Order: r.turnOrder, RunID: runID, MessageID: messageID, StartedAt: time.Now().UnixMilli()}}
+	return r.turnOrder
 }
 
 func (r *Runtime) deactivateTurn(convID string) {
@@ -450,11 +457,11 @@ func (r *Runtime) sendLocked(ctx context.Context, convID, text string, attachmen
 func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachments []store.Attachment, runID, userMessageID string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	msgID := "m_" + ulid.Make().String()
-	r.activateTurn(convID, runID, msgID, cancel)
+	order := r.activateTurn(convID, runID, msgID, cancel)
 	defer r.deactivateTurn(convID)
 	defer cancel()
 	if r.emit != nil {
-		r.emit.Emit("chat:turn_start", turnStartPayload{ConvID: convID, RunID: runID, MsgID: msgID, UserMessageID: userMessageID})
+		r.emit.Emit("chat:turn_start", turnStartPayload{Order: order, ConvID: convID, RunID: runID, MsgID: msgID, UserMessageID: userMessageID})
 	}
 	client, err := r.client(ctx)
 	if err == nil && client == nil {
@@ -521,7 +528,7 @@ func (r *Runtime) executeTurn(ctx context.Context, convID, text string, attachme
 
 func (r *Runtime) endInterruptedTurn(ctx context.Context, convID, msgID, runID string) {
 	pctx := context.WithoutCancel(ctx)
-	status, kind, message := store.RunStatusCanceled, "interrupted", "Turn stopped."
+	status, kind, message := store.RunStatusCanceled, "stopped", "Turn stopped."
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		status, kind, message = store.RunStatusFailed, "timeout", "The turn timed out."
 	}
@@ -1087,7 +1094,13 @@ func (r *Runtime) failTurn(ctx context.Context, convID, msgID, runID, kind, errM
 	var userMessageID string
 	if run, err := r.db.GetRun(ctx, runID); err == nil {
 		userMessageID = run.InitiatingMessageID
-		_ = r.db.SetSubmissionState(ctx, userMessageID, "failed")
+		state := "failed"
+		if kind == "stopped" {
+			state = "interrupted" // retryable, unlike a queue item canceled before it started
+		}
+		if err := r.db.SetSubmissionState(ctx, userMessageID, state); err != nil {
+			r.log.Error("agent: persist submission outcome", "err", err)
+		}
 	}
 	r.emitDone(donePayload{
 		ConvID: convID, RunID: runID, MsgID: msgID, UserMessageID: userMessageID, Reason: "error", Kind: kind, Error: errMsg,

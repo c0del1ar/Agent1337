@@ -61,6 +61,9 @@ func TestDesktopBindingSignatures(t *testing.T) {
 	}
 	// Normalize Git CRLF checkouts, while preserving argument order.
 	expected := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(want), "\r\n", "\n")), "\n")
+	// Keep the v2 fixture frozen. List intentional v3 additions separately.
+	expected = append(expected, "DesktopSnapshot() DesktopSnapshotView")
+	slices.Sort(expected)
 	if !slices.Equal(expected, signatures) {
 		for _, signature := range expected {
 			if !slices.Contains(signatures, signature) {

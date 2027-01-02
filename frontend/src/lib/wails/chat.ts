@@ -1,5 +1,6 @@
 // Conversation CRUD, chat turn, queue, and ask-user bindings.
 
+import { DesktopError } from "./error";
 import { asArray, callBinding, hasBackend } from "./core";
 import type { ChatReceipt, ChatSubmission, Conversation, ConversationDetail, MessageAttachmentReceipt, QueuedMessage } from "./types/chat";
 
@@ -68,8 +69,12 @@ export async function chatSend(
   return callBinding<void>("ChatSend", convId, text, attachmentIds);
 }
 
-export function chatSubmit(input: ChatSubmission): Promise<ChatReceipt> {
-  return callBinding<ChatReceipt>("ChatSubmit", input);
+export async function chatSubmit(input: ChatSubmission): Promise<ChatReceipt> {
+  const receipt = await callBinding<ChatReceipt | null>("ChatSubmit", input);
+  if (!receipt?.messageId) {
+    throw new DesktopError("missing_receipt", "No submission receipt was received. Refresh history before retrying.");
+  }
+  return receipt;
 }
 
 export function chatRetrySave(convId: string, messageId: string): Promise<void> {
