@@ -773,7 +773,7 @@ func (g *Gateway) utilityExtraFor(ctx context.Context, convID string) map[string
 		// Path deny list: tool traversal (grep_files, list_files) melewati
 		// entri di bawah prefix ini — root yang diizinkan tidak boleh
 		// menjadi jalan pintas ke subtree yang dilarang.
-		"deny_prefixes": ParsePathDenyPatterns(
+		"deny_prefixes": traversalDenyPrefixes(
 			unquoteSettingValueOrEmpty(context.Background(), g.db, SettingPathDeny)),
 		"results": []registry.ConversationResults{},
 	}

@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,6 +56,46 @@ func TestParseAndMatchPathDeny(t *testing.T) {
 		t.Errorf("path luar = %q, ingin bebas", reason)
 	}
 	_ = g
+}
+
+func TestPathDenyMatchesAliasAndResolvedPrefix(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realDir := filepath.Join(root, "real")
+	alias := filepath.Join(root, "alias")
+	if err := os.MkdirAll(filepath.Join(realDir, "private"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, alias); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("directory symlink unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	_, db := newBareGateway(t)
+	ctx := t.Context()
+	prefixes := traversalDenyPrefixes(filepath.Join(alias, "private"))
+	for _, base := range []string{realDir, alias} {
+		if !slices.Contains(prefixes, filepath.Join(base, "private")) {
+			t.Fatalf("missing traversal prefix for %q in %v", base, prefixes)
+		}
+	}
+	for _, pair := range [][2]string{{alias, realDir}, {realDir, alias}} {
+		rule := filepath.Join(pair[0], "private")
+		if err := db.SetSetting(ctx, SettingPathDeny, settingJSON(t, rule)); err != nil {
+			t.Fatal(err)
+		}
+		for _, suffix := range []string{"private", "private/new/file.md"} {
+			if reason := DeniedPath(ctx, db, filepath.Join(pair[1], suffix)); reason == "" {
+				t.Errorf("rule %q missed %q via %q", rule, suffix, pair[1])
+			}
+		}
+		if reason := DeniedPath(ctx, db, filepath.Join(pair[1], "private-copy")); reason != "" {
+			t.Errorf("sibling incorrectly denied: %s", reason)
+		}
+	}
 }
 
 func TestPathDenyBlocksFileToolsInFullMode(t *testing.T) {

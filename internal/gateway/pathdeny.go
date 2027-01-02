@@ -66,22 +66,11 @@ func DeniedPath(ctx context.Context, db *store.DB, path string) string {
 			p = abs
 		}
 	}
-	ci := runtime.GOOS == "windows" // Windows: perbandingan case-insensitive
-	canonical := p
-	if ci {
-		if resolved, err := filepath.EvalSymlinks(p); err == nil {
-			canonical = resolved
-		}
-		p = strings.ToLower(p)
-		canonical = strings.ToLower(canonical)
-	}
+	canonical := resolveDenyPath(p)
 	for _, pat := range patterns {
-		q := pat
-		if ci {
-			q = strings.ToLower(q)
-		}
-		if pathWithinDenyPrefix(p, q) || pathWithinDenyPrefix(canonical, q) ||
-			(ci && windowsDenyAliasMatches(p, canonical, pat)) {
+		resolved := resolveDenyPath(pat)
+		if pathWithinDenyPrefix(p, pat) || pathWithinDenyPrefix(canonical, pat) ||
+			pathWithinDenyPrefix(p, resolved) || pathWithinDenyPrefix(canonical, resolved) {
 			return fmt.Sprintf("path %s dilarang kebijakan deny list (settings %s: %s)",
 				path, SettingPathDeny, pat)
 		}
@@ -90,22 +79,41 @@ func DeniedPath(ctx context.Context, db *store.DB, path string) string {
 }
 
 func pathWithinDenyPrefix(path, prefix string) bool {
-	return path == prefix || strings.HasPrefix(path, prefix+string(filepath.Separator))
+	if runtime.GOOS == "windows" {
+		path, prefix = strings.ToLower(path), strings.ToLower(prefix)
+	}
+	sep := string(filepath.Separator)
+	return path == prefix || strings.HasPrefix(path, strings.TrimSuffix(prefix, sep)+sep)
 }
 
-func windowsDenyAliasMatches(path, canonical, prefix string) bool {
-	// File attachments use resolved paths. An existing Windows deny rule may
-	// use the target's 8.3 name, so resolve that spelling as well. The caller
-	// checks the original prefix even when the rule's target does not exist.
-	if !filepath.IsAbs(prefix) {
-		return false
+// Resolve both sides of the comparison. A policy can use /var on macOS or
+// an 8.3 name on Windows while the picker stores a canonical attachment.
+// Resolve the existing ancestor for a file that has yet to be created.
+func resolveDenyPath(path string) string {
+	if !filepath.IsAbs(path) {
+		return path
 	}
-	resolved, err := filepath.EvalSymlinks(prefix)
-	if err != nil {
-		return false
+	for dir := path; ; dir = filepath.Dir(dir) {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err == nil {
+			return filepath.Join(resolved, path[len(dir):])
+		}
+		if !os.IsNotExist(err) || filepath.Dir(dir) == dir {
+			return path
+		}
 	}
-	resolved = strings.ToLower(resolved)
-	return pathWithinDenyPrefix(path, resolved) || pathWithinDenyPrefix(canonical, resolved)
+}
+
+// Traversal tools compare against the path of each entry. Supply both
+// spellings without persisting derived aliases in the user's settings.
+func traversalDenyPrefixes(raw string) []string {
+	prefixes := ParsePathDenyPatterns(raw)
+	for _, prefix := range prefixes {
+		if resolved := resolveDenyPath(prefix); resolved != prefix {
+			prefixes = append(prefixes, resolved)
+		}
+	}
+	return prefixes
 }
 
 // unquoteSettingValueOrEmpty membaca satu settings key dengan konvensi
