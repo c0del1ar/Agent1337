@@ -19,7 +19,7 @@ tool authoring, follow the links instead of duplicating them:
 Verified versions and platform packages are documented in
 [BUILDING.md](../BUILDING.md) §1. In short:
 
-- Go **1.27.0** (`go.mod`; CI uses Go 1.27).
+- Go **1.27.5** or newer. CI reads the patch version from [go.mod](../../go.mod).
 - Node.js **22** with npm (CI).
 - Wails CLI v3.2.0 and GTK4 with WebKitGTK 6.0 on Ubuntu 24.04.
 - Install the pinned CLI with `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0`.

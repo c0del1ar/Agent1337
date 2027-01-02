@@ -6,7 +6,7 @@ The desktop build is separate from trusted public distribution tracked in issue 
 
 ## 1. Prerequisites
 
-Use Go 1.27, Node.js 22 with npm, Git, and the exact CLI version used in
+Use Go 1.27.5 or newer, Node.js 22 with npm, Git, and the exact CLI version used in
 [CI](../.github/actions/setup-desktop/action.yml). Put the Go bin directory on PATH.
 
 ```sh
