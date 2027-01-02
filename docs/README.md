@@ -9,6 +9,7 @@ directory holds focused guides and references.
 |---|---|---|
 | User documentation | [user/README.md](user/README.md) | First-run setup, providers, projects/scope, chat and approvals, tools/MCP, browser platforms, findings/reports, privacy and troubleshooting |
 | Developer documentation | [developer/DEVELOPMENT.md](developer/DEVELOPMENT.md) | Environment setup, Wails/Go/frontend workflow, tests, CI checks, contribution workflow |
+| Wails v3 migration proposal | [Blueprint](developer/WAILS_V3_BLUEPRINT.md) · [Design system](../DESIGN/WAILS_V3_DESIGN_SYSTEM.md) · [Plan](developer/WAILS_V3_IMPLEMENTATION_PLAN.md) · [Contracts](developer/WAILS_V3_CONTRACTS.md) | Proposed desktop migration, native acceptance criteria and rollback. Current builds still use Wails v2. |
 | Building and releases | [BUILDING.md](BUILDING.md) | Prerequisites, development build, current release-script behavior, optional signing, production distribution status |
 | Architecture decisions | [adr/](adr/) | ADR 0001–0006: security, tool-action boundaries, browser sessions, lateral movement |
 | Engineering-agent docs | [agents/](agents/) | Issue-tracker, triage-label, and domain-document conventions consumed by engineering skills |
