@@ -6,7 +6,7 @@ import { CheckIcon, CopyIcon } from "./icons";
 import { chatChoosePreview, chatDraftAttachmentPreview, chatOpenPreview, chatPreview, type ChatFilePreview } from "../lib/wails";
 import { useFocusTrap } from "../lib/focusTrap";
 import { OpenChatPreview, type PreviewTarget } from "./chat/PreviewWorkspace";
-import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
+import { openExternalURL } from "../lib/wails/core";
 
 /**
  * MarkdownBody — satu-satunya pemakai react-markdown + remark.
@@ -262,10 +262,7 @@ const markdownComponents: Components = {
     }
     return (
       <a href={href} target="_blank" rel="noreferrer noopener" onClick={(event) => {
-        if (/^https?:/i.test(href) && (window as Window & { runtime?: object }).runtime) {
-          event.preventDefault();
-          BrowserOpenURL(href);
-        }
+        if (openExternalURL(href)) event.preventDefault();
       }}>{children}</a>
     );
   },
