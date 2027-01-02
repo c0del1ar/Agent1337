@@ -1,0 +1,55 @@
+{
+  "submit": {
+    "id": "submission-a",
+    "conversationId": "chat-a",
+    "text": "Summarize the meeting notes.",
+    "attachmentIds": ["attachment-b", "attachment-a"],
+    "inputs": [
+      {"id": "attachment-b", "name": "café.txt", "kind": "excerpt", "text": "Review café", "truncated": true},
+      {"id": "attachment-a", "name": "agenda.txt", "kind": "reference"}
+    ]
+  },
+  "receipt": {"messageId": "user-a", "createdAt": 1798790400},
+  "queue": {
+    "id": "queue-a",
+    "convId": "chat-a",
+    "text": "Summarize the meeting notes.",
+    "position": 0,
+    "messageId": "user-a",
+    "state": "started"
+  },
+  "reopen": {
+    "id": "chat-a",
+    "title": "Meeting",
+    "createdAt": 1798790400,
+    "updatedAt": 1798790401,
+    "workspaceId": "",
+    "messages": [
+      {
+        "id": "user-a",
+        "conversationId": "chat-a",
+        "role": "user",
+        "content": "Summarize the meeting notes.",
+        "attachments": ["attachment-b", "attachment-a"],
+        "createdAt": 1798790400
+      }
+    ],
+    "activeTurn": {
+      "runId": "run-a",
+      "messageId": "answer-a",
+      "startedAt": 1798790401000,
+      "playback": [
+        {
+          "name": "chat:delta",
+          "sequence": 2,
+          "payload": {"convId": "chat-a", "msgId": "answer-a", "sequence": 2, "delta": "Review the agenda."}
+        }
+      ]
+    },
+    "attachmentReceipts": [
+      {"id": "attachment-a", "name": "agenda.txt", "sizeBytes": 40},
+      {"id": "attachment-b", "name": "café.txt", "sizeBytes": 26}
+    ]
+  },
+  "emptyTasks": null
+}

@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"agent1337/internal/audit"
 	"agent1337/internal/registry"
 	"agent1337/internal/report"
@@ -126,7 +124,7 @@ func reportMeta(r store.ReportRecord) report.ReportMeta {
 // AuditExport menulis salinan audit JSONL ke path pilihan user
 // (Settings → Privacy; audit tidak pernah dikirim keluar — PLAN/07 §5).
 func (a *App) AuditExport() (string, error) {
-	path, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
+	path, err := a.desktop.pickPath(saveFile, pathDialogOptions{
 		Title:           "Export audit log",
 		DefaultFilename: "agent1337-audit.jsonl",
 	})
@@ -168,12 +166,12 @@ func (a *App) TaskExportReport(taskID string) (string, error) {
 		return "", err
 	}
 	dst := filepath.Join(os.TempDir(), "agent1337-"+t.Tool+"-"+taskID+".html")
-	if a.ctx != nil && a.ctx.Value("events") != nil {
+	if a.desktop.ready() {
 		// Mode GUI: minta path dari user.
-		asked, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
+		asked, err := a.desktop.pickPath(saveFile, pathDialogOptions{
 			Title:           "Export task report",
 			DefaultFilename: filepath.Base(dst),
-			Filters:         []wailsruntime.FileFilter{{DisplayName: "HTML report", Pattern: "*.html"}},
+			Filters:         []fileFilter{{DisplayName: "HTML report", Pattern: "*.html"}},
 		})
 		if err != nil {
 			return "", err
@@ -221,11 +219,11 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 		return "", err
 	}
 	dst := filepath.Join(os.TempDir(), "agent1337-report-"+convID+".html")
-	if a.ctx != nil && a.ctx.Value("events") != nil {
-		asked, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
+	if a.desktop.ready() {
+		asked, err := a.desktop.pickPath(saveFile, pathDialogOptions{
 			Title:           "Export conversation report",
 			DefaultFilename: filepath.Base(dst),
-			Filters:         []wailsruntime.FileFilter{{DisplayName: "HTML report", Pattern: "*.html"}},
+			Filters:         []fileFilter{{DisplayName: "HTML report", Pattern: "*.html"}},
 		})
 		if err != nil {
 			return "", err
@@ -462,8 +460,8 @@ func (a *App) ProjectExportReport(projectID string) (string, error) {
 	a.recordReportExport("project", entry.ID, reportID, "", taskCount)
 	a.logger.Info("app: project report exported", "project", entry.Name, "path", dst)
 	// Mode GUI: report langsung tampil di aplikasi default (browser).
-	// Mode test/dev (ctx tanpa "events") tidak membuka apa pun.
-	if a.ctx != nil && a.ctx.Value("events") != nil {
+	// Headless mode leaves the generated report on disk.
+	if a.desktop.ready() {
 		_ = openInFileManager(dst)
 	}
 	return dst, nil

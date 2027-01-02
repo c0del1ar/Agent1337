@@ -1,10 +1,6 @@
 package main
 
-import (
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
-
-	"agent1337/internal/desktop"
-)
+import "agent1337/internal/desktop"
 
 func (a *App) startDesktopTray() {
 	a.desktopMu.Lock()
@@ -14,11 +10,19 @@ func (a *App) startDesktopTray() {
 	}
 	a.trayStarted = true
 	a.desktopMu.Unlock()
-	go desktop.RunTray(
-		func() { wailsruntime.WindowShow(a.ctx) },
-		func() { a.DesktopAction("active-tasks", "") },
-		func() { a.DesktopAction("approvals", "") },
-		func() { a.DesktopAction("mark-all-read", "") },
-		func() { wailsruntime.Quit(a.ctx) },
-	)
+	go func() {
+		defer a.trayReady.Store(false)
+		desktop.RunTray(
+			func() { a.trayReady.Store(true) },
+			a.desktop.show,
+			func() { a.DesktopAction("active-tasks", "") },
+			func() { a.DesktopAction("approvals", "") },
+			func() { a.DesktopAction("mark-all-read", "") },
+			func() {
+				if !a.confirmClose(a.ctx, true) {
+					a.desktop.quit()
+				}
+			},
+		)
+	}()
 }

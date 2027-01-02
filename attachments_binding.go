@@ -17,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/oklog/ulid/v2"
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"agent1337/internal/gateway"
 	"agent1337/internal/store"
@@ -60,7 +59,7 @@ func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 	if kind != "targets" && kind != "sample" && kind != "image" && kind != "reference" && !auto {
 		kind = "targets"
 	}
-	var filters []wailsruntime.FileFilter
+	var filters []fileFilter
 	title := "Attach target file"
 	switch kind {
 	case "auto", "reference":
@@ -68,28 +67,28 @@ func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 		if kind == "reference" {
 			title = "Attach file as reference"
 		}
-		filters = []wailsruntime.FileFilter{
+		filters = []fileFilter{
 			{DisplayName: "All files", Pattern: "*"},
 		}
 	case "targets":
-		filters = []wailsruntime.FileFilter{
+		filters = []fileFilter{
 			{DisplayName: "Target list (*.txt, *.csv, *.lst)", Pattern: "*.txt;*.csv;*.lst;*"},
 		}
 	case "image":
 		// Vision (PLAN/13 §5 #4): screenshot/foto yang dikirim ke model
 		// sebagai image part — bukan sekadar file untuk tool.
 		title = "Attach image (vision)"
-		filters = []wailsruntime.FileFilter{
+		filters = []fileFilter{
 			{DisplayName: "Images (*.png, *.jpg, *.webp, *.gif)", Pattern: "*.png;*.jpg;*.jpeg;*.webp;*.gif"},
 		}
 	default:
 		// Sampel (M-A): biner/dokumen apa pun — EXE, ELF, log, dump.
 		title = "Attach sample file"
-		filters = []wailsruntime.FileFilter{
+		filters = []fileFilter{
 			{DisplayName: "All files", Pattern: "*"},
 		}
 	}
-	path, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
+	path, err := a.desktop.pickPath(openFile, pathDialogOptions{
 		Title:   title,
 		Filters: filters,
 	})
@@ -125,7 +124,7 @@ func (a *App) registerPickedAttachment(path, kind, convID string) (*AttachmentIn
 // kode): file di bawahnya dibaca/diedit tool harness lewat referensi
 // "folder/rel-path", tanpa menyalin apa pun.
 func (a *App) AttachmentPickFolder(convID string) (*AttachmentInfo, error) {
-	path, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+	path, err := a.desktop.pickPath(openDirectory, pathDialogOptions{
 		Title: "Attach working folder",
 	})
 	if err != nil {

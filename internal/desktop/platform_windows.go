@@ -58,7 +58,7 @@ func GetStartAtLogin(_ string) (bool, error) {
 	return true, nil
 }
 
-func RunTray(onShow, onTasks, onApprovals, onMarkRead, onQuit func()) {
+func RunTray(onReady, onShow, onTasks, onApprovals, onMarkRead, onQuit func()) {
 	systray.Run(func() {
 		systray.SetTitle("Agent1337")
 		systray.SetTooltip("Agent1337")
@@ -67,6 +67,7 @@ func RunTray(onShow, onTasks, onApprovals, onMarkRead, onQuit func()) {
 		approvals := systray.AddMenuItem("Approval Inbox", "Review approvals")
 		read := systray.AddMenuItem("Mark All Read", "Clear unread attention")
 		quit := systray.AddMenuItem("Quit", "Quit Agent1337")
+		onReady()
 		go func() {
 			for {
 				select {

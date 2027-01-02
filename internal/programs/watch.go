@@ -232,9 +232,11 @@ func WatchOnce(ctx context.Context, db *store.DB, token string, client *http.Cli
 
 // StartWatcher menjalankan WatchOnce tiap watchTick sampai ctx selesai.
 // Token dibaca ulang tiap putaran supaya rotasi berlaku tanpa restart.
-func StartWatcher(ctx context.Context, db *store.DB, _ *slog.Logger, audit func(wsID string, d DeltaScope)) {
+func StartWatcher(ctx context.Context, db *store.DB, _ *slog.Logger, audit func(wsID string, d DeltaScope)) <-chan struct{} {
 	client := &http.Client{Timeout: syncTimeout}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(watchTick)
 		defer ticker.Stop()
 		for {
@@ -250,6 +252,7 @@ func StartWatcher(ctx context.Context, db *store.DB, _ *slog.Logger, audit func(
 			}
 		}
 	}()
+	return done
 }
 
 // readHackerOneToken membaca token H1 dari settings (JSON string).

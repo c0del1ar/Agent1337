@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/oklog/ulid/v2"
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"agent1337/internal/audit"
 	"agent1337/internal/gateway"
@@ -253,6 +252,11 @@ func (a *App) PlaybookRun(id, projectID, convID string) (PlaybookRunView, error)
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	a.playbookMu.Lock()
+	defer a.playbookMu.Unlock()
+	if a.closingPlaybooks {
+		return PlaybookRunView{}, fmt.Errorf("the app is shutting down")
+	}
 	run, err := a.runs.Create(ctx, store.Run{
 		ConversationID: convID, ProjectID: projectID,
 		Trigger: store.RunTriggerPlaybook, PlaybookID: pb.ID,
@@ -341,10 +345,7 @@ func (a *App) runPlaybook(pb Playbook, projectID, convID, runID string) {
 		_ = a.runs.Finish(statusCtx, runID, status, errorKind, outcome)
 	}
 	emit := func(step int, status, taskID, errMsg string) {
-		if a.ctx == nil || a.ctx.Value("events") == nil {
-			return // mode test/dev: tanpa GUI, tanpa event
-		}
-		wailsruntime.EventsEmit(a.ctx, "playbook:step", PlaybookStepEvent{
+		a.desktop.emit("playbook:step", PlaybookStepEvent{
 			PlaybookID: pb.ID, ProjectID: projectID, RunID: runID, Name: pb.Name, ConvID: convID,
 			Step: step, Total: total, Status: status, TaskID: taskID, Error: errMsg,
 		})

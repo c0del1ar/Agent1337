@@ -6,8 +6,6 @@ import (
 	"os"
 	"runtime"
 
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"agent1337/internal/desktop"
 )
 
@@ -47,7 +45,7 @@ func (a *App) DesktopGet() (DesktopView, error) {
 	if runtime.GOOS == "windows" {
 		status.Permission = "not_requested"
 	}
-	if a.ctx == nil || a.ctx.Value("events") == nil {
+	if !a.desktop.ready() {
 		status.DevMode = true
 	}
 	return DesktopView{Preferences: prefs, Status: status}, nil
@@ -72,6 +70,9 @@ func (a *App) DesktopSave(prefs desktop.Preferences) (desktop.Preferences, error
 	}
 	if _, err := a.SettingsSave(patch); err != nil {
 		return desktop.Preferences{}, err
+	}
+	if a.desktop.ready() && (prefs.CloseToTray || prefs.StartAtLogin) {
+		a.startDesktopTray()
 	}
 	return prefs, nil
 }
@@ -140,8 +141,5 @@ func (a *App) desktopEvent(event string, payload any) {
 
 // DesktopAction meneruskan aksi tray / klik notifikasi ke frontend.
 func (a *App) DesktopAction(action, taskID string) {
-	if a.ctx == nil || a.ctx.Value("events") == nil {
-		return
-	}
-	wailsruntime.EventsEmit(a.ctx, "desktop:action", map[string]string{"action": action, "taskId": taskID})
+	a.desktop.emit("desktop:action", map[string]string{"action": action, "taskId": taskID})
 }
