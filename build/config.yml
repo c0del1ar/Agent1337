@@ -1,0 +1,24 @@
+version: '3'
+info:
+  companyName: c0del1ar
+  productName: agent1337
+  productIdentifier: com.wails.agent1337
+  version: "1.0.0"
+
+dev_mode:
+  root_path: .
+  debounce: 1000
+  log_level: warn
+  ignore:
+    dir: [.git, .codebase-memory, node_modules, frontend, bin]
+    file: ["*_test.go"]
+    watched_extension: ["*.go"]
+    git_ignore: true
+  executes:
+    - cmd: wails3 build DEV=true
+      type: blocking
+    - cmd: wails3 task common:dev:frontend
+      type: background
+    - cmd: wails3 task run
+      type: primary
+      exit_policy: shutdown

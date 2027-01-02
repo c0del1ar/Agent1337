@@ -1,3 +1,9 @@
+import { installDesktop } from "../lib/wails/transport";
+import { installNativeDesktop } from "../lib/wails/native";
+import { Call } from "@wailsio/runtime";
+
+vi.mock("@wailsio/runtime", () => ({ Call: { ByID: vi.fn() }, Browser: {}, Events: { On: () => () => {} } }));
+
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../components/Composer";
@@ -69,18 +75,15 @@ async function submitAndCapture(c: Case, attachment: wails.AttachmentInfo) {
   useChatStore.getState().setComposerText("Use the attached file");
   useChatStore.getState().addAttachment(attachment);
   let captured: wails.ChatSubmission | undefined;
-  // Intercept at the Wails boundary itself — window.go.main.App.ChatSubmit —
-  // so the real wails.chatSubmit wrapper and callBinding are exercised.
-  const backend = {
-    ChatSubmit: vi.fn(async (input: wails.ChatSubmission) => {
+  // Exercise the real generated ChatSubmit, intercept only the v3 IPC call.
+  installNativeDesktop();
+  vi.mocked(Call.ByID).mockImplementation(((method: number, input: wails.ChatSubmission) => {
+    if (method === 750319987) {
       captured = input;
-      return { messageId: "sent", createdAt: 2 };
-    }),
-    ChatSkills: vi.fn(async () => []),
-    ConversationMentions: vi.fn(async () => []),
-    GetSettings: vi.fn(async () => ({})),
-  };
-  (window as unknown as Record<string, unknown>).go = { main: { App: backend } };
+      return Promise.resolve({ messageId: "sent", createdAt: 2 });
+    }
+    return Promise.resolve([]);
+  }) as unknown as typeof Call.ByID);
   vi.spyOn(wails, "chatReleaseDraftAttachmentPreview").mockResolvedValue(undefined);
   render(<Composer disabled={false} onEnsureConversation={async () => "c1"} />);
   await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
@@ -101,7 +104,7 @@ async function submitAndCapture(c: Case, attachment: wails.AttachmentInfo) {
 }
 
 afterEach(() => {
-  delete (window as unknown as Record<string, unknown>).go;
+  installDesktop();
   cleanup();
 });
 

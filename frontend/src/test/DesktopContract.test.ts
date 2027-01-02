@@ -1,3 +1,8 @@
+import { installDesktop } from "../lib/wails/transport";
+import { installNativeDesktop } from "../lib/wails/native";
+import { Events } from "@wailsio/runtime";
+vi.mock("@wailsio/runtime", () => ({ Call: {}, Browser: {}, Events: { On: vi.fn() } }));
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ts from "typescript";
 import { chatQueueList, chatStop, chatSubmit, conversationGet } from "../lib/wails/chat";
@@ -6,22 +11,22 @@ import { taskList } from "../lib/wails/tasks";
 import type { ChatDeltaEvent, ChatSubmission } from "../lib/wails/types/chat";
 import fixture from "./fixtures/wails-v2/chat.json";
 import goSignatures from "./fixtures/wails-v2/signatures.txt?raw";
-import declarations from "../../wailsjs/go/main/App.d.ts?raw";
+import declarations from "../../bindings/agent1337/app.ts?raw";
 
 const adapters = import.meta.glob("../lib/wails/*.ts", {
   eager: true, query: "?raw", import: "default",
 }) as Record<string, string>;
 
 function installBackend(methods: Record<string, unknown>) {
-  vi.stubGlobal("go", { main: { App: methods } });
+  installDesktop({ methods });
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => installDesktop());
 
-describe("Wails v2 desktop contract", () => {
+describe("Wails v3 against the v2 desktop contract", () => {
   it("exposes the baseline methods to every domain adapter", () => {
     const methods = goSignatures.trim().split(/\r?\n/).map(line => line.split("(")[0]).sort();
-    const generated = ts.createSourceFile("App.d.ts", declarations, ts.ScriptTarget.Latest);
+    const generated = ts.createSourceFile("app.ts", declarations, ts.ScriptTarget.Latest);
     expect(generated.statements.flatMap(node =>
       ts.isFunctionDeclaration(node) && node.name ? [node.name.text] : [],
     ).sort()).toEqual(methods);
@@ -80,12 +85,12 @@ describe("Wails v2 desktop contract", () => {
   it("passes the live event payload to the listener without a wrapper", () => {
     const payload = fixture.reopen.activeTurn.playback[0].payload;
     const dispose = vi.fn();
-    const on = vi.fn((name: string, cb: (...data: unknown[]) => void) => {
+    installNativeDesktop();
+    vi.mocked(Events.On).mockImplementation((name, cb) => {
       expect(name).toBe("chat:delta");
-      cb(payload);
+      cb({ name, data: payload } as Parameters<typeof cb>[0]);
       return dispose;
     });
-    vi.stubGlobal("runtime", { EventsOn: on });
     const listener = vi.fn<(payload: ChatDeltaEvent) => void>();
     const off = onEvent("chat:delta", listener);
     expect(listener).toHaveBeenCalledExactlyOnceWith(payload);

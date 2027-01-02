@@ -141,7 +141,7 @@ func TestBootstrapFailureReleasesWorkspaceForNextLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("AGENT1337_WORKSPACE", root)
-	if err := runDesktop(); err == nil {
+	if err := runDesktop(&wailsDesktop{}); err == nil {
 		t.Fatal("bootstrap succeeded with a directory in place of app.db")
 	}
 	lock, err := desktop.LockWorkspace(root)

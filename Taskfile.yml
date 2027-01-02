@@ -1,0 +1,24 @@
+version: '3'
+
+vars:
+  APP_NAME: agent1337
+  BIN_DIR: '{{.WAILS_BIN_DIR | default "build/bin"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  GOOS: '{{.GOOS | default OS}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+
+tasks:
+  build:
+    cmds:
+      - task: '{{.GOOS}}:build'
+  run:
+    cmds:
+      - task: '{{.GOOS}}:run'
+  dev:
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}

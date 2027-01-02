@@ -1,4 +1,5 @@
 import React from 'react'
+import { hasNativeChannel } from './lib/wails/transport'
 import { createRoot } from 'react-dom/client'
 // Self-hosted variable fonts — production CSP is font-src 'self' (no CDN).
 import '@fontsource-variable/inter/wght.css'
@@ -16,7 +17,6 @@ import './app/compositor.css'
 import './app/premium.css'
 import './app/phantom.css'
 import './app/settings.css'
-import App from './App'
 
 /** ErrorBoundary: render error harus terlihat, bukan layar kosong. */
 class ErrorBoundary extends React.Component<
@@ -54,12 +54,24 @@ class ErrorBoundary extends React.Component<
 
 const container = document.getElementById('root')
 
-const root = createRoot(container!)
-
-root.render(
+async function start() {
+  if (import.meta.env.PROD || hasNativeChannel()) {
+    const { installNativeDesktop } = await import("./lib/wails/native");
+    installNativeDesktop();
+  }
+  const { default: App } = await import("./App");
+  createRoot(container!).render(
     <React.StrictMode>
-        <ErrorBoundary>
-            <App/>
-        </ErrorBoundary>
-    </React.StrictMode>
-)
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </React.StrictMode>,
+  );
+}
+
+void start().catch(() => {
+  const alert = document.createElement("p");
+  alert.role = "alert";
+  alert.textContent = "Agent1337 could not start. Please reopen the application.";
+  container!.replaceChildren(alert);
+});

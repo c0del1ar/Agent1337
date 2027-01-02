@@ -1,0 +1,16 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+tasks:
+  build:
+    cmds:
+      - task: common:compile
+        vars:
+          GOOS: windows
+          DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}.exe'
+          LDFLAGS: '-H windowsgui'
+  run:
+    cmds:
+      - '"{{.BIN_DIR}}/{{.APP_NAME}}.exe"'

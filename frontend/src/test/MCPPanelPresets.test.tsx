@@ -1,8 +1,9 @@
+import { installDesktop } from "../lib/wails/transport";
 /**
  * MCPPanel — katalog preset (PLAN/12 tambahan): kartu preset dirender
  * dari MCPPresets, dan Install menyimpan DUA kali lewat jalur settings
  * biasa: disabled dulu, lalu enabled hanya kalau probe pertama lolos.
- * Backend di-mock via window.go karena panel hidup di belakang binding.
+ * Backend di-mock via desktop transport karena panel hidup di belakang binding.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
@@ -49,7 +50,7 @@ function installFakeBackend(saves: MCPServer[][]) {
     MCPResources: vi.fn().mockResolvedValue([]),
     MCPPrompts: vi.fn().mockResolvedValue([]),
   };
-  (window as unknown as Record<string, unknown>).go = { main: { App: backend } };
+  installDesktop({ methods: backend });
   return backend;
 }
 
@@ -60,7 +61,7 @@ describe("MCPPanel presets", () => {
   });
 
   afterEach(() => {
-    delete (window as unknown as Record<string, unknown>).go;
+    installDesktop();
   });
 
   it("retries loading and manages a saved server with void OAuth and restart bindings", async () => {

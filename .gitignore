@@ -16,3 +16,6 @@ gateway/gateway
 .zcode
 .hallmark
 
+
+# Wails v3 task checksums
+.task/

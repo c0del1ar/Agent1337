@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -80,13 +79,13 @@ func ensureWorkspaceLayout(root string) error {
 }
 
 func main() {
-	if err := runDesktop(); err != nil {
+	if err := runDesktop(newWailsDesktop()); err != nil {
 		fmt.Fprintln(os.Stderr, "fatal:", err)
 		os.Exit(1)
 	}
 }
 
-func runDesktop() error {
+func runDesktop(host *wailsDesktop) error {
 	workspace, err := defaultWorkspaceRoot()
 	if err != nil {
 		return fmt.Errorf("resolve workspace: %w", err)
@@ -94,33 +93,21 @@ func runDesktop() error {
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		return fmt.Errorf("create workspace: %w", err)
 	}
-	launch, err := desktop.LockLaunch(workspace)
-	if errors.Is(err, desktop.ErrWorkspaceBusy) {
-		// The owner may still be registering the native instance ID.
-		return showWorkspaceBusy(false)
-	}
-	if err != nil {
-		return err
-	}
-	releaseLaunch := sync.OnceFunc(func() { _ = launch.Close() })
-	defer releaseLaunch()
-
 	lock, err := desktop.LockWorkspace(workspace)
 	if errors.Is(err, desktop.ErrWorkspaceBusy) {
-		return showWorkspaceBusy(true)
+		return host.showWorkspaceBusy()
 	}
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
 
-	host := &wailsDesktop{}
 	app, closeLog, err := bootstrapApp(workspace, host)
 	if err != nil {
 		return err
 	}
 	defer closeLog()
-	return runWailsDesktop(app, host, releaseLaunch)
+	return host.run(app)
 }
 
 // bootstrapApp prepares the data and services before the UI starts. The
