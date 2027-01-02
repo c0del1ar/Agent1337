@@ -9,8 +9,10 @@ The first desktop-shell slice targets Windows 10 and 11. Automated tests cover p
 - Restart after interrupted running work: a generic recovery toast appears only when notifications are enabled.
 - Enable **Close to tray**, close while work is active, and confirm the window hides while the task continues.
 - Use the tray menu: Show/Hide, Active Tasks, Approval Inbox, Mark All Read, Quit.
-- Repeat with a streaming chat and a queued message. When the tray is ready, choose Quit and verify Yes exits, No keeps work in the tray and Cancel leaves the window unchanged. Quit anyway must persist `failed` + `interrupted` for work that did not finish.
-- Simulate a failed tray startup and verify a hidden autostart window becomes visible after five seconds. Without a ready tray, check that No keeps active work running and Yes quits.
+- Repeat with a streaming chat and a queued message. Choose Quit twice and verify one prompt. **No** (default) and Escape leave the window and work unchanged. **Keep running in tray** appears only with a ready tray. **Quit anyway** must persist `failed` + `interrupted` for unfinished tasks. Check that the process exits after workers finish.
+- Test the Windows Yes/No fallback without TaskDialog support. No must be the default, and Yes must quit even with a tray available. No tray choice is available in the fallback.
+- Open a file picker and request Quit. Cancel the picker, verify no new attachment and check focus. Request Quit again and verify the window responds.
+- Simulate a failed tray startup and verify a hidden autostart window becomes visible after five seconds. Simulate tray loss while hidden and confirm the window reappears. Without a ready tray the prompt must have no hide option.
 - Launch a second process and confirm the existing instance is focused instead of opening a second SQLite/tray owner.
-- Enable **Start at login**, sign out/in, and confirm the app starts hidden and remains available in the tray while idle.
+- Enable **Start at login**, sign out/in, and confirm the app starts hidden and remains available in the tray while idle. Disable the preference again and verify removal of the Run entry. Simulate a settings write failure and verify the previous preference is restored.
 - Disable/deny notifications and confirm the app falls back to in-app task feedback without repeated warning dialogs.

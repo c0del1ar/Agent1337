@@ -1,8 +1,8 @@
 # Rencana implementasi Wails v3 untuk Agent1337
 
-**Status per 2 Januari 2027** · Kontrak M3 diimplementasikan di `integration/wails-v3` pada `6e468e8`. Verifikasi desktop lintas platform masih terbuka. Rilis tetap memakai v2 sampai penerimaan M6. Acuan terakhir M1 di `prep/wails-v3-baseline` adalah `2589ab7`.
+**Status per 2 Januari 2027** · Implementasi desktop M4 di `integration/wails-v3` mencapai `e0d194c`. Verifikasi lintas platform dan migrasi preferensi sidebar masih terbuka. Rilis tetap memakai v2 sampai penerimaan M6. Acuan terakhir M1 di `prep/wails-v3-baseline` adalah `2589ab7`.
 
-[Blueprint](WAILS_V3_BLUEPRINT.md) · [Inventaris metode dan event](WAILS_V3_CONTRACTS.md) · [Hasil M0](WAILS_V3_M0_BASELINE.md) · [Hasil M1](WAILS_V3_M1_DESKTOP_ADAPTER.md) · [Hasil M2](WAILS_V3_M2_NATIVE.md) · [Hasil M3](WAILS_V3_M3_CONTRACTS.md) · [Aturan CI](../../AGENTS.md)
+[Blueprint](WAILS_V3_BLUEPRINT.md) · [Inventaris metode dan event](WAILS_V3_CONTRACTS.md) · [Hasil M0](WAILS_V3_M0_BASELINE.md) · [Hasil M1](WAILS_V3_M1_DESKTOP_ADAPTER.md) · [Hasil M2](WAILS_V3_M2_NATIVE.md) · [Hasil M3](WAILS_V3_M3_CONTRACTS.md) · [Hasil M4](WAILS_V3_M4_DESKTOP.md) · [Aturan CI](../../AGENTS.md)
 
 ## Kriteria desain lintas tahap
 
@@ -107,6 +107,13 @@ Jalankan `wails3 dev` terpisah untuk pengujian interaktif. Jika Taskfile juga me
 **Lulus** bila seluruh metode dan event dapat dipertanggungjawabkan, T02–T08 lulus dan bundle desktop tidak pernah masuk ke mode browser secara diam-diam. Bila gagal, perbaiki adapter pada branch integrasi. Jangan mengirim sebagian domain ke v2 dalam proses v3 yang sama.
 
 ## M4 · Selesaikan desktop dan keamanan
+
+[Bukti dan batas pengujian M4](WAILS_V3_M4_DESKTOP.md) memisahkan hasil di Linux dari penerimaan setiap platform.
+
+- [x] Serialisasi dialog dan keputusan Quit. Tolak penulisan ekspor audit ke log sumber.
+- [x] Tutup penerimaan pekerjaan baru, tunggu penulis, periksa hasil task dan playbook yang terputus, lalu tutup DB. Uji proses anak, approval, antrean chat, sesi privat, dan batas waktu.
+- [x] Jalankan uji jendela Linux untuk penutupan berulang, Cancel, Stop per chat, pemulihan crash dan rollback dengan data sintetis.
+- [ ] Putuskan penanganan `agent1337_sidebar_open` sebelum rilis. Pada Linux, tema dan zoom pulih dari SQLite tetapi origin baru tidak membawa pilihan sidebar v2.
 
 - [ ] Port dialog pada attachments, chat preview, workspaces dan reports. Pertahankan pilihan folder, jenis file, pembukaan preview, ekspor laporan serta audit. Uji dialog di atas jendela yang benar, fokus setelah Cancel dan dialog saat Quit.
 - [ ] Lengkapi matriks penutupan di [blueprint](WAILS_V3_BLUEPRINT.md). Tahan worker sintetis saat quit, lepaskan dengan sinyal, pastikan tidak ada I/O DB setelah close. Kasus wajib mencakup shutdown saat request antre, approval, playbook, proses anak dan sesi privat.
