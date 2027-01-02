@@ -2,6 +2,15 @@
 
 The first desktop-shell slice targets Windows 10 and 11. Automated tests cover policy, settings defaults, and build-tag compilation; run this checklist on a real signed/unsigned test build before release.
 
+Use a disposable Windows profile with synthetic data and the [Wails v3 packages](BUILDING.md).
+Run the following checks separately for signed and unsigned builds.
+
+- Launch the portable ZIP after extraction and confirm the executable version and application icon.
+- Test the installer with WebView2 present and with the bootstrapper on a fresh VM.
+- Upgrade a v2 installation. Verify one uninstall entry, working shortcuts and the original conversations. Uninstall and check the workspace and unrelated files remain. Test rollback with the saved v2 installer.
+
+## Desktop behavior
+
 - Enable **Settings → General → Desktop & notifications** and confirm Windows permission/status is shown.
 - Finish a task while the window is focused: no OS toast should appear.
 - Hide or unfocus the window, then finish/fail a task: a privacy-safe toast appears; it contains no targets, URLs, credentials, or finding details.

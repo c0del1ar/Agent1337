@@ -1,8 +1,8 @@
 # Rencana implementasi Wails v3 untuk Agent1337
 
-**Status per 2 Januari 2027** · Implementasi desktop M4 di `integration/wails-v3` mencapai `e0d194c`. Verifikasi lintas platform dan migrasi preferensi sidebar masih terbuka. Rilis tetap memakai v2 sampai penerimaan M6. Acuan terakhir M1 di `prep/wails-v3-baseline` adalah `2589ab7`.
+**Status per 2 Januari 2027** · Implementasi build dan distribusi M5 di `integration/wails-v3` mencapai `cb1acc2`. Pengujian workflow tanpa publikasi, penerimaan native lintas platform dan keputusan preferensi sidebar masih terbuka. Rilis tetap memakai v2 sampai penerimaan M6. Acuan terakhir M1 di `prep/wails-v3-baseline` adalah `2589ab7`.
 
-[Blueprint](WAILS_V3_BLUEPRINT.md) · [Inventaris metode dan event](WAILS_V3_CONTRACTS.md) · [Hasil M0](WAILS_V3_M0_BASELINE.md) · [Hasil M1](WAILS_V3_M1_DESKTOP_ADAPTER.md) · [Hasil M2](WAILS_V3_M2_NATIVE.md) · [Hasil M3](WAILS_V3_M3_CONTRACTS.md) · [Hasil M4](WAILS_V3_M4_DESKTOP.md) · [Aturan CI](../../AGENTS.md)
+[Blueprint](WAILS_V3_BLUEPRINT.md) · [Inventaris metode dan event](WAILS_V3_CONTRACTS.md) · [Hasil M0](WAILS_V3_M0_BASELINE.md) · [Hasil M1](WAILS_V3_M1_DESKTOP_ADAPTER.md) · [Hasil M2](WAILS_V3_M2_NATIVE.md) · [Hasil M3](WAILS_V3_M3_CONTRACTS.md) · [Hasil M4](WAILS_V3_M4_DESKTOP.md) · [Hasil M5](WAILS_V3_M5_PACKAGING.md) · [Aturan CI](../../AGENTS.md)
 
 ## Kriteria desain lintas tahap
 
@@ -29,7 +29,7 @@ Mulai dari **M0**. Tahap pertama menghasilkan pembanding v2, tes kontrak dan buk
 | M6 | M3–M5 lulus | Kandidat rilis, review dan perpindahan ke v3 | Satu PR integrasi ke main |
 | M7 | M6, masa observasi selesai | Pembersihan dan evaluasi fitur berikutnya | PR terpisah |
 
-M2–M5 dapat direview sebagai commit terpisah pada satu branch. Bila dipecah menjadi PR bertingkat, targetkan branch integrasi. CI saat ini hanya dipicu PR menuju main dan push ke main. Tambahkan trigger untuk branch integrasi atau jalankan pemeriksaan manual pada SHA yang sama. Jangan terbitkan tag `v*` untuk eksperimen karena [workflow rilis](../../.github/workflows/release.yml) otomatis memublikasikan aset.
+M2–M5 dapat direview sebagai commit terpisah pada satu branch. Bila dipecah menjadi PR bertingkat, targetkan branch integrasi. Sejak M5, konfigurasi CI di branch ini mencakup push dan PR ke main maupun branch integrasi. Jalankan workflow rilis manual pada SHA yang sama dengan CI. Jangan terbitkan tag `v*` untuk eksperimen karena [workflow rilis](../../.github/workflows/release.yml) otomatis memublikasikan aset.
 
 ## M0 · Kunci pembanding v2
 
@@ -124,6 +124,13 @@ Jalankan `wails3 dev` terpisah untuk pengujian interaktif. Jika Taskfile juga me
 **Lulus** bila T01 dan T06–T12 lulus pada platform yang berlaku. Bila desktop kehilangan akses jendela, data, kontrol Stop, atau izin menjadi lebih luas, hentikan distribusi kandidat. Pulihkan build v2 dengan prosedur di bawah.
 
 ## M5 · Build, CI dan paket distribusi
+
+[Catatan M5](WAILS_V3_M5_PACKAGING.md) memisahkan hasil lokal, simulasi dan syarat penerimaan yang tersisa.
+
+- [x] Periksa binding, build produksi dan suite race lokal untuk GTK4 dan GTK3.
+- [x] Uji hasil ekstraksi Debian, instalasi tarball dan isi ZIP di Linux. Jalankan siklus installer NSIS di Wine.
+- [ ] Jalankan CI dan workflow rilis manual tanpa publikasi dari SHA yang sama.
+- [ ] Uji instalasi, upgrade dari v2 dan rollback pada OS asli. Pisahkan bukti penandatanganan dari hasil tanpa sertifikat.
 
 | Bagian | Perubahan dan bukti |
 |---|---|

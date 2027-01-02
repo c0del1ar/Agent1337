@@ -1,179 +1,98 @@
 # Building, packaging, and signing Agent1337
 
-This document describes the **current** build and release behavior verified
-against `go.mod`, `wails.json`, `frontend/package.json`, `build/release.sh`,
-`build/release.ps1`, `.github/workflows/ci.yml`, and
-`.github/workflows/release.yml`.
+This guide applies to the Wails v3 integration branch. The v2 baseline remains
+the rollback target until [native acceptance](developer/WAILS_V3_IMPLEMENTATION_PLAN.md).
+The desktop build is separate from trusted public distribution tracked in issue #102.
 
-It distinguishes four things that are easy to conflate:
+## 1. Prerequisites
 
-1. **Development build** — local `wails dev` / `wails build`.
-2. **Current release build** — what `build/release.sh` and
-   `build/release.ps1` actually do today.
-3. **Optional signing support** — partial, optional signing paths wired into
-   the scripts; not production-ready.
-4. **Production distribution readiness** — **not complete**. Trusted signing,
-   notarization, provenance, fail-closed releases, and asset allowlisting are
-   deferred in GitHub Issue #102.
+Use Go 1.27, Node.js 22 with npm, Git, and the exact CLI version used in
+[CI](../.github/actions/setup-desktop/action.yml). Put the Go bin directory on PATH.
 
-## 1. Prerequisites (verified)
+```sh
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+wails3 version
+```
 
-| Tool | Requirement / source |
+| Target | Build prerequisites |
 |---|---|
-| Go | **1.27.0** (`go.mod` declares `go 1.27.0`; CI and release workflows use `go-version: "1.27"`) |
-| Node.js | **22** in CI (`node-version: "22"`); frontend uses npm and `package-lock.json` |
-| Wails CLI | v2 **v2.16.0** is the module/CLI version used by the release workflow (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0`) |
-| Linux build packages | `pkg-config`, `libgtk-3-dev`, `libwebkit2gtk-4.1-dev` (installed in CI); the `webkit2_41` build tag is set in `wails.json` |
-| Git | For cloning/checking out the repository |
-
-Optional tools depending on the packaging path:
-
-- `dpkg-deb` — Linux `.deb` packaging (skipped with a warning if absent).
-- `makensis` (NSIS) — Windows installer, only when `RELEASE_NSIS=1`.
-- `signtool.exe` — Windows Authenticode signing, only when PFX env vars are
-  supplied.
-- `hdiutil`, `codesign`, `xcrun notarytool`, `stapler` — macOS packaging and
-  optional signing/notarization.
-
-The release workflow installs Garble, but **the current release scripts do
-not invoke Garble**. Installing Garble is not required for current script
-behavior.
+| Ubuntu 24.04 | `pkg-config libx11-dev libgtk-4-dev libwebkitgtk-6.0-dev`. See [WebKitGTK 6.0](https://packages.ubuntu.com/noble-updates/libwebkitgtk-6.0-dev). |
+| Ubuntu 22.04 | `pkg-config libx11-dev libgtk-3-dev libwebkit2gtk-4.1-dev`. See [WebKitGTK 4.1](https://packages.ubuntu.com/jammy/libwebkit2gtk-4.1-dev). Use the GTK3 commands below. |
+| Windows x64 | PowerShell 7, WebView2, and a race-compatible C compiler for tests. NSIS is required for installers. |
+| macOS 13+ | Xcode command line tools, CGO, and an SDK supporting arm64 and x86_64. |
 
 ## 2. Development build
 
-From the repository root:
+Run from the repository root. The production task generates TypeScript
+interfaces before running the frontend build, then embeds the Vite output.
+The dev server binds to loopback. Review and commit any intentional binding changes.
 
-```bash
-wails dev     # Wails dev loop (Go backend + frontend dev server)
-wails build   # production desktop build via wails.json
+```sh
+(cd frontend && npm ci)
+bash build/check-bindings.sh
+wails3 build
+wails3 dev
 ```
 
-For direct Go/frontend development without the Wails CLI wrapper:
+The GTK3 compatibility path uses the same frontend. Set the tag for generation,
+compilation and tests. The release workflow ships the GTK4 package only.
 
-```bash
-cd frontend
-npm ci
-npm run build       # tsc && vite build -> frontend/dist
-cd ..
-go build -tags webkit2_41 ./...
+```sh
+bash build/check-bindings.sh gtk3
+wails3 build -tags gtk3
+go test -race -tags gtk3 ./...
+go build -tags production,gtk3 ./...
 ```
 
-`main.go` embeds `all:frontend/dist`. If `frontend/dist/index.html` is absent,
-create a placeholder before running `go vet`, `staticcheck`, `govulncheck`, or
-the Go test suite:
+The contract check creates a minimal embed placeholder only when needed.
+Run a real frontend build before testing embedded assets. See the
+[developer guide](developer/DEVELOPMENT.md) for targeted tests.
 
-```bash
-mkdir -p frontend/dist
-printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
+## 3. Packaging
+
+Use the native platform for each package. `RELEASE_VERSION` accepts a
+three-part version with an optional leading v and optional prerelease suffix.
+It defaults to `0.0.0-dev`. Output goes to `build/bin` or `WAILS_BIN_DIR`.
+Use a fresh output directory to keep old local builds separate.
+
+```sh
+RELEASE_VERSION=v1.2.3-beta bash build/release.sh
 ```
 
-See [developer/DEVELOPMENT.md](developer/DEVELOPMENT.md) for the full test and
-CI-parity workflow. On Linux, Go builds/tests that include the Wails main
-package need the GTK/WebKit development packages listed above (CI uses the
-`webkit2_41` build tag).
-
-## 3. Current release build behavior
-
-Entry points:
-
-```bash
-# Linux / macOS
-bash build/release.sh
-
-# Windows
-pwsh build/release.ps1
+```powershell
+$env:RELEASE_NSIS = "1"
+$env:RELEASE_VERSION = "v1.2.3-beta"
+./build/release.ps1
 ```
 
-Both scripts:
-
-- Read `RELEASE_VERSION` (default `0.0.0-dev`) for versioned artifact names.
-- Run `wails build -ldflags "-s -w" -trimpath` (with `-s` passed by the
-  release workflow to skip rebuilding the already-built frontend dist).
-- Write the literal seed marker `standard-release` into
-  `build/bin/agent1337.seed` (later copied to a per-OS `.seed` filename).
-
-**Important accuracy notes:**
-
-- The scripts do **not** call Garble and do **not** implement
-  `GARBLE_SEED` or reproducible builds. The `standard-release` marker is a
-  literal string, not a per-build random seed. Do not describe current release
-  binaries as Garble-obfuscated or byte-reproducible.
-- `GARBLE_SEED` has no effect on the inspected scripts.
-- Release binaries are built with symbol stripping (`-ldflags "-s -w"`), not
-  Garble obfuscation.
-
-### Platform outputs (current scripts)
-
-| Platform | Current outputs |
+| Platform | Outputs and checks |
 |---|---|
-| Linux | `build/bin/agent1337-linux-portable/` (binary, `.desktop`, `install.sh`, optional icon), versioned and canonical `.tar.gz` bundles, and — when `dpkg-deb` exists — versioned and canonical `.deb` packages. **No AppImage is created.** |
-| Windows | `wails build` output; NSIS installer only when `RELEASE_NSIS=1` and `makensis` is in `PATH`; standardized `agent1337-windows-x64.exe` (installer if present, otherwise the plain exe); `agent1337-windows-x86_64.zip`; optional signing via `signtool`. |
-| macOS | If `build/bin/agent1337.app` exists: optional codesign/notarization steps, then `agent1337-<version>.dmg` and a copy named `agent1337-darwin-universal.dmg`. Unsigned builds print a warning. |
+| Linux amd64 | `agent1337`, versioned tarball and Debian package, plus `agent1337-linux-x86_64.tar.gz` and `agent1337-linux-amd64.deb`. Requires `ldd` and `dpkg-deb`. The script checks dynamic libraries and compares the unpacked binaries. The archive includes a user-local installer. GTK4 and WebKitGTK 6.0 remain runtime dependencies. |
+| Windows x64 | `agent1337.exe` and a verified `agent1337-windows-x86_64.zip`. Setting `RELEASE_NSIS=1` requires a successful NSIS build and produces `agent1337-amd64-installer.exe` plus `agent1337-windows-x64.exe`. WebView2 bootstrap is included and may require a network connection at install time. |
+| macOS 13+ | `agent1337.app`, a versioned DMG and `agent1337-darwin-universal.dmg`. The script builds both architectures, checks the plist, verifies the signature and compares the mounted DMG executable with the bundle. |
 
-### Release workflow (`.github/workflows/release.yml`)
+The [release workflow](../.github/workflows/release.yml) stages only the expected
+files. A manual run uploads temporary artifacts and never publishes. Signing
+is opt-in on manual runs. A push of a v-prefixed tag publishes after all three
+package jobs pass. Do not create release tags while testing the migration.
+Each platform retains a local `standard-release` marker in its .seed file.
+The marker is excluded from uploads. Builds use symbol stripping and
+`-trimpath`. There is no obfuscation or reproducibility guarantee.
 
-- Triggers on `v*` tags and manual `workflow_dispatch` with an optional
-  version override.
-- Runs on `ubuntu-22.04`, `windows-latest`, and `macos-latest`.
-- Builds the frontend, installs Wails CLI v2.16.0 and Garble (Garble is not
-  invoked by the scripts), decodes optional signing secrets when present, runs
-  the platform release script, uploads `build/bin/agent1337*`, and publishes
-  those files to a GitHub Release on `v*` tags.
-- Because paths are `build/bin/agent1337*`, the current workflow publishes
-  matching artifacts including the `.seed` marker files. Explicit asset
-  allowlisting is deferred in Issue #102.
-- **Current release behavior is not fail-closed**: missing signing
-  credentials produce unsigned builds with warnings rather than failing a
-  production release.
+## 4. Signing status
 
-### Current release status (verified 2026-12-23)
-
-- `v1.0.0` has no attached assets.
-- `v0.1.0-beta` contains unsigned build artifacts and `.seed` files produced
-  by the current scripts.
-- Do not represent any currently published artifact as a fully signed,
-  notarized, or production-verified distribution.
-
-## 4. Optional signing support (not production-ready)
-
-These paths exist in the current scripts/workflow but are optional and are not
-guaranteed production-ready. Issue #102 tracks the required hardening.
-
-### Windows (Authenticode, optional)
-
-Environment variables:
-
-- `WINDOWS_PFX_FILE` — path to a `.pfx` certificate file.
-- `WINDOWS_PFX_PASSWORD` — certificate password.
-
-In CI they come from `WINDOWS_PFX_BASE64` / `WINDOWS_PFX_PASSWORD`, decoded on
-the Windows runner when the secret is configured. The script locates
-`signtool.exe` under Windows Kits, signs matching `agent1337*.exe` and
-`*installer*.exe` files with SHA-256 and a DigiCert timestamp, and warns (does
-not fail the release) if credentials or `signtool` are missing. SmartScreen
-reputation is not guaranteed by a signature alone.
-
-### macOS (codesign / notarization, optional)
-
-Environment variables:
-
-- `MACOS_CODESIGN_IDENT` — signing identity in the runner keychain.
-- `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` — notarization
-  credentials.
-
-The current script runs `codesign --force --deep --options runtime
---timestamp` when an identity is set; if all notarization variables are set it
-stores a temporary `notarytool` keychain profile, zips the `.app`, submits it
-with `--wait`, and staples the `.app` before creating the DMG. Missing values
-produce unsigned/not-notarized warnings. This is **not** the hardened
-inside-out signing, final-DMG notarization/stapling, verification, cleanup, or
-fail-closed flow required for production distribution in Issue #102.
-
-### Linux (integrity, optional/future)
-
-The current scripts create no checksum manifest, signature, or provenance
-attestation. Release scripts do not create AppImage output. Verifiable
-checksums/provenance are deferred in Issue #102.
+- Windows uses `WINDOWS_PFX_FILE` and `WINDOWS_PFX_PASSWORD`. The workflow
+  decodes `WINDOWS_PFX_BASE64` to a temporary file. When configured, the
+  signing tool must sign and verify the executable before packaging, then
+  sign and verify the installer. Without a certificate the build is unsigned.
+- macOS uses `MACOS_CODESIGN_IDENT` with the imported `MACOS_P12_BASE64`
+  and `MACOS_P12_PASSWORD` identity. Without it, local testing uses an ad hoc
+  signature. `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`
+  enable app notarization and stapling before DMG creation.
+- Trusted distribution still needs independent signing and notarization checks,
+  final DMG validation with Gatekeeper, Linux provenance, and a policy that
+  prevents publishing unsigned builds. Missing credentials currently permit
+  test builds and can also permit unsigned tag releases.
 
 ## 5. Verification commands
 
@@ -181,21 +100,18 @@ Run the same gates as CI before contributing (see
 [AGENTS.md](../AGENTS.md) and [developer/DEVELOPMENT.md](developer/DEVELOPMENT.md)):
 
 ```bash
+bash build/check-bindings.sh
+(cd frontend && npm ci && npm test && npm audit --audit-level=high && npm run build)
 go run ./cmd/gooslint .
 GOOS=windows CGO_ENABLED=0 go build ./...
-GOOS=darwin CGO_ENABLED=0 go build ./...
+GOOS=darwin CGO_ENABLED=0 go build -tags purego ./...
 test -z "$(gofmt -l .)"
-go vet -tags webkit2_41 ./...
+go vet ./...
 staticcheck ./...
 govulncheck ./...
-go test -race -tags webkit2_41 ./...
+go test -race ./...
+go build -tags production ./...
 go run ./cmd/doccheck .
-
-cd frontend
-npm ci
-npm test
-npm audit --audit-level=high
-npm run build
 ```
 
 `go run ./cmd/doccheck .` verifies local Markdown and image references without

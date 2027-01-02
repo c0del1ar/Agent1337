@@ -2,6 +2,12 @@
 
 This document maps the current application shells, destinations, panels, overlays, keyboard controls, and state behavior using the source in `frontend/src/` and native Wails builds exercised against isolated fixture workspaces.
 
+On the Wails v3 integration branch, [desktop lifecycle checks](developer/WAILS_V3_M4_DESKTOP.md)
+cover the shared Quit prompt, file picker cancellation and recovery after a crash.
+Windows uses **No** as the default response. Other platforms label it **Cancel**.
+The tray option requires a running Windows tray. On Linux the first v3 launch
+can reopen a sidebar that was closed in v2 because the webview origin changed.
+
 Curated screenshots live in [`docs/screenshots/showcase/`](./screenshots/showcase/), captured from the native app using the synthetic `fixture-lab.test` fixture workspace. Earlier exhaustive capture sets were retired during F.5 documentation consolidation; only the curated showcase is retained.
 
 ---
