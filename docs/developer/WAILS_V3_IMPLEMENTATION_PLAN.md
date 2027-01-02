@@ -1,8 +1,8 @@
 # Rencana implementasi Wails v3 untuk Agent1337
 
-**Status per 2 Januari 2027** · Pembanding kontrak dan uji desktop Linux M0 tersedia dari `main` pada `b61766a`. Aplikasi masih memakai Wails v2.16.0.
+**Status per 2 Januari 2027** · M2 lulus untuk melanjutkan ke M3 di `integration/wails-v3`. Rilis tetap memakai v2 sampai penerimaan M6. Acuan terakhir M1 di `prep/wails-v3-baseline` adalah `2589ab7`.
 
-[Blueprint](WAILS_V3_BLUEPRINT.md) · [Inventaris metode dan event](WAILS_V3_CONTRACTS.md) · [Hasil M0](WAILS_V3_M0_BASELINE.md) · [Hasil M1](WAILS_V3_M1_DESKTOP_ADAPTER.md) · [Aturan CI](../../AGENTS.md)
+[Blueprint](WAILS_V3_BLUEPRINT.md) · [Inventaris metode dan event](WAILS_V3_CONTRACTS.md) · [Hasil M0](WAILS_V3_M0_BASELINE.md) · [Hasil M1](WAILS_V3_M1_DESKTOP_ADAPTER.md) · [Hasil M2](WAILS_V3_M2_NATIVE.md) · [Aturan CI](../../AGENTS.md)
 
 ## Kriteria desain lintas tahap
 
@@ -71,23 +71,21 @@ M2–M5 dapat direview sebagai commit terpisah pada satu branch. Bila dipecah me
 
 ## M2 · Buktikan satu alur lengkap di v3
 
-- [ ] Gunakan [CLI Wails](https://v3.wails.io/guides/cli/) yang dipin sesuai modul. Buat referensi React TypeScript di direktori temporer. Bandingkan konfigurasi, lalu salin hanya bagian yang dibutuhkan. Hindari menjalankan generator template di atas sumber proyek atau menimpa ikon, plist dan installer.
-- [ ] Gunakan `Taskfile.yml`, `build/config.yml`, `build/Taskfile.yml` dan task per platform sesuai [template default v3.2.0](https://github.com/wailsapp/wails/blob/v3.2.0/v3/internal/commands/init_manifest_test.go). Jangan aktifkan eksperimen Wake. Pertahankan nama `agent1337`, asset root, metadata, output yang diharapkan release script dan build tag `production`.
-- [ ] Ubah `go.mod` dan `go.sum` pada branch integrasi. Gunakan `application.New`, single instance lebih awal, `AssetFileServerFS` plus middleware, satu service `*App`, satu webview utama dan satu pemilik cleanup. Uji init gagal, launch kedua dan tampilan awal tanpa koneksi internet.
-- [ ] Pin `@wailsio/runtime` pada package.json dan lockfile. Integrasikan [plugin Vite](https://github.com/wailsapp/wails/blob/v3.2.0/v3/internal/templates/react/frontend/vite.config.ts) dengan port loopback, tanpa membuang manualChunks atau konfigurasi Vitest. Verifikasi resolusi ESM pada kedua tsconfig. Gunakan mode bundler bila subpath plugin tidak ter-resolve.
-- [ ] Hasilkan TypeScript interface hanya di `frontend/bindings/`. Jaga folder ini khusus generator karena opsi clean menghapus isi lama. Commit hasil yang deterministik, periksa file berubah dan untracked setelah regenerasi. Jangan edit kode generated dengan tangan.
-- [ ] Hubungkan SettingsGet, ConversationCreate, ChatSubmit, ConversationGet, ChatQueueList, ChatStopRun, satu dialog file dan event turn/stream/done. Jalankan A dan B bersamaan lewat backend asli dengan provider loopback. Stop B, reload A, periksa hasil tersimpan. Ulangi pada paket produksi dengan CSP aktif.
+- [x] Gunakan [CLI Wails](https://v3.wails.io/guides/cli/) yang dipin sesuai modul. Buat referensi React TypeScript di direktori temporer. Bandingkan konfigurasi, lalu salin hanya bagian yang dibutuhkan. Hindari menjalankan generator template di atas sumber proyek atau menimpa ikon, plist dan installer.
+- [x] Gunakan `Taskfile.yml`, `build/config.yml`, `build/Taskfile.yml` dan task per platform sesuai [template default v3.2.0](https://github.com/wailsapp/wails/blob/v3.2.0/v3/internal/commands/init_manifest_test.go). Jangan aktifkan eksperimen Wake. Pertahankan nama `agent1337`, asset root, metadata, output yang diharapkan release script dan build tag `production`.
+- [x] Ubah `go.mod` dan `go.sum` pada branch integrasi. Gunakan `application.New`, single instance lebih awal, `AssetFileServerFS` plus middleware, satu service `*App`, satu webview utama dan satu pemilik cleanup. Uji init gagal, launch kedua dan tampilan awal tanpa koneksi internet.
+- [x] Pin `@wailsio/runtime` pada package.json dan lockfile. Integrasikan [plugin Vite](https://github.com/wailsapp/wails/blob/v3.2.0/v3/internal/templates/react/frontend/vite.config.ts) dengan port loopback, tanpa membuang manualChunks atau konfigurasi Vitest. Verifikasi resolusi ESM pada kedua tsconfig. Gunakan mode bundler bila subpath plugin tidak ter-resolve.
+- [x] Hasilkan TypeScript interface hanya di `frontend/bindings/`. Jaga folder ini khusus generator karena opsi clean menghapus isi lama. Commit hasil yang deterministik, periksa file berubah dan untracked setelah regenerasi. Jangan edit kode generated dengan tangan.
+- [x] Hubungkan SettingsGet, ConversationCreate, ChatSubmit, ConversationGet, ChatQueueList, ChatStopRun, satu dialog file dan event turn/stream/done. Jalankan A dan B bersamaan lewat backend asli dengan provider loopback. Stop B, reload A, periksa hasil tersimpan. Ulangi pada paket produksi dengan CSP aktif.
 
-Perintah kandidat berikut berlaku setelah service v3 terpasang di branch integrasi. `go:embed` perlu target yang sudah ada saat analisis Go awal. Buat placeholder hanya bila dist belum tersedia. Hasil akhir harus memakai aset React asli.
+Urutan build aktual dan bukti ada di [hasil M2](WAILS_V3_M2_NATIVE.md). `go:embed` perlu target yang sudah ada saat analisis Go awal. Buat placeholder hanya bila dist belum tersedia. Hasil akhir harus memakai aset React asli.
 
 ```sh
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 wails3 doctor
 mkdir -p frontend/dist
 test -f frontend/dist/index.html || printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
-wails3 generate bindings -ts -i -d frontend/bindings
-(cd frontend && npm ci && npm run build)
-wails3 build
+WAILS_BIN_DIR=build/bin/m2 wails3 build
 ```
 
 Jalankan `wails3 dev` terpisah untuk pengujian interaktif. Jika Taskfile juga mengelola instalasi, generator dan build, tetapkan satu urutan eksplisit agar rilis tidak menimpa dist yang sudah diuji. Gunakan flag generator yang sama dengan build untuk metode bersyarat. Bandingkan kontrak dev dan production.
@@ -95,6 +93,8 @@ Jalankan `wails3 dev` terpisah untuk pengujian interaktif. Jika Taskfile juga me
 **Keputusan lanjut** hanya bila webview v3 menampilkan aplikasi, call dan event tiba, CSP tetap berlaku, dua chat terisolasi, satu instance memiliki DB dan bukti kompilasi untuk setiap OS tersedia. Jika gagal, tahan branch integrasi dan tetap rilis dari v2. Jangan menonaktifkan CSP atau menurunkan minimum pengujian sebagai jalan pintas.
 
 ## M3 · Migrasikan seluruh kontrak
+
+- [ ] Uji ulang temuan [M2](WAILS_V3_M2_NATIVE.md) pada status Stop dan event pemulihan sebelum webview siap. Bedakan Stop yang disengaja dari kegagalan provider di sidebar serta pesan pengguna.
 
 - [ ] Pindahkan seluruh modul di [inventaris](WAILS_V3_CONTRACTS.md) ke pemetaan binding hasil generator. Gunakan fungsi hasil generator secara langsung atau peta statis bertipe. Tambahkan pemeriksaan parameter di tempat pemanggilan. Hilangkan pencarian fungsi global dengan string bebas.
 - [ ] Urutkan review mulai dari chat, antrean, workspace, lampiran dan preview. Lanjutkan ke task, Run, desktop dan settings, kemudian provider, MCP, playbook, skills dan modul lain sampai seluruh tabel tercakup.

@@ -9,7 +9,7 @@ Kode aplikasi M1 berakhir di `22f380c`. Biner Linux diuji dari working tree sebe
 | Tanggung jawab | Pemilik | Kontrak |
 |---|---|---|
 | Bootstrap dan penyimpanan | [main.go](../../main.go), [workspace lock](../../internal/desktop/workspace_lock.go) | Ambil kunci sebelum membuka log, SQLite atau menjalankan recovery. Kegagalan menutup sumber daya yang sudah dibuka. |
-| Dialog, jendela, peramban dan event | [desktopHost](../../desktop_host.go), [implementasi v2](../../desktop_wails_v2.go) | Context Wails hanya tersedia di adapter. Untuk pengujian tanpa jendela, dialog mengembalikan error dan event diabaikan. |
+| Dialog, jendela, peramban dan event | [desktopHost](../../desktop_host.go), `desktop_wails_v2.go` pada `2589ab7` | Context Wails hanya tersedia di adapter. Untuk pengujian tanpa jendela, dialog mengembalikan error dan event diabaikan. |
 | Startup dan shutdown | [app_lifecycle.go](../../app_lifecycle.go), [tray](../../desktop_tray.go) | Satu sink per produsen. Aplikasi memiliki context sendiri dan menunggu watcher serta playbook sebelum menutup DB. |
 | Binding, event dan URL frontend | [transport.ts](../../frontend/src/lib/wails/transport.ts) | Fasad domain stabil. Disposer hanya melepas pelanggan terkait. Jika runtime atau sebagian objek Go sudah ada, binding yang hilang menghasilkan error. Mode browser mandiri tetap memakai fallback lokal. |
 | Token dan urutan CSS | [tokens.css](../../frontend/src/design/tokens.css), [main.tsx](../../frontend/src/main.tsx) | Periksa kedua tema melalui DesignTokens dan urutan stylesheet melalui StyleLayers. Samakan impor CSS di entri katalog bila urutannya berubah. |
