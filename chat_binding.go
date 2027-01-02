@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"agent1337/internal/agent"
 )
 
@@ -37,16 +35,18 @@ func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("pesan kosong")
 	}
+	if !a.activity.enter() {
+		return errDesktopClosing
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer a.activity.leave()
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 		defer cancel()
 		if err := a.agent.Send(ctx, convID, text, attachmentIDs); err != nil {
 			a.logger.Warn("app: chat send failed", "err", err)
-			if a.ctx != nil && a.ctx.Value("events") != nil {
-				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
-					"convId": convID, "reason": "error", "error": err.Error(),
-				})
-			}
+			a.desktop.emit("chat:done", map[string]any{
+				"convId": convID, "reason": "error", "error": err.Error(),
+			})
 		}
 	}()
 	return nil
@@ -54,7 +54,11 @@ func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
 
 // ChatSubmit acknowledges a persisted draft before the runtime processes it.
 func (a *App) ChatSubmit(input agent.Submission) (agent.SubmissionReceipt, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if !a.activity.enter() {
+		return agent.SubmissionReceipt{}, errDesktopClosing
+	}
+	defer a.activity.leave()
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 	defer cancel()
 	if err := a.validateChatInputs(ctx, &input); err != nil {
 		return agent.SubmissionReceipt{}, err
@@ -66,17 +70,19 @@ func (a *App) ChatRetryMessage(convID, messageID string) error {
 	if convID == "" || messageID == "" {
 		return fmt.Errorf("the original message is required")
 	}
+	if !a.activity.enter() {
+		return errDesktopClosing
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer a.activity.leave()
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 		defer cancel()
 		if err := a.agent.RetryMessage(ctx, convID, messageID); err != nil {
 			a.logger.Warn("app: chat retry failed", "err", err)
-			if a.ctx != nil && a.ctx.Value("events") != nil {
-				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
-					"convId": convID, "reason": "error", "userMessageId": messageID,
-					"error": "Could not retry this message. Wait for the current turn to finish.",
-				})
-			}
+			a.desktop.emit("chat:done", map[string]any{
+				"convId": convID, "reason": "error", "userMessageId": messageID,
+				"error": "Could not retry this message. Wait for the current turn to finish.",
+			})
 		}
 	}()
 	return nil
@@ -88,16 +94,18 @@ func (a *App) ChatRetry(convID, text string, attachmentIDs []string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("pesan kosong")
 	}
+	if !a.activity.enter() {
+		return errDesktopClosing
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer a.activity.leave()
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 		defer cancel()
 		if err := a.agent.Retry(ctx, convID, text, attachmentIDs); err != nil {
 			a.logger.Warn("app: chat retry failed", "err", err)
-			if a.ctx != nil && a.ctx.Value("events") != nil {
-				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
-					"convId": convID, "reason": "error", "error": err.Error(),
-				})
-			}
+			a.desktop.emit("chat:done", map[string]any{
+				"convId": convID, "reason": "error", "error": err.Error(),
+			})
 		}
 	}()
 	return nil
@@ -111,16 +119,18 @@ func (a *App) ChatContinue(convID string) error {
 }
 
 func (a *App) ChatContinueRun(convID, runID string) error {
+	if !a.activity.enter() {
+		return errDesktopClosing
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer a.activity.leave()
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 		defer cancel()
 		if err := a.agent.ContinueRun(ctx, convID, runID); err != nil {
 			a.logger.Warn("app: chat continue failed", "err", err)
-			if a.ctx != nil && a.ctx.Value("events") != nil {
-				wailsruntime.EventsEmit(a.ctx, "chat:done", map[string]any{
-					"convId": convID, "reason": "error", "error": "Could not continue this turn. Refresh history and try again.",
-				})
-			}
+			a.desktop.emit("chat:done", map[string]any{
+				"convId": convID, "reason": "error", "error": "Could not continue this turn. Refresh history and try again.",
+			})
 		}
 	}()
 	return nil

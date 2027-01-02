@@ -39,11 +39,11 @@ export async function customProvidersSave(
   expectedRevision: string,
   options: { dropInvalid?: boolean } = {},
 ): Promise<CustomProvidersView> {
-  const request: CustomProvidersSaveRequest = {
-    providers: list,
+  const request = {
+    providers: list.map(provider => ({ ...provider, model: provider.model ?? "" })),
     expectedRevision,
     dropInvalid: options.dropInvalid || undefined,
-  };
+  } satisfies CustomProvidersSaveRequest;
   const res = await callBinding<CustomProvidersView>(
     "CustomProvidersSaveWithRevision",
     request,

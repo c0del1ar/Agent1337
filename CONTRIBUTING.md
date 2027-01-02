@@ -40,7 +40,9 @@ gate.
 - **Do not leak raw tool output to the model.** Use `SummarySpec` and bounded
   summaries as documented in [DESIGN/TOOLS.md](DESIGN/TOOLS.md).
 - **Keep the frontend behind `frontend/src/lib/wails.ts`.** Components must not
-  call `window.go` directly.
+  import generated Wails services or the runtime directly. Use Wails CLI v3.2.0. Run
+  `wails3 build` after changing an exported service and commit the generated
+  bindings with their callers. See [the build guide](docs/BUILDING.md) for GTK3.
 - **Respect platform constraints.** Use `go run ./cmd/gooslint .` and
   full-module Windows/Darwin cross-compiles for platform-sensitive changes.
   Remember that a `_GOOS` filename suffix is an implicit build constraint.
@@ -60,31 +62,23 @@ gate.
 
 ## Local checks (CI parity)
 
-At minimum, run the same checks as `.github/workflows/ci.yml`. On Linux, the
-Go suite and build need the WebKit/GTK packages; if `frontend/dist` is absent,
-create a placeholder for Go static checks:
+Run the checks from the project root after installing the
+[platform dependencies](docs/BUILDING.md). The generator check prepares
+the embed placeholder. Build the real assets before running the Go suite.
 
 ```bash
-mkdir -p frontend/dist
-[ -f frontend/dist/index.html ] || printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
-```
-
-```bash
+bash build/check-bindings.sh
+(cd frontend && npm ci && npm test && npm audit --audit-level=high && npm run build)
 go run ./cmd/gooslint .
 GOOS=windows CGO_ENABLED=0 go build ./...
-GOOS=darwin CGO_ENABLED=0 go build ./...
+GOOS=darwin CGO_ENABLED=0 go build -tags purego ./...
 test -z "$(gofmt -l .)"
-go vet -tags webkit2_41 ./...
+go vet ./...
 staticcheck ./...
 govulncheck ./...
-go test -race -tags webkit2_41 ./...
+go test -race ./...
+go build -tags production ./...
 go run ./cmd/doccheck .
-
-cd frontend
-npm ci
-npm test
-npm audit --audit-level=high
-npm run build
 ```
 
 `staticcheck` and `govulncheck` are installed by CI with

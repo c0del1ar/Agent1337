@@ -19,18 +19,11 @@ tool authoring, follow the links instead of duplicating them:
 Verified versions and platform packages are documented in
 [BUILDING.md](../BUILDING.md) §1. In short:
 
-- Go **1.27.0** (`go.mod`; CI uses Go 1.27).
+- Go **1.27.5** or newer. CI reads the patch version from [go.mod](../../go.mod).
 - Node.js **22** with npm (CI).
-- Wails CLI v2 **v2.16.0** (`github.com/wailsapp/wails/v2/cmd/wails@v2.16.0`).
-- Linux desktop build/test packages: `pkg-config`, `libgtk-3-dev`,
-  `libwebkit2gtk-4.1-dev`. The `webkit2_41` build tag is set in `wails.json`.
-- Optional QA tools: `staticcheck`, `govulncheck`, `gofmt` (from Go).
-
-Install the Wails CLI:
-
-```bash
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
-```
+- Wails CLI v3.2.0 and GTK4 with WebKitGTK 6.0 on Ubuntu 24.04.
+- Install the pinned CLI with `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0`.
+- Use `bash build/check-bindings.sh gtk3` and `-tags gtk3` on Ubuntu 22.04.
 
 ## 2. Repository setup
 
@@ -40,27 +33,20 @@ cd Agent1337
 cd frontend && npm ci && cd ..
 ```
 
-`main.go` embeds `all:frontend/dist`. Wails builds the frontend
-(`npm run build` in `wails.json`), but `go vet`, `staticcheck`,
-`govulncheck`, and the Go test suite still need the embed directory to exist.
-Create a placeholder when you only run Go checks:
-
-```bash
-mkdir -p frontend/dist
-printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
-```
+`main.go` embeds `all:frontend/dist`. Run `bash build/check-bindings.sh` to
+compare clean generator output against the committed TypeScript files. This
+also prepares a placeholder for static checks on a fresh checkout.
 
 ## 3. Wails, Go, and frontend workflow
 
-- `wails dev` — runs the Wails development loop: Go backend plus the frontend
-  dev server with hot reload.
-- `wails build` — builds the desktop binary using `wails.json`
-  (`frontend:build` runs `npm run build`; `build:tags` is `webkit2_41`).
+- `wails3 dev` starts the backend and the loopback Vite dev server.
+- `wails3 build` generates interfaces, runs TypeScript and Vite, then embeds the
+  production frontend. Review generated changes before committing them.
 - Backend Wails bindings live in `app.go` (App/Deps/NewApp),
   `app_lifecycle.go` (startup/shutdown/event sink), and the per-domain
   `*_binding.go` files. The frontend talks only through
   `frontend/src/lib/wails.ts`; events are consumed with `onEvent` there. Do
-  not call `window.go` directly from components.
+  not import generated services directly from components.
 - Backend packages follow the dependency rules in
   [DESIGN/ARCHITECTURE.md](../../DESIGN/ARCHITECTURE.md). In particular:
   `agent → gateway → taskmgr/registry/tools`; tools never import
@@ -77,17 +63,17 @@ printf '<!doctype html><title>placeholder</title>' > frontend/dist/index.html
 
 ### Go backend
 
-On Linux, include the WebKitGTK tag:
+GTK4 is the default Linux build. For GTK3 add `-tags gtk3` to tests.
 
 ```bash
-go test -race -tags webkit2_41 ./...
+go test -race ./...
 ```
 
 Useful targeted forms:
 
 ```bash
-go test -race -tags webkit2_41 ./internal/gateway/...
-go test -race -tags webkit2_41 -run TestName ./...
+go test -race ./internal/gateway/...
+go test -race -run TestName ./...
 ```
 
 Use `-count=1` to bypass test caching when needed. The suite includes unit
@@ -117,44 +103,17 @@ replayed automatically by the normal Go test suite in CI.
 
 ## 5. CI checks
 
-`ci.yml` runs on pushes to `main` and on pull requests targeting `main`.
-`v*` tags trigger `release.yml` instead (see [BUILDING.md](../BUILDING.md)).
+[CI](../../.github/workflows/ci.yml) covers main and the integration branch.
+The lint job checks filenames, links, formatting, cross-builds, vet,
+staticcheck and govulncheck. The frontend job checks generated contracts,
+runs npm tests and audit, then uploads a build keyed by commit and run.
+The cache fallback uses the same key. Each backend checks the commit
+marker before embedding assets. The matrix runs race tests, a production
+build and the embedded HTML test on Ubuntu 24.04, Ubuntu 22.04, Windows
+and macOS. Ubuntu 22.04 also checks the GTK3 generator output. macOS
+starts the native executable in a temporary workspace.
 
-### `lint` job (`ubuntu-22.04`)
-
-1. `go run ./cmd/doccheck .` — verifies local relative Markdown and image
-   references (external URLs are ignored; no network access).
-2. Creates a placeholder `frontend/dist/index.html` for the Go embed target.
-3. `go run ./cmd/gooslint .`
-4. `GOOS=windows CGO_ENABLED=0 go build ./...`
-5. `GOOS=darwin CGO_ENABLED=0 go build ./...`
-6. Linux WebView dependencies installed:
-   `pkg-config`, `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`
-7. `test -z "$(gofmt -l .)"`
-8. `go vet -tags webkit2_41 ./...`
-9. `staticcheck ./...` (installed via `go install ...@latest`)
-10. `govulncheck ./...` (installed via `go install ...@latest`)
-
-### `frontend` job (`ubuntu-latest`)
-
-1. `npm ci`
-2. `npm test` (Vitest)
-3. `npm audit --audit-level=high`
-4. `npm run build` (TypeScript check + Vite build)
-5. Upload `frontend/dist/` as the `frontend-dist` artifact (1-day retention).
-   If artifact storage quota is unavailable, `frontend/dist/` is saved to
-   Actions cache as a fallback for the backend jobs.
-
-### `backend` job (`ubuntu-22.04`, `windows-latest`)
-
-Depends on both `lint` and `frontend` (`needs: [lint, frontend]`), with
-`fail-fast: true` so one platform failure cancels the sibling runner.
-
-1. Download the `frontend-dist` artifact into `frontend/dist/` (or restore the
-   cache fallback if artifact download fails) and verify
-   `frontend/dist/index.html` exists; Linux installs WebView dependencies.
-2. `go test -race -tags webkit2_41 ./...`
-3. `go build -tags webkit2_41 ./...`
+See [BUILDING.md](../BUILDING.md) for commands and packaging requirements.
 
 ### Other workflows
 

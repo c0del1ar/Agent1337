@@ -18,7 +18,8 @@ export async function scopeSave(
   projectId: string,
   cfg: ScopeConfig,
 ): Promise<ScopeConfig> {
-  return callBinding<ScopeConfig>("ScopeSave", projectId, cfg);
+  const lastDelta = cfg.lastDelta && { ...cfg.lastDelta, at: cfg.lastDelta.at ?? 0 };
+  return callBinding<ScopeConfig>("ScopeSave", projectId, { ...cfg, lastDelta });
 }
 
 /**

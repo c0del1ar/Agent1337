@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Desktop component catalog</title>
+    <style>
+      #root { overflow: auto; }
+      .catalog { display: grid; gap: var(--space-4); padding: var(--space-4); margin: auto; max-width: 800px; }
+      .catalog header { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+      .catalog select { background: var(--bg-surface); color: var(--text-primary); font: inherit; min-height: 32px; }
+      .catalog .sample { container-type: inline-size; max-width: 100%; padding-top: 190px; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

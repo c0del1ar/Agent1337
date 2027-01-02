@@ -1,7 +1,3 @@
-# Release Agent1337 — Build binary per OS & publish GitHub Release pada tag v*.
-# Tidak mengulang job test CI (backend/frontend/fuzz); langsung membangun
-# release artifact untuk Linux, Windows, dan macOS.
-
 name: release
 
 on:
@@ -10,145 +6,183 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version override (e.g. v0.1.3-beta; defaults to ref name)"
-        required: false
+        description: "Package version, for example v1.2.3-beta. Manual runs never publish."
+        default: "0.0.0-dev"
         type: string
+      sign:
+        description: "Use configured signing credentials for this manual run"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Release (${{ matrix.os }})
+  package:
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     env:
-      # Tag v1.2.3 → versi "v1.2.3" untuk penamaan dmg/deb/installer.
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
-      # secrets.* tidak boleh dipakai langsung di `if:` step (workflow
-      # invalid saat parse — job tidak pernah dibuat). Pola resmi: salurkan
-      # lewat env job-level, lalu cek `env.X != ''` di step.
-      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_PFX_BASE64 != '' }}
-      HAS_MACOS_CERT: ${{ secrets.MACOS_P12_BASE64 != '' }}
-      HAS_APPLE_CREDS: ${{ secrets.APPLE_ID != '' }}
+      SIGN: ${{ github.event_name == 'push' || inputs.sign }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27"
-          cache: true
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-desktop
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install Linux WebView dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev nsis
-
-      - name: Install Wails CLI + Garble
+      - name: Check generated contracts
         shell: bash
-        run: |
-          go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
-          go install mvdan.cc/garble@latest
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+        run: bash build/check-bindings.sh
 
-      - name: Build frontend dist
+      - name: Install frontend dependencies
         working-directory: frontend
-        run: |
-          npm ci
-          npm run build
+        run: npm ci
 
-      # Windows: NSIS untuk installer; sertifikat dari secret (opsional).
-      - name: Install NSIS (Windows)
+      - name: Install NSIS
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+          if (!(Get-Command makensis -ErrorAction SilentlyContinue)) {
             choco install nsis -y --no-progress
-            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append
+            if ($LASTEXITCODE -ne 0) { throw "NSIS install failed" }
+            "${env:ProgramFiles(x86)}\NSIS" >> $env:GITHUB_PATH
           }
 
-      - name: Decode code-signing certificate (Windows)
-        if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
+      - name: Package and verify Windows executable, installer and ZIP
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $pfx = Join-Path $env:RUNNER_TEMP "agent1337.pfx"
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String("${{ secrets.WINDOWS_PFX_BASE64 }}"))
-          "WINDOWS_PFX_FILE=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "WINDOWS_PFX_PASSWORD=${{ secrets.WINDOWS_PFX_PASSWORD }}" | Out-File -FilePath $env:GITHUB_ENV -Append
-
-      # macOS: import p12 ke keychain sementara (opsional, dari secret).
-      # Password keychain sementara dibuat acak per run dan tidak disimpan.
-      - name: Import code-signing identity (macOS)
-        if: runner.os == 'macOS' && env.HAS_MACOS_CERT == 'true'
-        shell: bash
         env:
-          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+          RELEASE_NSIS: '1'
+          PFX: ${{ env.SIGN == 'true' && secrets.WINDOWS_PFX_BASE64 || '' }}
+          WINDOWS_PFX_PASSWORD: ${{ env.SIGN == 'true' && secrets.WINDOWS_PFX_PASSWORD || '' }}
         run: |
+          if ($env:PFX) {
+            $env:WINDOWS_PFX_FILE = Join-Path $env:RUNNER_TEMP "agent1337.pfx"
+            [IO.File]::WriteAllBytes($env:WINDOWS_PFX_FILE, [Convert]::FromBase64String($env:PFX))
+            Remove-Item Env:PFX
+          }
+          try {
+            ./build/release.ps1
+          } finally {
+            if ($env:WINDOWS_PFX_FILE) { Remove-Item $env:WINDOWS_PFX_FILE -Force }
+          }
+
+      - name: Check Windows installation, reinstall and uninstall
+        if: runner.os == 'Windows'
+        timeout-minutes: 8
+        shell: pwsh
+        env:
+          INSTALLER_RUNNER: ${{ runner.environment }}
+        run: ./build/windows/installer/smoke.ps1
+
+      - name: Prepare macOS signing identity
+        if: runner.os == 'macOS' && env.SIGN == 'true'
+        env:
+          P12: ${{ secrets.MACOS_P12_BASE64 }}
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+          IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENT }}
+        run: |
+          if [[ -z "$P12" ]]; then exit 0; fi
+          : "${IDENTITY:?Missing signing identity}"
           p12="$RUNNER_TEMP/agent1337.p12"
           keychain="$RUNNER_TEMP/agent1337.keychain-db"
-          kcpass="$RUNNER_TEMP/kc.pass"
-          head -c 32 /dev/urandom | base64 > "$kcpass"
-          # BSD base64 di macOS: -D untuk decode.
-          echo -n "${{ secrets.MACOS_P12_BASE64 }}" | base64 -D -o "$p12"
-          security create-keychain -p "$(cat "$kcpass")" "$keychain"
+          trap 'rm -f "$p12"' EXIT
+          pass=$(openssl rand -hex 32)
+          printf %s "$P12" | base64 -D -o "$p12"
+          security create-keychain -p "$pass" "$keychain"
           security default-keychain -s "$keychain"
-          security unlock-keychain -p "$(cat "$kcpass")" "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
           security import "$p12" -k "$keychain" -P "$MACOS_P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$(cat "$kcpass")" "$keychain"
-          rm -f "$kcpass" "$p12"
-          echo "MACOS_CODESIGN_IDENT=${{ secrets.MACOS_CODESIGN_IDENT }}" >> "$GITHUB_ENV"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain"
+          echo "MACOS_CODESIGN_IDENT=$IDENTITY" >> "$GITHUB_ENV"
 
-      - name: Notarization credentials (macOS)
-        if: runner.os == 'macOS' && env.HAS_APPLE_CREDS == 'true'
-        shell: bash
-        run: |
-          {
-            echo "APPLE_ID=${{ secrets.APPLE_ID }}"
-            echo "APPLE_APP_SPECIFIC_PASSWORD=${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}"
-            echo "APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID }}"
-          } >> "$GITHUB_ENV"
-
-      # -s: frontend dist sudah dibangun di atas; bindings tetap digenerate.
-      - name: Obfuscated release build + packaging (garble + seed)
-        shell: bash
+      - name: Package macOS universal app and DMG
+        if: runner.os == 'macOS'
         env:
-          RELEASE_NSIS: "1"
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            pwsh build/release.ps1 -s
-          else
-            bash build/release.sh -s
-          fi
+          APPLE_ID: ${{ env.SIGN == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ env.SIGN == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ env.SIGN == 'true' && secrets.APPLE_TEAM_ID || '' }}
+        run: bash build/release.sh
 
-      # Salinan artefak kerja sementara; binary final dipublikasikan sebagai Release Asset.
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - name: Remove temporary macOS keychain
+        if: always() && runner.os == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/agent1337.keychain-db"
+          if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
+
+      - name: Package and install Linux GTK4 build
+        if: runner.os == 'Linux'
+        run: |
+          bash build/release.sh
+          sudo apt-get install -y ./build/bin/agent1337-linux-amd64.deb
+          cmp /usr/bin/agent1337 build/bin/agent1337
+          dpkg-query -W agent1337
+
+      - name: Exercise installed Linux desktop with two loopback conversations
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xdotool dbus-daemon
+          python3 -B build/linux/smoke.py /usr/bin/agent1337
+
+      - name: Exercise packaged macOS executable
+        if: runner.os == 'macOS'
+        run: python3 build/darwin/smoke.py build/bin/agent1337.app/Contents/MacOS/agent1337
+
+      - name: Stage only required release files
+        shell: bash
+        run: |
+          git diff --exit-code -- frontend/bindings
+          cd build/bin
+          case "$RUNNER_OS" in
+            Windows) files=(agent1337.exe agent1337-amd64-installer.exe agent1337-windows-x64.exe agent1337-windows-x86_64.zip) ;;
+            macOS) files=("agent1337-$RELEASE_VERSION.dmg" agent1337-darwin-universal.dmg) ;;
+            Linux) files=(agent1337 "agent1337-$RELEASE_VERSION-linux.tar.gz" agent1337-linux-x86_64.tar.gz
+                          "agent1337_${RELEASE_VERSION#v}.deb" agent1337-linux-amd64.deb) ;;
+            *) exit 2 ;;
+          esac
+          mkdir publish
+          for file in "${files[@]}"; do
+            test -s "$file"
+            cp "$file" publish/
+          done
+      - uses: actions/upload-artifact@v6
         with:
-          name: agent1337-${{ runner.os }}
-          path: |
-            build/bin/agent1337*
+          name: agent1337-${{ runner.os }}-${{ github.sha }}
+          path: build/bin/publish/
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  publish:
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
         with:
-          files: |
-            build/bin/agent1337*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          pattern: agent1337-*-${{ github.sha }}
+          path: publish
+          merge-multiple: true
+      - name: Require all platform bundles
+        run: |
+          test -s publish/agent1337-linux-amd64.deb
+          test -s publish/agent1337-linux-x86_64.tar.gz
+          test -s publish/agent1337-windows-x64.exe
+          test -s publish/agent1337-windows-x86_64.zip
+          test -s publish/agent1337-darwin-universal.dmg
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: publish/*
+          fail_on_unmatched_files: true

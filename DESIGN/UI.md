@@ -16,6 +16,12 @@ Use these active references:
 - [docs/screenshots/README.md](../docs/screenshots/README.md) — curated
   synthetic screenshot showcase.
 
+## Wails v3 migration proposal
+
+[Desktop design system](WAILS_V3_DESIGN_SYSTEM.md) maps the existing visual
+identity to component ownership, native interactions, accessibility and
+visual regression checks for each migration stage.
+
 ## Historical specification
 
 The earlier **Obsidian Solid** visual direction is superseded by Phantom

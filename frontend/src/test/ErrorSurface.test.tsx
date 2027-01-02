@@ -211,6 +211,17 @@ describe("single error surface", () => {
     expect(screen.getByRole("group", { name: "Provider Timed Out" })).toHaveTextContent(message);
   });
 
+  it("distinguishes a stopped turn from a provider failure and keeps retry available", () => {
+    resetStore([msg({ id: "m1", submissionState: "interrupted" })]);
+    useChatStore.setState({
+      chatError: { kind: "stopped", message: "Turn stopped.", canContinue: false, userMessageId: "m1" },
+    });
+    render(<ChatArea busy={false} onRetry={() => undefined} onContinue={() => undefined} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Turn Stopped");
+    expect(screen.queryByText(/Turn failed/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry this message" })).toBeEnabled();
+  });
+
   it("maps every backend error kind to a card title", () => {
     for (const kind of [
       "auth",
@@ -219,6 +230,7 @@ describe("single error surface", () => {
       "timeout",
       "network",
       "interrupted",
+      "stopped",
       "provider",
       "unknown",
     ]) {

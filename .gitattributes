@@ -10,3 +10,7 @@
 *.exe binary
 *.dll binary
 *.zip binary
+
+# Wails v3 emits spaces in empty JSDoc lines and a final blank line for
+# empty event modules. Preserve byte-for-byte generator output.
+frontend/bindings/**/*.ts linguist-generated=true whitespace=-blank-at-eol,-blank-at-eof

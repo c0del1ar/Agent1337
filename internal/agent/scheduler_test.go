@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"agent1337/internal/gateway"
 	"agent1337/internal/llm"
+	"agent1337/internal/perf"
 	"agent1337/internal/store"
 )
 
@@ -131,6 +134,25 @@ func TestParallelChatSubmissionAndScopedStop(t *testing.T) {
 			wait(nextStarted, "follow-up request")
 			close(secondRelease)
 			waitForDone(t, emit, 4, "parallel turns did not settle")
+			stopped, err := db.ListMessages(ctx, a.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var submission, kind string
+			for _, row := range stopped {
+				if row.RunID != active.RunID {
+					continue
+				}
+				if row.Role == "user" {
+					submission = row.SubmissionState
+				}
+				if row.Role == "system_error" {
+					kind = row.ErrorKind
+				}
+			}
+			if submission != "interrupted" || kind != "stopped" {
+				t.Fatalf("Stop should retain a retryable interruption, got submission=%q kind=%q", submission, kind)
+			}
 			messages, err := db.ListMessages(ctx, b.ID)
 			if err != nil || len(messages) != 2 || messages[1].Content != "second chat complete" {
 				t.Fatalf("second chat history: %+v, %v", messages, err)
@@ -191,7 +213,7 @@ func TestChatPlaybackIsBoundedAndScopedToTheActiveResponse(t *testing.T) {
 	rt.emitLive("chat:delta", streamFragmentPayload{ConvID: "b", MsgID: "previous-reply", Delta: "late"})
 	a := rt.ActiveChatTurn("a")
 	b := rt.ActiveChatTurn("b")
-	if len(a.Playback) != maxChatPlaybackEvents || a.Playback[0].Sequence != 2 || len(b.Playback) != 1 {
+	if !a.PlaybackTruncated || b.PlaybackTruncated || a.Order == 0 || b.Order <= a.Order || len(a.Playback) != maxChatPlaybackEvents || a.Playback[0].Sequence != 2 || len(b.Playback) != 1 {
 		t.Fatalf("unexpected playback boundaries for chats A and B")
 	}
 	var last streamFragmentPayload
@@ -236,5 +258,134 @@ func TestLegacyStopDoesNotCancelTheNextSlot(t *testing.T) {
 	}
 	if next.Err() != nil {
 		t.Fatalf("Stop also canceled the next slot: %v", next.Err())
+	}
+}
+
+func TestSmartAgentRotatesWaitingChatsAndCancelsOneItem(t *testing.T) {
+	srv, requests := mockQueueLLM(t)
+	rt, db, emit := newTestRuntimeWithLLM(t, srv.URL)
+	t.Cleanup(rt.Shutdown)
+	ctx := t.Context()
+	if err := db.SetSetting(ctx, perf.SettingSmartAgent, `"true"`); err != nil {
+		t.Fatal(err)
+	}
+	rt.RefreshConversationLimit(ctx)
+	a := mustChatForScheduler(t, db, "A", "Labs")
+	b := mustChatForScheduler(t, db, "B", "Labs")
+	c := mustChatForScheduler(t, db, "C", "")
+	// Reserve the same slot as a synchronous Send, so no network timing
+	// determines whether the other drafts are queued.
+	_, finish, err := rt.tryStartTurn(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(finish)
+	defer release()
+	for _, input := range []Submission{
+		{ID: "a2", ConversationID: a.ID, Text: "A2"},
+		{ID: "b1", ConversationID: b.ID, Text: "B1"},
+		{ID: "cancel", ConversationID: b.ID, Text: "omit"},
+		{ID: "c1", ConversationID: c.ID, Text: "C1"},
+		{ID: "a3", ConversationID: a.ID, Text: "A3"},
+	} {
+		if _, err := rt.Submit(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue := rt.Queue()
+	if len(queue) != 5 || queue[2].Text != "omit" || queue[2].Position != 2 {
+		t.Fatalf("expected all five drafts behind A1: %+v", queue)
+	}
+	if !rt.QueueRemove(ctx, queue[2].ID) || rt.QueueRemove(ctx, queue[2].ID) {
+		t.Fatal("the queued draft should cancel exactly once")
+	}
+	release()
+	waitForDone(t, emit, 4, "Smart Agent queue did not drain")
+	if got := requests.last(); !slices.Equal(got, []string{"B1", "C1", "A2", "A3"}) {
+		t.Fatalf("unexpected request order: %q", got)
+	}
+}
+
+func TestStaleStopCannotInterruptRetry(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	started := make(chan chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var input llm.Request
+		if err := json.NewDecoder(req.Body).Decode(&input); err != nil {
+			http.Error(w, "invalid fixture", http.StatusBadRequest)
+			return
+		}
+		release := make(chan struct{})
+		select {
+		case started <- release:
+		case <-req.Context().Done():
+			return
+		case <-ctx.Done():
+			return
+		}
+		select {
+		case <-release:
+			writeTextReplyFixture(w, "retried", "stop")
+		case <-req.Context().Done():
+		case <-ctx.Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	rt, db, _ := newTestRuntimeWithLLM(t, srv.URL)
+	t.Cleanup(rt.Shutdown)
+	conv := mustChatForScheduler(t, db, "Retry", "")
+	await := func() chan struct{} {
+		t.Helper()
+		select {
+		case release := <-started:
+			return release
+		case <-ctx.Done():
+			t.Fatal("request did not reach the local provider")
+			return nil
+		}
+	}
+	receipt, err := rt.Submit(ctx, Submission{ID: "meeting", ConversationID: conv.ID, Text: "Meeting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	await()
+	first := rt.ActiveChatTurn(conv.ID)
+	if first == nil {
+		t.Fatal("no active turn")
+	}
+	rt.queueMu.Lock()
+	slot := rt.scheduled[conv.ID]
+	rt.queueMu.Unlock()
+	if slot == nil {
+		t.Fatal("missing scheduler slot")
+	}
+	if err := rt.StopRun(ctx, conv.ID, first.RunID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-slot.done:
+	case <-ctx.Done():
+		t.Fatal("Stop did not release the slot")
+	}
+	done := make(chan error, 1)
+	go func() { done <- rt.RetryMessage(ctx, conv.ID, receipt.MessageID) }()
+	finish := await()
+	retry := rt.ActiveChatTurn(conv.ID)
+	if retry == nil || retry.RunID == first.RunID {
+		t.Fatal("retry must have a distinct run")
+	}
+	if err := rt.StopRun(ctx, conv.ID, first.RunID); err != nil {
+		t.Fatal(err)
+	}
+	close(finish)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{first.RunID: store.RunStatusCanceled, retry.RunID: store.RunStatusCompleted} {
+		run, err := db.GetRun(ctx, id)
+		if err != nil || run.Status != want {
+			t.Fatalf("expected run %s to be %s, got %+v (%v)", id, want, run, err)
+		}
 	}
 }

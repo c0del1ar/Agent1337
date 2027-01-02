@@ -75,10 +75,12 @@ type Manager struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	batchStop   chan struct{}
-	stopping    chan struct{}
-	submissions sync.WaitGroup
-	stopOnce    sync.Once
+	batchStop     chan struct{}
+	stopping      chan struct{}
+	submissions   sync.WaitGroup
+	beginStopOnce sync.Once
+	stopOnce      sync.Once
+	interrupting  atomic.Bool
 
 	// gateNotify adalah callback ke runtime agent: setiap task ber-gate
 	// yang SELESAI diputuskan (approve→selesai jalan, deny, cancel)
@@ -313,17 +315,20 @@ func (m *Manager) Start(ctx context.Context) {
 // akhir menutupnya sebagai canceled_by_shutdown, supaya DB tidak
 // menyimpan baris "queued" yatim yang hanya bisa dibersihkan recovery.
 func (m *Manager) Stop() {
-	m.stopWithStatus(StatusCanceled, "canceled_by_shutdown")
+	m.stop(false)
 }
 
 // StopInterrupted dipakai hanya untuk quit paksa oleh user. Statusnya
 // failed/interrupted — jujur bahwa pekerjaan tidak selesai, bukan dibatalkan.
 func (m *Manager) StopInterrupted() {
-	m.stopWithStatus(StatusFailed, "interrupted")
+	m.stop(true)
 }
 
-func (m *Manager) stopWithStatus(final Status, fail string) {
-	m.stopOnce.Do(func() {
+// BeginStop closes admission and cancels workers without waiting. The app
+// must join chat and playbook writers before Stop reconciles unfinished Runs.
+func (m *Manager) BeginStop(interrupted bool) {
+	m.beginStopOnce.Do(func() {
+		m.interrupting.Store(interrupted)
 		m.mu.Lock()
 		close(m.stopping)
 		m.mu.Unlock()
@@ -334,6 +339,16 @@ func (m *Manager) stopWithStatus(final Status, fail string) {
 		m.limCond.Broadcast()
 		if m.cancel != nil {
 			m.cancel()
+		}
+	})
+}
+
+func (m *Manager) stop(interrupted bool) {
+	m.BeginStop(interrupted)
+	m.stopOnce.Do(func() {
+		final, fail := StatusCanceled, "canceled_by_shutdown"
+		if m.interrupting.Load() {
+			final, fail = StatusFailed, "interrupted"
 		}
 		m.submissions.Wait()
 		m.mu.Lock()
@@ -1028,6 +1043,8 @@ func (m *Manager) finalize(t *Task, out registry.Output, runErr error, em *taskE
 	status := StatusCompleted
 	failReason := ""
 	switch {
+	case m.interrupting.Load() && m.ctx.Err() != nil && !t.canceling.Load():
+		status, failReason = StatusFailed, "interrupted"
 	case runErr == context.Canceled || t.canceling.Load() || m.ctx.Err() != nil:
 		status = StatusCanceled
 	case runErr != nil:

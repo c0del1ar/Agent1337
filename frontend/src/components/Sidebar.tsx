@@ -92,7 +92,7 @@ function ConversationActivity({ id }: { id: string }) {
     if (pendingApproval) return "Needs approval";
     if (turn?.streaming) return "Running";
     if (state.queue.some((item) => item.convId === id)) return "Queued";
-    if (turn?.chatError) return "Failed";
+    if (turn?.chatError) return turn.chatError.kind === "stopped" ? "Stopped" : "Failed";
     return "";
   });
   return activity ? <span className="conv-activity" title={activity}>{activity}</span> : null;

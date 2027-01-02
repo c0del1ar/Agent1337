@@ -24,8 +24,8 @@ type Emitter interface {
 	Emit(event string, payload any)
 }
 
-// elicitPayload → event mcp:elicit: form yang harus dijawab user.
-type elicitPayload struct {
+// ElicitPayload → event mcp:elicit: form yang harus dijawab user.
+type ElicitPayload struct {
 	ID      string          `json:"id"`
 	Server  string          `json:"server"`
 	Tool    string          `json:"tool,omitempty"`
@@ -47,8 +47,7 @@ type elicitClosedPayload struct {
 // berlaku — setelah handler membaca channel, kirim kedua akan muat
 // lagi di buffer dan menipu.
 type pendingElicit struct {
-	server   string
-	convID   string
+	prompt   ElicitPayload
 	respond  chan *mcp.ElicitResult
 	mu       sync.Mutex
 	answered bool
@@ -85,57 +84,59 @@ func (m *Manager) elicitHandlerFor(s *server) func(context.Context, *mcp.ElicitR
 		}
 
 		schemaRaw, _ := json.Marshal(req.Params.RequestedSchema)
+		id := "e_" + ulid.Make().String()
+		tool := ""
+		if t := s.elicitTool.Load(); t != nil {
+			tool = *t
+		}
 		p := &pendingElicit{
-			server:  s.cfg.Name,
-			convID:  convID,
+			prompt: ElicitPayload{ID: id, Server: s.cfg.Name, Tool: tool, ConvID: convID,
+				Message: req.Params.Message, Schema: schemaRaw},
 			respond: make(chan *mcp.ElicitResult, 1),
 		}
-		id := "e_" + ulid.Make().String()
 		m.mu.Lock()
 		if m.elicitPending == nil {
 			m.elicitPending = map[string]*pendingElicit{}
 		}
 		m.elicitPending[id] = p
+		emit := m.emit
 		m.mu.Unlock()
+		reason := "call berakhir"
 		defer func() {
 			m.mu.Lock()
 			delete(m.elicitPending, id)
 			m.mu.Unlock()
-		}()
-
-		m.mu.Lock()
-		emit := m.emit
-		m.mu.Unlock()
-		if emit != nil {
-			tool := ""
-			if t := s.elicitTool.Load(); t != nil {
-				tool = *t
+			if emit != nil {
+				emit.Emit("mcp:elicit_closed", elicitClosedPayload{ID: id, ConvID: convID, Reason: reason})
 			}
-			emit.Emit("mcp:elicit", elicitPayload{
-				ID:      id,
-				Server:  s.cfg.Name,
-				Tool:    tool,
-				ConvID:  convID,
-				Message: req.Params.Message,
-				Schema:  schemaRaw,
-			})
+		}()
+		if emit != nil {
+			emit.Emit("mcp:elicit", p.prompt)
 		}
 
 		select {
 		case res := <-p.respond:
-			// Kartu form di UI ditutup: sudah dijawab (atau basi).
-			if emit != nil {
-				emit.Emit("mcp:elicit_closed", elicitClosedPayload{ID: id, ConvID: convID, Reason: "answered"})
-			}
+			reason = "answered"
 			return res, nil
 		case <-ctx.Done():
-			// Call dibatalkan (timeout/Stop): form ditutup dari UI.
-			if emit != nil {
-				emit.Emit("mcp:elicit_closed", elicitClosedPayload{ID: id, ConvID: convID, Reason: "call berakhir"})
-			}
 			return &mcp.ElicitResult{Action: "cancel"}, nil
 		}
 	}
+}
+
+// PendingElicitations mirrors open form events, without submitted answers.
+func (m *Manager) PendingElicitations() []ElicitPayload {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]ElicitPayload, 0, len(m.elicitPending))
+	for _, p := range m.elicitPending {
+		p.mu.Lock()
+		if !p.answered {
+			out = append(out, p.prompt)
+		}
+		p.mu.Unlock()
+	}
+	return out
 }
 
 // ElicitRespond menyampaikan jawaban user atas satu form. Dipanggil

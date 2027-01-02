@@ -1,13 +1,11 @@
 package main
 
-// app_lifecycle.go — siklus hidup aplikasi Wails: startup, shutdown,
+// app_lifecycle.go — siklus hidup aplikasi: startup, shutdown,
 // sebelum-tutup, dan event sink backend→frontend. Binding domain tidak
 // tinggal di sini.
 
 import (
 	"context"
-
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"agent1337/internal/audit"
 	"agent1337/internal/desktop"
@@ -16,42 +14,35 @@ import (
 	"agent1337/internal/skills"
 )
 
-// wailsSink mengirim event hasil batching task manager ke frontend.
-// Defensif: tanpa Wails context (unit test) emit dilewati — runtime
-// Wails panik bila ctx tidak membawa "events".
-type wailsSink struct {
-	ctx context.Context
-	app *App
-}
+type desktopEventSink struct{ app *App }
 
-func (s wailsSink) Emit(event string, payload any) {
-	if s.ctx == nil || s.ctx.Value("events") == nil {
+func (s desktopEventSink) Emit(event string, payload any) {
+	if !s.app.desktop.ready() {
 		return
 	}
-	wailsruntime.EventsEmit(s.ctx, event, payload)
-	if s.app != nil {
-		s.app.desktopEvent(event, payload)
-	}
+	s.app.desktop.emit(event, payload)
+	s.app.desktopEvent(event, payload)
 }
 
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-	sink := wailsSink{ctx: ctx, app: a}
-	a.tasks.SetSink(sink)
-	a.agent.SetEmitter(sink)
+func (a *App) configureDesktopEvents() {
+	a.configureDesktopOnce.Do(func() {
+		sink := desktopEventSink{app: a}
+		a.tasks.SetSink(sink)
+		a.agent.SetEmitter(sink)
+		a.tasks.SetWorkspaceResolver(a.workspaceForConversation)
+		a.tasks.SetProjectWorkspaceResolver(a.projectWorkspaceFor)
+		if a.mcp != nil {
+			a.mcp.SetURLOpener(a.desktop.openURL)
+			a.mcp.SetEmitter(sink)
+		}
+	})
+}
+
+func (a *App) startup(parent context.Context) {
+	a.configureDesktopEvents()
+	a.stopParent = context.AfterFunc(parent, a.cancel)
+	ctx := a.ctx
 	a.agent.RefreshConversationLimit(ctx)
-	// Multi-workspace (PLAN/08 post-MVP): task percakapan terikat proyek
-	// menulis Results di folder proyeknya.
-	a.tasks.SetWorkspaceResolver(a.workspaceForConversation)
-	a.tasks.SetProjectWorkspaceResolver(a.projectWorkspaceFor)
-	// OAuth MCP (server remote): buka URL otorisasi di browser sistem —
-	// package mcp tidak bisa import wails, jadi dibungkus di sini.
-	if a.mcp != nil {
-		a.mcp.SetURLOpener(func(u string) {
-			wailsruntime.BrowserOpenURL(ctx, u)
-		})
-		a.mcp.SetEmitter(sink)
-	}
 	a.logger.Info("app: startup", "workspace", a.workspace)
 	// Sesi Private tidak boleh bertahan melewati restart — sisa crash
 	// dibersihkan sebelum UI membaca daftar percakapan.
@@ -63,7 +54,7 @@ func (a *App) startup(ctx context.Context) {
 	}
 	// Retensi & kebersihan workspace (PLAN/06 §5): prune task_logs > 7
 	// hari + sapu folder Results yatim, sekarang lalu tiap 24 jam.
-	housekeeping.Start(ctx, a.db, a.workspace, a.logger)
+	a.backgroundDone = append(a.backgroundDone, housekeeping.Start(ctx, a.db, a.workspace, a.logger))
 	// Skill bawaan (bug hunting): seed copy-once ke workspace .skills —
 	// editan user tidak pernah ditimpa.
 	if err := skills.Seed(a.workspace); err != nil {
@@ -71,22 +62,22 @@ func (a *App) startup(ctx context.Context) {
 	}
 	// Watcher scope program (issue #30): sinkron berkala per proyek
 	// opt-in; delta tercatat di audit (tanpa isi scope penuh).
-	programs.StartWatcher(ctx, a.db, a.logger, func(wsID string, d programs.DeltaScope) {
+	a.backgroundDone = append(a.backgroundDone, programs.StartWatcher(ctx, a.db, a.logger, func(wsID string, d programs.DeltaScope) {
 		a.audit.Record(audit.EventProgramsDelta, "", "", audit.Detail{
 			"project": wsID, "added": len(d.Added),
 			"removed": len(d.Removed), "changed": len(d.Changed),
 		}, audit.OutcomeOk)
 		// UI (issue #30): toast + badge proyek di sidebar. Payload hanya
 		// id proyek + hitungan — isi scope tidak ikut event.
-		wailsruntime.EventsEmit(ctx, "programs:delta", map[string]any{
+		a.desktop.emit("programs:delta", map[string]any{
 			"projectId": wsID,
 			"added":     len(d.Added),
 			"removed":   len(d.Removed),
 			"changed":   len(d.Changed),
 		})
-	})
+	}))
 	if len(a.recovered) > 0 {
-		wailsruntime.EventsEmit(ctx, "workspace:recovered", map[string]any{"taskIds": a.recovered})
+		a.desktop.emit("workspace:recovered", map[string]any{"taskIds": a.recovered})
 		if desktop.PlatformAvailable() {
 			if settings, err := a.db.AllSettings(ctx); err == nil && unquoteSetting(settings[settingDesktopNotifications]) == "true" {
 				title, body := desktop.NotificationText(desktop.Event{Kind: "interrupted"})
@@ -99,7 +90,7 @@ func (a *App) startup(ctx context.Context) {
 		// aksi desktop:action "open-task" agar jendela fokus + drawer terbuka.
 		desktop.SetActivationHandler(func(taskID string) {
 			a.DesktopAction("open-task", taskID)
-			wailsruntime.WindowShow(a.ctx)
+			a.desktop.show()
 		})
 		if settings, err := a.db.AllSettings(ctx); err == nil &&
 			(unquoteSetting(settings[settingDesktopCloseToTray]) == "true" ||
@@ -110,36 +101,90 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) beforeClose(ctx context.Context) bool {
-	rows, err := a.db.ListNonTerminalTasks(ctx)
-	if err != nil || len(rows) == 0 {
-		return false
-	}
-	view, err := a.DesktopGet()
-	if err == nil && view.Preferences.CloseToTray && desktop.PlatformAvailable() {
-		wailsruntime.WindowHide(ctx)
-		return true
-	}
-	choice, err := wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
-		Type: wailsruntime.QuestionDialog, Title: "Work is still active",
-		Message:       "Quit and stop active work, or keep Agent1337 running in the tray?",
-		Buttons:       []string{"Keep running in tray", "Quit anyway", "Cancel"},
-		DefaultButton: "Cancel", CancelButton: "Cancel",
-	})
-	if err != nil || choice == "Cancel" || choice == "" {
-		return true
-	}
-	if choice == "Keep running in tray" && desktop.PlatformAvailable() {
-		wailsruntime.WindowHide(ctx)
-		return true
-	}
-	a.forcedQuit = true
-	return false
+	return a.confirmClose(ctx, false)
 }
 
-func (a *App) shutdown(ctx context.Context) {
+func (a *App) confirmClose(ctx context.Context, fromTray bool) bool {
+	generation, closing := a.activity.snapshot()
+	if closing {
+		return true
+	}
+	if !a.dialogOpen.CompareAndSwap(false, true) {
+		return true
+	}
+	defer a.dialogOpen.Store(false)
+
+	rows, err := a.db.ListNonTerminalTasks(ctx)
+	if err != nil {
+		a.logger.Warn("desktop: cannot check active tasks before closing", "err", err)
+		a.desktop.showError("Unable to close", "Could not check for active work. The window will stay open. Please retry.")
+		return true
+	}
+	hasChatWork := a.agent != nil && a.agent.HasConversationWork()
+	if len(rows) == 0 && !hasChatWork && a.activity.seal(&generation) {
+		return false
+	}
+
+	canHide := a.trayReady.Load()
+	if canHide && !fromTray {
+		if view, err := a.DesktopGet(); err == nil && view.Preferences.CloseToTray && a.trayReady.Load() {
+			a.hideToTray()
+			return true
+		}
+	}
+
+	question := quitQuestion{
+		Title: "Work is still active", Message: "Quit and stop active work?",
+		AllowTray: canHide,
+	}
+	choice, err := a.desktop.askQuit(question)
+	if err != nil {
+		a.logger.Warn("desktop: quit prompt failed", "err", err)
+		a.desktop.showError("Unable to close", "Could not confirm whether to stop active work. Please retry.")
+		return true
+	}
+	switch choice {
+	case keepInTray:
+		if canHide && a.trayReady.Load() {
+			a.hideToTray()
+		}
+	case quitAnyway:
+		a.forcedQuit.Store(true)
+		a.activity.seal(nil)
+		return false
+	}
+	return true
+}
+
+func (a *App) shutdown() {
 	a.logger.Info("app: shutdown")
+	a.playbookMu.Lock()
+	a.closingPlaybooks = true
+	a.playbookMu.Unlock()
+	if a.stopParent != nil {
+		a.stopParent()
+	}
+	a.cancel()
+	a.stopTray()
+	// Unblock queued submissions and cancel task I/O before joining callers.
+	// A worker may be waiting on a gate or on a child process.
+	if a.tasks != nil {
+		a.tasks.BeginStop(a.forcedQuit.Load())
+	}
 	if a.agent != nil {
 		a.agent.Shutdown()
+	}
+	for _, done := range a.backgroundDone {
+		<-done
+	}
+	a.activity.wg.Wait()
+	a.playbookWG.Wait()
+	if a.tasks != nil {
+		if a.forcedQuit.Load() {
+			a.tasks.StopInterrupted()
+		} else {
+			a.tasks.Stop()
+		}
 	}
 	// Server MCP adalah proses milik aplikasi: harus ditutup saat
 	// shutdown, kalau tidak ia ikut mati bersama parent — atau lebih
@@ -155,13 +200,8 @@ func (a *App) shutdown(ctx context.Context) {
 	if a.proxy != nil {
 		a.proxy.StopAll()
 	}
-	if a.forcedQuit {
-		a.tasks.StopInterrupted()
-	} else {
-		a.tasks.Stop()
-	}
 	// Sesi Private tidak boleh bertahan melewati shutdown.
-	a.purgeStaleEphemeralSessions(context.Background())
+	a.purgeStaleEphemeralSessions(a.shutdownDeadline)
 	if err := a.db.Close(); err != nil {
 		a.logger.Error("app: close db", "err", err)
 	}

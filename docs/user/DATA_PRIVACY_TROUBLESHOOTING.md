@@ -275,10 +275,9 @@ database as a whole still lacks a global encryption-at-rest guarantee.
   the provider again. This never delays a normal message.
 - **Verbose logs:** launch with `AGENT1337_DEBUG=1`; logs go to stderr and
   `<workspace>/logs/app.log`.
-- **Go build/test fails on Linux:** install `pkg-config`, `libgtk-3-dev`, and
-  `libwebkit2gtk-4.1-dev`, use the `webkit2_41` build tag, and ensure
-  `frontend/dist/index.html` exists (placeholder is enough for Go static
-  checks).
+- **Linux build failures** — check `pkg-config`, GTK4, WebKitGTK 6.0 and
+  `frontend/dist/index.html`. Use the [GTK3 instructions](../BUILDING.md)
+  when building against WebKitGTK 4.1.
 - **Provider activation / Test endpoint fails:** verify the key, endpoint
   reachability, and model name. `401`/`403`, HTTP redirects, timeouts, server
   errors, and malformed responses block activation. Only an endpoint that

@@ -32,7 +32,7 @@ export interface StreamBatcher {
   /** Kirim semua yang tertahan sekarang juga (dipanggil sebelum event non-stream). */
   flush: () => void;
   /** Buang buffer tanpa mengirim — attempt baru meregenerasi dari awal. */
-  drop: (convId: string) => void;
+  drop: (convId: string, msgId?: string, sequence?: number) => void;
 }
 
 function defaultSchedule(flush: () => void): void {
@@ -84,8 +84,11 @@ export function createStreamBatcher(opts: StreamBatcherOptions): StreamBatcher {
       if (queue.length === 0) return;
       flush();
     },
-    drop: (convId) => {
-      queue = queue.filter((item) => item.event.convId !== convId);
+    drop: (convId, msgId, sequence) => {
+      queue = queue.filter(({ event }) =>
+        event.convId !== convId || (msgId && event.msgId !== msgId) ||
+        (sequence && event.sequence && event.sequence > sequence),
+      );
     },
   };
 }

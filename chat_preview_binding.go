@@ -12,8 +12,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"agent1337/internal/agent"
 	"agent1337/internal/gateway"
 	"agent1337/internal/store"
@@ -321,7 +319,7 @@ func (a *App) ChatChoosePreview(convID string) (*ChatFilePreview, error) {
 	if _, err := a.db.GetConversation(a.ctx, convID); err != nil {
 		return nil, fmt.Errorf("the conversation is unavailable")
 	}
-	chosen, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{Title: "Choose a local file to preview"})
+	chosen, err := a.pickPath(openFile, pathDialogOptions{Title: "Choose a local file to preview"})
 	if err != nil || chosen == "" {
 		return nil, err
 	}

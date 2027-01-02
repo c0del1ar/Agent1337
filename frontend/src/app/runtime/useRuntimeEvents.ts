@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { toast } from "../../stores/toastStore";
 import { createStreamBatcher } from "../../lib/streamBatch";
 import {
   beginConversationListRequest,
@@ -19,6 +20,7 @@ import type {
   ChatToolEvent,
   ChatTurnStartEvent,
   Conversation,
+  DesktopSnapshot,
   MCPElicitEvent,
   PlaybookStepEvent,
   ProviderStatusEvent,
@@ -43,6 +45,7 @@ export type RuntimeEventSubscribe = <T>(
 export interface UseRuntimeEventsDeps {
   showThinkingRef: { current: boolean };
   onEvent: RuntimeEventSubscribe;
+  desktopSnapshot: () => Promise<DesktopSnapshot>;
   taskList: () => Promise<TaskDTO[]>;
   hydrateTasks: (tasks: TaskDTO[]) => void;
   conversationList: () => Promise<Conversation[]>;
@@ -131,6 +134,7 @@ function applyBufferedTaskEvent(
 export function useRuntimeEvents({
   showThinkingRef,
   onEvent,
+  desktopSnapshot,
   taskList,
   hydrateTasks,
   conversationList,
@@ -206,6 +210,12 @@ export function useRuntimeEvents({
       onEvent<T>(name, (payload) => {
         if (!disposed) cb(payload);
       });
+    // Subscribe first. An older snapshot cannot undo closes or completions
+    // observed while the IPC request was in flight.
+    let hydratingPrompts = true;
+    let recoveryReceived = false;
+    const closed = new Set<string>();
+    const completed = new Set<string>();
     const offs = [
       subscribe<TaskCreatedEvent>("task:created", (e) =>
         dispatchTaskEvent({ kind: "created", payload: e }),
@@ -228,9 +238,10 @@ export function useRuntimeEvents({
       subscribe<TaskGateDecisionEvent>("task:gate_decision", (e) =>
         dispatchTaskEvent({ kind: "gate_decision", payload: e }),
       ),
-      subscribe<WorkspaceRecoveredEvent>("workspace:recovered", (e) =>
-        dispatchTaskEvent({ kind: "recovered", payload: e }),
-      ),
+      subscribe<WorkspaceRecoveredEvent>("workspace:recovered", (e) => {
+        recoveryReceived = true;
+        dispatchTaskEvent({ kind: "recovered", payload: e });
+      }),
       subscribe<ChatTurnStartEvent>("chat:turn_start", applyTurnStart),
       subscribe<ChatContextEvent>("chat:context", (event) => {
         // In-turn adjustments arrive mid-stream: flush the text that came
@@ -242,6 +253,7 @@ export function useRuntimeEvents({
       subscribe<ChatThoughtEvent>("chat:thought", batcher.pushThought),
       subscribe<ChatDoneEvent>("chat:done", (e) => {
         batcher.flush();
+        if (hydratingPrompts) completed.add(e.convId);
         void applyDone(e);
       }),
       subscribe<ChatToolEvent>("chat:tool", (e) => {
@@ -251,7 +263,7 @@ export function useRuntimeEvents({
       subscribe<ChatResetEvent>("chat:reset", (e) => {
         // Attempt baru meregenerasi dari awal: fragmen attempt yang putus
         // dibuang, bukan dikirim lalu ditimpa.
-        batcher.drop(e.convId);
+        batcher.drop(e.convId, e.msgId, e.sequence);
         applyReset(e);
       }),
       subscribe<ChatRetryEvent>("chat:retry", (e) => {
@@ -262,12 +274,18 @@ export function useRuntimeEvents({
         batcher.flush();
         applyElicit(e);
       }),
-      subscribe<{ id: string }>("mcp:elicit_closed", applyElicitClosed),
+      subscribe<{ id: string }>("mcp:elicit_closed", (event) => {
+        if (hydratingPrompts) closed.add(event.id);
+        applyElicitClosed(event);
+      }),
       subscribe<AskUserEvent>("chat:ask", (e) => {
         batcher.flush();
         applyAsk(e);
       }),
-      subscribe<{ id: string }>("chat:ask_closed", applyAskClosed),
+      subscribe<{ id: string }>("chat:ask_closed", (event) => {
+        if (hydratingPrompts) closed.add(event.id);
+        applyAskClosed(event);
+      }),
       subscribe<ProviderStatusEvent>("provider:status", applyProviderStatus),
       subscribe<QueuedMessage>("chat:queue", applyQueueEvent),
       subscribe<AgentUpdateEvent>("agent:update", onAgentUpdate),
@@ -275,6 +293,24 @@ export function useRuntimeEvents({
       subscribe<RunEventPayload>("run:event", onRunEvent),
       subscribe<PlaybookStepEvent>("playbook:step", onPlaybookStep),
     ];
+    desktopSnapshot().then(({ recoveredTaskIds, asks, elicitations }) => {
+      if (disposed) return;
+      if (!recoveryReceived && recoveredTaskIds.length) {
+        dispatchTaskEvent({ kind: "recovered", payload: { taskIds: recoveredTaskIds } });
+      }
+      for (const ask of asks) {
+        if (!closed.has(ask.id) && !completed.has(ask.convId)) applyAsk(ask);
+      }
+      for (const form of elicitations) {
+        if (!closed.has(form.id) && !(form.convId && completed.has(form.convId))) applyElicit(form);
+      }
+    }).catch(() => {
+      if (!disposed) toast.error("Could not restore pending prompts. Reload the window to retry.");
+    }).finally(() => {
+      hydratingPrompts = false;
+      completed.clear();
+      closed.clear();
+    });
     taskList()
       .then((tasks) => {
         if (disposed) return;
@@ -332,6 +368,7 @@ export function useRuntimeEvents({
     onRunEvent,
     onPlaybookStep,
     onEvent,
+    desktopSnapshot,
     taskList,
     hydrateTasks,
     conversationList,

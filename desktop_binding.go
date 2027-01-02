@@ -6,9 +6,9 @@ import (
 	"os"
 	"runtime"
 
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
-
+	"agent1337/internal/agent"
 	"agent1337/internal/desktop"
+	"agent1337/internal/mcp"
 )
 
 const (
@@ -47,18 +47,15 @@ func (a *App) DesktopGet() (DesktopView, error) {
 	if runtime.GOOS == "windows" {
 		status.Permission = "not_requested"
 	}
-	if a.ctx == nil || a.ctx.Value("events") == nil {
+	if !a.desktop.ready() {
 		status.DevMode = true
 	}
 	return DesktopView{Preferences: prefs, Status: status}, nil
 }
 
 func (a *App) DesktopSave(prefs desktop.Preferences) (desktop.Preferences, error) {
-	if prefs.StartAtLogin && runtime.GOOS == "windows" {
-		if err := a.applyStartAtLogin(prefs.StartAtLogin); err != nil {
-			return desktop.Preferences{}, err
-		}
-	}
+	a.desktopPrefsMu.Lock()
+	defer a.desktopPrefsMu.Unlock()
 	if prefs.CloseToTray && runtime.GOOS != "windows" {
 		return desktop.Preferences{}, fmt.Errorf("system tray is not available on %s", runtime.GOOS)
 	}
@@ -70,10 +67,41 @@ func (a *App) DesktopSave(prefs desktop.Preferences) (desktop.Preferences, error
 		settingDesktopCloseToTray:   marshalSetting(fmt.Sprint(prefs.CloseToTray)),
 		settingDesktopStartAtLogin:  marshalSetting(fmt.Sprint(prefs.StartAtLogin)),
 	}
-	if _, err := a.SettingsSave(patch); err != nil {
+	var previous bool
+	if desktop.PlatformAvailable() {
+		view, err := a.DesktopGet()
+		if err != nil {
+			return desktop.Preferences{}, err
+		}
+		previous = view.Preferences.StartAtLogin
+	}
+	if err := saveLoginPreference(previous, prefs.StartAtLogin, a.applyStartAtLogin, func() error {
+		_, err := a.SettingsSave(patch)
+		return err
+	}); err != nil {
 		return desktop.Preferences{}, err
 	}
+	if a.desktop.ready() && (prefs.CloseToTray || prefs.StartAtLogin) {
+		a.startDesktopTray()
+	}
 	return prefs, nil
+}
+
+// Keep the OS entry and the saved switch in sync, including disabling it.
+func saveLoginPreference(previous, next bool, apply func(bool) error, save func() error) error {
+	if previous == next {
+		return save()
+	}
+	if err := apply(next); err != nil {
+		return err
+	}
+	if err := save(); err != nil {
+		if restoreErr := apply(previous); restoreErr != nil {
+			return fmt.Errorf("could not restore the login preference after a settings failure: %w", restoreErr)
+		}
+		return err
+	}
+	return nil
 }
 
 func (a *App) applyStartAtLogin(enabled bool) error {
@@ -140,8 +168,25 @@ func (a *App) desktopEvent(event string, payload any) {
 
 // DesktopAction meneruskan aksi tray / klik notifikasi ke frontend.
 func (a *App) DesktopAction(action, taskID string) {
-	if a.ctx == nil || a.ctx.Value("events") == nil {
-		return
+	a.desktop.emit("desktop:action", map[string]string{"action": action, "taskId": taskID})
+}
+
+// DesktopSnapshotView is transient. It contains no answers, approval decisions
+// or saved history. TaskList and ConversationGet own those snapshots.
+type DesktopSnapshotView struct {
+	RecoveredTaskIDs []string               `json:"recoveredTaskIds"`
+	Asks             []agent.AskUserPayload `json:"asks"`
+	Elicitations     []mcp.ElicitPayload    `json:"elicitations"`
+}
+
+// DesktopSnapshot lets a newly subscribed webview recover missed startup events.
+func (a *App) DesktopSnapshot() DesktopSnapshotView {
+	snapshot := DesktopSnapshotView{RecoveredTaskIDs: a.recovered}
+	if a.agent != nil {
+		snapshot.Asks = a.agent.PendingAsks()
 	}
-	wailsruntime.EventsEmit(a.ctx, "desktop:action", map[string]string{"action": action, "taskId": taskID})
+	if a.mcp != nil {
+		snapshot.Elicitations = a.mcp.PendingElicitations()
+	}
+	return snapshot
 }

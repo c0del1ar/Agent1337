@@ -551,7 +551,7 @@ func TestShellRunSandboxPolicyWiring(t *testing.T) {
 	}
 	dir := t.TempDir()
 	em := &collectEmitter{}
-	_, err := ShellRun().Run(context.Background(), registry.Input{
+	out, err := ShellRun().Run(context.Background(), registry.Input{
 		TaskID:  "t_shell",
 		Workdir: dir,
 		Params:  map[string]any{"command": "echo sandbox-ok"},
@@ -569,8 +569,19 @@ func TestShellRunSandboxPolicyWiring(t *testing.T) {
 		t.Fatalf("perintah dalam sandbox tidak jalan: %q", so)
 	}
 	meta := readMeta(t, dir)
-	if !meta.Sandboxed {
-		t.Errorf("meta.Sandboxed harus true pada %s; meta=%+v", runtime.GOOS, meta)
+	// proctree installs the POSIX wrapper only on Linux. Other POSIX
+	// platforms must explicitly report that the request was not enforced.
+	wantSandbox := runtime.GOOS == "linux"
+	if meta.Sandboxed != wantSandbox {
+		t.Errorf("meta.Sandboxed = %v on %s, want %v", meta.Sandboxed, runtime.GOOS, wantSandbox)
+	}
+	notes := strings.Join(out.Summary.Notes, "\n")
+	if wantSandbox {
+		if !strings.Contains(notes, "shell_run berjalan di sandbox") || strings.Contains(notes, "shell_run bukan sandbox") {
+			t.Errorf("expected active sandbox summary: %s", notes)
+		}
+	} else if !strings.Contains(notes, "shell_run bukan sandbox") || !strings.Contains(notes, "kontainmen tidak didukung") {
+		t.Errorf("missing unsupported sandbox warning: %s", notes)
 	}
 }
 

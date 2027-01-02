@@ -40,8 +40,8 @@ const settingTodoPrefix = "todo."
 // tengah pekerjaan panjang dan user mungkin sedang membaca konteksnya.
 var askUserTimeout = 10 * time.Minute
 
-// askUserPayload → event chat:ask: pertanyaan yang harus dijawab user.
-type askUserPayload struct {
+// AskUserPayload → event chat:ask: pertanyaan yang harus dijawab user.
+type AskUserPayload struct {
 	ID          string               `json:"id"`
 	ConvID      string               `json:"convId"`
 	Question    string               `json:"question"`
@@ -62,7 +62,7 @@ type askClosedPayload struct {
 // supaya jawaban kedua tidak menimpa yang pertama (pola sama dengan
 // elicitation MCP).
 type pendingAsk struct {
-	convID   string
+	prompt   AskUserPayload
 	respond  chan registry.AskResult
 	mu       sync.Mutex
 	answered bool
@@ -137,43 +137,60 @@ func (r *Runtime) AskUser(ctx context.Context, req registry.AskRequest) (registr
 		return registry.AskResult{}, errors.New("ask_user tidak tersedia: emitter UI tidak terpasang")
 	}
 
-	p := &pendingAsk{convID: req.ConvID, respond: make(chan registry.AskResult, 1)}
 	id := "q_" + ulid.Make().String()
+	p := &pendingAsk{
+		prompt: AskUserPayload{
+			ID: id, ConvID: req.ConvID, Question: req.Question, Header: req.Header,
+			Options: req.Options, MultiSelect: req.MultiSelect,
+		},
+		respond: make(chan registry.AskResult, 1),
+	}
 	asks, mu := r.askRegistry()
 	mu.Lock()
 	asks[id] = p
 	mu.Unlock()
+	var reason string
 	defer func() {
+		// A snapshot taken after the close event must never restore this prompt.
 		mu.Lock()
 		delete(asks, id)
 		mu.Unlock()
+		r.emit.Emit("chat:ask_closed", askClosedPayload{ID: id, ConvID: req.ConvID, Reason: reason})
 	}()
-
-	r.emit.Emit("chat:ask", askUserPayload{
-		ID:          id,
-		ConvID:      req.ConvID,
-		Question:    req.Question,
-		Header:      req.Header,
-		Options:     req.Options,
-		MultiSelect: req.MultiSelect,
-	})
+	r.emit.Emit("chat:ask", p.prompt)
 
 	timer := time.NewTimer(askUserTimeout)
 	defer timer.Stop()
 
 	select {
 	case res := <-p.respond:
-		r.emit.Emit("chat:ask_closed", askClosedPayload{ID: id, ConvID: req.ConvID, Reason: "answered"})
+		reason = "answered"
 		return res, nil
 	case <-timer.C:
-		r.emit.Emit("chat:ask_closed", askClosedPayload{ID: id, ConvID: req.ConvID, Reason: "timeout"})
+		reason = "timeout"
 		return registry.AskResult{TimedOut: true}, nil
 	case <-ctx.Done():
 		// Giliran dihentikan (Stop): kartu ditutup, jawaban tidak pernah
 		// datang. Bukan error tool — giliran sendiri sudah dibatalkan.
-		r.emit.Emit("chat:ask_closed", askClosedPayload{ID: id, ConvID: req.ConvID, Reason: "turn stopped"})
+		reason = "turn stopped"
 		return registry.AskResult{}, errors.New("ask_user dibatalkan: giliran dihentikan")
 	}
+}
+
+// PendingAsks returns only the questions still waiting for a decision.
+// Answer contents never cross the snapshot boundary.
+func (r *Runtime) PendingAsks() []AskUserPayload {
+	r.askMu.Lock()
+	defer r.askMu.Unlock()
+	out := make([]AskUserPayload, 0, len(r.pendingAsks))
+	for _, p := range r.pendingAsks {
+		p.mu.Lock()
+		if !p.answered {
+			out = append(out, p.prompt)
+		}
+		p.mu.Unlock()
+	}
+	return out
 }
 
 // AskRespond menyampaikan jawaban user. Dipanggil binding UI; hanya

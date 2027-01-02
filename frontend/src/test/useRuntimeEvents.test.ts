@@ -82,6 +82,7 @@ function createHarness() {
   const deps: UseRuntimeEventsDeps = {
     showThinkingRef: { current: true },
     onEvent,
+    desktopSnapshot: vi.fn(async () => ({ recoveredTaskIds: [], asks: [], elicitations: [] })),
     taskList: vi.fn(async () => [] as TaskDTO[]),
     hydrateTasks: vi.fn(),
     conversationList: vi.fn(async () => []),
@@ -506,4 +507,47 @@ describe("useRuntimeEvents", () => {
     expect(h.deps.taskList).toHaveBeenCalledTimes(1);
     expect(h.deps.conversationList).toHaveBeenCalledTimes(1);
   });
+});
+
+it("restores missed prompts after subscription without reviving closed or superseded requests", async () => {
+  const h = createHarness();
+  const pending = deferred<Awaited<ReturnType<UseRuntimeEventsDeps["desktopSnapshot"]>>>();
+  h.deps.desktopSnapshot = () => {
+    expect(h.active()).toHaveLength(26);
+    return pending.promise;
+  };
+  renderHook(() => useRuntimeEvents(h.deps));
+  const ask = { id: "one", convId: "a", question: "Choose", header: "", multiSelect: false, options: [] };
+  const form = { id: "two", convId: "b", message: "Enter a name", server: "local" };
+  h.fire("chat:ask_closed", { id: "closed" });
+  h.fire("mcp:elicit_closed", { id: "answered" });
+  h.fire("chat:done", { convId: "c", reason: "complete" });
+  await act(async () => {
+    pending.resolve({
+      recoveredTaskIds: ["recovered"],
+      asks: [ask, { ...ask, id: "closed" }, { ...ask, id: "old", convId: "c" }],
+      elicitations: [form, { ...form, id: "answered" }],
+    });
+  });
+  expect(h.deps.applyAsk).toHaveBeenCalledExactlyOnceWith(ask);
+  expect(h.deps.applyElicit).toHaveBeenCalledExactlyOnceWith(form);
+  expect(h.deps.applyRecovered).toHaveBeenCalledExactlyOnceWith({ taskIds: ["recovered"] });
+});
+
+it("drops only the reset attempt and leaves other chats and newer messages queued", () => {
+  const frames = stubAnimationFrames();
+  const h = createHarness();
+  renderHook(() => useRuntimeEvents(h.deps));
+  const a = { convId: "a", msgId: "new", delta: "A" };
+  const b = { convId: "b", msgId: "other", delta: "B" };
+  h.fire("chat:delta", { ...a, msgId: "old" });
+  h.fire("chat:delta", b);
+  h.fire("chat:delta", a);
+  h.fire("chat:reset", { convId: "a", msgId: "old" });
+  h.fire("chat:delta", { ...b, msgId: "reply", delta: "discard", sequence: 1 });
+  const later = { ...b, msgId: "reply", delta: "keep", sequence: 3 };
+  h.fire("chat:delta", later);
+  h.fire("chat:reset", { convId: "b", msgId: "reply", sequence: 2 });
+  frames.run();
+  expect(vi.mocked(h.deps.applyDelta).mock.calls).toEqual([[b], [a], [later]]);
 });

@@ -1,3 +1,4 @@
+import { installDesktop } from "../lib/wails/transport";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../components/Composer";
@@ -32,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  installDesktop();
   vi.unstubAllGlobals();
 });
 
@@ -180,14 +182,14 @@ describe("conversation file preview", () => {
   });
 
   it("opens a restored legacy attachment by ID and reports a removed file without losing the receipt", async () => {
-    vi.stubGlobal("go", { main: { App: { ConversationGet: async () => ({
+    installDesktop({ methods: { ConversationGet: async () => ({
       id: "notes", title: "Notes", createdAt: 1, updatedAt: 1,
       messages: [{
         id: "legacy", conversationId: "notes", role: "user", content: "Review these notes.", createdAt: 1,
         attachments: ["a_notes", "a_deleted"],
       }],
       attachmentReceipts: [{ id: "a_notes", name: "agenda.md", sizeBytes: 42 }],
-    }) } } });
+    }) } });
     const restored = await wails.conversationGet("notes");
     expect(restored?.messages[0].attachmentReceipts).toEqual([{ id: "a_notes", name: "agenda.md", sizeBytes: 42 }]);
     const preview = vi.spyOn(wails, "chatPreview").mockResolvedValueOnce({

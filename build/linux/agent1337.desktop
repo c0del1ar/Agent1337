@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Agent1337
+Exec=agent1337
+Icon=agent1337
+Terminal=false
+Type=Application
+Categories=Security;Development;

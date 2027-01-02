@@ -22,6 +22,11 @@ import (
 
 func newWorkspaceTestApp(t *testing.T) *App {
 	t.Helper()
+	return newWorkspaceTestAppWithHost(t, nil)
+}
+
+func newWorkspaceTestAppWithHost(t *testing.T, host desktopHost) *App {
+	t.Helper()
 	workspace := t.TempDir()
 	db, err := store.Open(filepath.Join(workspace, "app.db"), nil)
 	if err != nil {
@@ -42,6 +47,7 @@ func newWorkspaceTestApp(t *testing.T) *App {
 	tasks.Start(ctx)
 	gw := gateway.New(db, aud, tasks, nil)
 	app := NewApp(Deps{
+		desktop:   host,
 		DB:        db,
 		Audit:     aud,
 		Workspace: workspace,

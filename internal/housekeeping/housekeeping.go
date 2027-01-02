@@ -59,11 +59,13 @@ type Result struct {
 
 // Start menjalankan satu putaran segera lalu tiap Interval sampai ctx
 // selesai. Panic goroutine tidak boleh membunuh app: error dicatat.
-func Start(ctx context.Context, db *store.DB, workspace string, logger *slog.Logger) {
+func Start(ctx context.Context, db *store.DB, workspace string, logger *slog.Logger) <-chan struct{} {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		runOnce := func() {
 			res, err := Run(ctx, db, workspace)
 			if err != nil {
@@ -88,6 +90,7 @@ func Start(ctx context.Context, db *store.DB, workspace string, logger *slog.Log
 			}
 		}
 	}()
+	return done
 }
 
 // Run menjalankan satu putaran housekeeping secara sinkron.

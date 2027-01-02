@@ -118,3 +118,19 @@ export async function skillsToggle(
 export async function skillsOpenFolder(path = ""): Promise<void> {
   return callBinding<void>("SkillsOpenFolder", path);
 }
+
+export interface DesktopSnapshot {
+  recoveredTaskIds: string[];
+  asks: import("./types/chat").AskUserEvent[];
+  elicitations: import("./types/mcp").MCPElicitEvent[];
+}
+
+export async function desktopSnapshot(): Promise<DesktopSnapshot> {
+  if (!hasBackend()) return { recoveredTaskIds: [], asks: [], elicitations: [] };
+  const snapshot = await callBinding<DesktopSnapshot>("DesktopSnapshot");
+  return {
+    recoveredTaskIds: asArray(snapshot.recoveredTaskIds),
+    asks: asArray(snapshot.asks).map(ask => ({ ...ask, options: asArray(ask.options) })),
+    elicitations: asArray(snapshot.elicitations),
+  };
+}

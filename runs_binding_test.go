@@ -11,6 +11,7 @@ import (
 
 	"agent1337/internal/registry"
 	"agent1337/internal/store"
+	"agent1337/internal/testutil"
 )
 
 func TestRunContractBindingsReadOnly(t *testing.T) {
@@ -335,10 +336,17 @@ func TestTaskRetryPauseResumeKeepsRunLifecycleAligned(t *testing.T) {
 	if retryRun.Status != store.RunStatusPaused {
 		t.Fatalf("retry run after task pause = %s, want paused", retryRun.Status)
 	}
-	unblock()
+	// A pause takes effect at the next progress callback. Releasing the
+	// probe earlier can let it complete between callbacks, before Resume.
 	if err := app.TaskResume(res.TaskID); err != nil {
 		t.Fatalf("TaskResume: %v", err)
 	}
+	resumed, err := app.db.GetRun(ctx, retryRun.ID)
+	if err != nil || resumed.Status != store.RunStatusExecuting {
+		t.Fatalf("retry run after resume = %+v/%v, want executing", resumed, err)
+	}
+	unblock()
+	testutil.WaitTerminal(t, app.db, res.TaskID)
 	deadline = time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		run, _ := app.db.GetRun(ctx, retryRun.ID)

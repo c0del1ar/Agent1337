@@ -1,0 +1,16 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+tasks:
+  build:
+    cmds:
+      - task: common:compile
+        vars:
+          TARGET_OS: darwin
+          DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}'
+          LDFLAGS: ''
+  run:
+    cmds:
+      - '"{{.BIN_DIR}}/{{.APP_NAME}}"'

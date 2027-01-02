@@ -1,14 +1,13 @@
 /**
  * lib/wails.ts — stable public facade for Wails bindings.
- * Semua event dan binding diberi tipe eksplisit; komponen tidak boleh
- * meng-import wailsjs secara langsung (PLAN 01 §6).
+ * Komponen memakai adapter domain agar binding hasil generator hanya
+ * diakses melalui transport desktop.
  *
  * Modul domain tinggal di ./wails/*; file ini mempertahankan seluruh
  * export lama agar import komponen yang sudah ada tetap bekerja.
  *
- * Fallback browser: saat UI dijalankan via `npm run dev` tanpa
- * backend (window.go tidak ada), settings jatuh ke localStorage
- * agar tema tetap bisa didevelop di browser biasa.
+ * Saat preview Vite mandiri tanpa kanal desktop, pengaturan tema
+ * memakai localStorage. Build produksi selalu memasang runtime v3.
  */
 export * from "./wails/types/common";
 export * from "./wails/types/workspace";

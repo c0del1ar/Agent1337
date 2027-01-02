@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"github.com/oklog/ulid/v2"
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"agent1337/internal/audit"
 	"agent1337/internal/store"
@@ -95,7 +94,7 @@ func (a *App) saveWorkspaces(list []WorkspaceEntry) error {
 // utama atau proyek lain ditolak — proyek bersarang membuat sweep
 // housekeeping dan report menghitung bukti dua kali.
 func (a *App) WorkspaceAdd() (*WorkspaceEntry, error) {
-	path, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+	path, err := a.pickPath(openDirectory, pathDialogOptions{
 		Title: "Pilih folder proyek (Results & Attachments untuk klien/engagement ini)",
 	})
 	if err != nil {

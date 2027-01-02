@@ -1,0 +1,156 @@
+AgentCancel(agentID string) error
+AgentList(convID string) ([]store.Agent, error)
+AgentListRecent(limit int) ([]store.Agent, error)
+AgentModeGet(convID string) (string, error)
+AgentModeSet(convID, mode string) (string, error)
+ArtifactHex(path string, offset, length int) (*HexDump, error)
+ArtifactPreview(path string) (string, error)
+AskUserRespond(id string, answers []string, declined bool) error
+AssetCounts(projectID string) (map[string]int64, error)
+AssetDetail(projectID, assetID string) (AssetDetailView, error)
+AssetsList(projectID string) ([]store.Asset, error)
+AttachmentPick(kind, convID string) (*AttachmentInfo, error)
+AttachmentPickFolder(convID string) (*AttachmentInfo, error)
+AuditExport() (string, error)
+AuthProfileVerify(projectID, alias, verifyURL string) (map[string]any, error)
+AuthProfilesGet(projectID string) ([]programs.AuthProfile, error)
+AuthProfilesSave(projectID string, profiles []programs.AuthProfile) error
+AuthorizedScopeStatus(projectID string) (AuthorizedScopeStatus, error)
+BrowserLoginDone(platformID string) error
+BrowserLoginStart(platformID string) (browser.Platform, error)
+BrowserLogout(platformID string) error
+BrowserStatus() (browser.StatusInfoAll, error)
+BugHuntingStatus(projectID string) (BugHuntingStatus, error)
+ChatChoosePreview(convID string) (*ChatFilePreview, error)
+ChatContinue(convID string) error
+ChatContinueRun(convID, runID string) error
+ChatDraftAttachmentPreview(convID, attachmentID string) (ChatFilePreview, error)
+ChatOpenPreview(convID, reference string) error
+ChatPreview(convID, reference string) (ChatFilePreview, error)
+ChatQueueList() []agent.QueueInfo
+ChatQueueRemove(id string) bool
+ChatReleaseDraftAttachmentPreview(convID, attachmentID string)
+ChatRetry(convID, text string, attachmentIDs []string) error
+ChatRetryMessage(convID, messageID string) error
+ChatRetrySave(convID, messageID string) error
+ChatSend(convID, text string, attachmentIDs []string) error
+ChatSkills(conversationID, workspaceID string) ([]ChatSkillInfo, error)
+ChatStop(convID string) error
+ChatStopRun(convID, runID string) error
+ChatSubmit(input agent.Submission) (agent.SubmissionReceipt, error)
+ConversationCreate(workspaceID string) (store.Conversation, error)
+ConversationCreatePrivate(workspaceID string) (store.Conversation, error)
+ConversationDelete(id string) error
+ConversationExportReport(convID string) (string, error)
+ConversationGet(id string) (ConversationDetail, error)
+ConversationList() ([]store.Conversation, error)
+ConversationMentions(convID, root string, stagedIDs []string) ([]MentionInfo, error)
+ConversationSearch(query string) ([]string, error)
+CoverageCounts(projectID string) (map[string]int64, error)
+CoverageList(projectID string) ([]store.CoverageEntry, error)
+CustomProviderActivate(id string, options ProviderActivationOptions) (ProviderActivationResult, error)
+CustomProviderDeactivate() error
+CustomProviderModels(id string) ([]string, error)
+CustomProvidersList() (CustomProvidersView, error)
+CustomProvidersSaveWithRevision(req CustomProvidersSaveRequest) (CustomProvidersView, error)
+DesktopAction(action, taskID string)
+DesktopGet() (DesktopView, error)
+DesktopSave(prefs desktop.Preferences) (desktop.Preferences, error)
+DesktopWindowState(focused, visible bool)
+DevRunTool(toolName string, args map[string]any) gateway.Result
+EngagementSummary(conversationID string) (store.EngagementSummary, error)
+EvidenceAttachmentPreview(projectID, attachmentID string) (AttachmentEvidencePreview, error)
+EvidenceResolve(projectID string, refs []string) ([]EvidenceRef, error)
+FindingDetail(projectID, id string) (FindingDetailView, error)
+FindingSetState(projectID, id, state, reportURL, reportID string, bounty int64, currency string) (store.Finding, error)
+FindingsDelete(projectID, id string) error
+FindingsExport(projectID, id, template string) (string, error)
+FindingsList(projectID string) ([]store.Finding, error)
+FindingsRender(projectID, id, template string) (string, error)
+FindingsSave(projectID string, f store.Finding) (store.Finding, error)
+MCPElicitRespond(id, action string, content map[string]any) error
+MCPImportParse(raw string) (mcp.ImportResult, error)
+MCPOAuthConnect(server string) error
+MCPOAuthDisconnect(server string) error
+MCPOAuthStatus(server string) (OAuthStatusView, error)
+MCPPresets() ([]mcp.Preset, error)
+MCPPromptGet(server, name string, args map[string]string) (string, error)
+MCPPrompts() ([]mcp.MCPPrompt, error)
+MCPResourceRead(server, uri string) (*AttachmentInfo, error)
+MCPResources() ([]mcp.MCPResource, error)
+MCPServerDiag(name string) (mcp.ServerDiag, error)
+MCPServerRestart(name string) error
+MCPServerTest(name string) (MCPServerTestView, error)
+MCPServerTools(name string) ([]mcp.ServerToolInfo, error)
+MCPSettings() (MCPSettingsView, error)
+MCPSettingsSave(servers []mcp.ServerConfig) (MCPSettingsView, error)
+PathDenyGet() ([]string, error)
+PathDenySet(patterns []string) ([]string, error)
+PlaybookDelete(id string) error
+PlaybookInspect(id string) (PlaybookInspection, error)
+PlaybookList() ([]Playbook, error)
+PlaybookRun(id, projectID, convID string) (PlaybookRunView, error)
+PlaybookSave(pb Playbook) (Playbook, error)
+PlaybookValidate(pb Playbook) (PlaybookInspection, error)
+ProjectCompareReports(projectID, fromID, toID string) (report.Comparison, error)
+ProjectExportReport(projectID string) (string, error)
+ProjectExportStix(projectID string) (string, error)
+ProjectReportOpen(projectID, reportID string) error
+ProjectReports(projectID string) ([]ReportListItem, error)
+ProviderActivate(key string) (ProviderInfo, error)
+ProviderBalance() (*ProviderAccount, error)
+ProviderGet() (ProviderInfo, error)
+ProviderModels() ([]string, error)
+ProviderPresets() []providerapi.ProviderPreset
+ProviderSetModel(model string) (ProviderInfo, error)
+ProviderTest() ProviderTestResult
+RunDetail(projectID, id string) (RunDetailView, error)
+RunGet(id string) (store.Run, error)
+RunList(projectID string, limit int) ([]store.Run, error)
+RunSearch(filter RunFilter) ([]RunSummary, error)
+ScopeEvaluate(projectID string, targets []string) (ScopeEvaluateResult, error)
+ScopeGet(projectID string) (programs.ScopeConfig, error)
+ScopeSave(projectID string, cfg programs.ScopeConfig) (programs.ScopeConfig, error)
+ScopeSyncHackerOne(projectID, handle string) (programs.ScopeConfig, error)
+SettingsGet() (map[string]string, error)
+SettingsSave(patch map[string]string) (map[string]string, error)
+SkillsList() ([]SkillInfo, error)
+SkillsOpenFolder(path string) error
+SkillsToggle(name string, enabled bool) ([]SkillInfo, error)
+TaskApprove(taskID string) error
+TaskArtifacts(taskID string) ([]store.Artifact, error)
+TaskCancel(taskID string) error
+TaskDeny(taskID, reason string) error
+TaskExportReport(taskID string) (string, error)
+TaskGet(id string) (taskmgr.DTO, error)
+TaskList() ([]taskmgr.DTO, error)
+TaskLogTail(taskID string, limit int) ([]store.LogRow, error)
+TaskLogs(taskID string, afterSeq int64, limit int) ([]store.LogRow, error)
+TaskPause(taskID string) error
+TaskResultsPage(taskID, state, search, sortBy, sortDir string, offset, limit int) (ResultPage, error)
+TaskResume(taskID string) error
+TaskRetry(taskID string) (gateway.Result, error)
+TaskSetDetection(taskID, detection, note, rule string) error
+ToolAvailability(toolName string) (ToolAvailabilityInfo, error)
+ToolAvailabilityAll() []ToolAvailabilityInfo
+ToolDenyGet() ([]string, error)
+ToolDenySet(patterns []string) ([]string, error)
+ToolList() []ToolInfo
+TrafficGet(projectID, flowID string) (store.TrafficFlow, error)
+TrafficList(projectID string, filter store.TrafficFilter) ([]TrafficSummary, error)
+WorkbenchArtifactPreview(projectID, artifactID string) (WorkbenchFilePreview, error)
+WorkbenchArtifacts(projectID string, limit int) ([]WorkbenchArtifact, error)
+WorkbenchFilePreview(projectID, relPath string) (WorkbenchFilePreview, error)
+WorkbenchFiles(projectID, relPath string) (WorkbenchFileList, error)
+WorkbenchTask(projectID, taskID string) (WorkbenchTaskContext, error)
+WorkbenchTaskArtifacts(projectID, taskID string) ([]WorkbenchArtifact, error)
+WorkbenchTaskLogs(projectID, taskID string, limit int) ([]store.LogRow, error)
+WorkbenchTaskResults(projectID, taskID, state, search, sortBy, sortDir string, offset, limit int) (ResultPage, error)
+WorkbenchTasks(projectID string, limit int) ([]WorkbenchTaskSummary, error)
+WorkspaceAdd() (*WorkspaceEntry, error)
+WorkspaceCreate(name string) (*WorkspaceEntry, error)
+WorkspaceInfo() WorkspaceInfo
+WorkspaceList() ([]WorkspaceEntry, error)
+WorkspaceOpen(path string) error
+WorkspaceOpenRoot(id string) error
+WorkspaceRemove(id string) error

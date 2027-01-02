@@ -19,7 +19,7 @@ export async function findingsSave(
   projectId: string,
   f: Finding,
 ): Promise<Finding> {
-  return callBinding<Finding>("FindingsSave", projectId, f);
+  return callBinding<Finding>("FindingsSave", projectId, { ...f, state: f.state ?? "" });
 }
 
 export async function findingsDelete(projectId: string, id: string): Promise<void> {

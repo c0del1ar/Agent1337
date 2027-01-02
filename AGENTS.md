@@ -18,16 +18,17 @@ Single-context layout — one `GLOSSARY.md` plus `docs/adr/` at the repo root. S
 
 ## Testing & CI parity
 
-Every change must match the checks in `.github/workflows/ci.yml` so tests that pass locally never fail on GitHub Actions (`ubuntu-22.04` and `windows-latest`).
+Every change must match the checks in `.github/workflows/ci.yml` so tests that pass locally never fail on GitHub Actions (Ubuntu 24.04 GTK4, Ubuntu 22.04 GTK3, Windows and macOS).
 
 ### Pre-push checks
 
 Run the full CI gate before pushing (create a placeholder `frontend/dist/index.html` if `frontend/dist` is absent so `go:embed` compiles):
 
-- Cross-platform gates (full module): `go run ./cmd/gooslint .`, `GOOS=windows CGO_ENABLED=0 go build ./...`, and `GOOS=darwin CGO_ENABLED=0 go build ./...`.
-- Formatting & static analysis: `test -z "$(gofmt -l .)"`, `go vet -tags webkit2_41 ./...`, `staticcheck ./...`, and `govulncheck ./...`.
-- Go suite with race detector: `go test -race -tags webkit2_41 ./...`.
-- Frontend (`frontend/`): `npm test`, `npm audit --audit-level=high`, and `npm run build`.
+- Cross-platform gates (full module): `go run ./cmd/gooslint .`, `GOOS=windows CGO_ENABLED=0 go build ./...`, and `GOOS=darwin CGO_ENABLED=0 go build -tags purego ./...`.
+- Formatting & static analysis: `test -z "$(gofmt -l .)"`, `go vet ./...`, `staticcheck ./...`, and `govulncheck ./...`.
+- Run `go test -race ./...` and `go build -tags production ./...` with the real frontend bundle. On GTK3 use `-tags gtk3` for tests and `-tags production,gtk3` for the build.
+- Use Wails CLI v3.2.0 and run `bash build/check-bindings.sh` before the frontend checks. Pass `gtk3` on Ubuntu 22.04. Regenerate intentional changes with `wails3 build` and commit the corresponding `frontend/bindings` diff.
+- Frontend (`frontend/`): `npm ci`, `npm test`, `npm audit --audit-level=high`, and `npm run build`.
 - Documentation links: `go run ./cmd/doccheck .`.
 
 ### Cross-OS & runner parity rules

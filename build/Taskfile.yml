@@ -1,0 +1,31 @@
+version: '3'
+
+tasks:
+  install:
+    dir: frontend
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/@wailsio/runtime/package.json]
+    cmds:
+      - npm ci
+
+  dev:frontend:
+    dir: frontend
+    cmds:
+      - npm run dev -- --port {{.VITE_PORT}}
+
+  compile:
+    internal: true
+    preconditions:
+      - sh: test "$(wails3 version 2>&1)" = v3.2.0
+        msg: Install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+    vars:
+      TAGS: '{{if eq .DEV "true"}}{{.EXTRA_TAGS}}{{else}}production{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}}{{end}}'
+      FLAGS: '{{if .TAGS}}-tags {{.TAGS}}{{end}}'
+    cmds:
+      - task: install
+      # The generator parses go:embed before Vite has built its first bundle.
+      - mkdir -p frontend/dist
+      - test -f frontend/dist/index.html || echo '<!doctype html>' > frontend/dist/index.html
+      - wails3 generate bindings -ts -i -d frontend/bindings -f '{{.FLAGS}}'
+      - npm --prefix frontend run build
+      - cmd: GOOS={{.TARGET_OS}} GOARCH={{.ARCH | default ARCH}} go build {{.FLAGS}} {{if ne .DEV "true"}}-trimpath -ldflags="-s -w {{.LDFLAGS}}"{{end}} -o "{{.OUTPUT | default .DEFAULT_OUTPUT}}" .

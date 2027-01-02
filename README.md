@@ -77,11 +77,15 @@ targets or profile data). See the full gallery in
 [docs/BUILDING.md](docs/BUILDING.md) and
 [docs/developer/DEVELOPMENT.md](docs/developer/DEVELOPMENT.md).
 
+This integration branch uses **Wails v3.2.0**. Run `wails3 build` after
+[installing the build dependencies](docs/BUILDING.md). The migration remains
+under [native platform review](docs/developer/WAILS_V3_IMPLEMENTATION_PLAN.md).
+
 GitHub Releases status (verified 2026-12-23):
 
 - `v1.0.0` (latest tag) has **no attached release assets**.
 - `v0.1.0-beta` includes unsigned build artifacts (Linux tar.gz/.deb, Windows
-  installer/exe/zip, macOS DMG) produced by the current release scripts.
+  installer/exe/zip, macOS DMG) produced by earlier release scripts.
 - Trusted Windows signing, macOS notarization, Linux provenance, and
   fail-closed production release behavior are **deferred** in GitHub Issue
   #102. Current release scripts do not invoke Garble and do not produce
