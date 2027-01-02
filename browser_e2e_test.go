@@ -56,7 +56,7 @@ func newFormServer(t *testing.T) (*httptest.Server, *int64, *atomic.Value) {
 // newBrowserE2E menyiapkan app + browser manager dengan wiring produksi
 // (gw.SetBrowserProvider → Extra injection; profil dir di temp test).
 // Headless dipaksa true untuk test — headed butuh display. binaryPath
-// kosong = auto; terisi = pin browser.binary (dipakai test firefox).
+// dipin ke browser yang diperiksa tes agar default OS tidak mengubah driver.
 func newBrowserE2E(t *testing.T, binaryPath string) (*App, *gateway.Gateway, *browser.Manager, string, string) {
 	t.Helper()
 	app, db, _, gw, _ := newE2EApp(t)
@@ -249,11 +249,12 @@ func findDetectedFamily(t *testing.T, f browser.Family) string {
 // TestE2EBrowserReportFlow (keluarga chromium — CDP/go-rod): alur
 // laporan penuh di atas driver_cdp.
 func TestE2EBrowserReportFlow(t *testing.T) {
-	if _, err := findChromiumForTest(); err != nil {
+	chromiumBin, err := findChromiumForTest()
+	if err != nil {
 		t.Skipf("Chromium tidak tersedia: %v", err)
 	}
 	srv, posted, postedTitle := newFormServer(t)
-	app, gw, mgr, conv, _ := newBrowserE2E(t, "")
+	app, gw, mgr, conv, _ := newBrowserE2E(t, chromiumBin)
 	exec := func(tool string, args map[string]any) gateway.Result {
 		return gw.Execute(context.Background(), tool, args, conv, nil)
 	}
@@ -280,7 +281,8 @@ func TestE2EBrowserFirefoxReportFlow(t *testing.T) {
 // JUJUR: task ber-gate disetujui lalu GAGAL dengan pesan "stale/snapshot
 // ulang" di summary, sesi tetap hidup, snapshot ulang memulihkan.
 func TestE2EBrowserStaleRef(t *testing.T) {
-	if _, err := findChromiumForTest(); err != nil {
+	chromiumBin, err := findChromiumForTest()
+	if err != nil {
 		t.Skipf("Chromium tidak tersedia: %v", err)
 	}
 	mux := http.NewServeMux()
@@ -293,7 +295,7 @@ func TestE2EBrowserStaleRef(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	app, gw, mgr, conv, _ := newBrowserE2E(t, "")
+	app, gw, mgr, conv, _ := newBrowserE2E(t, chromiumBin)
 	exec := func(tool string, args map[string]any) gateway.Result {
 		return gw.Execute(context.Background(), tool, args, conv, nil)
 	}
@@ -369,7 +371,8 @@ func TestE2EBrowserNoWiring(t *testing.T) {
 // sudah terautentikasi. Auth profile dipakai berdampingan dengan sesi
 // login platform: cookie TIDAK dipasang di host platform.
 func TestE2EBrowserAuthProfileCookie(t *testing.T) {
-	if _, err := findChromiumForTest(); err != nil {
+	chromiumBin, err := findChromiumForTest()
+	if err != nil {
 		t.Skipf("Chromium tidak tersedia: %v", err)
 	}
 	mux := http.NewServeMux()
@@ -384,7 +387,7 @@ func TestE2EBrowserAuthProfileCookie(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	app, gw, mgr, conv, projID := newBrowserE2E(t, "")
+	app, gw, mgr, conv, projID := newBrowserE2E(t, chromiumBin)
 	if err := app.AuthProfilesSave(projID, []programs.AuthProfile{
 		{Alias: "tgt-session", Kind: "cookie", Value: "sess=abc123"},
 	}); err != nil {
