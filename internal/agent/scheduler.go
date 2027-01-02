@@ -113,6 +113,14 @@ func (r *Runtime) dispatchQueued() {
 	}
 }
 
+// HasConversationWork includes turns admitted but not yet streaming and
+// messages that are still waiting for a slot.
+func (r *Runtime) HasConversationWork() bool {
+	r.queueMu.Lock()
+	defer r.queueMu.Unlock()
+	return len(r.scheduled) != 0 || len(r.queue) != 0
+}
+
 // Shutdown rejects new work, cancels active chat turns and waits for cleanup
 // before the app closes SQLite. Pending submissions are recovered as
 // interrupted when the next process opens the database.

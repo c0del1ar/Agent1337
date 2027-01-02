@@ -119,7 +119,8 @@ func (a *App) confirmClose(ctx context.Context, fromTray bool) bool {
 		a.desktop.showError("Unable to close", "Could not check for active work. The window will stay open. Please retry.")
 		return true
 	}
-	if len(rows) == 0 {
+	hasChatWork := a.agent != nil && a.agent.HasConversationWork()
+	if len(rows) == 0 && !hasChatWork {
 		return false
 	}
 
@@ -132,7 +133,7 @@ func (a *App) confirmClose(ctx context.Context, fromTray bool) bool {
 	}
 
 	question := quitQuestion{
-		Title: "Work is still active", Message: "Quit and stop active tasks?",
+		Title: "Work is still active", Message: "Quit and stop active conversations or tasks?",
 		AllowTray: canHide,
 	}
 	choice, err := a.desktop.askQuit(question)

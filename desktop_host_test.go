@@ -1,13 +1,18 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
+	"agent1337/internal/agent"
 	"agent1337/internal/desktop"
+	"agent1337/internal/llm"
+	"agent1337/internal/store"
 )
 
 type fakeDesktopHost struct {
@@ -57,6 +62,75 @@ func TestDesktopDialogCancellationDoesNotRegisterAnAttachment(t *testing.T) {
 	app.DesktopAction("approvals", "")
 	if !reflect.DeepEqual(desktop.events, []string{"desktop:action"}) {
 		t.Fatalf("events = %v", desktop.events)
+	}
+}
+
+func TestWindowCloseWhileChatActive(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(filepath.Join(t.TempDir(), "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	started := make(chan struct{})
+	rt := agent.New(nil, db, func(ctx context.Context) (*llm.Client, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, nil, nil)
+	defer rt.Shutdown()
+	conv, err := db.CreateConversation(ctx, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeDesktopHost{visible: true}
+	app := NewApp(Deps{DB: db, Agent: rt, desktop: fake})
+	defer app.cancel()
+	if app.beforeClose(ctx) {
+		t.Fatal("an empty workspace prevented close")
+	}
+	expired, cancel := context.WithCancel(ctx)
+	cancel()
+	if !app.beforeClose(expired) || fake.alerts != 1 {
+		t.Fatal("an activity read failure must cancel close and explain why")
+	}
+	fake.alerts = 0
+	if _, err := rt.Submit(ctx, agent.Submission{ID: "test-close", ConversationID: conv.ID, Text: "Review meeting notes"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("chat did not reach the provider boundary")
+	}
+
+	fake.question = func(quitQuestion) (quitChoice, error) {
+		if !app.confirmClose(ctx, true) {
+			t.Fatal("a second close must wait for the open prompt")
+		}
+		return quitAnyway, errors.New("dialog unavailable")
+	}
+	if !app.beforeClose(ctx) || fake.alerts != 1 || app.forcedQuit.Load() {
+		t.Fatal("a failed prompt must leave work running and notify the user")
+	}
+	answer := cancelQuit
+	fake.question = func(q quitQuestion) (quitChoice, error) {
+		if q.AllowTray != app.trayReady.Load() || q.Message == "" {
+			t.Fatalf("unexpected dialog: %+v", q)
+		}
+		return answer, nil
+	}
+	if !app.beforeClose(ctx) || !rt.HasConversationWork() {
+		t.Fatal("Cancel must preserve the active turn")
+	}
+	app.trayReady.Store(true)
+	answer = keepInTray
+	if !app.confirmClose(ctx, true) || fake.visible || !rt.HasConversationWork() {
+		t.Fatal("a ready tray must keep the active turn running")
+	}
+	answer = quitAnyway
+	if app.beforeClose(ctx) || !app.forcedQuit.Load() {
+		t.Fatal("Quit anyway must allow interruption")
 	}
 }
 
