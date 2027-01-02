@@ -3,6 +3,8 @@
 package desktop
 
 import (
+	"runtime"
+
 	"git.sr.ht/~jackmordaunt/go-toast/v2"
 	"github.com/getlantern/systray"
 	"golang.org/x/sys/windows/registry"
@@ -38,7 +40,11 @@ func SetStartAtLogin(enabled bool, exePath string) error {
 	if enabled {
 		return key.SetStringValue(runValueName, `"`+exePath+`" --autostart`)
 	}
-	return key.DeleteValue(runValueName)
+	err = key.DeleteValue(runValueName)
+	if err == registry.ErrNotExist {
+		return nil
+	}
+	return err
 }
 
 // GetStartAtLogin mengembalikan apakah Run key menunjuk aplikasi ini.
@@ -58,8 +64,14 @@ func GetStartAtLogin(_ string) (bool, error) {
 	return true, nil
 }
 
-func RunTray(onReady, onShow, onTasks, onApprovals, onMarkRead, onQuit func()) {
+func RunTray(icon []byte, onReady, onShow, onTasks, onApprovals, onMarkRead, onQuit func()) {
+	// Keep the hidden tray window and its Windows message pump on one thread.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	done := make(chan struct{})
+	defer close(done)
 	systray.Run(func() {
+		systray.SetIcon(icon)
 		systray.SetTitle("Agent1337")
 		systray.SetTooltip("Agent1337")
 		show := systray.AddMenuItem("Show / Hide", "Toggle Agent1337")
@@ -71,6 +83,8 @@ func RunTray(onReady, onShow, onTasks, onApprovals, onMarkRead, onQuit func()) {
 		go func() {
 			for {
 				select {
+				case <-done:
+					return
 				case <-show.ClickedCh:
 					onShow()
 				case <-tasks.ClickedCh:

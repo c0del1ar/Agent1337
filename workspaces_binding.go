@@ -94,7 +94,7 @@ func (a *App) saveWorkspaces(list []WorkspaceEntry) error {
 // utama atau proyek lain ditolak — proyek bersarang membuat sweep
 // housekeeping dan report menghitung bukti dua kali.
 func (a *App) WorkspaceAdd() (*WorkspaceEntry, error) {
-	path, err := a.desktop.pickPath(openDirectory, pathDialogOptions{
+	path, err := a.pickPath(openDirectory, pathDialogOptions{
 		Title: "Pilih folder proyek (Results & Attachments untuk klien/engagement ini)",
 	})
 	if err != nil {

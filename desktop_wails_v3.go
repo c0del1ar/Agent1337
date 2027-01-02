@@ -1,8 +1,9 @@
 package main
 
 import (
+	"context"
 	"os"
-	"sync"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -31,11 +32,13 @@ func desktopAssets() application.AssetOptions {
 
 func newWailsDesktop() *wailsDesktop {
 	h := &wailsDesktop{}
+	assets := desktopAssets()
+	assets.Middleware = application.ChainMiddleware(assets.Middleware, h.guardRuntime)
 	// Wails acquires its native instance ID in New, before any recovery or
 	// SQLite access. The workspace lock also works across separate session buses.
 	h.native = application.New(application.Options{
 		Name:   "Agent1337",
-		Assets: desktopAssets(),
+		Assets: assets,
 		Mac:    application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               desktopInstanceID,
@@ -52,7 +55,9 @@ func newWailsDesktop() *wailsDesktop {
 	return h
 }
 
-func (h *wailsDesktop) ready() bool { return h.window.Load() != nil && h.native.Context().Err() == nil }
+func (h *wailsDesktop) ready() bool {
+	return !h.quitApproved.Load() && h.window.Load() != nil && h.native.Context().Err() == nil
+}
 
 func (h *wailsDesktop) emit(name string, payload any) {
 	if h.ready() {
@@ -95,11 +100,18 @@ func (h *wailsDesktop) askQuit(q quitQuestion) (quitChoice, error) {
 	}
 	result := make(chan quitChoice, 1)
 	d := h.native.Dialog.Question().AttachToWindow(window).SetTitle(q.Title).SetMessage(q.Message)
-	d.AddButton("Cancel").SetAsDefault().SetAsCancel().OnClick(func() { result <- cancelQuit })
+	// On Windows without TaskDialog support Wails v3.2 uses Yes/No.
+	// Only a default "No" keeps Enter safe, and Yes maps to the first
+	// non-cancel choice, even when a tray is available.
+	cancelLabel := "Cancel"
+	if runtime.GOOS == "windows" {
+		cancelLabel = "No"
+	}
+	d.AddButton(cancelLabel).SetAsDefault().SetAsCancel().OnClick(func() { result <- cancelQuit })
+	d.AddButton("Quit anyway").OnClick(func() { result <- quitAnyway })
 	if q.AllowTray {
 		d.AddButton("Keep running in tray").OnClick(func() { result <- keepInTray })
 	}
-	d.AddButton("Quit anyway").OnClick(func() { result <- quitAnyway })
 	d.Show()
 	select {
 	case choice := <-result:
@@ -130,6 +142,11 @@ func (h *wailsDesktop) flushFocus() {
 	}
 }
 
+func (h *wailsDesktop) isVisible() bool {
+	w := h.window.Load()
+	return w != nil && w.IsVisible() && !w.IsMinimised()
+}
+
 func (h *wailsDesktop) hide() {
 	if w := h.window.Load(); w != nil {
 		w.Hide()
@@ -143,8 +160,23 @@ func (h *wailsDesktop) requestQuit(explicit bool) {
 }
 
 func (h *wailsDesktop) quit() {
-	if h.quitApproved.CompareAndSwap(false, true) {
+	if !h.quitApproved.CompareAndSwap(false, true) {
+		return
+	}
+	_ = h.bridge.waitShutdown()
+	if h.native.Context().Err() == nil {
 		h.native.Quit()
+	}
+}
+
+func desktopPermissions() map[application.PermissionType]application.Permission {
+	return map[application.PermissionType]application.Permission{
+		application.PermissionCamera:        application.PermissionDeny,
+		application.PermissionMicrophone:    application.PermissionDeny,
+		application.PermissionGeolocation:   application.PermissionDeny,
+		application.PermissionNotifications: application.PermissionDeny,
+		// Preserve host policy for the user-initiated Paste action.
+		application.PermissionClipboardRead: application.PermissionDefault,
 	}
 }
 
@@ -159,16 +191,14 @@ func linuxOptions() application.LinuxWindow {
 func (h *wailsDesktop) run(app *App) error {
 	h.bridge = app
 	h.native.RegisterService(application.NewServiceWithOptions(app, application.ServiceOptions{MarshalError: marshalDesktopError}))
-	closeApp := sync.OnceFunc(func() {
+	h.native.OnShutdown(func() {
 		h.window.Store(nil)
-		app.shutdown()
+		app.beginShutdown()
 	})
-	h.native.OnShutdown(closeApp)
-	defer closeApp()
 
 	hidden := desktop.PlatformAvailable() && autostartRequested()
 	win := h.native.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "Agent1337", URL: "/",
+		Title: "Agent1337", URL: "/", Permissions: desktopPermissions(),
 		Width: 1180, Height: 820, MinWidth: 520, MinHeight: 580,
 		DefaultContextMenuDisabled: true, Hidden: hidden,
 		BackgroundColour: application.NewRGB(17, 19, 21), Linux: linuxOptions(),
@@ -187,7 +217,9 @@ func (h *wailsDesktop) run(app *App) error {
 		}
 	})
 	app.startup(h.native.Context())
-	app.tasks.Start(app.ctx)
+	// StopInterrupted must set the forced-exit reason before canceling workers.
+	// The shutdown coordinator owns task cancellation independently of Wails.
+	app.tasks.Start(context.WithoutCancel(app.ctx))
 	if hidden {
 		time.AfterFunc(5*time.Second, func() {
 			if app.ctx.Err() == nil && !app.trayReady.Load() {
@@ -195,13 +227,17 @@ func (h *wailsDesktop) run(app *App) error {
 			}
 		})
 	}
-	return h.native.Run()
+	runErr := h.native.Run()
+	if err := app.waitShutdown(); err != nil {
+		return err
+	}
+	return runErr
 }
 
 // No service is registered when the workspace is owned by a different process.
 func (h *wailsDesktop) showWorkspaceBusy() error {
 	h.native.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "Workspace already open", Width: 460, Height: 160,
+		Title: "Workspace already open", Permissions: desktopPermissions(), Width: 460, Height: 160,
 		HTML: "<main><h2>Workspace already open</h2><p>Open the existing Agent1337 window or wait for it to close, then try again.</p></main>",
 	})
 	return h.native.Run()

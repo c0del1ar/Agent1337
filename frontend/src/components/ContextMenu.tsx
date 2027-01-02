@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { CopyIcon, SearchIcon, TerminalIcon, XIcon } from "./icons";
+import { toast } from "../stores/toastStore";
 import { taskCancel } from "../lib/wails";
 
 export interface ContextMenuProps {
@@ -162,7 +163,7 @@ export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
 
   if (!menu) return null;
 
-  const handleCut = () => {
+  const handleCut = async () => {
     if (!menu.targetInput) return;
     const input = menu.targetInput;
     const start = input.selectionStart ?? 0;
@@ -170,7 +171,17 @@ export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
     const val = input.value;
     const selected = val.slice(start, end);
     if (selected) {
-      navigator.clipboard.writeText(selected).catch(() => undefined);
+      try {
+        await navigator.clipboard.writeText(selected);
+      } catch {
+        toast.error("Clipboard unavailable. Use the keyboard shortcut to cut.");
+        setMenu(null);
+        return;
+      }
+      if (!input.isConnected || input.value !== val) {
+        setMenu(null);
+        return;
+      }
       input.setRangeText("", start, end, "end");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }
@@ -203,7 +214,9 @@ export function ContextMenu({ onOpenTask, onOpenPalette }: ContextMenuProps) {
         input.setRangeText(text, start, end, "end");
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
-    } catch {}
+    } catch {
+      toast.error("Clipboard unavailable. Use the keyboard shortcut to paste.");
+    }
     setMenu(null);
   };
 

@@ -101,3 +101,26 @@ if (false) {
   // @ts-expect-error A submission must not be a string.
   void callBinding<void>("ChatSubmit", "text");
 }
+
+it("routes primary and middle clicks externally and blocks unsafe desktop navigations", async () => {
+  const { installDesktopNavigation } = await import("../lib/wails/navigation");
+  const openURL = vi.fn().mockResolvedValue(undefined);
+  installDesktop({ methods: {}, openURL });
+  const detach = installDesktopNavigation(document);
+  const anchor = document.createElement("a");
+  document.body.append(anchor);
+  try {
+    for (const href of ["https://example.test/help", "file:///local", "https://user:pass@example.test", "data:text/plain,test", "/private"]) {
+      anchor.href = href;
+      for (const button of [0, 1]) {
+        const click = new MouseEvent(button ? "auxclick" : "click", { bubbles: true, cancelable: true, button });
+        expect(anchor.dispatchEvent(click)).toBe(false);
+      }
+    }
+    expect(openURL.mock.calls).toEqual([["https://example.test/help"], ["https://example.test/help"]]);
+    expect(anchor.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }))).toBe(false);
+  } finally {
+    anchor.remove();
+    detach();
+  }
+});

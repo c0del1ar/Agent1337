@@ -17,6 +17,18 @@ describe("ContextMenu & Message Copy Feature", () => {
     vi.restoreAllMocks();
   });
 
+  it("preserves the selected draft when clipboard permission is denied", async () => {
+    writeTextMock.mockRejectedValueOnce(new Error("Denied"));
+    render(<><textarea defaultValue="meeting notes" /><ContextMenu /></>);
+    const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+    input.focus();
+    input.setSelectionRange(0, 7);
+    fireEvent.contextMenu(input);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: /Cut/i })); });
+    expect(writeTextMock).toHaveBeenCalledWith("meeting");
+    expect(input.value).toBe("meeting notes");
+  });
+
   it("suppresses default browser context menu and shows Copy Message for user message", async () => {
     const { container } = render(
       <div>

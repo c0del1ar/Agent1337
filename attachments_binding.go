@@ -88,7 +88,7 @@ func (a *App) AttachmentPick(kind, convID string) (*AttachmentInfo, error) {
 			{DisplayName: "All files", Pattern: "*"},
 		}
 	}
-	path, err := a.desktop.pickPath(openFile, pathDialogOptions{
+	path, err := a.pickPath(openFile, pathDialogOptions{
 		Title:   title,
 		Filters: filters,
 	})
@@ -124,7 +124,7 @@ func (a *App) registerPickedAttachment(path, kind, convID string) (*AttachmentIn
 // kode): file di bawahnya dibaca/diedit tool harness lewat referensi
 // "folder/rel-path", tanpa menyalin apa pun.
 func (a *App) AttachmentPickFolder(convID string) (*AttachmentInfo, error) {
-	path, err := a.desktop.pickPath(openDirectory, pathDialogOptions{
+	path, err := a.pickPath(openDirectory, pathDialogOptions{
 		Title: "Attach working folder",
 	})
 	if err != nil {

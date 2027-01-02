@@ -44,6 +44,7 @@ type desktopHost interface {
 	askQuit(quitQuestion) (quitChoice, error)
 	openURL(string)
 	show()
+	isVisible() bool
 	hide()
 	quit()
 }
@@ -57,6 +58,7 @@ func (headlessDesktop) ready() bool              { return false }
 func (headlessDesktop) emit(string, any)         {}
 func (headlessDesktop) openURL(string)           {}
 func (headlessDesktop) show()                    {}
+func (headlessDesktop) isVisible() bool          { return false }
 func (headlessDesktop) hide()                    {}
 func (headlessDesktop) quit()                    {}
 func (headlessDesktop) pickPath(pathDialogKind, pathDialogOptions) (string, error) {

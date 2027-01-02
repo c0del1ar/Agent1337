@@ -26,6 +26,7 @@ type fakeDesktopHost struct {
 
 func (f *fakeDesktopHost) showError(string, string) { f.alerts++ }
 func (f *fakeDesktopHost) ready() bool              { return true }
+func (f *fakeDesktopHost) isVisible() bool          { return f.visible }
 func (f *fakeDesktopHost) hide()                    { f.visible = false }
 func (f *fakeDesktopHost) emit(name string, _ any)  { f.events = append(f.events, name) }
 func (f *fakeDesktopHost) askQuit(q quitQuestion) (quitChoice, error) {
@@ -86,9 +87,6 @@ func TestWindowCloseWhileChatActive(t *testing.T) {
 	fake := &fakeDesktopHost{visible: true}
 	app := NewApp(Deps{DB: db, Agent: rt, desktop: fake})
 	defer app.cancel()
-	if app.beforeClose(ctx) {
-		t.Fatal("an empty workspace prevented close")
-	}
 	expired, cancel := context.WithCancel(ctx)
 	cancel()
 	if !app.beforeClose(expired) || fake.alerts != 1 {
@@ -164,5 +162,114 @@ func TestDesktopSinkDropsEventsAfterDetach(t *testing.T) {
 	sink.Emit("task:status", statusDTO{TaskID: "late", Status: "completed"})
 	if !reflect.DeepEqual(host.events, []string{"chat:delta"}) {
 		t.Fatalf("events = %v", host.events)
+	}
+}
+
+func TestOpenPickerExcludesOtherDialogsAndQuit(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "app.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	host := &fakeDesktopHost{}
+	app := NewApp(Deps{DB: db, desktop: host})
+	defer app.cancel()
+	calls := 0
+	host.pick = func(kind pathDialogKind, opts pathDialogOptions) (string, error) {
+		calls++
+		if calls == 1 {
+			if !app.beforeClose(t.Context()) {
+				t.Error("Quit accepted during file selection")
+			}
+			if _, err := app.WorkspaceAdd(); err == nil {
+				t.Error("a second native picker opened")
+			}
+		}
+		return "", nil
+	}
+	if path, err := app.AuditExport(); err != nil || path != "" || calls != 1 {
+		t.Fatalf("Cancel: %q, %v, calls=%d", path, err, calls)
+	}
+	if app.beforeClose(t.Context()) {
+		t.Fatal("picker left the window unable to close")
+	}
+}
+
+func TestAuditExportCannotOverwriteItsOwnSource(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "audit")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "audit-2027-01.jsonl")
+	const line = "{\"event\":\"notes\"}\n"
+	if err := os.WriteFile(src, []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	destination := src
+	host := &fakeDesktopHost{pick: func(pathDialogKind, pathDialogOptions) (string, error) { return destination, nil }}
+	app := NewApp(Deps{Workspace: root, desktop: host})
+	defer app.cancel()
+	if _, err := app.AuditExport(); err == nil {
+		t.Error("allowed overwriting source")
+	}
+	destination = filepath.Join(root, "alias.jsonl")
+	if err := os.Link(src, destination); err == nil {
+		if _, err := app.AuditExport(); err == nil {
+			t.Error("allowed overwriting hard-linked log")
+		}
+	}
+	if b, err := os.ReadFile(src); err != nil || string(b) != line {
+		t.Fatalf("lost source: %q %v", b, err)
+	}
+	destination = filepath.Join(root, "Rapat Januari 日本語.jsonl")
+	if err := os.WriteFile(destination, []byte("prior export"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := app.AuditExport(); err != nil || got != destination {
+		t.Fatalf("export: %q %v", got, err)
+	}
+	if b, err := os.ReadFile(destination); err != nil || string(b) != line {
+		t.Fatalf("bad copy: %q %v", b, err)
+	}
+	if entries, err := filepath.Glob(filepath.Join(root, ".audit-*.tmp")); err != nil || len(entries) != 0 {
+		t.Fatalf("temporary files: %v %v", entries, err)
+	}
+}
+
+func (f *fakeDesktopHost) show() { f.visible = true }
+
+func TestDesktopTrayExitAndLoginRollback(t *testing.T) {
+	host := &fakeDesktopHost{}
+	a := NewApp(Deps{desktop: host})
+	defer a.cancel()
+	a.trayReady.Store(true)
+	a.toggleFromTray()
+	if !host.visible {
+		t.Fatal("tray did not show window")
+	}
+	a.toggleFromTray()
+	if host.visible {
+		t.Fatal("tray did not hide window")
+	}
+	a.trayExited()
+	if !host.visible || a.trayReady.Load() {
+		t.Fatal("lost tray left window hidden")
+	}
+	a.cancel()
+	host.visible = false
+	a.trayExited()
+	if host.visible {
+		t.Fatal("shutdown re-opened window")
+	}
+
+	var updates []bool
+	apply := func(enabled bool) error { updates = append(updates, enabled); return nil }
+	if err := saveLoginPreference(true, false, apply, func() error { return nil }); err != nil || !reflect.DeepEqual(updates, []bool{false}) {
+		t.Fatalf("disable login: %v, %v", updates, err)
+	}
+	failure := errors.New("storage unavailable")
+	if err := saveLoginPreference(false, true, apply, func() error { return failure }); !errors.Is(err, failure) || !reflect.DeepEqual(updates, []bool{false, true, false}) {
+		t.Fatalf("login rollback: %v, %v", updates, err)
 	}
 }

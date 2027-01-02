@@ -50,12 +50,17 @@ type App struct {
 	// reconciliation so registry updates cannot race each other.
 	workspaceMu          sync.Mutex
 	configureDesktopOnce sync.Once
-	closePromptOpen      atomic.Bool
+	dialogOpen           atomic.Bool
+	activity             desktopActivity
+	shutdownOnce         sync.Once
+	shutdownDone         chan struct{}
+	shutdownDeadline     context.Context
 	// playbookWG menunggu goroutine run playbook (run produksi async
 	// di bawah a.ctx; test menunggu lewat ini).
 	playbookWG       sync.WaitGroup
 	playbookMu       sync.Mutex
 	closingPlaybooks bool
+	desktopPrefsMu   sync.Mutex
 	desktopMu        sync.RWMutex
 	desktopFocused   bool
 	desktopVisible   bool
@@ -129,20 +134,21 @@ func NewApp(d Deps) *App {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	app := &App{
-		ctx:       ctx,
-		cancel:    cancel,
-		desktop:   host,
-		logger:    logger,
-		db:        d.DB,
-		audit:     d.Audit,
-		workspace: d.Workspace,
-		tasks:     d.Tasks,
-		gateway:   d.Gateway,
-		agent:     d.Agent,
-		recovered: d.Recovered,
-		mcp:       d.MCP,
-		browser:   d.Browser,
-		proxy:     d.Proxy,
+		ctx:          ctx,
+		shutdownDone: make(chan struct{}),
+		cancel:       cancel,
+		desktop:      host,
+		logger:       logger,
+		db:           d.DB,
+		audit:        d.Audit,
+		workspace:    d.Workspace,
+		tasks:        d.Tasks,
+		gateway:      d.Gateway,
+		agent:        d.Agent,
+		recovered:    d.Recovered,
+		mcp:          d.MCP,
+		browser:      d.Browser,
+		proxy:        d.Proxy,
 	}
 	if d.DB != nil {
 		app.runs = runstate.New(d.DB, logger)

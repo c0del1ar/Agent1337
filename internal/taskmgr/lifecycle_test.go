@@ -3,6 +3,8 @@ package taskmgr
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -280,4 +282,62 @@ func TestWorkerCompletionRetriesOnlyStatusWrite(t *testing.T) {
 		t.Fatalf("retry duplicated artifacts: %v, err=%v", artifacts, err)
 	}
 	assertNoNonTerminalAfterTerminal(t, sink, task.ID)
+}
+
+func TestStopInterruptedKeepsRunningTaskInterrupted(t *testing.T) {
+	if os.Getenv("AGENT1337_TEST_HELD_CHILD") == "1" {
+		// A local child with no filesystem or network work. Its parent must reap it.
+		time.Sleep(time.Minute)
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	childResult := make(chan error, 1)
+	m, db := newTestManager(t)
+	m.Start(t.Context())
+	defer m.Stop()
+	started := make(chan struct{})
+	tool := fakeTool("shutdown_notes", 0)
+	tool.Run = func(ctx context.Context, _ registry.Input, _ registry.Emitter) (registry.Output, error) {
+		cmd := exec.CommandContext(ctx, exe, "-test.run=^TestStopInterruptedKeepsRunningTaskInterrupted$")
+		cmd.Env = append(os.Environ(), "AGENT1337_TEST_HELD_CHILD=1")
+		if err := cmd.Start(); err != nil {
+			childResult <- err
+			close(started)
+			return registry.Output{}, err
+		}
+		close(started)
+		err := cmd.Wait()
+		if cmd.ProcessState == nil || ctx.Err() == nil {
+			childResult <- errors.New("child ended before cancellation or was not reaped")
+		} else {
+			childResult <- nil
+		}
+		if ctx.Err() == nil {
+			return registry.Output{}, err
+		}
+		return registry.Output{}, ctx.Err()
+	}
+	registry.Register(tool)
+	task, err := m.Submit(tool, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitTaskSignal(t, started, "running task")
+	m.StopInterrupted()
+	select {
+	case err := <-childResult:
+		if err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatal("manager returned before the child was reaped")
+	}
+	assertTaskStatus(t, m, db, task.ID, StatusFailed)
+	row, err := db.GetTask(t.Context(), task.ID)
+	if err != nil || row.FailReason == nil || *row.FailReason != "interrupted" {
+		t.Fatalf("forced exit lost interruption: %+v %v", row, err)
+	}
 }

@@ -100,14 +100,21 @@ func runDesktop(host *wailsDesktop) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
-
 	app, closeLog, err := bootstrapApp(workspace, host)
 	if err != nil {
+		_ = lock.Close()
 		return err
 	}
-	defer closeLog()
-	return host.run(app)
+	err = host.run(app)
+	if errors.Is(err, errShutdownTimeout) {
+		// main exits immediately. Leave the lock and logging file owned by
+		// the process while a late writer could still be using SQLite.
+		app.logger.Error("desktop: cleanup timed out, recovery required")
+		return err
+	}
+	closeLog()
+	_ = lock.Close()
+	return err
 }
 
 // bootstrapApp prepares the data and services before the UI starts. The

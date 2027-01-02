@@ -54,11 +54,8 @@ func (a *App) DesktopGet() (DesktopView, error) {
 }
 
 func (a *App) DesktopSave(prefs desktop.Preferences) (desktop.Preferences, error) {
-	if prefs.StartAtLogin && runtime.GOOS == "windows" {
-		if err := a.applyStartAtLogin(prefs.StartAtLogin); err != nil {
-			return desktop.Preferences{}, err
-		}
-	}
+	a.desktopPrefsMu.Lock()
+	defer a.desktopPrefsMu.Unlock()
 	if prefs.CloseToTray && runtime.GOOS != "windows" {
 		return desktop.Preferences{}, fmt.Errorf("system tray is not available on %s", runtime.GOOS)
 	}
@@ -70,13 +67,41 @@ func (a *App) DesktopSave(prefs desktop.Preferences) (desktop.Preferences, error
 		settingDesktopCloseToTray:   marshalSetting(fmt.Sprint(prefs.CloseToTray)),
 		settingDesktopStartAtLogin:  marshalSetting(fmt.Sprint(prefs.StartAtLogin)),
 	}
-	if _, err := a.SettingsSave(patch); err != nil {
+	var previous bool
+	if desktop.PlatformAvailable() {
+		view, err := a.DesktopGet()
+		if err != nil {
+			return desktop.Preferences{}, err
+		}
+		previous = view.Preferences.StartAtLogin
+	}
+	if err := saveLoginPreference(previous, prefs.StartAtLogin, a.applyStartAtLogin, func() error {
+		_, err := a.SettingsSave(patch)
+		return err
+	}); err != nil {
 		return desktop.Preferences{}, err
 	}
 	if a.desktop.ready() && (prefs.CloseToTray || prefs.StartAtLogin) {
 		a.startDesktopTray()
 	}
 	return prefs, nil
+}
+
+// Keep the OS entry and the saved switch in sync, including disabling it.
+func saveLoginPreference(previous, next bool, apply func(bool) error, save func() error) error {
+	if previous == next {
+		return save()
+	}
+	if err := apply(next); err != nil {
+		return err
+	}
+	if err := save(); err != nil {
+		if restoreErr := apply(previous); restoreErr != nil {
+			return fmt.Errorf("could not restore the login preference after a settings failure: %w", restoreErr)
+		}
+		return err
+	}
+	return nil
 }
 
 func (a *App) applyStartAtLogin(enabled bool) error {

@@ -48,7 +48,8 @@ export const desktopTransport = {
   openExternalURL(url: string): boolean {
     if (!backend?.openURL || !/^https?:\/\//i.test(url)) return false;
     try {
-      new URL(url);
+      const link = new URL(url);
+      if (!link.hostname || link.username || link.password || /[\\\u0000-\u001f]/.test(url)) return false;
     } catch {
       return false;
     }

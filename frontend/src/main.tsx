@@ -1,4 +1,5 @@
 import React from 'react'
+import { installDesktopNavigation } from './lib/wails/navigation'
 import { hasNativeChannel } from './lib/wails/transport'
 import { createRoot } from 'react-dom/client'
 // Self-hosted variable fonts — production CSP is font-src 'self' (no CDN).
@@ -58,6 +59,8 @@ async function start() {
   if (import.meta.env.PROD || hasNativeChannel()) {
     const { installNativeDesktop } = await import("./lib/wails/native");
     installNativeDesktop();
+    const detachNavigation = installDesktopNavigation(document);
+    import.meta.hot?.dispose(detachNavigation);
   }
   const { default: App } = await import("./App");
   createRoot(container!).render(

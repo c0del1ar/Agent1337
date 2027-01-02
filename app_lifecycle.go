@@ -105,13 +105,14 @@ func (a *App) beforeClose(ctx context.Context) bool {
 }
 
 func (a *App) confirmClose(ctx context.Context, fromTray bool) bool {
-	if a.forcedQuit.Load() {
-		return false
-	}
-	if !a.closePromptOpen.CompareAndSwap(false, true) {
+	generation, closing := a.activity.snapshot()
+	if closing {
 		return true
 	}
-	defer a.closePromptOpen.Store(false)
+	if !a.dialogOpen.CompareAndSwap(false, true) {
+		return true
+	}
+	defer a.dialogOpen.Store(false)
 
 	rows, err := a.db.ListNonTerminalTasks(ctx)
 	if err != nil {
@@ -120,20 +121,20 @@ func (a *App) confirmClose(ctx context.Context, fromTray bool) bool {
 		return true
 	}
 	hasChatWork := a.agent != nil && a.agent.HasConversationWork()
-	if len(rows) == 0 && !hasChatWork {
+	if len(rows) == 0 && !hasChatWork && a.activity.seal(&generation) {
 		return false
 	}
 
 	canHide := a.trayReady.Load()
 	if canHide && !fromTray {
-		if view, err := a.DesktopGet(); err == nil && view.Preferences.CloseToTray {
-			a.desktop.hide()
+		if view, err := a.DesktopGet(); err == nil && view.Preferences.CloseToTray && a.trayReady.Load() {
+			a.hideToTray()
 			return true
 		}
 	}
 
 	question := quitQuestion{
-		Title: "Work is still active", Message: "Quit and stop active conversations or tasks?",
+		Title: "Work is still active", Message: "Quit and stop active work?",
 		AllowTray: canHide,
 	}
 	choice, err := a.desktop.askQuit(question)
@@ -145,10 +146,11 @@ func (a *App) confirmClose(ctx context.Context, fromTray bool) bool {
 	switch choice {
 	case keepInTray:
 		if canHide && a.trayReady.Load() {
-			a.desktop.hide()
+			a.hideToTray()
 		}
 	case quitAnyway:
 		a.forcedQuit.Store(true)
+		a.activity.seal(nil)
 		return false
 	}
 	return true
@@ -163,11 +165,26 @@ func (a *App) shutdown() {
 		a.stopParent()
 	}
 	a.cancel()
-	for _, done := range a.backgroundDone {
-		<-done
+	a.stopTray()
+	// Unblock queued submissions and cancel task I/O before joining callers.
+	// A worker may be waiting on a gate or on a child process.
+	if a.tasks != nil {
+		a.tasks.BeginStop(a.forcedQuit.Load())
 	}
 	if a.agent != nil {
 		a.agent.Shutdown()
+	}
+	for _, done := range a.backgroundDone {
+		<-done
+	}
+	a.activity.wg.Wait()
+	a.playbookWG.Wait()
+	if a.tasks != nil {
+		if a.forcedQuit.Load() {
+			a.tasks.StopInterrupted()
+		} else {
+			a.tasks.Stop()
+		}
 	}
 	// Server MCP adalah proses milik aplikasi: harus ditutup saat
 	// shutdown, kalau tidak ia ikut mati bersama parent — atau lebih
@@ -183,14 +200,8 @@ func (a *App) shutdown() {
 	if a.proxy != nil {
 		a.proxy.StopAll()
 	}
-	if a.forcedQuit.Load() {
-		a.tasks.StopInterrupted()
-	} else {
-		a.tasks.Stop()
-	}
-	a.playbookWG.Wait()
 	// Sesi Private tidak boleh bertahan melewati shutdown.
-	a.purgeStaleEphemeralSessions(context.Background())
+	a.purgeStaleEphemeralSessions(a.shutdownDeadline)
 	if err := a.db.Close(); err != nil {
 		a.logger.Error("app: close db", "err", err)
 	}

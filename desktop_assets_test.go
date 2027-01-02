@@ -27,7 +27,7 @@ func TestProductionDesktopServesEmbeddedIndexWithCSP(t *testing.T) {
 	for _, rule := range strings.Split(policy, ";") {
 		directives[strings.TrimSpace(rule)] = true
 	}
-	for _, rule := range []string{"default-src 'self'", "script-src 'self'", "connect-src 'self'", "object-src 'none'", "frame-ancestors 'none'"} {
+	for _, rule := range []string{"default-src 'self'", "script-src 'self'", "connect-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "frame-src 'none'", "form-action 'none'", "base-uri 'none'"} {
 		if !directives[rule] {
 			t.Errorf("missing or relaxed directive %q in %q", rule, policy)
 		}

@@ -8,6 +8,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,7 +125,7 @@ func reportMeta(r store.ReportRecord) report.ReportMeta {
 // AuditExport menulis salinan audit JSONL ke path pilihan user
 // (Settings → Privacy; audit tidak pernah dikirim keluar — PLAN/07 §5).
 func (a *App) AuditExport() (string, error) {
-	path, err := a.desktop.pickPath(saveFile, pathDialogOptions{
+	path, err := a.pickPath(saveFile, pathDialogOptions{
 		Title:           "Export audit log",
 		DefaultFilename: "agent1337-audit.jsonl",
 	})
@@ -132,26 +133,51 @@ func (a *App) AuditExport() (string, error) {
 		return "", err
 	}
 	srcDir := filepath.Join(a.workspace, "audit")
-	out, err := os.Create(path)
-	if err != nil {
-		return "", err
-	}
-	defer out.Close()
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
 		return "", err
 	}
+	// Write a sibling file first. Selecting the active log or an alias of
+	// it must never truncate the log or leave a partial export.
+	dst, err := os.Stat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	out, err := os.CreateTemp(filepath.Dir(path), ".audit-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(out.Name())
+	defer out.Close()
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+		if !strings.HasSuffix(e.Name(), ".jsonl") || e.IsDir() || e.Type()&os.ModeSymlink != 0 {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(srcDir, e.Name()))
+		info, err := e.Info()
 		if err != nil {
 			return "", err
 		}
-		if _, err := out.Write(b); err != nil {
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if dst != nil && os.SameFile(dst, info) {
+			return "", fmt.Errorf("choose a destination outside the source audit logs")
+		}
+		in, err := os.Open(filepath.Join(srcDir, e.Name()))
+		if err != nil {
 			return "", err
 		}
+		_, err = io.Copy(out, in)
+		in.Close()
+		if err != nil {
+			return "", err
+		}
+	}
+	if err := out.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Rename(out.Name(), path); err != nil {
+		return "", err
 	}
 	return path, nil
 }
@@ -168,7 +194,7 @@ func (a *App) TaskExportReport(taskID string) (string, error) {
 	dst := filepath.Join(os.TempDir(), "agent1337-"+t.Tool+"-"+taskID+".html")
 	if a.desktop.ready() {
 		// Mode GUI: minta path dari user.
-		asked, err := a.desktop.pickPath(saveFile, pathDialogOptions{
+		asked, err := a.pickPath(saveFile, pathDialogOptions{
 			Title:           "Export task report",
 			DefaultFilename: filepath.Base(dst),
 			Filters:         []fileFilter{{DisplayName: "HTML report", Pattern: "*.html"}},
@@ -220,7 +246,7 @@ func (a *App) ConversationExportReport(convID string) (string, error) {
 	}
 	dst := filepath.Join(os.TempDir(), "agent1337-report-"+convID+".html")
 	if a.desktop.ready() {
-		asked, err := a.desktop.pickPath(saveFile, pathDialogOptions{
+		asked, err := a.pickPath(saveFile, pathDialogOptions{
 			Title:           "Export conversation report",
 			DefaultFilename: filepath.Base(dst),
 			Filters:         []fileFilter{{DisplayName: "HTML report", Pattern: "*.html"}},

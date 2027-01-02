@@ -254,7 +254,7 @@ func (a *App) PlaybookRun(id, projectID, convID string) (PlaybookRunView, error)
 	}
 	a.playbookMu.Lock()
 	defer a.playbookMu.Unlock()
-	if a.closingPlaybooks {
+	if a.closingPlaybooks || !a.activity.enter() {
 		return PlaybookRunView{}, fmt.Errorf("the app is shutting down")
 	}
 	run, err := a.runs.Create(ctx, store.Run{
@@ -262,9 +262,11 @@ func (a *App) PlaybookRun(id, projectID, convID string) (PlaybookRunView, error)
 		Trigger: store.RunTriggerPlaybook, PlaybookID: pb.ID,
 	})
 	if err != nil {
+		a.activity.leave()
 		return PlaybookRunView{}, err
 	}
 	if _, err := a.runs.Start(ctx, run.ID); err != nil {
+		a.activity.leave()
 		_ = a.runs.Finish(ctx, run.ID, store.RunStatusFailed, "start", map[string]any{"reason": "start"})
 		return PlaybookRunView{}, err
 	}
@@ -274,6 +276,7 @@ func (a *App) PlaybookRun(id, projectID, convID string) (PlaybookRunView, error)
 	}, audit.OutcomeOk)
 	a.playbookWG.Add(1)
 	go func() {
+		defer a.activity.leave()
 		defer a.playbookWG.Done()
 		a.runPlaybook(*pb, projectID, convID, run.ID)
 	}()
@@ -354,6 +357,10 @@ func (a *App) runPlaybook(pb Playbook, projectID, convID, runID string) {
 	addEvent("playbook.started", "Playbook started: "+pb.Name, "", map[string]any{"steps": total, "playbookId": pb.ID})
 	for i, step := range pb.Steps {
 		n := i + 1
+		if ctx.Err() != nil {
+			finish(store.RunStatusFailed, "interrupted", map[string]any{"step": n, "tool": step.Tool})
+			return
+		}
 		clean, err := substituteSlots(step.Params, taskByStep)
 		if err != nil {
 			emit(n, "failed", "", err.Error())
@@ -363,6 +370,12 @@ func (a *App) runPlaybook(pb Playbook, projectID, convID, runID string) {
 		}
 		emit(n, "running", "", "")
 		addEvent("step.started", fmt.Sprintf("Playbook step %d: %s", n, step.Tool), "", map[string]any{"step": n, "tool": step.Tool})
+		// Shutdown may have started while publishing progress. An inline
+		// step can complete without ever consulting the task manager.
+		if ctx.Err() != nil {
+			finish(store.RunStatusFailed, "interrupted", map[string]any{"step": n, "tool": step.Tool})
+			return
+		}
 		res := a.gateway.Execute(ctx, step.Tool, clean, convID, nil)
 		switch res.Status {
 		case "ok":

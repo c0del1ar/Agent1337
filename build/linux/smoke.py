@@ -59,7 +59,7 @@ def private_desktop(root):
 
 
 @contextmanager
-def desktop(binary, env):
+def main_window(binary, env):
     def xdo(*args):
         return subprocess.check_output(["xdotool", *args], env=env, timeout=20, text=True).strip()
 
@@ -73,13 +73,19 @@ def desktop(binary, env):
 
         # Only pace GUI actions. Assertions wait for the request and committed Run state.
         time.sleep(2)
+        yield process, window, xdo, click
+
+
+@contextmanager
+def desktop(binary, env):
+    with main_window(binary, env) as (process, _, xdo, click):
         yield xdo, click
         process.terminate()  # Wails handles SIGTERM even without a window manager.
         if process.wait(15) != 0:
             raise RuntimeError("Desktop shutdown failed")
 
 
-def check(binary, root, env):
+def check(binary, root, env, before_stop=None):
     started = {key: threading.Event() for key in ("A", "B")}
     release = threading.Event()
 
@@ -137,6 +143,10 @@ def check(binary, root, env):
                          "Two distinct live chats expected")
                 if db.execute("SELECT COUNT(DISTINCT conversation_id) FROM runs").fetchone()[0] != 2:
                     raise RuntimeError("Chats share a conversation")
+                if before_stop:
+                    before_stop(xdo)
+                    if statuses() != {"meeting A": "executing", "meeting B": "executing"}:
+                        raise RuntimeError("Cancel quit interrupted an active chat")
                 click(687, 742)  # Stop the visible chat B.
                 wait_for(lambda: statuses() == {"meeting A": "executing", "meeting B": "canceled"},
                          "Stop must affect only B")

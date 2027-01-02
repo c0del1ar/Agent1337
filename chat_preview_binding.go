@@ -319,7 +319,7 @@ func (a *App) ChatChoosePreview(convID string) (*ChatFilePreview, error) {
 	if _, err := a.db.GetConversation(a.ctx, convID); err != nil {
 		return nil, fmt.Errorf("the conversation is unavailable")
 	}
-	chosen, err := a.desktop.pickPath(openFile, pathDialogOptions{Title: "Choose a local file to preview"})
+	chosen, err := a.pickPath(openFile, pathDialogOptions{Title: "Choose a local file to preview"})
 	if err != nil || chosen == "" {
 		return nil, err
 	}

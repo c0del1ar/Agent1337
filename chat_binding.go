@@ -35,8 +35,12 @@ func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("pesan kosong")
 	}
+	if !a.activity.enter() {
+		return errDesktopClosing
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer a.activity.leave()
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 		defer cancel()
 		if err := a.agent.Send(ctx, convID, text, attachmentIDs); err != nil {
 			a.logger.Warn("app: chat send failed", "err", err)
@@ -50,7 +54,11 @@ func (a *App) ChatSend(convID, text string, attachmentIDs []string) error {
 
 // ChatSubmit acknowledges a persisted draft before the runtime processes it.
 func (a *App) ChatSubmit(input agent.Submission) (agent.SubmissionReceipt, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if !a.activity.enter() {
+		return agent.SubmissionReceipt{}, errDesktopClosing
+	}
+	defer a.activity.leave()
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 	defer cancel()
 	if err := a.validateChatInputs(ctx, &input); err != nil {
 		return agent.SubmissionReceipt{}, err
@@ -62,8 +70,12 @@ func (a *App) ChatRetryMessage(convID, messageID string) error {
 	if convID == "" || messageID == "" {
 		return fmt.Errorf("the original message is required")
 	}
+	if !a.activity.enter() {
+		return errDesktopClosing
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer a.activity.leave()
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 		defer cancel()
 		if err := a.agent.RetryMessage(ctx, convID, messageID); err != nil {
 			a.logger.Warn("app: chat retry failed", "err", err)
@@ -82,8 +94,12 @@ func (a *App) ChatRetry(convID, text string, attachmentIDs []string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("pesan kosong")
 	}
+	if !a.activity.enter() {
+		return errDesktopClosing
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer a.activity.leave()
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 		defer cancel()
 		if err := a.agent.Retry(ctx, convID, text, attachmentIDs); err != nil {
 			a.logger.Warn("app: chat retry failed", "err", err)
@@ -103,8 +119,12 @@ func (a *App) ChatContinue(convID string) error {
 }
 
 func (a *App) ChatContinueRun(convID, runID string) error {
+	if !a.activity.enter() {
+		return errDesktopClosing
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer a.activity.leave()
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 		defer cancel()
 		if err := a.agent.ContinueRun(ctx, convID, runID); err != nil {
 			a.logger.Warn("app: chat continue failed", "err", err)
